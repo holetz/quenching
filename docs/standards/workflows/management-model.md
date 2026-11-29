@@ -2,12 +2,12 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-11-29
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 753, 754, 755, 758), the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 758), the management data contract
 maintainer: quenching
 ---
 
@@ -354,6 +354,61 @@ estimate: the unit is the item (a spec) and the day (UTC), and nothing is in hou
   challenge a due, `--dues` for the dues at risk, the `aging` flags to surface, and `capacity`'s
   `verdict` to propose an iteration's scope. It proposes; it never writes a due on its own.
 
+## Roles and the write policy
+
+A role is a **guard against mistakes, not access control**: anyone who edits the store's
+`quenching.json` or exports `QUENCHING_ACTOR` changes the answer, by design. What it prevents is
+the honest slip — a developer reordering another team's backlog, someone outside the PO role
+stamping an approval.
+
+- **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
+  maps each invocation to one: `capture` (`new`, the portal's capture), `prioritize` (the
+  `priority` and `costOfDelay` records, `service`, `due`, the portal's reorder), `approve` (the
+  `approved` record, the portal's approve), `plan` (`iteration`, `milestone`), `scope` (`team`,
+  `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
+  `--infer` reads and is never guarded; the build's own writes (tasks, sections, the `refined`,
+  `branch`, `pr`, `run` and `reviewed` records, `promote`, `push`) are outside the policy.
+- **The defaults.** `capture` admits every role; `prioritize`, `approve`, `plan` and `scope`
+  admit `po` and `agilist`; `assign` admits `po`, `agilist` and `dev`.
+- **The policy** is `specs.rolePolicy` in the branch store's `quenching.json` (or
+  `.agents/quenching.json`): `{mode, agents, actions}`. `mode` is `enforce` (default), `warn` or
+  `off`; `agents` is `allow` (default) or `enforce`; `actions` replaces the role list of each
+  action it names. An unknown mode, action or role is dropped and reported as
+  `sp-role-policy-malformed` (a `warn` of the doctor); `cq specs config` prints a `rolePolicy:`
+  line.
+- **One check, one place.** `cq specs`'s `main` asks `roles.guard` before it dispatches a verb,
+  and the MCP runs that same `main`, so the CLI and every MCP write pass the same check; the
+  portal, which calls the verbs in-process, asks it in its write route for `capture`, `approve`
+  and `reorder`, always as a person (never an agent run) and without an override. A read pays
+  nothing: the config and the actor are loaded only for a guarded write.
+- **The decision degrades to allow.** In order: `mode: off` checks nothing; with no person in
+  `specs.people` the write passes untouched — a repository without a directory sees no change;
+  an actor `resolve_actor` leaves ambiguous, unknown, or matched to a person with no roles
+  writes with a warning (`ambiguous-actor`, `unknown-actor`, `no-roles`); an actor whose roles
+  the action admits writes silently. Out of role, an agent run writes with the warning `agent`
+  while `agents` is `allow`, `mode: warn` writes with the warning `warn`, and otherwise the
+  write is refused, `sp-role-forbidden` (exit 2), naming the action, the actor, its roles, the
+  roles admitted and the override. A warning rides on the successful payload as `roles`
+  (`{decision, why, action, actor, actorRoles, allowed, agent}`) and on the text output as one
+  `roles:` line on stderr; a silent allow adds nothing.
+- **Agents.** An agent acts under the identity `resolve_actor` resolves — `QUENCHING_ACTOR`
+  first, so a person of the directory may stand for the agent. An **agent run** is
+  `QUENCHING_AGENT` true; without that variable, any of `CLAUDECODE`, `AI_AGENT` or
+  `OPENCODE_SESSION_ID` in the environment; `QUENCHING_AGENT=0` declares a person. By default an
+  orchestrator or an executor is never stopped by the policy; `agents: enforce` holds agents to
+  it too.
+- **The override.** `--as-role <role> --reason <text>` on every guarded verb (`as_role` and
+  `reason` on the MCP write tools, `specs_record` and `specs_create` included) writes in spite of
+  the policy. Both go together, the role is one of the directory's and one the action admits,
+  and the reason is one line of at most 200 characters with no e-mail; anything else is
+  `sp-role-bad-override` (exit 2). The actor need not hold the role: the override is a
+  declaration, and its trail is the feed — every event the write records carries
+  `override: {role, reason}`.
+- **Reading it.** `cq specs roles [<action>]` (with `--json` and `--contract management/v1`, kind
+  `rolePolicy`) shows the mode, the agent rule, whether a directory exists, the current actor
+  with its roles and whether this is an agent run, and per action the roles it admits, the verbs
+  it covers and whether the actor may take it; the MCP serves it as `specs_read(verb="roles")`.
+
 ## The activity feed
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
@@ -365,7 +420,7 @@ in the same commit, so no command logs anything and no new verb can forget to.
   12-hex token per clone (the host and the clone's object directory, hashed) — a clone is the unit
   that serialises writes, so two writers never append to the same file; the day is the event's UTC
   `at`, so a read over a period loads only the days it asks for.
-- **What.** `{id, at, kind, spec, actor, via, fields, team?, area?}`. `kind` is the verb —
+- **What.** `{id, at, kind, spec, actor, via, fields, team?, area?, override?}` (`override`: the `{role, reason}` of a write made with `--as-role`). `kind` is the verb —
   `create`, `archive`, `restore`, `remove`; from the text diff, `record` (the schema's record keys
   and `verification`), `link` (`epic`, `dependsOn`), `field` (every other frontmatter key) and
   `section` (each level-2 heading whose body changed, appeared or went). One write touching
@@ -405,7 +460,8 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `specRow` fields | `team`, `teamVia`, `area`, `areaVia`, `owner`, `assignees` (also on `specStatus`, with `areaCandidates`) | spec 752 (built) |
 | `iteration` | `{id, name, team, start, end, state, handles}`; `iterationList`, `iterationDetail` | spec 753 (built) |
 | `milestone` | `{id, name, due, team?, state, handles}`; `milestoneList`, `milestoneDetail`; `specRow.iteration`, `milestone`; the plan on `specStatus` | spec 753 (built) |
-| `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, data?}` — append-only feed; `activity` | spec 755 (built) |
+| `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, override?, data?}` — append-only feed; `activity`; `override` is `{role, reason}` (spec 756) | spec 755 (built) |
+| `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues}` — the role policy and what the current actor may do | spec 756 (built) |
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
 | `flow`, `forecast`, `capacity` | the throughput window (`flowHistory`), the SLE, the aging WIP, the Monte Carlo percentiles (`percentiles`) against the due, and the load of an iteration — never hours | spec 754 (built) |
 | `epic` | `{id, title, level?, progress?, members?}` | the forecast (754) and the MCP management tools (757) |
