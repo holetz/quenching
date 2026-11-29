@@ -76,8 +76,8 @@ class Validator(unittest.TestCase):
 
     def test_a_missing_required_key_is_reported(self):
         payload = self._list()
-        del payload["specs"][0]["path"]
-        self.assertTrue(any("`path`" in e for e in contract.validate(payload)))
+        del payload["specs"][0]["title"]
+        self.assertTrue(any("`title`" in e for e in contract.validate(payload)))
 
     def test_an_enum_outside_the_list_is_reported(self):
         self.assertTrue(contract.validate(self._list(classOfService="urgent")))
