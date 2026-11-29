@@ -19,7 +19,7 @@ class DistillPromotesRecurringFindings(unittest.TestCase):
         self.assertIn("`/quenching-components hook-new`", self.text)
 
     def test_harvest_step_searches_archived_specs(self):
-        self.assertIn("search the archived specs (`cq specs find`)", self.text)
+        self.assertIn("search the `## Discoveries` and `## Outcome` of the archived specs", self.text)
         self.assertIn("listed as *promover a check* with its owner command", self.text)
 
 

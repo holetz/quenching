@@ -67,8 +67,8 @@ Runs **after** `## Outcome` is written, as the command's distillation step:
 1. **Harvest candidates.** Read the spec's sections (`## Problem`, `## Proposal`,
    `## Design`, `## Discoveries`, `## Outcome`) and the conversation's own context, and check what
    `knowledge/` already received — during execution, and at the emergent moment above. For each
-   `## Discoveries` line and each branch-review finding, search the archived specs
-   (`cq specs find`) for the same finding code or correction: a second occurrence makes it a
+   `## Discoveries` line and each branch-review finding, search the `## Discoveries` and
+   `## Outcome` of the archived specs for the same finding code or correction: a second occurrence makes it a
    **recurring finding**, listed as *promover a check* with its owner command, because a rule in
    prose binds only an agent that reads it and the same rule as a check fails on its own. List each
    **remaining** candidate as *one line*: what it is → proposed home + `type` + path (per the table
