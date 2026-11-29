@@ -85,5 +85,6 @@ class Startup(unittest.TestCase):
         self.assertLess(median, LIMIT, f"initialize + tools/list {clock} median {median:.2f} s "
                                        f"over {RUNS} runs ({', '.join(f'{t:.2f}' for t in times)})")
 
+
 if __name__ == "__main__":
     unittest.main()
