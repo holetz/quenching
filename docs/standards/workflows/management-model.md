@@ -2,12 +2,12 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-11-29
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 753, 755, 758), the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 754, 755, 758), the management data contract
 maintainer: quenching
 ---
 
@@ -288,6 +288,72 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   `sp-due-late` (an effective due past), `sp-due-near` (a `fixed-date` inside its lead) and
   `sp-fixed-date-no-due`.
 
+## Forecast, capacity and flow
+
+The forecast answers **when, with what confidence** from the store's own history, never from an
+estimate: the unit is the item (a spec) and the day (UTC), and nothing is in hours.
+
+- **A departure** is a spec archived with `outcome: done`, dated by its last `archive` event in the
+  activity feed (`via: event`) or, for the history before the feed, by its `reviewed.date`
+  (`reviewed`) and then its `pr.date` (`pr`). The schedule's `start`/`end` are plans, not facts,
+  and never date it. `abandoned` is never throughput; a done spec with no date is `undated`. Both
+  are counted and reported, never silently dropped. A store with no feed reads only the records.
+- **The scope.** Each departure and each open item carries its effective team and area
+  (`spec_scope`); `--team`/`--area` narrow the history and the items with `scope_matches`, the
+  rule `list` uses.
+- **The window** is `historyDays` up to today, cut at the first departure known, so days before
+  any history never enter as zeros. A throughput sample is one day's departures, zeros included.
+- **The honest floor.** Below `minSamples` departures in the window (10 by default, the floor
+  the research for epic 749 names), every block says `status: "insufficient-history"` with the
+  `samples` it has and the `minSamples` it needs, and carries no percentile: a number drawn from
+  three items is a fabrication.
+- **The Monte Carlo** draws one day of the history per future day (day 1 is tomorrow) and
+  reports the 50/85/95 percentiles (nearest rank) over `trials` runs (2000 by default, `--trials`
+  up to 100000); `--seed` fixes the draw (`random.Random(seed)`, stdlib only). "When are N
+  items done" gives days and dates and `suggestedDue`, the p85 date; "how many by D" gives, at
+  the percentile p, at least that many with p% confidence (the 100−p percentile of the counts).
+  The premise — the recent daily throughput represents the near future — is the method's
+  known limit: an erratic history widens the range, and the payload carries the window for the
+  reader to judge.
+- **Against the due.** The due is `--due`, else the milestone's `due` (spec 753), else the
+  epic's effective due (spec 758). `probabilityByDue` is the share of runs done by it, and `risk`
+  is `late` (already past), `on-track` (≥ 0.85), `at-risk` (≥ 0.5) or `off-track`. `--dues`
+  forecasts every open spec with an effective due at its place in the `rank` queue, under the
+  written `assumption` that the scope pulls in `rank` order.
+- **The cycle start** is `specs.flow.cycleStart`: `commitment` (default — the earliest of an
+  `approved` record event and `approved.date`), `execute` (the earliest of a `branch` or `run`
+  record event, a `## Tasks` write after the approval event and `run.date`, else the
+  commitment) or `captured` (the spec's date: lead time). Each sample names its `startVia`. A
+  cycle is inclusive days (`end − start + 1`); a departure with no start is `unstarted`.
+- **The SLE** is the 50/85/95 percentiles of the window's cycle times; `slePercentile` (85) is
+  the one the work in progress is judged against.
+- **The aging of the WIP.** Every open spec with a start signal is in progress; its age is
+  `today − start + 1`, and its `flag` is `over-sle` (older than the SLE at `slePercentile`),
+  `near-sle` (older than the p50), `ok`, or `insufficient-history`, oldest first, with its class
+  of service.
+- **The capacity of an iteration** is its team's throughput, never hours: the load is the specs
+  committed to it (count, open and done, and the sum of the relative `jobSize` of spec 758); the
+  history is the team's departures inside each past iteration of the same team, with
+  percentiles; `probabilityFits` is the share of runs that finish the open part in the days left
+  (all of them for a future iteration), and `verdict` is `fits` (≥ 0.85), `tight` (≥ 0.5),
+  `over`, `insufficient-history`, or `past`. With three past iterations, `sizeVerdict` compares
+  the open `jobSize` with the p50 delivered.
+- **The verbs.** `cq specs flow [--team] [--area]` (kind `flow`: `history`, `throughput`, `sle`,
+  `aging`); `cq specs forecast --items N | --epic E | --milestone M | --by D | --by-iteration I
+  | --dues [--due D] [--team] [--area] [--seed] [--trials]` (kind `forecast`: `target`,
+  `forecast`), one question per call, refused `sp-forecast-target` otherwise; `cq specs capacity
+  [<iteration>] [--team] [--seed] [--trials]` (kind `capacity`; no id is every iteration current
+  today). Each takes `--json` and `--contract management/v1`; the MCP serves them as
+  `specs_read(verb="flow"|"forecast"|"capacity")`. Percentiles are the `percentiles` entity,
+  keyed `"50"`, `"85"`, `"95"`.
+- **The policy** is `specs.flow` in the branch store's `quenching.json` (or
+  `.agents/quenching.json`): `{minSamples, historyDays, cycleStart, slePercentile, trials}`,
+  defaults 10, 90, `commitment`, 85 and 2000. A malformed knob keeps its default and is
+  `sp-flow-malformed` (a `warn` of the doctor).
+- **What the PO agent (759) reads**: `suggestedDue` and `probabilityByDue` to propose or
+  challenge a due, `--dues` for the dues at risk, the `aging` flags to surface, and `capacity`'s
+  `verdict` to propose an iteration's scope. It proposes; it never writes a due on its own.
+
 ## The activity feed
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
@@ -341,6 +407,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `milestone` | `{id, name, due, team?, state, handles}`; `milestoneList`, `milestoneDetail`; `specRow.iteration`, `milestone`; the plan on `specStatus` | spec 753 (built) |
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, data?}` — append-only feed; `activity` | spec 755 (built) |
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
+| `flow`, `forecast`, `capacity` | the throughput window (`flowHistory`), the SLE, the aging WIP, the Monte Carlo percentiles (`percentiles`) against the due, and the load of an iteration — never hours | spec 754 (built) |
 | `epic` | `{id, title, level?, progress?, members?}` | the forecast (754) and the MCP management tools (757) |
 
 A person is resolved from the git identity against the directory (`resolve_actor`); a role is a guard against
