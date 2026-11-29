@@ -53,6 +53,8 @@ tree. Other namespaces are read by their owning front.
 | `specs.people` | `[{id, name, handles: {github, azure}, roles: [po \| agilist \| dev \| reviewer]}, …]` — never an e-mail | `[]` | `quenching.specs.directory` (`read_directory`, `resolve_actor`), on the branch or here; the doctor flags `sp-directory-*` |
 | `specs.teams` | `[{id, name, members: [person id, …], areas, scale}, …]` | `[]` | `quenching.specs.directory`, on the branch or here; the doctor flags a member who is no person |
 | `specs.areas` | `[{id, name, globs: [repository-relative glob, …], team}, …]` — the owning team is `team`, else the one team whose `areas` lists it | `[]` | `quenching.specs.areas` (`read_areas`, `infer_area`, `spec_scope`), on the branch or here; the doctor flags `sp-area-*` and `sp-team-unknown-area` |
+| `specs.iterations` | `[{id, name, team, start, end, handles: {azure: <iteration path>}}, …]` — `YYYY-MM-DD` days; no `team` is a shared cadence | `[]` | `quenching.specs.iterations` (`read_iterations`, `spec_plan`), on the branch or here; the doctor flags `sp-iteration-*` |
+| `specs.milestones` | `[{id, name, due, team, handles: {github: <milestone number>}}, …]` — `due` a `YYYY-MM-DD` day | `[]` | `quenching.specs.iterations` (`read_milestones`, `spec_plan`), on the branch or here; the doctor flags `sp-milestone-*` |
 | `ops.opsRoot`, `ops.router` | repository-relative paths | none — `op-config-missing` when absent | `.agents/quenching/bin/cq ops` |
 | `ops.registry` | a repository-relative path | `<ops.opsRoot>/README.md` | `ops_write(verb="registry")` |
 | `proof.proofRoot` | a repository-relative path | `tests` | `.agents/quenching/bin/cq proof` |

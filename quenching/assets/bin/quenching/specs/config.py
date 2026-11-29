@@ -16,6 +16,7 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE,
 from quenching.common.git import _git
 from quenching.common.remote import remote_host as _remote_host
 from quenching.specs.areas import read_areas
+from quenching.specs.iterations import read_iterations, read_milestones
 from quenching.specs.directory import read_directory
 from quenching.specs.parse.spec import PHASE_DIRS, PHASES
 
@@ -73,14 +74,14 @@ def root_too_high_message(root: str) -> str:
 CONFIG_KEYS = ("backend", "worktreeSetup", "sharedPaths", "azureStates",
                "hooks", "profiles",
                "azurePlacement", "azureColumns", "subjects", "tagCatalog",
-               "workItemTypes", "people", "teams", "areas")
+               "workItemTypes", "people", "teams", "areas", "iterations", "milestones")
 BACKENDS = ("github", "azure-boards", "git")
 # The specs-axis keys the `git` store's branch `quenching.json` may declare. With `"backend":
 # "git"`, each one present on the branch replaces the same key from `.agents/quenching.json`;
 # what describes the code tree stays in `.agents/quenching.json`.
 BRANCH_CONFIG_KEYS = ("subjects", "tagCatalog", "workItemTypes", "azurePlacement",
                       "azureColumns", "azureStates", "artifactLanguage", "card", "cardAt",
-                      "people", "teams", "areas")
+                      "people", "teams", "areas", "iterations", "milestones")
 # `azurePlacement`'s recognised sub-keys. Only `areaPath` is required, and its absence is a
 # REFUSAL rather than a default — the same argument `azureStates` already carries, applied to
 # where a spec is born rather than what state it reads as. `open_azure_backend` is where that
@@ -401,6 +402,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "azurePlacement": {}, "azureColumns": {}, "subjects": {}, "tagCatalog": {},
            "workItemTypes": {}, "people": [], "teams": [], "directoryIssues": [],
            "areas": [], "areaIssues": [],
+           "iterations": [], "milestones": [], "planIssues": [],
            "legacyPath": envelope["legacyPath"]}
     if envelope["unparseable"]:
         out["unparseable"] = envelope["unparseable"]
@@ -425,6 +427,9 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     _read_work_item_types(out, values)
     out["people"], out["teams"], out["directoryIssues"] = read_directory(values)
     out["areas"], out["areaIssues"] = read_areas(values, out["teams"])
+    out["iterations"], iteration_issues = read_iterations(values, out["teams"])
+    out["milestones"], milestone_issues = read_milestones(values, out["teams"])
+    out["planIssues"] = iteration_issues + milestone_issues
     return out
 
 
