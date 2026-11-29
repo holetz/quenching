@@ -277,7 +277,9 @@ class SessionChoiceTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        base = pathlib.Path(self.tmp.name)
+        # Resolved: the verb looks up `Path.cwd().resolve()`, and a temp root that is not canonical
+        # (a symlink, a Windows 8.3 name or junction) would encode to a different project dir.
+        base = pathlib.Path(self.tmp.name).resolve()
         self.cwd = base / "work"
         self.cwd.mkdir()
         self.proj = base / "root" / encode_cwd(self.cwd)
