@@ -3296,6 +3296,32 @@ class PushVerb(RepoCase):
                                   cwd=self.repo, capture_output=True, text=True).stdout.strip()
         self.assertEqual(upstream, "origin/plan/1-x")
 
+    def _pre_push(self, exit_code: int) -> str:
+        """A `pre-push` in the clone's own hooks directory that leaves a marker and exits as told."""
+        marker = os.path.join(self.tmp, "pre-push-ran")
+        hook = pathlib.Path(self.repo, ".git", "hooks", "pre-push")
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text(f"#!/bin/sh\ntouch '{marker}'\necho 'leak: refused' >&2\nexit {exit_code}\n",
+                        encoding="utf-8")
+        hook.chmod(0o755)
+        return marker
+
+    def test_a_refusing_pre_push_hook_stops_the_publication(self):
+        marker = self._pre_push(1)
+        proc = _cq(self.repo, "push", "--branch", "plan/1-x")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertTrue(os.path.exists(marker))
+        self.assertIn("leak: refused", json.loads(proc.stdout)["message"])
+        heads = subprocess.run(["git", "for-each-ref", "refs/heads"], cwd=self.remote,
+                               capture_output=True, text=True).stdout
+        self.assertNotIn("plan/1-x", heads)
+
+    def test_an_accepting_pre_push_hook_runs_and_lets_the_push_through(self):
+        marker = self._pre_push(0)
+        _cq_json(self.repo, "push", "--branch", "plan/1-x")
+        self.assertTrue(os.path.exists(marker))
+        self.assertEqual(_sha(self.remote, "refs/heads/plan/1-x"), _sha(self.repo))
+
     def test_a_rewritten_branch_is_refused_not_forced(self):
         _cq_json(self.repo, "push", "--branch", "plan/1-x")
         before = _sha(self.remote, "refs/heads/plan/1-x")
