@@ -379,6 +379,38 @@
       },
       "additionalProperties": true
     },
+    "capacity": {
+      "type": "object",
+      "description": "The load check of iterations (`cq specs capacity`, spec 754), in items and relative size, never hours: each entry carries `load` {count, open, done, jobSize, openJobSize}, the `planned` specs, the team's `history` per past iteration and `perIteration` percentiles, and for a current or future iteration `probabilityFits` with `verdict` fits, tight, over or insufficient-history (`past` for one already over) and, with three past iterations, `sizeVerdict`. States are open text.",
+      "required": ["schema", "version", "kind", "ok", "count", "iterations"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "capacity"},
+        "ok": {"type": "boolean"},
+        "day": {"$ref": "#/$defs/date"},
+        "policy": {"type": "object", "description": "`specs.flow` in force"},
+        "count": {"type": "integer"},
+        "iterations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "iteration": {"type": "string"},
+              "team": {"type": ["string", "null"]},
+              "state": {"type": "string"},
+              "load": {"type": "object", "properties": {"count": {"type": "integer"}, "open": {"type": "integer"}, "jobSize": {"type": "integer"}}, "additionalProperties": true},
+              "planned": {"type": "array", "items": {"type": "object", "properties": {"id": {"$ref": "#/$defs/id"}, "jobSize": {"type": "integer"}}, "additionalProperties": true}},
+              "probabilityFits": {"type": "number"},
+              "verdict": {"type": "string"},
+              "teamHistory": {"$ref": "#/$defs/flowHistory"}
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
     "teamList": {
       "type": "object",
       "description": "The directory's teams (`cq specs teams`, spec 751).",

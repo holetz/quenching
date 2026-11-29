@@ -304,3 +304,92 @@ def cmd_forecast(args, root: str, out: Emitter) -> int:
         lines += _when_text(block)
     print("\n".join(lines))
     return 0
+
+
+# -- capacity -------------------------------------------------------------------- #
+def _planned(it: dict, ctx: dict) -> list[dict]:
+    """Every spec committed to the iteration, open or already archived, with its relative size
+    (`job_size`, spec 758)."""
+    from quenching.specs.iterations import spec_plan
+    from quenching.specs.service import job_size
+    rows = []
+    for phase, infos in (("plans", ctx["store"]["open"]), ("archive", ctx["store"]["archived"])):
+        for info in infos:
+            if spec_plan(info, ctx["cfg"], ctx["day"])["iteration"] != it["id"]:
+                continue
+            fm = info.get("frontmatter") or {}
+            size = job_size(fm)
+            rows.append({"id": info["id"], "title": fm.get("title", ""),
+                         "open": phase == "plans", "jobSize": size["jobSize"],
+                         "jobSizeVia": size["jobSizeVia"]})
+    return rows
+
+
+def _capacity_text(c: dict) -> list[str]:
+    load = c["load"]
+    head = (f"  {c['iteration']} ({c['team'] or 'shared'}, {c['start']}..{c['end']}, "
+            f"{c['state']}): {load['open']} open + {load['done']} done planned, jobSize "
+            f"{load['openJobSize']} open of {load['jobSize']}")
+    lines = [head]
+    per = c["perIteration"]
+    if per["count"]:
+        lines.append(f"    delivered per past iteration ({per['count']}): {per['done']['50']} "
+                     f"at 50% · jobSize {per['jobSize']['50']} at 50%")
+    if c["verdict"] == fc.INSUFFICIENT:
+        lines.append("    " + _insufficient_line(c["forecast"]))
+    elif c["verdict"] != "past":
+        lines.append(f"    {round(c['probabilityFits'] * 100)}% likely to finish the open part "
+                     f"in {c['days']}d — {c['verdict']}"
+                     + (f"; size {c['sizeVerdict']}" if c.get("sizeVerdict") else ""))
+    return lines
+
+
+def cmd_capacity(args, root: str, out: Emitter) -> int:
+    """The load check of an iteration (the one named, else every iteration current today,
+    narrowed by `--team`): what is planned in count and relative size, what the team delivered
+    per past iteration, and the probability the open part fits the days left."""
+    trials = getattr(args, "trials", None)
+    if trials is not None and not 1 <= trials <= fc.MAX_TRIALS:
+        return _refuse(args, out, "sp-forecast-bad-trials",
+                       f"--trials takes 1..{fc.MAX_TRIALS}", given=trials)
+    ctx, code = _read(args, root, out)
+    if ctx is None:
+        return code
+    cfg, day, policy = ctx["cfg"], ctx["day"], ctx["policy"]
+    team_arg = ctx["scope"].get("team")
+    wanted = getattr(args, "iteration", None)
+    if wanted:
+        chosen = [i for i in cfg["iterations"] if i["id"] == wanted and i.get("start")
+                  and i.get("end")]
+        if not chosen:
+            return _refuse(args, out, "sp-unknown-iteration",
+                           f"`{wanted}` is no dated iteration of `specs.iterations`",
+                           given=wanted)
+    else:
+        chosen = iterations.current_iterations(cfg["iterations"], day, team=team_arg,
+                                               any_team=team_arg is None)
+    trials = trials or policy["trials"]
+    results = []
+    for it in chosen:
+        team = it.get("team") or team_arg
+        rows = [r for r in ctx["rows"] if team is None or r["team"] == team]
+        hist = fc.history(rows, day, policy)
+        past = fc.iteration_history(rows, cfg["iterations"], it.get("team"), day)
+        result = fc.capacity(it, team, _planned(it, ctx), hist, past, day,
+                             seed=getattr(args, "seed", None), trials=trials)
+        results.append({**result, "teamHistory": fc.public_history(hist)})
+    obj = {"ok": True, "day": day, "policy": policy, "feed": ctx["store"]["feed"],
+           **({"scope": ctx["scope"]} if ctx["scope"] else {}), "count": len(results),
+           "iterations": results}
+    if args.json:
+        return _print_json(args, obj, "capacity")
+    if not results:
+        print(f"no iteration current on {day} (UTC)" + (f" for team {team_arg}" if team_arg
+                                                         else "")
+              + " — name one: cq specs capacity <iteration>")
+        return 0
+    lines = [f"capacity — {day} (UTC), in items and relative size, never hours"]
+    for c in results:
+        lines += _capacity_text(c)
+    print("\n".join(lines))
+    return 0

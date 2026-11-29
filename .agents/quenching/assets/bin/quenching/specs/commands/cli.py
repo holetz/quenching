@@ -492,6 +492,15 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--trials", type=int, help="simulated runs (default specs.flow.trials)")
     _add_contract(sp)
 
+    sp = add_json(sub.add_parser("capacity", help="the load check of an iteration in items and "
+                                                  "relative size against the team's throughput"))
+    sp.add_argument("iteration", nargs="?", help="an iteration id (default: every iteration "
+                                                 "current today)")
+    sp.add_argument("--team", help="only this team's current iterations and history")
+    sp.add_argument("--seed", type=int, help="a fixed seed: the same draw on every run")
+    sp.add_argument("--trials", type=int, help="simulated runs (default specs.flow.trials)")
+    _add_contract(sp)
+
     sp = add_json(sub.add_parser("activity", help="the management activity feed the store "
                                                    "records (`specs/events/`), read only"))
     sp.add_argument("--since", default="7d",
@@ -682,6 +691,7 @@ DISPATCH: dict = _LazyDispatch({
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "flow": "quenching.specs.commands.forecast:cmd_flow",
     "forecast": "quenching.specs.commands.forecast:cmd_forecast",
+    "capacity": "quenching.specs.commands.forecast:cmd_capacity",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",

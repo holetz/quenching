@@ -480,6 +480,41 @@ class TheForecastVerb(Fixture):
         self.assertIn("due 2026-12-31", text)
 
 
+class TheCapacityVerb(Fixture):
+    def test_the_current_iteration_is_checked_by_count_and_size(self):
+        code, obj = self.call(self.cmd.cmd_capacity, iteration=None, seed=1, trials=300)
+        self.assertEqual((0, 1), (code, obj["count"]))
+        c = obj["iterations"][0]
+        self.assertEqual(("s1", "core", "current", 2, 10, 7),
+                         (c["iteration"], c["team"], c["state"], c["load"]["open"],
+                          c["load"]["openJobSize"], c["days"]))
+        self.assertEqual(("fits", [("s0", 0)]),
+                         (c["verdict"], [(h["id"], h["done"]) for h in c["history"]]))
+        self.assertEqual(10, c["teamHistory"]["departures"])
+
+    def test_a_past_iteration_reports_what_it_delivered_and_unknown_refuses(self):
+        _, obj = self.call(self.cmd.cmd_capacity, iteration="s0", trials=10)
+        self.assertEqual("past", obj["iterations"][0]["verdict"])
+        self.assertEqual(2, self.call(self.cmd.cmd_capacity, iteration="zz")[0])
+        _, obj = self.call(self.cmd.cmd_capacity, iteration=None, team="docs")
+        self.assertEqual(0, obj["count"])
+        _, text = run_verb(self.cmd.cmd_capacity, self.root, as_json=False, iteration=None,
+                           team="docs")
+        self.assertIn("no iteration current on 2026-11-29 (UTC) for team docs", text)
+
+    def test_the_contract_envelope_validates_and_the_catalog_reads(self):
+        from quenching.mcp import catalog
+        from quenching.specs import contract
+        _, obj = self.call(self.cmd.cmd_capacity, iteration=None, contract="management/v1",
+                           seed=1, trials=20)
+        self.assertEqual(("capacity", []), (obj["kind"], contract.validate(obj)))
+        self.assertEqual("read", catalog.CATALOG["specs_capacity"].cls)
+        _, text = run_verb(self.cmd.cmd_capacity, self.root, as_json=False, iteration=None,
+                           seed=1, trials=50)
+        self.assertIn("never hours", text)
+        self.assertRegex(text, r"\d+% likely to finish the open part in 7d")
+
+
 def setUpModule():
     patcher = mock.patch.object(iterations_mod, "today", return_value=TODAY)
     patcher.start()
