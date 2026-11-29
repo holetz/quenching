@@ -96,12 +96,16 @@ class RunRecord(unittest.TestCase):
         self.assertIn("git_external(verb=\"pr_merge\", url=<url>, spec=<id>, wait=90)`", orchestrator)
         self.assertFalse((path.parent / "git-steward.md").exists())
 
-    def test_orchestrator_reintegrates_the_base_before_verifying_a_sibling(self):
+    def test_orchestrator_verifies_once_and_syncs_at_the_merge(self):
         text = " ".join((pathlib.Path(__file__).resolve().parents[1] / "agents"
                          / "spec-orchestrator.md").read_text().split())
-        rule = text.split("**Re-integrate before you verify:**", 1)[1].split("**Stamp the verdict.**", 1)[0]
+        self.assertNotIn("Re-integrate before you verify", text)
+        rule = text.split("**Verify once, sync at the merge:**", 1)[1].split("**Stamp the verdict.**", 1)[0]
+        self.assertIn("runs once on the head the runner returned", rule)
+        self.assertIn("`merge-state`", rule)
         self.assertIn("the word `conclude`", rule)
-        self.assertIn("spec-verifier runs only on the head that return pushed", rule)
+        self.assertIn("WITHOUT a new spec-verifier", rule)
+        self.assertIn("no explicit clean-merge declaration, run the spec-verifier again", rule)
 
 
 if __name__ == "__main__":
