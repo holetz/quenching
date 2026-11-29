@@ -22,6 +22,11 @@ from quenching.specs.config import (BACKENDS, CONFIG_FILE, CONFIG_KEYS,
                                     load_config)
 
 
+def _iteration_line(item: dict) -> str:
+    window = f", {item['start']}..{item['end']}" if item.get("start") and item.get("end") else ""
+    return f"{item['id']} ({item.get('team') or 'shared'}{window})"
+
+
 def cmd_config(args, root: str, out: Emitter) -> int:
     """The workspace's declared parameters, as data. Exit 0 even with nothing declared —
     a missing config is the normal case, and `doctor` is where a malformed one is judged."""
@@ -43,7 +48,12 @@ def cmd_config(args, root: str, out: Emitter) -> int:
                             if cfg.get("teams") else "(none declared)"),
              "  areas: " + (", ".join(f"{a['id']} ({a.get('team') or 'no team'})"
                                       for a in cfg.get("areas", []))
-                            if cfg.get("areas") else "(none declared)")]
+                            if cfg.get("areas") else "(none declared)"),
+             "  iterations: " + (", ".join(_iteration_line(i) for i in cfg["iterations"])
+                                 if cfg.get("iterations") else "(none declared)"),
+             "  milestones: " + (", ".join(m["id"] + (f" (due {m['due']})" if m.get("due") else "")
+                                           for m in cfg["milestones"])
+                                 if cfg.get("milestones") else "(none declared)")]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
     out.emit(args.json, {"ok": True, **front_fields(root), **cfg}, "\n".join(lines))
@@ -80,9 +90,11 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  remedy="compare it with the keys `cq config schema` lists, "
                                         "or remove it"))
     # The directory of people and teams (`quenching.specs.directory`) and the areas
-    # (`quenching.specs.areas`): the read kept what it
-    # could and named the rest; every issue is a `warn`, the remedy is an edit of the file.
-    for issue in cfg.get("directoryIssues", []) + cfg.get("areaIssues", []):
+    # (`quenching.specs.areas`), the iterations and milestones (`quenching.specs.iterations`):
+    # the read kept what it could and named the rest; every issue is a `warn`, the remedy is an
+    # edit of the file.
+    for issue in (cfg.get("directoryIssues", []) + cfg.get("areaIssues", [])
+                  + cfg.get("planIssues", [])):
         extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
                                  remedy=f"fix `specs.{issue['key']}` in the store branch's "

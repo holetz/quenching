@@ -4,6 +4,9 @@ state, the plan of a spec, the verbs that write and read it, the filters, and th
 `read_iterations`/`read_milestones` never refuse; every state is derived against a given day."""
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -17,6 +20,8 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.specs.commands.doctor import cmd_config, cmd_doctor
+from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.iterations import (azure_iteration_paths, current_iterations,
                                         github_milestone_numbers, iteration_state,
@@ -178,6 +183,64 @@ class ThePlan(unittest.TestCase):
         self.assertIsNone(native_iteration_path({"iteration": "s2"}, paths))
         self.assertEqual(4, native_milestone({"milestone": "r1"}, numbers))
         self.assertIsNone(native_milestone({}, numbers))
+
+
+def run_verb(func, root: str, as_json: bool = False, **flags) -> tuple[int, str]:
+    """One `cmd_*` against `root`: its exit and its stdout."""
+    buf = io.StringIO()
+    args = argparse.Namespace(**{"json": as_json, "contract": None, **flags})
+    with contextlib.redirect_stdout(buf):
+        code = func(args, root, Emitter())
+    return code, buf.getvalue()
+
+
+class TheConfigAndDoctorVerbs(unittest.TestCase):
+    def test_config_shows_both_lists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_repo(tmp, {"teams": [CORE], "iterations": [S1, {"id": "x"}],
+                                    "milestones": [R1, {"id": "y"}]})
+            code, text = run_verb(cmd_config, root)
+            _, raw = run_verb(cmd_config, root, as_json=True)
+        self.assertEqual(0, code)
+        self.assertIn("iterations: s1 (core, 2026-11-16..2026-11-29), x (shared)", text)
+        self.assertIn("milestones: r1 (due 2026-12-15), y", text)
+        self.assertEqual(["s1", "x"], [i["id"] for i in json.loads(raw)["iterations"]])
+
+    def test_config_says_none_declared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, text = run_verb(cmd_config, write_repo(tmp, {}))
+        self.assertIn("iterations: (none declared)", text)
+        self.assertIn("milestones: (none declared)", text)
+
+    def test_doctor_turns_every_plan_issue_into_a_warning(self):
+        declared = {"teams": [CORE],
+                    "iterations": [S1, S1, {"name": "x"}, {**S2, "team": "web"},
+                                   {**D1, "team": "core", "end": "2026-01-01"},
+                                   {"id": "o", "team": "core", "start": "2026-11-20",
+                                    "end": "2026-11-21"}],
+                    "milestones": [R1, R1, {"due": "x"}, {**R0, "due": "soon"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            code, raw = run_verb(cmd_doctor, write_repo(tmp, declared), as_json=True)
+        found = [f for f in json.loads(raw)["findings"]
+                 if f["code"].startswith(("sp-iteration-", "sp-milestone-"))]
+        self.assertEqual(0, code)
+        self.assertEqual({"sp-iteration-duplicate-id", "sp-iteration-malformed",
+                          "sp-iteration-unknown-team", "sp-iteration-bad-dates",
+                          "sp-iteration-overlap", "sp-milestone-duplicate-id",
+                          "sp-milestone-malformed", "sp-milestone-unknown-team",
+                          "sp-milestone-bad-date"}, {f["code"] for f in found})
+        self.assertEqual({"warn"}, {f["severity"] for f in found})
+        self.assertEqual({"specs.iterations", "specs.milestones"},
+                         {f["remedy"].split("`")[1] for f in found})
+
+    def test_doctor_is_silent_on_clean_lists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, raw = run_verb(cmd_doctor, write_repo(tmp, {"teams": [CORE, DOCS],
+                                                           "iterations": [S1, S2, D1],
+                                                           "milestones": [R1, R0]}),
+                              as_json=True)
+        self.assertFalse([f for f in json.loads(raw)["findings"]
+                          if f["code"].startswith(("sp-iteration-", "sp-milestone-"))])
 
 
 if __name__ == "__main__":
