@@ -109,7 +109,7 @@ Acts on the target repository's `.claude/` automation surface.
 | `/quenching-align components` | Converges `.claude/` onto one file per entry point, audits every body against the writing doctrine, rewrites every description. |
 | `/quenching-align status components` | Reports command count, fronts and finding codes for the target automation surface without writing. |
 | `/quenching-components command-new` | Mints or edits ONE command — the structural half, including its `description`. |
-| `/quenching-components command-eval` | Measures whether a command actually teaches anything: with/without runs, graded on evidence. |
+| `/quenching-components command-eval` | Measures whether a skill, rule, hook, agent or `AGENTS.md` line changes the outcome: with/without runs in separate processes (or a declared downgrade), graded on evidence. |
 | `/quenching-components command-retro` | Mines ONE session for what it evidences about ONE command that ran in it — cost, redundancy, bugs. |
 | `/quenching-components agent-new` | Mints or edits ONE subagent definition, scoping tools to the narrowest set and pricing its always-on cost. |
 | `/quenching-components hook-new` | Wires ONE scoped hook — narrowest scope, cheapest handler. Warns by default; blocks only on the human's word. |
