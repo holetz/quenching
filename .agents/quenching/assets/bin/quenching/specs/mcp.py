@@ -337,7 +337,12 @@ def _w_record(args: dict) -> list[str]:
                            "(human after the human confirms)")
         return ["record", _id(args, "spec", True), name,
                 "--set", f"date={date.today().isoformat()}", "--set", f"by={by}"]
-    return ["record", _id(args, "spec", True), name, *_rec_fields(args)]
+    argv = ["record", _id(args, "spec", True), name, *_rec_fields(args)]
+    if args.get("supersede") is not None:
+        if name != "branch":
+            raise ToolArgs("`supersede` moves only `branch.work`")
+        argv += ["--supersede", _text(args, "supersede", True)]
+    return argv
 
 
 def _w_task(args: dict) -> list[str]:
@@ -450,12 +455,15 @@ WRITES: dict[str, tuple] = {
         "the ready gate: with `by` human (the default) it asks the human first and writes date "
         "and by=human after the confirmation; `by` session or orchestrator-forced claims no human "
         f"and writes without asking. {', '.join(FREE_RECORDS)} write without asking. `outcome` "
-        "is not here: `specs_promote` is its one writer.",
+        "is not here: `specs_promote` is its one writer. `supersede` (branch only, the reason) "
+        "moves a recorded `work` to a rebuilt branch given in `fields`.",
         _schema({"spec": SPEC, "name": {"type": "string",
                                          "enum": list(FREE_RECORDS + GATED_RECORDS)},
                  "fields": {"type": "object"},
                  "by": {"type": "string", "enum": list(APPROVED_BY),
-                        "description": "approved only: who decided (default human)"}},
+                        "description": "approved only: who decided (default human)"},
+                 "supersede": {"type": "string",
+                               "description": "branch only: why the branch was rebuilt"}},
                 ["spec", "name"]),
         _w_record, None, _gate_record, _preflight_record),
     "specs_task": (

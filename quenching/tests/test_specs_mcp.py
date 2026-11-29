@@ -353,6 +353,24 @@ class Writes(unittest.TestCase):
         self.assertEqual(self.frontmatter()["buildCost"]["status"], "unavailable")
         self.assertIn("measurements", self.frontmatter()["buildCost"])
 
+    def test_supersede_moves_a_recorded_branch_and_belongs_to_branch_only(self):
+        payload, failed, _ = self.call("specs_record", {
+            "spec": 1, "name": "branch", "fields": {"base": "main", "work": "plan/1-a"}})
+        self.assertFalse(failed, payload)
+        payload, failed, asked = self.call("specs_record", {
+            "spec": 1, "name": "branch", "fields": {"work": "plan/1-a-r2"},
+            "supersede": "rebuilt"})
+        self.assertFalse(failed, payload)
+        self.assertEqual(asked, [])
+        self.assertEqual(self.frontmatter()["branch"],
+                         {"base": "main", "work": "plan/1-a-r2", "supersedes": "plan/1-a",
+                          "reason": "rebuilt"})
+        self.assertEqual(mcp._w_record({"spec": 1, "name": "branch", "fields": {"work": "b"},
+                                        "supersede": "why"})[-2:], ["--supersede", "why"])
+        payload, failed, _ = self.call("specs_record", {
+            "spec": 1, "name": "pr", "fields": {"number": "1"}, "supersede": "why"})
+        self.assertEqual((failed, payload["code"]), (True, "mcp-bad-arguments"))
+
     def test_outcome_is_not_a_specs_record_because_promote_is_its_one_writer(self):
         payload, failed, _ = self.call("specs_record", {"spec": 1, "name": "outcome",
                                                         "fields": {"outcome": "done"}})
