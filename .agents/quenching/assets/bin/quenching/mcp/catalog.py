@@ -104,6 +104,8 @@ CATALOG: dict[str, Row] = {
     # Who answers for a spec and where it sits (spec 752).
     **_rows("specs", "write", "team", "area", "owner", "assignees"),
     **_rows("specs", "read", "areas"),
+    # Which iteration a spec is committed to and which milestone it delivers (spec 753).
+    **_rows("specs", "write", "iteration", "milestone"),
     # `--out` would write a file from a read tool: the artifact comes back in the payload.
     "specs_artifact_read": Row("specs", ("artifact", "read"), "read", hidden=frozenset({"out"})),
     **_rows("specs", "write", "reconcile", "tags", "verification", "artifact write"),

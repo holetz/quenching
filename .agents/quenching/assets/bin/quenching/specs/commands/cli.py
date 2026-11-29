@@ -228,6 +228,19 @@ def _add_section_and_fields(sub) -> None:
                             help="write the area inferred from the tasks' `files:`")
         sp.set_defaults(field=field)
 
+    # The plan of a spec (spec 753): checked against `specs.iterations`/`specs.milestones`.
+    for field, value_help in (
+        ("iteration", "omit to read; an iteration id of `specs.iterations`, or @current (the "
+                      "current iteration of the spec's team) to set"),
+        ("milestone", "omit to read; a milestone id of `specs.milestones` to set"),
+    ):
+        sp = add_json(sub.add_parser(field, help=f"read or set ONE spec's `{field}` — checked "
+                                                 f"against the store's {field}s"))
+        sp.add_argument("spec")
+        sp.add_argument("value", nargs="?", help=value_help)
+        sp.add_argument("--clear", action="store_true", help=f"remove `{field}:` from the spec")
+        sp.set_defaults(field=field)
+
 
 def _add_record_promote_task(sub) -> None:
     sp = add_json(sub.add_parser("record", help="read or merge ONE frontmatter record"))
@@ -568,6 +581,8 @@ DISPATCH: dict = _LazyDispatch({
     "area": "quenching.specs.commands.scope:cmd_scope_field",
     "owner": "quenching.specs.commands.scope:cmd_scope_field",
     "assignees": "quenching.specs.commands.scope:cmd_scope_field",
+    "iteration": "quenching.specs.commands.plan:cmd_plan_field",
+    "milestone": "quenching.specs.commands.plan:cmd_plan_field",
     "start": "quenching.specs.commands.fields:cmd_field",
     "target": "quenching.specs.commands.fields:cmd_field",
     "end": "quenching.specs.commands.fields:cmd_field",

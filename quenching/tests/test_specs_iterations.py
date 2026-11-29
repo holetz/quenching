@@ -20,6 +20,10 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.specs import activity
+from quenching.specs import iterations as iterations_mod
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import plan as plan_mod
 from quenching.specs.commands.doctor import cmd_config, cmd_doctor
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
@@ -241,6 +245,101 @@ class TheConfigAndDoctorVerbs(unittest.TestCase):
                               as_json=True)
         self.assertFalse([f for f in json.loads(raw)["findings"]
                           if f["code"].startswith(("sp-iteration-", "sp-milestone-"))])
+
+
+DOC = ("---\ntitle: Plan\ndate: 2026-11-29\nteam: core\n---\n\n# Plan\n\n## Problem\n\nP.\n\n"
+       "## Tasks\n\n- [ ] 1.1 T\n      files: pkg/a.py\n")
+DIRECTORY = {"teams": [CORE, DOCS], "iterations": [S1, S2, D1], "milestones": [R1, R0]}
+
+
+class Fixture(unittest.TestCase):
+    """A memory store holding spec 1 (team core), a repository declaring the plan, and today
+    pinned to 2026-11-29 (s1 and d1 current)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = write_repo(self.tmp.name, DIRECTORY)
+        self.backend = MemoryBackend()
+        self.backend.create_spec("plans", DOC)
+        for target, value in self.patches():
+            patcher = mock.patch.object(*target, **value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def patches(self):
+        yield (plan_mod, "open_backend"), {"return_value": (self.backend, None)}
+        yield (iterations_mod, "today"), {"return_value": TODAY}
+
+    def run_field(self, field: str, value=None, spec="1", **flags) -> tuple[int, dict]:
+        code, raw = run_verb(plan_mod.cmd_plan_field, self.root, as_json=True, field=field,
+                             spec=spec, value=value, **{"clear": False, **flags})
+        return code, json.loads(raw)
+
+    def fm(self, spec=1) -> dict:
+        return self.backend.read_spec(spec)[0]["frontmatter"]
+
+
+class TheSetters(Fixture):
+    def test_a_read_carries_the_declared_value_and_the_plan(self):
+        self.run_field("iteration", "s1")
+        code, obj = self.run_field("iteration")
+        self.assertEqual((0, "s1", "current", "2026-11-29"),
+                         (code, obj["iteration"], obj["plan"]["iterationState"],
+                          obj["plan"]["iterationEnd"]))
+        _, text = run_verb(plan_mod.cmd_plan_field, self.root, field="iteration", spec="1",
+                           value=None, clear=False)
+        self.assertIn("iteration: s1  (2026-11-16..2026-11-29, current)", text)
+
+    def test_each_field_writes_and_clears(self):
+        self.assertEqual(0, self.run_field("iteration", "s2")[0])
+        self.assertEqual(0, self.run_field("milestone", "r1")[0])
+        self.assertEqual(("s2", "r1"), (self.fm()["iteration"], self.fm()["milestone"]))
+        code, obj = self.run_field("milestone", clear=True)
+        self.assertEqual((0, "r1"), (code, obj["previous"]))
+        self.assertNotIn("milestone", self.fm())
+
+    def test_current_is_the_current_iteration_of_the_spec_team(self):
+        code, obj = self.run_field("iteration", "@current")
+        self.assertEqual((0, "s1"), (code, obj["iteration"]))
+        self.assertEqual("s1", self.fm()["iteration"])
+
+    def test_current_refuses_without_exactly_one(self):
+        self.backend.create_spec("plans", DOC.replace("team: core", "team: web"))
+        code, obj = self.run_field("iteration", "@current", spec="2")
+        self.assertEqual((2, "sp-iteration-not-current", []),
+                         (code, obj["code"], obj["candidates"]))
+        self.assertNotIn("iteration", self.fm(2))
+
+    def test_a_value_outside_the_config_refuses(self):
+        for field, code in (("iteration", "sp-unknown-iteration"),
+                            ("milestone", "sp-unknown-milestone")):
+            with self.subTest(field=field):
+                exit_code, obj = self.run_field(field, "ghost")
+                self.assertEqual((2, code, "ghost"), (exit_code, obj["code"], obj["given"]))
+        self.assertNotIn("iteration", self.fm())
+
+    def test_another_team_iteration_is_written_with_a_warning(self):
+        code, obj = self.run_field("iteration", "d1")
+        self.assertEqual((0, True, "docs"), (code, obj["teamMismatch"], obj["iterationTeam"]))
+        self.assertEqual("d1", self.fm()["iteration"])
+        self.assertNotIn("teamMismatch", self.run_field("iteration", "s2")[1])
+
+    def test_value_and_clear_together_refuse(self):
+        self.assertEqual("sp-scope-conflict",
+                         self.run_field("iteration", "s1", clear=True)[1]["code"])
+
+    def test_the_write_is_a_field_event(self):
+        before = self.backend.docs[1][1]
+        self.run_field("iteration", "s1")
+        [(kind, fields, scope)] = activity.diff_events(before, self.backend.docs[1][1],
+                                                        "plans", "plans")
+        self.assertEqual(("field", ["iteration"], {"team": "core"}), (kind, fields, scope))
+
+    def test_the_verbs_are_published_as_writes(self):
+        from quenching.mcp.catalog import CATALOG
+        self.assertEqual({"write"}, {CATALOG[f"specs_{f}"].cls for f in ("iteration",
+                                                                           "milestone")})
 
 
 if __name__ == "__main__":
