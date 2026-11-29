@@ -64,6 +64,10 @@ prompt = args[args.index("--setting-sources") + 2] if isolated else args[-1]
 if prompt.startswith("/quenching-align") and not prompt.startswith("/quenching-align status"):
     # The align follows the front's reference inline (ADR 0023).
     tool, data = "Read", {"file_path": str(cwd / ".agents/quenching/references/knowledge-align/align.md")}
+    if os.environ.get("ALIGN_CAP"):
+        # The session ran, but hit the turn cap before it reached the front.
+        tool, data = "Read", {"file_path": str(cwd / "README.md")}
+        print(json.dumps({"type": "result", "subtype": "error_max_turns"}, separators=(",", ":")))
 elif prompt.startswith("/quenching-"):
     tool, data = "Read", {"file_path": str(cwd / ".agents/quenching/references/selftest.md")}
 else:
@@ -80,7 +84,7 @@ print(json.dumps({"message": {"content": [{"type": "tool_use", "name": tool, "in
 
 
 class FunctionalSessionIsolation(unittest.TestCase):
-    def run_harness(self, *, foreign=False, registry="valid"):
+    def run_harness(self, *, foreign=False, registry="valid", align_cap=False):
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)
             write_fake_claude(folder)
@@ -98,6 +102,9 @@ class FunctionalSessionIsolation(unittest.TestCase):
             env.pop("FOREIGN_PLUGIN", None)
             if foreign:
                 env["FOREIGN_PLUGIN"] = "1"
+            env.pop("ALIGN_CAP", None)
+            if align_cap:
+                env["ALIGN_CAP"] = "1"
             # The harness compares the spec-store refs of the repository it measures before and
             # after the routing probes. Pointing it at the shared checkout would race with any
             # parallel test (pytest-xdist) that moves a ref there, so measure a private copy.
@@ -130,6 +137,12 @@ class FunctionalSessionIsolation(unittest.TestCase):
                 run, _ = self.run_harness(registry=registry)
                 self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
                 self.assertIn("nothing could be measured", run.stdout)
+
+    def test_one_inconclusive_assertion_beside_passing_ones_is_not_a_pass(self):
+        run, _ = self.run_harness(align_cap=True)
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn("SKIP   invoked no retired plugin-namespaced skill name", run.stdout)
+        self.assertIn("2 assertion(s) inconclusive", run.stdout)
 
     def test_selfcheck_rejects_an_unfiltered_session(self):
         with tempfile.TemporaryDirectory() as tmp:
