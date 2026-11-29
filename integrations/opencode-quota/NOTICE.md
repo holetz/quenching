@@ -26,4 +26,5 @@ brought over by hand, as a change of this repository, and recorded below.
 | One destination, `https://api.anthropic.com/api/oauth/usage`, with `redirect: "error"`, a 5 s timeout and a reply reused for at least 60 s | the network surface a security review can read in one file (`src/fetch.ts`) |
 | Settings come from `shared.quota` through `cq config show --effective`; the band speaks the `Language:` of `AGENTS.md` | values the repository controls, in its layered configuration, and quenching's conversation-language contract |
 | The band is `5h ▓▓░░ 35% ↻ 2h30 · semana ▓░░░ 17% ↻ qui 13h`, a `ComposerPill` on Desktop and the `prompt.footer.status` slot on the TUI | one line beside the cache band, coloured by `shared.quota` thresholds |
+| The Desktop pill's label is the compact `5h 35% ↻2h30 · 7d 17% ↻qui 13h`, the full band heading its menu | the host truncates a pill's label at a fixed width a plugin cannot change |
 | Usage Credits and the Fable weekly window are not shown; Sonnet and Opus weeks go to the detail | the band carries the two windows that stop a session |
