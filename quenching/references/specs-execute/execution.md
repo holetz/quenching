@@ -28,6 +28,19 @@ that was already sitting in the tree. The offer is to commit or stash first; the
 override and proceed, in which case the first commit will carry the pre-existing changes and the
 report must say so.
 
+**One dirty tree is not contamination: the interrupted attempt of the next task.** When every
+path `git status --porcelain` lists falls inside the `files:` of the next open task
+(`specs_read(verb="next")`) plus what the deploy regenerates from them — the mirrors under
+`.agents/`, `.claude/`, `.opencode/` and the deploy manifest, the set
+[artifacts.md](.agents/quenching/references/specs-develop/artifacts.md) §Execution metadata already treats as implicit — the
+diff is a run that died before its commit, and it belongs to that task. Adopt it as the task's
+attempt, with no WIP commit, no stash and no question: record
+`specs_write(verb="discover", spec=<id>, text="decision: adopted interrupted attempt of <task>: <paths>")`,
+then enter the loop for that task from its `verify:` — a red there is the attempt still unfinished,
+never a pre-existing error — through the self-review and the commit. The baseline that needs a tree
+with no code yet does not run over an adopted attempt; the report says so. A single path outside
+that set keeps the refusal above.
+
 Not a git repo → no isolation, no commits. Say that once, run the rest of the loop normally, and
 never `git init` a repo on the human's behalf.
 
