@@ -148,6 +148,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--path", action="append", default=[], metavar="PATH",
                     help="limit to this path; repeat for each")
     sp.add_argument("--max-count", type=int, default=50, metavar="N", help="log: commits shown")
+    sp.add_argument("--name-only", action="store_true",
+                    help="diff and log: list the changed paths (payload `paths`); a revision git "
+                         "refuses answers ok: false")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("push", help="push one local branch to one remote under its own name, "

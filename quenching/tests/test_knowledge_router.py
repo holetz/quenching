@@ -55,6 +55,18 @@ class KnowledgeRouter(unittest.TestCase):
                     cmd = tool.strip()
                     self.assertTrue(covered(cmd, granted), cmd)
 
+    def test_the_since_ref_is_resolved_by_a_cq_verb_never_raw_git(self):
+        """`--desde` once ran `git rev-parse` with no git grant and degraded to the full run."""
+        for flow in ("documentation-produce", "documentation-plan"):
+            with self.subTest(flow=flow):
+                ref = (ROUTER.parent / "references" / f"{flow}.md").read_text(encoding="utf-8")
+                tools = re.search(r"^allowed-tools: (.*)$", ref, re.M).group(1)
+                self.assertNotIn("Bash(git", tools)
+                self.assertNotIn("git rev-parse", ref)
+                self.assertIn('git_read(verb="history_diff", revs=["<ref>"], name_only=true)', ref)
+        produce = (ROUTER.parent / "references" / "documentation-produce.md").read_text(encoding="utf-8")
+        self.assertIn("never an invalid ref", produce)
+
 
 if __name__ == "__main__":
     unittest.main()
