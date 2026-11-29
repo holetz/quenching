@@ -14,7 +14,7 @@ repository declares. Derived from [cache-maxxing](https://github.com/5m0k3/cache
 
 | Surface | What it shows |
 | --- | --- |
-| OpenCode Desktop | a `ComposerPill` above the composer: light, text, and menu rows for **handoff**, **stats** and **hide**; sending on a 🔴 chat warns once |
+| OpenCode Desktop | a `ComposerPill` above the composer: light, a compact label (`42 min · $0.12 · 208K/1M`, because the host truncates a pill's label at a fixed width), the full line heading its menu, and menu rows for **handoff**, **stats** and **hide**; sending on a 🔴 chat warns once |
 | OpenCode TUI | the same band in the composer's top slot |
 
 Provider with **implicit** caching (OpenAI, Gemini, gateways with no breakpoints): a reduced band,
@@ -22,8 +22,8 @@ size and next-message cost only, with no countdown and no expiry light.
 
 ## What it reaches
 
-`cq` by fixed argv and no shell, at most two at a time (found as the vitrine does: the project's
-`.agents/quenching/bin/cq`, the plugin checkout's, then `PATH`): `config show --effective`,
+`cq` by fixed argv and no shell, at most two at a time (found as the vitrine does, never the project's own
+`.agents/quenching/bin/cq`: `QUENCHING_CQ`, the plugin checkout's, then `PATH`): `config show --effective`,
 `specs handoff facts|write` and `components session cache --harness opencode --usd`. The only network
 is the one Haiku call a handoff makes, through `ctx.experimental.generate.text`. It stores, per chat,
 the time of the last reply, the chat's size and model, never its text.

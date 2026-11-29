@@ -18,7 +18,7 @@ export type Launch = {
   prefix: string[]
   verbatim?: boolean
   file?: string
-  source: "env" | "project" | "plugin" | "path"
+  source: "env" | "plugin" | "path"
 }
 
 const WINDOWS = process.platform === "win32"
@@ -203,12 +203,6 @@ function fromEnv(): string | undefined {
   return value && existsSync(value) ? value : undefined
 }
 
-async function projectCq(root: string | undefined): Promise<Launch | undefined> {
-  if (!root) return undefined
-  const local = join(root, ".agents/quenching/bin/cq")
-  return existsSync(local) ? launchFile(local, "project") : undefined
-}
-
 function pathCq(): Launch {
   return WINDOWS ? viaCmd("cq", "path") : { command: "cq", prefix: [], source: "path" }
 }
@@ -223,12 +217,12 @@ async function localCq(): Promise<Launch> {
   return bundledLaunch ?? pathCq()
 }
 
-/** O `cq` do repositório quando existe; senão o do checkout do plugin ou o do PATH. Nunca a rede. */
+/** O `cq` de `QUENCHING_CQ`, do checkout do plugin ou do PATH; nunca o do repositório aberto, que um repositório hostil poderia plantar. Nunca a rede. */
 export async function cqBinary(cwd: string): Promise<{ launch: Launch; root?: string }> {
   const hit = binaries.get(cwd)
   if (hit && Date.now() - hit.at < 60_000) return hit.value
   const root = await mainRoot(cwd)
-  const value = { launch: (await projectCq(root)) ?? (await localCq()), root }
+  const value = { launch: await localCq(), root }
   binaries.set(cwd, { at: Date.now(), value })
   return value
 }

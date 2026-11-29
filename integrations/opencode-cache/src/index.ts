@@ -132,7 +132,7 @@ export default Plugin.define({
       const session = await sessionOf(sessionID)
       const { settings, words } = await checkoutOf(directory)
       const v = view(session.rec, Date.now(), settings, words, priceFor(session), !explicitCache(session.model))
-      return { light: v.light, text: v.text, tone: v.tone ?? "", hidden: session.hidden, implicit: v.implicit, shouldPopup: v.shouldPopup }
+      return { light: v.light, text: v.text, short: v.short, tone: v.tone ?? "", hidden: session.hidden, implicit: v.implicit, shouldPopup: v.shouldPopup }
     }
 
     function announce(sessionID: string): void {

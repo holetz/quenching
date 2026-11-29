@@ -1,8 +1,8 @@
 // The plugin's only child process: `cq config show --effective --json`, by fixed argv and without a
 // shell. Discovery and launch are cut from integrations/opencode-vitrine/src/cq.ts, without the
-// remote release, the deploy, `git` or any other verb: the project's `.agents/quenching/bin/cq`
-// (found by walking up from the session's directory), then `QUENCHING_CQ`, then this checkout's
-// own `quenching/assets/bin/cq`, then `cq` on PATH.
+// remote release, the deploy, `git` or any other verb: `QUENCHING_CQ`, then this checkout's own
+// `quenching/assets/bin/cq`, then `cq` on PATH. Never the launcher the open project deploys:
+// a hostile repository could plant it.
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -61,14 +61,6 @@ function launchFile(file: string): Launch | undefined {
   return { command: file, prefix: [], file }
 }
 
-function projectCq(directory: string): string | undefined {
-  for (let dir = directory; ; dir = dirname(dir)) {
-    const file = join(dir, ".agents", "quenching", "bin", "cq")
-    if (existsSync(file)) return file
-    if (dirname(dir) === dir) return undefined
-  }
-}
-
 function pluginCq(): string | undefined {
   const file = fileURLToPath(new URL("../../../quenching/assets/bin/cq", import.meta.url))
   return existsSync(file) ? file : undefined
@@ -76,7 +68,7 @@ function pluginCq(): string | undefined {
 
 function launchFor(directory: string): Launch {
   const env = process.env.QUENCHING_CQ?.trim()
-  for (const file of [projectCq(directory), env && existsSync(env) ? env : undefined, pluginCq()]) {
+  for (const file of [env && existsSync(env) ? env : undefined, pluginCq()]) {
     const launch = file ? launchFile(file) : undefined
     if (launch) return launch
   }

@@ -3,13 +3,13 @@
 // into the text and tone the pill draws. Every decision is the shared core's (`./core`).
 import type { Rec } from './core/types.ts'
 import type { Words } from './core/i18n.ts'
-import { costs, decide, money, priceOf, tokens, ttlFromUsage } from './core/logic.ts'
+import { clock, costs, decide, money, priceOf, tokens, ttlFromUsage } from './core/logic.ts'
 import type { PriceSource, Settings, Light } from './core/logic.ts'
 
 export type ModelRef = { id: string; providerID: string }
 export type Usage = { input: number; output: number; cache: { read: number; write: number } }
 export type Tone = 'success' | 'warning' | 'danger'
-export type View = { light: Light | 'none'; text: string; tone?: Tone; shouldPopup: boolean; implicit: boolean }
+export type View = { light: Light | 'none'; text: string; short: string; tone?: Tone; shouldPopup: boolean; implicit: boolean }
 
 /** 'anthropic/claude-opus-4.5' → 'anthropic/claude-opus-4-5': the table's spelling. */
 export const normModel = (id: string) => id.toLowerCase().replace(/(\d)\.(\d)/g, '$1-$2')
@@ -79,12 +79,36 @@ function reduced(rec: Rec, w: Words, price: PriceSource, s: Settings): string {
   return `ℹ️ ${ctx}${next}`
 }
 
+/** `cache expired` → `expired`, `cache zerado (chat compactado)` → `zerado`: the core's own words, cut. */
+const bare = (phrase: string) => phrase.replace(/^cache\s+/i, '').replace(/\s*\(.*\)$/, '')
+
+/**
+ * The Desktop pill's label: `42 min · $0.12 · 208K/1M`. The host truncates a pill's label at a fixed
+ * width a plugin cannot change, so the light's emoji (the icon's tone carries it) and the
+ * recommendation give way; the full band stays in the pill's `title`.
+ */
+export function pillText(rec: Rec | null, now: number, s: Settings, w: Words, price: PriceSource = priceOf, implicit = false): string {
+  if (!rec) return 'cache —'
+  const c = costs(rec, price)
+  const dollars = s.costStyle === 'dollars' && c !== null
+  const r = c && c.warm > 0 ? Math.round(c.cold / c.warm) : null
+  const times = r && r >= 2 ? `${r}×` : ''
+  const ctx = rec.window ? `${tokens(rec.prefix)}/${tokens(rec.window)}` : tokens(rec.prefix)
+  const join = (...parts: string[]) => parts.filter(Boolean).join(' · ')
+  if (implicit) return join(ctx, dollars ? money(c.warm) : '')
+  const left = rec.at + rec.ttlMin * 60_000 - now
+  if (left <= 0 || rec.resetBy) return join(bare(rec.resetBy ? w.reset[rec.resetBy] : w.expired), dollars ? money(c.cold) : times, ctx)
+  if (rec.ttlMin >= 60 && left <= s.warnMinutes * 60_000) return join(clock(left), dollars ? `${money(c.warm)}→${money(c.cold)}` : times, ctx)
+  return join(`${Math.ceil(left / 60_000)} min`, dollars ? money(c.warm) : '', ctx)
+}
+
 export function view(rec: Rec | null, now: number, s: Settings, w: Words, price: PriceSource = priceOf, implicit = false): View {
-  if (!rec) return { light: 'none', text: w.waiting, shouldPopup: false, implicit }
+  const short = pillText(rec, now, s, w, price, implicit)
+  if (!rec) return { light: 'none', text: w.waiting, short, shouldPopup: false, implicit }
   // no light: a green or red here would claim a lifetime the provider never promised
-  if (implicit) return { light: 'none', text: reduced(rec, w, price, s), shouldPopup: false, implicit }
+  if (implicit) return { light: 'none', text: reduced(rec, w, price, s), short, shouldPopup: false, implicit }
   const v = decide(rec, now, s, w, price)
-  return { light: v.light, text: v.text, tone: toneOf(v.light), shouldPopup: v.shouldPopup, implicit }
+  return { light: v.light, text: v.text, short, tone: toneOf(v.light), shouldPopup: v.shouldPopup, implicit }
 }
 
 /** Milliseconds until the cache runs out; null when there is nothing to time. */

@@ -70,10 +70,11 @@ export default Plugin.define({
           { id: "hide", label: "Hide", icon: "outline-eye-slash", run: () => act.toggle(sessionID, directory) },
         ]
         return {
-          label: band.text,
+          label: band.short,
           icon: ICON[(band.light as Light) in ICON ? (band.light as Light) : "none"],
           tone: band.tone ? (band.tone as "success" | "warning" | "danger") : undefined,
-          title: "quenching-cache",
+          // The host truncates the label at a fixed width; the full band, recommendation included, heads the menu.
+          title: band.text,
           rows,
         }
       },
