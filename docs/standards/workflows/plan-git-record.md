@@ -455,7 +455,8 @@ through `cq git worktree release` — detached at the base, re-locked as free un
 available`, its merged branch deleted with `-d` — and never removes the directory. A free slot keeps
 that pool lock: `git worktree remove` without `-f -f` refuses a locked tree, so a client's own
 cleanup never deletes the warm `.venv`. The removal `cq git prune --worktree` performs unlocks a
-free slot first, on the fresh report, and puts the pool lock back if the removal fails. The release moves every file under the slot's
+free slot first, on the fresh report, and puts the pool lock back if the removal fails; a free slot
+that already carries no lock is removed as it stands, and a failed removal leaves it unlocked. The release moves every file under the slot's
 `.quenching/handoff/` to the same place in the main checkout; a name already taken there gets a
 `-<slot>-<n>` suffix, so a handoff is never overwritten and never discarded.
 
