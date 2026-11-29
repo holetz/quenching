@@ -260,7 +260,8 @@ for _name, _en, _pt in (
         ("iterations", "Iterations", "Iterações"),
         ("milestones", "Milestones", "Marcos"),
         ("classesOfService", "Classes of service", "Classes de serviço"),
-        ("flow", "Flow and forecast", "Fluxo e previsão")):
+        ("flow", "Flow and forecast", "Fluxo e previsão"),
+        ("rolePolicy", "Role policy", "Política de papéis")):
     _k(f"specs.{_name}", "object", None, "specs", "project", "cq specs",
        (_en, "A structured catalog; edit in the file."),
        (_pt, "Um catálogo estruturado; edite no arquivo."))

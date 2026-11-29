@@ -52,5 +52,39 @@
     "trials": 2000
   },
   "flowIssues": [],
+  "rolePolicy": {
+    "mode": "enforce",
+    "agents": "allow",
+    "actions": {
+      "capture": [
+        "po",
+        "agilist",
+        "dev",
+        "reviewer"
+      ],
+      "prioritize": [
+        "po",
+        "agilist"
+      ],
+      "approve": [
+        "po",
+        "agilist"
+      ],
+      "plan": [
+        "po",
+        "agilist"
+      ],
+      "scope": [
+        "po",
+        "agilist"
+      ],
+      "assign": [
+        "po",
+        "agilist",
+        "dev"
+      ]
+    }
+  },
+  "roleIssues": [],
   "legacyPath": null
 }

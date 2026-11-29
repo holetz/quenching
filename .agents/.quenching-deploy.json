@@ -500,6 +500,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/roles.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/schema.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/service.py": "source",
