@@ -74,6 +74,7 @@ class ClientContract(unittest.TestCase):
         self.assertIn("quenching", servers)
         self.assertEqual(["mcp"], servers["quenching"]["args"][-1:])
         self.assertTrue(servers["quenching"]["command"])
+        self.assertEqual("stdio", servers["quenching"]["type"])
 
     def test_the_settings_file_approves_the_server_by_name(self):
         settings = self.read(".claude/settings.json")

@@ -177,7 +177,9 @@ grant is `Bash(.agents/quenching/bin/cq:*)`.
 Deploy always registers the whole quenching MCP server, with no declaration. It writes the
 `quenching` entry into one file per selected harness — `.mcp.json` for `claude` (which the GitHub
 Copilot harness reads too), `.codex/config.toml` for `codex` (a `[mcp_servers.quenching]` table with
-`command` and `args`), `opencode.json` for `opencode` — with
+`command` and `args`), `opencode.json` for `opencode` — the `.mcp.json` entry declares
+`"type": "stdio"` (the portable form the Copilot harness lists), and `.vscode/mcp.json` is not
+written because the Copilot harness reads `.mcp.json` and the Local form is deprecated — with
 the same argv: `<command...> .agents/quenching/assets/bin/cq mcp`, every catalogued tool of the
 pillars present. `shared.mcp` (`{mount: "all"|"specs"|"core"|<pillars>, command: [...]}`, see
 [plugin-configuration.md](../workflows/plugin-configuration.md#the-sharedmcp-block)) only overrides

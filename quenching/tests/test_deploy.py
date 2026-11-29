@@ -718,7 +718,7 @@ class Deploy(unittest.TestCase):
         code, payload = self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(0, code, payload)
         claude = json.loads((self.target / ".mcp.json").read_text())
-        self.assertEqual({"command": "/opt/py/bin/python3",
+        self.assertEqual({"type": "stdio", "command": "/opt/py/bin/python3",
                           "args": [".agents/quenching/assets/bin/cq", "mcp"]},
                          claude["mcpServers"]["quenching"])
         codex = (self.target / ".codex/config.toml").read_text()
