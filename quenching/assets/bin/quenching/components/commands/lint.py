@@ -19,7 +19,7 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.cq_calls import check_cq_calls, extract_calls
 from quenching.components.hooks import hook_ladder_findings
 from quenching.components import mcp_citations
-from quenching.components.surface import (COMMANDS_DIR, REFERENCES_DIR, SKILL_FILE,
+from quenching.components.surface import (AGENTS_DIR, COMMANDS_DIR, REFERENCES_DIR, SKILL_FILE,
                                           SURFACE_MISSING,
                                           _quoted_phrases, agent_definitions,
                                           body_after_frontmatter, discover_commands,
@@ -1189,7 +1189,7 @@ def surface_root_of(base: str, root: str) -> str:
 def source_behind(root: str) -> str | None:
     """The source of quenching beside a deployed `.agents/` surface, else `None`: in the repo that
     builds quenching, a bare lint reads what was changed, never the copy the deploy left behind."""
-    if os.path.basename(os.path.normpath(root)) != ".agents":
+    if os.path.basename(os.path.normpath(root)) != AGENTS_DIR:
         return None
     source = os.path.join(os.path.dirname(os.path.abspath(root)), "quenching")
     return source if plugin_prefix(source) == "quenching" else None
