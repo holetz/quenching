@@ -39,6 +39,11 @@ class EconomyModeTests(unittest.TestCase):
         self.assertIn("quenching/agents/spec-orchestrator.md", body)
         self.assertIn("acceptance only on a spec-verifier PASS", body)
 
+    def test_economy_verifies_once_and_syncs_at_the_merge(self):
+        body = " ".join(text().split())
+        self.assertIn("verify once, sync at the merge", body)
+        self.assertIn("the runner goes back with `conclude`", body)
+
     def test_launches_still_counted_and_no_new_grant(self):
         body = text()
         self.assertIn("Every launch counts in `launches`", body)
