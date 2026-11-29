@@ -27,8 +27,9 @@ do GitHub.
 
 ## Pré-requisito
 
-`cq` no `PATH`. O `cq deploy` instala o lançador em `.agents/quenching/bin/cq` sem pô-lo no `PATH`, então
-deixar um `cq` alcançável fica com quem instala o HUD. Sem `cq` a faixa some, sem erro.
+`cq` no `PATH`, instalado com `uv tool install` (o entry point `cq` de `quenching/pyproject.toml`). O HUD nunca executa o
+lançador do repositório aberto (`.agents/quenching/bin/cq`): um repositório hostil poderia plantá-lo, e o plugin roda em
+qualquer pasta. Sem `cq` alcançável (exceção ou exit 127) a faixa mostra `spec <id> · cq fora do PATH`, em vez de sumir.
 
 ## Instalação
 
