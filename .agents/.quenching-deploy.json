@@ -362,6 +362,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/activity.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/areas.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/backends/__init__.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/azure.py": "source",

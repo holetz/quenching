@@ -1,0 +1,217 @@
+"""The monorepo's areas and a spec's scope (spec 752): the read, its issues, the glob, the
+inference, the effective scope, the verbs that write it, and the filters that read it.
+
+`read_areas` never refuses; the area of a spec is declared or inferred from its tasks' `files:`;
+`team` falls back to the owning team of the area."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.specs.areas import (area_of_path, glob_match, infer_area, read_areas,
+                                   resolve_person, scope_matches, spec_paths, spec_scope)
+from quenching.specs.config import load_config
+
+ANA = {"id": "ana", "name": "Ana Souza", "handles": {"github": "ana-gh"}, "roles": ["po"]}
+BIA = {"id": "bia", "name": "Bia Lima", "handles": {"github": "bialima"}, "roles": ["dev"]}
+CORE = {"id": "core", "name": "Core", "members": ["ana", "bia"], "areas": ["cli"]}
+DOCS = {"id": "docs", "name": "Docs", "members": ["ana"]}
+CLI = {"id": "cli", "globs": ["quenching/assets/bin/**"]}
+SPECS = {"id": "specs", "globs": ["quenching/assets/bin/quenching/specs/"], "team": "core"}
+KNOW = {"id": "knowledge", "globs": ["docs/**/*.md"], "team": "docs"}
+
+
+def codes(issues: list[dict]) -> list[str]:
+    return [i["code"] for i in issues]
+
+
+def write_repo(tmp: str, specs: dict, backend: str | None = None) -> str:
+    os.makedirs(os.path.join(tmp, ".agents"))
+    document = {"specs": specs, **({"backend": backend} if backend else {})}
+    with open(os.path.join(tmp, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
+        json.dump(document, fh)
+    return tmp
+
+
+def info_of(files: list[list[str]], fm: dict | None = None, impact: str = "") -> dict:
+    return {"frontmatter": fm or {}, "tasks": [{"files": f} for f in files],
+            "sections": {"Impact": {"body": impact}} if impact else {}}
+
+
+class TheRead(unittest.TestCase):
+    def test_a_clean_list_reads_as_declared_and_the_listing_team_owns_an_ownerless_area(self):
+        areas, issues = read_areas({"areas": [CLI, SPECS]}, [CORE])
+        self.assertEqual([], issues)
+        self.assertEqual(["core", "core"], [a["team"] for a in areas])
+
+    def test_nothing_declared_is_empty_and_silent_even_with_team_areas(self):
+        self.assertEqual(([], []), read_areas({}, [CORE]))
+
+    def test_malformed_and_duplicate_entries_are_dropped_and_reported(self):
+        areas, issues = read_areas({"areas": [CLI, {"id": "x"}, "y", {**CLI, "globs": ["z"]}]},
+                                   [])
+        self.assertEqual(["cli"], [a["id"] for a in areas])
+        self.assertEqual(["sp-area-malformed", "sp-area-malformed", "sp-area-duplicate-id"],
+                         codes(issues))
+        self.assertEqual(["sp-area-malformed"], codes(read_areas({"areas": {}}, [])[1]))
+
+    def test_an_unknown_team_is_kept_and_reported(self):
+        areas, issues = read_areas({"areas": [{**CLI, "team": "ghost"}]}, [CORE])
+        self.assertEqual("ghost", areas[0]["team"])
+        self.assertIn("sp-area-unknown-team", codes(issues))
+
+    def test_a_team_listing_an_undeclared_area_is_reported(self):
+        _, issues = read_areas({"areas": [KNOW]}, [CORE, DOCS])
+        self.assertEqual(["sp-team-unknown-area"], codes(issues))
+        self.assertEqual("cli", issues[0]["area"])
+
+    def test_a_team_listing_an_area_another_team_owns_is_a_conflict(self):
+        _, issues = read_areas({"areas": [{**CLI, "team": "docs"}]}, [CORE, DOCS])
+        self.assertEqual(["sp-area-team-conflict"], codes(issues))
+
+    def test_two_teams_listing_an_ownerless_area_leave_it_without_a_team(self):
+        areas, issues = read_areas({"areas": [CLI]}, [CORE, {**DOCS, "areas": ["cli"]}])
+        self.assertIsNone(areas[0]["team"])
+        self.assertEqual(["sp-area-team-conflict"], codes(issues))
+
+    def test_an_unknown_key_survives_because_the_entity_is_open(self):
+        areas, _ = read_areas({"areas": [{**CLI, "name": "CLI", "wip": 3}]}, [])
+        self.assertEqual(("CLI", 3), (areas[0]["name"], areas[0]["wip"]))
+
+
+class TheConfig(unittest.TestCase):
+    def test_the_repository_file_declares_the_areas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(write_repo(tmp, {"teams": [CORE], "areas": [CLI, CLI]}))
+        self.assertEqual(["cli"], [a["id"] for a in cfg["areas"]])
+        self.assertEqual(["sp-area-duplicate-id"], codes(cfg["areaIssues"]))
+
+    def test_the_branch_store_replaces_the_repository_value(self):
+        from quenching.specs.backends import git as git_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_repo(tmp, {"areas": [CLI]}, backend="git")
+            with mock.patch.object(git_mod, "branch_config",
+                                   return_value={"areas": [KNOW], "teams": [DOCS]}):
+                cfg = load_config(root)
+        self.assertEqual(["knowledge"], [a["id"] for a in cfg["areas"]])
+        self.assertEqual([], cfg["areaIssues"])
+
+    def test_a_subject_may_declare_a_team(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(write_repo(tmp, {"subjects": {"cli": {
+                "name": "CLI", "description": "the cq launcher", "team": "core"}}}))
+        self.assertEqual("core", cfg["subjects"]["cli"]["team"])
+
+    def test_the_key_is_registered(self):
+        from quenching.config.schema import REGISTRY
+        self.assertIn("specs.areas", REGISTRY)
+
+
+class TheGlob(unittest.TestCase):
+    def test_double_star_crosses_segments_and_single_star_does_not(self):
+        self.assertTrue(glob_match("src/**", "src/a/b/c.py"))
+        self.assertTrue(glob_match("src/**/*.py", "src/c.py"))
+        self.assertTrue(glob_match("src/**/*.py", "src/a/b/c.py"))
+        self.assertTrue(glob_match("src/*", "src/c.py"))
+        self.assertFalse(glob_match("src/*", "src/a/c.py"))
+        self.assertTrue(glob_match("src/?.py", "src/c.py"))
+        self.assertFalse(glob_match("src/?.py", "src/cc.py"))
+
+    def test_a_trailing_slash_owns_everything_below(self):
+        self.assertTrue(glob_match("docs/", "docs/standards/x.md"))
+        self.assertFalse(glob_match("docs/", "docsx/y.md"))
+
+    def test_the_path_is_normalised_and_the_new_annotation_dropped(self):
+        self.assertTrue(glob_match("./docs/*.md", "docs/a.md (new)"))
+        self.assertTrue(glob_match(".github/**", ".github/workflows/ci.yml"))
+
+    def test_the_most_specific_glob_wins_per_path(self):
+        areas, _ = read_areas({"areas": [CLI, SPECS]}, [])
+        self.assertEqual(["specs"], area_of_path(areas, "quenching/assets/bin/quenching/specs/x.py"))
+        self.assertEqual(["cli"], area_of_path(areas, "quenching/assets/bin/cq"))
+        self.assertEqual([], area_of_path(areas, "README.md"))
+
+
+class TheInference(unittest.TestCase):
+    def setUp(self):
+        self.areas, _ = read_areas({"areas": [CLI, SPECS, KNOW]}, [CORE, DOCS])
+
+    def test_the_most_voted_area_wins(self):
+        paths = ["quenching/assets/bin/quenching/specs/a.py",
+                 "quenching/assets/bin/quenching/specs/b.py", "docs/standards/x.md"]
+        self.assertEqual({"area": "specs", "candidates": [], "matched": 3},
+                         infer_area(self.areas, paths))
+
+    def test_a_tie_names_the_candidates_and_no_area(self):
+        found = infer_area(self.areas, ["quenching/assets/bin/cq", "docs/x.md"])
+        self.assertIsNone(found["area"])
+        self.assertEqual(["cli", "knowledge"], found["candidates"])
+
+    def test_no_matching_path_infers_nothing(self):
+        self.assertEqual({"area": None, "candidates": [], "matched": 0},
+                         infer_area(self.areas, ["README.md"]))
+
+    def test_the_paths_come_from_the_tasks_else_from_impact(self):
+        self.assertEqual(["a/b.py", "c/d.md"],
+                         spec_paths(info_of([["a/b.py (new)", "c/d.md"], ["a/b.py"]])))
+        self.assertEqual(["docs/x.md", "src/y.py"],
+                         spec_paths(info_of([], impact="- `docs/x.md` — x\n- `src/y.py`, `cq`")))
+
+
+class TheScope(unittest.TestCase):
+    def setUp(self):
+        areas, _ = read_areas({"areas": [CLI, SPECS, KNOW]}, [CORE, DOCS])
+        self.cfg = {"areas": areas, "people": [ANA, BIA],
+                    "subjects": {"guide": {"name": "g", "description": "d", "team": "docs"}}}
+
+    def test_an_inferred_area_lends_its_team(self):
+        scope = spec_scope(info_of([["docs/standards/a.md"]]), self.cfg)
+        self.assertEqual(("knowledge", "inferred", "docs", "area"),
+                         (scope["area"], scope["areaVia"], scope["team"], scope["teamVia"]))
+
+    def test_declared_values_win(self):
+        scope = spec_scope(info_of([["docs/a.md"]], {"area": "specs", "team": "web"}), self.cfg)
+        self.assertEqual(("specs", "declared", "web", "declared"),
+                         (scope["area"], scope["areaVia"], scope["team"], scope["teamVia"]))
+
+    def test_the_subject_team_is_the_last_fallback(self):
+        scope = spec_scope(info_of([], {"subject": "guide"}), self.cfg)
+        self.assertEqual(("docs", "subject", None), (scope["team"], scope["teamVia"],
+                                                     scope["area"]))
+
+    def test_the_singular_assignee_joins_the_assignees_when_it_is_a_person(self):
+        scope = spec_scope(info_of([], {"assignees": ["ana"], "assignee": "bialima",
+                                        "owner": "ana"}), self.cfg)
+        self.assertEqual((["ana", "bia"], "ana"), (scope["assignees"], scope["owner"]))
+        self.assertEqual([], spec_scope(info_of([], {"assignee": "stranger"}),
+                                        self.cfg)["assignees"])
+
+    def test_the_filter_rule(self):
+        scope = spec_scope(info_of([["docs/a.md"]], {"owner": "ana", "assignees": ["bia"]}),
+                           self.cfg)
+        self.assertTrue(scope_matches(scope))
+        self.assertTrue(scope_matches(scope, team="docs", area="knowledge", owner="ana",
+                                      assignee="bia"))
+        self.assertFalse(scope_matches(scope, team="core"))
+        self.assertFalse(scope_matches(scope, assignee="ana"))
+
+    def test_a_person_argument_resolves_a_handle_and_me(self):
+        people = self.cfg["people"]
+        self.assertEqual("ana", resolve_person("ana-gh", people))
+        self.assertEqual("bia", resolve_person("@me", people, actor=BIA))
+        self.assertEqual("zé", resolve_person("zé", people))
+        self.assertIsNone(resolve_person("@me", people, actor=None))
+
+
+if __name__ == "__main__":
+    unittest.main()
