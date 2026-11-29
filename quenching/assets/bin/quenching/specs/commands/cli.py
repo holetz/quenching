@@ -244,6 +244,20 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("--clear", action="store_true", help=f"remove `{field}:` from the spec")
         sp.set_defaults(field=field)
 
+    # The class of service and the committed due date (spec 758); the cost of delay is the
+    # `costOfDelay` record.
+    for verb, key, value_help in (
+        ("service", "classOfService", "omit to read; expedite, fixed-date, standard or "
+                                      "intangible to set"),
+        ("due", "due", "omit to read; a YYYY-MM-DD date to set"),
+    ):
+        sp = add_json(sub.add_parser(verb, help=f"read or set ONE spec's `{key}` — the class of "
+                                                f"service and its due date"))
+        sp.add_argument("spec")
+        sp.add_argument("value", nargs="?", help=value_help)
+        sp.add_argument("--clear", action="store_true", help=f"remove `{key}:` from the spec")
+        sp.set_defaults(field=verb)
+
 
 def _add_record_promote_task(sub) -> None:
     sp = add_json(sub.add_parser("record", help="read or merge ONE frontmatter record"))
@@ -600,6 +614,8 @@ DISPATCH: dict = _LazyDispatch({
     "assignees": "quenching.specs.commands.scope:cmd_scope_field",
     "iteration": "quenching.specs.commands.plan:cmd_plan_field",
     "milestone": "quenching.specs.commands.plan:cmd_plan_field",
+    "service": "quenching.specs.commands.service:cmd_service_field",
+    "due": "quenching.specs.commands.service:cmd_service_field",
     "start": "quenching.specs.commands.fields:cmd_field",
     "target": "quenching.specs.commands.fields:cmd_field",
     "end": "quenching.specs.commands.fields:cmd_field",

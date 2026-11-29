@@ -25,6 +25,7 @@ from quenching.specs import activity
 from quenching.specs import iterations as iterations_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import fields as fields_mod
+from quenching.specs.commands import service as service_mod
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.service import (POLICY, cost_of_delay, due_state, effective_due,
@@ -266,6 +267,95 @@ class TheRecord(unittest.TestCase):
                 code, obj = self.record(pair)
                 self.assertEqual((2, "sp-invalid-record-value"), (code, obj["code"]))
         self.assertNotIn("costOfDelay", self.backend.read_spec(1)[0]["frontmatter"])
+
+
+DIRECTORY = {"milestones": [R1, R0]}
+
+
+class Fixture(unittest.TestCase):
+    """A memory store holding spec 1, a repository declaring two milestones, and today pinned
+    to 2026-11-29."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = write_repo(self.tmp.name, DIRECTORY)
+        self.backend = MemoryBackend()
+        self.backend.create_spec("plans", DOC)
+        for target, value in self.patches():
+            patcher = mock.patch.object(*target, **value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def patches(self):
+        yield (service_mod, "open_backend"), {"return_value": (self.backend, None)}
+        yield (fields_mod, "open_backend"), {"return_value": (self.backend, None)}
+        yield (iterations_mod, "today"), {"return_value": TODAY}
+
+    def run_field(self, field: str, value=None, spec="1", **flags) -> tuple[int, dict]:
+        code, raw = run_verb(service_mod.cmd_service_field, self.root, as_json=True,
+                             field=field, spec=spec, value=value, **{"clear": False, **flags})
+        return code, json.loads(raw)
+
+    def fm(self, spec=1) -> dict:
+        return self.backend.read_spec(spec)[0]["frontmatter"]
+
+
+class TheSetters(Fixture):
+    def test_each_field_writes_reads_and_clears(self):
+        self.assertEqual(0, self.run_field("service", "Expedite")[0])
+        self.assertEqual(0, self.run_field("due", "2026-12-24")[0])
+        self.assertEqual(("expedite", "2026-12-24"),
+                         (self.fm()["classOfService"], self.fm()["due"]))
+        code, obj = self.run_field("due")
+        self.assertEqual((0, "2026-12-24", "declared", 25),
+                         (code, obj["due"], obj["service"]["dueVia"],
+                          obj["service"]["daysToDue"]))
+        code, obj = self.run_field("service", clear=True)
+        self.assertEqual((0, "expedite"), (code, obj["previous"]))
+        self.assertNotIn("classOfService", self.fm())
+
+    def test_a_read_names_the_effective_due_and_the_default_class(self):
+        self.backend.create_spec("plans", DOC.replace("team: core", "milestone: r1"))
+        _, text = run_verb(service_mod.cmd_service_field, self.root, field="due", spec="2",
+                           value=None, clear=False)
+        self.assertIn("due: (none declared; effective 2026-12-15 via milestone r1)", text)
+        _, text = run_verb(service_mod.cmd_service_field, self.root, field="service", spec="2",
+                           value=None, clear=False)
+        self.assertIn("classOfService: (none; reads standard)", text)
+
+    def test_a_bad_value_refuses(self):
+        for field, value, code in (("service", "urgent", "sp-unknown-class"),
+                                   ("due", "2026-02-30", "sp-bad-due"),
+                                   ("due", "next week", "sp-bad-due")):
+            with self.subTest(value=value):
+                exit_code, obj = self.run_field(field, value)
+                self.assertEqual((2, code), (exit_code, obj["code"]))
+        self.assertFalse({"classOfService", "due"} & set(self.fm()))
+
+    def test_fixed_date_without_a_due_writes_with_a_warning(self):
+        code, obj = self.run_field("service", "fixed-date")
+        self.assertEqual((0, True), (code, obj["dueMissing"]))
+        self.run_field("due", "2026-12-01")
+        self.assertNotIn("dueMissing", self.run_field("service", "fixed-date")[1])
+
+    def test_value_and_clear_together_refuse(self):
+        self.assertEqual("sp-scope-conflict",
+                         self.run_field("due", "2026-12-01", clear=True)[1]["code"])
+
+    def test_each_write_is_a_field_event(self):
+        for field, value, key in (("service", "expedite", "classOfService"),
+                                  ("due", "2026-12-01", "due")):
+            with self.subTest(field=field):
+                before = self.backend.docs[1][1]
+                self.run_field(field, value)
+                [(kind, names, scope)] = activity.diff_events(before, self.backend.docs[1][1],
+                                                              "plans", "plans")
+                self.assertEqual(("field", [key]), (kind, names))
+
+    def test_the_verbs_are_published_as_writes(self):
+        from quenching.mcp.catalog import CATALOG
+        self.assertEqual({"write"}, {CATALOG[f"specs_{f}"].cls for f in ("service", "due")})
 
 
 if __name__ == "__main__":
