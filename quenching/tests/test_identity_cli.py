@@ -79,6 +79,23 @@ class IdentityVerb(IdentityRepo):
         self.assertIn("--reset-author", text)
         self.assertIn(f"commit {head[:12]} (author)", text)
 
+    def test_pre_push_of_a_build_lease_to_the_claims_namespace_is_clean(self):
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        from quenching.specs import claims
+        tree = git(self.repo, "write-tree").strip()
+        with mock.patch.dict(os.environ, claims.IDENTITY):
+            sha = git(self.repo, "commit-tree", tree, "-m", "lease").strip()
+        line = f"{sha} {sha} refs/quenching/claims/477 {'0' * 40}\n"
+        for argv in (["identity", "--pre-push", "--root", self.repo],
+                     ["leak", "--pre-push", "--generic-only", "--root", self.repo]):
+            with self.subTest(argv=argv[0]):
+                code, out = run(argv, line)
+                self.assertEqual((code, out["findings"]), (0, []))
+        code, out = run(["identity", "--pre-push", "--root", self.repo],
+                        f"{sha} {sha} refs/heads/lease {'0' * 40}\n")
+        self.assertEqual((code, {f["excerpt"] for f in out["findings"]}),
+                         (1, {claims.IDENTITY["GIT_AUTHOR_EMAIL"]}))
+
     def test_pre_push_over_an_old_tip_this_clone_lacks_judges_instead_of_refusing(self):
         declare(self.repo, {"allowedEmails": ALLOWED})
         pathlib.Path(self.repo, "b.txt").write_text("b\n", encoding="utf-8")
