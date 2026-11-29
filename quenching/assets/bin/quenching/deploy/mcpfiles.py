@@ -425,7 +425,7 @@ def merged(rel: str, text: str | None, argv: list[str], extras: dict | None = No
     if rel == OPENCODE:
         entry = {"type": "local", "command": list(argv), "enabled": True}
         return _json_merge(text, "mcp", entry, schema=True, extras=extras)
-    return _json_merge(text, "mcpServers", {"command": argv[0], "args": list(argv[1:])}, False)
+    return _json_merge(text, "mcpServers", {"type": "stdio", "command": argv[0], "args": list(argv[1:])}, False)
 
 
 def removed(rel: str, text: str | None, extras: dict | None = None) -> str | None:
