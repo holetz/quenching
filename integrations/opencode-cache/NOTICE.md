@@ -15,6 +15,7 @@ This is a fork, not a mirror; it is not re-synced from upstream.
 | --- | --- |
 | `src/core/` is a generated copy of the Claude Code plugin's `hooks/` core (`logic`, `handoff`, `i18n`, `message`, `prices`), written by `scripts/cache_plugin_sync.py` with `.ts` import specifiers | one source of logic for two hosts; the gate refuses a stale copy |
 | The host is OpenCode (`@opencode/plugin` 2.3.0): usage comes from `session.step.ended`, state lives in `ctx.storage`, the surface is a `ComposerPill` (Desktop) and a TUI slot | the Claude Code API the original used does not exist there |
+| The Desktop pill's label is compact (`42 min · $0.12 · 208K/1M`), the full line heading its menu | the host truncates a pill's label at a fixed width a plugin cannot change |
 | Prices can come from the host: a model the quenching table does not know is priced from the host's own cost rows (`hostPrice`) | OpenCode serves providers beyond Anthropic |
 | A provider with implicit caching gets a reduced band: size and next-message cost, no countdown and no expiry light | there is no breakpoint whose lifetime could be counted |
 | The cache lifetime is read per write from `native` (`ephemeral_5m` / `ephemeral_1h`) and falls back to `shared.cache.ttlMinutes` | the OpenCode route decides the TTL, not this plugin |

@@ -14,7 +14,7 @@ repository declares. Derived from [cache-maxxing](https://github.com/5m0k3/cache
 
 | Surface | What it shows |
 | --- | --- |
-| OpenCode Desktop | a `ComposerPill` above the composer: light, text, and menu rows for **handoff**, **stats** and **hide**; sending on a 🔴 chat warns once |
+| OpenCode Desktop | a `ComposerPill` above the composer: light, a compact label (`42 min · $0.12 · 208K/1M`, because the host truncates a pill's label at a fixed width), the full line heading its menu, and menu rows for **handoff**, **stats** and **hide**; sending on a 🔴 chat warns once |
 | OpenCode TUI | the same band in the composer's top slot |
 
 Provider with **implicit** caching (OpenAI, Gemini, gateways with no breakpoints): a reduced band,
