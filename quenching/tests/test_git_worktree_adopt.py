@@ -92,8 +92,9 @@ class Adoption(AdoptRepo):
     def test_shared_paths_and_regenerable_directories_are_linked_without_overwriting(self):
         worktree = self.make({"sharedPaths": ["dados"],
                               "regenerablePaths": [".venv", "site", "ja-existe",
-                                                   "nao-existe", "*.tmp"]})
+                                                   "nao-existe", "*.tmp", "/raiz/"]})
         (self.main / ".venv").mkdir()
+        (self.main / "raiz").mkdir()
         (self.main / "site").mkdir()
         (self.main / "ja-existe").mkdir()
         (worktree / "ja-existe").mkdir()
@@ -119,6 +120,8 @@ class Adoption(AdoptRepo):
         self.assertEqual("present", states["ja-existe"])
         self.assertEqual("absent", states["nao-existe"])
         self.assertEqual("pattern", states["*.tmp"])
+        self.assertEqual("linked", states["raiz"])
+        self.assertTrue(os.path.islink(worktree / "raiz"))
         self.assertTrue(os.path.islink(worktree / ".venv"))
         self.assertEqual(os.path.realpath(self.main / ".venv"),
                          os.path.realpath(worktree / ".venv"))

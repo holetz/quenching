@@ -3314,17 +3314,29 @@ class WorktreeRetire(RepoCase):
         self.assertEqual(json.loads(proc.stdout)["ignored"], [".env"])
         self.assertTrue(os.path.isdir(self.wt))
 
-    def test_a_trailing_slash_entry_is_anchored_at_the_root(self):
+    def test_a_leading_slash_entry_is_anchored_at_the_root(self):
         self._merge_through_gh()
         pathlib.Path(self.repo, ".git", "info", "exclude").write_text(
             "secrets/\n", encoding="utf-8")
         target = pathlib.Path(self.wt, "secrets", "data", "creds.env")
         target.parent.mkdir(parents=True)
         target.write_text("secret\n", encoding="utf-8")
-        self._declare_regenerable("data/")
+        self._declare_regenerable("/data/")
         proc = self._retire()
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertTrue(target.exists())
+
+    def test_a_trailing_slash_entry_covers_the_nested_directory_like_gitignore(self):
+        self._merge_through_gh()
+        pathlib.Path(self.repo, ".git", "info", "exclude").write_text(
+            "databricks/\n", encoding="utf-8")
+        target = pathlib.Path(self.wt, "databricks", ".databricks", "state.json")
+        target.parent.mkdir(parents=True)
+        target.write_text("{}\n", encoding="utf-8")
+        self._declare_regenerable(".databricks/")
+        proc = self._retire()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(os.path.isdir(self.wt))
 
     def test_a_local_base_behind_still_retires_a_published_branch(self):
         self._merge_through_gh()
@@ -4416,6 +4428,21 @@ class ReviewerHistory(RepoCase):
         self.assertIn("add a", _cq_json(self.repo, "history", "log", "HEAD")["output"])
         self.assertIn("+a", _cq_json(self.repo, "history", "show", "HEAD")["output"])
         self.assertIn("a.txt", _cq_json(self.repo, "history", "diff", "HEAD~1", "HEAD")["output"])
+
+    def test_name_only_lists_the_changed_paths_and_a_bad_ref_is_not_ok(self):
+        base = _sha(self.repo)
+        for name in ("c.txt", "d.txt"):
+            pathlib.Path(self.repo, name).write_text("x\n", encoding="utf-8")
+            _run(self.repo, "add", name)
+            _run(self.repo, "commit", "-m", f"add {name}")
+        diff = _cq_json(self.repo, "history", "diff", base, "--name-only")
+        self.assertEqual(diff["paths"], ["c.txt", "d.txt"])
+        log = _cq_json(self.repo, "history", "log", f"{base}..HEAD", "--name-only")
+        self.assertEqual(log["paths"], ["c.txt", "d.txt"])
+        bad = _cq(self.repo, "history", "diff", "no-such-ref", "--name-only")
+        self.assertEqual(bad.returncode, 1)
+        self.assertFalse(json.loads(bad.stdout)["ok"])
+        self.assertEqual(_cq(self.repo, "history", "show", "HEAD", "--name-only").returncode, 2)
 
     def test_output_option_writes_nothing(self):
         target = pathlib.Path(self.repo, "written.txt")
