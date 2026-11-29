@@ -25,7 +25,11 @@ A task is not done when the code is written. It is done when it **ran**, its dif
 Implementation refuses to start while `git status --porcelain` is non-empty. Commits are per task,
 and a commit cannot separate the task's diff from an unrelated edit already sitting in the tree.
 The human may override, in which case the first commit carries the pre-existing changes **and the
-report says so**. Not a git repo → no isolation and no commits, stated once; never `git init` on
+report says so**. The one dirty tree that is not contamination is the **interrupted attempt** of the
+next open task: every dirty path inside that task's `files:` plus the deploy's mirrors and manifest.
+The run adopts it as that task's attempt, records the adoption as a `decision:` line, and continues
+from the task's `verify:`, with no WIP commit and no question; one path outside that set keeps the
+refusal. Not a git repo → no isolation and no commits, stated once; never `git init` on
 the human's behalf.
 
 ### Dispatching a stage mid-flow costs the run its attribution
