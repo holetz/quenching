@@ -87,5 +87,20 @@ class TheAffectedScopeSkipsStepsTheDiffDoesNotTouch(unittest.TestCase):
         self.assertIn("SKIPPED: %s", self.TEXT)
 
 
+class TheGateRunsTheStaticFunctionalModesTheCiRuns(unittest.TestCase):
+    """A static-guard violation the CI `functional` job refuses must fail the local gate too."""
+
+    def test_every_functional_checks_mode_in_ci_is_a_top_level_run_check(self):
+        ci = (SCRIPT.parent.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        modes = set(re.findall(r"functional-checks\.sh (--[a-z]+)", ci))
+        self.assertTrue(modes, "ci.yml no longer runs functional-checks.sh in any mode")
+        text = SCRIPT.read_text(encoding="utf-8")
+        for mode in sorted(modes):
+            # Unindented: no scope branch or tool probe may skip it.
+            command = re.escape("quenching/assets/checks/functional-checks.sh " + mode)
+            step = re.search(r'^run_check "[^"]+" \\\n\s+"\$BASH" ' + command + "$", text, re.M)
+            self.assertIsNotNone(step, f"verify_repo.sh does not run functional-checks.sh {mode} as the CI does")
+
+
 if __name__ == "__main__":
     unittest.main()
