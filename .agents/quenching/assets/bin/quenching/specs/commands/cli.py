@@ -366,6 +366,14 @@ def _add_inspection(sub) -> None:
 
     add_json(sub.add_parser("config", help="the workspace's declared parameters, as data"))
 
+    sp = add_json(sub.add_parser("people", help="the store's directory of people (`specs.people`)"))
+    sp.add_argument("--role", help="only the people holding this role")
+    sp.add_argument("--team", help="only the members of this team id")
+    _add_contract(sp)
+    _add_contract(add_json(sub.add_parser("teams", help="the store's teams (`specs.teams`)")))
+    _add_contract(add_json(sub.add_parser("whoami", help="the directory's person this git "
+                                                         "identity (or QUENCHING_ACTOR) names")))
+
     sp = add_json(sub.add_parser("release", help="bump the plugin's version-carrying "
                                                   "artifacts and tag the commit — the plugin's "
                                                   "own repository only"))
@@ -524,6 +532,9 @@ DISPATCH: dict = _LazyDispatch({
     "link": "quenching.specs.commands.epic:cmd_epic",
     "validate": "quenching.specs.commands.validate:cmd_validate",
     "config": "quenching.specs.commands.doctor:cmd_config",
+    "people": "quenching.specs.commands.people:cmd_people",
+    "teams": "quenching.specs.commands.people:cmd_teams",
+    "whoami": "quenching.specs.commands.people:cmd_whoami",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",

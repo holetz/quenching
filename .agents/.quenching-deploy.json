@@ -416,6 +416,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/parallel.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/people.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/promote.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/push.py": "source",

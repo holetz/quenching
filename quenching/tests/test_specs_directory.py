@@ -22,7 +22,9 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.specs import directory
+from quenching.specs import contract
 from quenching.specs.commands.doctor import cmd_config, cmd_doctor
+from quenching.specs.commands.people import cmd_people, cmd_teams, cmd_whoami
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.directory import ROLES, match_actor, read_directory, resolve_actor
@@ -172,6 +174,64 @@ class TheConfigAndDoctorVerbs(unittest.TestCase):
                                                            "teams": [TEAM]}), as_json=True)
         self.assertFalse([f for f in json.loads(raw)["findings"]
                           if f["code"].startswith("sp-directory-")])
+
+
+class TheReadVerbs(unittest.TestCase):
+    DECLARED = {"people": [ANA, BIA, {"id": "caio", "name": "Caio", "roles": ["dev"]}],
+                "teams": [TEAM]}
+
+    def _payload(self, func, **flags) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, raw = run_verb(func, write_repo(tmp, self.DECLARED), as_json=True, **flags)
+        self.assertEqual(0, code)
+        return json.loads(raw)
+
+    def test_people_lists_and_filters(self):
+        self.assertEqual(["ana", "bia", "caio"],
+                         [p["id"] for p in self._payload(cmd_people)["people"]])
+        self.assertEqual(["bia", "caio"],
+                         [p["id"] for p in self._payload(cmd_people, role="dev")["people"]])
+        self.assertEqual(["ana", "bia"],
+                         [p["id"] for p in self._payload(cmd_people, team="core")["people"]])
+
+    def test_people_and_teams_validate_under_the_contract(self):
+        for func, kind, key, entity in ((cmd_people, "personList", "people", "person"),
+                                        (cmd_teams, "teamList", "teams", "team")):
+            payload = self._payload(func, contract=contract.DEFAULT)
+            self.assertEqual(kind, payload["kind"])
+            self.assertEqual([], contract.validate(payload))
+            for row in payload[key]:
+                self.assertEqual([], contract.validate(row, entity))
+
+    def test_without_the_flag_there_is_no_envelope(self):
+        for func in (cmd_people, cmd_teams):
+            self.assertNotIn("schema", self._payload(func))
+
+    def test_whoami_validates_and_names_the_actor(self):
+        env = {"GIT_AUTHOR_NAME": "Nobody", "GIT_AUTHOR_EMAIL": "n@example.com",
+               directory.ACTOR_ENV: "bialima"}
+        with mock.patch.dict(os.environ, env):
+            payload = self._payload(cmd_whoami, contract=contract.DEFAULT)
+        self.assertEqual(("actor", "bia", "env"),
+                         (payload["kind"], payload["actor"]["id"], payload["via"]))
+        self.assertEqual([], contract.validate(payload))
+        self.assertEqual([], contract.validate(payload["actor"], "person"))
+
+    def test_whoami_without_a_match_is_still_exit_zero(self):
+        env = {"GIT_AUTHOR_NAME": "Nobody", "GIT_AUTHOR_EMAIL": "n@example.com"}
+        with mock.patch.dict(os.environ, env):
+            os.environ.pop(directory.ACTOR_ENV, None)
+            payload = self._payload(cmd_whoami, contract=contract.DEFAULT)
+        self.assertIsNone(payload["actor"])
+        self.assertEqual([], contract.validate(payload))
+
+    def test_the_verbs_are_dispatched_by_the_cli(self):
+        from quenching.specs.commands.cli import DISPATCH, build_parser
+        parser, _ = build_parser()
+        for verb in ("people", "teams", "whoami"):
+            self.assertTrue(callable(DISPATCH[verb]), verb)
+            args = parser.parse_args([verb, "--json", "--contract", contract.DEFAULT])
+            self.assertEqual(contract.DEFAULT, args.contract)
 
 
 class TheActor(unittest.TestCase):

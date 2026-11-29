@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.0.0",
+  "x-version": "1.1.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -126,6 +126,49 @@
         "level": {"type": "string"},
         "progress": {"type": "object"},
         "members": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+      },
+      "additionalProperties": true
+    },
+    "personList": {
+      "type": "object",
+      "description": "The directory's people (`cq specs people`, spec 751).",
+      "required": ["schema", "version", "kind", "ok", "count", "people"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "personList"},
+        "ok": {"type": "boolean"},
+        "count": {"type": "integer"},
+        "people": {"type": "array", "items": {"$ref": "#/$defs/person"}}
+      },
+      "additionalProperties": true
+    },
+    "teamList": {
+      "type": "object",
+      "description": "The directory's teams (`cq specs teams`, spec 751).",
+      "required": ["schema", "version", "kind", "ok", "count", "teams"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "teamList"},
+        "ok": {"type": "boolean"},
+        "count": {"type": "integer"},
+        "teams": {"type": "array", "items": {"$ref": "#/$defs/team"}}
+      },
+      "additionalProperties": true
+    },
+    "actor": {
+      "type": "object",
+      "description": "Who acts (`cq specs whoami`, spec 751): `actor` is a `person` or null; `via` names the step that matched (`env`, `github-noreply`, `git-name`); `ambiguous` lists the ids two matches left undecided.",
+      "required": ["schema", "version", "kind", "ok", "actor", "via", "ambiguous"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "actor"},
+        "ok": {"type": "boolean"},
+        "actor": {"type": ["object", "null"]},
+        "via": {"type": ["string", "null"]},
+        "ambiguous": {"type": "array", "items": {"type": "string"}}
       },
       "additionalProperties": true
     },
