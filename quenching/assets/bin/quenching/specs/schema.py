@@ -52,7 +52,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "priority", "refined", "approved", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end"],
+                     "merge", "buildCost", "run", "swept", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -87,6 +87,8 @@ DEFAULT_SCHEMA: dict = {
                     "verifier": {"levels": ["pass", "fail", "not-run"]},
                     "by": {"levels": ["verifier"]},
                     "writtenBy": "spec-runner", "writeOnce": False},
+            "swept": {"fields": ["captured", "declined", "date"],
+                      "writtenBy": "conclude", "writeOnce": False},
             "outcome": {"valuesFrom": "frontmatter.outcome",
                         "writtenBy": "conclude", "writeOnce": True},
         },
