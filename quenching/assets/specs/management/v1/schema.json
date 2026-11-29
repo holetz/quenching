@@ -341,6 +341,44 @@
       },
       "additionalProperties": true
     },
+    "forecast": {
+      "type": "object",
+      "description": "The Monte Carlo over the history's daily throughput (`cq specs forecast`, spec 754). `target.kind` is items, epic, milestone (when: `forecast.percentiles` of `{days, date}`, `suggestedDue` the p85 date, and with a due `probabilityByDue` and `risk` on-track, at-risk, off-track or late), date or iteration (how many: `forecast.percentiles` of counts, at least that many at that confidence), or dues (`forecast.specs`, each open spec with a due at its place in the rank queue). `forecast.status` is ok, done or insufficient-history; states are open text.",
+      "required": ["schema", "version", "kind", "ok", "target", "forecast"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "forecast"},
+        "ok": {"type": "boolean"},
+        "day": {"$ref": "#/$defs/date"},
+        "policy": {"type": "object", "description": "`specs.flow` in force"},
+        "history": {"$ref": "#/$defs/flowHistory"},
+        "target": {
+          "type": "object",
+          "properties": {
+            "kind": {"type": "string"},
+            "id": {"$ref": "#/$defs/id"},
+            "items": {"type": "integer"},
+            "due": {"type": ["string", "null"]},
+            "until": {"$ref": "#/$defs/date"}
+          },
+          "additionalProperties": true
+        },
+        "forecast": {
+          "type": "object",
+          "properties": {
+            "status": {"type": "string"},
+            "percentiles": {"$ref": "#/$defs/percentiles"},
+            "suggestedDue": {"type": ["string", "null"]},
+            "probabilityByDue": {"type": "number"},
+            "risk": {"type": "string"},
+            "specs": {"type": "array", "items": {"type": "object", "properties": {"id": {"$ref": "#/$defs/id"}, "position": {"type": "integer"}, "probabilityByDue": {"type": "number"}, "risk": {"type": "string"}}, "additionalProperties": true}}
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
     "teamList": {
       "type": "object",
       "description": "The directory's teams (`cq specs teams`, spec 751).",

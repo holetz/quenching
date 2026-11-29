@@ -408,6 +408,78 @@ class TheFlowVerb(Fixture):
         self.assertEqual("read", catalog.CATALOG["specs_flow"].cls)
 
 
+class TheForecastVerb(Fixture):
+    def test_when_n_items_repeats_with_a_seed_and_compares_a_due(self):
+        flags = {"items": 4, "seed": 5, "trials": 300, "due": "2026-12-31"}
+        code, one = self.call(self.cmd.cmd_forecast, **flags)
+        self.assertEqual(one, self.call(self.cmd.cmd_forecast, **flags)[1])
+        block = one["forecast"]
+        self.assertEqual((0, "ok", 4, "on-track", "given"),
+                         (code, block["status"], block["items"], block["risk"],
+                          block["dueVia"]))
+        self.assertEqual(block["percentiles"]["85"]["date"], block["suggestedDue"])
+
+    def test_a_milestone_is_its_open_specs_against_its_due(self):
+        _, obj = self.call(self.cmd.cmd_forecast, milestone="r1", seed=1, trials=200)
+        self.assertEqual(("milestone", 2, "2026-12-20", "milestone"),
+                         (obj["target"]["kind"], obj["target"]["items"],
+                          obj["forecast"]["due"], obj["forecast"]["dueVia"]))
+        self.assertEqual(2, self.call(self.cmd.cmd_forecast, milestone="nope")[0])
+
+    def test_an_epic_counts_its_open_members(self):
+        member = self.backend.list_specs("plans")[0]["id"]
+        epic = self.backend.create_spec("plans", doc("epic", due="2027-01-15") + (
+            f"\n## Tasks\n\n### 1. W\n- [ ] S1 one — spec: #{member}\n"
+            f"- [ ] S2 far — spec: acme/other#9\n"))
+        _, obj = self.call(self.cmd.cmd_forecast, epic=epic.rsplit("/", 1)[1], seed=1,
+                           trials=100)
+        self.assertEqual(("epic", 1, ["acme/other#9"], "2027-01-15", "declared"),
+                         (obj["target"]["kind"], obj["target"]["items"],
+                          obj["target"]["foreign"], obj["target"]["due"],
+                          obj["target"]["dueVia"]))
+
+    def test_how_many_by_a_day_or_the_end_of_an_iteration(self):
+        code, obj = self.call(self.cmd.cmd_forecast, by="2026-12-09", seed=1, trials=200)
+        pct = obj["forecast"]["percentiles"]
+        self.assertEqual((0, 10), (code, obj["forecast"]["days"]))
+        self.assertGreaterEqual(pct["50"], pct["95"])
+        _, obj = self.call(self.cmd.cmd_forecast, by_iteration="s1", seed=1, trials=50)
+        self.assertEqual(("iteration", "2026-12-06"), (obj["target"]["kind"],
+                                                       obj["target"]["until"]))
+        self.assertEqual(2, self.call(self.cmd.cmd_forecast, by="2026-11-20")[0])
+        self.assertEqual(2, self.call(self.cmd.cmd_forecast, by_iteration="s0")[0])
+
+    def test_dues_forecast_each_due_at_its_rank_place(self):
+        _, obj = self.call(self.cmd.cmd_forecast, dues=True, seed=1, trials=200)
+        rows = obj["forecast"]["specs"]
+        self.assertEqual([("old", "2026-12-01")], [(r["title"], r["due"]) for r in rows[:1]])
+        self.assertIn(rows[0]["risk"], ("on-track", "at-risk", "off-track"))
+
+    def test_one_question_at_a_time_and_a_thin_history_says_so(self):
+        self.assertEqual(2, self.call(self.cmd.cmd_forecast)[0])
+        self.assertEqual(2, self.call(self.cmd.cmd_forecast, items=3, by="2026-12-20")[0])
+        self.assertEqual(2, self.call(self.cmd.cmd_forecast, items=3, trials=0)[0])
+        self.assertEqual(2, self.call(self.cmd.cmd_forecast, items=3, due="2026-02-31")[0])
+        code, obj = self.call(self.cmd.cmd_forecast, items=3, team="docs")
+        self.assertEqual((0, fc.INSUFFICIENT), (code, obj["forecast"]["status"]))
+        self.assertNotIn("percentiles", obj["forecast"])
+
+    def test_the_contract_envelope_validates_and_the_catalog_reads(self):
+        from quenching.mcp import catalog
+        from quenching.specs import contract
+        for flags in ({"items": 2}, {"by": "2026-12-20"}, {"dues": True}):
+            _, obj = self.call(self.cmd.cmd_forecast, contract="management/v1", seed=1,
+                               trials=20, **flags)
+            self.assertEqual(("forecast", []), (obj["kind"], contract.validate(obj)))
+        self.assertEqual("read", catalog.CATALOG["specs_forecast"].cls)
+
+    def test_the_text_names_the_percentiles(self):
+        _, text = run_verb(self.cmd.cmd_forecast, self.root, as_json=False, items=3, seed=1,
+                           trials=50, due="2026-12-31")
+        self.assertRegex(text, r"3 item\(s\): 50% by 2026-1\d-\d\d")
+        self.assertIn("due 2026-12-31", text)
+
+
 def setUpModule():
     patcher = mock.patch.object(iterations_mod, "today", return_value=TODAY)
     patcher.start()

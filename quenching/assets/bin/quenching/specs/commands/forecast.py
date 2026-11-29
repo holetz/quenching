@@ -116,3 +116,191 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
                      f"{r['title'][:48]}")
     print("\n".join(lines))
     return 0
+
+
+# -- forecast -------------------------------------------------------------------- #
+def _refuse(args, out: Emitter, code: str, message: str, **extra) -> int:
+    out.emit(args.json, {"ok": False, "code": code, "message": message, **extra},
+             f"error: {message}")
+    return 2
+
+
+def _day_arg(value) -> str | None:
+    from quenching.specs.commands.fields import parse_field_date
+    return parse_field_date(value.strip()) if isinstance(value, str) and value.strip() else None
+
+
+def _epic_items(epic: dict, ctx: dict) -> dict:
+    """The open members of an epic in this store: its `## Tasks` links and the specs whose
+    `epic:` names it; a member of another repository is `foreign`, one the store lacks
+    `missing`; archived members (done or abandoned) are not left to do."""
+    from quenching.specs.parse.epics import parse_items
+    open_by_id = {str(i["id"]): i for i in ctx["store"]["open"]}
+    archived = {str(i["id"]) for i in ctx["store"]["archived"]}
+    keys, foreign, missing = [], [], []
+    for item in parse_items(epic):
+        key = str(item.get("spec") or "")
+        if not key or key == str(epic["id"]):
+            continue
+        if "#" in key:
+            foreign.append(key)
+        elif key in open_by_id:
+            keys.append(key)
+        elif key not in archived:
+            missing.append(key)
+    keys += [k for k, i in open_by_id.items() if k not in keys and k != str(epic["id"])
+             and str((i.get("frontmatter") or {}).get("epic") or "").lstrip("#")
+             == str(epic["id"])]
+    scope = ctx["scope"]
+    chosen = [open_by_id[k] for k in keys
+              if fc.in_scope(open_by_id[k], ctx["cfg"], scope.get("team"), scope.get("area"))]
+    return {"specs": [i["id"] for i in chosen], "foreign": foreign, "missing": missing}
+
+
+def _queue(ctx: dict) -> list[dict]:
+    """The scope's open front in `rank` order, each with its effective due (spec 758)."""
+    from quenching.specs.service import rank_key, spec_service
+    policy = ctx["cfg"]["classesOfService"]
+    ranked = []
+    for info in ctx["open"]:
+        service = spec_service(info, ctx["cfg"], ctx["day"])
+        key = rank_key(service, policy, (info.get("frontmatter") or {}).get("priority"),
+                       info.get("date"), info["id"])
+        ranked.append((key, info, service))
+    ranked.sort(key=lambda r: r[0])
+    return [{"id": info["id"], "title": (info.get("frontmatter") or {}).get("title", ""),
+             "classOfService": service["classOfService"], "due": service["due"],
+             "dueVia": service["dueVia"]} for _, info, service in ranked]
+
+
+def _target(args, ctx: dict, out: Emitter):
+    """`(target, exit)`: what is forecast — `{kind, id?, items, specs?, due?, dueVia?, until?}`."""
+    cfg, day = ctx["cfg"], ctx["day"]
+    when = [k for k in ("items", "epic", "milestone") if getattr(args, k, None) is not None]
+    howmany = [k for k in ("by", "by_iteration") if getattr(args, k, None)]
+    dues = bool(getattr(args, "dues", False))
+    if len(when) + len(howmany) + int(dues) != 1:
+        return None, _refuse(args, out, "sp-forecast-target",
+                             "name one question: --items N, --epic E or --milestone M (when), "
+                             "--by D or --by-iteration I (how many), or --dues")
+    due = None
+    if getattr(args, "due", None):
+        due = _day_arg(args.due)
+        if not due:
+            return None, _refuse(args, out, "sp-bad-due",
+                                 f"'{args.due}' is not a real YYYY-MM-DD date", given=args.due)
+    if dues:
+        return {"kind": "dues"}, 0
+    if howmany:
+        if howmany[0] == "by":
+            until = _day_arg(args.by)
+            if not until:
+                return None, _refuse(args, out, "sp-forecast-bad-date",
+                                     f"'{args.by}' is not a real YYYY-MM-DD date", given=args.by)
+            target = {"kind": "date", "until": until}
+        else:
+            it = next((i for i in cfg["iterations"] if i["id"] == args.by_iteration), None)
+            if it is None or not it.get("end"):
+                return None, _refuse(args, out, "sp-unknown-iteration",
+                                     f"`{args.by_iteration}` is no dated iteration of "
+                                     f"`specs.iterations`", given=args.by_iteration)
+            target = {"kind": "iteration", "id": it["id"], "until": it["end"]}
+        if target["until"] <= day:
+            return None, _refuse(args, out, "sp-forecast-bad-date",
+                                 f"{target['until']} is not after today ({day} UTC)",
+                                 until=target["until"])
+        return target, 0
+    kind = when[0]
+    if kind == "items":
+        if args.items < 0:
+            return None, _refuse(args, out, "sp-forecast-target", "--items takes N >= 0")
+        return {"kind": "items", "items": args.items, "due": due,
+                "dueVia": "given" if due else None}, 0
+    if kind == "milestone":
+        ms = next((m for m in cfg["milestones"] if m["id"] == args.milestone), None)
+        if ms is None:
+            return None, _refuse(args, out, "sp-unknown-milestone",
+                                 f"`{args.milestone}` is no milestone of `specs.milestones`",
+                                 given=args.milestone)
+        from quenching.specs.iterations import spec_plan
+        specs = [i["id"] for i in ctx["open"] if spec_plan(i, cfg, day)["milestone"] == ms["id"]]
+        return {"kind": "milestone", "id": ms["id"], "items": len(specs), "specs": specs,
+                "due": due or ms.get("due"),
+                "dueVia": "given" if due else "milestone" if ms.get("due") else None}, 0
+    epic = next((i for i in ctx["store"]["open"] + ctx["store"]["archived"]
+                 if str(i["id"]) == str(args.epic).lstrip("#")), None)
+    if epic is None:
+        return None, _refuse(args, out, "sp-not-found", f"no spec `{args.epic}` in this store",
+                             given=args.epic)
+    members = _epic_items(epic, ctx)
+    via = "given" if due else None
+    if not due:
+        from quenching.specs.service import effective_due
+        found = effective_due(epic, cfg, day)
+        due, via = found["due"], found["dueVia"]
+    return {"kind": "epic", "id": epic["id"], "items": len(members["specs"]), **members,
+            "due": due, "dueVia": via}, 0
+
+
+def _when_text(block: dict) -> list[str]:
+    if block["status"] == fc.INSUFFICIENT:
+        return ["  " + _insufficient_line(block)]
+    if block["status"] == "done":
+        return ["  nothing left to do"]
+    pct = block["percentiles"]
+    lines = [f"  {block['items']} item(s): 50% by {pct['50']['date']} · 85% by "
+             f"{pct['85']['date']} · 95% by {pct['95']['date']}"]
+    if block.get("due"):
+        lines.append(f"  due {block['due']}: {round(block['probabilityByDue'] * 100)}% likely "
+                     f"— {block['risk']}")
+    return lines
+
+
+def cmd_forecast(args, root: str, out: Emitter) -> int:
+    """The Monte Carlo over the history's daily throughput: when N items, an epic or a
+    milestone are done (50/85/95), how many are done by a day or the end of an iteration, or
+    `--dues`, each open spec with a due forecast at its place in the `rank` queue."""
+    trials = getattr(args, "trials", None)
+    if trials is not None and not 1 <= trials <= fc.MAX_TRIALS:
+        return _refuse(args, out, "sp-forecast-bad-trials",
+                       f"--trials takes 1..{fc.MAX_TRIALS}", given=trials)
+    ctx, code = _read(args, root, out)
+    if ctx is None:
+        return code
+    target, code = _target(args, ctx, out)
+    if target is None:
+        return code
+    hist, day, seed = ctx["hist"], ctx["day"], getattr(args, "seed", None)
+    trials = trials or ctx["policy"]["trials"]
+    if target["kind"] == "dues":
+        block = fc.due_risk(hist, _queue(ctx), day, seed=seed, trials=trials)
+    elif target["kind"] in ("date", "iteration"):
+        block = fc.forecast_howmany(hist, target["until"], day, seed=seed, trials=trials)
+    else:
+        block = fc.forecast_when(hist, target["items"], day, due=target.get("due"), seed=seed,
+                                 trials=trials)
+        if target.get("dueVia") and "due" in block:
+            block["dueVia"] = target["dueVia"]
+    obj = {**_head(ctx), "target": target, "forecast": block}
+    if args.json:
+        return _print_json(args, obj, "forecast")
+    name = target["kind"] + (f" {target['id']}" if target.get("id") else "")
+    lines = [f"forecast — {name}, {day} (UTC)" +
+             (f", scope {ctx['scope']}" if ctx["scope"] else ""), "  " + _history_line(hist)]
+    if block["status"] == fc.INSUFFICIENT:
+        lines.append("  " + _insufficient_line(block))
+    elif target["kind"] == "dues":
+        lines.append(f"  assumption: {block['assumption']}")
+        lines += [f"    #{r['position']:<3} {str(r['id']):<8} due {r['due']} "
+                  f"({r['dueVia']}): 85% by {r['p85']} — "
+                  f"{round(r['probabilityByDue'] * 100)}% {r['risk']}" for r in block["specs"]]
+        if not block["specs"]:
+            lines.append("  no open spec in scope has a due")
+    elif target["kind"] in ("date", "iteration"):
+        pct = block["percentiles"]
+        lines.append(f"  by {block['until']} ({block['days']}d): at least {pct['50']} at 50% · "
+                     f"{pct['85']} at 85% · {pct['95']} at 95%")
+    else:
+        lines += _when_text(block)
+    print("\n".join(lines))
+    return 0

@@ -473,6 +473,25 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--area", help="only the history and specs of this effective area id")
     _add_contract(sp)
 
+    sp = add_json(sub.add_parser("forecast", help="Monte Carlo over the store's throughput: when "
+                                                  "N items, an epic or a milestone are done, "
+                                                  "how many by a date, or the dues at risk"))
+    sp.add_argument("--items", type=int, help="when will N items be done")
+    sp.add_argument("--epic", help="when will this epic's open members be done")
+    sp.add_argument("--milestone", help="when will this milestone's open specs be done")
+    sp.add_argument("--by", help="how many items by this YYYY-MM-DD day")
+    sp.add_argument("--by-iteration", dest="by_iteration",
+                    help="how many items by the end of this iteration id")
+    sp.add_argument("--dues", action="store_true",
+                    help="each open spec with a due, forecast at its place in the rank queue")
+    sp.add_argument("--due", help="compare against this YYYY-MM-DD due (else the milestone's "
+                                  "or the epic's effective due)")
+    sp.add_argument("--team", help="only the history and items of this effective team id")
+    sp.add_argument("--area", help="only the history and items of this effective area id")
+    sp.add_argument("--seed", type=int, help="a fixed seed: the same draw on every run")
+    sp.add_argument("--trials", type=int, help="simulated runs (default specs.flow.trials)")
+    _add_contract(sp)
+
     sp = add_json(sub.add_parser("activity", help="the management activity feed the store "
                                                    "records (`specs/events/`), read only"))
     sp.add_argument("--since", default="7d",
@@ -662,6 +681,7 @@ DISPATCH: dict = _LazyDispatch({
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "flow": "quenching.specs.commands.forecast:cmd_flow",
+    "forecast": "quenching.specs.commands.forecast:cmd_forecast",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
