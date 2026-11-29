@@ -9,7 +9,7 @@
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -149,6 +149,21 @@
         "ok": {"type": "boolean"},
         "count": {"type": "integer"},
         "people": {"type": "array", "items": {"$ref": "#/$defs/person"}}
+      },
+      "additionalProperties": true
+    },
+    "areaList": {
+      "type": "object",
+      "description": "The store's areas (`cq specs areas`, spec 752); with `path`, only the area(s) owning it.",
+      "required": ["schema", "version", "kind", "ok", "count", "areas"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "areaList"},
+        "ok": {"type": "boolean"},
+        "path": {"type": "string"},
+        "count": {"type": "integer"},
+        "areas": {"type": "array", "items": {"$ref": "#/$defs/area"}}
       },
       "additionalProperties": true
     },

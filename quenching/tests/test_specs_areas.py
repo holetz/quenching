@@ -29,6 +29,7 @@ from quenching.specs import activity
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs import contract
 from quenching.specs.commands import create as create_mod
+from quenching.specs.commands import next as next_mod
 from quenching.specs.commands import read as read_mod
 from quenching.specs.commands import scope as scope_mod
 from quenching.specs.config import load_config
@@ -288,7 +289,7 @@ class Fixture(unittest.TestCase):
         self.root = write_repo(self.tmp.name, DIRECTORY)
         self.backend = MemoryBackend()
         self.backend.create_spec("plans", DOC)
-        for module in (scope_mod, create_mod, read_mod):
+        for module in (scope_mod, create_mod, read_mod, next_mod):
             patcher = mock.patch.object(module, "open_backend",
                                         return_value=(self.backend, None))
             patcher.start()
@@ -413,7 +414,7 @@ def _with(doc: str, line: str) -> str:
     return f"{head}\n{line}\n---\n{rest}"
 
 
-class TheReads(Fixture):
+class ThreeSpecs(Fixture):
     """Spec 1 infers `knowledge` (team docs); 2 declares team core and owner ana; 3 sits in
     `specs` (team core) with bia assigned."""
 
@@ -437,6 +438,8 @@ class TheReads(Fixture):
     def ids(self, **flags) -> list:
         return [r["id"] for r in self.listing(**flags)["specs"]]
 
+
+class TheReads(ThreeSpecs):
     def test_each_filter_narrows_the_lean_and_the_full_listing(self):
         for full in (False, True):
             with self.subTest(full=full):
@@ -486,6 +489,52 @@ class TheReads(Fixture):
         self.assertTrue({"team", "area", "owner", "assignee"} <= set(schema["properties"]))
         self.assertEqual(["list", "--lean", "--team", "core", "--owner", "@me"],
                          build({"team": "core", "owner": "@me"}))
+
+
+class TheFrontAndTheAreasVerb(ThreeSpecs):
+    def front(self, **flags) -> dict:
+        args = {"front": True, "spec": None, "epic": None, "table": False, "columns": None,
+                "order": "rank", "include_claimed": False, "limit": None, "autonomous": False,
+                "team": None, "area": None, "owner": None, "assignee": None, **flags}
+        code, raw = run_verb(next_mod.cmd_next, self.root, as_json=True, **args)
+        self.assertEqual(0, code)
+        return json.loads(raw)
+
+    def test_the_front_is_narrowed_by_each_filter(self):
+        self.assertEqual({1, 2, 3}, {c["id"] for c in self.front()["candidates"]})
+        narrowed = self.front(team="core")
+        self.assertEqual(({2, 3}, {"team": "core"}),
+                         ({c["id"] for c in narrowed["candidates"]}, narrowed["scope"]))
+        self.assertEqual([3], [c["id"] for c in self.front(assignee="bialima")["candidates"]])
+
+    def test_the_mcp_next_tool_takes_the_filters_on_the_front_only(self):
+        from quenching.specs.mcp import TOOLS, ToolArgs
+        _, schema, build, _ = TOOLS["specs_next"]
+        self.assertTrue({"team", "area", "owner", "assignee"} <= set(schema["properties"]))
+        self.assertEqual(["next", "--front", "--area", "cli"], build({"area": "cli"}))
+        with self.assertRaises(ToolArgs):
+            build({"spec": "1", "team": "core"})
+
+    def areas(self, **flags) -> tuple[int, str]:
+        return run_verb(scope_mod.cmd_areas, self.root, **{"contract": None, "path": None,
+                                                           **flags})
+
+    def test_the_areas_verb_lists_and_answers_a_path(self):
+        _, raw = self.areas(as_json=True, contract="management/v1")
+        payload = json.loads(raw)
+        self.assertEqual([], contract.validate(payload, "areaList"))
+        self.assertEqual((3, ["core", "core", "docs"]),
+                         (payload["count"], [a["team"] for a in payload["areas"]]))
+        _, raw = self.areas(as_json=True, path="quenching/assets/bin/quenching/specs/x.py")
+        self.assertEqual(["specs"], [a["id"] for a in json.loads(raw)["areas"]])
+        _, text = self.areas(path="README.md")
+        self.assertIn("no area owns README.md", text)
+        _, text = self.areas()
+        self.assertIn("knowledge  team: docs  globs: docs/**/*.md", text)
+
+    def test_the_areas_verb_is_a_published_read(self):
+        from quenching.mcp.catalog import CATALOG
+        self.assertEqual("read", CATALOG["specs_areas"].cls)
 
 
 if __name__ == "__main__":

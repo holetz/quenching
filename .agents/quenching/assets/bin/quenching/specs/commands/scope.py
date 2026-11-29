@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import json
 
-from quenching.specs.areas import infer_area, resolve_person, spec_paths, spec_scope
+from quenching.specs.areas import (area_of_path, infer_area, resolve_person, spec_paths,
+                                   spec_scope)
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
+from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_key,
                                           strip_frontmatter_keys)
@@ -139,4 +141,30 @@ def cmd_scope_field(args, root: str, out: Emitter) -> int:
     out.emit(args.json, {"ok": True, "id": info["id"], key: stored, "previous": current},
              f"{info['id']} — {key}: {shown}"
              + (f"  (was {current})" if current and current != stored else ""))
+    return 0
+
+
+def cmd_areas(args, root: str, out: Emitter) -> int:
+    """The declared areas with their owning team; `--path` keeps the area(s) owning that path.
+    `--contract management/v1` wraps the payload as `areaList`."""
+    areas = load_config(root)["areas"]
+    obj: dict = {"ok": True}
+    path = getattr(args, "path", None)
+    if path:
+        owners = area_of_path(areas, path)
+        areas = [a for a in areas if a["id"] in owners]
+        obj["path"] = path
+    obj.update({"count": len(areas), "areas": areas})
+    if args.json:
+        name = getattr(args, "contract", None)
+        print(json.dumps(envelope(obj, "areaList", name) if name in CONTRACTS else obj,
+                         indent=2, ensure_ascii=False))
+        return 0
+    if not areas:
+        print(f"no area owns {path}" if path else
+              "no areas declared — `specs.areas` in the store's quenching.json")
+        return 0
+    print(f"areas ({len(areas)})" + (f" owning {path}" if path else ""))
+    for a in areas:
+        print(f"  {a['id']}  team: {a.get('team') or '—'}  globs: {', '.join(a['globs'])}")
     return 0

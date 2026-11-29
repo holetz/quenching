@@ -16,7 +16,7 @@ SOURCES = {
 # CLI verb must land here or in both WRITE lists.
 READ = {"schedule", "list", "status", "show", "next", "parallel", "find", "validate", "config",
         "doctor", "export", "mcp", "serve", "estimate", "claim", "people", "teams", "whoami",
-        "activity"}
+        "activity", "areas"}
 # Reads by default, writes under `--write`.
 CONDITIONAL = {"section", "delegate"}
 

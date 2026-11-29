@@ -290,6 +290,7 @@ def _add_next_and_epic(sub) -> None:
                          "ranking alone")
     sp.add_argument("--front", action="store_true",
                     help="rank every active spec: executing, closest to done, priority, age")
+    _add_scope_filters(sp)
     sp.add_argument("--include-claimed", action="store_true",
                     help="with --front: also list specs another machine holds a live lease on "
                          "(left out by default)")
@@ -405,6 +406,10 @@ def _add_inspection(sub) -> None:
     _add_contract(add_json(sub.add_parser("teams", help="the store's teams (`specs.teams`)")))
     _add_contract(add_json(sub.add_parser("whoami", help="the directory's person this git "
                                                          "identity (or QUENCHING_ACTOR) names")))
+    sp = add_json(sub.add_parser("areas", help="the monorepo's areas (`specs.areas`) and their "
+                                                "owning team"))
+    sp.add_argument("--path", help="only the area(s) owning this repository-relative path")
+    _add_contract(sp)
 
     sp = add_json(sub.add_parser("activity", help="the management activity feed the store "
                                                    "records (`specs/events/`), read only"))
@@ -585,6 +590,7 @@ DISPATCH: dict = _LazyDispatch({
     "people": "quenching.specs.commands.people:cmd_people",
     "teams": "quenching.specs.commands.people:cmd_teams",
     "whoami": "quenching.specs.commands.people:cmd_whoami",
+    "areas": "quenching.specs.commands.scope:cmd_areas",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",

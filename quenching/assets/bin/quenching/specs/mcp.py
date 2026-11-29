@@ -179,12 +179,15 @@ def _next(args: dict) -> list[str]:
     epic, spec = _id(args, "epic"), _id(args, "spec")
     if epic and spec:
         raise ToolArgs("give `epic` or `spec`, not both")
+    scope = _scope(args)
+    if scope and (epic or spec):
+        raise ToolArgs("`team`, `area`, `owner` and `assignee` narrow the front only")
     if epic:
         return ["next", "--epic", epic, "--limit", str(_page(args)[0]),
                 *(["--autonomous"] if args.get("autonomous") else [])]
     if spec:
         return ["next", "--spec", spec]
-    return ["next", "--front"]
+    return ["next", "--front", *scope]
 
 
 def _epic(args: dict) -> list[str]:
@@ -245,8 +248,9 @@ TOOLS: dict[str, tuple] = {
     "specs_next": (
         "The next action of one spec (`spec`, composition-aware: a ready task, else the ready "
         "members), the member specs of a composite ready to run now (`epic`), or the ranked "
-        "front of every active spec (neither), paged.",
-        _schema({"spec": SPEC, "epic": SPEC, **PAGE,
+        "front of every active spec (neither), paged; `team`, `area`, `owner`, `assignee` "
+        "narrow the front to a scope.",
+        _schema({"spec": SPEC, "epic": SPEC, **PAGE, **SCOPE,
                  "autonomous": {"type": "boolean", "description":
                                 "with `epic`: also the members to develop first (needsDevelop)"}}),
         _next, None),
