@@ -26,8 +26,10 @@ from quenching.specs.commands.claim import add_parser as add_claim_parser
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
 from quenching.specs.commands.handoff import add_parser as add_handoff_parser
 from quenching.specs.commands.output import Emitter
+from quenching.specs import roles
 from quenching.specs.config import find_repo_root
 from quenching.specs.contract import CONTRACTS
+from quenching.specs.directory import ROLES
 from quenching.specs.parse import PHASES
 from quenching.specs.schema import DEFAULT_VERIFICATION, OUTCOMES, VERIFICATION_POLICIES
 
@@ -607,6 +609,14 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
     _add_inspection(sub)
     _add_migrate_export_serve(sub)
     add_claim_parser(sub, add_json)
+    # The role override (spec 756): every verb the role policy guards carries it.
+    for verb in roles.OVERRIDE_VERBS:
+        sub.choices[verb].add_argument(
+            "--as-role", dest="as_role", metavar="ROLE",
+            help=f"act in this role though yours does not cover the write ({', '.join(ROLES)});"
+                 f" needs --reason, and the activity feed keeps both")
+        sub.choices[verb].add_argument(
+            "--reason", help="with --as-role: why, one line (no e-mail)")
     for verb in ("status", "show", "section"):
         sub.choices[verb].add_argument(
             "--root", metavar="PATH", default=argparse.SUPPRESS,
@@ -743,7 +753,17 @@ def main(argv: list[str]) -> int:
     # the verb, and dropped when the call returns, so a process that dispatches more than once
     # cannot let one command's receipt ride out on the next one's payload.
     out = Emitter()
+    overridden = False
     try:
+        # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
+        warning, refusal = roles.guard(args.cmd, args, root)
+        if refusal:
+            return out.emit_err(args.json, refusal)
+        out.roles = warning
+        if warning and warning["why"] == "override":
+            from quenching.specs import activity
+            activity.set_override({"role": warning["role"], "reason": warning["reason"]})
+            overridden = True
         return DISPATCH[args.cmd](args, root, out)
     except BackendRefusal as e:
         # THE ONE PLACE A TRANSPORT FAILURE BECOMES AN EXIT CODE. An external backend can
@@ -754,3 +774,7 @@ def main(argv: list[str]) -> int:
     except UnclosedFence as e:
         return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
                                         "key": e.key, "message": str(e)})
+    finally:
+        if overridden:
+            from quenching.specs import activity
+            activity.set_override(None)

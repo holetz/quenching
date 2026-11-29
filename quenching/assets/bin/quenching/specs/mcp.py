@@ -43,6 +43,7 @@ from quenching.mcp import server
 from quenching.mcp.server import (BAD_PARAMS, MAX_CHARS, NOT_FOUND,  # noqa: F401 — re-exported
                                   PROTOCOL_VERSIONS, ResourceError, Session, ToolArgs)
 from quenching.specs.contract import CONTRACTS
+from quenching.specs.directory import ROLES
 from quenching.specs.parse import PHASES
 
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
@@ -219,6 +220,11 @@ PLAN = {"iteration": {"type": "string", "description": "only the specs committed
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},
         "offset": {"type": "integer", "minimum": 0, "description": "rows to skip"}}
+OVERRIDE = {"as_role": {"type": "string", "enum": list(ROLES),
+                        "description": "act in this role though the actor's does not cover the "
+                                       "write (the role policy); needs `reason`, kept in the "
+                                       "activity feed"},
+            "reason": {"type": "string", "description": "with `as_role`: why, one line"}}
 SECTIONS = {"type": "array", "minItems": 1, "maxItems": MAX_SECTIONS,
             "description": "several sections in one atomic write, in canonical headings",
             "items": {"type": "object", "properties": {"heading": {"type": "string"},
@@ -314,8 +320,19 @@ def _stream(pairs: list[tuple[str, str]]) -> str:
     return text
 
 
+def _override(args: dict) -> list[str]:
+    """`as_role` and `reason`, the role policy's override (spec 756), as CLI flags; the core
+    refuses a half or a bad pair with `sp-role-bad-override`."""
+    argv = []
+    for key, flag in (("as_role", "--as-role"), ("reason", "--reason")):
+        value = _text(args, key)
+        if value:
+            argv += [flag, value]
+    return argv
+
+
 def _w_new(args: dict) -> list[str]:
-    argv = ["new", _text(args, "name", True)]
+    argv = ["new", _text(args, "name", True), *_override(args)]
     for key, flag in (("title", "--title"), ("subject", "--subject"), ("type", "--type"),
                       ("tags", "--tags"), ("complexity", "--complexity"), ("team", "--team"),
                       ("area", "--area")):
@@ -381,8 +398,9 @@ def _w_record(args: dict) -> list[str]:
             raise ToolArgs("`approved` takes no fields: the server writes date and `by` "
                            "(human after the human confirms)")
         return ["record", _id(args, "spec", True), name,
-                "--set", f"date={date.today().isoformat()}", "--set", f"by={by}"]
-    argv = ["record", _id(args, "spec", True), name, *_rec_fields(args)]
+                "--set", f"date={date.today().isoformat()}", "--set", f"by={by}",
+                *_override(args)]
+    argv = ["record", _id(args, "spec", True), name, *_rec_fields(args), *_override(args)]
     if args.get("supersede") is not None:
         if name != "branch":
             raise ToolArgs("`supersede` moves only `branch.work`")
@@ -487,7 +505,7 @@ WRITES: dict[str, tuple] = {
                  "complexity": {"type": "string", "enum": ["low", "medium", "high", "xhigh"]},
                  "verification": {"type": "string",
                                   "enum": ["per-task", "per-section", "end-of-plan"]},
-                 "sections": SECTIONS},
+                 "sections": SECTIONS, **OVERRIDE},
                 ["name"]), _w_new, _w_new_stdin, None, None),
     "specs_section_write": (
         "Replace ONE section's body (`heading`, `body`; `scope` narrows ## Handoff to one block), "
@@ -511,7 +529,8 @@ WRITES: dict[str, tuple] = {
                  "by": {"type": "string", "enum": list(APPROVED_BY),
                         "description": "approved only: who decided (default human)"},
                  "supersede": {"type": "string",
-                               "description": "branch only: why the branch was rebuilt"}},
+                               "description": "branch only: why the branch was rebuilt"},
+                 **OVERRIDE},
                 ["spec", "name"]),
         _w_record, None, _gate_record, _preflight_record),
     "specs_task": (

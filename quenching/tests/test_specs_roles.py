@@ -7,6 +7,8 @@ environment, because a session run by an agent is allowed out of role by default
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -22,7 +24,10 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture
 from quenching.specs import activity, contract, roles
+from quenching.specs import backends as backends_mod
+from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.commands import cli
 from quenching.specs.config import load_config
 from quenching.specs.roles import (ACTIONS, DEFAULT_POLICY, action_of, check_override, decide,
                                    guard_action, is_agent_run, read_role_policy)
@@ -266,6 +271,128 @@ class TheFeed(GitStoreFixture):
         self.assertEqual([("create", None), ("record", {"role": "po", "reason": "PO de férias"}),
                           ("section", None)],
                          [(e["kind"], e.get("override")) for e in events])
+
+
+class TheChokePoint(GitStoreFixture):
+    """Every guarded write passes `cli.main`'s one check: the CLI, the MCP that runs it, and
+    the portal's own routes."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.clone("a")
+        os.makedirs(os.path.join(self.path, ".agents"))
+        self.configure({"people": PEOPLE})
+        backend = GitBackend(self.path)
+        backend.create_spec("plans", DOC)
+        backend.push()
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        env = mock.patch.dict(os.environ, {**HUMAN, "QUENCHING_ACTOR": "bruno"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def configure(self, specs: dict) -> None:
+        with open(os.path.join(self.path, ".agents", "quenching.json"), "w") as handle:
+            json.dump({"backend": "git", "specs": specs}, handle)
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+
+    def run_cli(self, *argv: str) -> tuple[int, dict, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--root", self.path, *argv])
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        text = out.getvalue()
+        return code, (json.loads(text) if text.startswith("{") else {}), err.getvalue() + text
+
+    def priority(self) -> dict | None:
+        return GitBackend(self.path).read_spec(1)[0]["frontmatter"].get("priority")
+
+    def test_out_of_role_refuses_and_writes_nothing(self):
+        code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1", "--json")
+        self.assertEqual((2, "sp-role-forbidden", "prioritize"),
+                         (code, obj["code"], obj["action"]))
+        self.assertIsNone(self.priority())
+
+    def test_a_read_is_never_guarded(self):
+        code, obj, _ = self.run_cli("record", "1", "priority", "--json")
+        self.assertEqual((1, None), (code, obj["value"]), obj)    # absent, not refused
+        code, obj, _ = self.run_cli("iteration", "1", "--json")
+        self.assertEqual(0, code, obj)
+
+    def test_in_role_writes_without_a_roles_block(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1", "--json")
+        self.assertEqual(0, code, obj)
+        self.assertNotIn("roles", obj)
+
+    def test_the_override_writes_and_the_feed_keeps_role_and_reason(self):
+        code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1",
+                                    "--as-role", "po", "--reason", "PO de férias", "--json")
+        self.assertEqual(0, code, obj)
+        self.assertEqual(("override", "po", "bruno"),
+                         (obj["roles"]["why"], obj["roles"]["role"], obj["roles"]["actor"]))
+        self.assertEqual("1", str(self.priority()["level"]))
+        events = GitBackend(self.path).list_events()[0]
+        self.assertEqual(("record", "bruno", {"role": "po", "reason": "PO de férias"}),
+                         (events[-1]["kind"], events[-1]["actor"], events[-1]["override"]))
+        self.assertIsNone(activity.current_override())
+
+    def test_a_half_override_refuses(self):
+        code, obj, _ = self.run_cli("service", "1", "expedite", "--as-role", "po", "--json")
+        self.assertEqual((2, "sp-role-bad-override"), (code, obj["code"]))
+
+    def test_an_agent_run_writes_with_a_warning(self):
+        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):
+            code, obj, _ = self.run_cli("iteration", "1", "--clear", "--json")
+            self.assertEqual((0, "agent"), (code, obj["roles"]["why"]))
+            self.configure({"people": PEOPLE, "rolePolicy": {"agents": "enforce"}})
+            code, obj, _ = self.run_cli("iteration", "1", "--clear", "--json")
+            self.assertEqual((2, "sp-role-forbidden"), (code, obj["code"]))
+
+    def test_no_people_is_unchanged(self):
+        self.configure({})
+        code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1", "--json")
+        self.assertEqual(0, code, obj)
+        self.assertNotIn("roles", obj)
+
+    def test_the_text_output_prints_the_warning_line(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "zed"}):
+            code, _, text = self.run_cli("due", "1", "2026-12-24")
+        self.assertEqual(0, code, text)
+        self.assertIn("roles: prioritize allowed (unknown-actor)", text)
+
+    def test_capture_admits_every_role_and_assign_a_dev(self):
+        code, obj, _ = self.run_cli("assignees", "1", "bruno", "--json")
+        self.assertEqual(0, code, obj)
+
+    def test_the_mcp_carries_the_override(self):
+        from quenching.specs import mcp as specs_mcp
+        payload, failed = specs_mcp.call_tool("specs_record", {
+            "spec": 1, "name": "priority", "fields": {"level": "2"}}, self.path)
+        self.assertEqual((True, "sp-role-forbidden"), (failed, payload["code"]))
+        payload, failed = specs_mcp.call_tool("specs_record", {
+            "spec": 1, "name": "priority", "fields": {"level": "2"}, "as_role": "po",
+            "reason": "PO de férias"}, self.path)
+        self.assertFalse(failed, payload)
+        self.assertEqual("override", payload["roles"]["why"])
+        schema = specs_mcp.WRITES["specs_create"][1]["properties"]
+        self.assertEqual(list(roles.ROLES), schema["as_role"]["enum"])
+        from quenching.mcp import catalog
+        props = catalog.describe("specs_iteration", catalog.CATALOG["specs_iteration"])
+        self.assertTrue({"as_role", "reason"} <= set(props["inputSchema"]["properties"]))
+
+    def test_the_portal_refuses_a_reorder_out_of_role(self):
+        from quenching.specs import portal as portal_mod
+        portal = portal_mod.Portal(self.path, "t0ken", False, "127.0.0.1", 4321)
+        headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken",
+                   "Origin": "http://127.0.0.1:4321", "Content-Type": "application/json"}
+        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):   # the portal is a person
+            status, _, body = portal.handle("POST", "/api/reorder", headers,
+                                            json.dumps({"order": [1]}).encode())
+        self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]))
+        self.assertIsNone(self.priority())
 
 
 if __name__ == "__main__":

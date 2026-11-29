@@ -59,6 +59,7 @@ from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.commands.granular import cmd_section
 from quenching.specs.commands.next import _priority_rank
+from quenching.specs import roles
 from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.push import cmd_push
 from quenching.specs.commands.task import cmd_discover
@@ -621,6 +622,14 @@ class Portal:
         handler = handlers.get(route)
         if handler is None:
             return _error(404, "sp-portal-not-found", f"no such route: /api/{route}")
+        warning = None
+        if route in roles.PORTAL_ACTIONS:
+            # The role policy (spec 756): a person clicking, never an agent run; no override here.
+            warning, refusal = roles.guard_action(roles.PORTAL_ACTIONS[route], self.root,
+                                                  agent=False)
+            if refusal:
+                return _json(403, {"ok": False, **{k: v for k, v in refusal.items()
+                                                   if k != "exit"}})
         with self.lock:
             try:
                 result = handler(data)
@@ -628,7 +637,7 @@ class Portal:
                 self._cache = None
         if isinstance(result, tuple):
             return result
-        return _json(200, {"ok": True, **result})
+        return _json(200, {"ok": True, **result, **({"roles": warning} if warning else {})})
 
     def _verb(self, fn, args: dict, stdin: str = ""):
         """Run one CLI verb in-process and parse its `--json` payload. Returns the payload dict
