@@ -123,18 +123,18 @@ class RecordFieldValueError(unittest.TestCase):
 
 
 class ApprovedByLevels(unittest.TestCase):
-    """The real `approved` record admits the four authorities — `human`, `session`, the historical `low-gear`
-    and `orchestrator-forced` — and keeps refusing any other `by`."""
+    """The real `approved` record admits the five authorities — `human`, `human-in-context`, `session`,
+    the historical `low-gear` and `orchestrator-forced` — and keeps refusing any other `by`."""
 
     RSPEC = load_schema()["frontmatter"]["records"]["approved"]
 
     def test_the_forced_stamp_is_admitted_beside_the_others(self):
-        for good in ("human", "session", "low-gear", "orchestrator-forced"):
+        for good in ("human", "human-in-context", "session", "low-gear", "orchestrator-forced"):
             with self.subTest(value=good):
                 self.assertIsNone(record_field_value_error(self.RSPEC, "by", good))
 
     def test_an_unknown_by_is_still_refused(self):
-        for bad in ("orchestrator", "forced", ""):
+        for bad in ("orchestrator", "forced", "", "in-context"):
             with self.subTest(value=bad):
                 self.assertIsNotNone(record_field_value_error(self.RSPEC, "by", bad))
 

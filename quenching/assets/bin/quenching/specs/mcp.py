@@ -15,7 +15,10 @@ same one `cq mcp` mounts with these tables inside its wider catalog.
   client without the `elicitation` capability gets a refusal, never a silent pass. A stamp that
   claims no human (`by` session or orchestrator-forced, the values the CLI writes for the simple
   track and declared autonomy) is not that decision and writes without asking, still only on a
-  spec that met the ready gate. Everything the
+  spec that met the ready gate. `by` human-in-context is a human's word the session already
+  read in the conversation (the go on develop's sheet, the yes of execute's inline question):
+  it writes without asking too, so the human is never asked the same go twice, and the value
+  says the word was read rather than confirmed by the client. Everything the
   flow concludes after that approval — the `reviewed`, `merge` and `outcome` records and
   `promote` — writes without asking, because the approval already covers the run and the verbs
   behind them are mechanical.
@@ -59,10 +62,11 @@ MAX_SECTIONS = 13
 GATED_RECORDS = ("approved",)
 FREE_RECORDS = ("priority", "refined", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept")
 TASK_ACTIONS = ("check", "uncheck", "block", "descope")
-# Who decided an `approved` stamp: `human` is asked through the client; `session` and
-# `orchestrator-forced` claim no human, so they write without asking, as the CLI does.
+# Who decided an `approved` stamp: `human` is asked through the client; `human-in-context` is
+# a human's go the session already read in the conversation; `session` and
+# `orchestrator-forced` claim no human. The last three write without asking, as the CLI does.
 # `low-gear` is historical and never written.
-APPROVED_BY = ("human", "session", "orchestrator-forced")
+APPROVED_BY = ("human", "human-in-context", "session", "orchestrator-forced")
 
 
 def _text(args: dict, key: str, required: bool = False) -> str | None:
@@ -453,8 +457,9 @@ WRITES: dict[str, tuple] = {
     "specs_record": (
         "Merge fields into ONE record. `approved` takes no fields and only stamps a spec that met "
         "the ready gate: with `by` human (the default) it asks the human first and writes date "
-        "and by=human after the confirmation; `by` session or orchestrator-forced claims no human "
-        f"and writes without asking. {', '.join(FREE_RECORDS)} write without asking. `outcome` "
+        "and by=human after the confirmation; `by` human-in-context (the human already said go "
+        "in this conversation, never inferred) and `by` session or orchestrator-forced (no human) "
+        f"write without asking. {', '.join(FREE_RECORDS)} write without asking. `outcome` "
         "is not here: `specs_promote` is its one writer. `supersede` (branch only, the reason) "
         "moves a recorded `work` to a rebuilt branch given in `fields`.",
         _schema({"spec": SPEC, "name": {"type": "string",

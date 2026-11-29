@@ -420,6 +420,34 @@ class Writes(unittest.TestCase):
         self.assertEqual(asked, [])
         self.assertEqual(self.frontmatter()["approved"]["by"], "orchestrator-forced")
 
+    def test_approved_by_human_in_context_writes_without_asking(self):
+        """The go the human already gave in the conversation is not asked again (spec 730)."""
+        self.fill_ready()
+        payload, failed, asked = self.call(
+            "specs_record", {"spec": 1, "name": "approved", "by": "human-in-context"},
+            {"action": "decline"})
+        if payload.get("code") == "mcp-not-ready":
+            self.skipTest("the memory fixture cannot reach ready: " + str(payload.get("missing")))
+        self.assertFalse(failed, payload)
+        self.assertEqual(asked, [])
+        self.assertEqual(self.frontmatter()["approved"]["by"], "human-in-context")
+
+    def test_approved_by_human_in_context_writes_on_a_client_that_cannot_ask(self):
+        self.fill_ready()
+        payload, failed, asked = self.call(
+            "specs_record", {"spec": 1, "name": "approved", "by": "human-in-context"}, "unasked")
+        if payload.get("code") == "mcp-not-ready":
+            self.skipTest("the memory fixture cannot reach ready: " + str(payload.get("missing")))
+        self.assertFalse(failed, payload)
+        self.assertEqual(asked, [])
+        self.assertEqual(self.frontmatter()["approved"]["by"], "human-in-context")
+
+    def test_approved_by_human_in_context_still_needs_the_ready_gate(self):
+        payload, failed, asked = self.call(
+            "specs_record", {"spec": 1, "name": "approved", "by": "human-in-context"})
+        self.assertEqual((failed, payload["code"], asked), (True, "mcp-not-ready", []))
+        self.assertNotIn("approved", self.frontmatter())
+
     def test_approved_by_session_still_needs_the_ready_gate(self):
         payload, failed, asked = self.call("specs_record",
                                            {"spec": 1, "name": "approved", "by": "session"})
@@ -430,6 +458,8 @@ class Writes(unittest.TestCase):
         self.assertIsNotNone(mcp._gate_record({"spec": 1, "name": "approved", "by": "human"}))
         self.assertIsNotNone(mcp._gate_record({"spec": 1, "name": "approved"}))
         self.assertIsNone(mcp._gate_record({"spec": 1, "name": "approved", "by": "session"}))
+        self.assertIsNone(mcp._gate_record({"spec": 1, "name": "approved",
+                                            "by": "human-in-context"}))
         self.assertEqual(mcp._w_record({"spec": 1, "name": "approved", "by": "session"})[-1],
                          "by=session")
         for args in ({"spec": 1, "name": "approved", "by": "low-gear"},
