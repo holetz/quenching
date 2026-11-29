@@ -111,6 +111,46 @@ class Push(IdentityRepo):
         self.assertEqual(sorted(f.where.split(" (")[1] for f in found), ["author)", "committer)"])
         self.assertTrue(all(f.excerpt == OUTSIDE for f in found))
 
+    def lease(self, email: str = identity.LEASE_EMAIL) -> str:
+        """A parentless lease commit, built as `specs/claims.py` builds it."""
+        tree = git(self.repo, "write-tree").strip()
+        env = {"GIT_AUTHOR_NAME": "quenching", "GIT_AUTHOR_EMAIL": email,
+               "GIT_COMMITTER_NAME": "quenching", "GIT_COMMITTER_EMAIL": email}
+        with mock.patch.dict(os.environ, env):
+            return git(self.repo, "commit-tree", tree, "-m", "lease").strip()
+
+    def test_the_lease_identity_is_exempt_only_on_the_claims_namespace(self):
+        self.commit("a.txt")
+        sha = self.lease()
+        null = "0" * 40
+        self.assertEqual(identity.push_findings(
+            self.repo, f"{sha} {sha} refs/quenching/claims/477 {null}\n", ALLOWED), [])
+        found = identity.push_findings(
+            self.repo, f"{sha} {sha} refs/heads/lease {null}\n", ALLOWED)
+        self.assertEqual([(f.label, f.excerpt) for f in found],
+                         [("email-not-allowed", identity.LEASE_EMAIL)] * 2)
+
+    def test_the_same_lease_on_a_branch_line_is_still_judged(self):
+        self.commit("a.txt")
+        sha = self.lease()
+        null = "0" * 40
+        found = identity.push_findings(self.repo, (
+            f"{sha} {sha} refs/quenching/claims/477 {null}\n"
+            f"{sha} {sha} refs/heads/lease {null}\n"), ALLOWED)
+        self.assertEqual(len(found), 2)
+
+    def test_another_email_on_the_claims_namespace_is_still_found(self):
+        self.commit("a.txt")
+        sha = self.lease(OUTSIDE)
+        found = identity.push_findings(
+            self.repo, f"{sha} {sha} refs/quenching/claims/477 {'0' * 40}\n", ALLOWED)
+        self.assertEqual([f.excerpt for f in found], [OUTSIDE, OUTSIDE])
+
+    def test_the_lease_module_signs_with_the_exempt_identity(self):
+        from quenching.specs import claims
+        self.assertEqual({claims.IDENTITY["GIT_AUTHOR_EMAIL"],
+                          claims.IDENTITY["GIT_COMMITTER_EMAIL"]}, {identity.LEASE_EMAIL})
+
     def test_a_clean_push_and_a_deletion_have_no_findings(self):
         base = self.commit("a.txt")
         head = self.commit("b.txt")
