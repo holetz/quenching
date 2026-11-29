@@ -71,7 +71,7 @@ commands share is explained in [The spec lifecycle](../documentation/spec-lifecy
 
 | Command | Does |
 | --- | --- |
-| `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `orchestrate` or `handoff` by the flow you name or the spec's stage, and loads that flow's reference. The seven typed commands stay as thin shortcuts. |
+| `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `orchestrate`, `handoff` or `po` by the flow you name or the spec's stage, and loads that flow's reference. The seven typed commands stay as thin shortcuts. |
 | `/quenching-specs status` | The front's only **read-only** view: specs by derived stage, the records as history, verifier and provider findings. |
 | `/quenching-specs create` | ONE spec, ONE call, ONE closing screen — a sentence becomes `## Problem` and `summary:`; a plan file becomes every section it actually supports. |
 | `/quenching-specs develop` | Compose + refine in one pass: takes the spec to a closed ready set, argues with it, ends at the approval close. Records `refined:`; never edits code. |
@@ -82,6 +82,7 @@ commands share is explained in [The spec lifecycle](../documentation/spec-lifecy
 | `/quenching-specs handoff` | Compacts the current conversation into a handoff stored beside its spec on the `quenching` branch, and closes with the next session's opening prompt. |
 | `/quenching-specs autopilot` | Typed only. Unattended improvement — triage, map, epic, orchestrate `autonomous`, correctness review, gate. Runs ONE round by default; `--until-dry` or `--until` repeat rounds (each resumable from a round record, the next in a fresh context), and `--max-launches` (provisional 40) caps the launches of the whole tree. Never forces a widening decision. |
 | `/quenching-specs triage` | Ranks the whole front in ONE confirmed table, writing `priority:` per spec and nothing else — merging, never clobbering a human's ranking. |
+| `/quenching-specs po` | The digital PO agent: opens on the management snapshot, runs one playbook (critical demands, deadlines from the forecast, preparation per team and person, the weekly review, or a chat) and shows every write as ONE proposal table with its evidence; writes only what the human approved, never `priority` or `approved`. |
 | `/quenching-specs board` | Human-only launcher for the local spec portal (`cq specs serve`): board, ranking, detail, search, capture and approve in the browser, over the same backend; its contract is [specs-portal.md](../standards/architecture/specs-portal.md). |
 
 ## The design front
