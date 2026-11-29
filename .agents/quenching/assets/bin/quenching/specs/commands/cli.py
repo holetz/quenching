@@ -423,6 +423,20 @@ def _add_inspection(sub) -> None:
                                                 "owning team"))
     sp.add_argument("--path", help="only the area(s) owning this repository-relative path")
     _add_contract(sp)
+    sp = add_json(sub.add_parser("iterations", help="the store's iterations (`specs.iterations`) "
+                                                     "with their state, or one and its specs"))
+    sp.add_argument("iteration", nargs="?", help="an iteration id: show it and the specs "
+                                                 "committed to it")
+    sp.add_argument("--team", help="only the iterations of this team id")
+    sp.add_argument("--state", choices=["future", "current", "past", "undated"],
+                    help="only the iterations in this state today (UTC)")
+    _add_contract(sp)
+    sp = add_json(sub.add_parser("milestones", help="the store's milestones (`specs.milestones`) "
+                                                     "with their state, or one and its specs"))
+    sp.add_argument("milestone", nargs="?", help="a milestone id: show it and the specs that "
+                                                 "deliver it")
+    sp.add_argument("--team", help="only the milestones of this team id")
+    _add_contract(sp)
 
     sp = add_json(sub.add_parser("activity", help="the management activity feed the store "
                                                    "records (`specs/events/`), read only"))
@@ -606,6 +620,8 @@ DISPATCH: dict = _LazyDispatch({
     "teams": "quenching.specs.commands.people:cmd_teams",
     "whoami": "quenching.specs.commands.people:cmd_whoami",
     "areas": "quenching.specs.commands.scope:cmd_areas",
+    "iterations": "quenching.specs.commands.plan:cmd_iterations",
+    "milestones": "quenching.specs.commands.plan:cmd_milestones",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",

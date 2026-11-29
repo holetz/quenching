@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.3.0",
+  "x-version": "1.4.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -120,6 +120,13 @@
         "area": {"type": ["string", "null"], "description": "area id (spec 752)"},
         "areaVia": {"type": ["string", "null"], "description": "where `area` comes from: declared or inferred (spec 752)"},
         "areaCandidates": {"type": "array", "items": {"type": "string"}, "description": "the areas tied when none was inferred (spec 752)"},
+        "iteration": {"type": ["string", "null"], "description": "iteration id (spec 753)"},
+        "iterationStart": {"$ref": "#/$defs/date"},
+        "iterationEnd": {"$ref": "#/$defs/date"},
+        "iterationState": {"type": ["string", "null"], "description": "future, current, past or undated on the day read (spec 753)"},
+        "iterationTeam": {"type": ["string", "null"], "description": "the iteration's team (spec 753)"},
+        "milestone": {"type": ["string", "null"], "description": "milestone id (spec 753)"},
+        "milestoneDue": {"$ref": "#/$defs/date"},
         "owner": {"type": ["string", "null"], "description": "person id (spec 752)"},
         "assignees": {"type": "array", "items": {"type": "string"}, "description": "person ids (spec 752)"}
       },
@@ -164,6 +171,64 @@
         "path": {"type": "string"},
         "count": {"type": "integer"},
         "areas": {"type": "array", "items": {"$ref": "#/$defs/area"}}
+      },
+      "additionalProperties": true
+    },
+    "iterationList": {
+      "type": "object",
+      "description": "The store's iterations with their derived state (`cq specs iterations`, spec 753).",
+      "required": ["schema", "version", "kind", "ok", "count", "iterations"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "iterationList"},
+        "ok": {"type": "boolean"},
+        "count": {"type": "integer"},
+        "iterations": {"type": "array", "items": {"$ref": "#/$defs/iteration"}}
+      },
+      "additionalProperties": true
+    },
+    "iterationDetail": {
+      "type": "object",
+      "description": "One iteration and the specs committed to it (`cq specs iterations <id>`, spec 753).",
+      "required": ["schema", "version", "kind", "ok", "iteration", "count", "specs"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "iterationDetail"},
+        "ok": {"type": "boolean"},
+        "iteration": {"$ref": "#/$defs/iteration"},
+        "count": {"type": "integer"},
+        "specs": {"type": "array", "items": {"$ref": "#/$defs/specRow"}}
+      },
+      "additionalProperties": true
+    },
+    "milestoneList": {
+      "type": "object",
+      "description": "The store's milestones with their derived state (`cq specs milestones`, spec 753).",
+      "required": ["schema", "version", "kind", "ok", "count", "milestones"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "milestoneList"},
+        "ok": {"type": "boolean"},
+        "count": {"type": "integer"},
+        "milestones": {"type": "array", "items": {"$ref": "#/$defs/milestone"}}
+      },
+      "additionalProperties": true
+    },
+    "milestoneDetail": {
+      "type": "object",
+      "description": "One milestone and the specs that deliver it (`cq specs milestones <id>`, spec 753).",
+      "required": ["schema", "version", "kind", "ok", "milestone", "count", "specs"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "milestoneDetail"},
+        "ok": {"type": "boolean"},
+        "milestone": {"$ref": "#/$defs/milestone"},
+        "count": {"type": "integer"},
+        "specs": {"type": "array", "items": {"$ref": "#/$defs/specRow"}}
       },
       "additionalProperties": true
     },
@@ -265,7 +330,9 @@
         "name": {"type": "string"},
         "team": {"type": ["string", "null"]},
         "start": {"$ref": "#/$defs/date"},
-        "end": {"$ref": "#/$defs/date"}
+        "end": {"$ref": "#/$defs/date"},
+        "state": {"type": "string", "description": "derived on the day read: future, current, past or undated (spec 753)"},
+        "handles": {"type": "object", "description": "per backend; `azure` is an iteration path (spec 753)"}
       },
       "additionalProperties": true
     },
@@ -277,7 +344,9 @@
         "id": {"type": "string"},
         "name": {"type": "string"},
         "due": {"$ref": "#/$defs/date"},
-        "team": {"type": ["string", "null"]}
+        "team": {"type": ["string", "null"]},
+        "state": {"type": "string", "description": "derived on the day read: open, past or undated (spec 753)"},
+        "handles": {"type": "object", "description": "per backend; `github` is a milestone number (spec 753)"}
       },
       "additionalProperties": true
     },

@@ -26,6 +26,7 @@ from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import plan as plan_mod
 from quenching.specs.commands.doctor import cmd_config, cmd_doctor
 from quenching.specs.commands.output import Emitter
+from quenching.specs import contract
 from quenching.specs.config import load_config
 from quenching.specs.iterations import (azure_iteration_paths, current_iterations,
                                         github_milestone_numbers, iteration_state,
@@ -340,6 +341,78 @@ class TheSetters(Fixture):
         from quenching.mcp.catalog import CATALOG
         self.assertEqual({"write"}, {CATALOG[f"specs_{f}"].cls for f in ("iteration",
                                                                            "milestone")})
+
+
+def _with(doc: str, line: str) -> str:
+    head, rest = doc.split("\n---\n", 1)
+    return f"{head}\n{line}\n---\n{rest}"
+
+
+class ThreeSpecs(Fixture):
+    """Spec 1 (core) has no plan; 2 (core) sits in s1 and delivers r1; 3 (docs) sits in d1."""
+
+    def setUp(self):
+        super().setUp()
+        self.backend.create_spec("plans", _with(DOC, "iteration: s1\nmilestone: r1"))
+        self.backend.create_spec("plans", _with(DOC.replace("team: core", "team: docs"),
+                                                "iteration: d1"))
+
+
+class TheReadVerbs(ThreeSpecs):
+    def view(self, func, **flags) -> tuple[int, str]:
+        return run_verb(func, self.root, **{"iteration": None, "milestone": None, "team": None,
+                                            "state": None, **flags})
+
+    def test_iterations_lists_with_the_state_and_narrows(self):
+        code, raw = self.view(plan_mod.cmd_iterations, as_json=True, contract="management/v1")
+        payload = json.loads(raw)
+        self.assertEqual((0, []), (code, contract.validate(payload, "iterationList")))
+        self.assertEqual([("s1", "current"), ("s2", "future"), ("d1", "current")],
+                         [(i["id"], i["state"]) for i in payload["iterations"]])
+        _, raw = self.view(plan_mod.cmd_iterations, as_json=True, team="core", state="current")
+        self.assertEqual(["s1"], [i["id"] for i in json.loads(raw)["iterations"]])
+        _, text = self.view(plan_mod.cmd_iterations)
+        self.assertIn("s2  team: core  2026-11-30..2026-12-13  [future]", text)
+
+    def test_one_iteration_shows_its_committed_specs(self):
+        code, raw = self.view(plan_mod.cmd_iterations, as_json=True, iteration="s1",
+                              contract="management/v1")
+        payload = json.loads(raw)
+        self.assertEqual((0, []), (code, contract.validate(payload, "iterationDetail")))
+        self.assertEqual(([2], "core", "r1"), ([r["id"] for r in payload["specs"]],
+                                               payload["specs"][0]["team"],
+                                               payload["specs"][0]["milestone"]))
+        _, text = self.view(plan_mod.cmd_iterations, iteration="s2")
+        self.assertIn("no spec names iteration s2", text)
+
+    def test_milestones_list_and_show(self):
+        _, raw = self.view(plan_mod.cmd_milestones, as_json=True, contract="management/v1")
+        payload = json.loads(raw)
+        self.assertEqual([], contract.validate(payload, "milestoneList"))
+        self.assertEqual([("r1", "open"), ("r0", "past")],
+                         [(m["id"], m["state"]) for m in payload["milestones"]])
+        _, raw = self.view(plan_mod.cmd_milestones, as_json=True, milestone="r1",
+                           contract="management/v1")
+        payload = json.loads(raw)
+        self.assertEqual(([], [2]), (contract.validate(payload, "milestoneDetail"),
+                                     [r["id"] for r in payload["specs"]]))
+
+    def test_an_unknown_id_refuses(self):
+        code, raw = self.view(plan_mod.cmd_iterations, as_json=True, iteration="ghost")
+        self.assertEqual((2, "sp-unknown-iteration"), (code, json.loads(raw)["code"]))
+        code, raw = self.view(plan_mod.cmd_milestones, as_json=True, milestone="ghost")
+        self.assertEqual((2, "sp-unknown-milestone"), (code, json.loads(raw)["code"]))
+
+    def test_nothing_declared_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, text = run_verb(plan_mod.cmd_iterations, write_repo(tmp, {}), iteration=None,
+                               team=None, state=None)
+        self.assertIn("no iterations declared", text)
+
+    def test_the_verbs_are_published_reads(self):
+        from quenching.mcp.catalog import CATALOG
+        self.assertEqual({"read"}, {CATALOG[f"specs_{v}"].cls for v in ("iterations",
+                                                                         "milestones")})
 
 
 if __name__ == "__main__":
