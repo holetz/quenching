@@ -29,6 +29,7 @@
     ] },
     { "Concepts" = [
       "documentation/index.md",
+      "documentation/harness-map.md",
       "documentation/okf-bundle.md",
       "documentation/operating-model.md",
       "documentation/spec-lifecycle.md",
