@@ -86,6 +86,10 @@ def _add_new(sub) -> None:
     sp.add_argument("--complexity",
                     help="one of low/medium/high/xhigh — written into the new spec's "
                          "`priority.complexity` record")
+    sp.add_argument("--team", help="a team id of `specs.teams` — recorded as `team:`; omit to "
+                                   "inherit the subject's `team`")
+    sp.add_argument("--area", help="an area id of `specs.areas` — recorded as `area:`; omit to "
+                                   "let the tasks' `files:` infer it")
     sp.add_argument("--card", type=int, metavar="N",
                     help="adopt issue / work item N as this spec's card: its text becomes "
                          "`## Problem` when none is supplied, N becomes the spec's ID and the "

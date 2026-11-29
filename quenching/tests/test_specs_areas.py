@@ -27,6 +27,7 @@ from quenching.specs.commands.doctor import cmd_config, cmd_doctor
 from quenching.specs.commands.output import Emitter
 from quenching.specs import activity
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import create as create_mod
 from quenching.specs.commands import scope as scope_mod
 from quenching.specs.config import load_config
 
@@ -285,7 +286,7 @@ class Fixture(unittest.TestCase):
         self.root = write_repo(self.tmp.name, DIRECTORY)
         self.backend = MemoryBackend()
         self.backend.create_spec("plans", DOC)
-        for module in (scope_mod,):
+        for module in (scope_mod, create_mod):
             patcher = mock.patch.object(module, "open_backend",
                                         return_value=(self.backend, None))
             patcher.start()
@@ -361,6 +362,48 @@ class TheSetters(Fixture):
         from quenching.mcp.catalog import CATALOG
         self.assertEqual({"write"}, {CATALOG[f"specs_{f}"].cls for f in
                                      ("team", "area", "owner", "assignees")})
+
+
+class TheCapture(Fixture):
+    SUBJECTS = {"guide": {"name": "Guide", "description": "the manual", "team": "docs"}}
+
+    def setUp(self):
+        super().setUp()
+        self.root = write_repo(tempfile.mkdtemp(dir=self.tmp.name),
+                               {**DIRECTORY, "subjects": self.SUBJECTS})
+        patcher = mock.patch.object(sys, "stdin", io.StringIO(""))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def new(self, **flags) -> tuple[int, dict]:
+        args = {"name": "capture", "title": None, "verification": None, "subject": None,
+                "type": None, "tags": None, "complexity": None, "card": None, "team": None,
+                "area": None, **flags}
+        code, raw = run_verb(create_mod.cmd_new, self.root, as_json=True, **args)
+        return code, json.loads(raw)
+
+    def test_the_subject_and_the_scope_are_persisted(self):
+        code, obj = self.new(subject="guide", area="knowledge")
+        fm = self.backend.read_spec(obj["id"])[0]["frontmatter"]
+        self.assertEqual((0, "guide", "docs", "knowledge"),
+                         (code, fm["subject"], fm["team"], fm["area"]))
+
+    def test_an_explicit_team_wins_over_the_subject(self):
+        _, obj = self.new(subject="guide", team="core")
+        self.assertEqual("core", self.backend.read_spec(obj["id"])[0]["frontmatter"]["team"])
+
+    def test_an_unknown_team_or_area_refuses_and_writes_nothing(self):
+        before = len(self.backend.docs)
+        self.assertEqual("sp-unknown-team", self.new(subject="guide", team="web")[1]["code"])
+        self.assertEqual("sp-unknown-area", self.new(subject="guide", area="ghost")[1]["code"])
+        self.assertEqual(before, len(self.backend.docs))
+
+    def test_the_mcp_create_tool_carries_team_and_area(self):
+        from quenching.specs.mcp import WRITES
+        _, schema, build, *_ = WRITES["specs_create"]
+        self.assertTrue({"team", "area"} <= set(schema["properties"]))
+        self.assertEqual(["new", "x", "--team", "core", "--area", "cli"],
+                         build({"name": "x", "team": "core", "area": "cli"}))
 
 
 if __name__ == "__main__":

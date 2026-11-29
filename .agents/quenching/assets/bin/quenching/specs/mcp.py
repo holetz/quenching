@@ -287,7 +287,8 @@ def _stream(pairs: list[tuple[str, str]]) -> str:
 def _w_new(args: dict) -> list[str]:
     argv = ["new", _text(args, "name", True)]
     for key, flag in (("title", "--title"), ("subject", "--subject"), ("type", "--type"),
-                      ("tags", "--tags"), ("complexity", "--complexity")):
+                      ("tags", "--tags"), ("complexity", "--complexity"), ("team", "--team"),
+                      ("area", "--area")):
         value = _text(args, key)
         if value:
             argv += [flag, value]
@@ -446,11 +447,13 @@ def _preflight_record(args: dict, root: str) -> dict | None:
 WRITES: dict[str, tuple] = {
     "specs_create": (
         "Capture a new spec into plans/ (`name`, optional `title`, `subject`, `type`, `tags`, "
-        "`complexity`, `verification`); `sections` writes the first bodies in the same capture "
+        "`complexity`, `verification`, `team`, `area`); `sections` writes the first bodies in the same capture "
         "(`## Problem` among them), refused whole on a repeated or non-canonical heading.",
         _schema({"name": {"type": "string"}, "title": {"type": "string"},
                  "subject": {"type": "string"},
                  "type": {"type": "string"}, "tags": {"type": "string"},
+                 "team": {"type": "string", "description": "a team id of `specs.teams`"},
+                 "area": {"type": "string", "description": "an area id of `specs.areas`"},
                  "complexity": {"type": "string", "enum": ["low", "medium", "high", "xhigh"]},
                  "verification": {"type": "string",
                                   "enum": ["per-task", "per-section", "end-of-plan"]},
