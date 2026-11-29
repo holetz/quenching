@@ -209,6 +209,20 @@ export function bandText(usage: Usage, now: number, lang: Lang): string {
   ].join(" · ")
 }
 
+/**
+ * The desktop pill's label: `5h 35% ↻2h30 · 7d 17% ↻qui 13h`. The host truncates a pill's label at
+ * a fixed width it does not let a plugin change, so the cell bars (the icon's tone already carries the
+ * level) and the week's word give way; the full band stays in the pill's `title`.
+ */
+export function pillText(usage: Usage, now: number, lang: Lang): string {
+  const part = (label: string, w: Window | null, reset: (at: number) => string) =>
+    w ? `${label} ${Math.round(w.used)}%${w.resetsAt !== undefined ? ` ↻${reset(w.resetsAt)}` : ""}` : `${label} —`
+  return [
+    part("5h", usage.fiveHour, (at) => untilReset(at, now)),
+    part("7d", usage.sevenDay, (at) => weekday(at, lang)),
+  ].join(" · ")
+}
+
 /** The `/quenching-quota` detail: one line per window, the token's source and the reading's time. */
 export function detailText(usage: Usage, now: number, settings: Settings, lang: Lang, source: "opencode" | "claude", readAt: number): string {
   const words = WORDS[lang]

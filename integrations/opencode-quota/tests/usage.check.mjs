@@ -4,7 +4,7 @@
  *   node --experimental-strip-types integrations/opencode-quota/tests/usage.check.mjs
  */
 import { readFileSync } from "node:fs"
-import { bandText, bar, detailText, DEFAULTS, langOf, parseUsage, settingsFromConfig, toneOf, untilReset, weekday } from "../src/core/usage.ts"
+import { bandText, bar, pillText, detailText, DEFAULTS, langOf, parseUsage, settingsFromConfig, toneOf, untilReset, weekday } from "../src/core/usage.ts"
 
 const ok = (condition, message) => {
   if (!condition) {
@@ -39,6 +39,13 @@ const usage = { fiveHour: { used: 35, resetsAt: now + 150 * 60_000 }, sevenDay: 
 ok(bandText(usage, now, "pt") === "5h ▓▓░░ 35% ↻ 2h30 · semana ▓░░░ 17% ↻ qui 13h", `faixa pt: ${bandText(usage, now, "pt")}`)
 ok(bandText(usage, now, "en") === "5h ▓▓░░ 35% ↻ 2h30 · week ▓░░░ 17% ↻ Thu 13h", "faixa en")
 ok(bandText({ ...usage, fiveHour: null }, now, "pt").startsWith("5h sem limite · "), "janela sem limite")
+// A pílula do desktop: o host corta o rótulo numa largura fixa, então ele cabe sem barras.
+ok(pillText(usage, now, "pt") === "5h 35% ↻2h30 · 7d 17% ↻qui 13h", `pílula pt: ${pillText(usage, now, "pt")}`)
+ok(pillText(usage, now, "en") === "5h 35% ↻2h30 · 7d 17% ↻Thu 13h", "pílula en")
+ok(pillText({ ...usage, fiveHour: null }, now, "pt") === "5h — · 7d 17% ↻qui 13h", "pílula sem limite")
+ok(pillText({ ...usage, sevenDay: { used: 17 } }, now, "pt") === "5h 35% ↻2h30 · 7d 17%", "pílula sem reset")
+const worst = pillText({ ...usage, fiveHour: { used: 100, resetsAt: now + 299 * 60_000 }, sevenDay: { used: 100, resetsAt: new Date(2026, 10, 28, 13, 5).getTime() } }, now, "pt")
+ok(worst.length <= 35 && !/[▓░]/.test(worst), `pílula no pior caso cabe em 35: ${worst} (${worst.length})`)
 const detail = detailText(usage, now, DEFAULTS, "pt", "claude", now)
 ok(detail.includes("semana · Sonnet: 8%") && detail.includes(".credentials.json"), "detalhe com Sonnet e a fonte")
 ok(!detailText(usage, now, { ...DEFAULTS, showSonnet: false }, "pt", "claude", now).includes("Sonnet"), "showSonnet false esconde o Sonnet")

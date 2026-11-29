@@ -55,10 +55,11 @@ export default Plugin.define({
           { id: "hide", label: label.hide, icon: "outline-eye-slash", run: () => toggle(directory) },
         ]
         return {
-          label: view.text,
+          label: view.short,
           icon: ICON[(view.tone as keyof typeof ICON) in ICON ? (view.tone as keyof typeof ICON) : ""],
           tone: view.tone ? (view.tone as "success" | "warning" | "danger") : undefined,
-          title: "quenching-quota",
+          // The host truncates the label at a fixed width; the full band, bars included, heads the menu.
+          title: view.text,
           rows,
         }
       },

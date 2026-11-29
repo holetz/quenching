@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { configShow } from "./cq.ts"
-import { bandText, DEFAULTS, detailText, langOf, settingsFromConfig, toneOf, WORDS } from "./core/usage.ts"
+import { bandText, DEFAULTS, pillText, detailText, langOf, settingsFromConfig, toneOf, WORDS } from "./core/usage.ts"
 import type { Lang, Settings } from "./core/usage.ts"
 import { readQuota, type Reading } from "./fetch.ts"
 import { Quota, type QuotaView } from "./rpc.ts"
@@ -13,11 +13,12 @@ const CHECKOUT_TTL_MS = 5 * 60_000
 
 function viewOf(reading: Reading, settings: Settings, lang: Lang, hidden: boolean, now: number): QuotaView {
   const words = WORDS[lang]
-  const plain = (text: string, tone = ""): QuotaView => ({ text, tone, hidden, title: words.detailTitle, detail: text, lang })
+  const plain = (text: string, tone = ""): QuotaView => ({ text, short: text, tone, hidden, title: words.detailTitle, detail: text, lang })
   switch (reading.state) {
     case "ok":
       return {
         text: bandText(reading.usage, now, lang),
+        short: pillText(reading.usage, now, lang),
         tone: toneOf(reading.usage, settings),
         hidden,
         title: words.detailTitle,
