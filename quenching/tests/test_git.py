@@ -996,6 +996,50 @@ class Audit(RepoCase):
         self.assertEqual(self._grants(), [{"path": path, "kind": "unknown",
                                            "added": ["(removed or rewritten lines)"]}])
 
+    def _manifest_on_main(self, path: str, text: str):
+        self._commit_on_main(path, text)
+        _run(self.wt, "merge", "-q", "main")
+        self.assertEqual(self._grants(), [])
+
+    MARKET = ('{\n  "name": "m",\n  "owner": {"name": "o"},\n  "metadata": {"description": "old", "version": "1"},\n'
+              '  "plugins": [\n    {"name": "a", "source": "./a", "description": "old"}\n  ]\n}\n')
+
+    def test_grants_ignore_a_prose_only_edit_of_a_marketplace(self):
+        path = ".claude-plugin/marketplace.json"
+        self._manifest_on_main(path, self.MARKET)
+        self._commit_file(path, self.MARKET.replace('"description": "old", "version": "1"',
+                                                    '"description": "new", "version": "2"')
+                          .replace('"o"', '"p"').replace('"source": "./a", "description": "old"',
+                                                         '"source": "./a", "description": "new words"'), "prose")
+        self.assertEqual(self._grants(), [])
+
+    def test_grants_still_list_prose_edit_beside_a_surface_edit(self):
+        path = ".claude-plugin/marketplace.json"
+        self._manifest_on_main(path, self.MARKET)
+        self._commit_file(path, self.MARKET.replace('"description": "old"}', '"description": "new", "hooks": "./h.json"}'),
+                          "hooks")
+        got = [g for g in self._grants() if g["path"] == path]
+        self.assertTrue(got)
+        self.assertTrue(any("hooks" in line for g in got for line in g["added"]))
+
+    def test_grants_list_a_changed_name_source_or_plugin_order(self):
+        path = ".claude-plugin/marketplace.json"
+        self._manifest_on_main(path, self.MARKET)
+        for text in (self.MARKET.replace('"name": "m"', '"name": "n"'),
+                     self.MARKET.replace('"./a"', '"./b"'),
+                     self.MARKET.replace('"plugins": [', '"plugins": [{"name": "z"},')):
+            self._commit_file(path, text, "change")
+            self.assertTrue([g for g in self._grants() if g["path"] == path], text)
+            _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+
+    def test_grants_read_invalid_manifest_json_by_line(self):
+        path = "integrations/p/.claude-plugin/plugin.json"
+        self._manifest_on_main(path, '{"description": "old",\n')
+        self._commit_file(path, '{"description": "new",\n', "broken")
+        self.assertEqual(self._grants(), [{"path": path, "kind": "unknown",
+                                           "added": ["(removed or rewritten lines)"]},
+                                          {"path": path, "kind": "surface", "added": ['{"description": "new",']}])
+
     def test_grants_flag_lines_removed_from_settings_and_hooks_as_unknown(self):
         settings, hooks = ".claude/settings.json", "integrations/p/hooks/hooks.json"
         guard = '{"matcher": "Bash", "hooks": [{"type": "command", "command": "guard.sh"}]}'
