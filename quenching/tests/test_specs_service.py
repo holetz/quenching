@@ -24,6 +24,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
 from quenching.specs import activity
 from quenching.specs import iterations as iterations_mod
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import doctor as doctor_mod
 from quenching.specs.commands import fields as fields_mod
 from quenching.specs.commands import read as read_mod
 from quenching.specs.commands import service as service_mod
@@ -293,6 +294,7 @@ class Fixture(unittest.TestCase):
         yield (service_mod, "open_backend"), {"return_value": (self.backend, None)}
         yield (fields_mod, "open_backend"), {"return_value": (self.backend, None)}
         yield (read_mod, "open_backend"), {"return_value": (self.backend, None)}
+        yield (doctor_mod, "open_backend"), {"return_value": (self.backend, None)}
         yield (iterations_mod, "today"), {"return_value": TODAY}
 
     def run_field(self, field: str, value=None, spec="1", **flags) -> tuple[int, dict]:
@@ -456,6 +458,45 @@ class TheRank(FiveSpecs):
     def test_the_verb_is_a_published_read_with_the_filters(self):
         from quenching.mcp.catalog import CATALOG
         self.assertEqual("read", CATALOG["specs_rank"].cls)
+
+
+class TheDoctor(FiveSpecs):
+    def findings(self, prefix=("sp-due-", "sp-expedite-", "sp-fixed-date-",
+                               "sp-service-")) -> list[dict]:
+        code, raw = run_verb(doctor_mod.cmd_doctor, self.root, as_json=True)
+        self.assertEqual(0, code)
+        return [f for f in json.loads(raw)["findings"] if f["code"].startswith(prefix)]
+
+    def test_only_the_fixed_date_inside_its_lead_is_flagged(self):
+        self.assertEqual([("sp-due-near", "3")],
+                         [(f["code"], f["path"]) for f in self.findings()])
+
+    def test_expedite_over_the_limit_late_near_and_undated(self):
+        b = self.backend
+        b.create_spec("plans", _with(DOC, "classOfService: expedite\ndue: 2026-11-20"))
+        b.create_spec("plans", _with(DOC, "classOfService: fixed-date"))
+        found = {f["code"]: f for f in self.findings()}
+        self.assertEqual({"sp-expedite-wip-exceeded", "sp-due-late", "sp-due-near",
+                          "sp-fixed-date-no-due"}, set(found))
+        self.assertEqual(([4, 6], 1), (found["sp-expedite-wip-exceeded"]["specs"],
+                                       found["sp-expedite-wip-exceeded"]["limit"]))
+        self.assertEqual(("6", "2026-11-20"), (found["sp-due-late"]["path"],
+                                               found["sp-due-late"]["due"]))
+        self.assertIn("via milestone r2", found["sp-due-near"]["message"])
+        self.assertEqual("7", found["sp-fixed-date-no-due"]["path"])
+        self.assertEqual({"warn"}, {f["severity"] for f in found.values()})
+
+    def test_the_policy_moves_the_thresholds_and_a_bad_one_is_reported(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"specs": {**DIRECTORY, "classesOfService": {
+                "fixed-date": {"leadDays": 3}, "expedite": {"wipLimit": "two"}}}}, fh)
+        self.assertEqual(["sp-service-malformed"], [f["code"] for f in self.findings()])
+
+    def test_config_shows_the_policy(self):
+        _, text = run_verb(doctor_mod.cmd_config, self.root)
+        self.assertIn("classesOfService: expedite wipLimit 1, fixed-date leadDays 14, "
+                      "intangible promoteAfterDays 90", text)
 
 
 if __name__ == "__main__":
