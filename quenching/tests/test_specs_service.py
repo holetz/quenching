@@ -421,6 +421,14 @@ class TheRank(FiveSpecs):
         code, obj = self.rank(service="urgent")
         self.assertEqual((2, "sp-unknown-class"), (code, obj["code"]))
 
+    def test_the_limit_keeps_the_top_rows_and_the_total(self):
+        code, obj = self.rank(limit=2)
+        self.assertEqual((0, 5, 2), (code, obj["count"], obj["returned"]))
+        self.assertEqual([4, 3], [r["id"] for r in obj["specs"]])
+        self.assertNotIn("returned", self.rank()[1])
+        code, obj = self.rank(limit=0)
+        self.assertEqual((2, "sp-bad-limit"), (code, obj["code"]))
+
     def test_the_text_names_the_tier_and_the_reason(self):
         _, text = run_verb(service_mod.cmd_rank, self.root, team=None, area=None, owner=None,
                            assignee=None, iteration=None, milestone=None, service=None)

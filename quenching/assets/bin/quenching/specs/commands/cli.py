@@ -471,6 +471,7 @@ def _add_inspection(sub) -> None:
                             ("--milestone", "only the specs that deliver this milestone id"),
                             ("--service", "only the specs of this class of service")):
         sp.add_argument(flag, help=flag_help)
+    sp.add_argument("--limit", type=int, metavar="N", help="keep the top N ranked rows")
     _add_contract(sp)
 
     sp = add_json(sub.add_parser("flow", help="throughput, the SLE (cycle-time percentiles) and "
