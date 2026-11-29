@@ -1,16 +1,28 @@
 """The chat context (spec 757): the budget and its cut, the summaries, and the `context` verb."""
 
 import json
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from test_specs_forecast import FeedBackend, run_verb, write_repo
 from quenching.specs import context as ctx_mod
+from quenching.specs import contract
+from quenching.specs import forecast as fc
+from quenching.specs import iterations as iterations_mod
+
+TODAY = "2026-11-29"
+ANA = {"id": "ana", "name": "Ana", "handles": {"github": "ana-gh"}, "roles": ["po"]}
+BOB = {"id": "bob", "name": "Bob", "handles": {}, "roles": ["dev"]}
+BODY = "A secret problem body."
 
 
 def _big(n: int) -> dict:
@@ -98,6 +110,138 @@ class TheSummaries(unittest.TestCase):
         self.assertIn("context", tools["read"])
         self.assertIn("record", tools["write"])
         self.assertFalse(set(tools["read"]) & set(tools["write"]))
+
+
+def doc(title: str, **fm) -> str:
+    lines = [f"title: {title}", "date: 2026-10-01"] + [f"{k}: {v}" for k, v in fm.items()]
+    return "---\n" + "\n".join(lines) + f"\n---\n\n# {title}\n\n## Problem\n\n{BODY}\n"
+
+
+class Fixture(unittest.TestCase):
+    """Twelve specs archived done over the last twelve days (team core); open: 1 `old` (core,
+    owner ana, due 2026-12-01, iteration s1), 2 `fresh` (core, assigned to bob, s1), 3 and 4
+    expedite (docs); feed events by ana and bob this week."""
+
+    def setUp(self):
+        from quenching.specs.commands import context as cmd_mod
+        from quenching.specs.commands import forecast as fcmd
+        self.cmd = cmd_mod
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = write_repo(tmp.name, {
+            "people": [ANA, BOB],
+            "teams": [{"id": "core", "name": "Core", "members": ["ana", "bob"]},
+                      {"id": "docs", "name": "Docs", "members": []}],
+            "iterations": [{"id": "s1", "team": "core", "start": "2026-11-16",
+                            "end": "2026-12-06"}]})
+        b = self.backend = FeedBackend()
+        for n in range(12):
+            day = fc.add_days(TODAY, -n)
+            b.create_spec("archive", doc(f"done {n}", outcome="done", team="core",
+                                         approved=f"{{date: {fc.add_days(day, -2)}, by: human}}",
+                                         reviewed=f"{{date: {day}}}"))
+        b.create_spec("plans", doc("old", team="core", owner="ana", due="2026-12-01",
+                                   iteration="s1", approved="{date: 2026-10-20, by: human}"))
+        b.create_spec("plans", doc("fresh", team="core", assignees='["bob"]', iteration="s1"))
+        b.create_spec("plans", doc("hot one", team="docs", classOfService="expedite"))
+        b.create_spec("plans", doc("hot two", team="docs", classOfService="expedite"))
+        self.open_ids = [s["id"] for s in b.list_specs("plans")]
+        b.events = [{"id": f"e{n}", "at": f"2026-11-2{n}T10:00:00Z", "kind": kind,
+                     "spec": self.open_ids[0], "actor": who, "fields": ["title"]}
+                    for n, (kind, who) in enumerate([("create", "ana"), ("field", "bob"),
+                                                     ("record", "ana")], 7)]
+        patcher = mock.patch.object(fcmd, "open_backend", return_value=(b, None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch("quenching.specs.backends.open_backend", return_value=(b, {}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def call(self, as_json: bool = True, **flags):
+        flags = {"person": None, "budget": None, "seed": 1, "trials": 200, **flags}
+        code, raw = run_verb(self.cmd.cmd_context, self.root, as_json=as_json, **flags)
+        return code, (json.loads(raw) if as_json else raw)
+
+
+class TheVerb(Fixture):
+    def test_the_snapshot_validates_and_fits_its_budget(self):
+        code, obj = self.call(contract="management/v1")
+        self.assertEqual((0, "chatContext", []), (code, obj["kind"], contract.validate(obj)))
+        self.assertLessEqual(obj["budget"]["used"], obj["budget"]["tokens"])
+        self.assertEqual(("ana", ["po"], "Ana"),
+                         (obj["actor"]["id"], obj["actor"]["roles"], obj["actor"]["name"]))
+        self.assertEqual(["core", "docs"], [t["id"] for t in obj["teams"]["items"]])
+        self.assertEqual(["s1"], [i["id"] for i in obj["iterations"]["items"]])
+        self.assertEqual(7, obj["iterations"]["items"][0]["daysLeft"])
+        self.assertEqual(4, obj["demand"]["count"])
+        self.assertEqual({"count": 2, "limit": 1, "over": True,
+                          "items": self.open_ids[2:]}, obj["risks"]["expedite"])
+        self.assertEqual(["old"], [r["title"] for r in obj["risks"]["aging"]["items"]])
+        self.assertEqual((3, {"ana": 2, "bob": 1}),
+                         (obj["activity"]["count"], obj["activity"]["byActor"]))
+        self.assertEqual(["s1"], [c["iteration"] for c in obj["capacity"]["items"]])
+        self.assertEqual("propose-then-confirm", obj["tools"]["confirm"])
+
+    def test_the_demand_is_the_rank_order(self):
+        from quenching.specs.commands import service as service_mod
+        with mock.patch.object(service_mod, "open_backend", return_value=(self.backend, None)):
+            _, raw = run_verb(service_mod.cmd_rank, self.root, owner=None, assignee=None,
+                              iteration=None, milestone=None, service=None)
+        ranked = [r["id"] for r in json.loads(raw)["specs"]]
+        self.assertEqual(ranked, [r["id"] for r in self.call()[1]["demand"]["items"]])
+
+    def test_no_email_and_no_section_body(self):
+        raw = json.dumps(self.call()[1], ensure_ascii=False)
+        self.assertNotIn("@", raw)
+        self.assertNotIn(BODY, raw)
+
+    def test_team_area_and_person_narrow_every_block(self):
+        _, obj = self.call(team="docs")
+        self.assertEqual({"team": "docs"}, obj["scope"])
+        self.assertEqual(self.open_ids[2:], [r["id"] for r in obj["demand"]["items"]])
+        self.assertEqual((["docs"], [], []),
+                         ([t["id"] for t in obj["teams"]["items"]], obj["iterations"]["items"],
+                          obj["capacity"]["items"]))
+        _, obj = self.call(person="@me")
+        self.assertEqual({"person": "ana"}, obj["scope"])
+        self.assertEqual([self.open_ids[0]], [r["id"] for r in obj["demand"]["items"]])
+        self.assertEqual(["core"], [t["id"] for t in obj["teams"]["items"]])
+        self.assertEqual({"ana": 2}, obj["activity"]["byActor"])
+        _, obj = self.call(person="bob")
+        self.assertEqual([self.open_ids[1]], [r["id"] for r in obj["demand"]["items"]])
+        self.assertEqual(0, self.call(area="nowhere")[1]["demand"]["count"])
+
+    def test_a_small_budget_cuts_with_markers(self):
+        _, obj = self.call(budget=500)
+        self.assertTrue(obj["budget"]["truncated"])
+        self.assertTrue(obj["budget"].get("over") or obj["budget"]["used"] <= 500)
+        self.assertEqual("activity.recent", obj["budget"]["truncated"][0]["section"])
+
+    def test_bad_arguments_refuse(self):
+        for flags, code in (({"person": "zoe"}, "sp-unknown-person"),
+                            ({"budget": 10}, "sp-context-bad-budget"),
+                            ({"trials": 0}, "sp-forecast-bad-trials")):
+            exit_code, obj = self.call(**flags)
+            self.assertEqual((2, code), (exit_code, obj["code"]), flags)
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "nobody"}):
+            self.assertEqual("sp-unknown-person", self.call(person="@me")[1]["code"])
+
+    def test_the_text_and_the_published_read(self):
+        from quenching.mcp.catalog import CATALOG
+        code, text = self.call(as_json=False)
+        self.assertEqual(0, code)
+        self.assertIn("actor: ana (po)", text)
+        self.assertIn("expedite 2/1", text)
+        self.assertEqual("read", CATALOG["specs_context"].cls)
+
+
+def setUpModule():
+    patcher = mock.patch.object(iterations_mod, "today", return_value=TODAY)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 if __name__ == "__main__":

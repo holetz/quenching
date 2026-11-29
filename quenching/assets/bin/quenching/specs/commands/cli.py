@@ -100,8 +100,8 @@ def _add_new(sub) -> None:
 
 def _add_contract(sp) -> None:
     sp.add_argument("--contract", choices=list(CONTRACTS),
-                    help="with --json, add the contract's envelope (`schema`, `version`, `kind`) "
-                         "to the same payload; every other key is unchanged")
+                    help="with --json, add the contract envelope (schema, version, kind); "
+                         "every other key is unchanged")
 
 
 def _add_scope_filters(sp) -> None:
@@ -514,12 +514,24 @@ def _add_inspection(sub) -> None:
                     help="`7d`, `2w`, `YYYY-MM-DD` or an ISO timestamp (default: 7d)")
     sp.add_argument("--until", help="the same forms; a day is inclusive")
     sp.add_argument("--spec", help="only this spec's events")
-    sp.add_argument("--actor", help="only this person id's events")
+    sp.add_argument("--actor", help="only this person's events (id, handle or @me)")
     sp.add_argument("--team", help="events of a spec declaring this team, or by one of its members")
     sp.add_argument("--area", help="events of a spec declaring this area")
     sp.add_argument("--kind", help="only this event kind (create, section, record, field, "
                                    "link, archive, restore, remove)")
     sp.add_argument("--limit", type=int, help="keep only the newest N events")
+    _add_contract(sp)
+
+    sp = add_json(sub.add_parser("context", help="the chat context: actor, teams, current "
+                                                  "iterations, top demand, risks, activity and "
+                                                  "capacity, in one bounded read"))
+    sp.add_argument("--team", help="only this effective team")
+    sp.add_argument("--area", help="only this effective area")
+    sp.add_argument("--person", help="only what this person owns or is assigned (id, handle "
+                                     "or @me)")
+    sp.add_argument("--budget", type=int, help="the size ceiling in tokens (default 2000)")
+    sp.add_argument("--seed", type=int, help="a fixed Monte Carlo seed")
+    sp.add_argument("--trials", type=int, help="simulated runs (default specs.flow.trials)")
     _add_contract(sp)
 
     sp = add_json(sub.add_parser("release", help="bump the plugin's version-carrying "
@@ -707,6 +719,7 @@ DISPATCH: dict = _LazyDispatch({
     "flow": "quenching.specs.commands.forecast:cmd_flow",
     "forecast": "quenching.specs.commands.forecast:cmd_forecast",
     "capacity": "quenching.specs.commands.forecast:cmd_capacity",
+    "context": "quenching.specs.commands.context:cmd_context",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",

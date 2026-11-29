@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.7.0",
+  "x-version": "1.8.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (cq specs capacity); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (cq specs capacity), `chatContext` (cq specs context); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -271,6 +271,7 @@
         "day": {"$ref": "#/$defs/date"},
         "policy": {"type": "object", "description": "the classes-of-service policy in force"},
         "count": {"type": "integer"},
+        "returned": {"type": "integer", "description": "with `--limit`: how many rows came; `count` stays the total"},
         "specs": {"type": "array", "items": {"$ref": "#/$defs/specRow"}}
       },
       "additionalProperties": true
@@ -454,6 +455,56 @@
         "actor": {"type": ["object", "null"]},
         "via": {"type": ["string", "null"]},
         "ambiguous": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "chatContext": {
+      "type": "object",
+      "description": "The chat context (`cq specs context`, spec 757): one bounded snapshot an AI chat talks about the project from — the actor with its roles and the actions it may take, the teams, the current iterations, the top of the `rank` demand, the risks (dues at risk from the forecast, expedite WIP against its limit, aging WIP against the SLE), a summary of the recent activity, the capacity verdict of each current iteration and the tools a chat may call. Every list sits in a section beside `count`, its total before any cut; `budget` says the token ceiling, what the payload used and which sections the cut shortened (`truncated`: `{section, kept, dropped}`; `over` when even the empty lists did not fit). Ids, titles, names and derived fields only: no email, no section body. States are open text.",
+      "required": ["schema", "version", "kind", "ok", "actor", "demand", "risks", "budget"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "chatContext"},
+        "ok": {"type": "boolean"},
+        "day": {"$ref": "#/$defs/date"},
+        "scope": {"type": "object", "description": "the `team`, `area` and `person` the read was narrowed to"},
+        "actor": {
+          "type": "object",
+          "properties": {
+            "id": {"type": ["string", "null"]},
+            "name": {"type": ["string", "null"]},
+            "roles": {"type": "array", "items": {"type": "string"}},
+            "agent": {"type": "boolean"},
+            "mode": {"type": "string"},
+            "may": {"type": "array", "items": {"type": "string"}},
+            "mayNot": {"type": "array", "items": {"type": "string"}}
+          },
+          "additionalProperties": true
+        },
+        "teams": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
+        "iterations": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
+        "demand": {
+          "type": "object",
+          "properties": {
+            "count": {"type": "integer"},
+            "items": {"type": "array", "items": {"type": "object", "required": ["rank", "id"], "properties": {"rank": {"type": "integer"}, "tier": {"type": "integer"}, "id": {"$ref": "#/$defs/id"}, "title": {"type": "string"}, "reason": {"type": "string"}}, "additionalProperties": true}}
+          },
+          "additionalProperties": true
+        },
+        "risks": {
+          "type": "object",
+          "properties": {
+            "dues": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
+            "expedite": {"type": "object", "properties": {"count": {"type": "integer"}, "limit": {"type": "integer"}, "over": {"type": "boolean"}, "items": {"type": "array", "items": {"$ref": "#/$defs/id"}}}, "additionalProperties": true},
+            "aging": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true}
+          },
+          "additionalProperties": true
+        },
+        "activity": {"type": "object", "properties": {"status": {"type": ["string", "null"]}, "count": {"type": "integer"}, "byKind": {"type": "object"}, "byActor": {"type": "object"}, "recent": {"type": "array"}}, "additionalProperties": true},
+        "capacity": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
+        "tools": {"type": "object", "properties": {"read": {"type": "array", "items": {"type": "string"}}, "write": {"type": "array", "items": {"type": "string"}}, "confirm": {"type": "string"}}, "additionalProperties": true},
+        "budget": {"type": "object", "required": ["tokens", "used", "truncated"], "properties": {"tokens": {"type": "integer"}, "used": {"type": "integer"}, "truncated": {"type": "array", "items": {"type": "object", "properties": {"section": {"type": "string"}, "kept": {"type": "integer"}, "dropped": {"type": "integer"}}, "additionalProperties": true}}, "over": {"type": "boolean"}}, "additionalProperties": true}
       },
       "additionalProperties": true
     },
