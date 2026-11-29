@@ -185,7 +185,8 @@ mandate above:
   0: it is the last moment before a loading regression reaches whoever deploys the surface.
 
 CI keeps the `functional` job as static only (`--selfcheck` and `--selftest`): it has no `claude`
-CLI and measures no surface load, so no step stays green on an exit 2.
+CLI and measures no surface load, so no step stays green on an exit 2. `scripts/verify_repo.sh` runs
+the same two modes in every scope, so a static-guard violation fails the local gate before the push.
 
 ## Scope the run to what the change can break
 
