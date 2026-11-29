@@ -395,5 +395,60 @@ class TheChokePoint(GitStoreFixture):
         self.assertIsNone(self.priority())
 
 
+class TheReadVerb(unittest.TestCase):
+    """`cq specs roles`: the policy and what the current actor may do, in the contract."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = mock.patch.dict(os.environ, {**HUMAN, "QUENCHING_ACTOR": "bruno"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_cli(self, specs: dict, *argv: str) -> tuple[int, str]:
+        root = write_repo(self.tmp.name, specs)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["--root", root, *argv])
+        return code, out.getvalue()
+
+    def test_the_contract_and_what_a_dev_may_do(self):
+        code, raw = self.run_cli({"people": PEOPLE}, "roles", "--json",
+                                 "--contract", "management/v1")
+        obj = json.loads(raw)
+        self.assertEqual((0, "rolePolicy", []), (code, obj["kind"], contract.validate(obj)))
+        self.assertEqual(("bruno", ["dev"], False, True),
+                         (obj["actor"]["id"], obj["actor"]["roles"], obj["actor"]["agent"],
+                          obj["directory"]))
+        allowed = {r["action"]: r["allowed"] for r in obj["actions"]}
+        self.assertEqual({"capture": True, "prioritize": False, "approve": False,
+                          "plan": False, "scope": False, "assign": True}, allowed)
+
+    def test_one_action_and_the_text(self):
+        code, raw = self.run_cli({"people": PEOPLE}, "roles", "approve", "--json")
+        self.assertEqual((0, ["approve"]), (code, [r["action"] for r in
+                                                   json.loads(raw)["actions"]]))
+        code, text = self.run_cli({}, "roles")
+        self.assertIn("no people declared", text)
+        self.assertIn("approve", text)
+        code, raw = self.run_cli({}, "roles", "deploy", "--json")
+        self.assertEqual((2, "sp-unknown-action"), (code, json.loads(raw)["code"]))
+
+    def test_the_doctor_reports_a_malformed_policy_and_config_shows_it(self):
+        code, raw = self.run_cli({"rolePolicy": {"mode": "strict"}}, "doctor", "--json")
+        self.assertIn("sp-role-policy-malformed", raw)
+        code, text = self.run_cli({}, "config")
+        self.assertIn("rolePolicy: mode enforce · agents allow", text)
+
+    def test_the_mcp_row_is_a_read(self):
+        from quenching.mcp import catalog
+        row = catalog.CATALOG["specs_roles"]
+        self.assertEqual(("specs", ("roles",), "read"), (row.pillar, row.path, row.cls))
+        root = write_repo(self.tmp.name, {"people": PEOPLE})
+        payload, failed = catalog.call("specs_roles", {"contract": contract.DEFAULT}, root)
+        self.assertFalse(failed, payload)
+        self.assertEqual("rolePolicy", payload["kind"])
+
+
 if __name__ == "__main__":
     unittest.main()

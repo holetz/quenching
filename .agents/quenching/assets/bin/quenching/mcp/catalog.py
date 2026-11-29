@@ -99,6 +99,8 @@ CATALOG: dict[str, Row] = {
             "artifact list"),
     # The store's directory and the current actor (spec 751): reads of `load_config` alone.
     **_rows("specs", "read", "people", "teams", "whoami"),
+    # The role policy over the write verbs and what the current actor may do (spec 756).
+    **_rows("specs", "read", "roles"),
     # The management activity feed the git store records (spec 755).
     **_rows("specs", "read", "activity"),
     # Who answers for a spec and where it sits (spec 752).

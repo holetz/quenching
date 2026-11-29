@@ -438,6 +438,10 @@ def _add_inspection(sub) -> None:
     _add_contract(add_json(sub.add_parser("teams", help="the store's teams (`specs.teams`)")))
     _add_contract(add_json(sub.add_parser("whoami", help="the directory's person this git "
                                                          "identity (or QUENCHING_ACTOR) names")))
+    sp = add_json(sub.add_parser("roles", help="the role policy over the write verbs and what "
+                                                "the current actor may do"))
+    sp.add_argument("action", nargs="?", help="only this action")
+    _add_contract(sp)
     sp = add_json(sub.add_parser("areas", help="the monorepo's areas (`specs.areas`) and their "
                                                 "owning team"))
     sp.add_argument("--path", help="only the area(s) owning this repository-relative path")
@@ -613,10 +617,9 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
     for verb in roles.OVERRIDE_VERBS:
         sub.choices[verb].add_argument(
             "--as-role", dest="as_role", metavar="ROLE",
-            help=f"act in this role though yours does not cover the write ({', '.join(ROLES)});"
-                 f" needs --reason, and the activity feed keeps both")
+            help=f"override the role policy as this role ({', '.join(ROLES)}); needs --reason")
         sub.choices[verb].add_argument(
-            "--reason", help="with --as-role: why, one line (no e-mail)")
+            "--reason", help="with --as-role: why, one line")
     for verb in ("status", "show", "section"):
         sub.choices[verb].add_argument(
             "--root", metavar="PATH", default=argparse.SUPPRESS,
@@ -694,6 +697,7 @@ DISPATCH: dict = _LazyDispatch({
     "people": "quenching.specs.commands.people:cmd_people",
     "teams": "quenching.specs.commands.people:cmd_teams",
     "whoami": "quenching.specs.commands.people:cmd_whoami",
+    "roles": "quenching.specs.commands.roles:cmd_roles",
     "areas": "quenching.specs.commands.scope:cmd_areas",
     "iterations": "quenching.specs.commands.plan:cmd_iterations",
     "milestones": "quenching.specs.commands.plan:cmd_milestones",

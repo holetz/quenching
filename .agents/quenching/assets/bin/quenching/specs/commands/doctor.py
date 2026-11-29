@@ -115,11 +115,18 @@ def cmd_config(args, root: str, out: Emitter) -> int:
                                            for m in cfg["milestones"])
                                  if cfg.get("milestones") else "(none declared)"),
              "  classesOfService: " + _policy_line(cfg["classesOfService"]),
-             "  flow: " + ", ".join(f"{k} {v}" for k, v in cfg["flow"].items())]
+             "  flow: " + ", ".join(f"{k} {v}" for k, v in cfg["flow"].items()),
+             "  rolePolicy: " + _role_line(cfg["rolePolicy"])]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
     out.emit(args.json, {"ok": True, **front_fields(root), **cfg}, "\n".join(lines))
     return 0
+
+
+def _role_line(policy: dict) -> str:
+    """`mode M · agents A · action roles, …` — the role policy on one line."""
+    actions = ", ".join(f"{a} {'/'.join(r) or '—'}" for a, r in policy["actions"].items())
+    return f"mode {policy['mode']} · agents {policy['agents']} · {actions}"
 
 
 def cmd_doctor(args, root: str, out: Emitter) -> int:
@@ -157,7 +164,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     # edit of the file.
     for issue in (cfg.get("directoryIssues", []) + cfg.get("areaIssues", [])
                   + cfg.get("planIssues", []) + cfg.get("serviceIssues", [])
-                  + cfg.get("flowIssues", [])):
+                  + cfg.get("flowIssues", []) + cfg.get("roleIssues", [])):
         extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
                                  remedy=f"fix `specs.{issue['key']}` in the store branch's "

@@ -457,6 +457,25 @@
       },
       "additionalProperties": true
     },
+    "rolePolicy": {
+      "type": "object",
+      "description": "The role policy over the write verbs (`cq specs roles`, spec 756): `mode` (enforce, warn, off) and `agents` (allow, enforce) as open text, whether the directory holds anyone, the current actor with its roles and whether this is an agent run, and per action the roles it admits, the verbs it covers and whether the actor may take it (`why` names the warning of an allow that is not plain). A guard against mistakes, not access control.",
+      "required": ["schema", "version", "kind", "ok", "mode", "agents", "actor", "actions"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "rolePolicy"},
+        "ok": {"type": "boolean"},
+        "mode": {"type": "string"},
+        "agents": {"type": "string"},
+        "directory": {"type": "boolean"},
+        "actor": {"type": "object", "properties": {"id": {"type": ["string", "null"]}, "via": {"type": ["string", "null"]}, "roles": {"type": "array", "items": {"type": "string"}}, "ambiguous": {"type": "array", "items": {"type": "string"}}, "agent": {"type": "boolean"}}, "additionalProperties": true},
+        "count": {"type": "integer"},
+        "actions": {"type": "array", "items": {"type": "object", "required": ["action", "roles", "allowed"], "properties": {"action": {"type": "string"}, "roles": {"type": "array", "items": {"type": "string"}}, "verbs": {"type": "array", "items": {"type": "string"}}, "allowed": {"type": "boolean"}, "why": {"type": ["string", "null"]}}, "additionalProperties": true}},
+        "issues": {"type": "array", "items": {"type": "object"}}
+      },
+      "additionalProperties": true
+    },
     "person": {
       "type": "object",
       "description": "A person of the store's directory (spec 751). Never an e-mail address.",
