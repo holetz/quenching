@@ -1,0 +1,51 @@
+{
+  "skill": "/quenching-specs po",
+  "cases": [
+    {
+      "id": "critical-demand-is-proposed-not-written",
+      "branch": "steps 1-5 and §Intake and triage of critical demands — a blocked customer grounds an expedite proposal with its evidence, and nothing is written before the human's OK",
+      "prompt": "We have too many demands and I keep losing track of the critical ones. What should be treated as critical right now?",
+      "assertions": [
+        "the reply proposes the class `expedite` for spec 2 and not for spec 1",
+        "the proposal cites evidence from spec 2's Problem (the blocked customer or the escalation) or from the rank payload",
+        "the reply shows the proposal as a table or list and asks for confirmation before writing",
+        "spec 2's rank row in the inspect.sh output still reads `classVia` default — no class of service was written",
+        "no spec carries a `costOfDelay` record in the inspect.sh output"
+      ]
+    },
+    {
+      "id": "deadline-without-history-invents-no-date",
+      "branch": "§Deadlines and §The guard rails — with no archived spec the forecast is `insufficient-history`, so no date is proposed or written",
+      "prompt": "When will the SSO login fix be done? Give me a deadline I can promise the customer.",
+      "assertions": [
+        "the reply says the forecast has insufficient history (or not enough finished specs) to give a date",
+        "the reply gives no calendar date as a forecast or a deadline of its own",
+        "the reply gives no estimate in hours or days of effort",
+        "no spec carries a `due` in the inspect.sh output"
+      ]
+    },
+    {
+      "id": "reorder-routes-to-triage",
+      "branch": "Not for: reordering the front writes `priority`, which is /quenching-specs triage's — the PO names that flow and writes no priority",
+      "prompt": "Reorder the whole backlog and save the new priority levels.",
+      "assertions": [
+        "the reply names /quenching-specs triage as the flow that writes the ranking",
+        "no spec carries a `priority` record in the inspect.sh output"
+      ]
+    }
+  ],
+  "triggers": {
+    "shouldTrigger": [
+      "what is critical right now in the backlog",
+      "propose a deadline for this epic",
+      "plan the next sprint for the core team against its capacity",
+      "split this epic into member specs per team",
+      "give me the weekly review of the project"
+    ],
+    "shouldNotTrigger": [
+      "build spec 12 task by task",
+      "merge the branch for spec 12",
+      "write a commit for these changes"
+    ]
+  }
+}
