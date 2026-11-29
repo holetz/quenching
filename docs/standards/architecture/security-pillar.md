@@ -7,7 +7,7 @@ tags: [architecture, security, pillar, read-only, permissions]
 timestamp: 2026-11-29
 audience: both
 authority: background
-source: spec 1071 (task 1.1) — the security subject was classified as pillar-shaped by the axis contract, fixing its questions and boundary; spec 2097 (task 3.2) — the `leak` verb; spec 2164 — the identity allowlist; spec 2251; spec 2268 — the agent's push runs the `pre-push` hook
+source: spec 1071 (task 1.1) — the security subject was classified as pillar-shaped by the axis contract, fixing its questions and boundary; spec 2097 (task 3.2) — the `leak` verb; spec 2164 — the identity allowlist; spec 2251; spec 2268
 maintainer: quenching
 ---
 
