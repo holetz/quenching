@@ -78,7 +78,7 @@ Preserve it verbatim; never classify it MOVE or DEDUPE.
 
 ## 5. Pointer-honesty checklist (the step-8 verify gate)
 
-The bundle validator exempts harness files; `cq components doctor` proves the three mechanical
+The bundle validator exempts harness files; `components_read(verb="doctor")` proves the three mechanical
 items below (`sk-harness-broken-link`, `sk-harness-missing-path`, `sk-harness-over-budget`) and this
 skill does the rest by judgment:
 

@@ -86,7 +86,7 @@ def harness_findings(root: str) -> list[dict]:
             for match in TICKED_RE.finditer(line):
                 cited = match.group(1)
                 first = cited.lstrip("/").split("/", 1)[0]
-                if first not in top_level and not (cited.startswith("/") and first == "docs"):
+                if first not in top_level or "/" not in cited.strip("/"):
                     continue
                 if not os.path.exists(os.path.join(repo, cited.lstrip("/"))):
                     findings.append(finding(
