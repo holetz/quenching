@@ -9,6 +9,9 @@ and no context spent. One line, coloured by how full the fuller window is:
 
 - **Desktop**: a composer pill beside the `quenching-cache` band (the cache keeps the first place),
   with **Detail**, **Refresh** and **Hide** (**Detalhe**, **Atualizar**, **Esconder** in Portuguese).
+  The host truncates a pill's label at a fixed width, so the pill carries the compact form
+  `5h 35% ↻2h30 · 7d 17% ↻qui 13h` (no bars: the icon's tone carries the level) and the full line
+  heads its menu.
 - **TUI**: the same line in the prompt footer's status slot (`prompt.footer.status`).
 - **`/quenching-quota`** shows the detail in a toast: both windows with their reset, the Sonnet and
   Opus weekly windows when the reply carries them, where the token came from and when it was read.
