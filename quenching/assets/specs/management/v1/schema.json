@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "management/v1",
+  "title": "quenching management contract",
+  "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": ["schema", "version", "kind"],
+  "properties": {
+    "schema": {"const": "management/v1"},
+    "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status); later members add kinds within v1"}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "id": {"type": ["string", "integer"]},
+    "date": {"type": ["string", "null"], "description": "ISO date (YYYY-MM-DD) or null"},
+    "specList": {
+      "type": "object",
+      "required": ["schema", "version", "kind", "ok", "count", "specs"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "specList"},
+        "ok": {"type": "boolean"},
+        "backend": {"type": ["string", "null"]},
+        "root": {"type": ["string", "null"]},
+        "lean": {"type": "boolean"},
+        "count": {"type": "integer"},
+        "specs": {"type": "array", "items": {"$ref": "#/$defs/specRow"}},
+        "unavailable": {"type": "array", "items": {"type": "string"}},
+        "returned": {"type": "integer"},
+        "offset": {"type": "integer"},
+        "nextOffset": {"type": ["integer", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "specRow": {
+      "type": "object",
+      "description": "One spec on a listing. Lean rows (MCP, `list --json`) and full rows (`list --json --full`) share the four required keys.",
+      "required": ["id", "title", "phase", "path"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "phase": {"type": "string"},
+        "path": {"type": "string"},
+        "folder": {"type": "string"},
+        "legacy": {"type": "boolean"},
+        "state": {"type": ["string", "null"]},
+        "stage": {"type": ["string", "null"]},
+        "date": {"$ref": "#/$defs/date"},
+        "outcome": {"type": ["string", "null"]},
+        "records": {"type": ["object", "array"]},
+        "tasks": {"$ref": "#/$defs/taskCount"},
+        "claim": {"type": ["object", "null"]},
+        "epic": {"type": ["string", "integer", "null"]},
+        "workItemType": {"type": ["string", "null"]},
+        "unreadable": {"type": ["string", "null"]},
+        "team": {"type": ["string", "null"], "description": "team id (spec 752)"},
+        "area": {"type": ["string", "null"], "description": "area id (spec 752)"},
+        "owner": {"type": ["string", "null"], "description": "person id (spec 752)"},
+        "assignees": {"type": "array", "items": {"type": "string"}, "description": "person ids (spec 752)"},
+        "iteration": {"type": ["string", "null"], "description": "iteration id (spec 753)"},
+        "milestone": {"type": ["string", "null"], "description": "milestone id (spec 753)"},
+        "classOfService": {"enum": ["expedite", "fixed-date", "standard", "intangible", null], "description": "spec 758"},
+        "due": {"$ref": "#/$defs/date"}
+      },
+      "additionalProperties": true
+    },
+    "taskCount": {
+      "type": "object",
+      "required": ["checked", "blocked", "total"],
+      "properties": {
+        "checked": {"type": "integer"},
+        "blocked": {"type": "integer"},
+        "total": {"type": "integer"}
+      },
+      "additionalProperties": true
+    },
+    "specStatus": {
+      "type": "object",
+      "required": ["schema", "version", "kind", "ok", "id", "title", "phase", "stage", "records",
+                   "sections", "tasks", "path"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "specStatus"},
+        "ok": {"type": "boolean"},
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "phase": {"type": "string"},
+        "folder": {"type": "string"},
+        "stage": {"type": "string"},
+        "date": {"$ref": "#/$defs/date"},
+        "verification": {"type": "string"},
+        "records": {"type": "object"},
+        "ready": {"type": ["object", "null"]},
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["heading", "state"],
+            "properties": {
+              "heading": {"type": "string"},
+              "state": {"enum": ["filled", "empty", "absent"]}
+            },
+            "additionalProperties": true
+          }
+        },
+        "tasks": {"$ref": "#/$defs/taskCount"},
+        "promote": {"type": ["object", "null"]},
+        "path": {"type": "string"},
+        "claim": {"type": ["object", "null"]},
+        "level": {"type": "string"},
+        "composition": {"type": "object"}
+      },
+      "additionalProperties": true
+    },
+    "epic": {
+      "type": "object",
+      "description": "A composite spec (story, feature or epic) and its members.",
+      "required": ["id", "title"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "level": {"type": "string"},
+        "progress": {"type": "object"},
+        "members": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+      },
+      "additionalProperties": true
+    },
+    "person": {
+      "type": "object",
+      "description": "A person of the store's directory (spec 751). Never an e-mail address.",
+      "required": ["id", "name"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "handles": {
+          "type": "object",
+          "properties": {
+            "github": {"type": "string"},
+            "azure": {"type": "string"}
+          },
+          "additionalProperties": true
+        },
+        "roles": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "team": {
+      "type": "object",
+      "description": "A team of the store's directory (spec 751).",
+      "required": ["id", "name"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "members": {"type": "array", "items": {"type": "string"}},
+        "areas": {"type": "array", "items": {"type": "string"}},
+        "scale": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "area": {
+      "type": "object",
+      "description": "A monorepo area: path globs owned by a team (spec 752).",
+      "required": ["id", "globs"],
+      "properties": {
+        "id": {"type": "string"},
+        "globs": {"type": "array", "items": {"type": "string"}},
+        "team": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "iteration": {
+      "type": "object",
+      "description": "A team's iteration (spec 753).",
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "team": {"type": ["string", "null"]},
+        "start": {"$ref": "#/$defs/date"},
+        "end": {"$ref": "#/$defs/date"}
+      },
+      "additionalProperties": true
+    },
+    "milestone": {
+      "type": "object",
+      "description": "A milestone (spec 753).",
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "due": {"$ref": "#/$defs/date"},
+        "team": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "event": {
+      "type": "object",
+      "description": "One entry of the append-only management activity feed (spec 755).",
+      "required": ["id", "at", "kind"],
+      "properties": {
+        "id": {"type": "string"},
+        "at": {"type": "string", "description": "ISO 8601 timestamp"},
+        "kind": {"type": "string"},
+        "spec": {"$ref": "#/$defs/id"},
+        "actor": {"type": ["string", "null"], "description": "person id, when resolved"},
+        "data": {"type": "object"}
+      },
+      "additionalProperties": true
+    }
+  }
+}

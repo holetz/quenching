@@ -436,6 +436,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/config.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/contract.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/mcp.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/members.py": "source",
@@ -587,6 +589,8 @@
     ".agents/quenching/assets/portal/settings.css": "source",
 
     ".agents/quenching/assets/portal/settings.js": "source",
+
+    ".agents/quenching/assets/specs/management/v1/schema.json": "source",
 
     ".agents/quenching/assets/specs/schema.json": "source",
 
