@@ -200,7 +200,7 @@ def parse_when(value: str, now: datetime, end: bool = False) -> str:
 
 def filter_events(events: list[dict], *, since: str | None = None, until: str | None = None,
                   spec=None, actor: str | None = None, team: str | None = None,
-                  area: str | None = None, verb: str | None = None,
+                  area: str | None = None, kind: str | None = None,
                   members: set | None = None) -> list[dict]:
     """The events inside every filter given. `team` matches the event's `team` or an actor in
     `members` (the team's directory members), since a spec's team is not always declared."""
@@ -210,7 +210,7 @@ def filter_events(events: list[dict], *, since: str | None = None, until: str | 
             continue
         if spec is not None and str(e.get("spec")) != str(spec):
             continue
-        if actor and e.get("actor") != actor or verb and e["kind"] != verb:
+        if actor and e.get("actor") != actor or kind and e["kind"] != kind:
             continue
         if area and e.get("area") != area:
             continue
@@ -226,7 +226,7 @@ def _row(event: dict) -> dict:
 
 def activity_payload(root: str, *, since: str | None = DEFAULT_SINCE, until: str | None = None,
                      spec=None, actor: str | None = None, team: str | None = None,
-                     area: str | None = None, verb: str | None = None,
+                     area: str | None = None, kind: str | None = None,
                      limit: int | None = None, now: datetime | None = None) -> tuple[dict, dict]:
     """`(payload, refusal)` — the one reader `cq specs activity`, the MCP tool and the portal
     share: `{ok, since, until, count, skipped, events}`, oldest first, `limit` keeping the
@@ -258,7 +258,7 @@ def activity_payload(root: str, *, since: str | None = DEFAULT_SINCE, until: str
         members = {m for t in load_config(root)["teams"] if t["id"] == team
                    for m in t["members"]}
     rows = filter_events(events, since=low, until=high, spec=spec, actor=actor, team=team,
-                         area=area, verb=verb, members=members)
+                         area=area, kind=kind, members=members)
     if limit is not None and limit >= 0:
         rows = rows[len(rows) - limit:] if limit < len(rows) else rows
     return {"ok": True, "since": low, "until": high, "count": len(rows), "skipped": skipped,

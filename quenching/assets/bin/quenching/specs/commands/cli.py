@@ -383,7 +383,7 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--actor", help="only this person id's events")
     sp.add_argument("--team", help="events of a spec declaring this team, or by one of its members")
     sp.add_argument("--area", help="events of a spec declaring this area")
-    sp.add_argument("--verb", help="only this event kind (create, section, record, field, "
+    sp.add_argument("--kind", help="only this event kind (create, section, record, field, "
                                    "link, archive, restore, remove)")
     sp.add_argument("--limit", type=int, help="keep only the newest N events")
     _add_contract(sp)

@@ -336,10 +336,10 @@ class Portal:
 
     def _activity(self, query: dict, headers: dict):
         """`GET /api/activity` — the feed `cq specs activity` reads, with the same filters as
-        query parameters (`since`, `until`, `spec`, `actor`, `team`, `area`, `verb`, `limit`)."""
+        query parameters (`since`, `until`, `spec`, `actor`, `team`, `area`, `kind`, `limit`)."""
         from quenching.specs.activity import DEFAULT_SINCE, activity_payload
         arg = {k: (query.get(k) or [None])[0]
-               for k in ("since", "until", "spec", "actor", "team", "area", "verb", "limit",
+               for k in ("since", "until", "spec", "actor", "team", "area", "kind", "limit",
                          "contract")}
         name = arg.pop("contract")
         if name is not None and name not in CONTRACTS:

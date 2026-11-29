@@ -154,11 +154,11 @@ in the same commit, so no command logs anything and no new verb can forget to.
   included. Only events of specs whose document the commit really changes are kept, so a write put
   back to its base text and a spec `push --drop` discards leave none — "nothing to send" holds.
 - **Reading.** `cq specs activity [--since 7d|2w|YYYY-MM-DD|ISO] [--until …] [--spec] [--actor]
-  [--team] [--area] [--verb] [--limit N] [--json] [--contract management/v1]` (default `--since
+  [--team] [--area] [--kind] [--limit N] [--json] [--contract management/v1]` (default `--since
   7d`, a day bound inclusive, oldest first, `--limit` keeping the newest). `--team T` matches the
   event's `team` or an actor who is a member of `T` in the directory. The MCP serves it as
   `specs_read(verb="activity")` and the portal as `GET /api/activity` (the same filters as query
-  parameters). Each reads `quenching.specs.activity.activity_payload`; the contract kind is
+  parameters). The filter is `--kind`, not `--verb`: the grouped MCP tools reserve the `verb` argument. Each reads `quenching.specs.activity.activity_payload`; the contract kind is
   `activity`, whose rows validate as `event`. A line that is not an event is skipped and counted
   in `skipped`, never fatal. A store other than git refuses with `sp-activity-unsupported`.
 - **Retention and size.** Nothing is pruned: the feed is the trail. A line is about 200 bytes, so

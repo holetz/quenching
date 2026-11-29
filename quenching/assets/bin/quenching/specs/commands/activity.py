@@ -21,7 +21,7 @@ def _line(e: dict) -> str:
 def cmd_activity(args, root: str, out: Emitter) -> int:
     obj, err = activity_payload(root, since=args.since, until=args.until, spec=args.spec,
                                 actor=args.actor, team=args.team, area=args.area,
-                                verb=args.verb, limit=args.limit)
+                                kind=args.kind, limit=args.limit)
     if err:
         return out.emit_err(args.json, err)
     if args.json:

@@ -187,7 +187,7 @@ def run_activity(root: str, as_json: bool = True, **flags) -> tuple[int, str]:
     buf = io.StringIO()
     args = argparse.Namespace(**{"json": as_json, "contract": None, "since": "7d", "until": None,
                                  "spec": None, "actor": None, "team": None, "area": None,
-                                 "verb": None, "limit": None, **flags})
+                                 "kind": None, "limit": None, **flags})
     with contextlib.redirect_stdout(buf):
         code = cmd_activity(args, root, Emitter())
     return code, buf.getvalue()
@@ -232,7 +232,7 @@ class TheReadVerb(FeedStore):
             self.assertLessEqual({"actor", "via", "fields", "team", "area"}, set(event))
 
     def test_each_filter_narrows_the_feed(self):
-        self.assertEqual([2], [e["spec"] for e in self.payload(verb="record")["events"]])
+        self.assertEqual([2], [e["spec"] for e in self.payload(kind="record")["events"]])
         self.assertEqual(["create", "record"], [e["kind"] for e in self.payload(spec="2")["events"]])
         self.assertEqual([1], [e["spec"] for e in self.payload(actor="ana")["events"]])
         self.assertEqual([1], [e["spec"] for e in self.payload(area="cli")["events"]])
@@ -264,10 +264,10 @@ class TheMcpToolAndThePortal(FeedStore):
         self.assertEqual(("specs", ("activity",), "read"), (row.pillar, row.path, row.cls))
         self.assertEqual(["specs_read"], catalog.tool_names(("specs", "activity")))
         props = catalog.describe("specs_activity", row)["inputSchema"]["properties"]
-        self.assertTrue({"since", "until", "spec", "actor", "team", "area", "verb", "limit",
+        self.assertTrue({"since", "until", "spec", "actor", "team", "area", "kind", "limit",
                          "contract"} <= set(props))
         payload, failed = catalog.call("specs_activity", {"contract": contract.DEFAULT,
-                                                          "verb": "create"},
+                                                          "kind": "create"},
                                        self.backend.repo_root)
         self.assertFalse(failed, payload)
         self.assertEqual(("activity", [1, 2]),
