@@ -193,8 +193,9 @@ def run_activity(root: str, as_json: bool = True, **flags) -> tuple[int, str]:
     return code, buf.getvalue()
 
 
-class TheReadVerb(GitStoreFixture):
-    """`cq specs activity` over a real store, every filter and the contract."""
+class FeedStore(GitStoreFixture):
+    """A store holding three events: spec 1 created by `ana` (team core, area cli), spec 2
+    created and approved by nobody of the directory."""
 
     def setUp(self):
         super().setUp()
@@ -216,6 +217,10 @@ class TheReadVerb(GitStoreFixture):
         code, raw = run_activity(self.backend.repo_root, **flags)
         self.assertEqual(0, code, raw)
         return json.loads(raw)
+
+
+class TheReadVerb(FeedStore):
+    """`cq specs activity` over a real store, every filter and the contract."""
 
     def test_the_contract_envelope_and_every_row_validate(self):
         obj = self.payload(contract="management/v1")
@@ -248,6 +253,44 @@ class TheReadVerb(GitStoreFixture):
         self.assertEqual(0, code)
         self.assertIn("record  approved  by —", text)
         self.assertIn("create  by ana  team: core  area: cli", text)
+
+
+class TheMcpToolAndThePortal(FeedStore):
+    """`specs_read(verb="activity")` and `GET /api/activity` serve the same payload."""
+
+    def test_the_mcp_row_is_a_read_and_answers_in_the_contract(self):
+        from quenching.mcp import catalog
+        row = catalog.CATALOG["specs_activity"]
+        self.assertEqual(("specs", ("activity",), "read"), (row.pillar, row.path, row.cls))
+        self.assertEqual(["specs_read"], catalog.tool_names(("specs", "activity")))
+        props = catalog.describe("specs_activity", row)["inputSchema"]["properties"]
+        self.assertTrue({"since", "until", "spec", "actor", "team", "area", "verb", "limit",
+                         "contract"} <= set(props))
+        payload, failed = catalog.call("specs_activity", {"contract": contract.DEFAULT,
+                                                          "verb": "create"},
+                                       self.backend.repo_root)
+        self.assertFalse(failed, payload)
+        self.assertEqual(("activity", [1, 2]),
+                         (payload["kind"], [e["spec"] for e in payload["events"]]))
+        self.assertEqual([], contract.validate(payload))
+
+    def test_the_portal_route_filters_and_envelopes(self):
+        from quenching.specs import portal as portal_mod
+        portal = portal_mod.Portal(self.backend.repo_root, "t0ken", False, "127.0.0.1", 4321)
+
+        def get(target):
+            status, _, body = portal.handle(
+                "GET", target, {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken"})
+            return status, json.loads(body)
+        status, body = get("/api/activity?contract=management/v1&spec=2")
+        self.assertEqual(200, status)
+        self.assertEqual(("activity", ["create", "record"]),
+                         (body["kind"], [e["kind"] for e in body["events"]]))
+        self.assertEqual([], contract.validate(body))
+        self.assertEqual((400, "sp-activity-bad-date"), (get("/api/activity?since=soon")[0],
+                                                         get("/api/activity?since=soon")[1]["code"]))
+        self.assertEqual(400, get("/api/activity?limit=x")[0])
+        self.assertEqual(400, get("/api/activity?contract=management/v9")[0])
 
 
 class Bounds(unittest.TestCase):

@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.1.0",
+  "x-version": "1.2.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -157,6 +157,23 @@
       },
       "additionalProperties": true
     },
+    "activity": {
+      "type": "object",
+      "description": "The management activity feed (`cq specs activity`, spec 755): the events between `since` and `until`, oldest first; `skipped` counts the stored lines that were not events.",
+      "required": ["schema", "version", "kind", "ok", "count", "events"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "activity"},
+        "ok": {"type": "boolean"},
+        "since": {"type": ["string", "null"]},
+        "until": {"type": ["string", "null"]},
+        "count": {"type": "integer"},
+        "skipped": {"type": "integer"},
+        "events": {"type": "array", "items": {"$ref": "#/$defs/event"}}
+      },
+      "additionalProperties": true
+    },
     "actor": {
       "type": "object",
       "description": "Who acts (`cq specs whoami`, spec 751): `actor` is a `person` or null; `via` names the step that matched (`env`, `github-noreply`, `git-name`); `ambiguous` lists the ids two matches left undecided.",
@@ -247,9 +264,13 @@
       "properties": {
         "id": {"type": "string"},
         "at": {"type": "string", "description": "ISO 8601 timestamp"},
-        "kind": {"type": "string"},
+        "kind": {"type": "string", "description": "the verb: `create`, `section`, `record`, `field`, `link`, `archive`, `restore`, `remove`; later members add verbs within v1"},
         "spec": {"$ref": "#/$defs/id"},
         "actor": {"type": ["string", "null"], "description": "person id, when resolved"},
+        "via": {"type": ["string", "null"], "description": "the step that resolved the actor (`env`, `github-noreply`, `git-name`)"},
+        "fields": {"type": "array", "items": {"type": "string"}, "description": "the frontmatter keys or headings that changed — names, never values or bodies"},
+        "team": {"type": ["string", "null"], "description": "the spec's declared team"},
+        "area": {"type": ["string", "null"], "description": "the spec's declared area"},
         "data": {"type": "object"}
       },
       "additionalProperties": true

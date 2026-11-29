@@ -374,6 +374,20 @@ def _add_inspection(sub) -> None:
     _add_contract(add_json(sub.add_parser("whoami", help="the directory's person this git "
                                                          "identity (or QUENCHING_ACTOR) names")))
 
+    sp = add_json(sub.add_parser("activity", help="the management activity feed the store "
+                                                   "records (`specs/events/`), read only"))
+    sp.add_argument("--since", default="7d",
+                    help="`7d`, `2w`, `YYYY-MM-DD` or an ISO timestamp (default: 7d)")
+    sp.add_argument("--until", help="the same forms; a day is inclusive")
+    sp.add_argument("--spec", help="only this spec's events")
+    sp.add_argument("--actor", help="only this person id's events")
+    sp.add_argument("--team", help="events of a spec declaring this team, or by one of its members")
+    sp.add_argument("--area", help="events of a spec declaring this area")
+    sp.add_argument("--verb", help="only this event kind (create, section, record, field, "
+                                   "link, archive, restore, remove)")
+    sp.add_argument("--limit", type=int, help="keep only the newest N events")
+    _add_contract(sp)
+
     sp = add_json(sub.add_parser("release", help="bump the plugin's version-carrying "
                                                   "artifacts and tag the commit — the plugin's "
                                                   "own repository only"))
@@ -535,6 +549,7 @@ DISPATCH: dict = _LazyDispatch({
     "people": "quenching.specs.commands.people:cmd_people",
     "teams": "quenching.specs.commands.people:cmd_teams",
     "whoami": "quenching.specs.commands.people:cmd_whoami",
+    "activity": "quenching.specs.commands.activity:cmd_activity",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",

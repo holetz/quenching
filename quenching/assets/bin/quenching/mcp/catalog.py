@@ -99,6 +99,8 @@ CATALOG: dict[str, Row] = {
             "artifact list"),
     # The store's directory and the current actor (spec 751): reads of `load_config` alone.
     **_rows("specs", "read", "people", "teams", "whoami"),
+    # The management activity feed the git store records (spec 755).
+    **_rows("specs", "read", "activity"),
     # `--out` would write a file from a read tool: the artifact comes back in the payload.
     "specs_artifact_read": Row("specs", ("artifact", "read"), "read", hidden=frozenset({"out"})),
     **_rows("specs", "write", "reconcile", "tags", "verification", "artifact write"),

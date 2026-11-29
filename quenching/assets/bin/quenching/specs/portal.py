@@ -306,6 +306,8 @@ class Portal:
             return _validated(headers, self._sessions(), volatile="generatedAt")
         if route.startswith("chat/") and self.chat is not None:
             return self._chat_poll(route.split("/", 1)[1], query)
+        if route == "activity":
+            return self._activity(query, headers)
         with self.lock:
             snap = self._snapshot(fresh)
             if isinstance(snap, tuple):
@@ -331,6 +333,28 @@ class Portal:
                 return _validated(headers, {"ok": True, "fetchedAt": snap["at"],
                                             **self._schedule(snap)})
         return _error(404, "sp-portal-not-found", f"no such route: /api/{route}")
+
+    def _activity(self, query: dict, headers: dict):
+        """`GET /api/activity` — the feed `cq specs activity` reads, with the same filters as
+        query parameters (`since`, `until`, `spec`, `actor`, `team`, `area`, `verb`, `limit`)."""
+        from quenching.specs.activity import DEFAULT_SINCE, activity_payload
+        arg = {k: (query.get(k) or [None])[0]
+               for k in ("since", "until", "spec", "actor", "team", "area", "verb", "limit",
+                         "contract")}
+        name = arg.pop("contract")
+        if name is not None and name not in CONTRACTS:
+            return _error(400, "sp-portal-unknown-contract",
+                          f"unknown contract: {name}; known: {', '.join(CONTRACTS)}")
+        raw_limit = arg.pop("limit")
+        if raw_limit is not None and not raw_limit.isdigit():
+            return _error(400, "sp-portal-bad-query", "`limit` takes a non-negative integer")
+        obj, err = activity_payload(self.root, **{**arg, "since": arg["since"] or DEFAULT_SINCE,
+                                                  "limit": int(raw_limit) if raw_limit else None})
+        if err:
+            return _error(400 if err.get("code") == "sp-activity-bad-date" else 409,
+                          err.get("code", "sp-activity"), err.get("message", ""))
+        return _validated(headers, envelope(obj, "activity", name) if name else obj,
+                          volatile="since")
 
     def _pending(self) -> dict:
         """The unsent local writes the header advertises, without reading the remote."""

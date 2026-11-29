@@ -360,6 +360,8 @@
 
     ".agents/quenching/assets/bin/quenching/session/worktrees.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/activity.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/backends/__init__.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/azure.py": "source",
@@ -381,6 +383,8 @@
     ".agents/quenching/assets/bin/quenching/specs/chat.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/claims.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/activity.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/artifacts.py": "source",
 
