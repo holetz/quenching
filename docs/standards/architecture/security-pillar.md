@@ -2,12 +2,12 @@
 type: standard
 title: Security pillar
 description: A read-only pillar that reports workflow permissions, secret and ignore coverage, advisory dependency configuration and access ownership without owning a converged tree
-resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**
+resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**, integrations/*/hooks/**, integrations/*/src/cq.ts
 tags: [architecture, security, pillar, read-only, permissions]
 timestamp: 2026-11-29
 audience: both
-authority: background
-source: spec 1071 (task 1.1) — the security subject was classified as pillar-shaped by the axis contract, fixing its questions and boundary; spec 2097 (task 3.2) — the `leak` verb; spec 2164 — the identity allowlist; spec 2251; spec 2268
+authority: current
+source: spec 1071 (task 1.1) — the security subject was classified as pillar-shaped by the axis contract, fixing its questions and boundary; spec 2097 (task 3.2) — the `leak` verb; spec 2164 — the identity allowlist; spec 2251; spec 2268; spec 211 — an integration never runs the repository's launcher
 maintainer: quenching
 ---
 
@@ -149,6 +149,31 @@ audited branch's code.
 
 The denylist cannot live in the repository: committing it would leak the very terms it protects.
 Deriving the path patterns from the environment keeps the same property for user names.
+
+## Integrations never run the repository's launcher
+
+<!-- rules -->
+
+The plugin integrations (`integrations/claude-*`, `integrations/opencode-*`) call `cq` from hooks
+and mods that run in any folder the session opens. They never execute the open repository's own
+launcher (`.agents/quenching/bin/cq`) there: a hostile repository can plant that launcher and the
+deploy manifest beside it, so checking a hash protects nothing, and Claude Code runs the
+repository's own hooks only in a trusted folder while a plugin's hook runs everywhere.
+
+An integration resolves `cq` from machine-owned places only, by fixed argv and no shell:
+
+| Host | Resolution order |
+| --- | --- |
+| Claude Code (`claude-hud`, `claude-vitrine`, `claude-cache`) | `cq` on `PATH`, installed with `uv tool install` |
+| OpenCode (`opencode-vitrine`, `opencode-cache`, `opencode-quota`) | `QUENCHING_CQ`, the plugin's own checkout, then `PATH` |
+
+With no reachable `cq` an integration says so (the HUD strip reads `spec <id> · cq fora do PATH`)
+instead of vanishing silently, and never falls back to the repository's launcher.
+
+<!-- rationale -->
+
+The repository's own hooks and commands keep using its launcher: a human opened that folder and
+trusted it. The rule is about code that a plugin runs on its behalf, which has no such trust.
 
 ## Boundary with fronts
 
