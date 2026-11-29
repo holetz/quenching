@@ -118,7 +118,13 @@ case-insensitively ([`plugin-configuration.md`](../workflows/plugin-configuratio
 
 The configured identity is read with `git var GIT_AUTHOR_IDENT` / `GIT_COMMITTER_IDENT`, because
 git exports `--author` and the `GIT_*_EMAIL` variables to the hook; a push judges `%ae` and `%ce` of
-the same commit set the content scan judges. Three callers apply it:
+the same commit set the content scan judges. One exemption is built in: a spec's build lease
+([`spec-claims.md`](../workflows/spec-claims.md)) is signed with the synthetic
+`quenching@localhost`, never the owner's identity, so a push judges that one address as allowed
+only on a line whose remote ref is under `refs/quenching/claims/` (`CLAIM_REFS`, `LEASE_EMAIL` in
+`identity.py`, the constants `specs/claims.py` signs with). Any other address on that namespace,
+and the synthetic one on any other ref, is still `email-not-allowed`; the content scan of the
+lease is untouched and no hook is skipped. Three callers apply it:
 
 | Caller | Judges | Refusal |
 | --- | --- | --- |
