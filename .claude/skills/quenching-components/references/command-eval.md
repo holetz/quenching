@@ -34,9 +34,9 @@ should-not-trigger prompts step 7 needs.
 **Done when:** every branch has a case and every case has at least one observable assertion.
 
 ### 4. Present ONE plan → gate on the OK
-Show: the skill, the case list with each case's branch and assertions, the arm count
+Show: the target, the case list with each case's branch and assertions, the arm count
 (cases × 2), and the trigger prompts. State the cost plainly — this is the one skill on the front
-that spawns subagents per run, and the human is authorizing that spend.
+that spawns a process or subagent per arm, and the human is authorizing that spend.
 **Done when:** the user has answered; declined → nothing written, run ends.
 
 ### 5. Write the case set, then run both arms
