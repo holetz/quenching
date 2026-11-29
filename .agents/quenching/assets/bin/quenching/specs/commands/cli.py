@@ -27,6 +27,7 @@ from quenching.specs.commands.delegate import add_parser as add_delegate_parser
 from quenching.specs.commands.handoff import add_parser as add_handoff_parser
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import find_repo_root
+from quenching.specs.contract import CONTRACTS
 from quenching.specs.parse import PHASES
 from quenching.specs.schema import DEFAULT_VERIFICATION, OUTCOMES, VERIFICATION_POLICIES
 
@@ -91,6 +92,12 @@ def _add_new(sub) -> None:
                          "item is rewritten to the thin card (the branch store only)")
 
 
+def _add_contract(sp) -> None:
+    sp.add_argument("--contract", choices=list(CONTRACTS),
+                    help="with --json, add the contract's envelope (`schema`, `version`, `kind`) "
+                         "to the same payload; every other key is unchanged")
+
+
 def _add_read(sub) -> None:
     sp = add_json(sub.add_parser("list", help="every spec, by folder and derived stage"))
     sp.add_argument("--phase", choices=list(PHASES),
@@ -105,6 +112,7 @@ def _add_read(sub) -> None:
                          "absent, every row is listed")
     sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
                     help="rows to skip")
+    _add_contract(sp)
 
     sp = add_json(sub.add_parser("status", help="one spec's sections, stage, tasks, gates — "
                                                 "or its composition when it lists member specs"))
@@ -113,6 +121,7 @@ def _add_read(sub) -> None:
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present; never fetch "
                          "(git store only — other backends refuse)")
+    _add_contract(sp)
 
     sp = add_json(sub.add_parser("show", help="granular read: ONE task, the map by default, "
                                               "the document only with --full (section "

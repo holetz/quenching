@@ -1,11 +1,18 @@
 """The `management/v1` contract: the published schema, the envelope and the stdlib validator."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.specs import contract
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import read as read_module
+from quenching.specs.commands.cli import DISPATCH, build_parser
+from quenching.specs.commands.output import Emitter
 
 ENTITIES = ("specList", "specRow", "specStatus", "epic", "person", "team", "area", "iteration",
             "milestone", "event")
@@ -81,6 +88,55 @@ class Validator(unittest.TestCase):
             {"id": "ana", "name": "Ana", "handles": {"github": "ana"}, "roles": ["po"]}, "person"))
         self.assertTrue(contract.validate({"id": "ana"}, "person"))
         self.assertTrue(contract.validate({}, "nothing"))
+
+
+def _backend() -> MemoryBackend:
+    backend = MemoryBackend()
+    for n in range(3):
+        backend.create_spec("plans", f"---\ntitle: Spec {n}\ndate: 2026-01-01\n---\n\n"
+                            f"# Spec {n}\n\n## Problem\n\nO problema {n}.\n\n"
+                            "## Tasks\n\n### 1. Um\n- [ ] 1.1 Fazer\n")
+    return backend
+
+
+def _run(verb: str, *argv: str, backend: MemoryBackend | None = None) -> dict:
+    backend = backend or _backend()
+    args = build_parser()[0].parse_args([verb, *argv])
+    buf = io.StringIO()
+    with mock.patch.object(read_module, "open_backend", lambda _root: (backend, {})), \
+            contextlib.redirect_stdout(buf):
+        DISPATCH[verb](args, "/nowhere", Emitter())
+    return json.loads(buf.getvalue())
+
+
+class CliEmitsTheContract(unittest.TestCase):
+    def assertAdditive(self, plain: dict, contracted: dict, kind: str):
+        self.assertEqual([], contract.validate(contracted))
+        self.assertEqual(kind, contracted["kind"])
+        self.assertNotIn("schema", plain)
+        self.assertEqual(plain, {k: contracted[k] for k in plain})
+        self.assertEqual({"schema", "version", "kind"}, set(contracted) - set(plain))
+
+    def test_lean_list(self):
+        self.assertAdditive(_run("list", "--json"),
+                            _run("list", "--json", "--contract", "management/v1"), "specList")
+
+    def test_full_list(self):
+        self.assertAdditive(_run("list", "--json", "--full"),
+                            _run("list", "--json", "--full", "--contract", "management/v1"),
+                            "specList")
+
+    def test_status(self):
+        backend = _backend()
+        spec = backend.list_specs(None, lean=True)[0]["id"]
+        plain = _run("status", "--spec", str(spec), "--json", backend=backend)
+        contracted = _run("status", "--spec", str(spec), "--json", "--contract", "management/v1",
+                          backend=backend)
+        self.assertAdditive(plain, contracted, "specStatus")
+
+    def test_an_unknown_contract_is_refused_by_the_parser(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            build_parser()[0].parse_args(["list", "--json", "--contract", "management/v9"])
 
 
 if __name__ == "__main__":

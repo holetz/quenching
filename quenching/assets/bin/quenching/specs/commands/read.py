@@ -12,6 +12,7 @@ from quenching.common.config import load_config
 from quenching.common.io import write_text
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
+from quenching.specs.contract import envelope
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
@@ -37,6 +38,12 @@ def epic_meta(row_id, fm: dict) -> dict:
 
 
 DEFAULT_PAGE = 50
+
+
+def _contracted(obj: dict, kind: str, args) -> dict:
+    """The payload under the contract `--contract` names, or unchanged when none is asked."""
+    name = getattr(args, "contract", None)
+    return envelope(obj, kind, name) if name else obj
 
 
 def _window(items: list, args) -> tuple[list, dict]:
@@ -76,7 +83,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
         obj = {"ok": True, **front_fields(root), "lean": True, "count": total,
                "specs": rows, "unavailable": unavailable, **page}
         if args.json:
-            print(json.dumps(obj, indent=2, ensure_ascii=False))
+            print(json.dumps(_contracted(obj, "specList", args), indent=2, ensure_ascii=False))
             return 0
         print(f"specs — {backend.name} lean front ({len(rows)})")
         for row in rows:
@@ -125,8 +132,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **epic_meta(s["id"], info["frontmatter"]),
         })
     if args.json:
-        print(json.dumps({"ok": True, **front_fields(root), "count": total, "specs": rows, **page},
-                         indent=2, ensure_ascii=False))
+        obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
+        print(json.dumps(_contracted(obj, "specList", args), indent=2, ensure_ascii=False))
         return 0
     if not rows:
         print(f"no specs on the {backend.name} front")
@@ -247,7 +254,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         obj["level"] = comp.pop("level")
         obj["composition"] = comp
     if args.json:
-        print(json.dumps(out.announced(obj), indent=2, ensure_ascii=False))
+        print(json.dumps(_contracted(out.announced(obj), "specStatus", args), indent=2,
+                         ensure_ascii=False))
         return 0
     print(out.receipt_line(), end="")
     print(f"{info['id']} — {obj['title']}")
