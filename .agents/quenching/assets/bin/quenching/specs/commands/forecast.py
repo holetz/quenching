@@ -344,6 +344,22 @@ def _capacity_text(c: dict) -> list[str]:
     return lines
 
 
+def capacity_rows(ctx: dict, chosen: list[dict], *, seed, trials: int) -> list[dict]:
+    """The load check of each iteration in `chosen`, against the history of its own team (the
+    scope's team for a shared one) — what `capacity` and `context` both report."""
+    cfg, day, policy = ctx["cfg"], ctx["day"], ctx["policy"]
+    results = []
+    for it in chosen:
+        team = it.get("team") or ctx["scope"].get("team")
+        rows = [r for r in ctx["rows"] if team is None or r["team"] == team]
+        hist = fc.history(rows, day, policy)
+        past = fc.iteration_history(rows, cfg["iterations"], it.get("team"), day)
+        result = fc.capacity(it, team, _planned(it, ctx), hist, past, day, seed=seed,
+                             trials=trials)
+        results.append({**result, "teamHistory": fc.public_history(hist)})
+    return results
+
+
 def cmd_capacity(args, root: str, out: Emitter) -> int:
     """The load check of an iteration (the one named, else every iteration current today,
     narrowed by `--team`): what is planned in count and relative size, what the team delivered
@@ -368,16 +384,8 @@ def cmd_capacity(args, root: str, out: Emitter) -> int:
     else:
         chosen = iterations.current_iterations(cfg["iterations"], day, team=team_arg,
                                                any_team=team_arg is None)
-    trials = trials or policy["trials"]
-    results = []
-    for it in chosen:
-        team = it.get("team") or team_arg
-        rows = [r for r in ctx["rows"] if team is None or r["team"] == team]
-        hist = fc.history(rows, day, policy)
-        past = fc.iteration_history(rows, cfg["iterations"], it.get("team"), day)
-        result = fc.capacity(it, team, _planned(it, ctx), hist, past, day,
-                             seed=getattr(args, "seed", None), trials=trials)
-        results.append({**result, "teamHistory": fc.public_history(hist)})
+    results = capacity_rows(ctx, chosen, seed=getattr(args, "seed", None),
+                            trials=trials or policy["trials"])
     obj = {"ok": True, "day": day, "policy": policy, "feed": ctx["store"]["feed"],
            **({"scope": ctx["scope"]} if ctx["scope"] else {}), "count": len(results),
            "iterations": results}

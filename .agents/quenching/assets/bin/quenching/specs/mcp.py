@@ -62,7 +62,8 @@ FIELD = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 MAX_BODY = 200_000
 MAX_SECTIONS = 13
 GATED_RECORDS = ("approved",)
-FREE_RECORDS = ("priority", "refined", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept")
+FREE_RECORDS = ("priority", "refined", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept",
+                "costOfDelay")
 TASK_ACTIONS = ("check", "uncheck", "block", "descope")
 # Who decided an `approved` stamp: `human` is asked through the client; `human-in-context` is
 # a human's go the session already read in the conversation; `session` and
@@ -194,7 +195,7 @@ def _next(args: dict) -> list[str]:
 
 
 def _epic(args: dict) -> list[str]:
-    return ["status", "--epic", _id(args, "epic", True)]
+    return ["status", "--epic", _id(args, "epic", True)] + _contract(args)
 
 
 def _schema(props: dict, required: list[str] | None = None) -> dict:
@@ -270,7 +271,7 @@ TOOLS: dict[str, tuple] = {
         _next, None),
     "specs_epic_progress": (
         "One spec's composition: progress per wave, its blocked members and critical path.",
-        _schema({"epic": SPEC}, ["epic"]), _epic, None),
+        _schema({"epic": SPEC, **CONTRACT}, ["epic"]), _epic, None),
 }
 
 

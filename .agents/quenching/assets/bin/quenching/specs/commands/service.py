@@ -122,7 +122,8 @@ def _rank_row(position: int, s: dict, info: dict, service: dict, policy: dict, c
 def cmd_rank(args, root: str, out: Emitter) -> int:
     """The open front in class-of-service order — expedite, fixed-date near or late, the rest by
     WSJF, intangible — each row with the rule that placed it and the components behind it.
-    The 752 scope and 753 plan filters narrow it, and `--service` to one class."""
+    The 752 scope and 753 plan filters narrow it, `--service` to one class, and `--limit` keeps
+    the top N rows (`count` stays the total, `returned` says how many came)."""
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
@@ -136,6 +137,12 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
                              "message": f"`{wanted}` is no class of service "
                                         f"({', '.join(CLASSES)})"},
                  f"error: `{wanted}` is no class of service")
+        return 2
+    limit = getattr(args, "limit", None)
+    if limit is not None and limit < 1:
+        out.emit(args.json, {"ok": False, "code": "sp-bad-limit", "given": limit,
+                             "message": "`--limit` takes N >= 1"},
+                 "error: `--limit` takes N >= 1")
         return 2
     day = iterations.today()
     specs = backend.list_specs("plans")
@@ -152,9 +159,11 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
                        s["id"])
         ranked.append((key, s, info, service))
     ranked.sort(key=lambda r: r[0])
+    kept = ranked if limit is None else ranked[:limit]
     rows = [_rank_row(n, s, info, service, policy, cfg, root)
-            for n, (_, s, info, service) in enumerate(ranked, 1)]
-    obj = {"ok": True, "day": day, "policy": policy, "count": len(rows),
+            for n, (_, s, info, service) in enumerate(kept, 1)]
+    obj = {"ok": True, "day": day, "policy": policy, "count": len(ranked),
+           **({"returned": len(rows)} if limit is not None else {}),
            **({"scope": {**flt, **{k: v for k, v in pflt.items() if k != "current_ids"}}}
               if flt or pflt else {}),
            **({"service": wanted} if wanted else {}), "specs": rows}
@@ -166,7 +175,8 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
     if not rows:
         print("no open spec to rank" + (" in this scope" if flt or pflt or wanted else ""))
         return 0
-    print(f"specs ranked by class of service — {len(rows)} open, {day} (UTC)")
+    print(f"specs ranked by class of service — {len(ranked)} open, {day} (UTC)"
+          + (f", top {len(rows)}" if len(rows) < len(ranked) else ""))
     for r in rows:
         print(f"  {r['rank']:>3}. {str(r['id']):<8} [{TIERS[r['tier']]}] {r['title'][:48]}\n"
               f"       {r['reason']}")

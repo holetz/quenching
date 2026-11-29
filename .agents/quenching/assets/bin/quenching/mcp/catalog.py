@@ -114,6 +114,8 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "rank"),
     # Flow metrics and the probabilistic forecast over the store's history (spec 754).
     **_rows("specs", "read", "flow", "forecast", "capacity"),
+    # The chat context: one bounded snapshot over the reads above (spec 757).
+    **_rows("specs", "read", "context"),
     # `--out` would write a file from a read tool: the artifact comes back in the payload.
     "specs_artifact_read": Row("specs", ("artifact", "read"), "read", hidden=frozenset({"out"})),
     **_rows("specs", "write", "reconcile", "tags", "verification", "artifact write"),

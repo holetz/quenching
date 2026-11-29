@@ -394,6 +394,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/cli.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/context.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/create.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/delegate.py": "source",
@@ -453,6 +455,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/config.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/context.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/contract.py": "source",
 
