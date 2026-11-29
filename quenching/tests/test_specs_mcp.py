@@ -345,6 +345,17 @@ class Writes(unittest.TestCase):
             self.assertEqual(asked, [], name)
             self.assertEqual(self.frontmatter()[name], fields, name)
 
+    def test_the_cost_of_delay_record_writes_through_the_mcp_like_the_cli(self):
+        payload, failed, asked = self.call("specs_record", {
+            "spec": 1, "name": "costOfDelay",
+            "fields": {"business": 8, "time": 5, "risk": 3, "size": "m"}})
+        self.assertFalse(failed, payload)
+        self.assertEqual(asked, [])
+        self.assertEqual(str(self.frontmatter()["costOfDelay"]["business"]), "8")
+        self.assertEqual(mcp._w_record({"spec": 1, "name": "costOfDelay",
+                                        "fields": {"business": 8}})[:5],
+                         ["record", "1", "costOfDelay", "--set", "business=8"])
+
     def test_an_empty_scalar_field_is_written_as_the_shell_does(self):
         payload, failed, _ = self.call("specs_record", {
             "spec": 1, "name": "buildCost",
