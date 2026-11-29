@@ -18,6 +18,8 @@ from quenching.specs.context import CHAT_TOOLS
 REPO = pathlib.Path(__file__).resolve().parents[2]
 REFS = REPO / "quenching/skills/quenching-specs/references"
 PLAYBOOKS = REFS / "po" / "playbooks.md"
+FLOW = REFS / "po.md"
+ROUTER = REPO / "quenching/skills/quenching-specs/SKILL.md"
 
 SECTIONS = {
     "The proposal": (),
@@ -94,6 +96,44 @@ class Playbooks(unittest.TestCase):
                 cells = line.strip().strip("|").split(" | ")
                 with self.subTest(line=line[:40]):
                     self.assertFalse(any("|" in c for c in cells))
+
+
+class Flow(unittest.TestCase):
+    def test_the_flow_opens_on_the_snapshot_and_loads_the_playbooks_by_section(self):
+        body = flat(FLOW)
+        self.assertIn('specs_read(verb="context"', body)
+        self.assertIn('contract="management/v1"', body)
+        self.assertIn(".agents/skills/quenching-specs/references/po/playbooks.md", body)
+        for heading in SECTIONS:
+            if heading not in ("The proposal", "The guard rails"):
+                with self.subTest(playbook=heading):
+                    self.assertIn(f"§{heading}", body)
+
+    def test_every_step_has_a_done_when_and_the_ok_comes_before_the_writes(self):
+        text = FLOW.read_text(encoding="utf-8")
+        steps = re.split(r"^### ", text, flags=re.M)[1:]
+        self.assertEqual(len(steps), 7)
+        for step in steps:
+            with self.subTest(step=step.splitlines()[0]):
+                self.assertIn("**Done when:**", step)
+        body = flat(FLOW)
+        self.assertLess(body.index("### 5. One OK"), body.index("### 6. Write exactly what was approved"))
+        self.assertIn("silence is not an answer", body)
+
+    def test_the_flow_keeps_the_guards_and_never_forks(self):
+        body = flat(FLOW)
+        for rule in ("Never write before the human's OK", "insufficient-history",
+                     "Never write `priority` or `approved`", "never invent an override",
+                     "Never hand this file `context: fork`"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, body)
+        self.assertNotRegex(FLOW.read_text(encoding="utf-8").split("---")[1], r"context:")
+        self.assertNotRegex(FLOW.read_text(encoding="utf-8"), r"`cq specs [a-z]")
+
+    def test_the_router_routes_po(self):
+        text = ROUTER.read_text(encoding="utf-8")
+        self.assertIn("| `po` | [references/po.md](.agents/skills/quenching-specs/references/po.md)", text)
+        self.assertIn("po: \"", text)
 
 
 if __name__ == "__main__":

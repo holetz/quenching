@@ -5,7 +5,7 @@ import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ROUTER = REPO / "quenching/skills/quenching-specs/SKILL.md"
-FLOWS = ("create", "develop", "execute", "conclude", "triage", "status", "orchestrate", "improve", "board", "autopilot")
+FLOWS = ("create", "develop", "execute", "conclude", "triage", "status", "orchestrate", "improve", "board", "po", "autopilot")
 EXPLICIT_MENTION = ("autopilot",)
 
 
