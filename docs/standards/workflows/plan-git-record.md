@@ -140,6 +140,14 @@ same admission test — a fact no derivation can reproduce:
   reads the record; a current branch that disagrees with `work` is a finding to report, never a
   value to correct.
 
+  **The one exception is an authorized rebuild.** When a human, or an epic's recorded policy,
+  decides to rebuild the branch, `cq specs record <id> branch --supersede "<reason>" --set
+  work=<rebuilt>` moves `work` and keeps the previous head in `supersedes` and the reason in
+  `reason`, so `cq git pr create --spec` owns the new head and the record says why it changed. It
+  is the only way `work` changes after it was stamped: any other record, a missing record or the
+  same head refuses, and `supersedes`/`reason` are never set by hand. The verifier's history check
+  is unchanged — it audits the branch the worker reports.
+
   **Work done in place stamped `work` equal to `base`**, where it once stamped nothing; no form of
   the isolation leaves the build on the base now, so the pair survives only in records written
   before that. The pair is

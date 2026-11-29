@@ -195,6 +195,10 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("--set", action="append", metavar="FIELD=VALUE",
                     help="merge one field; repeatable. Fields not named survive, so a "
                          "re-stamp never drops what an earlier pass wrote")
+    sp.add_argument("--supersede", metavar="REASON",
+                    help="branch only: move a recorded `work` to a rebuilt branch (with --set "
+                         "work=<new>), keeping the previous head in `supersedes` and REASON in "
+                         "`reason`")
 
     sp = add_json(sub.add_parser("promote", help="the gated close-out: plans/ → archive/"))
     sp.add_argument("spec")

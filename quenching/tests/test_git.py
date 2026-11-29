@@ -4429,6 +4429,21 @@ class ReviewerHistory(RepoCase):
         self.assertIn("+a", _cq_json(self.repo, "history", "show", "HEAD")["output"])
         self.assertIn("a.txt", _cq_json(self.repo, "history", "diff", "HEAD~1", "HEAD")["output"])
 
+    def test_name_only_lists_the_changed_paths_and_a_bad_ref_is_not_ok(self):
+        base = _sha(self.repo)
+        for name in ("c.txt", "d.txt"):
+            pathlib.Path(self.repo, name).write_text("x\n", encoding="utf-8")
+            _run(self.repo, "add", name)
+            _run(self.repo, "commit", "-m", f"add {name}")
+        diff = _cq_json(self.repo, "history", "diff", base, "--name-only")
+        self.assertEqual(diff["paths"], ["c.txt", "d.txt"])
+        log = _cq_json(self.repo, "history", "log", f"{base}..HEAD", "--name-only")
+        self.assertEqual(log["paths"], ["c.txt", "d.txt"])
+        bad = _cq(self.repo, "history", "diff", "no-such-ref", "--name-only")
+        self.assertEqual(bad.returncode, 1)
+        self.assertFalse(json.loads(bad.stdout)["ok"])
+        self.assertEqual(_cq(self.repo, "history", "show", "HEAD", "--name-only").returncode, 2)
+
     def test_output_option_writes_nothing(self):
         target = pathlib.Path(self.repo, "written.txt")
         for argv in (("diff", "--output=written.txt", "HEAD"), ("log", "--output=written.txt", "HEAD"),

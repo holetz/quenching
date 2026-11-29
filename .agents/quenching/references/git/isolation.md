@@ -293,6 +293,12 @@ naming the value already held. A later run **reads** it rather than rewriting it
 branch that disagrees with `work` is a finding to report, never a value to correct. Never edit the
 frontmatter to get past that refusal — the refusal is the rule, working.
 
+**A rebuilt branch has one audited route, and only on an authorized rebuild** (the human's
+decision, or the epic's recorded policy): `specs_write(verb="record", spec=<id>, name="branch",
+fields={"work": "<rebuilt branch>"}, supersede="<reason>")`. It moves `work`, keeps the previous
+head in `supersedes` and the reason in `reason`, and refuses on any other record, with no record
+yet, or with the same head; `supersedes` and `reason` are never set by hand.
+
 **The record is not the signal.** A human may cut `plan/<id>-<handle>` by hand and stamp nothing, and a
 record outlives the branch it names. Anything asking "is this spec in flight?" asks git for a live
 ref — the record only supplies the ref's name when it is not the default.
