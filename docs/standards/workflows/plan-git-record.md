@@ -422,6 +422,17 @@ only an added reason: a gone branch with commits outside the base stays in `kept
 `["gone", "unmerged-commits"]`, because `prune` deletes with `branch -d`, which refuses it (spec
 2242).
 
+"Merged" is measured against two bases, and a branch is offered only when both hold it: the local
+base and the fetched `<remote>/<base>` (never fetched by the report), so nothing is deleted that is
+not provably merged on the server (spec 1721). The report names the second base as `remoteBase` with
+`remoteBaseState`: `ok`; `unresolved` when the remote is configured but its tracking ref is absent —
+every otherwise merged branch stays in `keptBranches` with `remote-base-unresolved` and no remote
+branch is listed; or `no-remote`, where the local base alone decides, as in `worktree retire`. A
+branch merged only into `<remote>/<base>` — a PR merged through `gh` moves no local ref — stays in
+`keptBranches` with `local-base-behind`, so the report shows it instead of hiding it; one merged only
+into the local base stays with `not-in-remote-base`. A remote branch is listed only when reachable
+from both bases.
+
 `cq git stale --json` is lean by default: the result lists plus `counts` of the rest, with `full: false`. `--full` (`full=true` on the MCP tool) adds the assessed `worktrees`, `heldSlots`, `groups` and the complete `manifest`, which `cleanup` requires. With `--full`, `cq git stale` also assesses registered linked worktrees and prints a complete `manifest`: every
 local branch, remote branch and worktree, candidate or preserved, with a stable `id` (derived from
 the kind and the exact ref or canonical path), the observed `tip`, its `tipDate` (the tip's committer
