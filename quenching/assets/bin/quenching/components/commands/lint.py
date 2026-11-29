@@ -1168,10 +1168,13 @@ def resolve_lint_targets(path_arg: str | None, root: str) -> tuple[str, list[dic
 
 def surface_root_of(base: str, root: str) -> str:
     """The surface root that judges `base`: `base` itself when it holds `commands/`, else the
-    nearest ancestor whose `commands/` contains it, else the cwd surface `root`."""
+    nearest ancestor whose `commands/` contains it, else the cwd surface `root`. A generic
+    surface (`skills/` and no `commands/`, as the source of quenching) is its own root too."""
     probe = os.path.abspath(base)
     if os.path.basename(probe) == COMMANDS_DIR:
         return os.path.dirname(probe)
+    if os.path.isdir(entry_points_dir(probe)):
+        return probe
     while True:
         commands = os.path.join(probe, COMMANDS_DIR)
         if os.path.isdir(commands) and (probe == os.path.abspath(base)

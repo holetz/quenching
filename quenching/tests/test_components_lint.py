@@ -196,6 +196,27 @@ class StrictFrontmatter(unittest.TestCase):
         self.assertEqual(payload["commandCount"], 5)
 
 
+class SourceSurfaceRoot(unittest.TestCase):
+    """Spec 631: a `verify:` written as `cq components lint …` must read the changed source."""
+
+    SOURCE = pathlib.Path(__file__).resolve().parent.parent
+    DEPLOYED = SOURCE.parent / ".agents"
+
+    def _lint(self, path, root) -> tuple[int, dict]:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = cmd_lint(SimpleNamespace(path=path, json=True), str(root))
+        return status, json.loads(output.getvalue())
+
+    def test_naming_the_source_judges_it_as_its_own_surface(self):
+        status, payload = self._lint(str(self.SOURCE), self.DEPLOYED)
+        errors = [f for f in payload["findings"] if f["severity"] == "error"]
+        self.assertEqual(errors, [])
+        self.assertEqual(status, 0)
+        self.assertEqual(payload["root"], str(self.SOURCE))
+        self.assertEqual(payload["commandCount"], 5)
+
+
 class ReferenceRoot(unittest.TestCase):
     """`sk-reference-root`: a reference citation must resolve from an installed references root."""
 
