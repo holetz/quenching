@@ -104,7 +104,8 @@ The organizing principle, and the admission test for every frontmatter key:
 Most of those facts are a human's judgment. Two are not, and both declare their own provenance
 inside the value rather than by being quiet about it: `priority.complexity` is computed by `create`
 and re-evaluated by `develop` (it records the depth the session computed), and `approved` carries
-`by:` — `human` for a person's word on a complex path, `orchestrator-forced` for autonomy the human
+`by:` — `human-in-context` for a person's go on a complex path that the session read in the
+conversation, `human` when the client itself confirmed that go, `orchestrator-forced` for autonomy the human
 declared, and, on the simple path where evidence alone closed the trust criterion, the session's own
 stamp (`by: session`; the historical `low-gear` stays valid, read and never rewritten). The test did not bend: whose word
 approved a spec is no more derivable from the sections than a person's word is.
@@ -148,7 +149,7 @@ record:
 | --- | --- | --- | --- |
 | `priority: {level, criticality, complexity, date}` | `triage` — `complexity` its own `[triage, create, develop]` | no | this spec's rank against every other one — `complexity` is the exception below |
 | `refined: {mode, date}` | `develop` | no | that a real interrogation happened, and in which mode |
-| `approved: {date, by}` | `develop`, or `execute` inline | yes | that this spec may be built, and on whose authority — a human's word on a complex path (`by: human`), autonomy the human declared (`by: orchestrator-forced`), or the session's own stamp on a simple path, where evidence alone closed the trust criterion (`by: session`; historical `by: low-gear` stays readable) |
+| `approved: {date, by}` | `develop`, or `execute` inline | yes | that this spec may be built, and on whose authority — a human's word on a complex path — the go the session read in the conversation (`by: human-in-context`) or one the client confirmed (`by: human`) —, autonomy the human declared (`by: orchestrator-forced`), or the session's own stamp on a simple path, where evidence alone closed the trust criterion (`by: session`; historical `by: low-gear` stays readable) |
 | `branch: {base, work}` | `execute`, or `git:branch` when it hands off there | yes | after a merge, git cannot say what the base was |
 | `pr: {number, url, date}` | `git:pr:create` | no | which pull request carries this spec, before any merge decides its fate — restampable because a PR may be reopened or recreated |
 | `reviewed: {date}` | `conclude` | no | that a human read the whole branch diff |
@@ -192,7 +193,8 @@ file is a **floor** that `execute` reports against, not a verdict.
 
 `approved` sorts after `ready` but does not require it — a human may say go before every section
 is filled. `execute` on an unapproved spec **never refuses**: it asks inline, stamps
-`approved: {date, by: human}` on a yes, and proceeds — refusing would rebuild the folder hop v3 removed. The
+`approved: {date, by: human-in-context}` on a yes (the yes was read in the conversation, so the stamp
+never asks it again), and proceeds — refusing would rebuild the folder hop v3 removed. The
 distinction matters because an agent can satisfy every section itself (`- none — <reason>` counts
 as filled), so section completeness can never stand in for the human OK.
 

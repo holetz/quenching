@@ -280,7 +280,7 @@ rewritten only at lifecycle transitions, and never holds the plan; `card: github
 none` configures it, and `cq specs new --card <n>` adopts an existing issue. **Frontmatter records human judgments** (`priority`, `refined`,
 `approved`, `branch`, `reviewed`, `merge`, `outcome`); the store, git and section state record
 everything else — `ready` is a *derived* stage, and the OK to build is the
-`approved: {date, by}` stamp, where `by` is `human`, `session`, `orchestrator-forced` or the historical `low-gear`. Four more frontmatter keys — `tags`, `assignee`, `start`, `target` — are
+`approved: {date, by}` stamp, where `by` is `human-in-context` (the go given in the conversation), `human` (confirmed by the client), `session`, `orchestrator-forced` or the historical `low-gear`. Four more frontmatter keys — `tags`, `assignee`, `start`, `target` — are
 **state, never records**: first-level frontmatter keys (a deprecated tracker backend stores them
 natively instead). A fifth key, `summary:`, is neither a record nor one of those four — one line
 saying what the spec is, written at capture and refreshed by every
@@ -402,7 +402,9 @@ through the client (MCP `elicitation/create`) and runs the verb only on an accep
 confirms anything, a client without the `elicitation` capability gets
 `mcp-confirmation-unavailable`, a decline or cancel gets `mcp-confirmation-refused`, and nothing
 changes. `approved` takes no fields: the server writes `date` and `by=human` after the accept, and
-only on a spec that met the ready gate (`mcp-not-ready` otherwise, before the question).
+only on a spec that met the ready gate (`mcp-not-ready` otherwise, before the question). `by=human-in-context`
+is the go the human already gave in the conversation (develop's closing sheet, execute's inline yes):
+it writes without asking, so the same go is never asked twice, still only on a ready spec.
 
 What the flow concludes after that approval writes without asking: the `reviewed`, `merge` and
 `outcome` records and the `promote` verb run as the CLI verbs do. The archive is refused (exit 2) only
