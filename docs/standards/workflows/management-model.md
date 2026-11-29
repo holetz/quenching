@@ -2,12 +2,12 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-11-29
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 758), the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758), the management data contract
 maintainer: quenching
 ---
 
@@ -26,7 +26,7 @@ change.
 
 The contract is the JSON Schema at `quenching/assets/specs/management/v1/schema.json`, shipped with
 the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `management/v1` and its
-`x-version` is the contract's semver (`1.0.0`).
+`x-version` is the contract's semver (`1.0.0` at the start; `1.8.0` with the chat context).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -409,6 +409,64 @@ stamping an approval.
   with its roles and whether this is an agent run, and per action the roles it admits, the verbs
   it covers and whether the actor may take it; the MCP serves it as `specs_read(verb="roles")`.
 
+## The chat context and the management tools
+
+An AI chat talks about the project from **one bounded read** and acts through the same grouped MCP
+tools every other client uses — no tool of its own, no file read, no derivation of its own.
+
+- **The snapshot.** `cq specs context [--team T] [--area A] [--person P] [--budget N] [--seed S]
+  [--trials N] [--json] [--contract management/v1]`, served by the MCP as
+  `specs_read(verb="context")`, kind `chatContext`. One store read feeds every block through the
+  derivation of the dedicated verb, so a figure is the one that verb gives the same day: `actor`
+  (id, name, roles, how it was resolved, whether this is an agent run, the policy `mode` and the
+  actions it `may` and `mayNot` take, from `roles`), `teams`, the `iterations` current today with
+  their `daysLeft`, the `demand` (the top of `rank`, each row with its tier, class, due, WSJF and
+  reason), the `risks` — `dues` (the `forecast --dues` rows not on track), `expedite` (open
+  expedite specs against `classesOfService.expedite.wipLimit`, `over` when above) and `aging` (the
+  WIP over or near the SLE) — the `activity` of the last seven days (counts by kind and by actor,
+  the newest events), the `capacity` verdict of each current iteration, and the `tools` a chat may
+  call. Below the minimum history a block says `insufficient-history` and carries no number.
+- **Scope.** `--team` and `--area` are the effective team and area (`spec_scope`); they narrow the
+  demand, the risks, the activity, the teams listed and the iterations (the team's and the shared
+  ones). `--person` takes an id, a handle or `@me` and keeps what that person owns or is assigned,
+  their events and their teams; a person the directory does not know, or `@me` with no actor, is
+  `sp-unknown-person` (exit 2).
+- **The budget.** `--budget` is a ceiling in tokens (default 2000, from 500 to 20000), measured
+  as the compact JSON's characters over four, rounded up. Fixed caps come first (10 demand rows,
+  5 dues, 5 aging rows, 5 recent events); past the budget the lists lose items from their tail in
+  a fixed order — recent events, demand, aging, dues, capacity, iterations, teams — until the
+  payload fits. `budget` reports the ceiling, the tokens `used` and each cut in `truncated` as
+  `{section, kept, dropped}`; `over: true` says even the empty lists did not fit. Every list sits
+  beside `count`, its total before the cut, so a cut shows to a reader that skips `budget`.
+- **Nothing personal, no body.** People appear by id and name only (the directory never keeps an
+  e-mail), specs by id, title and derived fields; no section text enters the snapshot. A value
+  the chat needs reads through `specs_read(verb="section")` or `specs_read(verb="status")`.
+
+**The tool contract.** A chat calls two grouped tools and nothing else of the store:
+
+| Class | Tool | Verbs a chat may call |
+| --- | --- | --- |
+| read | `specs_read` | `context`, `status`, `list`, `rank`, `flow`, `forecast`, `capacity`, `activity`, `iterations`, `milestones`, `areas`, `people`, `teams`, `whoami`, `roles`, `epic_progress`, `section` |
+| write | `specs_write` | `create`, `record` (`priority`, `costOfDelay`, `approved`), `team`, `area`, `owner`, `assignees`, `iteration`, `milestone`, `service`, `due`, `discover` |
+
+The snapshot's `tools` block carries the same two lists and `confirm: "propose-then-confirm"`.
+Every read takes `contract` where the verb has a kind (`epic_progress` included, as kind `epic`),
+`rank` takes `limit` for the top of a long front, and the person filters (`owner`, `assignee`,
+`actor`, `person`) all accept an id, a handle or `@me`.
+
+- **Reads at will, writes as proposals.** The chat reads freely. Before a write it shows the human
+  the proposal — the verb, its arguments and the evidence behind it (the `rank` reason, the
+  forecast percentile and `probabilityByDue`, the capacity verdict, the class rule) — and calls
+  `specs_write` only after the human confirmed it in the conversation. It never chains a write it
+  was not asked to confirm, and an `approved` stamp stays the server's own gated question.
+- **Every write passes the role guard.** `specs_write` runs `cq specs`'s `main`, so the policy of
+  §Roles and the write policy decides each write, whoever calls. A `roles` warning on a
+  successful payload is shown to the human; `sp-role-forbidden` is shown with its `allowed` roles
+  and the override hint, and the chat never retries with `as_role` on its own — an override is
+  the human's declaration, with the human's reason.
+- **Before proposing**, `specs_read(verb="roles")` (or the snapshot's `actor.may`) tells whether
+  the actor may take the action at all, so the chat proposes what will pass or says who may.
+
 ## The activity feed
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
@@ -464,7 +522,8 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues}` — the role policy and what the current actor may do | spec 756 (built) |
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
 | `flow`, `forecast`, `capacity` | the throughput window (`flowHistory`), the SLE, the aging WIP, the Monte Carlo percentiles (`percentiles`) against the due, and the load of an iteration — never hours | spec 754 (built) |
-| `epic` | `{id, title, level?, progress?, members?}` | the forecast (754) and the MCP management tools (757) |
+| `epic` | `{id, title, level?, progress?, members?}` — `status --epic --contract`, `specs_read(verb="epic_progress", contract=…)` | the forecast (754) and the MCP management tools (757, built) |
+| `chatContext` | `{day, scope?, actor, teams, iterations, demand, risks {dues, expedite, aging}, activity, capacity, tools, budget {tokens, used, truncated, over?}}` — the chat's bounded snapshot | spec 757 (built) |
 
 A person is resolved from the git identity against the directory (`resolve_actor`); a role is a guard against
 mistakes, not access control. The digital PO agent (759) reads only through this contract and the
