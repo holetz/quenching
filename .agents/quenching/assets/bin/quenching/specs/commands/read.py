@@ -17,7 +17,7 @@ from quenching.specs.commands.output import Emitter, display_locator, front_fiel
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, parse_items)
-from quenching.specs.parse.records import spec_records
+from quenching.specs.parse.records import spec_records, sweep_owed
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS
@@ -209,7 +209,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     if gates and dest == "archive":
         gates["openTasks"] = [{"id": t["id"], "text": t["text"], "state": t["state"]}
                               for t in info["tasks"] if not t["checked"]]
-        gates["ok"] = gates["ok"] and not gates["openTasks"]
+        gates["unswept"] = sweep_owed(info["frontmatter"])
+        gates["ok"] = gates["ok"] and not gates["openTasks"] and not gates["unswept"]
     ready = ready_report(info) if info["phase"] == "plans" else None
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
                 for h in canonical_headings()]
@@ -310,6 +311,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
             if gates.get("openTasks"):
                 print(f"  promote → {dest}/: {len(gates['openTasks'])} of {total} tasks still "
                       f"open — `--outcome done` refuses, `--outcome abandoned` does not")
+            if gates.get("unswept"):
+                print(f"  promote → {dest}/: no `swept` record — `--outcome done` refuses")
     return 0
 
 

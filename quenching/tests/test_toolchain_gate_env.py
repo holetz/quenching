@@ -102,5 +102,29 @@ class TheGateRunsTheStaticFunctionalModesTheCiRuns(unittest.TestCase):
             self.assertIsNotNone(step, f"verify_repo.sh does not run functional-checks.sh {mode} as the CI does")
 
 
+class TheGateTestsTheHud(unittest.TestCase):
+    """hud.test.ts runs in the local gate and in the CI, which has node but no `claude`."""
+
+    TEXT = SCRIPT.read_text(encoding="utf-8")
+
+    def test_the_host_runs_the_hud_tests_where_claude_is_present(self):
+        self.assertIn("claude plugin test integrations/claude-hud", self.TEXT)
+
+    def test_node_runs_the_hud_tests_outside_the_claude_probe(self):
+        command = "node --experimental-strip-types integrations/claude-hud/tests/hud.check.mjs"
+        self.assertIn(command, self.TEXT)
+        start = self.TEXT.index("# The same hud.test.ts runs under plain `node`")
+        block = self.TEXT[start:self.TEXT.index("\nfi\n", start)]
+        self.assertIn(command, block)
+        self.assertNotIn("command -v claude", block)
+
+    def test_ci_fails_the_hud_step_instead_of_skipping_it(self):
+        start = self.TEXT.index("# The same hud.test.ts runs under plain `node`")
+        block = self.TEXT[start:self.TEXT.index("\nfi\n", start)]
+        ci_branch = block[block.index('elif [ -n "${CI:-}" ]; then'):block.index("\nelse\n")]
+        self.assertIn('run_check "quenching-hud tests (node)"', ci_branch)
+        self.assertIn("exit 1", ci_branch)
+
+
 if __name__ == "__main__":
     unittest.main()
