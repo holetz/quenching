@@ -1890,6 +1890,7 @@ class VerifierGrants(unittest.TestCase):
                         "GitLab `include`/`local:`", "`trigger: include:`", "only the list's first level a path",
                         "Azure `template:`", "`@self` included", "GitHub `uses: ./`",
                         "`./` the whole repository",
+                        "is read as JSON", "a prose key at an exact path", "a reordered `plugins[]`",
                         "transitively"):
             self.assertIn(surface, text)
 
