@@ -166,7 +166,7 @@ Rules:
 - **The fixed report carries the gate's exit in a field of its own.** A worker states
   `GATE: pass | fail | not-run — <command>` and `GATE_EXIT: <code | not-run>` as two lines, in
   every STATE; the verifier reads the code as a claim and never parses a number out of prose. A
-  gate that did not run says `not-run` — an omitted line or `not-run` is inconclusive: it is not an approval of the gate and it does not fail the worker's acceptance, because CI certifies the gate at the merge.
+  gate that did not run says `not-run` — an omitted line is read as inconclusive, never as a pass: `not-run` is inconclusive too, neither approves the gate nor fails the worker's acceptance, because CI certifies the gate at the merge.
 - **A task that writes no repository file is accepted without a commit.** `files: (operational)`
   declares it; the verifier requires a sha only from the tasks that declared paths, and the scope
   check still charges any file the task wrote as an out-of-scope diff, so the marker can never hide
