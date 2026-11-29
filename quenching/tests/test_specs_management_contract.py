@@ -4,11 +4,18 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.specs import backends as backends_mod
 from quenching.specs import contract
+from quenching.specs import mcp
+from quenching.specs import portal as portal_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import read as read_module
 from quenching.specs.commands.cli import DISPATCH, build_parser
@@ -137,6 +144,60 @@ class CliEmitsTheContract(unittest.TestCase):
     def test_an_unknown_contract_is_refused_by_the_parser(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             build_parser()[0].parse_args(["list", "--json", "--contract", "management/v9"])
+
+
+class StoreCase(unittest.TestCase):
+    """A real temporary root whose backend is the memory fake, as the MCP and portal tests do."""
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="quenching-contract-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        subprocess.run(["git", "init", "-q", self.tmp], check=True)
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.tmp] = _backend()
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+
+
+class McpServesTheContract(StoreCase):
+    def test_list_and_status_carry_the_envelope_only_when_asked(self):
+        for name, args, kind in (("specs_list", {}, "specList"),
+                                 ("specs_status", {"spec": 1}, "specStatus")):
+            plain, failed = mcp.call_tool(name, args, self.tmp)
+            self.assertFalse(failed, plain)
+            contracted, failed = mcp.call_tool(name, {**args, "contract": "management/v1"},
+                                               self.tmp)
+            self.assertFalse(failed, contracted)
+            self.assertNotIn("schema", plain)
+            self.assertEqual(kind, contracted["kind"])
+            self.assertEqual([], contract.validate(contracted), name)
+
+    def test_another_contract_is_a_bad_argument(self):
+        payload, failed = mcp.call_tool("specs_list", {"contract": "management/v9"}, self.tmp)
+        self.assertTrue(failed)
+        self.assertEqual("mcp-bad-arguments", payload["code"])
+
+
+class PortalServesTheContract(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.portal = portal_mod.Portal(self.tmp, "t0ken", False, "127.0.0.1", 4321)
+
+    def get(self, target):
+        status, _, body = self.portal.handle(
+            "GET", target, {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken"})
+        return status, json.loads(body)
+
+    def test_api_specs_carries_the_envelope_only_when_asked(self):
+        status, plain = self.get("/api/specs")
+        self.assertEqual(200, status)
+        self.assertNotIn("schema", plain)
+        status, contracted = self.get("/api/specs?contract=management/v1")
+        self.assertEqual(200, status)
+        self.assertEqual(("management/v1", "specList"), (contracted["schema"], contracted["kind"]))
+        self.assertEqual(plain["specs"], contracted["specs"])
+
+    def test_another_contract_is_refused(self):
+        status, body = self.get("/api/specs?contract=management/v9")
+        self.assertEqual((400, "sp-portal-unknown-contract"), (status, body["code"]))
 
 
 if __name__ == "__main__":

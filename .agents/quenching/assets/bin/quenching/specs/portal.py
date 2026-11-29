@@ -55,6 +55,7 @@ from quenching.specs import chat as chat_mod
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.commands.create import cmd_new
+from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.commands.granular import cmd_section
 from quenching.specs.commands.next import _priority_rank
@@ -310,10 +311,14 @@ class Portal:
             if isinstance(snap, tuple):
                 return snap
             if route == "specs":
-                return _validated(headers, {
-                    "ok": True, "fetchedAt": snap["at"], "ttlSeconds": TTL_SECONDS,
-                    "count": len(snap["rows"]), "specs": snap["rows"], "stages": STAGE_ORDER,
-                    "pending": self._pending()})
+                obj = {"ok": True, "fetchedAt": snap["at"], "ttlSeconds": TTL_SECONDS,
+                       "count": len(snap["rows"]), "specs": snap["rows"], "stages": STAGE_ORDER,
+                       "pending": self._pending()}
+                name = (query.get("contract") or [None])[0]
+                if name is not None and name not in CONTRACTS:
+                    return _error(400, "sp-portal-unknown-contract",
+                                  f"unknown contract: {name}; known: {', '.join(CONTRACTS)}")
+                return _validated(headers, envelope(obj, "specList", name) if name else obj)
             if route.startswith("specs/"):
                 return self._detail(snap, route.split("/", 1)[1])
             if route == "search":

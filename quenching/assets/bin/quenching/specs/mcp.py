@@ -42,6 +42,7 @@ from quenching.common.version import VERSION
 from quenching.mcp import server
 from quenching.mcp.server import (BAD_PARAMS, MAX_CHARS, NOT_FOUND,  # noqa: F401 — re-exported
                                   PROTOCOL_VERSIONS, ResourceError, Session, ToolArgs)
+from quenching.specs.contract import CONTRACTS
 from quenching.specs.parse import PHASES
 
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
@@ -121,14 +122,19 @@ def _paged(payload: dict, key: str, args: dict) -> dict:
     return payload
 
 
+def _contract(args: dict) -> list[str]:
+    name = _choice(args, "contract", CONTRACTS)
+    return ["--contract", name] if name else []
+
+
 def _list(args: dict) -> list[str]:
     argv = ["list", "--lean"]
     phase = _choice(args, "phase", PHASES)
-    return argv + (["--phase", phase] if phase else [])
+    return argv + (["--phase", phase] if phase else []) + _contract(args)
 
 
 def _status(args: dict) -> list[str]:
-    return ["status", "--spec", _id(args, "spec", True)]
+    return ["status", "--spec", _id(args, "spec", True)] + _contract(args)
 
 
 def _show(args: dict) -> list[str]:
@@ -182,6 +188,9 @@ def _schema(props: dict, required: list[str] | None = None) -> dict:
 
 
 SPEC = {"type": ["string", "integer"], "description": "the spec id"}
+CONTRACT = {"contract": {"type": "string", "enum": list(CONTRACTS),
+                         "description": "add the contract's envelope (`schema`, `version`, `kind`) "
+                                        "to the same payload"}}
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},
         "offset": {"type": "integer", "minimum": 0, "description": "rows to skip"}}
@@ -195,11 +204,12 @@ SECTIONS = {"type": "array", "minItems": 1, "maxItems": MAX_SECTIONS,
 TOOLS: dict[str, tuple] = {
     "specs_list": (
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts.",
-        _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE}), _list, "specs"),
+        _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE, **CONTRACT}), _list,
+        "specs"),
     "specs_status": (
         "One spec's derived stage, section states, task progress, records and ready gate. "
         "Carries no section body.",
-        _schema({"spec": SPEC}, ["spec"]), _status, None),
+        _schema({"spec": SPEC, **CONTRACT}, ["spec"]), _status, None),
     "specs_show": (
         "One spec's map, or only the named tasks (`tasks`: ids) with their files, pattern and "
         "verify, or the whole document with `full` (never together with `tasks`; above the "
