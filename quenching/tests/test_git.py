@@ -380,6 +380,8 @@ class Stale(RepoCase):
 
     def _gone(self, branch):
         _run(self.repo, "remote", "add", "origin", "https://example.invalid/repo.git")
+        # The fetched remote base: the second oracle measures "merged" against it too.
+        _run(self.repo, "update-ref", "refs/remotes/origin/main", "main")
         _run(self.repo, "update-ref", f"refs/remotes/origin/{branch}", branch)
         _run(self.repo, "branch", f"--set-upstream-to=origin/{branch}", branch)
         _run(self.repo, "update-ref", "-d", f"refs/remotes/origin/{branch}")
@@ -465,6 +467,73 @@ class Stale(RepoCase):
         stale, kept = self._lists()
         self.assertEqual(stale["merged-no-log"], ["merged"])
         self.assertEqual(kept["fresh-no-log"], ["no-own-commits"])
+
+    def test_a_branch_merged_only_into_the_remote_base_is_kept_local_base_behind(self):
+        # Spec 1721: a PR merged through `gh` moves `origin/main` and not `main`. The branch is
+        # reported, never offered, and prune refuses it.
+        _run(self.repo, "remote", "add", "origin", "https://example.invalid/repo.git")
+        _run(self.repo, "checkout", "-q", "-b", "plan/4-behind")
+        pathlib.Path(self.repo, "behind.txt").write_text("behind\n", encoding="utf-8")
+        _run(self.repo, "add", "behind.txt")
+        _run(self.repo, "commit", "-q", "-m", "behind work")
+        _run(self.repo, "checkout", "-q", "main")
+        merged = subprocess.run(["git", "commit-tree", "-p", "main", "-p", "plan/4-behind",
+                                 "-m", "merge on the server", "plan/4-behind^{tree}"],
+                                cwd=self.repo, check=True, capture_output=True,
+                                text=True).stdout.strip()
+        _run(self.repo, "update-ref", "refs/remotes/origin/main", merged)
+        stale, kept = self._lists()
+        self.assertNotIn("plan/4-behind", stale)
+        self.assertEqual(kept["plan/4-behind"], ["local-base-behind"])
+        report = stale_report(self.repo)
+        self.assertEqual((report["remoteBase"], report["remoteBaseState"]),
+                         ("origin/main", "ok"))
+        self.assertEqual(_cq(self.repo, "prune", "--branch", "plan/4-behind").returncode, 2)
+
+    def test_a_branch_merged_only_into_the_local_base_is_kept_not_in_remote_base(self):
+        _run(self.repo, "remote", "add", "origin", "https://example.invalid/repo.git")
+        _run(self.repo, "update-ref", "refs/remotes/origin/main", "main")
+        _merged_branch(self.repo, "plan/3-local-only")
+        stale, kept = self._lists()
+        self.assertNotIn("plan/3-local-only", stale)
+        self.assertEqual(kept["plan/3-local-only"], ["not-in-remote-base"])
+        self.assertEqual(_cq(self.repo, "prune", "--branch", "plan/3-local-only").returncode, 2)
+
+    def test_a_configured_remote_without_its_base_ref_offers_no_branch(self):
+        _run(self.repo, "remote", "add", "origin", "https://example.invalid/repo.git")
+        _merged_branch(self.repo, "plan/2-unresolved")
+        stale, kept = self._lists()
+        self.assertNotIn("plan/2-unresolved", stale)
+        self.assertEqual(kept["plan/2-unresolved"], ["remote-base-unresolved"])
+        report = stale_report(self.repo)
+        self.assertEqual((report["remoteBase"], report["remoteBaseState"]),
+                         (None, "unresolved"))
+        self.assertEqual(report["remoteBranches"], [])
+
+    def test_a_branch_merged_into_both_bases_stays_a_candidate(self):
+        _run(self.repo, "remote", "add", "origin", "https://example.invalid/repo.git")
+        _merged_branch(self.repo, "plan/1-both")
+        _run(self.repo, "update-ref", "refs/remotes/origin/main", "main")
+        stale, _kept = self._lists()
+        self.assertEqual(stale["plan/1-both"], ["merged"])
+
+    def test_without_a_remote_the_local_base_alone_decides(self):
+        _merged_branch(self.repo, "plan/0-no-remote")
+        stale, _kept = self._lists()
+        self.assertEqual(stale["plan/0-no-remote"], ["merged"])
+        self.assertEqual(stale_report(self.repo)["remoteBaseState"], "no-remote")
+
+    def test_a_remote_branch_merged_locally_but_not_on_the_server_is_not_a_candidate(self):
+        self._origin_with_merged_branch()
+        _run(self.repo, "checkout", "-q", "-b", "local-merge")
+        pathlib.Path(self.repo, "local-merge.txt").write_text("x\n", encoding="utf-8")
+        _run(self.repo, "add", "local-merge.txt")
+        _run(self.repo, "commit", "-q", "-m", "local merge work")
+        _run(self.repo, "push", "-q", "origin", "local-merge")
+        _run(self.repo, "checkout", "-q", "main")
+        _run(self.repo, "merge", "-q", "--no-ff", "-m", "local only", "local-merge")
+        rows = {r["branch"] for r in _merged_remote_branches(self.repo, "main", {"main"})}
+        self.assertEqual(rows, {"remote-feature"})
 
     def test_merged_origin_branch_is_reported_with_remote_identity(self):
         self._origin_with_merged_branch()
