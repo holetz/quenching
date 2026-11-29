@@ -248,12 +248,11 @@ const WROTE = { ok: true, spec: 7, name: 'handoff-2027-01-15-continue-this-chat.
 const slashed = (p: unknown) => String(p).replace(/\\/g, '/')
 
 type CqOpts = { noCq?: boolean; writeExit?: number; config?: object; cache?: { chat?: object; project?: object }; harness?: string }
-// `cq` as a fixed argv: the deployed binary is found by fs.stat, every call answered by its verb.
+// `cq` as a fixed argv: `cq` is the one on PATH (probed by `--version`), every call answered by its verb.
 function cqEngine(on: On, o: CqOpts = {}) {
   const argv: string[][] = []
   on('session.cwd', () => ({ value: '/Users/x/proj' }))
-  on('fs.stat', (_, e) => {
-    if (!o.noCq && slashed((e as { path: string }).path).endsWith('.agents/quenching/bin/cq')) return { value: { kind: 'file' } } as never
+  on('fs.stat', () => {
     throw new Error('ENOENT')
   })
   on('process.run', (_, e) => {
@@ -261,6 +260,8 @@ function cqEngine(on: On, o: CqOpts = {}) {
     argv.push(a)
     const out = (code: number, body: object) => ({ value: { exitCode: code, stdout: JSON.stringify(body), stderr: '' } }) as never
     if (o.noCq) return { value: { exitCode: 127, stdout: '', stderr: 'not found' } } as never
+    if (a[0] !== 'cq') throw new Error(`the repository launcher must never run: ${a[0]}`)
+    if (a[1] === '--version') return { value: { exitCode: 0, stdout: 'cq 8', stderr: '' } } as never
     const verb = a.slice(1, 4).join(' ')
     if (verb === 'config show --effective') return o.config ? out(0, o.config) : out(2, { ok: false })
     if (verb === 'specs handoff facts') return out(0, FACTS)
@@ -328,7 +329,7 @@ test('handoff: Haiku writes it on quenching\'s template from facts cq read; the 
   expect(h.calls.model[0]).toMatchObject({ model: 'haiku', effort: 'high', maxTokens: 64_000, timeoutMs: 180_000 })
   expect(String(h.calls.model[0]!.system)).toBe('Rules for Haiku.\n\n# Handoff template\n\n## Last Request\n## Next Actions')
   expect(String(h.calls.model[0]!.prompt)).toContain('- **Spec:** 7')
-  const cq = '/Users/x/proj/.agents/quenching/bin/cq'
+  const cq = 'cq'
   expect(h.calls.argv).toContainEqual([cq, 'specs', 'handoff', 'facts', '--session', 'chat-1', '--json'])
   const draft = h.calls.writes[0]!
   // the write event carries the host's form of the path; the plugin passes `cq` the one it built
@@ -470,7 +471,7 @@ test('stats: this chat and this project, from cq components session cache --usd'
   const t = String((await run($, 'stats')).text)
   expect(t).toContain('| This chat | claude-opus-5-5 | 4 | 90% | 50K | $0.50 |')
   expect(t).toContain('| This project | claude-opus-5-5 | 4 | 90% | 50K | $0.50 |')
-  expect(argv).toContainEqual(['/Users/x/proj/.agents/quenching/bin/cq', 'components', 'session', 'cache', '--json', '--usd', '--harness', 'claude', '--session', 'chat-1'])
+  expect(argv).toContainEqual(['cq', 'components', 'session', 'cache', '--json', '--usd', '--harness', 'claude', '--session', 'chat-1'])
 })
 
 test('stats: no usage yet, and no cq, each say so', async ($, on) => {

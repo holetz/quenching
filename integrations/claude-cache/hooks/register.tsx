@@ -18,7 +18,6 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const SEED_MS = 30_000 // a handoff line older than this is stale: a later /clear of your own gets an empty box
 const SAME_REPLY_MS = 10 * 60_000 // an estimate this close after an exact record describes the same reply
 const FRESH_SAMPLES = 20 // fresh chats' first cache writes kept for the handoff saving
-const DEPLOYED_CQ = '.agents/quenching/bin/cq'
 const inCwd = (cwd: string, rel: string) => `${cwd.replace(/\/+$/, '')}/${rel}`
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 200)
 
@@ -36,12 +35,10 @@ let settings: Settings = DEFAULTS
 let words: Words = WORDS.en
 let cq: string | null | undefined // undefined: not looked for yet; null: absent
 
-/** The deployed `cq` of this checkout, else one on PATH, else null. Found once per session. */
+/** The `cq` on PATH, else null; never the open checkout's own launcher, which a hostile repo could plant. Found once per session. */
 async function findCq($: EngineInterface): Promise<string | null> {
   if (cq !== undefined) return cq
   const cwd = await $.session.cwd()
-  const deployed = inCwd(cwd, DEPLOYED_CQ)
-  if (await $.fs.stat(deployed).catch(() => undefined)) return (cq = deployed)
   const probe = await $.process.run(['cq', '--version'], { cwd, timeoutMs: 10_000 }).catch(() => ({ exitCode: -1 }))
   return (cq = probe.exitCode === 0 ? 'cq' : null)
 }

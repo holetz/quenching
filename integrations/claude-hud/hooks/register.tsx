@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { HudLine } from '../types'
-import { basename, formatLine, lineFromStatus, specIdFromBranch } from './hud'
+import { basename, cqIsMissing, formatLine, lineFromStatus, missingCqLine, specIdFromBranch } from './hud'
 
 const line = atom({ plugin: 'quenching-hud', key: 'line' } as const, null as HudLine | null)
 
@@ -18,8 +18,17 @@ async function refresh($: EngineInterface) {
       return
     }
 
-    const status = await $.process.run(['cq', 'specs', 'status', '--spec', String(id), '--no-fetch', '--json'], { cwd })
-    const next = status.exitCode === 0 ? lineFromStatus(id, status.stdout, basename(cwd)) : null
+    let next: HudLine | null
+    try {
+      const status = await $.process.run(['cq', 'specs', 'status', '--spec', String(id), '--no-fetch', '--json'], { cwd })
+      next = cqIsMissing(status)
+        ? missingCqLine(id)
+        : status.exitCode === 0
+          ? lineFromStatus(id, status.stdout, basename(cwd))
+          : null
+    } catch {
+      next = missingCqLine(id)
+    }
     await update($, line, () => next)
   } catch {
     await update($, line, () => null)

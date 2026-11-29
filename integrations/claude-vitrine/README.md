@@ -30,8 +30,8 @@ It never installs quenching into a project: skills keep arriving by `cq deploy`,
 
 ## Requirements
 
-The repository's own `.agents/quenching/bin/cq` (what `cq deploy` installs), found from the session's git root, or else `cq` on `PATH`. Without it the pane says so and
-shows nothing else.
+`cq` on `PATH`, installed with `uv tool install`. The pane never runs the open repository's own `.agents/quenching/bin/cq`: a
+hostile repository could plant it, and the mod runs in any folder. Without `cq` the pane says so and shows nothing else.
 
 ## Install
 
