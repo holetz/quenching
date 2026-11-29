@@ -104,8 +104,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="add/retire: the remote whose base is fetched (default: origin); a remote "
                          "that does not exist falls back to the local base")
     sp.add_argument("--spec", metavar="ID",
-                    help="add: stamp this spec's `branch` record (base, work) once the worktree "
-                         "is cut; refused before any write when the spec does not own --branch")
+                    help="acquire/add: stamp this spec's `branch` record (base, work) once the "
+                         "worktree is taken; refused before any write when the spec does not own --branch")
     sp.add_argument("--wait", action="store_true",
                     help="acquire: at the limit, retry every shared.worktreeSlots.pollSeconds "
                          "until a slot frees or the wait times out (then needs-human)")
