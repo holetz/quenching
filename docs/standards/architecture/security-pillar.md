@@ -4,10 +4,10 @@ title: Security pillar
 description: A read-only pillar that reports workflow permissions, secret and ignore coverage, advisory dependency configuration and access ownership without owning a converged tree
 resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**
 tags: [architecture, security, pillar, read-only, permissions]
-timestamp: 2026-11-21
+timestamp: 2026-11-29
 audience: both
 authority: background
-source: spec 1071 (task 1.1) — the security subject was classified as pillar-shaped by the axis contract, fixing its questions and boundary; spec 2097 (task 3.2) — the `leak` verb; spec 2164 — the identity allowlist; spec 2251
+source: spec 1071 (task 1.1) — the security subject was classified as pillar-shaped by the axis contract, fixing its questions and boundary; spec 2097 (task 3.2) — the `leak` verb; spec 2164 — the identity allowlist; spec 2251; spec 2268 — the agent's push runs the `pre-push` hook
 maintainer: quenching
 ---
 
@@ -132,6 +132,12 @@ module is optional. `cq deploy` ships `pre-commit` and `pre-push` under
 above: deploy writes no git configuration, and warns while a target declares the list and its
 `core.hooksPath` does not point at those hooks (`git config core.hooksPath
 .agents/quenching/assets/githooks`).
+
+The agent's push crosses the same `pre-push` as a human's. `cq git push` never sets
+`core.hooksPath` on the push it runs, so the hook the clone configured judges the agent's commits,
+and a hook that refuses is exit 1 with nothing published. Only the reads (`cq git audit`, `state`,
+`history`, `refresh`) run with the hooks off, because they publish nothing and must not execute the
+audited branch's code.
 
 <!-- rationale -->
 
