@@ -65,7 +65,7 @@ stays invalid. `present` and `path` still describe only the repository file.
 
 With root `"backend": "git"`, a third file counts: `quenching.json` on the `quenching` branch, whose
 `specs` namespace may declare `subjects`, `tagCatalog`, `workItemTypes`, `azurePlacement`,
-`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams` and `areas`. Each key present there
+`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `iterations` and `milestones`. Each key present there
 replaces the same key from the other layers, whole. Any other key on the branch is ignored, and
 with any other `backend` the branch is not read at all.
 

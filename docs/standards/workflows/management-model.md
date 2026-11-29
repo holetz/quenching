@@ -2,12 +2,12 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-11-29
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 755), the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 755), the management data contract
 maintainer: quenching
 ---
 
@@ -182,6 +182,58 @@ stays inside one, `?` is one character, and a glob ending in `/` owns everything
   `AssignedTo` sync resolves the identity at write time. An area here is not the Azure `AreaPath`
   (`azurePlacement.areaPath`), which is where a work item is born in the tracker.
 
+## Iterations and milestones
+
+Beside the directory and the areas, the store declares **when** work is planned: `specs.iterations`
+and `specs.milestones`, two lists in the branch store's `quenching.json` (or
+`.agents/quenching.json`, the same layering). An iteration is a sprint or a cadence; a milestone is a
+fixed delivery date (a release). Days are `YYYY-MM-DD`; nothing here counts hours or capacity — that
+is the forecast's (spec 754).
+
+```json
+{"specs": {
+  "iterations": [{"id": "s5", "name": "Sprint 5", "team": "core", "start": "2026-11-30",
+                  "end": "2026-12-13", "handles": {"azure": "Proj\\Sprint 5"}}],
+  "milestones": [{"id": "r1", "name": "Release 1", "due": "2026-12-15", "handles": {"github": 4}}]
+}}
+```
+
+- **Reading them.** `read_iterations`/`read_milestones` (`quenching.specs.iterations`) never refuse;
+  `cq specs doctor` reports `sp-iteration-malformed`/`sp-milestone-malformed` (no `id`, dropped),
+  `*-duplicate-id` (the first kept), `*-unknown-team`, `sp-iteration-bad-dates` (a date that is no
+  day, or `end` before `start` — both dates dropped), `sp-milestone-bad-date` and
+  `sp-iteration-overlap` (two iterations of one team, or two shared ones, whose windows cross: a
+  team's current iteration must be one). An iteration without `team` is a shared cadence.
+- **State is derived, never stored.** On the UTC day of the read, an iteration is `future`,
+  `current` (`start`..`end`, inclusive), `past` or `undated`; a milestone `open` (until `due`,
+  inclusive), `past` or `undated`.
+- **A spec's plan** is two optional frontmatter keys, `iteration` and `milestone` (ids).
+  `spec_plan` joins them with the config: `iteration`, `iterationStart`, `iterationEnd`,
+  `iterationState`, `iterationTeam`, `milestone`, `milestoneDue` — a key naming nothing declared
+  keeps its id and the rest null. `milestoneDue` is where a spec's `due` (spec 758) may come from.
+- **Writing it.** `cq specs iteration|milestone <id> [value] [--clear]` — no value reads the
+  declared value and the plan; a value is checked against the config (`sp-unknown-iteration`,
+  `sp-unknown-milestone`, exit 2); `iteration <id> @current` writes the one current iteration of
+  the spec's effective team (shared ones when it has none) and refuses `sp-iteration-not-current`
+  with the candidates otherwise. Committing a spec to another team's iteration writes and warns
+  (`teamMismatch: true`), since the effective team may be inferred. The MCP publishes both as
+  `specs_write` verbs; each write is a `field` event of the feed.
+- **Listing and showing.** `cq specs iterations [<id>] [--team] [--state]` and
+  `cq specs milestones [<id>] [--team]` (`--json`, `--contract management/v1`): without an id the
+  entities with their `state` (kinds `iterationList`, `milestoneList`); with one, the entity and
+  every spec — archived included — whose frontmatter names it (kinds `iterationDetail`,
+  `milestoneDetail`, rows `specRow`). The MCP serves them as `specs_read(verb="iterations"|"milestones")`.
+- **Filtering by it.** `--iteration` (an id, or `@current`: any iteration current today) and
+  `--milestone` on `cq specs list` (lean and `--full`) and the same arguments on the MCP
+  `specs_list`, combined with the scope filters and applied before paging (`plan_matches`). Full and
+  filtered rows carry `iteration` and `milestone`; `status` carries the whole plan and a `plan:` line.
+- **The native mirror is an affirmation.** On every write the Azure store sets
+  `System.IterationPath` to the spec's iteration's `handles.azure` (over the static
+  `azurePlacement.iterationPath`, which still serves a spec without a mapped iteration); the GitHub
+  store sets the issue's `milestone` to the spec's milestone's `handles.github`, a positive integer,
+  in the same `PATCH`. Nothing is read back and nothing is cleared: the keys live in the document on
+  every backend and the store is the source of truth.
+
 ## The activity feed
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
@@ -231,8 +283,8 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `team` | `{id, name, members, areas, scale?}`; `teamList`, `actor` | spec 751 (built) |
 | `area` | `{id, globs, team}` — path globs owned by a team; `areaList` | spec 752 (built) |
 | `specRow` fields | `team`, `teamVia`, `area`, `areaVia`, `owner`, `assignees` (also on `specStatus`, with `areaCandidates`) | spec 752 (built) |
-| `iteration` | `{id, name, team, start, end}` | spec 753 |
-| `milestone` | `{id, name, due, team?}`; `specRow.iteration`, `milestone` | spec 753 |
+| `iteration` | `{id, name, team, start, end, state, handles}`; `iterationList`, `iterationDetail` | spec 753 (built) |
+| `milestone` | `{id, name, due, team?, state, handles}`; `milestoneList`, `milestoneDetail`; `specRow.iteration`, `milestone`; the plan on `specStatus` | spec 753 (built) |
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, data?}` — append-only feed; `activity` | spec 755 (built) |
 | `specRow` fields | `classOfService` (`expedite`, `fixed-date`, `standard`, `intangible`), `due` | spec 758 |
 | `epic` | `{id, title, level?, progress?, members?}` | the forecast (754) and the MCP management tools (757) |
