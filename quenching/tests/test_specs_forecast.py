@@ -302,6 +302,112 @@ class TheStoreRead(unittest.TestCase):
                           store["events"]))
 
 
+def doc(title: str, *, date: str = "2026-10-01", **fm) -> str:
+    lines = [f"title: {title}", f"date: {date}"]
+    lines += [f"{k}: {v}" for k, v in fm.items()]
+    return "---\n" + "\n".join(lines) + f"\n---\n\n# {title}\n\n## Problem\n\nx\n"
+
+
+class FeedBackend(MemoryBackend):
+    """A memory store that also holds an activity feed."""
+
+    def __init__(self):
+        super().__init__()
+        self.events: list[dict] = []
+
+    def list_events(self, since=None, until=None):
+        return list(self.events), 0
+
+
+def run_verb(func, root: str, as_json: bool = True, **flags) -> tuple[int, str]:
+    buf = io.StringIO()
+    args = argparse.Namespace(**{"json": as_json, "contract": None, "team": None,
+                                 "area": None, **flags})
+    with contextlib.redirect_stdout(buf):
+        code = func(args, root, Emitter())
+    return code, buf.getvalue()
+
+
+class Fixture(unittest.TestCase):
+    """A store with twelve specs archived done over the last twelve days — ten of team core,
+    approved two to eleven days before — one abandoned, and three open specs."""
+
+    def setUp(self):
+        from quenching.specs.commands import forecast as cmd_mod
+        self.cmd = cmd_mod
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = write_repo(self.tmp.name, {
+            "teams": [{"id": "core", "name": "Core", "members": []},
+                      {"id": "docs", "name": "Docs", "members": []}],
+            "iterations": [
+                {"id": "s0", "team": "core", "start": "2026-11-02", "end": "2026-11-15"},
+                {"id": "s1", "team": "core", "start": "2026-11-16", "end": "2026-12-06"}],
+            "milestones": [{"id": "r1", "due": "2026-12-20"}]})
+        self.backend = FeedBackend()
+        for n in range(12):
+            day = fc.add_days(TODAY, -n)
+            team = "core" if n < 10 else "docs"
+            self.backend.create_spec("archive", doc(
+                f"done {n}", outcome="done", team=team,
+                approved=f"{{date: {fc.add_days(day, -(n % 10) - 1)}, by: human}}",
+                reviewed=f"{{date: {day}}}"))
+        self.backend.create_spec("archive", doc("gave up", outcome="abandoned",
+                                                reviewed="{date: 2026-11-20}"))
+        self.open_ids = [
+            self.backend.create_spec("plans", doc(
+                "old", team="core", approved="{date: 2026-10-20, by: human}",
+                milestone="r1", iteration="s1", due="2026-12-01")),
+            self.backend.create_spec("plans", doc(
+                "fresh", team="core", approved="{date: 2026-11-28, by: human}",
+                milestone="r1", iteration="s1")),
+            self.backend.create_spec("plans", doc("unapproved", team="docs"))]
+        patcher = mock.patch.object(cmd_mod, "open_backend",
+                                    return_value=(self.backend, None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def call(self, func, **flags) -> tuple[int, dict]:
+        code, raw = run_verb(func, self.root, **flags)
+        return code, json.loads(raw)
+
+
+class TheFlowVerb(Fixture):
+    def test_flow_reads_throughput_sle_and_aging(self):
+        code, obj = self.call(self.cmd.cmd_flow)
+        self.assertEqual((0, 12, 1, "records", "ok"),
+                         (code, obj["history"]["departures"], obj["history"]["abandoned"],
+                          obj["history"]["source"], obj["sle"]["status"]))
+        self.assertEqual({"50": 5, "85": 10, "95": 11}, obj["sle"]["percentiles"])
+        flags = {r["title"]: r["flag"] for r in obj["aging"]["specs"]}
+        self.assertEqual({"old": "over-sle", "fresh": "ok"}, flags)
+        self.assertEqual(1, obj["aging"]["overSle"])
+
+    def test_the_scope_narrows_history_and_wip_and_says_when_it_is_thin(self):
+        code, obj = self.call(self.cmd.cmd_flow, team="docs")
+        self.assertEqual((0, {"team": "docs"}, 2, fc.INSUFFICIENT, []),
+                         (code, obj["scope"], obj["history"]["departures"],
+                          obj["sle"]["status"], obj["aging"]["specs"]))
+        self.assertNotIn("percentiles", obj["sle"])
+        code, text = run_verb(self.cmd.cmd_flow, self.root, as_json=False, team="docs")
+        self.assertIn("insufficient history — 2 of the 10 samples needed", text)
+
+    def test_the_contract_envelope_validates(self):
+        from quenching.specs import contract
+        code, obj = self.call(self.cmd.cmd_flow, contract="management/v1")
+        self.assertEqual((0, "flow", []), (code, obj["kind"], contract.validate(obj)))
+
+    def test_the_feed_dates_a_departure_before_the_records(self):
+        archived = self.backend.list_specs("archive")[0]["id"]
+        self.backend.events.append(event(archived, "2026-11-29T08:00:00Z", "archive"))
+        _, obj = self.call(self.cmd.cmd_flow)
+        self.assertEqual("events+records", obj["history"]["source"])
+
+    def test_the_catalog_publishes_it_as_a_read(self):
+        from quenching.mcp import catalog
+        self.assertEqual("read", catalog.CATALOG["specs_flow"].cls)
+
+
 def setUpModule():
     patcher = mock.patch.object(iterations_mod, "today", return_value=TODAY)
     patcher.start()

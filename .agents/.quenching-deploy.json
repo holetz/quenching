@@ -410,6 +410,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/forecast.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/granular.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/handoff.py": "source",

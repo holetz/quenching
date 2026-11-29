@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.5.0",
+  "x-version": "1.6.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (cq specs capacity); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -272,6 +272,72 @@
         "policy": {"type": "object", "description": "the classes-of-service policy in force"},
         "count": {"type": "integer"},
         "specs": {"type": "array", "items": {"$ref": "#/$defs/specRow"}}
+      },
+      "additionalProperties": true
+    },
+    "percentiles": {
+      "type": "object",
+      "description": "Values at the 50th, 85th and 95th percentile, keyed `\"50\"`, `\"85\"`, `\"95\"` (spec 754): days, a count or `{days, date}`, per the block that carries them. Absent wherever the block's `status` is `insufficient-history`.",
+      "properties": {"50": {}, "85": {}, "95": {}},
+      "additionalProperties": true
+    },
+    "flowHistory": {
+      "type": "object",
+      "description": "The throughput window (spec 754): the departures (specs archived `done`) of `days` days from `since` to `until`; `source` events, records or events+records; `status` ok, or insufficient-history below `minSamples`.",
+      "properties": {
+        "status": {"type": "string"},
+        "since": {"type": ["string", "null"]},
+        "until": {"$ref": "#/$defs/date"},
+        "days": {"type": "integer"},
+        "departures": {"type": "integer"},
+        "minSamples": {"type": "integer"},
+        "source": {"type": ["string", "null"]},
+        "abandoned": {"type": "integer"},
+        "undated": {"type": "integer"},
+        "perDay": {"type": "number"}
+      },
+      "additionalProperties": true
+    },
+    "flow": {
+      "type": "object",
+      "description": "Flow metrics (`cq specs flow`, spec 754): `throughput` of the window, `sle` (cycle-time percentiles from `policy.cycleStart` to the archive) and `aging` (each open spec in progress with its `ageDays` and `flag`: over-sle, near-sle, ok or insufficient-history). States are open text.",
+      "required": ["schema", "version", "kind", "ok", "history"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "flow"},
+        "ok": {"type": "boolean"},
+        "day": {"$ref": "#/$defs/date"},
+        "policy": {"type": "object", "description": "`specs.flow` in force"},
+        "feed": {"type": "string"},
+        "history": {"$ref": "#/$defs/flowHistory"},
+        "throughput": {
+          "type": "object",
+          "properties": {
+            "status": {"type": "string"},
+            "perWeek": {"type": "array", "items": {"type": "integer"}},
+            "weekPercentiles": {"$ref": "#/$defs/percentiles"}
+          },
+          "additionalProperties": true
+        },
+        "sle": {
+          "type": "object",
+          "properties": {
+            "status": {"type": "string"},
+            "cycleStart": {"type": "string"},
+            "percentiles": {"$ref": "#/$defs/percentiles"},
+            "sleDays": {"type": "integer"}
+          },
+          "additionalProperties": true
+        },
+        "aging": {
+          "type": "object",
+          "properties": {
+            "count": {"type": "integer"},
+            "specs": {"type": "array", "items": {"type": "object", "properties": {"id": {"$ref": "#/$defs/id"}, "ageDays": {"type": "integer"}, "flag": {"type": "string"}}, "additionalProperties": true}}
+          },
+          "additionalProperties": true
+        }
       },
       "additionalProperties": true
     },

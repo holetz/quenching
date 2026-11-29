@@ -467,6 +467,12 @@ def _add_inspection(sub) -> None:
         sp.add_argument(flag, help=flag_help)
     _add_contract(sp)
 
+    sp = add_json(sub.add_parser("flow", help="throughput, the SLE (cycle-time percentiles) and "
+                                              "the open specs aged against it (spec 754)"))
+    sp.add_argument("--team", help="only the history and specs of this effective team id")
+    sp.add_argument("--area", help="only the history and specs of this effective area id")
+    _add_contract(sp)
+
     sp = add_json(sub.add_parser("activity", help="the management activity feed the store "
                                                    "records (`specs/events/`), read only"))
     sp.add_argument("--since", default="7d",
@@ -655,6 +661,7 @@ DISPATCH: dict = _LazyDispatch({
     "milestones": "quenching.specs.commands.plan:cmd_milestones",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
+    "flow": "quenching.specs.commands.forecast:cmd_flow",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
