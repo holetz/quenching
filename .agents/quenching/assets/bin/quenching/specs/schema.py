@@ -67,7 +67,7 @@ DEFAULT_SCHEMA: dict = {
                          "by": {"levels": ["human", "session", "low-gear", "orchestrator-forced"]},
                          "writtenBy": "develop, or execute inline", "writeOnce": True,
                          "label": "spec:approved"},
-            "branch": {"fields": ["base", "work"],
+            "branch": {"fields": ["base", "work", "supersedes", "reason"],
                        "writtenBy": "execute, or git:branch", "writeOnce": True},
             "pr": {"fields": ["number", "url", "date"],
                    "writtenBy": "git:pr:create", "writeOnce": False},
