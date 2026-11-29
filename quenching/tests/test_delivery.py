@@ -450,6 +450,44 @@ class DeliveryResults(unittest.TestCase):
         self.assertTrue(all(item["band"] == "Judgement"
                             for item in payload["findings"]))
 
+    def _permission_findings(self, workflow_permissions: str, job_permissions: str = "") -> list[dict]:
+        payload, _ = self._run({
+            ".github/workflows/ci.yml": (
+                f"name: CI\non: push\n{workflow_permissions}jobs:\n"
+                f"  test:\n{job_permissions}    steps:\n"
+                "      - uses: actions/checkout@v4\n"
+                "      - uses: actions/setup-python@v5\n"
+                "      - run: pytest\n"
+            ),
+        })
+        return [item for item in payload["findings"]
+                if item["code"] == "delivery-permission-policy"]
+
+    def test_read_only_permissions_are_not_a_finding(self):
+        for workflow_permissions, job_permissions in (
+                ("permissions:\n  contents: read\n", ""),
+                ("permissions:\n  contents: read\n  issues: none\n",
+                 "    permissions:\n      contents: read\n"),
+                ("permissions: read-all\n", ""),
+                ("permissions: {}\n", "    permissions: {}\n")):
+            with self.subTest(workflow=workflow_permissions, job=job_permissions):
+                self.assertEqual([], self._permission_findings(workflow_permissions,
+                                                               job_permissions))
+
+    def test_permissions_above_read_remain_a_judgement_finding(self):
+        for workflow_permissions, job_permissions, elevated in (
+                ("permissions:\n  contents: read\n  pull-requests: write\n", "",
+                 "pull-requests:write"),
+                ("permissions: write-all\n", "", "write-all"),
+                ("", "    permissions:\n      contents: write\n", "contents:write"),
+                ("permissions:\n  contents: ${{ inputs.level }}\n", "",
+                 "contents:${{ inputs.level }}")):
+            with self.subTest(workflow=workflow_permissions, job=job_permissions):
+                findings = self._permission_findings(workflow_permissions, job_permissions)
+                self.assertTrue(findings)
+                self.assertTrue(all(item["band"] == "Judgement" for item in findings))
+                self.assertTrue(all(elevated in item["message"] for item in findings))
+
     def test_second_provider_equivalent_target_uses_gitlab_shape(self):
         payload, code = self._run({
             ".gitlab-ci.yml": (
