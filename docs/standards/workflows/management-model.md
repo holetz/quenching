@@ -2,12 +2,12 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-11-29
 audience: both
 authority: current
-source: epic 749 (spec 750), the management data contract
+source: epic 749 (specs 750, 751, 752, 755), the management data contract
 maintainer: quenching
 ---
 
@@ -128,6 +128,60 @@ guessed. The identity is `git var GIT_AUTHOR_IDENT` (so `GIT_AUTHOR_*` apply), r
 e-mail is never in a payload. The pure core is `match_actor(people, *, override, name, email)`.
 `cq specs whoami` exits 0 with or without an actor.
 
+## Areas and who answers for a spec
+
+The monorepo's areas live beside the directory: `specs.areas` in the branch store's
+`quenching.json` (or `.agents/quenching.json`, the same layering), a **list** of
+`{id, name?, globs, team?}`. A glob is repository-relative: `**` spans zero or more segments, `*`
+stays inside one, `?` is one character, and a glob ending in `/` owns everything below it.
+
+```json
+{"specs": {"areas": [
+  {"id": "cli", "globs": ["quenching/assets/bin/**"]},
+  {"id": "specs", "globs": ["quenching/assets/bin/quenching/specs/"], "team": "core"}
+]}}
+```
+
+- **The owning team** is `area.team`, else the one team whose `teams[].areas` lists the area.
+  `read_areas` never refuses; `cq specs doctor` reports `sp-area-malformed` (no `id` or no
+  `globs`, dropped), `sp-area-duplicate-id` (the first kept), `sp-area-unknown-team`,
+  `sp-area-team-conflict` (a team listing an area another team owns, or two teams listing an
+  ownerless one — then it has no team) and `sp-team-unknown-area` (a team listing an area
+  `specs.areas` does not declare; checked only once `specs.areas` exists). `cq specs config`
+  shows them; `cq specs areas [--path P]` lists them (contract kind `areaList`), with `--path`
+  only the area(s) owning that path; the MCP serves it as `specs_read(verb="areas")`.
+- **A spec's scope** is four optional frontmatter keys, the names the activity feed reads:
+  `team` (a team id), `area` (an area id), `owner` (a person id) and `assignees` (a list of person
+  ids). `new` also records `subject:`, the subject it resolved. The **effective** scope
+  (`quenching.specs.areas.spec_scope`) fills what is not declared: `area` is inferred from the
+  `files:` of the spec's tasks — or, when no task declares any, from the backticked paths of
+  `## Impact` — each path voting for the area of its most specific matching glob, the most voted
+  winning and a tie inferring none (`areaCandidates` names the tie); `team` falls back to the
+  owning team of the effective area, then to `subjects.<key>.team`. `teamVia` (`declared`, `area`,
+  `subject`) and `areaVia` (`declared`, `inferred`) say where each came from. The singular
+  `assignee`, when it names a directory person, counts as one more assignee.
+- **Inference is a read, never a write.** Only a stored `team`/`area` reaches an event of the
+  feed; `cq specs area <id> --infer` is how an inferred area becomes a stored one.
+- **Writing it.** `cq specs team|area|owner|assignees <id> [value] [--clear]` — no value reads the
+  declared and the effective value; a value is checked against the directory and the areas
+  (`sp-unknown-team`, `sp-unknown-area`, `sp-unknown-person`, exit 2) and a person given by id,
+  handle or `@me` (the resolved actor) is stored as its id; `area --infer` refuses
+  `sp-area-not-inferred` with the candidates. `cq specs new --team --area` checks the same way and
+  inherits the subject's `team`. The MCP publishes the four setters as `specs_write` verbs and
+  `specs_create` takes `team`/`area`. The keys live in the document on every backend: no
+  provider-native field mirrors them, and the singular `assignee` stays the one that does.
+- **Filtering by it.** `--team`, `--area`, `--owner`, `--assignee` on `cq specs list` (lean and
+  `--full`) and on `cq specs next --front`, and the same arguments on the MCP `specs_list` and
+  `specs_next` (front only), all applying `scope_matches` to the effective scope; a person argument
+  takes an id, a handle or `@me`. A filtered `list` reads the documents even on the lean path (a
+  native index carries no frontmatter) and filters before paging, so `count` is the scope's total.
+  `list --full` rows, filtered rows and `status` carry `team`, `teamVia`, `area`, `areaVia`,
+  `owner` and `assignees` (`status` also `areaCandidates`).
+- **The Azure handle stays a display name or alias.** A UPN has the shape of an e-mail and the
+  store never holds one, so `sp-directory-email` still drops a UPN in `handles.azure`; a future
+  `AssignedTo` sync resolves the identity at write time. An area here is not the Azure `AreaPath`
+  (`azurePlacement.areaPath`), which is where a work item is born in the tracker.
+
 ## The activity feed
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
@@ -175,8 +229,8 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | --- | --- | --- |
 | `person` | `{id, name, handles:{github, azure}, roles}` — never an e-mail; `personList` | spec 751, the directory (built) |
 | `team` | `{id, name, members, areas, scale?}`; `teamList`, `actor` | spec 751 (built) |
-| `area` | `{id, globs, team}` — path globs owned by a team | spec 752 |
-| `specRow` fields | `team`, `area`, `owner`, `assignees` | spec 752 |
+| `area` | `{id, globs, team}` — path globs owned by a team; `areaList` | spec 752 (built) |
+| `specRow` fields | `team`, `teamVia`, `area`, `areaVia`, `owner`, `assignees` (also on `specStatus`, with `areaCandidates`) | spec 752 (built) |
 | `iteration` | `{id, name, team, start, end}` | spec 753 |
 | `milestone` | `{id, name, due, team?}`; `specRow.iteration`, `milestone` | spec 753 |
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, data?}` — append-only feed; `activity` | spec 755 (built) |

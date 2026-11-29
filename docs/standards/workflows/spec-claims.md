@@ -7,7 +7,7 @@ tags: [workflows, specs, claims, lease, autonomy]
 timestamp: 2026-11-24
 audience: both
 authority: current
-source: epic 404 (specs 405, 406, 407), reservation of specs across machines
+source: epic 404 (specs 405, 406, 407), reservation of specs across machines; epic 749 (spec 752), claim versus responsible person
 maintainer: quenching
 ---
 
@@ -72,6 +72,16 @@ the same spec.
 `claim`. The `spec-orchestrator` never schedules such a spec (`STATE: blocked`, `NOTE: held-by:`),
 and the autopilot keeps it out of the round's queue. An expired, terminal or unreadable lease
 (`claim: null`) never keeps a spec out.
+
+## A claim is not who answers for the spec
+
+A claim names the **session** building a spec — `<machine>:<session>`, alive for minutes, gone at
+the build's end. Who **answers** for the spec is a person of the store's directory, recorded in
+the spec itself: `owner` (one person id) and `assignees` (person ids), written by
+`cq specs owner|assignees`, and filtered with `--owner`/`--assignee`
+([management-model.md](management-model.md) §Areas and who answers for a spec). Neither derives
+from the other: a build never writes `owner` or `assignees`, a claim never names a person, and an
+assignee does not reserve the spec against another machine's build.
 
 ## Taking a live lease
 
