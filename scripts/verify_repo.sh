@@ -316,16 +316,32 @@ else
   skip_step "built-site checks" "$SITE_SKIP_REASON"
 fi
 
-# The quenching-hud mod is validated by the host's own validator. Without `claude` the skip is
+# The quenching-hud mod is validated and tested by the host's own tools. Without `claude` the skip is
 # stated loudly, as with `coverage`: a local gate must not demand an install, but the release has it.
 if [ "$RUN_INTEGRATIONS" = 0 ]; then
   skip_step "quenching-hud plugin" "$INTEGRATIONS_SKIP_REASON"
 elif command -v claude >/dev/null 2>&1; then
   run_check "quenching-hud plugin" \
     claude plugin validate integrations/claude-hud
+  run_check "quenching-hud plugin tests" \
+    claude plugin test integrations/claude-hud
 else
   printf '\n==> quenching-hud plugin\n'
   printf 'SKIPPED: `claude` is not on PATH; integrations/claude-hud was not validated.\n'
+fi
+# The same hud.test.ts runs under plain `node`, so the CI, which has node but no `claude`, tests the
+# HUD too. There a missing node fails the step: a SKIPPED would leave the merge green over an
+# untested HUD.
+if [ "$RUN_INTEGRATIONS" = 0 ]; then
+  skip_step "quenching-hud tests (node)" "$INTEGRATIONS_SKIP_REASON"
+elif command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
+  run_check "quenching-hud tests (node)" \
+    node --experimental-strip-types integrations/claude-hud/tests/hud.check.mjs
+elif [ -n "${CI:-}" ]; then
+  run_check "quenching-hud tests (node)" \
+    "$BASH" -c 'echo "no node with --experimental-strip-types (22.6+) on PATH; CI must test the HUD" >&2; exit 1'
+else
+  skip_step "quenching-hud tests (node)" "no \`node\` with --experimental-strip-types (22.6+) on PATH; integrations/claude-hud was not tested."
 fi
 
 # The quenching-cache bands (Claude Code and OpenCode) carry generated copies of quenching's price

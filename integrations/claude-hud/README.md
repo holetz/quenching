@@ -42,4 +42,7 @@ deixar um `cq` alcançável fica com quem instala o HUD. Sem `cq` a faixa some, 
 ```bash
 claude plugin validate integrations/claude-hud
 claude plugin test integrations/claude-hud
+node --experimental-strip-types integrations/claude-hud/tests/hud.check.mjs
 ```
+
+O último roda o mesmo `hooks/hud.test.ts` só com node 22.6+, sem `claude`: é ele que testa o HUD no CI.
