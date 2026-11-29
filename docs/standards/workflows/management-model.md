@@ -2,7 +2,7 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-11-29
 audience: both
@@ -32,9 +32,10 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
   the reader already emits, untouched — the contract describes the existing output, it never
   replaces it with a second shape.
-- **Kinds.** `specList` (`cq specs list`, the MCP `specs_list`, the portal's `/api/specs`) and
-  `specStatus` (`cq specs status`, the MCP `specs_status`). A reader that joins the contract adds
-  its own `kind` and `$defs` entry within v1.
+- **Kinds.** `specList` (`cq specs list`, the MCP `specs_list`, the portal's `/api/specs`),
+  `specStatus` (`cq specs status`, the MCP `specs_status`), `personList` (`cq specs people`),
+  `teamList` (`cq specs teams`) and `actor` (`cq specs whoami`). A reader that joins the contract
+  adds its own `kind` and `$defs` entry within v1.
 - **Entities** (`$defs`): `specRow` (requires `id`, `title`, `phase`; the portal's rows carry no
   `path`), `specStatus`, `taskCount`, `epic`, `person`, `team`, `area`, `iteration`, `milestone`
   and `event`. The entities a later member populates are declared minimal now (below).
@@ -48,8 +49,8 @@ payload:
 
 | Port | How to ask | Refusal for another value |
 | --- | --- | --- |
-| CLI | `cq specs list --json --contract management/v1`, `cq specs status --spec <id> --json --contract management/v1` | argparse `choices` (exit 2) |
-| MCP | `specs_read(verb="list", contract="management/v1")`, `specs_read(verb="status", spec=<id>, contract="management/v1")` | `mcp-bad-arguments` |
+| CLI | `cq specs list --json --contract management/v1`, `cq specs status --spec <id> --json --contract management/v1`; the same flag on `people`, `teams` and `whoami` | argparse `choices` (exit 2) |
+| MCP | `specs_read(verb="list", contract="management/v1")`, `specs_read(verb="status", spec=<id>, contract="management/v1")`; `people`, `teams`, `whoami` take the same `contract` | `mcp-bad-arguments` |
 | Portal | `GET /api/specs?contract=management/v1` | HTTP 400 `sp-portal-unknown-contract` |
 
 Without the flag every payload is byte for byte what it was. The accepted values are
@@ -77,6 +78,56 @@ not understand. A consumer outside Python validates the same file with any JSON 
 **The readers do not validate at run time.** A contract violation is a bug the tests catch on the
 real `list` and `status` output; it never fails a read.
 
+## The directory of people and teams
+
+The directory lives in the store: `specs.people` and `specs.teams` in the `quenching` branch's
+`quenching.json` (with `backend: git` the branch replaces the same key of `.agents/quenching.json`,
+whole; with any other backend the repository file declares it). Both are **lists** of objects with
+an `id`, so a duplicate id stays visible instead of vanishing in the JSON parse:
+
+```json
+{"specs": {
+  "people": [{"id": "ana", "name": "Ana Souza",
+              "handles": {"github": "ana-gh", "azure": "Ana Souza"}, "roles": ["po", "reviewer"]}],
+  "teams": [{"id": "core", "name": "Core", "members": ["ana"], "areas": ["cli"], "scale": "t-shirt"}]
+}}
+```
+
+- **A person never carries an e-mail.** `handles.github` is the GitHub login; `handles.azure` is
+  the Azure DevOps display name or alias, not the UPN. Any person value shaped like an e-mail is
+  left out of the read and reported.
+- **Roles** are `po`, `agilist`, `dev` and `reviewer` (`quenching.specs.directory.ROLES`). The set
+  is closed in code and in the doctor, never as an `enum` in the schema, so it can grow within v1.
+  A role guards against mistakes; it is not access control.
+- **A team** lists its `members` by person id; `areas` names area ids (spec 752) and `scale` the
+  team's relative estimation scale (t-shirt by default).
+- **The read never refuses.** `read_directory` keeps what it can and returns the rest as issues;
+  `cq specs doctor` reports each as a `warn`: `sp-directory-malformed` (not a list, or an entry
+  without `id`/`name`, dropped), `sp-directory-duplicate-id` (the first kept),
+  `sp-directory-unknown-member` (a member who is no person, kept), `sp-directory-unknown-role`
+  (kept) and `sp-directory-email` (the value dropped). `cq specs config` shows both keys.
+- **Reading it.** `cq specs people [--role R] [--team T]`, `cq specs teams` and `cq specs whoami`,
+  each with `--json` and `--contract management/v1`; the MCP serves them as
+  `specs_read(verb="people" | "teams" | "whoami")`. The directory is edited in the file; no verb
+  writes it.
+
+## The current actor
+
+`quenching.specs.directory.resolve_actor(root, cfg=None)` is the one way a member learns who is
+acting (the role policy of spec 756, the feed of spec 755). It returns `{actor, via, ambiguous}`:
+`actor` is the directory's person or `None`, and `via` names the step that matched, tried in
+order:
+
+1. `env` — `QUENCHING_ACTOR` names a person id or handle (an agent, CI);
+2. `github-noreply` — the git author e-mail is `[N+]<login>@users.noreply.github.com`, matched to
+   `handles.github`;
+3. `git-name` — the git author name equals, ignoring case, a person's id, a handle or name.
+
+Two people matching in one step return `actor: None` with their ids in `ambiguous`; nothing is
+guessed. The identity is `git var GIT_AUTHOR_IDENT` (so `GIT_AUTHOR_*` apply), read in memory: the
+e-mail is never in a payload. The pure core is `match_actor(people, *, override, name, email)`.
+`cq specs whoami` exits 0 with or without an actor.
+
 ## The model the members extend
 
 Each member of epic 749 lands its data in the store, its verbs in `cq`, its shape in this contract
@@ -84,8 +135,8 @@ and its rule in this standard. The shapes declared now, minimal and open:
 
 | Entity | Shape in v1 | Populated by |
 | --- | --- | --- |
-| `person` | `{id, name, handles:{github, azure}, roles}` — never an e-mail | spec 751, the directory |
-| `team` | `{id, name, members, areas, scale?}` | spec 751 |
+| `person` | `{id, name, handles:{github, azure}, roles}` — never an e-mail; `personList` | spec 751, the directory (built) |
+| `team` | `{id, name, members, areas, scale?}`; `teamList`, `actor` | spec 751 (built) |
 | `area` | `{id, globs, team}` — path globs owned by a team | spec 752 |
 | `specRow` fields | `team`, `area`, `owner`, `assignees` | spec 752 |
 | `iteration` | `{id, name, team, start, end}` | spec 753 |
@@ -94,7 +145,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `specRow` fields | `classOfService` (`expedite`, `fixed-date`, `standard`, `intangible`), `due` | spec 758 |
 | `epic` | `{id, title, level?, progress?, members?}` | the forecast (754) and the MCP management tools (757) |
 
-A person is resolved from the git identity against the directory; a role is a guard against
+A person is resolved from the git identity against the directory (`resolve_actor`); a role is a guard against
 mistakes, not access control. The digital PO agent (759) reads only through this contract and the
 MCP management tools, and writes proposals a human confirms.
 
