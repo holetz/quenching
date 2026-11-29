@@ -196,6 +196,48 @@ class StrictFrontmatter(unittest.TestCase):
         self.assertEqual(payload["commandCount"], 5)
 
 
+class SourceSurfaceRoot(unittest.TestCase):
+    """Spec 631: a `verify:` written as `cq components lint …` must read the changed source."""
+
+    SOURCE = pathlib.Path(__file__).resolve().parent.parent
+    DEPLOYED = SOURCE.parent / ".agents"
+
+    def _lint(self, path, root) -> tuple[int, dict]:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = cmd_lint(SimpleNamespace(path=path, json=True), str(root))
+        return status, json.loads(output.getvalue())
+
+    def test_naming_the_source_judges_it_as_its_own_surface(self):
+        status, payload = self._lint(str(self.SOURCE), self.DEPLOYED)
+        errors = [f for f in payload["findings"] if f["severity"] == "error"]
+        self.assertEqual(errors, [])
+        self.assertEqual(status, 0)
+        self.assertEqual(payload["root"], str(self.SOURCE))
+        self.assertEqual(payload["commandCount"], 5)
+
+    def test_a_bare_lint_beside_the_source_reads_the_source(self):
+        status, payload = self._lint(None, self.DEPLOYED)
+        self.assertEqual(status, 0)
+        self.assertEqual(payload["root"], str(self.SOURCE))
+        self.assertEqual(payload["deployed"], str(self.DEPLOYED))
+        self.assertEqual(payload["commandCount"], 5)
+
+    def test_naming_the_deployed_surface_still_reads_it(self):
+        _, payload = self._lint(str(self.DEPLOYED), self.DEPLOYED)
+        self.assertEqual(payload["root"], str(self.DEPLOYED))
+        self.assertNotIn("deployed", payload)
+
+    def test_a_deployed_surface_with_no_source_beside_it_is_linted_as_is(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            agents = pathlib.Path(tmp, ".agents")
+            (agents / "skills").mkdir(parents=True)
+            (pathlib.Path(tmp, "quenching")).mkdir()  # a folder named so, but not the source
+            _, payload = self._lint(None, agents)
+        self.assertEqual(payload["root"], str(agents))
+        self.assertNotIn("deployed", payload)
+
+
 class ReferenceRoot(unittest.TestCase):
     """`sk-reference-root`: a reference citation must resolve from an installed references root."""
 
