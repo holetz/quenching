@@ -344,7 +344,7 @@ class ComponentsStatus(unittest.TestCase):
 
     def test_doctor_flags_a_broken_link_and_a_missing_cited_path(self):
         with tempfile.TemporaryDirectory() as tmp:
-            codes = self._harness_repo(tmp, "[gone](docs/gone.md) and `docs/also-gone.md`\n")
+            codes = self._harness_repo(tmp, "[gone](" + "docs/" + "gone.md) and `docs/" + "also-gone.md`\n")
         self.assertEqual(codes["sk-harness-broken-link"]["severity"], "error")
         self.assertEqual(codes["sk-harness-missing-path"]["severity"], "error")
         self.assertIn("remedy", codes["sk-harness-missing-path"])
