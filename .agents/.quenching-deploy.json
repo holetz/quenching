@@ -882,6 +882,10 @@
 
     ".agents/skills/quenching-specs/references/orchestrate.md": "source",
 
+    ".agents/skills/quenching-specs/references/po.md": "source",
+
+    ".agents/skills/quenching-specs/references/po/playbooks.md": "source",
+
     ".agents/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-conclude/step-2-review.md": "source",
@@ -1095,6 +1099,10 @@
     ".claude/skills/quenching-specs/references/improve.md": "source",
 
     ".claude/skills/quenching-specs/references/orchestrate.md": "source",
+
+    ".claude/skills/quenching-specs/references/po.md": "source",
+
+    ".claude/skills/quenching-specs/references/po/playbooks.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 
