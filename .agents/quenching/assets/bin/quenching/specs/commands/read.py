@@ -12,7 +12,7 @@ from quenching.common.config import load_config
 from quenching.common.io import write_text
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
-from quenching.specs.contract import envelope
+from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
@@ -43,7 +43,7 @@ DEFAULT_PAGE = 50
 def _contracted(obj: dict, kind: str, args) -> dict:
     """The payload under the contract `--contract` names, or unchanged when none is asked."""
     name = getattr(args, "contract", None)
-    return envelope(obj, kind, name) if name else obj
+    return envelope(obj, kind, name) if name in CONTRACTS else obj
 
 
 def _window(items: list, args) -> tuple[list, dict]:
