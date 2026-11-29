@@ -2,12 +2,12 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-11-29
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 753, 755), the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 755, 758), the management data contract
 maintainer: quenching
 ---
 
@@ -234,6 +234,60 @@ is the forecast's (spec 754).
   in the same `PATCH`. Nothing is read back and nothing is cleared: the keys live in the document on
   every backend and the store is the source of truth.
 
+## Classes of service, due dates and the cost of delay
+
+The plan says **when**; the class of service says **how urgent**, which is the answer to critical
+demands and committed dates. A spec carries two optional frontmatter keys and a record — never
+hours: the sizes are relative and only divide the WSJF.
+
+```yaml
+classOfService: fixed-date
+due: 2026-12-15
+costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
+```
+
+- **The class.** `classOfService` is one of `expedite` (it jumps the queue and the WIP limit),
+  `fixed-date` (a committed date: pulled once inside its lead), `standard` (ordered by WSJF) and
+  `intangible` (important, not urgent: it rises once it ages). Absent, a spec reads `standard`
+  (`classVia: default`). `cq specs service <id> [class] [--clear]` writes it and refuses
+  `sp-unknown-class`; a `fixed-date` with no effective due writes and warns (`dueMissing: true`).
+- **The effective due.** `due` is the committed date (`target` stays the schedule's planned date).
+  The effective due is the declared `due` (`dueVia: declared`), else the due of the spec's milestone
+  (`dueVia: milestone`, `dueMilestone`), else none. On the UTC day of the read it is `late` (past),
+  `near` (within the fixed-date `leadDays`, inclusive) or `open`, with `daysToDue`. `cq specs due
+  <id> [YYYY-MM-DD] [--clear]` writes it and refuses `sp-bad-due`.
+- **The cost of delay** is the `costOfDelay` record, written by `cq specs record <id> costOfDelay
+  --set business=8 --set time=13 --set risk=3 [--set size=m]`: business value, time criticality,
+  and risk reduction or opportunity enablement, each on the modified Fibonacci scale `1 2 3 5 8 13
+  20` (the schema's `levels` refuse anything else, `sp-invalid-record-value`). The cost of delay is
+  their sum; a component absent leaves it null and names the component in `missing`.
+- **The WSJF** = cost of delay ÷ job size, two decimals, derived at read time and never stored.
+  The job size is `costOfDelay.size` (`xs` 1, `s` 2, `m` 3, `l` 5, `xl` 8; `jobSizeVia: size`), else
+  the spec's `priority.complexity` (`low` 2, `medium` 3, `high` 5, `xhigh` 8; `complexity`), else
+  `high` (`default`). Every component travels with it: the WSJF is a draft to argue over, not a
+  decision.
+- **The order.** `cq specs rank [--team] [--area] [--owner] [--assignee] [--iteration]
+  [--milestone] [--service] [--json] [--contract management/v1]` orders the open front in four
+  tiers: 0 `expedite` (earliest due, then WSJF); 1 `fixed-date` `near` or `late` (earliest due); 2
+  by WSJF (highest first, none last) — `standard`, a `fixed-date` still `open` or undated, and an
+  `intangible` aged past `promoteAfterDays`; 3 `intangible`. Inside a tier the triage's
+  `priority.level` breaks ties before the capture date and the id. Each row carries `rank`, `tier`,
+  `reason` (the rule and its numbers) and `service`; kind `rankList`. `cq specs next --front` keeps
+  the build order (what is in flight first); `rank` is the demand order. The MCP serves it as
+  `specs_read(verb="rank")`, the setters as `specs_write(verb="service"|"due")`.
+- **Where it shows.** `status` carries `service` (class, due, state, components, WSJF) and a
+  `service:` line; full and filtered `list` rows carry `classOfService`, `due` and `dueVia`.
+  `/quenching-specs triage` reads `rank` and drafts class and cost of delay on its one confirmation.
+  A class or due write is a `field` event, a cost of delay a `record` event.
+- **The policy** is `specs.classesOfService` in the branch store's `quenching.json` (or
+  `.agents/quenching.json`): `{expedite: {wipLimit}, fixed-date: {leadDays}, intangible:
+  {promoteAfterDays}}`, non-negative integers, defaults 1, 14 and 90. A malformed knob keeps its
+  default and is `sp-service-malformed`.
+- **The doctor** reads the open front against it, every finding a `warn`:
+  `sp-expedite-wip-exceeded` (more open expedite specs than `wipLimit` — every open expedite counts),
+  `sp-due-late` (an effective due past), `sp-due-near` (a `fixed-date` inside its lead) and
+  `sp-fixed-date-no-due`.
+
 ## The activity feed
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
@@ -286,7 +340,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `iteration` | `{id, name, team, start, end, state, handles}`; `iterationList`, `iterationDetail` | spec 753 (built) |
 | `milestone` | `{id, name, due, team?, state, handles}`; `milestoneList`, `milestoneDetail`; `specRow.iteration`, `milestone`; the plan on `specStatus` | spec 753 (built) |
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, data?}` — append-only feed; `activity` | spec 755 (built) |
-| `specRow` fields | `classOfService` (`expedite`, `fixed-date`, `standard`, `intangible`), `due` | spec 758 |
+| `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
 | `epic` | `{id, title, level?, progress?, members?}` | the forecast (754) and the MCP management tools (757) |
 
 A person is resolved from the git identity against the directory (`resolve_actor`); a role is a guard against
