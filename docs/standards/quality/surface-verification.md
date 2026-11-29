@@ -128,9 +128,12 @@ claimed:
    harness prints the observed path beside the expected payload path.
 
 **A check that can fail for lack of evidence cannot gate anything** until it can tell that state
-apart from a real verdict. Say so in the report rather than quoting its pass count. An all-
-inconclusive run must not exit 0 — `functional-checks.sh` exits **2** for *nothing could be
-measured*, which is neither a pass nor a failure.
+apart from a real verdict. Say so in the report rather than quoting its pass count. A run with
+any inconclusive assertion must not exit 0, even when other assertions passed — `functional-checks.sh`
+exits **2** when nothing could be measured or when an assertion stayed inconclusive and none
+failed, which is neither a pass nor a failure. A negative assertion ("invoked no retired name") is
+graded only over a session that reached the point it guards; where the positive beside it is
+inconclusive, the negative is inconclusive too, never a pass in the void.
 
 ## The harness belongs to the components front, not to the spec cycle
 

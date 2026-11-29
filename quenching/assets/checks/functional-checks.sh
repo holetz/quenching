@@ -20,7 +20,8 @@
 #   usage:  ./functional-checks.sh [--only 1,2] [/path/to/quenching/repo]
 #   exit :  0 every measured assertion passed
 #           1 an assertion failed
-#           2 nothing could be measured — no verdict, do not read it as a pass
+#           2 nothing could be measured, or an assertion was inconclusive and none failed —
+#             no verdict, do not read it as a pass
 #
 # WHO RUNS THIS, AND WHEN. It belongs to the **components front**: the commands that change the surface
 # are the ones that prove it still loads — `/quenching-components command-new` after minting or editing a command here,
@@ -521,13 +522,15 @@ if evidence "$WORK/2.jsonl"; then
     if anchored "$front_reads"; then r=yes; else r=no; fi
   elif grep -q '"subtype":"error_max_turns"' "$WORK/2.jsonl"; then r=cap
   else r=no; fi
+  # The negative holds only over a session that reached the front; at the turn cap it proves nothing.
   if [ "$r" = cap ]; then
     inconc "read the knowledge align reference from the payload" "hit the turn cap before routing"
+    inconc "invoked no retired plugin-namespaced skill name" "hit the turn cap before routing"
   else
     check "$r" "read the knowledge align reference from the payload"
+    if grep -qE '"skill": *"quenching-[a-z]+:' <<<"$(tools Skill "$WORK/2.jsonl")"; then r=no; else r=yes; fi
+    check "$r" "invoked no retired plugin-namespaced skill name"
   fi
-  if grep -qE '"skill": *"quenching-[a-z]+:' <<<"$(tools Skill "$WORK/2.jsonl")"; then r=no; else r=yes; fi
-  check "$r" "invoked no retired plugin-namespaced skill name"
 else
   inconc "read the knowledge align reference from the payload" "missing tool activity or verifiable skill inventory"
   inconc "invoked no retired plugin-namespaced skill name" "missing tool activity or verifiable skill inventory"
@@ -811,11 +814,15 @@ else
   echo "  $PASS passed, $FAIL failed"
 fi
 
-# An inconclusive assertion is NOT a passing one. A run that measured nothing at all exits 2 so
-# it can never be quoted as a green gate.
+# An inconclusive assertion is NOT a passing one. A run that measured nothing, or left any
+# assertion inconclusive, exits 2 so a half-measured run can never be quoted as a green gate.
 if [ "$FAIL" -gt 0 ]; then exit 1; fi
 if [ "$MEASURED" -eq 0 ]; then
   echo "  nothing could be measured — this is not a pass"
+  exit 2
+fi
+if [ "$INCONC" -gt 0 ]; then
+  echo "  $INCONC assertion(s) inconclusive — this is not a pass"
   exit 2
 fi
 exit 0
