@@ -206,6 +206,12 @@ class Tools(unittest.TestCase):
         payload, failed = self.call("specs_epic_progress", {"epic": 1})
         self.assertFalse(failed)
         self.assertEqual((payload["ok"], payload["level"]), (True, "story"))
+        payload, failed = self.call("specs_epic_progress", {"epic": 1,
+                                                             "contract": "management/v1"})
+        self.assertFalse(failed)
+        self.assertEqual((payload["kind"], payload["schema"]), ("epic", "management/v1"))
+        from quenching.specs.contract import validate
+        self.assertEqual(validate(payload, "epic"), [])
         payload, failed = self.call("specs_epic_progress", {"epic": 999})
         self.assertTrue(failed)
         self.assertEqual(payload["code"], "sp-unknown-id")
