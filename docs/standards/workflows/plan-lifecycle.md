@@ -193,7 +193,8 @@ file is a **floor** that `execute` reports against, not a verdict.
 
 `approved` sorts after `ready` but does not require it — a human may say go before every section
 is filled. `execute` on an unapproved spec **never refuses**: it asks inline, stamps
-`approved: {date, by: human}` on a yes, and proceeds — refusing would rebuild the folder hop v3 removed. The
+`approved: {date, by: human-in-context}` on a yes (the yes was read in the conversation, so the stamp
+never asks it again), and proceeds — refusing would rebuild the folder hop v3 removed. The
 distinction matters because an agent can satisfy every section itself (`- none — <reason>` counts
 as filled), so section completeness can never stand in for the human OK.
 

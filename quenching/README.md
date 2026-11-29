@@ -402,7 +402,9 @@ through the client (MCP `elicitation/create`) and runs the verb only on an accep
 confirms anything, a client without the `elicitation` capability gets
 `mcp-confirmation-unavailable`, a decline or cancel gets `mcp-confirmation-refused`, and nothing
 changes. `approved` takes no fields: the server writes `date` and `by=human` after the accept, and
-only on a spec that met the ready gate (`mcp-not-ready` otherwise, before the question).
+only on a spec that met the ready gate (`mcp-not-ready` otherwise, before the question). `by=human-in-context`
+is the go the human already gave in the conversation (develop's closing sheet, execute's inline yes):
+it writes without asking, so the same go is never asked twice, still only on a ready spec.
 
 What the flow concludes after that approval writes without asking: the `reviewed`, `merge` and
 `outcome` records and the `promote` verb run as the CLI verbs do. The archive is refused (exit 2) only
