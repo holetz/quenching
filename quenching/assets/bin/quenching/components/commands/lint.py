@@ -1186,7 +1186,20 @@ def surface_root_of(base: str, root: str) -> str:
         probe = parent
 
 
+def source_behind(root: str) -> str | None:
+    """The source of quenching beside a deployed `.agents/` surface, else `None`: in the repo that
+    builds quenching, a bare lint reads what was changed, never the copy the deploy left behind."""
+    if os.path.basename(os.path.normpath(root)) != ".agents":
+        return None
+    source = os.path.join(os.path.dirname(os.path.abspath(root)), "quenching")
+    return source if plugin_prefix(source) == "quenching" else None
+
+
 def cmd_lint(args, root: str) -> int:
+    deployed = None if args.path else root
+    source = source_behind(root) if deployed else None
+    if source:
+        root = source
     base, commands, references = resolve_lint_targets(args.path, root)
     if not commands and not os.path.isfile(os.path.abspath(args.path or base)) \
             and agent_definitions(base):
@@ -1258,6 +1271,7 @@ def cmd_lint(args, root: str) -> int:
 
     header = f"components lint — {base} ({plural(len(commands), 'command')}"
     header += f", {plural(len(references), 'reference')})" if references else ")"
-    return report_findings(args.json, header,
-                           {"root": base, "commandCount": len(commands),
-                            "referenceCount": len(references)}, findings, "command")
+    summary = {"root": base, "commandCount": len(commands), "referenceCount": len(references)}
+    if source:
+        summary["deployed"] = deployed
+    return report_findings(args.json, header, summary, findings, "command")
