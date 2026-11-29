@@ -194,6 +194,7 @@ class PortalServesTheContract(StoreCase):
         self.assertEqual(200, status)
         self.assertEqual(("management/v1", "specList"), (contracted["schema"], contracted["kind"]))
         self.assertEqual(plain["specs"], contracted["specs"])
+        self.assertEqual([], contract.validate(contracted))
 
     def test_another_contract_is_refused(self):
         status, body = self.get("/api/specs?contract=management/v9")

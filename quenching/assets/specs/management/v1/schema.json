@@ -37,8 +37,8 @@
     },
     "specRow": {
       "type": "object",
-      "description": "One spec on a listing. Lean rows (MCP, `list --json`) and full rows (`list --json --full`) share the four required keys.",
-      "required": ["id", "title", "phase", "path"],
+      "description": "One spec on a listing. Lean rows (MCP, `list --json`), full rows (`list --json --full`) and portal rows (`/api/specs`) share the three required keys; the CLI and MCP rows also carry `path`.",
+      "required": ["id", "title", "phase"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "title": {"type": "string"},
