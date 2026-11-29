@@ -2,7 +2,7 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-11-29
 audience: both
@@ -128,6 +128,44 @@ guessed. The identity is `git var GIT_AUTHOR_IDENT` (so `GIT_AUTHOR_*` apply), r
 e-mail is never in a payload. The pure core is `match_actor(people, *, override, name, email)`.
 `cq specs whoami` exits 0 with or without an actor.
 
+## The activity feed
+
+`cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
+history is no trail. The git store records its own **append-only events** in the tree, written by
+its one write path (`GitBackend._store`): every write that changes a spec document lands its events
+in the same commit, so no command logs anything and no new verb can forget to.
+
+- **Where.** `specs/events/<YYYY-MM-DD>/<writer>.jsonl`, one JSON object per line. `writer` is a
+  12-hex token per clone (the host and the clone's object directory, hashed) — a clone is the unit
+  that serialises writes, so two writers never append to the same file; the day is the event's UTC
+  `at`, so a read over a period loads only the days it asks for.
+- **What.** `{id, at, kind, spec, actor, via, fields, team?, area?}`. `kind` is the verb —
+  `create`, `archive`, `restore`, `remove`; from the text diff, `record` (the schema's record keys
+  and `verification`), `link` (`epic`, `dependsOn`), `field` (every other frontmatter key) and
+  `section` (each level-2 heading whose body changed, appeared or went). One write touching
+  several categories yields one event per category, with one `at`. `actor` is a directory person
+  id or `null` (`match_actor` over `specs.people`, the identity `git var GIT_AUTHOR_IDENT`), `via`
+  the step that matched; `team`/`area` are the spec's declared frontmatter values.
+- **Never** a value, a section body or an e-mail: `fields` carries names only. Whoever needs a value
+  reads the spec.
+- **Surviving the sync.** Event paths belong to no spec: the pending replay carries the local file
+  while the remote left it alone and merges by event `id` when it did not; a write landing during a
+  sync is rescued onto the pushed commit; the collapsing push writes the whole tree, events
+  included. Only events of specs whose document the commit really changes are kept, so a write put
+  back to its base text and a spec `push --drop` discards leave none — "nothing to send" holds.
+- **Reading.** `cq specs activity [--since 7d|2w|YYYY-MM-DD|ISO] [--until …] [--spec] [--actor]
+  [--team] [--area] [--verb] [--limit N] [--json] [--contract management/v1]` (default `--since
+  7d`, a day bound inclusive, oldest first, `--limit` keeping the newest). `--team T` matches the
+  event's `team` or an actor who is a member of `T` in the directory. The MCP serves it as
+  `specs_read(verb="activity")` and the portal as `GET /api/activity` (the same filters as query
+  parameters). Each reads `quenching.specs.activity.activity_payload`; the contract kind is
+  `activity`, whose rows validate as `event`. A line that is not an event is skipped and counted
+  in `skipped`, never fatal. A store other than git refuses with `sp-activity-unsupported`.
+- **Retention and size.** Nothing is pruned: the feed is the trail. A line is about 200 bytes, so
+  200 writes a day are about 40 KB a day and 15 MB a year on the branch, and a read by period loads
+  only its days. A pruning verb, rewriting only old days, is added by a later member if a real
+  store's size asks for it.
+
 ## The model the members extend
 
 Each member of epic 749 lands its data in the store, its verbs in `cq`, its shape in this contract
@@ -141,7 +179,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `specRow` fields | `team`, `area`, `owner`, `assignees` | spec 752 |
 | `iteration` | `{id, name, team, start, end}` | spec 753 |
 | `milestone` | `{id, name, due, team?}`; `specRow.iteration`, `milestone` | spec 753 |
-| `event` | `{id, at, kind, spec?, actor?, data?}` — append-only feed | spec 755 |
+| `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, data?}` — append-only feed; `activity` | spec 755 (built) |
 | `specRow` fields | `classOfService` (`expedite`, `fixed-date`, `standard`, `intangible`), `due` | spec 758 |
 | `epic` | `{id, title, level?, progress?, members?}` | the forecast (754) and the MCP management tools (757) |
 
