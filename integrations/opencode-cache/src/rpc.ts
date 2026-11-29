@@ -5,12 +5,13 @@ const view = {
   properties: {
     light: { type: "string" },
     text: { type: "string" },
+    short: { type: "string" },
     tone: { type: "string" },
     hidden: { type: "boolean" },
     implicit: { type: "boolean" },
     shouldPopup: { type: "boolean" },
   },
-  required: ["light", "text", "tone", "hidden", "implicit", "shouldPopup"],
+  required: ["light", "text", "short", "tone", "hidden", "implicit", "shouldPopup"],
   additionalProperties: false,
 } as const
 
@@ -42,7 +43,7 @@ const expired = {
   additionalProperties: false,
 } as const
 
-export type BandView = { light: string; text: string; tone: string; hidden: boolean; implicit: boolean; shouldPopup: boolean }
+export type BandView = { light: string; text: string; short: string; tone: string; hidden: boolean; implicit: boolean; shouldPopup: boolean }
 export type Reply = { ok: boolean; text: string; line: string }
 
 /** The contract between the plugin's server and the Desktop window. */

@@ -5,7 +5,7 @@
  */
 import { DEFAULTS, hostPrice, priceOf } from "../src/core/logic.ts"
 import { WORDS } from "../src/core/i18n.ts"
-import { applyStep, clearReset, ephemeralOf, expiresIn, explicitCache, normModel, reset, view } from "../src/track.ts"
+import { applyStep, clearReset, ephemeralOf, expiresIn, explicitCache, normModel, pillText, reset, view } from "../src/track.ts"
 
 let failed = 0
 const ok = (condition, message) => {
@@ -66,6 +66,22 @@ const odd = { ...first, model: "gpt-x" }
 ok(view(odd, 1 * MIN, DEFAULTS, W).text.includes("$") === false, "no price: no dollars")
 ok(view(odd, 1 * MIN, DEFAULTS, W, hostPrice([{ input: 3, cacheRead: 0.3, cacheWrite: 3.75 }])).text.includes("$"), "host price: dollars")
 ok(normModel("anthropic/claude-opus-4.5") === "anthropic/claude-opus-4-5", "dots between digits become hyphens")
+
+// the Desktop pill: the host truncates its label at a fixed width, so it fits without emoji or advice
+const P = WORDS.pt
+ok(pillText(first, 10 * MIN, DEFAULTS, P) === "50 min · $0.05 · 208K/1M", `pill green: ${pillText(first, 10 * MIN, DEFAULTS, P)}`)
+ok(pillText(first, 50 * MIN, DEFAULTS, P) === "10:00 · $0.05→$1.66 · 208K/1M", "pill yellow: warm→cold")
+ok(pillText(first, 61 * MIN, DEFAULTS, P) === "expirado · $1.66 · 208K/1M" && pillText(first, 61 * MIN, DEFAULTS, W) === "expired · $1.66 · 208K/1M", "pill expired, pt and en")
+ok(pillText(reset(first, "compact"), MIN, DEFAULTS, P) === "zerado · $1.66 · 208K/1M" && pillText(reset(first, "model"), MIN, DEFAULTS, W) === "reset · $1.66 · 208K/1M", "pill reset")
+ok(pillText(first, 50 * MIN, { ...DEFAULTS, costStyle: "times" }, P) === "10:00 · 37× · 208K/1M", "pill with costStyle times")
+ok(pillText(first, 500 * MIN, DEFAULTS, P, priceOf, true) === "208K/1M · $0.05", "pill implicit: size and cost")
+ok(pillText(null, 0, DEFAULTS, P) === "cache —", "pill before the first reply")
+ok(pillText({ ...first, model: "gpt-x" }, 10 * MIN, DEFAULTS, W) === "50 min · 208K/1M", "pill with no price: no dollars")
+ok(view(first, 50 * MIN, DEFAULTS, P).short === pillText(first, 50 * MIN, DEFAULTS, P), "the view carries the pill label")
+const big = applyStep(null, { tokens: usage(100, 950_000, 40_000), at: 0, model, window: 1_000_000 }, DEFAULTS)
+for (const label of [pillText(big, (60 - 61 / 60) * MIN, DEFAULTS, P), pillText(reset(big, "compact"), MIN, DEFAULTS, P), pillText(big, 61 * MIN, DEFAULTS, P)]) {
+  ok(label.length <= 35 && !/[🟢🟡🟠🔴✅🔄⏳ℹ️]/u.test(label), `pill fits in 35 with no emoji: ${label} (${label.length})`)
+}
 
 if (failed > 0) process.exit(1)
 console.log("track: ok")
