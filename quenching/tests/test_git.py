@@ -1876,8 +1876,11 @@ class VerifierOperationalTask(unittest.TestCase):
     def test_check_3_reads_the_gate_exit_claim(self):
         self.assertIn("Read the code the worker reported on its own `GATE_EXIT:` line as a "
                       "CLAIM", self.text)
-        self.assertIn("An absent line and `not-run` are both INCONCLUSIVE, never FAIL",
-                      self.text)
+        self.assertIn("`inconclusive` is an absent line or `not-run`", self.text)
+        self.assertIn("3 gate: ok|inconclusive|fail", self.text)
+        self.assertIn("an `inconclusive` gate is listed in the evidence and never decides "
+                      "the verdict", self.text)
+        self.assertNotIn("inconclusive gate or", self.text)
 
     def test_check_4_still_fails_a_file_an_operational_task_wrote(self):
         self.assertIn("An operational task contributes no path to the union, so a file it "
