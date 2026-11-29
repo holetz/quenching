@@ -97,8 +97,8 @@ class TheGateRunsTheStaticFunctionalModesTheCiRuns(unittest.TestCase):
         text = SCRIPT.read_text(encoding="utf-8")
         for mode in sorted(modes):
             # Unindented: no scope branch or tool probe may skip it.
-            step = re.search(r'^run_check "[^"]+" \\\n\s+"\$BASH" quenching/assets/checks/functional-checks\.sh '
-                             + re.escape(mode) + "$", text, re.M)
+            command = re.escape("quenching/assets/checks/functional-checks.sh " + mode)
+            step = re.search(r'^run_check "[^"]+" \\\n\s+"\$BASH" ' + command + "$", text, re.M)
             self.assertIsNotNone(step, f"verify_repo.sh does not run functional-checks.sh {mode} as the CI does")
 
 
