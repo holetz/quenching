@@ -320,6 +320,52 @@ class ComponentsStatus(unittest.TestCase):
         self.assertNotIn("sk-non-canonical-name", codes)
         self.assertIn("sk-agent-no-description", codes)
 
+    def _harness_repo(self, tmp, agents_md, nested=None):
+        repo = pathlib.Path(tmp)
+        skill = repo / ".agents" / "skills" / "front-verb"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            '---\nname: front-verb\ndescription: Do the verb. Use for "do the verb". '
+            'Not for: other work.\n---\n\nBody.\n', encoding="utf-8")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "index.md").write_text("x\n", encoding="utf-8")
+        (repo / "AGENTS.md").write_text(agents_md, encoding="utf-8")
+        if nested:
+            (repo / "docs" / "AGENTS.md").write_text(nested, encoding="utf-8")
+        surface = load_surface(str(repo / ".agents"))
+        return {f["code"]: f for f in components_cli._doctor_findings(surface)}
+
+    def test_doctor_accepts_a_harness_whose_pointers_resolve(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            codes = self._harness_repo(
+                tmp, "See [docs](docs/index.md) and `docs/index.md`, `/docs/index.md`, "
+                     "`.quenching/` and [web](https://x.io/a).\n```\n`docs/gone.md`\n```\n")
+        self.assertFalse([c for c in codes if c.startswith("sk-harness")])
+
+    def test_doctor_flags_a_broken_link_and_a_missing_cited_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            codes = self._harness_repo(tmp, "[gone](docs/gone.md) and `docs/also-gone.md`\n")
+        self.assertEqual(codes["sk-harness-broken-link"]["severity"], "error")
+        self.assertEqual(codes["sk-harness-missing-path"]["severity"], "error")
+        self.assertIn("remedy", codes["sk-harness-missing-path"])
+
+    def test_doctor_warns_when_a_harness_is_over_its_line_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            codes = self._harness_repo(tmp, "line\n" * 61, nested="line\n" * 21)
+            over = [c for c in codes]
+        self.assertIn("sk-harness-over-budget", over)
+        self.assertEqual(codes["sk-harness-over-budget"]["severity"], "warn")
+
+    def test_doctor_has_no_harness_to_check_without_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = pathlib.Path(tmp)
+            (repo / ".agents" / "skills" / "a").mkdir(parents=True)
+            (repo / ".agents" / "skills" / "a" / "SKILL.md").write_text(
+                '---\nname: a\ndescription: A. Use for "a". Not for: b.\n---\n', encoding="utf-8")
+            surface = load_surface(str(repo / ".agents"))
+            findings = components_cli._doctor_findings(surface)
+        self.assertFalse([f for f in findings if f["code"].startswith("sk-harness")])
+
     def test_doctor_still_flags_a_skill_md_under_commands(self):
         with tempfile.TemporaryDirectory() as tmp:
             front = pathlib.Path(tmp, ".claude", "commands", "front")
