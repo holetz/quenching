@@ -196,6 +196,7 @@
       "decisions/0022-codex-harness-returns-agents-skills-source.md",
       "decisions/0023-fronts-are-align-arguments.md",
       "decisions/0024-repasse-de-resultado-de-worker-por-referencia.md",
+      "decisions/0025-mapa-por-diretorio-codemap.md",
     ] },
     "glossary.md",
   ]
