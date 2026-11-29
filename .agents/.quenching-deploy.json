@@ -112,6 +112,8 @@
 
     ".agents/quenching/assets/bin/quenching/components/families.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/components/harness.py": "source",
+
     ".agents/quenching/assets/bin/quenching/components/hooks.py": "source",
 
     ".agents/quenching/assets/bin/quenching/components/mcp_citations.py": "source",
