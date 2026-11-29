@@ -256,8 +256,10 @@ def free_slot(cwd: str, path: str) -> dict | None:
 
 
 def unlock_free(cwd: str, path: str) -> bool:
-    """Unlock a free slot for the one removal `stale` reports; a held slot is never unlocked."""
-    return free_slot(cwd, path) is not None and _unlock(cwd, path)
+    """Unlock a free slot for the one removal `stale` reports; a held slot is never unlocked.
+    A free slot already without a lock is unlocked as it stands."""
+    slot = free_slot(cwd, path)
+    return slot is not None and (slot["locked"] is None or _unlock(cwd, path))
 
 
 def relock_free(cwd: str, path: str) -> bool:

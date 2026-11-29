@@ -266,6 +266,40 @@ class FreeSlots(RepoCase):
         self.assertIn("quenching: available", listed)
         self.assertTrue(os.path.isdir(candidate))
 
+    def _unlocked_candidate(self):
+        _slots, candidate = self._five_free_slots()
+        _run(self.repo, "worktree", "unlock", candidate)
+        tip = subprocess.run(["git", "rev-parse", "HEAD"], cwd=candidate, capture_output=True,
+                             text=True).stdout.strip()
+        return candidate, tip
+
+    def test_prune_removes_a_free_slot_that_carries_no_lock(self):
+        candidate, tip = self._unlocked_candidate()
+        code, out = _prune(self.repo, worktree=candidate, expect_tip=tip, confirm_inactive=True,
+                           id=entry_id("worktree", candidate))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("git-prune-unlock-failed", out)
+        self.assertFalse(os.path.isdir(candidate))
+
+    def test_a_failed_removal_of_an_unlocked_slot_adds_no_lock(self):
+        candidate, tip = self._unlocked_candidate()
+        real = cmd_prune.__globals__["_git_run"]
+
+        def fake(cwd, *argv, **kw):
+            if "worktree" in argv and "remove" in argv:
+                return 1, "", "boom"
+            return real(cwd, *argv, **kw)
+
+        with mock.patch("quenching.git.prune._git_run", side_effect=fake):
+            code, _out = _prune(self.repo, worktree=candidate, expect_tip=tip,
+                                confirm_inactive=True, id=entry_id("worktree", candidate))
+        self.assertEqual(code, 1)
+        listed = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=self.repo,
+                                capture_output=True, text=True).stdout
+        block = next(b for b in listed.split("\n\n") if candidate in b)
+        self.assertNotIn("locked", block)
+        self.assertTrue(os.path.isdir(candidate))
+
 
 class CommandBody(unittest.TestCase):
     def test_cleanup_shows_dates_groups_and_separate_worktree_confirmation(self):
