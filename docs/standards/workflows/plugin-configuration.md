@@ -223,9 +223,12 @@ holds them is released clean. `build/` and
 regenerates them declares them. The key adds to the defaults and never replaces them, so an absent
 key still lets the built-in caches go.
 
-An entry without a slash names a component at any depth, and a `*` in it matches with `fnmatch`
-(`*.egg-info`). An entry with a slash, inner or trailing, anchors at the repository root and stays
-literal — itself or anything under it. An absolute entry, or one carrying `..`, is dropped. A
+The slashes mean what they mean in `.gitignore`. An entry without a leading or inner slash names a
+component at any depth, and a `*` in it matches with `fnmatch` (`*.egg-info`). A leading or inner
+slash anchors the entry at the repository root and keeps it literal — itself or anything under it
+(`/data/`, `output/data`). A trailing slash only restricts the entry to directories, so `.databricks/`
+covers `databricks/.databricks/` too, and never a file named `.databricks`; write `/.databricks/`
+to keep it at the root. An entry carrying `..` or a drive, or nothing but slashes, is dropped. A
 shared path `cq git worktree link` materialised is a symlink into a store that survives the
 worktree's removal, so it is never counted as ignored content.
 
