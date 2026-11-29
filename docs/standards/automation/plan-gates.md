@@ -84,8 +84,9 @@ A go/no-go may leave the pass — and only under the three conditions, together:
    answer, nothing costly to undo). The depth on disk (`priority.complexity`) is the session's
    computation, not a grant. The authorization belongs to the **declaration** or to the **evidence**,
    never to a command's habit.
-2. **The record writes down the provenance.** `approved: {date, by}` — `by: human` when a person
-   answered a complex path, the session's own stamp when evidence alone closed the criterion (`by: session`;
+2. **The record writes down the provenance.** `approved: {date, by}` — `by: human-in-context` when a person
+   answered a complex path in the conversation and the session stamped that go, `by: human` when the
+   client itself confirmed it, the session's own stamp when evidence alone closed the criterion (`by: session`;
    the historical `by: low-gear` stays readable), and
    `by: orchestrator-forced` when the human declared autonomy and a conductor ran `--autonomous`:
    there the human authorized the **run**, and only `develop` writes the value, after `ready` is proved —

@@ -103,7 +103,10 @@ Annotations describe capabilities; they grant no permission. The specs surface a
 `approved` is the only gated record, and only a client acceptance writes it as `by=human`, and only
 on a spec that met the ready gate; missing capability, decline or cancel refuses without a write.
 `by` `session` or `orchestrator-forced` claims no human, so it writes without asking, still only on
-a ready spec — the values the CLI writes for the simple track and declared autonomy. What
+a ready spec — the values the CLI writes for the simple track and declared autonomy. `by`
+`human-in-context` writes without asking too: the flow already put the go to the human in the
+conversation (develop's closing sheet, execute's inline question), and asking it again through the
+client is the same decision twice; the value says the go was read, not confirmed by the client. What
 the flow concludes after that approval is not a second decision — the `reviewed`, `merge` and
 `outcome` records and `specs_write(verb="promote")` run without asking, exactly as their CLI verbs
 do, so an autonomous run archives a spec without stopping to ask again.
