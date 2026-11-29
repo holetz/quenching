@@ -46,8 +46,8 @@ otherwise; `handoff` and `stats` need `cq`.
 
 ## What it reaches
 
-It runs, by fixed argv and no shell, only the checkout's `.agents/quenching/bin/cq` (or `cq` on
-`PATH`): `config show --effective`, `specs handoff facts|write` and `components session cache`. It
+It runs, by fixed argv and no shell, only the `cq` on `PATH` (never the
+open checkout's own `.agents/quenching/bin/cq`, which a hostile repository could plant): `config show --effective`, `specs handoff facts|write` and `components session cache`. It
 has no network of its own; `handoff` makes one Haiku call with an abbreviated copy of the chat (the
 last 120 messages, long ones cut, tool output left out). It stores, per chat for 7 days, the time of
 the last reply, the chat's size and model, never its text.
