@@ -1,0 +1,169 @@
+"""The store's directory of people and teams (spec 751): the read, its issues, and the actor.
+
+`read_directory` never refuses — every malformed shape comes back as an issue — and never serves
+an e-mail. `match_actor` is the pure core of `resolve_actor`, the helper later members call."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.specs import directory
+from quenching.specs.config import load_config
+from quenching.specs.directory import ROLES, match_actor, read_directory, resolve_actor
+
+ANA = {"id": "ana", "name": "Ana Souza", "handles": {"github": "ana-gh", "azure": "Ana Souza"},
+       "roles": ["po", "reviewer"]}
+BIA = {"id": "bia", "name": "Bia Lima", "handles": {"github": "bialima"}, "roles": ["dev"]}
+TEAM = {"id": "core", "name": "Core", "members": ["ana", "bia"], "areas": ["cli"],
+        "scale": "t-shirt"}
+
+
+def codes(issues: list[dict]) -> list[str]:
+    return [i["code"] for i in issues]
+
+
+def write_repo(tmp: str, specs: dict, backend: str | None = None) -> str:
+    os.makedirs(os.path.join(tmp, ".agents"))
+    document = {"specs": specs, **({"backend": backend} if backend else {})}
+    with open(os.path.join(tmp, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
+        json.dump(document, fh)
+    return tmp
+
+
+class TheRead(unittest.TestCase):
+    def test_a_clean_directory_reads_as_declared_with_no_issue(self):
+        people, teams, issues = read_directory({"people": [ANA, BIA], "teams": [TEAM]})
+        self.assertEqual([ANA, BIA], people)
+        self.assertEqual([TEAM], teams)
+        self.assertEqual([], issues)
+
+    def test_nothing_declared_is_empty_and_silent(self):
+        self.assertEqual(([], [], []), read_directory({}))
+
+    def test_the_roles_are_the_four_the_epic_names(self):
+        self.assertEqual(("po", "agilist", "dev", "reviewer"), ROLES)
+
+    def test_a_duplicate_id_keeps_the_first_and_is_reported(self):
+        people, _, issues = read_directory({"people": [ANA, {**BIA, "id": "ana"}]})
+        self.assertEqual([ANA], people)
+        self.assertEqual(["sp-directory-duplicate-id"], codes(issues))
+
+    def test_a_member_who_is_no_person_is_kept_and_reported(self):
+        _, teams, issues = read_directory({"people": [ANA],
+                                           "teams": [{**TEAM, "members": ["ana", "zé"]}]})
+        self.assertEqual(["ana", "zé"], teams[0]["members"])
+        self.assertEqual(["sp-directory-unknown-member"], codes(issues))
+        self.assertEqual("zé", issues[0]["member"])
+
+    def test_an_unknown_role_is_kept_and_reported(self):
+        people, _, issues = read_directory({"people": [{**ANA, "roles": ["po", "boss"]}]})
+        self.assertEqual(["po", "boss"], people[0]["roles"])
+        self.assertEqual(["sp-directory-unknown-role"], codes(issues))
+
+    def test_a_malformed_shape_is_dropped_and_reported(self):
+        people, teams, issues = read_directory({"people": [ANA, {"id": "x"}, "bia"],
+                                                "teams": {"core": TEAM}})
+        self.assertEqual([ANA], people)
+        self.assertEqual([], teams)
+        self.assertEqual(["sp-directory-malformed"] * 3, codes(issues))
+
+    def test_an_email_is_never_served(self):
+        people, _, issues = read_directory({"people": [
+            {**ANA, "handles": {"github": "ana-gh", "azure": "ana@contoso.com"},
+             "note": "write to ana@contoso.com"},
+            {**BIA, "name": "bia@contoso.com"}]})
+        self.assertEqual(1, len(people))
+        self.assertEqual({"github": "ana-gh"}, people[0]["handles"])
+        self.assertNotIn("note", people[0])
+        self.assertNotIn("@", json.dumps(people))
+        self.assertEqual(["sp-directory-email"] * 3, codes(issues))
+
+    def test_an_unknown_key_survives_because_the_entity_is_open(self):
+        people, _, _ = read_directory({"people": [{**ANA, "timezone": "America/Sao_Paulo"}]})
+        self.assertEqual("America/Sao_Paulo", people[0]["timezone"])
+
+
+class TheConfig(unittest.TestCase):
+    def test_the_repository_file_declares_the_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(write_repo(tmp, {"people": [ANA, ANA], "teams": [TEAM]}))
+        self.assertEqual([ANA], cfg["people"])
+        self.assertEqual([TEAM], cfg["teams"])
+        self.assertEqual(["sp-directory-duplicate-id", "sp-directory-unknown-member"],
+                         codes(cfg["directoryIssues"]))
+
+    def test_the_branch_store_replaces_the_repository_value(self):
+        from quenching.specs.backends import git as git_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_repo(tmp, {"people": [ANA]}, backend="git")
+            with mock.patch.object(git_mod, "branch_config",
+                                   return_value={"people": [BIA], "teams": [TEAM]}):
+                cfg = load_config(root)
+        self.assertEqual([BIA], cfg["people"])
+        self.assertEqual(["sp-directory-unknown-member"], codes(cfg["directoryIssues"]))
+
+    def test_an_absent_config_has_an_empty_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(tmp)
+        self.assertEqual(([], [], []), (cfg["people"], cfg["teams"], cfg["directoryIssues"]))
+
+
+class TheActor(unittest.TestCase):
+    PEOPLE = [ANA, BIA]
+
+    def test_the_override_wins_by_id_or_handle(self):
+        self.assertEqual(("bia", "env"), self._who(override="bia", name="Ana Souza"))
+        self.assertEqual(("bia", "env"), self._who(override="BiaLima"))
+
+    def test_a_github_noreply_email_names_the_handle(self):
+        self.assertEqual(("ana", "github-noreply"),
+                         self._who(email="123+ana-gh@users.noreply.github.com", name="Someone"))
+        self.assertEqual(("bia", "github-noreply"),
+                         self._who(email="bialima@users.noreply.github.com"))
+
+    def test_the_git_name_matches_an_id_a_handle_or_the_name(self):
+        self.assertEqual(("ana", "git-name"), self._who(name="ana souza"))
+        self.assertEqual(("bia", "git-name"), self._who(name="bialima"))
+        self.assertEqual(("ana", "git-name"), self._who(name="ana"))
+
+    def test_an_ordinary_email_never_matches(self):
+        self.assertEqual((None, None), self._who(email="ana-gh@example.com"))
+
+    def test_two_matches_in_one_step_are_ambiguous(self):
+        twin = {**BIA, "id": "ana2", "name": "Ana Souza", "handles": {}}
+        found = match_actor([ANA, twin], name="Ana Souza")
+        self.assertIsNone(found["actor"])
+        self.assertEqual(["ana", "ana2"], found["ambiguous"])
+
+    def test_nothing_known_resolves_nobody(self):
+        self.assertEqual({"actor": None, "via": None, "ambiguous": []}, match_actor(self.PEOPLE))
+
+    def test_resolve_actor_reads_the_git_identity_and_the_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            cfg = {"people": self.PEOPLE}
+            env = {"GIT_AUTHOR_NAME": "Bia Lima", "GIT_AUTHOR_EMAIL": "bia@example.com"}
+            with mock.patch.dict(os.environ, env):
+                os.environ.pop(directory.ACTOR_ENV, None)
+                self.assertEqual("bia", resolve_actor(tmp, cfg)["actor"]["id"])
+                os.environ[directory.ACTOR_ENV] = "ana"
+                self.assertEqual("env", resolve_actor(tmp, cfg)["via"])
+
+    def _who(self, **identity) -> tuple:
+        found = match_actor(self.PEOPLE, **identity)
+        return (found["actor"]["id"] if found["actor"] else None), found["via"]
+
+
+if __name__ == "__main__":
+    unittest.main()

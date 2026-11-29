@@ -50,6 +50,8 @@ tree. Other namespaces are read by their owning front.
 | `specs.subjects` | `{"<key>": {name, description, parent, tags}, …}` | `{}` | `/quenching-specs create`'s subject proposal |
 | `specs.tagCatalog` | `{"<tag>": "<description>", …}` | `{}` | `/quenching-specs create`'s tag proposal |
 | `specs.workItemTypes` | `{"<key>": {description, azure, github, default}, …}` | `{}` | `/quenching-specs create`'s type proposal, `specs_write(verb="create", type=…)`, and every backend's `create_spec` |
+| `specs.people` | `[{id, name, handles: {github, azure}, roles: [po \| agilist \| dev \| reviewer]}, …]` — never an e-mail | `[]` | `quenching.specs.directory` (`read_directory`, `resolve_actor`), on the branch or here; the doctor flags `sp-directory-*` |
+| `specs.teams` | `[{id, name, members: [person id, …], areas, scale}, …]` | `[]` | `quenching.specs.directory`, on the branch or here; the doctor flags a member who is no person |
 | `ops.opsRoot`, `ops.router` | repository-relative paths | none — `op-config-missing` when absent | `.agents/quenching/bin/cq ops` |
 | `ops.registry` | a repository-relative path | `<ops.opsRoot>/README.md` | `ops_write(verb="registry")` |
 | `proof.proofRoot` | a repository-relative path | `tests` | `.agents/quenching/bin/cq proof` |

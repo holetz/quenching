@@ -253,7 +253,9 @@ for _name, _en, _pt in (
         ("azureColumns", "Azure columns", "Colunas do Azure"),
         ("subjects", "Subjects", "Assuntos"),
         ("tagCatalog", "Tag catalog", "Catálogo de tags"),
-        ("workItemTypes", "Work item types", "Tipos de item de trabalho")):
+        ("workItemTypes", "Work item types", "Tipos de item de trabalho"),
+        ("people", "People", "Pessoas"),
+        ("teams", "Teams", "Times")):
     _k(f"specs.{_name}", "object", None, "specs", "project", "cq specs",
        (_en, "A structured catalog; edit in the file."),
        (_pt, "Um catálogo estruturado; edite no arquivo."))
