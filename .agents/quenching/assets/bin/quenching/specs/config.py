@@ -17,6 +17,7 @@ from quenching.common.git import _git
 from quenching.common.remote import remote_host as _remote_host
 from quenching.specs.areas import read_areas
 from quenching.specs.iterations import read_iterations, read_milestones
+from quenching.specs.forecast import read_flow
 from quenching.specs.service import read_policy
 from quenching.specs.directory import read_directory
 from quenching.specs.parse.spec import PHASE_DIRS, PHASES
@@ -76,14 +77,15 @@ CONFIG_KEYS = ("backend", "worktreeSetup", "sharedPaths", "azureStates",
                "hooks", "profiles",
                "azurePlacement", "azureColumns", "subjects", "tagCatalog",
                "workItemTypes", "people", "teams", "areas", "iterations", "milestones",
-               "classesOfService")
+               "classesOfService", "flow")
 BACKENDS = ("github", "azure-boards", "git")
 # The specs-axis keys the `git` store's branch `quenching.json` may declare. With `"backend":
 # "git"`, each one present on the branch replaces the same key from `.agents/quenching.json`;
 # what describes the code tree stays in `.agents/quenching.json`.
 BRANCH_CONFIG_KEYS = ("subjects", "tagCatalog", "workItemTypes", "azurePlacement",
                       "azureColumns", "azureStates", "artifactLanguage", "card", "cardAt",
-                      "people", "teams", "areas", "iterations", "milestones", "classesOfService")
+                      "people", "teams", "areas", "iterations", "milestones", "classesOfService",
+                      "flow")
 # `azurePlacement`'s recognised sub-keys. Only `areaPath` is required, and its absence is a
 # REFUSAL rather than a default — the same argument `azureStates` already carries, applied to
 # where a spec is born rather than what state it reads as. `open_azure_backend` is where that
@@ -406,6 +408,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "areas": [], "areaIssues": [],
            "iterations": [], "milestones": [], "planIssues": [],
            "classesOfService": read_policy({})[0], "serviceIssues": [],
+           "flow": read_flow({})[0], "flowIssues": [],
            "legacyPath": envelope["legacyPath"]}
     if envelope["unparseable"]:
         out["unparseable"] = envelope["unparseable"]
@@ -434,6 +437,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     out["milestones"], milestone_issues = read_milestones(values, out["teams"])
     out["planIssues"] = iteration_issues + milestone_issues
     out["classesOfService"], out["serviceIssues"] = read_policy(values)
+    out["flow"], out["flowIssues"] = read_flow(values)
     return out
 
 

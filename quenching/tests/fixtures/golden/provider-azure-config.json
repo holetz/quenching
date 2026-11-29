@@ -44,5 +44,13 @@
     }
   },
   "serviceIssues": [],
+  "flow": {
+    "minSamples": 10,
+    "historyDays": 90,
+    "cycleStart": "commitment",
+    "slePercentile": 85,
+    "trials": 2000
+  },
+  "flowIssues": [],
   "legacyPath": null
 }

@@ -114,7 +114,8 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  milestones: " + (", ".join(m["id"] + (f" (due {m['due']})" if m.get("due") else "")
                                            for m in cfg["milestones"])
                                  if cfg.get("milestones") else "(none declared)"),
-             "  classesOfService: " + _policy_line(cfg["classesOfService"])]
+             "  classesOfService: " + _policy_line(cfg["classesOfService"]),
+             "  flow: " + ", ".join(f"{k} {v}" for k, v in cfg["flow"].items())]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
     out.emit(args.json, {"ok": True, **front_fields(root), **cfg}, "\n".join(lines))
@@ -155,7 +156,8 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     # the read kept what it could and named the rest; every issue is a `warn`, the remedy is an
     # edit of the file.
     for issue in (cfg.get("directoryIssues", []) + cfg.get("areaIssues", [])
-                  + cfg.get("planIssues", []) + cfg.get("serviceIssues", [])):
+                  + cfg.get("planIssues", []) + cfg.get("serviceIssues", [])
+                  + cfg.get("flowIssues", [])):
         extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
                                  remedy=f"fix `specs.{issue['key']}` in the store branch's "

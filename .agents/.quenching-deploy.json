@@ -454,6 +454,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/directory.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/iterations.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/mcp.py": "source",
