@@ -234,6 +234,27 @@ class TheReadVerbs(unittest.TestCase):
             self.assertEqual(contract.DEFAULT, args.contract)
 
 
+class TheMcpRows(unittest.TestCase):
+    def test_the_three_verbs_are_published_as_reads_of_specs_read(self):
+        from quenching.mcp import catalog
+        for verb in ("people", "teams", "whoami"):
+            row = catalog.CATALOG[f"specs_{verb}"]
+            self.assertEqual(("specs", (verb,), "read"), (row.pillar, row.path, row.cls))
+            self.assertEqual(["specs_read"], catalog.tool_names(("specs", verb)))
+            self.assertTrue(catalog.annotations(row)["readOnlyHint"])
+        props = catalog.describe("specs_people", catalog.CATALOG["specs_people"])["inputSchema"]
+        self.assertTrue({"role", "team", "contract"} <= set(props["properties"]))
+
+    def test_a_call_answers_with_the_payload(self):
+        from quenching.mcp import catalog
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_repo(tmp, {"people": [ANA]})
+            payload, failed = catalog.call("specs_people", {"contract": contract.DEFAULT}, root)
+        self.assertFalse(failed)
+        self.assertEqual(("personList", ["ana"]),
+                         (payload["kind"], [p["id"] for p in payload["people"]]))
+
+
 class TheActor(unittest.TestCase):
     PEOPLE = [ANA, BIA]
 

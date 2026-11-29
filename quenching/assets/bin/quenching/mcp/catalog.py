@@ -97,6 +97,8 @@ CATALOG: dict[str, Row] = {
     # The verbs skill and agent bodies cite beyond the hand-written specs tools.
     **_rows("specs", "read", "config", "validate", "parallel", "estimate", "handoff facts",
             "artifact list"),
+    # The store's directory and the current actor (spec 751): reads of `load_config` alone.
+    **_rows("specs", "read", "people", "teams", "whoami"),
     # `--out` would write a file from a read tool: the artifact comes back in the payload.
     "specs_artifact_read": Row("specs", ("artifact", "read"), "read", hidden=frozenset({"out"})),
     **_rows("specs", "write", "reconcile", "tags", "verification", "artifact write"),
