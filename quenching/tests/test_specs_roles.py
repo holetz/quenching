@@ -1,0 +1,454 @@
+"""The role policy over the write verbs (spec 756): the policy read, the action a verb takes, the
+decision, the override, the guard every guarded write passes, the feed's `override`, and the
+`roles` read.
+
+A role guards against mistakes; it is not access control. Every test here fixes the agent
+environment, because a session run by an agent is allowed out of role by default."""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from test_specs_git_backend import GitStoreFixture
+from quenching.specs import activity, contract, roles
+from quenching.specs import backends as backends_mod
+from quenching.specs.backends import git as git_mod
+from quenching.specs.backends.git import GitBackend
+from quenching.specs.commands import cli
+from quenching.specs.config import load_config
+from quenching.specs.roles import (ACTIONS, DEFAULT_POLICY, action_of, check_override, decide,
+                                   guard_action, is_agent_run, read_role_policy)
+
+PEOPLE = [{"id": "ana", "name": "Ana Souza", "roles": ["po"]},
+          {"id": "bruno", "name": "Bruno Lima", "roles": ["dev"]},
+          {"id": "caio", "name": "Caio Reis", "roles": []}]
+HUMAN = {roles.AGENT_ENV: "0"}
+
+
+def write_repo(tmp: str, specs: dict) -> str:
+    os.makedirs(os.path.join(tmp, ".agents"), exist_ok=True)
+    with open(os.path.join(tmp, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
+        json.dump({"specs": specs}, fh)
+    return tmp
+
+
+def found(person_id: str | None = None, ambiguous: list | None = None) -> dict:
+    person = next((p for p in PEOPLE if p["id"] == person_id), None)
+    return {"actor": person, "via": "env" if person else None, "ambiguous": ambiguous or []}
+
+
+def ns(**kw) -> argparse.Namespace:
+    return argparse.Namespace(**kw)
+
+
+class ThePolicy(unittest.TestCase):
+    def test_nothing_declared_reads_the_defaults(self):
+        self.assertEqual((DEFAULT_POLICY, []), read_role_policy({}))
+
+    def test_a_declared_action_replaces_its_default_only(self):
+        policy, issues = read_role_policy({"rolePolicy": {"mode": "warn",
+                                                          "actions": {"plan": ["dev"]}}})
+        self.assertEqual(([], "warn", ["dev"], ["po", "agilist"]),
+                         (issues, policy["mode"], policy["actions"]["plan"],
+                          policy["actions"]["approve"]))
+
+    def test_a_malformed_policy_keeps_the_default_and_is_reported(self):
+        policy, issues = read_role_policy({"rolePolicy": {
+            "mode": "strict", "agents": "never", "extra": 1,
+            "actions": {"deploy": ["po"], "approve": ["po", "boss"], "plan": "po"}}})
+        self.assertEqual({"sp-role-policy-malformed"}, {i["code"] for i in issues})
+        self.assertEqual(6, len(issues))
+        self.assertEqual(("enforce", "allow", ["po"], ["po", "agilist"]),
+                         (policy["mode"], policy["agents"], policy["actions"]["approve"],
+                          policy["actions"]["plan"]))
+
+    def test_not_an_object_is_one_issue(self):
+        self.assertEqual(1, len(read_role_policy({"rolePolicy": ["po"]})[1]))
+
+    def test_load_config_reads_it_from_the_repository_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(write_repo(tmp, {"rolePolicy": {"mode": "off"}}))
+        self.assertEqual(("off", []), (cfg["rolePolicy"]["mode"], cfg["roleIssues"]))
+
+    def test_load_config_without_a_file_carries_the_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(tmp)
+        self.assertEqual((DEFAULT_POLICY, []), (cfg["rolePolicy"], cfg["roleIssues"]))
+
+
+class TheAction(unittest.TestCase):
+    def test_records(self):
+        self.assertEqual("prioritize", action_of("record", ns(name="priority", set=["level=1"])))
+        self.assertEqual("prioritize", action_of("record", ns(name="costOfDelay",
+                                                               set=["risk=3"])))
+        self.assertEqual("approve", action_of("record", ns(name="approved", set=["by=human"])))
+        self.assertIsNone(action_of("record", ns(name="refined", set=["mode=compose"])))
+        self.assertIsNone(action_of("record", ns(name="priority", set=None, supersede=None)))
+
+    def test_setters_write_only_with_a_value_or_a_clear(self):
+        for cmd, action in (("service", "prioritize"), ("due", "prioritize"),
+                            ("iteration", "plan"), ("milestone", "plan"), ("team", "scope"),
+                            ("area", "scope"), ("owner", "scope"), ("assignees", "assign")):
+            self.assertEqual(action, action_of(cmd, ns(value="x", clear=False)), cmd)
+            self.assertEqual(action, action_of(cmd, ns(value=None, clear=True)), cmd)
+            self.assertIsNone(action_of(cmd, ns(value=None, clear=False)), cmd)
+        self.assertEqual("scope", action_of("area", ns(value=None, clear=False, infer=True)))
+
+    def test_capture_and_the_unguarded(self):
+        self.assertEqual("capture", action_of("new", ns(name="x")))
+        for cmd in ("task", "section", "promote", "tags", "assignee", "list", "status", None):
+            self.assertIsNone(action_of(cmd, ns(value="x", set=["a=b"], name="priority")), cmd)
+
+    def test_every_guarded_verb_carries_the_override(self):
+        self.assertEqual({"new", "record", *roles.SETTER_ACTIONS}, set(roles.OVERRIDE_VERBS))
+        self.assertEqual(set(ACTIONS), set(roles.COVERS))
+        self.assertEqual(set(ACTIONS), set(DEFAULT_POLICY["actions"]))
+
+
+class TheAgentRun(unittest.TestCase):
+    def test_declared_wins_over_implied(self):
+        self.assertTrue(is_agent_run({roles.AGENT_ENV: "1"}))
+        self.assertFalse(is_agent_run({roles.AGENT_ENV: "0", "CLAUDECODE": "1"}))
+        self.assertTrue(is_agent_run({"CLAUDECODE": "1"}))
+        self.assertTrue(is_agent_run({"AI_AGENT": "x"}))
+        self.assertFalse(is_agent_run({}))
+
+
+class TheDecision(unittest.TestCase):
+    def decide(self, who, action="prioritize", agent=False, policy=None, people=PEOPLE, **kw):
+        return decide(action, policy or DEFAULT_POLICY, people, who, agent=agent, **kw)
+
+    def test_in_role_allows_silently(self):
+        verdict = self.decide(found("ana"))
+        self.assertEqual(("allow", None), (verdict["decision"], verdict["why"]))
+
+    def test_out_of_role_refuses(self):
+        verdict = self.decide(found("bruno"))
+        self.assertEqual(("refuse", ["dev"], ["po", "agilist"]),
+                         (verdict["decision"], verdict["actorRoles"], verdict["allowed"]))
+
+    def test_no_directory_allows_silently(self):
+        verdict = self.decide(found(), people=[])
+        self.assertEqual(("allow", None), (verdict["decision"], verdict["why"]))
+
+    def test_degrades_to_allow_with_a_warning(self):
+        self.assertEqual("unknown-actor", self.decide(found())["why"])
+        self.assertEqual("ambiguous-actor", self.decide(found(ambiguous=["ana", "bruno"]))["why"])
+        self.assertEqual("no-roles", self.decide(found("caio"))["why"])
+
+    def test_an_agent_run_is_allowed_unless_enforced(self):
+        self.assertEqual(("allow", "agent"),
+                         tuple(self.decide(found("bruno"), agent=True)[k]
+                               for k in ("decision", "why")))
+        enforce = {**DEFAULT_POLICY, "agents": "enforce"}
+        self.assertEqual("refuse", self.decide(found("bruno"), agent=True,
+                                               policy=enforce)["decision"])
+
+    def test_warn_mode_never_refuses(self):
+        verdict = self.decide(found("bruno"), policy={**DEFAULT_POLICY, "mode": "warn"})
+        self.assertEqual(("allow", "warn"), (verdict["decision"], verdict["why"]))
+
+    def test_override_allows_and_carries_role_and_reason(self):
+        verdict = self.decide(found("bruno"), override={"role": "po", "reason": "PO de férias"})
+        self.assertEqual(("allow", "override", "po", "PO de férias"),
+                         (verdict["decision"], verdict["why"], verdict["role"],
+                          verdict["reason"]))
+
+    def test_assign_admits_a_dev(self):
+        self.assertIsNone(self.decide(found("bruno"), action="assign")["why"])
+
+
+class TheOverride(unittest.TestCase):
+    def check(self, role, reason, action="approve"):
+        bad = check_override(role, reason, action, DEFAULT_POLICY)
+        return bad and bad["code"]
+
+    def test_a_whole_override(self):
+        self.assertIsNone(self.check("po", "PO de férias"))
+
+    def test_refusals(self):
+        self.assertEqual("sp-role-bad-override", self.check("po", None))
+        self.assertEqual("sp-role-bad-override", self.check(None, "x"))
+        self.assertEqual("sp-role-bad-override", self.check("boss", "x"))
+        self.assertEqual("sp-role-bad-override", self.check("dev", "x"))
+        self.assertEqual("sp-role-bad-override", self.check("po", "a\nb"))
+        self.assertEqual("sp-role-bad-override", self.check("po", "x" * 201))
+        self.assertEqual("sp-role-bad-override", self.check("po", "ask ana@example.com"))
+
+
+class TheGuard(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = mock.patch.dict(os.environ, HUMAN)
+        env.start()
+        self.addCleanup(env.stop)
+
+    def guard(self, specs: dict, actor: str | None, action="approve", **kw):
+        root = write_repo(self.tmp.name, specs)
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": actor or ""}):
+            return guard_action(action, root, **kw)
+
+    def test_no_people_is_unchanged(self):
+        self.assertEqual((None, None), self.guard({}, "bruno"))
+
+    def test_in_role_is_silent(self):
+        self.assertEqual((None, None), self.guard({"people": PEOPLE}, "ana"))
+
+    def test_out_of_role_refuses(self):
+        warning, refusal = self.guard({"people": PEOPLE}, "bruno")
+        self.assertIsNone(warning)
+        self.assertEqual(("sp-role-forbidden", 2, "bruno", roles.OVERRIDE_HINT),
+                         (refusal["code"], refusal["exit"], refusal["actor"],
+                          refusal["override"]))
+
+    def test_override_turns_the_refusal_into_a_warning(self):
+        warning, refusal = self.guard({"people": PEOPLE}, "bruno", role="po", reason="urgente")
+        self.assertEqual((None, "override", "po"), (refusal, warning["why"], warning["role"]))
+
+    def test_a_bad_override_refuses_even_in_role(self):
+        self.assertEqual("sp-role-bad-override",
+                         self.guard({"people": PEOPLE}, "ana", role="po")[1]["code"])
+
+    def test_an_override_without_a_directory_is_still_logged(self):
+        warning, _ = self.guard({}, None, role="po", reason="sem diretório")
+        self.assertEqual(("override", None), (warning["why"], warning["actor"]))
+
+    def test_mode_off_checks_nothing(self):
+        self.assertEqual((None, None), self.guard({"people": PEOPLE,
+                                                   "rolePolicy": {"mode": "off"}}, "bruno"))
+
+    def test_an_unknown_actor_writes_with_a_warning(self):
+        warning, refusal = self.guard({"people": PEOPLE}, "zed")
+        self.assertEqual((None, "unknown-actor"), (refusal, warning["why"]))
+
+
+DOC = "---\ntitle: Roles\ndate: 2026-11-29\n---\n\n# Roles\n\n## Problem\n\nA problem.\n"
+
+
+class TheEvent(unittest.TestCase):
+    def test_make_event_carries_the_override_only_when_given(self):
+        base = {"event_id": "x", "at": "2026-11-29T00:00:00Z", "kind": "record", "spec": 1,
+                "actor": {"actor": None}, "fields": ["priority"], "scope": {}}
+        self.assertNotIn("override", activity.make_event(**base))
+        event = activity.make_event(**base, override={"role": "po", "reason": "urgente"})
+        self.assertEqual({"role": "po", "reason": "urgente"}, event["override"])
+        self.assertEqual([], contract.validate(contract.envelope(
+            {"ok": True, "since": None, "until": None, "count": 1, "skipped": 0,
+             "events": [event]}, "activity")))
+
+
+class TheFeed(GitStoreFixture):
+    """A write made under an override records the role and the reason in every event."""
+
+    def tearDown(self):
+        activity.set_override(None)
+
+    def test_the_override_reaches_the_store_events(self):
+        backend = GitBackend(self.clone("a"))
+        backend.create_spec("plans", DOC, push=False)
+        activity.set_override({"role": "po", "reason": "PO de férias"})
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, info["text"].replace(
+            "date: 2026-11-29\n", "date: 2026-11-29\npriority: {level: \"1\"}\n"))
+        activity.set_override(None)
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, info["text"] + "\n## Proposal\n\nP.\n")
+        events = backend.list_events()[0]
+        self.assertEqual([("create", None), ("record", {"role": "po", "reason": "PO de férias"}),
+                          ("section", None)],
+                         [(e["kind"], e.get("override")) for e in events])
+
+
+class TheChokePoint(GitStoreFixture):
+    """Every guarded write passes `cli.main`'s one check: the CLI, the MCP that runs it, and
+    the portal's own routes."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.clone("a")
+        os.makedirs(os.path.join(self.path, ".agents"))
+        self.configure({"people": PEOPLE})
+        backend = GitBackend(self.path)
+        backend.create_spec("plans", DOC)
+        backend.push()
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        env = mock.patch.dict(os.environ, {**HUMAN, "QUENCHING_ACTOR": "bruno"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def configure(self, specs: dict) -> None:
+        with open(os.path.join(self.path, ".agents", "quenching.json"), "w") as handle:
+            json.dump({"backend": "git", "specs": specs}, handle)
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+
+    def run_cli(self, *argv: str) -> tuple[int, dict, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--root", self.path, *argv])
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        text = out.getvalue()
+        return code, (json.loads(text) if text.startswith("{") else {}), err.getvalue() + text
+
+    def priority(self) -> dict | None:
+        return GitBackend(self.path).read_spec(1)[0]["frontmatter"].get("priority")
+
+    def test_out_of_role_refuses_and_writes_nothing(self):
+        code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1", "--json")
+        self.assertEqual((2, "sp-role-forbidden", "prioritize"),
+                         (code, obj["code"], obj["action"]))
+        self.assertIsNone(self.priority())
+
+    def test_a_read_is_never_guarded(self):
+        code, obj, _ = self.run_cli("record", "1", "priority", "--json")
+        self.assertEqual((1, None), (code, obj["value"]), obj)    # absent, not refused
+        code, obj, _ = self.run_cli("iteration", "1", "--json")
+        self.assertEqual(0, code, obj)
+
+    def test_in_role_writes_without_a_roles_block(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1", "--json")
+        self.assertEqual(0, code, obj)
+        self.assertNotIn("roles", obj)
+
+    def test_the_override_writes_and_the_feed_keeps_role_and_reason(self):
+        code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1",
+                                    "--as-role", "po", "--reason", "PO de férias", "--json")
+        self.assertEqual(0, code, obj)
+        self.assertEqual(("override", "po", "bruno"),
+                         (obj["roles"]["why"], obj["roles"]["role"], obj["roles"]["actor"]))
+        self.assertEqual("1", str(self.priority()["level"]))
+        events = GitBackend(self.path).list_events()[0]
+        self.assertEqual(("record", "bruno", {"role": "po", "reason": "PO de férias"}),
+                         (events[-1]["kind"], events[-1]["actor"], events[-1]["override"]))
+        self.assertIsNone(activity.current_override())
+
+    def test_a_half_override_refuses(self):
+        code, obj, _ = self.run_cli("service", "1", "expedite", "--as-role", "po", "--json")
+        self.assertEqual((2, "sp-role-bad-override"), (code, obj["code"]))
+
+    def test_an_agent_run_writes_with_a_warning(self):
+        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):
+            code, obj, _ = self.run_cli("iteration", "1", "--clear", "--json")
+            self.assertEqual((0, "agent"), (code, obj["roles"]["why"]))
+            self.configure({"people": PEOPLE, "rolePolicy": {"agents": "enforce"}})
+            code, obj, _ = self.run_cli("iteration", "1", "--clear", "--json")
+            self.assertEqual((2, "sp-role-forbidden"), (code, obj["code"]))
+
+    def test_no_people_is_unchanged(self):
+        self.configure({})
+        code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1", "--json")
+        self.assertEqual(0, code, obj)
+        self.assertNotIn("roles", obj)
+
+    def test_the_text_output_prints_the_warning_line(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "zed"}):
+            code, _, text = self.run_cli("due", "1", "2026-12-24")
+        self.assertEqual(0, code, text)
+        self.assertIn("roles: prioritize allowed (unknown-actor)", text)
+
+    def test_capture_admits_every_role_and_assign_a_dev(self):
+        code, obj, _ = self.run_cli("assignees", "1", "bruno", "--json")
+        self.assertEqual(0, code, obj)
+
+    def test_the_mcp_carries_the_override(self):
+        from quenching.specs import mcp as specs_mcp
+        payload, failed = specs_mcp.call_tool("specs_record", {
+            "spec": 1, "name": "priority", "fields": {"level": "2"}}, self.path)
+        self.assertEqual((True, "sp-role-forbidden"), (failed, payload["code"]))
+        payload, failed = specs_mcp.call_tool("specs_record", {
+            "spec": 1, "name": "priority", "fields": {"level": "2"}, "as_role": "po",
+            "reason": "PO de férias"}, self.path)
+        self.assertFalse(failed, payload)
+        self.assertEqual("override", payload["roles"]["why"])
+        schema = specs_mcp.WRITES["specs_create"][1]["properties"]
+        self.assertEqual(list(roles.ROLES), schema["as_role"]["enum"])
+        from quenching.mcp import catalog
+        props = catalog.describe("specs_iteration", catalog.CATALOG["specs_iteration"])
+        self.assertTrue({"as_role", "reason"} <= set(props["inputSchema"]["properties"]))
+
+    def test_the_portal_refuses_a_reorder_out_of_role(self):
+        from quenching.specs import portal as portal_mod
+        portal = portal_mod.Portal(self.path, "t0ken", False, "127.0.0.1", 4321)
+        headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken",
+                   "Origin": "http://127.0.0.1:4321", "Content-Type": "application/json"}
+        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):   # the portal is a person
+            status, _, body = portal.handle("POST", "/api/reorder", headers,
+                                            json.dumps({"order": [1]}).encode())
+        self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]))
+        self.assertIsNone(self.priority())
+
+
+class TheReadVerb(unittest.TestCase):
+    """`cq specs roles`: the policy and what the current actor may do, in the contract."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = mock.patch.dict(os.environ, {**HUMAN, "QUENCHING_ACTOR": "bruno"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_cli(self, specs: dict, *argv: str) -> tuple[int, str]:
+        root = write_repo(self.tmp.name, specs)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["--root", root, *argv])
+        return code, out.getvalue()
+
+    def test_the_contract_and_what_a_dev_may_do(self):
+        code, raw = self.run_cli({"people": PEOPLE}, "roles", "--json",
+                                 "--contract", "management/v1")
+        obj = json.loads(raw)
+        self.assertEqual((0, "rolePolicy", []), (code, obj["kind"], contract.validate(obj)))
+        self.assertEqual(("bruno", ["dev"], False, True),
+                         (obj["actor"]["id"], obj["actor"]["roles"], obj["actor"]["agent"],
+                          obj["directory"]))
+        allowed = {r["action"]: r["allowed"] for r in obj["actions"]}
+        self.assertEqual({"capture": True, "prioritize": False, "approve": False,
+                          "plan": False, "scope": False, "assign": True}, allowed)
+
+    def test_one_action_and_the_text(self):
+        code, raw = self.run_cli({"people": PEOPLE}, "roles", "approve", "--json")
+        self.assertEqual((0, ["approve"]), (code, [r["action"] for r in
+                                                   json.loads(raw)["actions"]]))
+        code, text = self.run_cli({}, "roles")
+        self.assertIn("no people declared", text)
+        self.assertIn("approve", text)
+        code, raw = self.run_cli({}, "roles", "deploy", "--json")
+        self.assertEqual((2, "sp-unknown-action"), (code, json.loads(raw)["code"]))
+
+    def test_the_doctor_reports_a_malformed_policy_and_config_shows_it(self):
+        code, raw = self.run_cli({"rolePolicy": {"mode": "strict"}}, "doctor", "--json")
+        self.assertIn("sp-role-policy-malformed", raw)
+        code, text = self.run_cli({}, "config")
+        self.assertIn("rolePolicy: mode enforce · agents allow", text)
+
+    def test_the_mcp_row_is_a_read(self):
+        from quenching.mcp import catalog
+        row = catalog.CATALOG["specs_roles"]
+        self.assertEqual(("specs", ("roles",), "read"), (row.pillar, row.path, row.cls))
+        root = write_repo(self.tmp.name, {"people": PEOPLE})
+        payload, failed = catalog.call("specs_roles", {"contract": contract.DEFAULT}, root)
+        self.assertFalse(failed, payload)
+        self.assertEqual("rolePolicy", payload["kind"])
+
+
+if __name__ == "__main__":
+    unittest.main()

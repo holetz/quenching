@@ -42,6 +42,8 @@ from quenching.common.version import VERSION
 from quenching.mcp import server
 from quenching.mcp.server import (BAD_PARAMS, MAX_CHARS, NOT_FOUND,  # noqa: F401 — re-exported
                                   PROTOCOL_VERSIONS, ResourceError, Session, ToolArgs)
+from quenching.specs.contract import CONTRACTS
+from quenching.specs.directory import ROLES
 from quenching.specs.parse import PHASES
 
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
@@ -60,7 +62,8 @@ FIELD = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 MAX_BODY = 200_000
 MAX_SECTIONS = 13
 GATED_RECORDS = ("approved",)
-FREE_RECORDS = ("priority", "refined", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept")
+FREE_RECORDS = ("priority", "refined", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept",
+                "costOfDelay")
 TASK_ACTIONS = ("check", "uncheck", "block", "descope")
 # Who decided an `approved` stamp: `human` is asked through the client; `human-in-context` is
 # a human's go the session already read in the conversation; `session` and
@@ -121,14 +124,31 @@ def _paged(payload: dict, key: str, args: dict) -> dict:
     return payload
 
 
+def _contract(args: dict) -> list[str]:
+    name = _choice(args, "contract", CONTRACTS)
+    return ["--contract", name] if name else []
+
+
+def _scope(args: dict) -> list[str]:
+    """The scope filters of `specs_list` and `specs_next` (spec 752), as CLI flags."""
+    argv = []
+    for key in SCOPE:
+        value = _text(args, key)
+        if value:
+            argv += [f"--{key}", value]
+    return argv
+
+
 def _list(args: dict) -> list[str]:
     argv = ["list", "--lean"]
     phase = _choice(args, "phase", PHASES)
-    return argv + (["--phase", phase] if phase else [])
+    plan = [arg for key in PLAN for arg in (f"--{key}", _text(args, key)) if _text(args, key)]
+    return (argv + (["--phase", phase] if phase else []) + _scope(args) + plan
+            + _contract(args))
 
 
 def _status(args: dict) -> list[str]:
-    return ["status", "--spec", _id(args, "spec", True)]
+    return ["status", "--spec", _id(args, "spec", True)] + _contract(args)
 
 
 def _show(args: dict) -> list[str]:
@@ -163,16 +183,19 @@ def _next(args: dict) -> list[str]:
     epic, spec = _id(args, "epic"), _id(args, "spec")
     if epic and spec:
         raise ToolArgs("give `epic` or `spec`, not both")
+    scope = _scope(args)
+    if scope and (epic or spec):
+        raise ToolArgs("`team`, `area`, `owner` and `assignee` narrow the front only")
     if epic:
         return ["next", "--epic", epic, "--limit", str(_page(args)[0]),
                 *(["--autonomous"] if args.get("autonomous") else [])]
     if spec:
         return ["next", "--spec", spec]
-    return ["next", "--front"]
+    return ["next", "--front", *scope]
 
 
 def _epic(args: dict) -> list[str]:
-    return ["status", "--epic", _id(args, "epic", True)]
+    return ["status", "--epic", _id(args, "epic", True)] + _contract(args)
 
 
 def _schema(props: dict, required: list[str] | None = None) -> dict:
@@ -182,9 +205,27 @@ def _schema(props: dict, required: list[str] | None = None) -> dict:
 
 
 SPEC = {"type": ["string", "integer"], "description": "the spec id"}
+CONTRACT = {"contract": {"type": "string", "enum": list(CONTRACTS),
+                         "description": "add the contract's envelope (`schema`, `version`, `kind`) "
+                                        "to the same payload"}}
+SCOPE = {"team": {"type": "string", "description": "only the specs of this team id"},
+         "area": {"type": "string", "description": "only the specs of this area id"},
+         "owner": {"type": "string", "description": "only the specs this person owns (id, handle "
+                                                    "or @me)"},
+         "assignee": {"type": "string", "description": "only the specs assigned to this person "
+                                                       "(id, handle or @me)"}}
+PLAN = {"iteration": {"type": "string", "description": "only the specs committed to this iteration "
+                                                   "id (@current: any current iteration)"},
+        "milestone": {"type": "string", "description": "only the specs that deliver this "
+                                                       "milestone id"}}
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},
         "offset": {"type": "integer", "minimum": 0, "description": "rows to skip"}}
+OVERRIDE = {"as_role": {"type": "string", "enum": list(ROLES),
+                        "description": "act in this role though the actor's does not cover the "
+                                       "write (the role policy); needs `reason`, kept in the "
+                                       "activity feed"},
+            "reason": {"type": "string", "description": "with `as_role`: why, one line"}}
 SECTIONS = {"type": "array", "minItems": 1, "maxItems": MAX_SECTIONS,
             "description": "several sections in one atomic write, in canonical headings",
             "items": {"type": "object", "properties": {"heading": {"type": "string"},
@@ -194,12 +235,17 @@ SECTIONS = {"type": "array", "minItems": 1, "maxItems": MAX_SECTIONS,
 # name -> (description, input schema, argv builder, paged payload key or None)
 TOOLS: dict[str, tuple] = {
     "specs_list": (
-        "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts.",
-        _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE}), _list, "specs"),
+        "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
+        "`team`, `area`, `owner`, `assignee` narrow it to a scope, `iteration`, `milestone` to a "
+        "plan, and add both to each row.",
+        _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE, **SCOPE, **PLAN,
+                 **CONTRACT}),
+        _list,
+        "specs"),
     "specs_status": (
         "One spec's derived stage, section states, task progress, records and ready gate. "
         "Carries no section body.",
-        _schema({"spec": SPEC}, ["spec"]), _status, None),
+        _schema({"spec": SPEC, **CONTRACT}, ["spec"]), _status, None),
     "specs_show": (
         "One spec's map, or only the named tasks (`tasks`: ids) with their files, pattern and "
         "verify, or the whole document with `full` (never together with `tasks`; above the "
@@ -217,14 +263,15 @@ TOOLS: dict[str, tuple] = {
     "specs_next": (
         "The next action of one spec (`spec`, composition-aware: a ready task, else the ready "
         "members), the member specs of a composite ready to run now (`epic`), or the ranked "
-        "front of every active spec (neither), paged.",
-        _schema({"spec": SPEC, "epic": SPEC, **PAGE,
+        "front of every active spec (neither), paged; `team`, `area`, `owner`, `assignee` "
+        "narrow the front to a scope.",
+        _schema({"spec": SPEC, "epic": SPEC, **PAGE, **SCOPE,
                  "autonomous": {"type": "boolean", "description":
                                 "with `epic`: also the members to develop first (needsDevelop)"}}),
         _next, None),
     "specs_epic_progress": (
         "One spec's composition: progress per wave, its blocked members and critical path.",
-        _schema({"epic": SPEC}, ["epic"]), _epic, None),
+        _schema({"epic": SPEC, **CONTRACT}, ["epic"]), _epic, None),
 }
 
 
@@ -274,10 +321,22 @@ def _stream(pairs: list[tuple[str, str]]) -> str:
     return text
 
 
+def _override(args: dict) -> list[str]:
+    """`as_role` and `reason`, the role policy's override (spec 756), as CLI flags; the core
+    refuses a half or a bad pair with `sp-role-bad-override`."""
+    argv = []
+    for key, flag in (("as_role", "--as-role"), ("reason", "--reason")):
+        value = _text(args, key)
+        if value:
+            argv += [flag, value]
+    return argv
+
+
 def _w_new(args: dict) -> list[str]:
-    argv = ["new", _text(args, "name", True)]
+    argv = ["new", _text(args, "name", True), *_override(args)]
     for key, flag in (("title", "--title"), ("subject", "--subject"), ("type", "--type"),
-                      ("tags", "--tags"), ("complexity", "--complexity")):
+                      ("tags", "--tags"), ("complexity", "--complexity"), ("team", "--team"),
+                      ("area", "--area")):
         value = _text(args, key)
         if value:
             argv += [flag, value]
@@ -340,8 +399,9 @@ def _w_record(args: dict) -> list[str]:
             raise ToolArgs("`approved` takes no fields: the server writes date and `by` "
                            "(human after the human confirms)")
         return ["record", _id(args, "spec", True), name,
-                "--set", f"date={date.today().isoformat()}", "--set", f"by={by}"]
-    argv = ["record", _id(args, "spec", True), name, *_rec_fields(args)]
+                "--set", f"date={date.today().isoformat()}", "--set", f"by={by}",
+                *_override(args)]
+    argv = ["record", _id(args, "spec", True), name, *_rec_fields(args), *_override(args)]
     if args.get("supersede") is not None:
         if name != "branch":
             raise ToolArgs("`supersede` moves only `branch.work`")
@@ -436,15 +496,17 @@ def _preflight_record(args: dict, root: str) -> dict | None:
 WRITES: dict[str, tuple] = {
     "specs_create": (
         "Capture a new spec into plans/ (`name`, optional `title`, `subject`, `type`, `tags`, "
-        "`complexity`, `verification`); `sections` writes the first bodies in the same capture "
+        "`complexity`, `verification`, `team`, `area`); `sections` writes the first bodies in the same capture "
         "(`## Problem` among them), refused whole on a repeated or non-canonical heading.",
         _schema({"name": {"type": "string"}, "title": {"type": "string"},
                  "subject": {"type": "string"},
                  "type": {"type": "string"}, "tags": {"type": "string"},
+                 "team": {"type": "string", "description": "a team id of `specs.teams`"},
+                 "area": {"type": "string", "description": "an area id of `specs.areas`"},
                  "complexity": {"type": "string", "enum": ["low", "medium", "high", "xhigh"]},
                  "verification": {"type": "string",
                                   "enum": ["per-task", "per-section", "end-of-plan"]},
-                 "sections": SECTIONS},
+                 "sections": SECTIONS, **OVERRIDE},
                 ["name"]), _w_new, _w_new_stdin, None, None),
     "specs_section_write": (
         "Replace ONE section's body (`heading`, `body`; `scope` narrows ## Handoff to one block), "
@@ -468,7 +530,8 @@ WRITES: dict[str, tuple] = {
                  "by": {"type": "string", "enum": list(APPROVED_BY),
                         "description": "approved only: who decided (default human)"},
                  "supersede": {"type": "string",
-                               "description": "branch only: why the branch was rebuilt"}},
+                               "description": "branch only: why the branch was rebuilt"},
+                 **OVERRIDE},
                 ["spec", "name"]),
         _w_record, None, _gate_record, _preflight_record),
     "specs_task": (
