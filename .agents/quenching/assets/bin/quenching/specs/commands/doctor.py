@@ -40,7 +40,10 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  people: " + (", ".join(p["id"] for p in cfg.get("people", []))
                              if cfg.get("people") else "(none declared)"),
              "  teams: " + (", ".join(t["id"] for t in cfg.get("teams", []))
-                            if cfg.get("teams") else "(none declared)")]
+                            if cfg.get("teams") else "(none declared)"),
+             "  areas: " + (", ".join(f"{a['id']} ({a.get('team') or 'no team'})"
+                                      for a in cfg.get("areas", []))
+                            if cfg.get("areas") else "(none declared)")]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
     out.emit(args.json, {"ok": True, **front_fields(root), **cfg}, "\n".join(lines))
@@ -76,9 +79,10 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  path=CONFIG_FILE, key=key,
                                  remedy="compare it with the keys `cq config schema` lists, "
                                         "or remove it"))
-    # The directory of people and teams (`quenching.specs.directory`): the read kept what it
+    # The directory of people and teams (`quenching.specs.directory`) and the areas
+    # (`quenching.specs.areas`): the read kept what it
     # could and named the rest; every issue is a `warn`, the remedy is an edit of the file.
-    for issue in cfg.get("directoryIssues", []):
+    for issue in cfg.get("directoryIssues", []) + cfg.get("areaIssues", []):
         extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
                                  remedy=f"fix `specs.{issue['key']}` in the store branch's "

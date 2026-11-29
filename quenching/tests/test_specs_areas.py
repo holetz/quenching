@@ -5,6 +5,9 @@ inference, the effective scope, the verbs that write it, and the filters that re
 `team` falls back to the owning team of the area."""
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -20,6 +23,8 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     import _paths  # noqa: F401
 from quenching.specs.areas import (area_of_path, glob_match, infer_area, read_areas,
                                    resolve_person, scope_matches, spec_paths, spec_scope)
+from quenching.specs.commands.doctor import cmd_config, cmd_doctor
+from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 
 ANA = {"id": "ana", "name": "Ana Souza", "handles": {"github": "ana-gh"}, "roles": ["po"]}
@@ -211,6 +216,56 @@ class TheScope(unittest.TestCase):
         self.assertEqual("bia", resolve_person("@me", people, actor=BIA))
         self.assertEqual("zé", resolve_person("zé", people))
         self.assertIsNone(resolve_person("@me", people, actor=None))
+
+
+def run_verb(func, root: str, as_json: bool = False, **flags) -> tuple[int, str]:
+    """One `cmd_*` against `root`: its exit and its stdout."""
+    buf = io.StringIO()
+    args = argparse.Namespace(**{"json": as_json, "contract": None, **flags})
+    with contextlib.redirect_stdout(buf):
+        code = func(args, root, Emitter())
+    return code, buf.getvalue()
+
+
+class TheConfigAndDoctorVerbs(unittest.TestCase):
+    def test_config_shows_the_areas_and_their_team(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_repo(tmp, {"teams": [CORE], "areas": [CLI, KNOW]})
+            code, text = run_verb(cmd_config, root)
+            _, raw = run_verb(cmd_config, root, as_json=True)
+        self.assertEqual(0, code)
+        self.assertIn("areas: cli (core), knowledge (docs)", text)
+        self.assertEqual(["cli", "knowledge"], [a["id"] for a in json.loads(raw)["areas"]])
+
+    def test_config_says_none_declared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, text = run_verb(cmd_config, write_repo(tmp, {}))
+        self.assertIn("areas: (none declared)", text)
+
+    def test_doctor_turns_every_area_issue_into_a_warning(self):
+        declared = {"teams": [CORE, {**DOCS, "areas": ["specs", "ghost"]}],
+                    "areas": [CLI, CLI, {"id": "x"}, SPECS, {**KNOW, "team": "nobody"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            code, raw = run_verb(cmd_doctor, write_repo(tmp, declared), as_json=True)
+        found = [f for f in json.loads(raw)["findings"]
+                 if f["code"].startswith(("sp-area-", "sp-team-"))]
+        self.assertEqual(0, code)
+        self.assertEqual({"sp-area-duplicate-id", "sp-area-malformed", "sp-area-unknown-team",
+                          "sp-area-team-conflict", "sp-team-unknown-area"},
+                         {f["code"] for f in found})
+        self.assertEqual({"warn"}, {f["severity"] for f in found})
+        self.assertEqual({"specs.areas"}, {f["remedy"].split("`")[1] for f in found
+                                           if f["code"] != "sp-team-unknown-area"})
+        self.assertIn("specs.teams", next(f["remedy"] for f in found
+                                          if f["code"] == "sp-team-unknown-area"))
+
+    def test_doctor_is_silent_on_clean_areas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, raw = run_verb(cmd_doctor, write_repo(tmp, {"teams": [CORE, DOCS],
+                                                           "areas": [CLI, SPECS, KNOW]}),
+                              as_json=True)
+        self.assertFalse([f for f in json.loads(raw)["findings"]
+                          if f["code"].startswith(("sp-area-", "sp-team-"))])
 
 
 if __name__ == "__main__":

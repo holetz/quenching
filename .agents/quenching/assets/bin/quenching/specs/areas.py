@@ -71,7 +71,7 @@ def read_areas(values: dict, teams: list[dict]) -> tuple[list[dict], list[dict]]
             if area_id not in by_id:
                 issues.append(_issue("sp-team-unknown-area", f"team `{team['id']}` lists area "
                                      f"`{area_id}`, which `specs.areas` does not declare",
-                                     id=team["id"], area=area_id))
+                                     key="teams", id=team["id"], area=area_id))
                 continue
             listed.setdefault(area_id, []).append(team["id"])
     for area_id, owners in listed.items():
