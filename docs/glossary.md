@@ -43,7 +43,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - **OKF** — the fixed-shape `/docs/` knowledge bundle this plugin ships and validates.
 - **home** — a top-level folder of the bundle with one fixed purpose (`standards/`, `decisions/`, ...).
 - **mold** — the fixed shape a kind of file is minted from.
-- **harness** — `AGENTS.md` (legacy `CLAUDE.md`): a thin pointer into `/docs/`.
+- **harness** — two senses. In the field it is the whole environment around the model (instructions, state, verification, scope, session lifecycle; see [the harness map](documentation/harness-map.md)); in quenching a *harness file* is its instructions subsystem, `AGENTS.md` (legacy `CLAUDE.md`), a thin pointer into `/docs/`.
 - **moment** — the point on a spec's timeline a section is read at: decision, build or close.
 - **handoff** — a spec's `## Handoff` section, refreshed on four events so the next run resumes.
 - **sediment** — text that outlived the mechanism it described.
@@ -209,8 +209,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   attached) and read back with `cq specs artifact read`; a different fact from the `## Handoff`
   section above. `/quenching-specs handoff` (warm cache) and `/quenching-cache handoff` (expired) both
   write it through `cq specs handoff`.
-- **Harness** — the agent-facing instruction file of a repository (`AGENTS.md`, with legacy `CLAUDE.md`) that
-  point into `/docs/` instead of duplicating it.
+- **Harness** — the whole environment around the model, mapped on quenching's fronts in
+  [the harness map](documentation/harness-map.md); and the *harness file*, its instructions subsystem: `AGENTS.md`
+  (legacy `CLAUDE.md`), pointing into `/docs/`. The term is not renamed.
 - [**Impeccable**](standards/architecture/design-front.md) — optional screen-craft consumer that
   reads generated `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json` artifacts.
 - [**Integration branch**](standards/git/branching.md) — under the develop/main flow, `develop`:
