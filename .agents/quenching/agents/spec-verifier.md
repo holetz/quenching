@@ -123,7 +123,12 @@ matches. Without a worktree, `--worktree` is the base checkout itself.
    a manifest declares under `hooks`, `mcpServers` or `lspServers`; an agent without a `tools:` key
    counts as `added: ["*"]`, and a removed `permissions.deny` or `disallowedTools` entry appears as
    `kind: deny` with the removed entries in `added`. What the audit does not understand fails closed
-   as `kind: unknown`: a line removed or rewritten in any of that surface (`(removed or rewritten lines)`), any symlink the
+   as `kind: unknown`. A plugin or marketplace manifest is read as JSON: an edit that changes only the
+   value of a prose key at an exact path (`description`, `version`, `keywords`, `author`, `license`,
+   `homepage`, `repository`, `category` at the top and in `plugins[i]`; a marketplace's `owner` and
+   `metadata.description`/`metadata.version`) adds no entry; a key added or removed, any other key, a
+   reordered `plugins[]` or JSON that does not parse on either side is read by line, as below. `.mcp.json`,
+   `.lsp.json`, settings, hooks and CI stay read by line. The fail-closed kinds: a line removed or rewritten in any of that surface (`(removed or rewritten lines)`), any symlink the
    branch adds or repoints at any path (`(symlink)`, its target never read), a changed surface path with no
    `+`/`-` line read — a mode flip, an empty file, a diff `.gitattributes` marks binary (`(no line read)`), any other frontmatter key added, removed or changed (its name in `added`), a
    changed frontmatter it cannot read whole (`(unparsed frontmatter)`), and a deleted settings file,
