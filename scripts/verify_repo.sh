@@ -297,6 +297,12 @@ INTEGRATIONS_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no 
 # `$BASH` is the shell running this gate: a bare `bash` may be another one (WSL's launcher on Windows).
 run_check "citation checks" \
   "$BASH" quenching/assets/checks/citation-check.sh
+# The CI `functional` job runs these two zero-cost modes (no `claude` session); the local gate must
+# not pass what the CI refuses, so every scope runs them.
+run_check "functional-checks selfcheck" \
+  "$BASH" quenching/assets/checks/functional-checks.sh --selfcheck
+run_check "functional-checks selftest" \
+  "$BASH" quenching/assets/checks/functional-checks.sh --selftest
 if [ "$RUN_SITE" = 1 ]; then
   run_check "documentation site source" \
     python3 quenching/assets/bin/cq knowledge site-source docs site-source --write
