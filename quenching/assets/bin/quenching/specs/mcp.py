@@ -140,7 +140,9 @@ def _scope(args: dict) -> list[str]:
 def _list(args: dict) -> list[str]:
     argv = ["list", "--lean"]
     phase = _choice(args, "phase", PHASES)
-    return argv + (["--phase", phase] if phase else []) + _scope(args) + _contract(args)
+    plan = [arg for key in PLAN for arg in (f"--{key}", _text(args, key)) if _text(args, key)]
+    return (argv + (["--phase", phase] if phase else []) + _scope(args) + plan
+            + _contract(args))
 
 
 def _status(args: dict) -> list[str]:
@@ -210,6 +212,10 @@ SCOPE = {"team": {"type": "string", "description": "only the specs of this team 
                                                     "or @me)"},
          "assignee": {"type": "string", "description": "only the specs assigned to this person "
                                                        "(id, handle or @me)"}}
+PLAN = {"iteration": {"type": "string", "description": "only the specs committed to this iteration "
+                                                   "id (@current: any current iteration)"},
+        "milestone": {"type": "string", "description": "only the specs that deliver this "
+                                                       "milestone id"}}
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},
         "offset": {"type": "integer", "minimum": 0, "description": "rows to skip"}}
@@ -223,8 +229,10 @@ SECTIONS = {"type": "array", "minItems": 1, "maxItems": MAX_SECTIONS,
 TOOLS: dict[str, tuple] = {
     "specs_list": (
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
-        "`team`, `area`, `owner`, `assignee` narrow it to a scope and add it to each row.",
-        _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE, **SCOPE, **CONTRACT}),
+        "`team`, `area`, `owner`, `assignee` narrow it to a scope, `iteration`, `milestone` to a "
+        "plan, and add both to each row.",
+        _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE, **SCOPE, **PLAN,
+                 **CONTRACT}),
         _list,
         "specs"),
     "specs_status": (

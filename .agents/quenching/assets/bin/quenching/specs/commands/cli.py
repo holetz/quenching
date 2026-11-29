@@ -126,6 +126,9 @@ def _add_read(sub) -> None:
     sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
                     help="rows to skip")
     _add_scope_filters(sp)
+    sp.add_argument("--iteration", help="only the specs committed to this iteration id "
+                                        "(@current: any iteration current today)")
+    sp.add_argument("--milestone", help="only the specs that deliver this milestone id")
     _add_contract(sp)
 
     sp = add_json(sub.add_parser("status", help="one spec's sections, stage, tasks, gates — "

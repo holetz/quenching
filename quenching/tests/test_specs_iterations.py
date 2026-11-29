@@ -24,6 +24,7 @@ from quenching.specs import activity
 from quenching.specs import iterations as iterations_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import plan as plan_mod
+from quenching.specs.commands import read as read_mod
 from quenching.specs.commands.doctor import cmd_config, cmd_doctor
 from quenching.specs.commands.output import Emitter
 from quenching.specs import contract
@@ -270,6 +271,7 @@ class Fixture(unittest.TestCase):
 
     def patches(self):
         yield (plan_mod, "open_backend"), {"return_value": (self.backend, None)}
+        yield (read_mod, "open_backend"), {"return_value": (self.backend, None)}
         yield (iterations_mod, "today"), {"return_value": TODAY}
 
     def run_field(self, field: str, value=None, spec="1", **flags) -> tuple[int, dict]:
@@ -413,6 +415,68 @@ class TheReadVerbs(ThreeSpecs):
         from quenching.mcp.catalog import CATALOG
         self.assertEqual({"read"}, {CATALOG[f"specs_{v}"].cls for v in ("iterations",
                                                                          "milestones")})
+
+
+class TheFilters(ThreeSpecs):
+    def listing(self, **flags) -> dict:
+        args = {"phase": None, "lean": False, "full": False, "limit": None, "offset": None,
+                "contract": None, "team": None, "area": None, "owner": None, "assignee": None,
+                "iteration": None, "milestone": None, **flags}
+        code, raw = run_verb(read_mod.cmd_list, self.root, as_json=True, **args)
+        self.assertEqual(0, code)
+        return json.loads(raw)
+
+    def ids(self, **flags) -> list:
+        return [r["id"] for r in self.listing(**flags)["specs"]]
+
+    def test_each_filter_narrows_the_lean_and_the_full_listing(self):
+        for full in (False, True):
+            with self.subTest(full=full):
+                self.assertEqual([1, 2, 3], self.ids(full=full))
+                self.assertEqual([2], self.ids(full=full, iteration="s1"))
+                self.assertEqual([2], self.ids(full=full, milestone="r1"))
+                self.assertEqual([2, 3], self.ids(full=full, iteration="@current"))
+                self.assertEqual([3], self.ids(full=full, iteration="@current", team="docs"))
+                self.assertEqual([], self.ids(full=full, iteration="s2"))
+
+    def test_the_rows_carry_the_plan_and_the_count_is_the_filtered_total(self):
+        full = self.listing(full=True)
+        self.assertEqual([(None, None), ("s1", "r1"), ("d1", None)],
+                         [(r["iteration"], r["milestone"]) for r in full["specs"]])
+        lean = self.listing(iteration="@current", limit=1)
+        self.assertEqual((2, [2], "s1", "core"), (lean["count"], [r["id"] for r in lean["specs"]],
+                                                  lean["specs"][0]["iteration"],
+                                                  lean["specs"][0]["team"]))
+        self.assertNotIn("iteration", self.listing()["specs"][0])
+
+    def test_the_contract_validates_every_listing(self):
+        for flags in ({}, {"full": True}, {"iteration": "s1"}):
+            with self.subTest(**flags):
+                payload = self.listing(contract="management/v1", **flags)
+                self.assertEqual([], contract.validate(payload, "specList"))
+
+    def test_status_carries_the_plan_in_the_contract(self):
+        code, raw = run_verb(read_mod.cmd_status, self.root, as_json=True, spec="2", epic=None,
+                             no_fetch=False, contract="management/v1")
+        payload = json.loads(raw)
+        self.assertEqual((0, []), (code, contract.validate(payload, "specStatus")))
+        self.assertEqual(("s1", "2026-11-16", "2026-11-29", "current", "core", "r1",
+                          "2026-12-15"),
+                         tuple(payload[k] for k in ("iteration", "iterationStart",
+                                                    "iterationEnd", "iterationState",
+                                                    "iterationTeam", "milestone",
+                                                    "milestoneDue")))
+        _, text = run_verb(read_mod.cmd_status, self.root, spec="2", epic=None, no_fetch=False)
+        self.assertIn("plan: iteration s1 (2026-11-16..2026-11-29, current) · milestone r1 "
+                      "(due 2026-12-15)", text)
+
+    def test_the_mcp_list_tool_takes_the_filters(self):
+        from quenching.specs.mcp import TOOLS
+        _, schema, build, _ = TOOLS["specs_list"]
+        self.assertTrue({"iteration", "milestone"} <= set(schema["properties"]))
+        self.assertEqual(["list", "--lean", "--team", "core", "--iteration", "@current",
+                          "--milestone", "r1"],
+                         build({"team": "core", "iteration": "@current", "milestone": "r1"}))
 
 
 if __name__ == "__main__":
