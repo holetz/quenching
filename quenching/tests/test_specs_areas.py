@@ -27,7 +27,9 @@ from quenching.specs.commands.doctor import cmd_config, cmd_doctor
 from quenching.specs.commands.output import Emitter
 from quenching.specs import activity
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs import contract
 from quenching.specs.commands import create as create_mod
+from quenching.specs.commands import read as read_mod
 from quenching.specs.commands import scope as scope_mod
 from quenching.specs.config import load_config
 
@@ -286,7 +288,7 @@ class Fixture(unittest.TestCase):
         self.root = write_repo(self.tmp.name, DIRECTORY)
         self.backend = MemoryBackend()
         self.backend.create_spec("plans", DOC)
-        for module in (scope_mod, create_mod):
+        for module in (scope_mod, create_mod, read_mod):
             patcher = mock.patch.object(module, "open_backend",
                                         return_value=(self.backend, None))
             patcher.start()
@@ -404,6 +406,86 @@ class TheCapture(Fixture):
         self.assertTrue({"team", "area"} <= set(schema["properties"]))
         self.assertEqual(["new", "x", "--team", "core", "--area", "cli"],
                          build({"name": "x", "team": "core", "area": "cli"}))
+
+
+def _with(doc: str, line: str) -> str:
+    head, rest = doc.split("\n---\n", 1)
+    return f"{head}\n{line}\n---\n{rest}"
+
+
+class TheReads(Fixture):
+    """Spec 1 infers `knowledge` (team docs); 2 declares team core and owner ana; 3 sits in
+    `specs` (team core) with bia assigned."""
+
+    def setUp(self):
+        super().setUp()
+        self.backend.create_spec("plans", _with(DOC.replace("docs/standards/a.md, docs/b.md",
+                                                            "README.md"),
+                                                "team: core\nowner: ana"))
+        self.backend.create_spec("plans", _with(DOC.replace(
+            "docs/standards/a.md, docs/b.md", "quenching/assets/bin/quenching/specs/x.py"),
+            'assignees: ["bia"]'))
+
+    def listing(self, **flags) -> dict:
+        args = {"phase": None, "lean": False, "full": False, "limit": None, "offset": None,
+                "contract": None, "team": None, "area": None, "owner": None, "assignee": None,
+                **flags}
+        code, raw = run_verb(read_mod.cmd_list, self.root, as_json=True, **args)
+        self.assertEqual(0, code)
+        return json.loads(raw)
+
+    def ids(self, **flags) -> list:
+        return [r["id"] for r in self.listing(**flags)["specs"]]
+
+    def test_each_filter_narrows_the_lean_and_the_full_listing(self):
+        for full in (False, True):
+            with self.subTest(full=full):
+                self.assertEqual([1, 2, 3], self.ids(full=full))
+                self.assertEqual([2, 3], self.ids(full=full, team="core"))
+                self.assertEqual([1], self.ids(full=full, area="knowledge"))
+                self.assertEqual([2], self.ids(full=full, owner="ana-gh"))
+                self.assertEqual([3], self.ids(full=full, assignee="bia"))
+                self.assertEqual([], self.ids(full=full, team="core", area="knowledge"))
+
+    def test_the_me_filter_is_the_actor(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            self.assertEqual([2], self.ids(owner="@me"))
+
+    def test_the_rows_carry_the_scope_and_the_count_is_the_filtered_total(self):
+        full = self.listing(full=True)
+        self.assertEqual(("docs", "area", "knowledge", "inferred"),
+                         tuple(full["specs"][0][k] for k in ("team", "teamVia", "area",
+                                                             "areaVia")))
+        lean = self.listing(team="core", limit=1)
+        self.assertEqual((2, [2], 1), (lean["count"], [r["id"] for r in lean["specs"]],
+                                       lean["nextOffset"]))
+        self.assertEqual("core", lean["specs"][0]["team"])
+        self.assertNotIn("team", self.listing()["specs"][0])
+
+    def test_the_contract_validates_every_listing(self):
+        for flags in ({}, {"full": True}, {"team": "core"}):
+            with self.subTest(**flags):
+                payload = self.listing(contract="management/v1", **flags)
+                self.assertEqual([], contract.validate(payload, "specList"))
+
+    def test_status_carries_the_scope_in_the_contract(self):
+        code, raw = run_verb(read_mod.cmd_status, self.root, as_json=True, spec="3", epic=None,
+                             no_fetch=False, contract="management/v1")
+        payload = json.loads(raw)
+        self.assertEqual(0, code)
+        self.assertEqual([], contract.validate(payload, "specStatus"))
+        self.assertEqual(("core", "area", "specs", "inferred", ["bia"], []),
+                         tuple(payload[k] for k in ("team", "teamVia", "area", "areaVia",
+                                                    "assignees", "areaCandidates")))
+        _, text = run_verb(read_mod.cmd_status, self.root, spec="3", epic=None, no_fetch=False)
+        self.assertIn("scope: team core (area) · area specs (inferred) · assignees bia", text)
+
+    def test_the_mcp_list_tool_takes_the_filters(self):
+        from quenching.specs.mcp import TOOLS
+        _, schema, build, _ = TOOLS["specs_list"]
+        self.assertTrue({"team", "area", "owner", "assignee"} <= set(schema["properties"]))
+        self.assertEqual(["list", "--lean", "--team", "core", "--owner", "@me"],
+                         build({"team": "core", "owner": "@me"}))
 
 
 if __name__ == "__main__":

@@ -127,10 +127,20 @@ def _contract(args: dict) -> list[str]:
     return ["--contract", name] if name else []
 
 
+def _scope(args: dict) -> list[str]:
+    """The scope filters of `specs_list` and `specs_next` (spec 752), as CLI flags."""
+    argv = []
+    for key in SCOPE:
+        value = _text(args, key)
+        if value:
+            argv += [f"--{key}", value]
+    return argv
+
+
 def _list(args: dict) -> list[str]:
     argv = ["list", "--lean"]
     phase = _choice(args, "phase", PHASES)
-    return argv + (["--phase", phase] if phase else []) + _contract(args)
+    return argv + (["--phase", phase] if phase else []) + _scope(args) + _contract(args)
 
 
 def _status(args: dict) -> list[str]:
@@ -191,6 +201,12 @@ SPEC = {"type": ["string", "integer"], "description": "the spec id"}
 CONTRACT = {"contract": {"type": "string", "enum": list(CONTRACTS),
                          "description": "add the contract's envelope (`schema`, `version`, `kind`) "
                                         "to the same payload"}}
+SCOPE = {"team": {"type": "string", "description": "only the specs of this team id"},
+         "area": {"type": "string", "description": "only the specs of this area id"},
+         "owner": {"type": "string", "description": "only the specs this person owns (id, handle "
+                                                    "or @me)"},
+         "assignee": {"type": "string", "description": "only the specs assigned to this person "
+                                                       "(id, handle or @me)"}}
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},
         "offset": {"type": "integer", "minimum": 0, "description": "rows to skip"}}
@@ -203,8 +219,10 @@ SECTIONS = {"type": "array", "minItems": 1, "maxItems": MAX_SECTIONS,
 # name -> (description, input schema, argv builder, paged payload key or None)
 TOOLS: dict[str, tuple] = {
     "specs_list": (
-        "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts.",
-        _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE, **CONTRACT}), _list,
+        "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
+        "`team`, `area`, `owner`, `assignee` narrow it to a scope and add it to each row.",
+        _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE, **SCOPE, **CONTRACT}),
+        _list,
         "specs"),
     "specs_status": (
         "One spec's derived stage, section states, task progress, records and ready gate. "

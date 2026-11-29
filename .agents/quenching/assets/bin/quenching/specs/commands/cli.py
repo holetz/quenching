@@ -102,6 +102,15 @@ def _add_contract(sp) -> None:
                          "to the same payload; every other key is unchanged")
 
 
+def _add_scope_filters(sp) -> None:
+    """The four scope filters `list` and `next --front` share (spec 752)."""
+    sp.add_argument("--team", help="only the specs whose effective team is this team id")
+    sp.add_argument("--area", help="only the specs whose effective area is this area id")
+    sp.add_argument("--owner", help="only the specs this person owns (id, handle or @me)")
+    sp.add_argument("--assignee", help="only the specs assigned to this person (id, handle "
+                                       "or @me)")
+
+
 def _add_read(sub) -> None:
     sp = add_json(sub.add_parser("list", help="every spec, by folder and derived stage"))
     sp.add_argument("--phase", choices=list(PHASES),
@@ -116,6 +125,7 @@ def _add_read(sub) -> None:
                          "absent, every row is listed")
     sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
                     help="rows to skip")
+    _add_scope_filters(sp)
     _add_contract(sp)
 
     sp = add_json(sub.add_parser("status", help="one spec's sections, stage, tasks, gates — "

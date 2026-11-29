@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.2.0",
+  "x-version": "1.3.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -57,7 +57,9 @@
         "workItemType": {"type": ["string", "null"]},
         "unreadable": {"type": ["string", "null"]},
         "team": {"type": ["string", "null"], "description": "team id (spec 752)"},
+        "teamVia": {"type": ["string", "null"], "description": "where `team` comes from: declared, area or subject (spec 752)"},
         "area": {"type": ["string", "null"], "description": "area id (spec 752)"},
+        "areaVia": {"type": ["string", "null"], "description": "where `area` comes from: declared or inferred (spec 752)"},
         "owner": {"type": ["string", "null"], "description": "person id (spec 752)"},
         "assignees": {"type": "array", "items": {"type": "string"}, "description": "person ids (spec 752)"},
         "iteration": {"type": ["string", "null"], "description": "iteration id (spec 753)"},
@@ -112,7 +114,14 @@
         "path": {"type": "string"},
         "claim": {"type": ["object", "null"]},
         "level": {"type": "string"},
-        "composition": {"type": "object"}
+        "composition": {"type": "object"},
+        "team": {"type": ["string", "null"], "description": "team id (spec 752)"},
+        "teamVia": {"type": ["string", "null"], "description": "where `team` comes from: declared, area or subject (spec 752)"},
+        "area": {"type": ["string", "null"], "description": "area id (spec 752)"},
+        "areaVia": {"type": ["string", "null"], "description": "where `area` comes from: declared or inferred (spec 752)"},
+        "areaCandidates": {"type": "array", "items": {"type": "string"}, "description": "the areas tied when none was inferred (spec 752)"},
+        "owner": {"type": ["string", "null"], "description": "person id (spec 752)"},
+        "assignees": {"type": "array", "items": {"type": "string"}, "description": "person ids (spec 752)"}
       },
       "additionalProperties": true
     },

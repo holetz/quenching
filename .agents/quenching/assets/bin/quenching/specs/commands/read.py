@@ -11,8 +11,11 @@ import os
 from quenching.common.config import load_config
 from quenching.common.io import write_text
 from quenching.specs import claims
+from quenching.specs.areas import resolve_person, scope_matches, spec_scope
 from quenching.specs.backends import open_backend
+from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
+from quenching.specs.directory import resolve_actor
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
@@ -59,15 +62,48 @@ def _window(items: list, args) -> tuple[list, dict]:
                     "nextOffset": end if end < len(items) else None}
 
 
+SCOPE_FILTERS = ("team", "area", "owner", "assignee")
+SCOPE_ROW = ("team", "teamVia", "area", "areaVia", "owner", "assignees")
+
+
+def scope_filters(args, root: str, cfg: dict) -> dict:
+    """The `--team/--area/--owner/--assignee` the caller gave, a person as its directory id
+    (`@me` is the resolved actor); empty when none narrows. `next --front` shares it."""
+    given = {k: getattr(args, k, None) for k in SCOPE_FILTERS}
+    given = {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
+    if not given:
+        return {}
+    people = cfg.get("people") or []
+    actor = resolve_actor(root, cfg)["actor"] if "@me" in given.values() else None
+    for key in ("owner", "assignee"):
+        if key in given:
+            given[key] = resolve_person(given[key], people, actor) or "@me"
+    return given
+
+
+def scope_row(scope: dict) -> dict:
+    return {k: scope[k] for k in SCOPE_ROW}
+
+
 def cmd_list(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
     phase = getattr(args, "phase", None)
+    cfg = load_specs_config(root)
+    flt = scope_filters(args, root, cfg)
     # `--json` is lean unless `--full` asks for the document-derived shape: the full front is
     # megabytes, and the MCP's `specs_list` is already lean.
     if getattr(args, "lean", False) or (args.json and not getattr(args, "full", False)):
         listed = backend.list_specs(phase, lean=True)
+        scopes: dict = {}
+        if flt:
+            # The native index carries no frontmatter: a scope filter reads the documents.
+            batch = backend.read_specs([s["id"] for s in listed])
+            for s in listed:
+                info = batch.get(str(s["id"])) or derive_info(s, "")
+                scopes[s["id"]] = spec_scope(info, cfg)
+            listed = [s for s in listed if scope_matches(scopes[s["id"]], **flt)]
         total = len(listed)
         listed, page = _window(listed, args)
         snap = claims.snapshot(root) if listed else None
@@ -77,6 +113,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "records": s.get("records", []),
             "claim": claims.reading(snap, s["id"], s["phase"] == "archive"),
             **epic_meta(s["id"], {"epic": s.get("epic"), "workItemType": s.get("workItemType")}),
+            **(scope_row(scopes[s["id"]]) if flt else {}),
         } for s in listed]
         unavailable = ["date", "stage", "outcome", "verification",
                        "ready", "sections", "tasks", "unreadable"]
@@ -93,11 +130,17 @@ def cmd_list(args, root: str, out: Emitter) -> int:
         print(f"  unavailable: {', '.join(unavailable)}")
         return 0
     specs = backend.list_specs(phase)
+    if flt:
+        # Filtered before the page is cut, so `count` and `nextOffset` describe the scope.
+        batch = backend.read_specs([s["id"] for s in specs])
+        specs = [s for s in specs if scope_matches(spec_scope(
+            batch.get(str(s["id"])) or derive_info(s, ""), cfg), **flt)]
     total = len(specs)
     specs, page = _window(specs, args)
     rows = []
     # ONE batched read for the whole front: `read_spec` per spec re-lists the store each time.
-    batch = backend.read_specs([s["id"] for s in specs])
+    if not flt:
+        batch = backend.read_specs([s["id"] for s in specs])
     for s in specs:
         # ASKED OF THE BACKEND, never of the path. This was the last command reading
         # `read_text(s["path"])` directly, which worked only because the files backend's
@@ -130,6 +173,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "tasks": {"checked": checked, "blocked": blocked, "total": total},
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
+            **scope_row(spec_scope(info, cfg)),
         })
     if args.json:
         obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
@@ -152,8 +196,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             blk = f" · {r['tasks']['blocked']} blocked" if r["tasks"]["blocked"] else ""
             oc = f" · {r['outcome']}" if r["outcome"] else ""
             un = f" · {r['unreadable']} (nothing derived)" if r["unreadable"] else ""
+            team = f" · {r['team']}" if r["team"] else ""
             print(f"    {r['date']}  {str(r['id']):<8} {r['title'][:44]:<44} "
-                  f"[{r['stage']}]{prog}{blk}{oc}{un}")
+                  f"[{r['stage']}]{prog}{blk}{oc}{team}{un}")
     return 0
 
 
@@ -222,6 +267,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
                 for h in canonical_headings()]
     records = spec_records(info["frontmatter"])
+    scope = spec_scope(info, load_specs_config(root))
     obj = {
         "ok": True, "id": info["id"], "title": info["frontmatter"].get("title", ""),
         # The one line that answers "what is this spec" without opening it.
@@ -242,6 +288,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
                   "commits": [{"id": t["id"], "commit": t["commit"]}
                               for t in info["tasks"] if t["commit"]]},
         "promote": gates,
+        # Who answers for it and where it sits — declared, or derived (spec 752).
+        **scope_row(scope), "areaCandidates": scope["areaCandidates"],
         "path": display_locator(info["path"], root),
         "pending": _pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
@@ -261,6 +309,14 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     print(f"{info['id']} — {obj['title']}")
     print(f"  {obj['path']}  [{info['stage']}]  "
           f"verification: {info['verification']}")
+    held_scope = [f"{k} {scope[k]}" + (f" ({scope[k + 'Via']})" if scope.get(k + "Via") else "")
+                  for k in ("team", "area", "owner") if scope[k]]
+    if scope["assignees"]:
+        held_scope.append(f"assignees {', '.join(scope['assignees'])}")
+    if held_scope:
+        print(f"  scope: {' · '.join(held_scope)}")
+    elif scope["areaCandidates"]:
+        print(f"  scope: area undecided between {', '.join(scope['areaCandidates'])}")
     if total:
         print(f"  tasks: {checked}/{total} complete" +
               (f" · {blocked} blocked" if blocked else ""))
