@@ -1,7 +1,7 @@
 // The plugin's only child process: `cq config show --effective --json`, by fixed argv and without a
 // shell. Discovery and launch are cut from integrations/opencode-vitrine/src/cq.ts, without the
 // remote release, the deploy, `git` or any other verb: `QUENCHING_CQ`, then this checkout's own
-// `quenching/assets/bin/cq`, then `cq` on PATH. Never the open project's `.agents/quenching/bin/cq`:
+// `quenching/assets/bin/cq`, then `cq` on PATH. Never the launcher the open project deploys:
 // a hostile repository could plant it.
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
