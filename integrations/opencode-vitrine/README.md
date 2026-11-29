@@ -61,7 +61,7 @@ Which `cq` answers:
 
 | Use | Order |
 | --- | --- |
-| spec reads and the Board | the target's `.agents/quenching/bin/cq`, then `QUENCHING_CQ`, then the plugin's checkout, then `PATH` |
+| spec reads and the Board | `QUENCHING_CQ`, then the plugin's checkout, then `PATH`; never the target's own `.agents/quenching/bin/cq` |
 | available version and the deploy | `QUENCHING_CQ`; the target's own tree when the target is this source repository; the latest remote release through `uvx`; the plugin's checkout; `PATH` |
 
 **The deploy comes from the latest release by default.** The available version is the highest

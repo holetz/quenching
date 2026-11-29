@@ -63,9 +63,8 @@ defaults below without `cq`):
 | `shared.quota.intervalSeconds` | `300` | how long one reading is reused; never under 60 (a machine key) |
 | `shared.quota.showSonnet` | `true` | the detail lists the Sonnet and Opus weekly windows |
 
-The `cq` that answers is the project's `.agents/quenching/bin/cq` (found walking up from the
-session's directory), then `QUENCHING_CQ`, then this checkout's `quenching/assets/bin/cq`, then `cq`
-on `PATH` — always with the fixed argv above and no shell.
+The `cq` that answers is `QUENCHING_CQ`, then this checkout's `quenching/assets/bin/cq`, then `cq`
+on `PATH` — never the open project's `.agents/quenching/bin/cq`, which a hostile repository could plant — always with the fixed argv above and no shell.
 
 ## Install
 

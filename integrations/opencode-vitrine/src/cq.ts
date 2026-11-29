@@ -15,7 +15,7 @@ export type Launch = {
   prefix: string[]
   verbatim?: boolean
   file?: string
-  source: "env" | "project" | "source" | "remote" | "plugin" | "path"
+  source: "env" | "source" | "remote" | "plugin" | "path"
   /** A tag de release que um lançamento `remote` executa; é também a versão que ele oferece. */
   tag?: string
 }
@@ -202,12 +202,6 @@ function fromEnv(): string | undefined {
   return value && existsSync(value) ? value : undefined
 }
 
-async function projectCq(root: string | undefined): Promise<Launch | undefined> {
-  if (!root) return undefined
-  const local = join(root, ".agents/quenching/bin/cq")
-  return existsSync(local) ? launchFile(local, "project") : undefined
-}
-
 function pathCq(): Launch {
   return WINDOWS ? viaCmd("cq", "path") : { command: "cq", prefix: [], source: "path" }
 }
@@ -311,14 +305,15 @@ export async function toolCq(root?: string): Promise<Launch> {
 }
 
 /**
- * O `cq` do repositório quando existe; senão o local. As leituras nunca vão ao remoto: um
+ * O `cq` local (`QUENCHING_CQ`, o checkout do plugin, o PATH), nunca o do repositório aberto: um repositório
+ * hostil poderia plantá-lo. As leituras nunca vão ao remoto: um
  * `uvx` por leitura estouraria o orçamento de carga do painel.
  */
 export async function cqBinary(cwd: string): Promise<{ launch: Launch; root?: string }> {
   const hit = binaries.get(cwd)
   if (hit && Date.now() - hit.at < 60_000) return hit.value
   const root = await mainRoot(cwd)
-  const value = { launch: (await projectCq(root)) ?? (await localCq()), root }
+  const value = { launch: await localCq(), root }
   binaries.set(cwd, { at: Date.now(), value })
   return value
 }
