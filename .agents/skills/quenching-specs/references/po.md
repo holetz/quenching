@@ -63,10 +63,11 @@ The mode in the input picks it; with none, the request's words do:
 
 A request that fits two is asked on a decision sheet
 ([questions.md](.agents/quenching/references/specs-develop/questions.md) §The four shared mechanics
-§1), option A recommended. Load the chosen section:
+§1), option A recommended. Load the chosen section, the row's own heading in place of
+§Deadlines:
 
 ```text
-components_read(verb="read", path=".agents/skills/quenching-specs/references/po/playbooks.md", sections=["§<the playbook>"])
+components_read(verb="read", path=".agents/skills/quenching-specs/references/po/playbooks.md", sections=["§Deadlines"])
 ```
 **Done when:** exactly one playbook is loaded.
 
