@@ -153,6 +153,59 @@ class ReconcileReleasesTheSlot(Reconcile):
         self.assertEqual(state["state"], "free")
         self.assertIsNone(state["branch"])
 
+    def test_a_slot_the_archive_loop_released_is_not_released_twice(self):
+        slot = self.slot()
+        self.spec()
+        payload = self.run_reconcile(write=True)
+        self.assertTrue(payload["specs"][0]["slot"]["released"], payload)
+        self.assertEqual([], payload["slots"]["released"], slot)
+
+    def slot(self):
+        self.git("checkout", "-q", "main")
+        slot = os.path.join(os.path.dirname(self.root),
+                            os.path.basename(self.root) + "-slot-1")
+        self.addCleanup(shutil.rmtree, slot, True)
+        self.git("worktree", "add", "-q", "--lock", "--reason", "quenching: 1 · s · h · d",
+                 slot, "plan/1-x")
+        return slot
+
+    def archived(self, *, merged=True):
+        spec_id = self.spec(merged=merged)
+        self.backend.move_spec({"id": spec_id}, "archive")
+        return spec_id
+
+    def test_a_spec_archived_before_the_run_gives_its_slot_back(self):
+        from quenching.git import slots
+
+        slot = self.slot()
+        spec_id = self.archived()
+        payload = self.run_reconcile(write=True)
+        self.assertEqual([], payload["specs"])
+        row = payload["slots"]["released"][0]
+        self.assertEqual(("released", str(spec_id), []),
+                         (row["action"], row["spec"], row["blockers"]), row)
+        self.assertEqual(os.path.realpath(slot), os.path.realpath(row["path"]))
+        self.assertEqual("free", slots.survey(self.root)["slots"][0]["state"])
+
+    def test_without_write_the_archived_holder_slot_stays_held(self):
+        from quenching.git import slots
+
+        self.slot()
+        self.archived()
+        row = self.run_reconcile()["slots"]["released"][0]
+        self.assertEqual("would-release", row["action"])
+        self.assertEqual("held", slots.survey(self.root)["slots"][0]["state"])
+
+    def test_an_unmerged_archived_holder_keeps_its_slot(self):
+        from quenching.git import slots
+
+        self.slot()
+        self.archived(merged=False)
+        row = self.run_reconcile(write=True)["slots"]["released"][0]
+        self.assertEqual("kept", row["action"])
+        self.assertIn("unmerged-head", row["blockers"])
+        self.assertEqual("held", slots.survey(self.root)["slots"][0]["state"])
+
     def test_a_spec_built_outside_a_slot_releases_nothing(self):
         self.spec()
         self.assertIsNone(self.run_reconcile(write=True)["specs"][0]["slot"])
