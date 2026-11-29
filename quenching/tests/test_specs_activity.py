@@ -241,6 +241,16 @@ class TheReadVerb(FeedStore):
         self.assertEqual(0, self.payload(since="2999-01-01")["count"])
         self.assertEqual(0, self.payload(since="2000-01-01", until="2000-12-31")["count"])
 
+    def test_the_actor_filter_takes_a_handle_or_me_like_the_other_person_filters(self):
+        cfg = {"teams": [], "people": [ANA]}
+        with mock.patch("quenching.specs.config.load_config", return_value=cfg):
+            self.assertEqual([1], [e["spec"] for e in self.payload(actor="ana-gh")["events"]])
+            with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+                self.assertEqual([1], [e["spec"] for e in self.payload(actor="@me")["events"]])
+            with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "nobody"}):
+                code, raw = run_activity(self.backend.repo_root, actor="@me")
+        self.assertEqual((2, "sp-unknown-person"), (code, json.loads(raw)["code"]))
+
     def test_a_team_also_matches_its_members_by_the_directory(self):
         with mock.patch("quenching.specs.config.load_config",
                         return_value={"teams": [{"id": "web", "members": ["ana"]}]}):

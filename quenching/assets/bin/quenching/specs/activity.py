@@ -248,7 +248,7 @@ def activity_payload(root: str, *, since: str | None = DEFAULT_SINCE, until: str
                      limit: int | None = None, now: datetime | None = None) -> tuple[dict, dict]:
     """`(payload, refusal)` — the one reader `cq specs activity`, the MCP tool and the portal
     share: `{ok, since, until, count, skipped, events}`, oldest first, `limit` keeping the
-    newest."""
+    newest. `actor` is a person id, a handle or `@me`, resolved as the other person filters."""
     from quenching.specs.backends import open_backend
     from quenching.specs.backends.base import BackendRefusal
     now = now or now_utc()
@@ -271,10 +271,20 @@ def activity_payload(root: str, *, since: str | None = DEFAULT_SINCE, until: str
     except BackendRefusal as exc:
         return {}, exc.err
     members = None
-    if team:
+    if team or actor:
         from quenching.specs.config import load_config
-        members = {m for t in load_config(root)["teams"] if t["id"] == team
-                   for m in t["members"]}
+        cfg = load_config(root)
+    if team:
+        members = {m for t in cfg["teams"] if t["id"] == team for m in t["members"]}
+    if actor:
+        from quenching.specs.areas import resolve_person
+        from quenching.specs.directory import resolve_actor
+        me = resolve_actor(root, cfg)["actor"] if actor.strip() == "@me" else None
+        actor = resolve_person(actor, cfg["people"], me)
+        if actor is None:
+            return {}, {"code": "sp-unknown-person", "exit": 2,
+                        "message": "`--actor @me` needs a current actor: no person of the "
+                                   "directory matches this identity — set QUENCHING_ACTOR"}
     rows = filter_events(events, since=low, until=high, spec=spec, actor=actor, team=team,
                          area=area, kind=kind, members=members)
     if limit is not None and limit >= 0:
