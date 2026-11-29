@@ -1,0 +1,182 @@
+"""The management activity feed — append-only events kept inside the spec store.
+
+`cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
+history is no trail. The store's one write path (`GitBackend._store`) therefore records its own
+events, derived from what each write changes, under
+
+    specs/events/<YYYY-MM-DD>/<writer>.jsonl
+
+one JSON object per line. `writer` is a token per clone, the unit that serialises writes, so two
+writers never append to the same file; the day comes from the event's UTC `at`, so a read over a
+period loads only the days it asks for.
+
+An event is `{id, at, kind, spec, actor, via, fields, team?, area?}`. `kind` is the verb (`VERBS`);
+`fields` names the frontmatter keys or headings that changed, never their values or bodies;
+`actor` is a directory person id or null. No event carries an e-mail or a section body.
+
+Stdlib only: the backend imports this module on every write."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import datetime, timedelta, timezone
+
+EVENTS_DIR = "specs/events"
+VERBS = ("create", "section", "record", "field", "link", "archive", "restore", "remove")
+# Frontmatter keys stamped as records (the schema's `records`, plus the verification policy).
+RECORD_KEYS = frozenset({"priority", "refined", "approved", "branch", "pr", "reviewed", "merge",
+                         "buildCost", "run", "swept", "outcome", "verification"})
+LINK_KEYS = frozenset({"epic", "dependsOn"})
+DEFAULT_SINCE = "7d"
+_RELATIVE = re.compile(r"^(\d+)([dw])$")
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def writer_token(seed: str) -> str:
+    """Twelve hex characters naming one writer (a clone) without exposing what it hashes."""
+    return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def stamp(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def event_path(at: str, writer: str) -> str:
+    return f"{EVENTS_DIR}/{at[:10]}/{writer}.jsonl"
+
+
+def is_event_path(path: str) -> bool:
+    return path.startswith(EVENTS_DIR + "/") and path.endswith(".jsonl")
+
+
+def path_day(path: str) -> str | None:
+    """The `YYYY-MM-DD` partition of an event path, or None for anything else."""
+    if not is_event_path(path):
+        return None
+    day = path[len(EVENTS_DIR) + 1:].split("/", 1)[0]
+    return day if _DAY.match(day) else None
+
+
+def _frontmatter(text: str | None) -> dict:
+    if not text:
+        return {}
+    from quenching.common.frontmatter import parse_frontmatter
+    return parse_frontmatter(text)
+
+
+def _sections(text: str | None) -> dict[str, str]:
+    if not text:
+        return {}
+    from quenching.specs.parse.sections import parse_sections
+    from quenching.specs.parse.text import body_after_frontmatter
+    return {h: s["body"].strip() for h, s in
+            parse_sections(body_after_frontmatter(text), compute_filled=False).items()}
+
+
+def _scalar(value) -> str | None:
+    text = str(value).strip() if isinstance(value, (str, int)) else ""
+    return text or None
+
+
+def diff_events(before: str | None, after: str | None, before_phase: str | None,
+                after_phase: str | None) -> list[tuple[str, list[str], dict]]:
+    """`[(kind, fields, scope)]` for one spec document going from `before` to `after` — None is
+    "absent" — and between the two phases. `scope` carries `team`/`area` when the document
+    declares them. Only names leave this function, never a value or a body."""
+    fm_before, fm_after = _frontmatter(before), _frontmatter(after)
+    held = fm_after or fm_before
+    scope = {k: v for k in ("team", "area") if (v := _scalar(held.get(k)))}
+    if after is None:
+        return [("remove", [], scope)] if before is not None else []
+    if before is None:
+        return [("create", [], scope)]
+    out: list[tuple[str, list[str], dict]] = []
+    if before_phase != after_phase:
+        out.append(("archive" if after_phase == "archive" else "restore", [], scope))
+    if before == after:
+        return out
+    keys = sorted(k for k in set(fm_before) | set(fm_after)
+                  if json.dumps(fm_before.get(k), sort_keys=True, default=str)
+                  != json.dumps(fm_after.get(k), sort_keys=True, default=str))
+    for kind, names in (("record", [k for k in keys if k in RECORD_KEYS]),
+                        ("link", [k for k in keys if k in LINK_KEYS]),
+                        ("field", [k for k in keys if k not in RECORD_KEYS | LINK_KEYS])):
+        if names:
+            out.append((kind, names, scope))
+    sec_before, sec_after = _sections(before), _sections(after)
+    headings = sorted(h for h in set(sec_before) | set(sec_after)
+                      if sec_before.get(h) != sec_after.get(h))
+    if headings:
+        out.append(("section", headings, scope))
+    return out
+
+
+def make_event(*, event_id: str, at: str, kind: str, spec: int, actor: dict,
+               fields: list[str], scope: dict) -> dict:
+    """One event row: `actor` is the `match_actor` result, of which only the id and `via` stay."""
+    person = actor.get("actor") or {}
+    return {"id": event_id, "at": at, "kind": kind, "spec": int(spec),
+            "actor": person.get("id"), "via": actor.get("via") if person else None,
+            "fields": list(fields), **scope}
+
+
+def render_lines(events: list[dict]) -> str:
+    return "".join(json.dumps(e, ensure_ascii=False, sort_keys=True) + "\n" for e in events)
+
+
+def parse_lines(text: str) -> tuple[list[dict], int]:
+    """`(events, skipped)`: a line that is not a JSON object with `id`, `at` and `kind` is
+    skipped and counted, never fatal — the feed is read even when a hand edit broke a line."""
+    events, skipped = [], 0
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            skipped += 1
+            continue
+        if isinstance(row, dict) and all(isinstance(row.get(k), str) for k in ("id", "at", "kind")):
+            events.append(row)
+        else:
+            skipped += 1
+    return events, skipped
+
+
+def union_lines(base: str, local: str, remote: str) -> str:
+    """The remote file plus the lines `local` added over `base` that the remote lacks, compared
+    by event `id`."""
+    known = {e["id"] for e in parse_lines(base)[0]} | {e["id"] for e in parse_lines(remote)[0]}
+    extra = [line for line, row in _rows(local) if row is not None and row["id"] not in known]
+    return _joined(remote, extra)
+
+
+def keep_lines(base: str, local: str, specs: set) -> str:
+    """`base` plus the lines `local` added over it whose spec is in `specs`."""
+    known = {e["id"] for e in parse_lines(base)[0]}
+    extra = [line for line, row in _rows(local)
+             if row is not None and row["id"] not in known and row.get("spec") in specs]
+    return _joined(base, extra)
+
+
+def _joined(head: str, lines: list[str]) -> str:
+    if not lines:
+        return head
+    head = head if not head or head.endswith("\n") else head + "\n"
+    return head + "".join(line + "\n" for line in lines)
+
+
+def _rows(text: str):
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            yield line, None
+            continue
+        yield line, row if isinstance(row, dict) and isinstance(row.get("id"), str) else None
+
