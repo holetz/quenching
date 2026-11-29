@@ -7,7 +7,7 @@ tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-11-29
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758), the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), the management data contract
 maintainer: quenching
 ---
 
@@ -467,6 +467,55 @@ Every read takes `contract` where the verb has a kind (`epic_progress` included,
 - **Before proposing**, `specs_read(verb="roles")` (or the snapshot's `actor.may`) tells whether
   the actor may take the action at all, so the chat proposes what will pass or says who may.
 
+## The digital PO agent
+
+The digital PO is **a flow, not a decider**: `/quenching-specs po` (the router's `po` flow, body
+`quenching/skills/quenching-specs/references/po.md`, playbooks in
+`quenching/skills/quenching-specs/references/po/playbooks.md`) recommends over this model and
+writes only what a human confirmed in the conversation. It serves a project with no PO, a human
+PO as copilot, and the management interface's chat (epic 732), which loads the playbooks'
+§The proposal, §The guard rails and §Chat mode as its system prompt.
+
+- **It reads through the contract only.** Every conversation opens on
+  `specs_read(verb="context", contract="management/v1")`, scoped by `team` or `person`; what the
+  snapshot cut (`budget.truncated`, each `count`) is drilled with the dedicated read of the chat's
+  tool contract — `rank`, `forecast`, `flow`, `capacity`, `activity`, `iterations`, `areas`,
+  `people`, `roles`, `section` — never a file and never a derivation of its own.
+- **Five playbooks.** *Intake and triage of critical demands*: the `rank` rows whose class is the
+  default or whose cost of delay misses a component, a class and a cost of delay drafted only on
+  grounds in `## Problem` or the human's words, the expedite WIP against its limit, duplicates and
+  overlaps against the open front. *Deadlines*: the Monte Carlo `forecast` — `suggestedDue` (the
+  p85 date) proposed as the `due`, `probabilityByDue` as its evidence, the dues at risk from
+  `forecast` with `dues`, and the percentiles said in plain words ("85 in 100 simulated futures
+  finish by this date"), never hours. *Preparation*: an epic split into members with their
+  dependencies and waves, the scope (`team`, `area`, `owner`, `assignees`) from the directory and
+  the areas, an iteration planned against `capacity` until its verdict would leave `fits`, the load
+  per person. *Cadence review*: what changed (`activity`), what is aging over the SLE (`flow`), what
+  is at risk (dues, expedite, capacity), and the proposals that follow. *Chat mode*: answer from the
+  snapshot within its budget, cite spec ids, turn an intent into a proposal.
+- **The proposal.** Every write is one row of ONE table per round — the spec, the `specs_write`
+  verb, its exact arguments, the evidence (the payload field and value that ground it) and the
+  role the write is guarded by with what `actor.may` says. The human approves, adjusts or rejects
+  the whole table once; approved rows are written in order and the first refusal stops the
+  sequence.
+- **What it may write** is the chat's write contract minus two: `create`, `service`, `due`,
+  `record` (`costOfDelay`), `team`, `area`, `owner`, `assignees`, `iteration`, `milestone`,
+  `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
+  (`priority`) stays `/quenching-specs triage`'s and the go of a spec (`approved`) stays
+  `/quenching-specs develop`'s; the agent names those flows as next steps.
+- **The guard rails.** No number that no payload of the conversation carries:
+  `insufficient-history` is said as such, with no figure in its place. No write before the
+  human's OK on the table that shows it. No e-mail in any write. No invented override: the agent
+  acts as the actor `resolve_actor` resolves, a `roles` warning (`why: agent`) is shown in the
+  role column, `sp-role-forbidden` is shown with its `allowed` roles, and `as_role` with `reason`
+  rides on a write only when the human stated both.
+- **Language.** The flow's body is English, as every plugin body; its answers, questions and
+  reports follow the target's `Language:` tag, and a drafted spec the target's artifact language.
+- **Proof.** `quenching/tests/test_specs_po.py` pins the playbooks, the proposal's write set
+  against the chat's tool contract and the guard rails on the text; the eval suite
+  `quenching/assets/evals/specs/po/` measures the behaviour (a critical demand proposed and not
+  written, a deadline with no history and no invented date, a reorder routed to triage).
+
 ## The activity feed
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
@@ -526,8 +575,8 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `chatContext` | `{day, scope?, actor, teams, iterations, demand, risks {dues, expedite, aging}, activity, capacity, tools, budget {tokens, used, truncated, over?}}` — the chat's bounded snapshot | spec 757 (built) |
 
 A person is resolved from the git identity against the directory (`resolve_actor`); a role is a guard against
-mistakes, not access control. The digital PO agent (759) reads only through this contract and the
-MCP management tools, and writes proposals a human confirms.
+mistakes, not access control. The digital PO agent (759, built) reads only through this contract and
+the MCP management tools, and writes proposals a human confirms — §The digital PO agent.
 
 <!-- rationale -->
 
