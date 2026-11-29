@@ -496,6 +496,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/schema.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/service.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/store.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/sync.py": "source",

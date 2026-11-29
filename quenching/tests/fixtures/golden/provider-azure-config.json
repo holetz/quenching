@@ -32,5 +32,17 @@
   "iterations": [],
   "milestones": [],
   "planIssues": [],
+  "classesOfService": {
+    "expedite": {
+      "wipLimit": 1
+    },
+    "fixed-date": {
+      "leadDays": 14
+    },
+    "intangible": {
+      "promoteAfterDays": 90
+    }
+  },
+  "serviceIssues": [],
   "legacyPath": null
 }

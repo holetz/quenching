@@ -26,7 +26,8 @@ EVENTS_DIR = "specs/events"
 VERBS = ("create", "section", "record", "field", "link", "archive", "restore", "remove")
 # Frontmatter keys stamped as records (the schema's `records`, plus the verification policy).
 RECORD_KEYS = frozenset({"priority", "refined", "approved", "branch", "pr", "reviewed", "merge",
-                         "buildCost", "run", "swept", "outcome", "verification"})
+                         "buildCost", "run", "swept", "outcome", "verification",
+                         "costOfDelay"})
 LINK_KEYS = frozenset({"epic", "dependsOn"})
 DEFAULT_SINCE = "7d"
 _RELATIVE = re.compile(r"^(\d+)([dw])$")

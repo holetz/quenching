@@ -11,7 +11,7 @@
 
   "frontmatter": {
     "required": ["title", "date"],
-    "optional": ["verification", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone"],
+    "optional": ["verification", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "classOfService", "due", "costOfDelay"],
     "verification": ["per-task", "per-section", "end-of-plan"],
     "outcome": ["done", "abandoned"],
 
@@ -93,6 +93,16 @@
         "writtenBy": "conclude",
         "writeOnce": false,
         "why": "the proof that conclude's step 6 sweep ran (spec 663): an autonomous conclude once left three automation defects as loose Discoveries and archived the spec, and nothing could see it. captured is the comma-separated ids of the specs the sweep created, or none; declined is how many candidates it turned down, each with its reason on a `declined:` line of ## Discoveries. `promote --to archive --outcome done` refuses `sp-unswept` (not waived by --force) a spec approved by orchestrator-forced on or after 2026-11-30 that carries no swept; an empty sweep is `captured=none`, `declined=0`."
+      },
+      "costOfDelay": {
+        "fields": ["business", "time", "risk", "size", "date"],
+        "writtenBy": "triage",
+        "writeOnce": false,
+        "business": { "levels": ["1", "2", "3", "5", "8", "13", "20"] },
+        "time": { "levels": ["1", "2", "3", "5", "8", "13", "20"] },
+        "risk": { "levels": ["1", "2", "3", "5", "8", "13", "20"] },
+        "size": { "levels": ["xs", "s", "m", "l", "xl"] },
+        "why": "the relative cost of delay a human judged (spec 758): business value, time criticality and risk reduction or opportunity enablement on a modified Fibonacci scale, and an optional relative t-shirt size — never hours. `cq specs rank` derives the WSJF from it at read time; nothing derived is stored."
       },
       "outcome": {
         "valuesFrom": "frontmatter.outcome",
