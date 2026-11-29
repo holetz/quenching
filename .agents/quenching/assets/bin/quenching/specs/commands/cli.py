@@ -454,6 +454,18 @@ def _add_inspection(sub) -> None:
                                                  "deliver it")
     sp.add_argument("--team", help="only the milestones of this team id")
     _add_contract(sp)
+    sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
+                                              "the WSJF drafted from the cost of delay"))
+    for flag, flag_help in (("--team", "only the specs of this team id"),
+                            ("--area", "only the specs of this area id"),
+                            ("--owner", "only the specs this person owns (id, handle or @me)"),
+                            ("--assignee", "only the specs assigned to this person"),
+                            ("--iteration", "only the specs committed to this iteration id "
+                                            "(@current: any current iteration)"),
+                            ("--milestone", "only the specs that deliver this milestone id"),
+                            ("--service", "only the specs of this class of service")):
+        sp.add_argument(flag, help=flag_help)
+    _add_contract(sp)
 
     sp = add_json(sub.add_parser("activity", help="the management activity feed the store "
                                                    "records (`specs/events/`), read only"))
@@ -641,6 +653,7 @@ DISPATCH: dict = _LazyDispatch({
     "areas": "quenching.specs.commands.scope:cmd_areas",
     "iterations": "quenching.specs.commands.plan:cmd_iterations",
     "milestones": "quenching.specs.commands.plan:cmd_milestones",
+    "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",

@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import datetime as _dt
 
-from quenching.specs.iterations import _day, _text, spec_plan, today
+from quenching.specs import iterations as _iterations
+from quenching.specs.iterations import _day, _text, spec_plan
 
 CLASSES = ("expedite", "fixed-date", "standard", "intangible")
 DEFAULT_CLASS = "standard"
@@ -138,7 +139,7 @@ def spec_service(info: dict, cfg: dict, day: str | None = None) -> dict:
     """Everything `rank` and `status` explain about a spec's service, components included:
     `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time,
     risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}`."""
-    day = day or today()
+    day = day or _iterations.today()
     fm = info.get("frontmatter") or {}
     policy = cfg.get("classesOfService") or POLICY
     cls, via = class_of(fm)

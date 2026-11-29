@@ -25,7 +25,9 @@ from quenching.specs import activity
 from quenching.specs import iterations as iterations_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import fields as fields_mod
+from quenching.specs.commands import read as read_mod
 from quenching.specs.commands import service as service_mod
+from quenching.specs import contract
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.service import (POLICY, cost_of_delay, due_state, effective_due,
@@ -269,7 +271,7 @@ class TheRecord(unittest.TestCase):
         self.assertNotIn("costOfDelay", self.backend.read_spec(1)[0]["frontmatter"])
 
 
-DIRECTORY = {"milestones": [R1, R0]}
+DIRECTORY = {"milestones": [R1, R0, {"id": "r2", "due": "2026-12-05"}]}
 
 
 class Fixture(unittest.TestCase):
@@ -290,6 +292,7 @@ class Fixture(unittest.TestCase):
     def patches(self):
         yield (service_mod, "open_backend"), {"return_value": (self.backend, None)}
         yield (fields_mod, "open_backend"), {"return_value": (self.backend, None)}
+        yield (read_mod, "open_backend"), {"return_value": (self.backend, None)}
         yield (iterations_mod, "today"), {"return_value": TODAY}
 
     def run_field(self, field: str, value=None, spec="1", **flags) -> tuple[int, dict]:
@@ -356,6 +359,103 @@ class TheSetters(Fixture):
     def test_the_verbs_are_published_as_writes(self):
         from quenching.mcp.catalog import CATALOG
         self.assertEqual({"write"}, {CATALOG[f"specs_{f}"].cls for f in ("service", "due")})
+
+
+def _with(doc: str, line: str) -> str:
+    head, rest = doc.split("\n---\n", 1)
+    return f"{head}\n{line}\n---\n{rest}"
+
+
+class FiveSpecs(Fixture):
+    """1 standard with no cost of delay; 2 standard WSJF 16/3 (team core, milestone r1 but its
+    own due 2027-03-01); 3 fixed-date via milestone r2, due in 6 days (team docs); 4 expedite; 5 intangible."""
+
+    def setUp(self):
+        super().setUp()
+        b = self.backend
+        b.create_spec("plans", _with(DOC, "milestone: r1\ndue: 2027-03-01\n"
+                                          "costOfDelay: {business: 8, time: 5, risk: 3, "
+                                          "size: m}"))
+        b.create_spec("plans", _with(DOC.replace("team: core", "team: docs"),
+                                     "classOfService: fixed-date\nmilestone: r2"))
+        b.create_spec("plans", _with(DOC, "classOfService: expedite"))
+        b.create_spec("plans", _with(DOC, "classOfService: intangible"))
+
+    def rank(self, **flags) -> tuple[int, dict]:
+        args = {"team": None, "area": None, "owner": None, "assignee": None,
+                "iteration": None, "milestone": None, "service": None, **flags}
+        code, raw = run_verb(service_mod.cmd_rank, self.root, as_json=True, **args)
+        return code, json.loads(raw)
+
+
+class TheRank(FiveSpecs):
+    def test_the_order_is_class_first(self):
+        code, obj = self.rank()
+        self.assertEqual((0, 5, TODAY), (code, obj["count"], obj["day"]))
+        self.assertEqual([4, 3, 2, 1, 5], [r["id"] for r in obj["specs"]])
+        self.assertEqual([0, 1, 2, 2, 3], [r["tier"] for r in obj["specs"]])
+        self.assertEqual([1, 2, 3, 4, 5], [r["rank"] for r in obj["specs"]])
+
+    def test_each_row_explains_its_place(self):
+        rows = {r["id"]: r for r in self.rank()[1]["specs"]}
+        self.assertEqual("fixed-date due 2026-12-05 (in 6d) via milestone r2, inside the 14d "
+                         "lead", rows[3]["reason"])
+        self.assertEqual(("2026-12-05", "milestone"), (rows[3]["due"], rows[3]["dueVia"]))
+        self.assertEqual(("2027-03-01", "declared", 5.33, 16, 3, "size"),
+                         (rows[2]["due"], rows[2]["dueVia"], rows[2]["service"]["wsjf"],
+                          rows[2]["service"]["costOfDelay"], rows[2]["service"]["jobSize"],
+                          rows[2]["service"]["jobSizeVia"]))
+        self.assertEqual("standard; WSJF 5.33 = 16/3 (size)", rows[2]["reason"])
+
+    def test_a_far_fixed_date_waits_by_wsjf(self):
+        with mock.patch.object(iterations_mod, "today", return_value="2026-11-01"):
+            ids = [r["id"] for r in self.rank()[1]["specs"]]
+        self.assertEqual([4, 2, 1, 3, 5], ids)
+
+    def test_the_filters_narrow(self):
+        self.assertEqual([3], [r["id"] for r in self.rank(team="docs")[1]["specs"]])
+        self.assertEqual([2], [r["id"] for r in self.rank(milestone="r1")[1]["specs"]])
+        self.assertEqual([4], [r["id"] for r in self.rank(service="expedite")[1]["specs"]])
+        code, obj = self.rank(service="urgent")
+        self.assertEqual((2, "sp-unknown-class"), (code, obj["code"]))
+
+    def test_the_text_names_the_tier_and_the_reason(self):
+        _, text = run_verb(service_mod.cmd_rank, self.root, team=None, area=None, owner=None,
+                           assignee=None, iteration=None, milestone=None, service=None)
+        self.assertIn("1. 4        [expedite] Plan", text)
+        self.assertIn("standard; no cost of delay — business, time, risk missing", text)
+
+    def test_the_contract_validates_rank_list_and_status(self):
+        payload = self.rank(contract="management/v1")[1]
+        self.assertEqual(("rankList", []), (payload["kind"], contract.validate(payload)))
+        args = {"phase": None, "lean": False, "full": True, "limit": None, "offset": None,
+                "contract": "management/v1", "team": None, "area": None, "owner": None,
+                "assignee": None, "iteration": None, "milestone": None}
+        code, raw = run_verb(read_mod.cmd_list, self.root, as_json=True, **args)
+        listing = json.loads(raw)
+        self.assertEqual((0, []), (code, contract.validate(listing, "specList")))
+        self.assertEqual([("standard", None, None), ("standard", "2027-03-01", "declared"),
+                          ("fixed-date", "2026-12-05", "milestone")],
+                         [(r["classOfService"], r["due"], r["dueVia"])
+                          for r in listing["specs"][:3]])
+        code, raw = run_verb(read_mod.cmd_status, self.root, as_json=True, spec="3", epic=None,
+                             no_fetch=False, contract="management/v1")
+        status = json.loads(raw)
+        self.assertEqual((0, []), (code, contract.validate(status, "specStatus")))
+        self.assertEqual(("fixed-date", "near", 6),
+                         (status["service"]["classOfService"], status["service"]["dueState"],
+                          status["service"]["daysToDue"]))
+
+    def test_status_prints_the_service_line(self):
+        _, text = run_verb(read_mod.cmd_status, self.root, spec="2", epic=None, no_fetch=False)
+        self.assertIn("service: standard · due 2027-03-01 (declared, open) · WSJF 5.33 = 16/3 "
+                      "(size)", text)
+        _, text = run_verb(read_mod.cmd_status, self.root, spec="1", epic=None, no_fetch=False)
+        self.assertNotIn("service:", text)
+
+    def test_the_verb_is_a_published_read_with_the_filters(self):
+        from quenching.mcp.catalog import CATALOG
+        self.assertEqual("read", CATALOG["specs_rank"].cls)
 
 
 if __name__ == "__main__":

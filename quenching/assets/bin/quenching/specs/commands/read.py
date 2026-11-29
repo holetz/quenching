@@ -17,6 +17,7 @@ from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.iterations import CURRENT, current_iterations, plan_matches, spec_plan
+from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
@@ -110,6 +111,12 @@ def plan_row(info: dict) -> dict:
     return {k: (str(fm[k]).strip() or None) if fm.get(k) else None for k in PLAN_FILTERS}
 
 
+def service_row(info: dict, cfg: dict) -> dict:
+    """The class of service and the effective due a listing row carries (spec 758)."""
+    service = spec_service(info, cfg)
+    return {k: service[k] for k in ("classOfService", "due", "dueVia")}
+
+
 def cmd_list(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
@@ -138,7 +145,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "records": s.get("records", []),
             "claim": claims.reading(snap, s["id"], s["phase"] == "archive"),
             **epic_meta(s["id"], {"epic": s.get("epic"), "workItemType": s.get("workItemType")}),
-            **({**scope_row(spec_scope(infos[s["id"]], cfg)), **plan_row(infos[s["id"]])}
+            **({**scope_row(spec_scope(infos[s["id"]], cfg)), **plan_row(infos[s["id"]]),
+                **service_row(infos[s["id"]], cfg)}
                if infos else {}),
         } for s in listed]
         unavailable = ["date", "stage", "outcome", "verification",
@@ -201,6 +209,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **epic_meta(s["id"], info["frontmatter"]),
             **scope_row(spec_scope(info, cfg)),
             **plan_row(info),
+            **service_row(info, cfg),
         })
     if args.json:
         obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
@@ -297,6 +306,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     specs_cfg = load_specs_config(root)
     scope = spec_scope(info, specs_cfg)
     plan = spec_plan(info, specs_cfg)
+    service = spec_service(info, specs_cfg)
     obj = {
         "ok": True, "id": info["id"], "title": info["frontmatter"].get("title", ""),
         # The one line that answers "what is this spec" without opening it.
@@ -321,6 +331,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         **scope_row(scope), "areaCandidates": scope["areaCandidates"],
         # Which iteration it is committed to and which milestone it delivers (spec 753).
         **plan,
+        # The class of service, the effective due and the WSJF drafted from them (spec 758).
+        "service": service,
         "path": display_locator(info["path"], root),
         "pending": _pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
@@ -358,6 +370,15 @@ def cmd_status(args, root: str, out: Emitter) -> int:
                          + (f" (due {plan['milestoneDue']})" if plan["milestoneDue"] else ""))
     if held_plan:
         print(f"  plan: {' · '.join(held_plan)}")
+    if service["classVia"] == "declared" or service["due"] or service["costOfDelay"]:
+        held = [service["classOfService"]]
+        if service["due"]:
+            held.append(f"due {service['due']} ({service['dueVia']}"
+                        + (f", {service['dueState']}" if service["dueState"] else "") + ")")
+        if service["wsjf"] is not None:
+            held.append(f"WSJF {service['wsjf']} = {service['costOfDelay']}/"
+                        f"{service['jobSize']} ({service['jobSizeVia']})")
+        print(f"  service: {' · '.join(held)}")
     if total:
         print(f"  tasks: {checked}/{total} complete" +
               (f" · {blocked} blocked" if blocked else ""))

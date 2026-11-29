@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.4.0",
+  "x-version": "1.5.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -65,7 +65,9 @@
         "iteration": {"type": ["string", "null"], "description": "iteration id (spec 753)"},
         "milestone": {"type": ["string", "null"], "description": "milestone id (spec 753)"},
         "classOfService": {"enum": ["expedite", "fixed-date", "standard", "intangible", null], "description": "spec 758"},
-        "due": {"$ref": "#/$defs/date"}
+        "due": {"$ref": "#/$defs/date"},
+        "dueVia": {"type": ["string", "null"], "description": "where the effective `due` comes from: declared or milestone (spec 758)"},
+        "service": {"$ref": "#/$defs/service"}
       },
       "additionalProperties": true
     },
@@ -128,7 +130,8 @@
         "milestone": {"type": ["string", "null"], "description": "milestone id (spec 753)"},
         "milestoneDue": {"$ref": "#/$defs/date"},
         "owner": {"type": ["string", "null"], "description": "person id (spec 752)"},
-        "assignees": {"type": "array", "items": {"type": "string"}, "description": "person ids (spec 752)"}
+        "assignees": {"type": "array", "items": {"type": "string"}, "description": "person ids (spec 752)"},
+        "service": {"$ref": "#/$defs/service"}
       },
       "additionalProperties": true
     },
@@ -227,6 +230,46 @@
         "kind": {"const": "milestoneDetail"},
         "ok": {"type": "boolean"},
         "milestone": {"$ref": "#/$defs/milestone"},
+        "count": {"type": "integer"},
+        "specs": {"type": "array", "items": {"$ref": "#/$defs/specRow"}}
+      },
+      "additionalProperties": true
+    },
+    "service": {
+      "type": "object",
+      "description": "A spec's class of service, its effective due and the WSJF drafted from its relative cost of delay, every component shown (spec 758). States are open text.",
+      "properties": {
+        "classOfService": {"type": "string", "description": "expedite, fixed-date, standard or intangible; standard when none is declared"},
+        "classVia": {"type": "string", "description": "declared or default"},
+        "due": {"$ref": "#/$defs/date"},
+        "dueVia": {"type": ["string", "null"], "description": "declared or milestone"},
+        "dueMilestone": {"type": ["string", "null"], "description": "the milestone id the due comes from"},
+        "dueState": {"type": ["string", "null"], "description": "open, near (within the fixed-date lead) or late on the day read"},
+        "daysToDue": {"type": ["integer", "null"], "description": "days from the day read to the due; negative when late"},
+        "business": {"type": ["integer", "null"], "description": "relative business value"},
+        "time": {"type": ["integer", "null"], "description": "relative time criticality"},
+        "risk": {"type": ["integer", "null"], "description": "relative risk reduction or opportunity enablement"},
+        "costOfDelay": {"type": ["integer", "null"], "description": "business + time + risk; null while one is missing"},
+        "size": {"type": ["string", "null"], "description": "the relative t-shirt size declared, if any"},
+        "jobSize": {"type": "integer", "description": "the WSJF divisor, relative"},
+        "jobSizeVia": {"type": "string", "description": "size, complexity or default"},
+        "wsjf": {"type": ["number", "null"], "description": "costOfDelay / jobSize, two decimals"},
+        "missing": {"type": "array", "items": {"type": "string"}, "description": "the cost-of-delay components not declared"},
+        "ageDays": {"type": ["integer", "null"], "description": "days since the spec was captured"}
+      },
+      "additionalProperties": true
+    },
+    "rankList": {
+      "type": "object",
+      "description": "The open front in class-of-service order (`cq specs rank`, spec 758): each row carries `rank`, `tier` (0 expedite, 1 fixed-date near or late, 2 by WSJF, 3 intangible), `reason` and `service`.",
+      "required": ["schema", "version", "kind", "ok", "count", "specs"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "rankList"},
+        "ok": {"type": "boolean"},
+        "day": {"$ref": "#/$defs/date"},
+        "policy": {"type": "object", "description": "the classes-of-service policy in force"},
         "count": {"type": "integer"},
         "specs": {"type": "array", "items": {"$ref": "#/$defs/specRow"}}
       },

@@ -1,7 +1,9 @@
 """`next` — THE single next action, and the ranking behind `--front`.
 
-The ranking lives here and nowhere else: four lexicographic factors, plus a live `plan/<id>-<handle>`
-ref that outranks all four in both directions.
+The build ranking lives here and nowhere else: four lexicographic factors, plus a live
+`plan/<id>-<handle>` ref that outranks all four in both directions. The DEMAND order — class of
+service, due and WSJF (spec 758) — is `cq specs rank`'s (`quenching.specs.service.rank_key`); it
+reads the same `priority.level` as a tie-break and never reorders what this returns.
 
 `--spec` has three live consumers — `/quenching-specs execute`, the gate bank of
 `/quenching-specs develop`, and the conclude text tests. `--front` was kept
