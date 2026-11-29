@@ -961,6 +961,7 @@ class GitBackend(SpecBackend):
         if not ids:
             return []
         index = self._index(snapshot)
+        override = activity.current_override()
         events: list[dict] = []
         for spec_id in ids:
             before_phase, before_path = index.get(spec_id, (None, None))
@@ -978,7 +979,8 @@ class GitBackend(SpecBackend):
                                                              after_phase):
                 events.append(activity.make_event(
                     event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
-                    spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope))
+                    spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
+                    override=override))
         return events
 
     def _writer(self) -> str:

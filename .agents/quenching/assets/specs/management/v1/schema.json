@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.6.0",
+  "x-version": "1.7.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -543,6 +543,7 @@
         "fields": {"type": "array", "items": {"type": "string"}, "description": "the frontmatter keys or headings that changed — names, never values or bodies"},
         "team": {"type": ["string", "null"], "description": "the spec's declared team"},
         "area": {"type": ["string", "null"], "description": "the spec's declared area"},
+        "override": {"type": "object", "description": "the role override the write declared (spec 756): `role` and the one-line `reason`", "properties": {"role": {"type": "string"}, "reason": {"type": "string"}}, "additionalProperties": true},
         "data": {"type": "object"}
       },
       "additionalProperties": true

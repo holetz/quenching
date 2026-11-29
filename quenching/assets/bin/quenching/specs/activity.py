@@ -10,7 +10,7 @@ one JSON object per line. `writer` is a token per clone, the unit that serialise
 writers never append to the same file; the day comes from the event's UTC `at`, so a read over a
 period loads only the days it asks for.
 
-An event is `{id, at, kind, spec, actor, via, fields, team?, area?}`. `kind` is the verb (`VERBS`);
+An event is `{id, at, kind, spec, actor, via, fields, team?, area?, override?}`. `kind` is the verb (`VERBS`);
 `fields` names the frontmatter keys or headings that changed, never their values or bodies;
 `actor` is a directory person id or null. No event carries an e-mail or a section body.
 
@@ -118,12 +118,29 @@ def diff_events(before: str | None, after: str | None, before_phase: str | None,
 
 
 def make_event(*, event_id: str, at: str, kind: str, spec: int, actor: dict,
-               fields: list[str], scope: dict) -> dict:
-    """One event row: `actor` is the `match_actor` result, of which only the id and `via` stay."""
+               fields: list[str], scope: dict, override: dict | None = None) -> dict:
+    """One event row: `actor` is the `match_actor` result, of which only the id and `via` stay.
+    `override` is the `{role, reason}` a write declared with `--as-role` (spec 756)."""
     person = actor.get("actor") or {}
-    return {"id": event_id, "at": at, "kind": kind, "spec": int(spec),
-            "actor": person.get("id"), "via": actor.get("via") if person else None,
-            "fields": list(fields), **scope}
+    event = {"id": event_id, "at": at, "kind": kind, "spec": int(spec),
+             "actor": person.get("id"), "via": actor.get("via") if person else None,
+             "fields": list(fields), **scope}
+    if override:
+        event["override"] = {"role": override["role"], "reason": override["reason"]}
+    return event
+
+
+# The role override of the invocation in flight: set by the role guard before a verb runs and
+# cleared after it, so every event that verb's writes record carries it.
+_OVERRIDE: list = [None]
+
+
+def set_override(override: dict | None) -> None:
+    _OVERRIDE[0] = dict(override) if override else None
+
+
+def current_override() -> dict | None:
+    return _OVERRIDE[0]
 
 
 def render_lines(events: list[dict]) -> str:

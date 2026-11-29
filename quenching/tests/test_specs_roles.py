@@ -20,7 +20,9 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
-from quenching.specs import roles
+from test_specs_git_backend import GitStoreFixture
+from quenching.specs import activity, contract, roles
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.config import load_config
 from quenching.specs.roles import (ACTIONS, DEFAULT_POLICY, action_of, check_override, decide,
                                    guard_action, is_agent_run, read_role_policy)
@@ -227,6 +229,43 @@ class TheGuard(unittest.TestCase):
     def test_an_unknown_actor_writes_with_a_warning(self):
         warning, refusal = self.guard({"people": PEOPLE}, "zed")
         self.assertEqual((None, "unknown-actor"), (refusal, warning["why"]))
+
+
+DOC = "---\ntitle: Roles\ndate: 2026-11-29\n---\n\n# Roles\n\n## Problem\n\nA problem.\n"
+
+
+class TheEvent(unittest.TestCase):
+    def test_make_event_carries_the_override_only_when_given(self):
+        base = {"event_id": "x", "at": "2026-11-29T00:00:00Z", "kind": "record", "spec": 1,
+                "actor": {"actor": None}, "fields": ["priority"], "scope": {}}
+        self.assertNotIn("override", activity.make_event(**base))
+        event = activity.make_event(**base, override={"role": "po", "reason": "urgente"})
+        self.assertEqual({"role": "po", "reason": "urgente"}, event["override"])
+        self.assertEqual([], contract.validate(contract.envelope(
+            {"ok": True, "since": None, "until": None, "count": 1, "skipped": 0,
+             "events": [event]}, "activity")))
+
+
+class TheFeed(GitStoreFixture):
+    """A write made under an override records the role and the reason in every event."""
+
+    def tearDown(self):
+        activity.set_override(None)
+
+    def test_the_override_reaches_the_store_events(self):
+        backend = GitBackend(self.clone("a"))
+        backend.create_spec("plans", DOC, push=False)
+        activity.set_override({"role": "po", "reason": "PO de férias"})
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, info["text"].replace(
+            "date: 2026-11-29\n", "date: 2026-11-29\npriority: {level: \"1\"}\n"))
+        activity.set_override(None)
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, info["text"] + "\n## Proposal\n\nP.\n")
+        events = backend.list_events()[0]
+        self.assertEqual([("create", None), ("record", {"role": "po", "reason": "PO de férias"}),
+                          ("section", None)],
+                         [(e["kind"], e.get("override")) for e in events])
 
 
 if __name__ == "__main__":
