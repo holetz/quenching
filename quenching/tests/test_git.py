@@ -3314,17 +3314,29 @@ class WorktreeRetire(RepoCase):
         self.assertEqual(json.loads(proc.stdout)["ignored"], [".env"])
         self.assertTrue(os.path.isdir(self.wt))
 
-    def test_a_trailing_slash_entry_is_anchored_at_the_root(self):
+    def test_a_leading_slash_entry_is_anchored_at_the_root(self):
         self._merge_through_gh()
         pathlib.Path(self.repo, ".git", "info", "exclude").write_text(
             "secrets/\n", encoding="utf-8")
         target = pathlib.Path(self.wt, "secrets", "data", "creds.env")
         target.parent.mkdir(parents=True)
         target.write_text("secret\n", encoding="utf-8")
-        self._declare_regenerable("data/")
+        self._declare_regenerable("/data/")
         proc = self._retire()
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertTrue(target.exists())
+
+    def test_a_trailing_slash_entry_covers_the_nested_directory_like_gitignore(self):
+        self._merge_through_gh()
+        pathlib.Path(self.repo, ".git", "info", "exclude").write_text(
+            "databricks/\n", encoding="utf-8")
+        target = pathlib.Path(self.wt, "databricks", ".databricks", "state.json")
+        target.parent.mkdir(parents=True)
+        target.write_text("{}\n", encoding="utf-8")
+        self._declare_regenerable(".databricks/")
+        proc = self._retire()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(os.path.isdir(self.wt))
 
     def test_a_local_base_behind_still_retires_a_published_branch(self):
         self._merge_through_gh()
