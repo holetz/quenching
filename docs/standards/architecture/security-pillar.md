@@ -7,7 +7,7 @@ tags: [architecture, security, pillar, read-only, permissions]
 timestamp: 2026-11-29
 audience: both
 authority: current
-source: spec 1071 (task 1.1) — the security subject was classified as pillar-shaped by the axis contract, fixing its questions and boundary; spec 2097 (task 3.2) — the `leak` verb; spec 2164 — the identity allowlist; spec 2251; spec 2268; spec 211 — an integration never runs the repository's launcher
+source: specs 1071, 2097, 2164, 2251, 2268; spec 211 — an integration never runs the repository's launcher
 maintainer: quenching
 ---
 
