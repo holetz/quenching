@@ -101,6 +101,8 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "people", "teams", "whoami"),
     # The management activity feed the git store records (spec 755).
     **_rows("specs", "read", "activity"),
+    # Who answers for a spec and where it sits (spec 752).
+    **_rows("specs", "write", "team", "area", "owner", "assignees"),
     # `--out` would write a file from a read tool: the artifact comes back in the payload.
     "specs_artifact_read": Row("specs", ("artifact", "read"), "read", hidden=frozenset({"out"})),
     **_rows("specs", "write", "reconcile", "tags", "verification", "artifact write"),

@@ -13,6 +13,7 @@ export const rank = (kind: Kind) => RANK[kind]
 const WRITE = new Set([
   'record', 'task', 'start', 'target', 'end', 'assignee', 'tags', 'title', 'verification', 'depends', 'promote',
   'reconcile', 'discover', 'new', 'link', 'epic', 'scrub', 'push', 'artifact', 'handoff', 'sync', 'migrate', 'release',
+  'team', 'area', 'owner', 'assignees',
 ])
 
 const writes = (verb: string, rest: string) => WRITE.has(verb) || (verb === 'section' && /(?:^|\s)--write\b/.test(rest)) || (verb === 'delegate' && /(?:^|\s)--send\b/.test(rest))

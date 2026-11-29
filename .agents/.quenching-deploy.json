@@ -434,6 +434,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/scope.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/scrub.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/sync.py": "source",

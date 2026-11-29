@@ -25,6 +25,9 @@ from quenching.specs.areas import (area_of_path, glob_match, infer_area, read_ar
                                    resolve_person, scope_matches, spec_paths, spec_scope)
 from quenching.specs.commands.doctor import cmd_config, cmd_doctor
 from quenching.specs.commands.output import Emitter
+from quenching.specs import activity
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import scope as scope_mod
 from quenching.specs.config import load_config
 
 ANA = {"id": "ana", "name": "Ana Souza", "handles": {"github": "ana-gh"}, "roles": ["po"]}
@@ -266,6 +269,98 @@ class TheConfigAndDoctorVerbs(unittest.TestCase):
                               as_json=True)
         self.assertFalse([f for f in json.loads(raw)["findings"]
                           if f["code"].startswith(("sp-area-", "sp-team-"))])
+
+
+DOC = ("---\ntitle: Scope\ndate: 2026-11-29\n---\n\n# Scope\n\n## Problem\n\nP.\n\n"
+       "## Tasks\n\n- [ ] 1.1 T\n      files: docs/standards/a.md, docs/b.md\n")
+DIRECTORY = {"people": [ANA, BIA], "teams": [CORE, DOCS], "areas": [CLI, SPECS, KNOW]}
+
+
+class Fixture(unittest.TestCase):
+    """A memory store holding spec 1, and a repository whose config declares the directory."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = write_repo(self.tmp.name, DIRECTORY)
+        self.backend = MemoryBackend()
+        self.backend.create_spec("plans", DOC)
+        for module in (scope_mod,):
+            patcher = mock.patch.object(module, "open_backend",
+                                        return_value=(self.backend, None))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_field(self, field: str, value=None, **flags) -> tuple[int, dict]:
+        code, raw = run_verb(scope_mod.cmd_scope_field, self.root, as_json=True, field=field,
+                             spec="1", value=value, **{"clear": False, "infer": False, **flags})
+        return code, json.loads(raw)
+
+    def fm(self) -> dict:
+        return self.backend.read_spec(1)[0]["frontmatter"]
+
+
+class TheSetters(Fixture):
+    def test_a_read_carries_the_declared_and_the_effective_value(self):
+        code, obj = self.run_field("team")
+        self.assertEqual((0, None, "docs", "area"),
+                         (code, obj["team"], obj["effective"], obj["via"]))
+        _, obj = self.run_field("area")
+        self.assertEqual(("knowledge", "inferred"), (obj["effective"], obj["via"]))
+
+    def test_each_field_writes_and_clears(self):
+        self.assertEqual(0, self.run_field("team", "core")[0])
+        self.assertEqual(0, self.run_field("area", "cli")[0])
+        self.assertEqual(0, self.run_field("owner", "ana-gh")[0])
+        self.assertEqual(0, self.run_field("assignees", "bia, ana, bialima")[0])
+        fm = self.fm()
+        self.assertEqual(("core", "cli", "ana", ["bia", "ana"]),
+                         (fm["team"], fm["area"], fm["owner"], fm["assignees"]))
+        code, obj = self.run_field("team", clear=True)
+        self.assertEqual((0, "core"), (code, obj["previous"]))
+        self.assertNotIn("team", self.fm())
+
+    def test_owner_me_is_the_resolved_actor(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "bia"}):
+            self.assertEqual(0, self.run_field("owner", "@me")[0])
+        self.assertEqual("bia", self.fm()["owner"])
+
+    def test_a_value_outside_the_directory_refuses(self):
+        for field, value, code in (("team", "web", "sp-unknown-team"),
+                                   ("area", "ghost", "sp-unknown-area"),
+                                   ("owner", "zé", "sp-unknown-person"),
+                                   ("assignees", "ana, zé", "sp-unknown-person")):
+            with self.subTest(field=field):
+                exit_code, obj = self.run_field(field, value)
+                self.assertEqual((2, code), (exit_code, obj["code"]))
+        self.assertEqual(["zé"], obj["given"])
+        self.assertNotIn("assignees", self.fm())
+
+    def test_infer_writes_the_inferred_area_or_refuses_a_tie(self):
+        code, obj = self.run_field("area", infer=True)
+        self.assertEqual((0, "knowledge"), (code, obj["area"]))
+        tie = DOC.replace("docs/b.md", "quenching/assets/bin/cq")
+        self.backend.docs[1] = ("plans", tie.replace("docs/standards/a.md", "docs/a.md"))
+        code, obj = self.run_field("area", infer=True)
+        self.assertEqual((2, "sp-area-not-inferred", ["cli", "knowledge"]),
+                         (code, obj["code"], obj["candidates"]))
+
+    def test_value_and_clear_together_refuse(self):
+        self.assertEqual("sp-scope-conflict", self.run_field("team", "core", clear=True)[1]["code"])
+
+    def test_the_written_keys_are_the_ones_the_activity_feed_reads(self):
+        before = self.backend.docs[1][1]
+        self.run_field("team", "core")
+        self.run_field("area", "cli")
+        [(kind, fields, scope)] = activity.diff_events(before, self.backend.docs[1][1],
+                                                        "plans", "plans")
+        self.assertEqual(("field", ["area", "team"], {"team": "core", "area": "cli"}),
+                         (kind, fields, scope))
+
+    def test_the_verbs_are_published_as_writes(self):
+        from quenching.mcp.catalog import CATALOG
+        self.assertEqual({"write"}, {CATALOG[f"specs_{f}"].cls for f in
+                                     ("team", "area", "owner", "assignees")})
 
 
 if __name__ == "__main__":

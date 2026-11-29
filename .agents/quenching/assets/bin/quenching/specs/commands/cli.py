@@ -196,6 +196,24 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("value", nargs="?", help=value_help)
         sp.set_defaults(field=field)
 
+    # Who answers for a spec and where it sits (spec 752): checked against the directory and
+    # the areas, a person stored by id; the effective value is read back with its origin.
+    for field, value_help in (
+        ("team", "omit to read; a team id of `specs.teams` to set"),
+        ("area", "omit to read; an area id of `specs.areas` to set"),
+        ("owner", "omit to read; a person (id, handle or @me) to set"),
+        ("assignees", "omit to read; a comma-separated list of persons to SET (replaces)"),
+    ):
+        sp = add_json(sub.add_parser(field, help=f"read or set ONE spec's `{field}` — checked "
+                                                 f"against the store's directory and areas"))
+        sp.add_argument("spec")
+        sp.add_argument("value", nargs="?", help=value_help)
+        sp.add_argument("--clear", action="store_true", help=f"remove `{field}:` from the spec")
+        if field == "area":
+            sp.add_argument("--infer", action="store_true",
+                            help="write the area inferred from the tasks' `files:`")
+        sp.set_defaults(field=field)
+
 
 def _add_record_promote_task(sub) -> None:
     sp = add_json(sub.add_parser("record", help="read or merge ONE frontmatter record"))
@@ -527,6 +545,10 @@ DISPATCH: dict = _LazyDispatch({
     "title": "quenching.specs.commands.fields:cmd_title",
     "tags": "quenching.specs.commands.fields:cmd_field",
     "assignee": "quenching.specs.commands.fields:cmd_field",
+    "team": "quenching.specs.commands.scope:cmd_scope_field",
+    "area": "quenching.specs.commands.scope:cmd_scope_field",
+    "owner": "quenching.specs.commands.scope:cmd_scope_field",
+    "assignees": "quenching.specs.commands.scope:cmd_scope_field",
     "start": "quenching.specs.commands.fields:cmd_field",
     "target": "quenching.specs.commands.fields:cmd_field",
     "end": "quenching.specs.commands.fields:cmd_field",
