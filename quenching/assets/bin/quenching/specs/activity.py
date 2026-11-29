@@ -180,3 +180,86 @@ def _rows(text: str):
             continue
         yield line, row if isinstance(row, dict) and isinstance(row.get("id"), str) else None
 
+
+
+# -- reading the feed ---------------------------------------------------------- #
+def parse_when(value: str, now: datetime, end: bool = False) -> str:
+    """A bound as a UTC `stamp`: `Nd`/`Nw` back from `now`, a `YYYY-MM-DD` day (its first
+    second, or its last with `end`), or an ISO 8601 timestamp. Raises `ValueError`."""
+    value = (value or "").strip()
+    relative = _RELATIVE.match(value)
+    if relative:
+        n, unit = int(relative.group(1)), relative.group(2)
+        return stamp(now - timedelta(days=n * (7 if unit == "w" else 1)))
+    if _DAY.match(value):
+        day = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+        return stamp(day + timedelta(days=1, seconds=-1) if end else day)
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return stamp(moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc))
+
+
+def filter_events(events: list[dict], *, since: str | None = None, until: str | None = None,
+                  spec=None, actor: str | None = None, team: str | None = None,
+                  area: str | None = None, verb: str | None = None,
+                  members: set | None = None) -> list[dict]:
+    """The events inside every filter given. `team` matches the event's `team` or an actor in
+    `members` (the team's directory members), since a spec's team is not always declared."""
+    out = []
+    for e in events:
+        if since and e["at"] < since or until and e["at"] > until:
+            continue
+        if spec is not None and str(e.get("spec")) != str(spec):
+            continue
+        if actor and e.get("actor") != actor or verb and e["kind"] != verb:
+            continue
+        if area and e.get("area") != area:
+            continue
+        if team and e.get("team") != team and e.get("actor") not in (members or set()):
+            continue
+        out.append(e)
+    return out
+
+
+def _row(event: dict) -> dict:
+    return {"actor": None, "via": None, "fields": [], "team": None, "area": None, **event}
+
+
+def activity_payload(root: str, *, since: str | None = DEFAULT_SINCE, until: str | None = None,
+                     spec=None, actor: str | None = None, team: str | None = None,
+                     area: str | None = None, verb: str | None = None,
+                     limit: int | None = None, now: datetime | None = None) -> tuple[dict, dict]:
+    """`(payload, refusal)` — the one reader `cq specs activity`, the MCP tool and the portal
+    share: `{ok, since, until, count, skipped, events}`, oldest first, `limit` keeping the
+    newest."""
+    from quenching.specs.backends import open_backend
+    from quenching.specs.backends.base import BackendRefusal
+    now = now or now_utc()
+    try:
+        low = parse_when(since, now) if since else None
+        high = parse_when(until, now, end=True) if until else None
+    except ValueError:
+        return {}, {"code": "sp-activity-bad-date", "exit": 2,
+                    "message": f"`--since`/`--until` take `7d`, `2w`, `YYYY-MM-DD` or an ISO "
+                               f"timestamp; got {since!r}/{until!r}"}
+    backend, err = open_backend(root)
+    if err:
+        return {}, err
+    if backend is None:
+        return {}, {"code": "sp-activity-no-store", "exit": 2,
+                    "message": "this repository declares no specs store, so there is no feed"}
+    try:
+        events, skipped = backend.list_events(low[:10] if low else None,
+                                              high[:10] if high else None)
+    except BackendRefusal as exc:
+        return {}, exc.err
+    members = None
+    if team:
+        from quenching.specs.config import load_config
+        members = {m for t in load_config(root)["teams"] if t["id"] == team
+                   for m in t["members"]}
+    rows = filter_events(events, since=low, until=high, spec=spec, actor=actor, team=team,
+                         area=area, verb=verb, members=members)
+    if limit is not None and limit >= 0:
+        rows = rows[len(rows) - limit:] if limit < len(rows) else rows
+    return {"ok": True, "since": low, "until": high, "count": len(rows), "skipped": skipped,
+            "events": [_row(e) for e in rows]}, {}

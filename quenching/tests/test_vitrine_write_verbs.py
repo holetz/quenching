@@ -15,7 +15,8 @@ SOURCES = {
 # The verbs that never change the store (`claim` moves a ref on the origin, never a spec). A new
 # CLI verb must land here or in both WRITE lists.
 READ = {"schedule", "list", "status", "show", "next", "parallel", "find", "validate", "config",
-        "doctor", "export", "mcp", "serve", "estimate", "claim", "people", "teams", "whoami"}
+        "doctor", "export", "mcp", "serve", "estimate", "claim", "people", "teams", "whoami",
+        "activity"}
 # Reads by default, writes under `--write`.
 CONDITIONAL = {"section", "delegate"}
 

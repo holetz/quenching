@@ -4,6 +4,9 @@
 tree (`specs/events/<day>/<writer>.jsonl`); these tests push and re-read it from a fresh clone."""
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -18,7 +21,9 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture
-from quenching.specs import activity
+from quenching.specs import activity, contract
+from quenching.specs.commands.activity import cmd_activity
+from quenching.specs.commands.output import Emitter
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
@@ -175,6 +180,87 @@ class Recording(GitStoreFixture):
         with self.assertRaises(BackendRefusal) as caught:
             MemoryBackend().list_events()
         self.assertEqual("sp-activity-unsupported", caught.exception.err["code"])
+
+
+
+def run_activity(root: str, as_json: bool = True, **flags) -> tuple[int, str]:
+    buf = io.StringIO()
+    args = argparse.Namespace(**{"json": as_json, "contract": None, "since": "7d", "until": None,
+                                 "spec": None, "actor": None, "team": None, "area": None,
+                                 "verb": None, "limit": None, **flags})
+    with contextlib.redirect_stdout(buf):
+        code = cmd_activity(args, root, Emitter())
+    return code, buf.getvalue()
+
+
+class TheReadVerb(GitStoreFixture):
+    """`cq specs activity` over a real store, every filter and the contract."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("QUENCHING_ACTOR", None)
+        self.backend = GitBackend(self.clone("a"))
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            self.backend.write_config({"people": [ANA]})
+            self.backend.create_spec("plans", _fm(DOC, "team: core\narea: cli"), push=False)
+        self.backend = GitBackend(self.backend.repo_root)
+        self.backend.create_spec("plans", DOC, push=False)
+        info, _ = self.backend.read_spec(2)
+        self.backend.write_spec(info, _fm(info["text"], "approved: {date: 2026-11-29, by: session}"))
+        patcher = mock.patch("quenching.specs.backends.open_backend",
+                             return_value=(self.backend, {}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def payload(self, **flags) -> dict:
+        code, raw = run_activity(self.backend.repo_root, **flags)
+        self.assertEqual(0, code, raw)
+        return json.loads(raw)
+
+    def test_the_contract_envelope_and_every_row_validate(self):
+        obj = self.payload(contract="management/v1")
+        self.assertEqual("activity", obj["kind"])
+        self.assertEqual([], contract.validate(obj))
+        self.assertEqual(3, obj["count"])
+        for event in obj["events"]:
+            self.assertEqual([], contract.validate(event, "event"))
+            self.assertLessEqual({"actor", "via", "fields", "team", "area"}, set(event))
+
+    def test_each_filter_narrows_the_feed(self):
+        self.assertEqual([2], [e["spec"] for e in self.payload(verb="record")["events"]])
+        self.assertEqual(["create", "record"], [e["kind"] for e in self.payload(spec="2")["events"]])
+        self.assertEqual([1], [e["spec"] for e in self.payload(actor="ana")["events"]])
+        self.assertEqual([1], [e["spec"] for e in self.payload(area="cli")["events"]])
+        self.assertEqual([1], [e["spec"] for e in self.payload(team="core")["events"]])
+        self.assertEqual(["record"], [e["kind"] for e in self.payload(limit=1)["events"]])
+        self.assertEqual(0, self.payload(since="2999-01-01")["count"])
+        self.assertEqual(0, self.payload(since="2000-01-01", until="2000-12-31")["count"])
+
+    def test_a_team_also_matches_its_members_by_the_directory(self):
+        with mock.patch("quenching.specs.config.load_config",
+                        return_value={"teams": [{"id": "web", "members": ["ana"]}]}):
+            self.assertEqual([1], [e["spec"] for e in self.payload(team="web")["events"]])
+
+    def test_a_bad_bound_refuses_and_the_text_names_each_event(self):
+        code, raw = run_activity(self.backend.repo_root, since="yesterday")
+        self.assertEqual((2, "sp-activity-bad-date"), (code, json.loads(raw)["code"]))
+        code, text = run_activity(self.backend.repo_root, as_json=False)
+        self.assertEqual(0, code)
+        self.assertIn("record  approved  by —", text)
+        self.assertIn("create  by ana  team: core  area: cli", text)
+
+
+class Bounds(unittest.TestCase):
+    def test_relative_days_and_iso_forms(self):
+        now = activity.datetime(2026, 11, 29, 12, 0, tzinfo=activity.timezone.utc)
+        self.assertEqual("2026-11-22T12:00:00Z", activity.parse_when("7d", now))
+        self.assertEqual("2026-11-15T12:00:00Z", activity.parse_when("2w", now))
+        self.assertEqual("2026-11-01T00:00:00Z", activity.parse_when("2026-11-01", now))
+        self.assertEqual("2026-11-01T23:59:59Z", activity.parse_when("2026-11-01", now, end=True))
+        self.assertEqual("2026-11-01T10:00:00Z",
+                         activity.parse_when("2026-11-01T12:00:00+02:00", now))
+        with self.assertRaises(ValueError):
+            activity.parse_when("soon", now)
 
 
 if __name__ == "__main__":

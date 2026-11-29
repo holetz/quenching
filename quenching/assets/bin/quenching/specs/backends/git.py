@@ -23,7 +23,6 @@ import hashlib
 import json
 import os
 import random
-import socket
 import subprocess
 import tempfile
 import time
@@ -985,6 +984,7 @@ class GitBackend(SpecBackend):
     def _writer(self) -> str:
         """This clone's writer token: the host and the object directory, hashed."""
         if self._writer_id is None:
+            import socket                   # only a write needs it; kept off the import budget
             self._writer_id = activity.writer_token(
                 f"{socket.gethostname()}\0{self._objects_dir()}")
         return self._writer_id
