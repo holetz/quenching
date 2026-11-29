@@ -339,7 +339,7 @@ class ComponentsStatus(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             codes = self._harness_repo(
                 tmp, "See [docs](docs/index.md) and `docs/index.md`, `/docs/index.md`, "
-                     "`.quenching/`, `/gone/` and [web](https://x.io/a).\n```\n`docs/gone.md`\n```\n")
+                     "`.quenching/`, `/gone/` and [web](https://x.io/a).\n```\n`docs/" + "gone.md`\n```\n")
         self.assertFalse([c for c in codes if c.startswith("sk-harness")])
 
     def test_doctor_flags_a_broken_link_and_a_missing_cited_path(self):
