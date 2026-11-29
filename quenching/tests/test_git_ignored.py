@@ -70,11 +70,11 @@ class RegenerableRulesTests(unittest.TestCase):
     def test_config_adds_normalized_rules_after_defaults(self):
         config = {"namespaces": {"shared": {"regenerablePaths": [
             " build/ ", "./generated//reports/", "cache", "", "   ", None, 12,
-            "/absolute", "../outside", "cache/../outside",
+            "/anchored/", "/", "//", "../outside", "cache/../outside", "/../outside",
         ]}}}
         rules = ignored.declared_regenerable(config)
         self.assertEqual(rules, list(ignored.DEFAULT_REGENERABLE) + [
-            "build/", os.path.join("generated", "reports") + "/", "cache",
+            "build/", os.path.join("generated", "reports") + "/", "cache", "/anchored/",
         ])
         self.assertTrue(ignored.is_regenerable("build/manual.txt", rules))
         self.assertEqual(config["namespaces"]["shared"]["regenerablePaths"][0], " build/ ")
@@ -94,17 +94,33 @@ class RegenerableRulesTests(unittest.TestCase):
             self.assertTrue(ignored.is_regenerable(entry, ["cache"]))
         self.assertFalse(ignored.is_regenerable("nested/cache-old/file", ["cache"]))
 
-    def test_anchored_rules_preserve_trailing_slash_and_literal_wildcards(self):
-        for rule in ("data/", "output/data", "output/data/"):
-            root = rule.rstrip("/")
+    def test_a_leading_or_inner_slash_anchors_literally_at_the_root(self):
+        for rule in ("/data", "/data/", "output/data", "output/data/"):
+            root = rule.strip("/")
             with self.subTest(rule=rule):
-                self.assertTrue(ignored.is_regenerable(root, [rule]))
+                self.assertTrue(ignored.is_regenerable(root + "/", [rule]))
                 self.assertTrue(ignored.is_regenerable(root + "/file", [rule]))
                 self.assertFalse(ignored.is_regenerable("nested/" + root + "/file", [rule]))
                 self.assertFalse(ignored.is_regenerable(root + "-old/file", [rule]))
         self.assertFalse(ignored.is_regenerable("output/demo.egg-info/file", ["output/*.egg-info"]))
         self.assertTrue(ignored.is_regenerable("output/*.egg-info/file", ["output/*.egg-info"]))
-        self.assertFalse(ignored.is_regenerable("demo.egg-info/file", ["*.egg-info/"]))
+
+    def test_a_trailing_slash_only_restricts_to_directories_at_any_depth(self):
+        rules = ignored.declared_regenerable({
+            "namespaces": {"shared": {"regenerablePaths": [".databricks/"]}},
+        })
+        for entry in (".databricks/", ".databricks/state.json", "databricks/.databricks/",
+                      "databricks/.databricks/state.json"):
+            with self.subTest(entry=entry):
+                self.assertTrue(ignored.is_regenerable(entry, rules))
+        for entry in (".databricks", "databricks/.databricks", "databricks/.databricks-old/x"):
+            with self.subTest(entry=entry):
+                self.assertFalse(ignored.is_regenerable(entry, rules))
+        self.assertTrue(ignored.is_regenerable("pkg/demo.egg-info/file", ["*.egg-info/"]))
+        self.assertFalse(ignored.is_regenerable("pkg/demo.egg-info", ["*.egg-info/"]))
+        self.assertTrue(ignored.is_regenerable("output/data", ["/output/"]))
+        self.assertFalse(ignored.is_regenerable("output", ["/output/"]))
+        self.assertTrue(ignored.is_regenerable("output", ["/output"]))
 
 
 class IgnoredEntriesTests(unittest.TestCase):
