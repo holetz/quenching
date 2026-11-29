@@ -38,9 +38,9 @@ ANA = {"id": "ana", "name": "Ana Souza", "handles": {"github": "ana-gh"}, "roles
 BIA = {"id": "bia", "name": "Bia Lima", "handles": {"github": "bialima"}, "roles": ["dev"]}
 CORE = {"id": "core", "name": "Core", "members": ["ana", "bia"], "areas": ["cli"]}
 DOCS = {"id": "docs", "name": "Docs", "members": ["ana"]}
-CLI = {"id": "cli", "globs": ["quenching/assets/bin/**"]}
-SPECS = {"id": "specs", "globs": ["quenching/assets/bin/quenching/specs/"], "team": "core"}
-KNOW = {"id": "knowledge", "globs": ["docs/**/*.md"], "team": "docs"}
+CLI = {"id": "cli", "globs": ["pkg/bin/**"]}
+SPECS = {"id": "specs", "globs": ["pkg/bin/specs/"], "team": "core"}
+KNOW = {"id": "knowledge", "globs": ["site/**/*.md"], "team": "docs"}
 
 
 def codes(issues: list[dict]) -> list[str]:
@@ -140,17 +140,17 @@ class TheGlob(unittest.TestCase):
         self.assertFalse(glob_match("src/?.py", "src/cc.py"))
 
     def test_a_trailing_slash_owns_everything_below(self):
-        self.assertTrue(glob_match("docs/", "docs/standards/x.md"))
-        self.assertFalse(glob_match("docs/", "docsx/y.md"))
+        self.assertTrue(glob_match("site/", "site/standards/x.md"))
+        self.assertFalse(glob_match("site/", "sitex/y.md"))
 
     def test_the_path_is_normalised_and_the_new_annotation_dropped(self):
-        self.assertTrue(glob_match("./docs/*.md", "docs/a.md (new)"))
+        self.assertTrue(glob_match("./site/*.md", "site/a.md (new)"))
         self.assertTrue(glob_match(".github/**", ".github/workflows/ci.yml"))
 
     def test_the_most_specific_glob_wins_per_path(self):
         areas, _ = read_areas({"areas": [CLI, SPECS]}, [])
-        self.assertEqual(["specs"], area_of_path(areas, "quenching/assets/bin/quenching/specs/x.py"))
-        self.assertEqual(["cli"], area_of_path(areas, "quenching/assets/bin/cq"))
+        self.assertEqual(["specs"], area_of_path(areas, "pkg/bin/specs/x.py"))
+        self.assertEqual(["cli"], area_of_path(areas, "pkg/bin/cq"))
         self.assertEqual([], area_of_path(areas, "README.md"))
 
 
@@ -159,13 +159,13 @@ class TheInference(unittest.TestCase):
         self.areas, _ = read_areas({"areas": [CLI, SPECS, KNOW]}, [CORE, DOCS])
 
     def test_the_most_voted_area_wins(self):
-        paths = ["quenching/assets/bin/quenching/specs/a.py",
-                 "quenching/assets/bin/quenching/specs/b.py", "docs/standards/x.md"]
+        paths = ["pkg/bin/specs/a.py",
+                 "pkg/bin/specs/b.py", "site/standards/x.md"]
         self.assertEqual({"area": "specs", "candidates": [], "matched": 3},
                          infer_area(self.areas, paths))
 
     def test_a_tie_names_the_candidates_and_no_area(self):
-        found = infer_area(self.areas, ["quenching/assets/bin/cq", "docs/x.md"])
+        found = infer_area(self.areas, ["pkg/bin/cq", "site/x.md"])
         self.assertIsNone(found["area"])
         self.assertEqual(["cli", "knowledge"], found["candidates"])
 
@@ -176,8 +176,8 @@ class TheInference(unittest.TestCase):
     def test_the_paths_come_from_the_tasks_else_from_impact(self):
         self.assertEqual(["a/b.py", "c/d.md"],
                          spec_paths(info_of([["a/b.py (new)", "c/d.md"], ["a/b.py"]])))
-        self.assertEqual(["docs/x.md", "src/y.py"],
-                         spec_paths(info_of([], impact="- `docs/x.md` — x\n- `src/y.py`, `cq`")))
+        self.assertEqual(["site/x.md", "src/y.py"],
+                         spec_paths(info_of([], impact="- `site/x.md` — x\n- `src/y.py`, `cq`")))
 
 
 class TheScope(unittest.TestCase):
@@ -187,12 +187,12 @@ class TheScope(unittest.TestCase):
                     "subjects": {"guide": {"name": "g", "description": "d", "team": "docs"}}}
 
     def test_an_inferred_area_lends_its_team(self):
-        scope = spec_scope(info_of([["docs/standards/a.md"]]), self.cfg)
+        scope = spec_scope(info_of([["site/standards/a.md"]]), self.cfg)
         self.assertEqual(("knowledge", "inferred", "docs", "area"),
                          (scope["area"], scope["areaVia"], scope["team"], scope["teamVia"]))
 
     def test_declared_values_win(self):
-        scope = spec_scope(info_of([["docs/a.md"]], {"area": "specs", "team": "web"}), self.cfg)
+        scope = spec_scope(info_of([["site/a.md"]], {"area": "specs", "team": "web"}), self.cfg)
         self.assertEqual(("specs", "declared", "web", "declared"),
                          (scope["area"], scope["areaVia"], scope["team"], scope["teamVia"]))
 
@@ -209,7 +209,7 @@ class TheScope(unittest.TestCase):
                                         self.cfg)["assignees"])
 
     def test_the_filter_rule(self):
-        scope = spec_scope(info_of([["docs/a.md"]], {"owner": "ana", "assignees": ["bia"]}),
+        scope = spec_scope(info_of([["site/a.md"]], {"owner": "ana", "assignees": ["bia"]}),
                            self.cfg)
         self.assertTrue(scope_matches(scope))
         self.assertTrue(scope_matches(scope, team="docs", area="knowledge", owner="ana",
@@ -276,7 +276,7 @@ class TheConfigAndDoctorVerbs(unittest.TestCase):
 
 
 DOC = ("---\ntitle: Scope\ndate: 2026-11-29\n---\n\n# Scope\n\n## Problem\n\nP.\n\n"
-       "## Tasks\n\n- [ ] 1.1 T\n      files: docs/standards/a.md, docs/b.md\n")
+       "## Tasks\n\n- [ ] 1.1 T\n      files: site/standards/a.md, site/b.md\n")
 DIRECTORY = {"people": [ANA, BIA], "teams": [CORE, DOCS], "areas": [CLI, SPECS, KNOW]}
 
 
@@ -343,8 +343,8 @@ class TheSetters(Fixture):
     def test_infer_writes_the_inferred_area_or_refuses_a_tie(self):
         code, obj = self.run_field("area", infer=True)
         self.assertEqual((0, "knowledge"), (code, obj["area"]))
-        tie = DOC.replace("docs/b.md", "quenching/assets/bin/cq")
-        self.backend.docs[1] = ("plans", tie.replace("docs/standards/a.md", "docs/a.md"))
+        tie = DOC.replace("site/b.md", "pkg/bin/cq")
+        self.backend.docs[1] = ("plans", tie.replace("site/standards/a.md", "site/a.md"))
         code, obj = self.run_field("area", infer=True)
         self.assertEqual((2, "sp-area-not-inferred", ["cli", "knowledge"]),
                          (code, obj["code"], obj["candidates"]))
@@ -420,11 +420,11 @@ class ThreeSpecs(Fixture):
 
     def setUp(self):
         super().setUp()
-        self.backend.create_spec("plans", _with(DOC.replace("docs/standards/a.md, docs/b.md",
+        self.backend.create_spec("plans", _with(DOC.replace("site/standards/a.md, site/b.md",
                                                             "README.md"),
                                                 "team: core\nowner: ana"))
         self.backend.create_spec("plans", _with(DOC.replace(
-            "docs/standards/a.md, docs/b.md", "quenching/assets/bin/quenching/specs/x.py"),
+            "site/standards/a.md, site/b.md", "pkg/bin/specs/x.py"),
             'assignees: ["bia"]'))
 
     def listing(self, **flags) -> dict:
@@ -525,12 +525,12 @@ class TheFrontAndTheAreasVerb(ThreeSpecs):
         self.assertEqual([], contract.validate(payload, "areaList"))
         self.assertEqual((3, ["core", "core", "docs"]),
                          (payload["count"], [a["team"] for a in payload["areas"]]))
-        _, raw = self.areas(as_json=True, path="quenching/assets/bin/quenching/specs/x.py")
+        _, raw = self.areas(as_json=True, path="pkg/bin/specs/x.py")
         self.assertEqual(["specs"], [a["id"] for a in json.loads(raw)["areas"]])
         _, text = self.areas(path="README.md")
         self.assertIn("no area owns README.md", text)
         _, text = self.areas()
-        self.assertIn("knowledge  team: docs  globs: docs/**/*.md", text)
+        self.assertIn("knowledge  team: docs  globs: site/**/*.md", text)
 
     def test_the_areas_verb_is_a_published_read(self):
         from quenching.mcp.catalog import CATALOG
