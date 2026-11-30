@@ -23,7 +23,7 @@
   /* Which section a screen's "?" opens; a screen with no section of its own opens the top. */
   const SCREEN_SECTION = { board: "board", list: "board", human: "board", epics: "board", gantt: "board",
     capture: "write", reorder: "write", push: "write", sessions: "write", chat: "write",
-    modules: "modules", guide: "top", spec: "board" };
+    modules: "modules", settings: "settings", guide: "top", spec: "board" };
 
   const SCREENS = [
     ["board", "Quadro", "As specs em colunas por etapa. Abra uma para ler as seções, escrever uma seção, registrar uma descoberta ou aprovar."],
@@ -37,6 +37,7 @@
     ["sessions", "Sessões", "As sessões de agente ligadas às specs, quando o servidor as liga."],
     ["chat", "Chat", "Uma pergunta ao agente sobre o projeto, quando o servidor a liga."],
     ["modules", "Módulos", "Os módulos instalados, o plano do deploy e a confirmação. Um deploy por vez; nada é commitado."],
+    ["settings", "Configuração", "Cada chave do `cq config` com o valor em vigor, e a edição nas camadas project e local, com prévia antes de gravar."],
   ];
 
   const STEPS = [
@@ -137,6 +138,7 @@
         h("div", { class: "gd-screen", id: "g-screen-" + k }, h("dt", {}, t), h("dd", {}, d))))),
       section(h, "write", "Telas que escrevem", h("p", {}, "Capturar, Reordenar, Enviar e as ações do detalhe escrevem no store de specs, nunca no código. O portal pede o token do servidor e recusa a escrita no modo somente leitura.")),
       section(h, "modules", "Módulos e atualização", h("p", {}, "Na página Módulos, marque os módulos, veja o plano e confirme. O app roda `cq deploy --write` só para o plano que você viu e não faz commit do que ele escreve.")),
+      section(h, "settings", "Configuração", h("p", {}, "Na página Configuração, edite uma chave nas camadas project ou local: primeiro a prévia, depois a confirmação. A gravação passa pelo próprio `cq config` e o app não faz commit.")),
       section(h, "catalog", "Catálogo de comandos", h("label", { for: "gd-search" }, "Busca"), search, count,
         docsNote ? h("p", { class: "err", role: "alert" }, docsNote) : null, list),
       section(h, "keys", "Atalhos", h("dl", {}, SHORTCUTS.map(([k, d]) => h("div", { class: "gd-screen" }, h("dt", {}, h("kbd", {}, k)), h("dd", {}, d))))),
