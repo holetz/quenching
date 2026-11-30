@@ -36,6 +36,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("info", help="print the running server's port, token and URL")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
+    sp = sub.add_parser("bench", help="measure the cold index, the project switch and the memory "
+                                      "each project's index holds")
+    sp.add_argument("--project", metavar="NAME", help="measure only this registered project")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
     sp = sub.add_parser("serve", help="one loopback portal over every registered project")
     sp.add_argument("--port", type=int, default=0, help="port (default: a free one)")
     sp.add_argument("--host", default="127.0.0.1", help="loopback address only")
@@ -68,10 +73,13 @@ def main(argv: list[str]) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.cmd:
-        parser.error("choose add, remove, list, recent, info or serve")
+        parser.error("choose add, remove, list, recent, info, bench or serve")
     if args.cmd == "serve":
         from quenching.portal.serve import cmd_serve
         return cmd_serve(args)
+    if args.cmd == "bench":
+        from quenching.portal.bench import cmd_bench
+        return cmd_bench(args)
     as_json = bool(getattr(args, "json", False))
     try:
         if args.cmd == "add":

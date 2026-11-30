@@ -33,7 +33,7 @@ EVENTS = "/api/events"
 EVENT_TICK_S = 2.0
 KEEPALIVE_S = 15.0
 SLOT = re.compile(r"-slot-\d+$")
-DEFAULT_WARM = 3
+DEFAULT_WARM = 2
 WARM_REFRESH_S = 30.0
 
 

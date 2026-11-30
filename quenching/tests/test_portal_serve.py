@@ -252,7 +252,7 @@ class Command(unittest.TestCase):
         self.assertEqual((rc, body["code"]), (2, "sp-serve-host"))
 
     def test_cmd_serve_passes_the_default_n_and_the_flag(self):
-        self.assertEqual(serve_mod.DEFAULT_WARM, 3)
+        self.assertEqual(serve_mod.DEFAULT_WARM, 2)
         lent_mod.lend(serve_mod.SPECS, "quenching.specs.portal")
         lent_mod.lend(serve_mod.WORKTREES, "quenching.session.worktrees")
         seen = {}
