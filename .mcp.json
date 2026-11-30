@@ -2,7 +2,7 @@
   "mcpServers": {
     "quenching": {
       "type": "stdio",
-      "command": "python3",
+      "command": "${QUENCHING_PYTHON:-python3}",
       "args": [
         ".agents/quenching/assets/bin/cq",
         "mcp",
