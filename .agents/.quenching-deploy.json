@@ -362,6 +362,10 @@
 
     ".agents/quenching/assets/bin/quenching/session/worktrees.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/activity.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/areas.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/backends/__init__.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/azure.py": "source",
@@ -384,11 +388,15 @@
 
     ".agents/quenching/assets/bin/quenching/specs/claims.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/activity.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/artifacts.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/claim.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/cli.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/context.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/create.py": "source",
 
@@ -406,6 +414,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/forecast.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/granular.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/handoff.py": "source",
@@ -418,6 +428,10 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/parallel.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/people.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/plan.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/promote.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/push.py": "source",
@@ -428,7 +442,13 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/roles.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/scope.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/scrub.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/service.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/sync.py": "source",
 
@@ -437,6 +457,16 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/config.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/context.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/contract.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/directory.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/iterations.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/mcp.py": "source",
 
@@ -478,7 +508,11 @@
 
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/roles.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/schema.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/service.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/store.py": "source",
 
@@ -589,6 +623,8 @@
     ".agents/quenching/assets/portal/settings.css": "source",
 
     ".agents/quenching/assets/portal/settings.js": "source",
+
+    ".agents/quenching/assets/specs/management/v1/schema.json": "source",
 
     ".agents/quenching/assets/specs/schema.json": "source",
 
@@ -848,6 +884,10 @@
 
     ".agents/skills/quenching-specs/references/orchestrate.md": "source",
 
+    ".agents/skills/quenching-specs/references/po.md": "source",
+
+    ".agents/skills/quenching-specs/references/po/playbooks.md": "source",
+
     ".agents/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-conclude/step-2-review.md": "source",
@@ -1061,6 +1101,10 @@
     ".claude/skills/quenching-specs/references/improve.md": "source",
 
     ".claude/skills/quenching-specs/references/orchestrate.md": "source",
+
+    ".claude/skills/quenching-specs/references/po.md": "source",
+
+    ".claude/skills/quenching-specs/references/po/playbooks.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 

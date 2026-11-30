@@ -52,7 +52,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end"],
+                     "merge", "buildCost", "run", "swept", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "classOfService", "due", "costOfDelay"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -91,6 +91,12 @@ DEFAULT_SCHEMA: dict = {
                     "writtenBy": "spec-runner", "writeOnce": False},
             "swept": {"fields": ["captured", "declined", "date"],
                       "writtenBy": "conclude", "writeOnce": False},
+            "costOfDelay": {"fields": ["business", "time", "risk", "size", "date"],
+                            "writtenBy": "triage", "writeOnce": False,
+                            "business": {"levels": ["1", "2", "3", "5", "8", "13", "20"]},
+                            "time": {"levels": ["1", "2", "3", "5", "8", "13", "20"]},
+                            "risk": {"levels": ["1", "2", "3", "5", "8", "13", "20"]},
+                            "size": {"levels": ["xs", "s", "m", "l", "xl"]}},
             "outcome": {"valuesFrom": "frontmatter.outcome",
                         "writtenBy": "conclude", "writeOnce": True},
         },

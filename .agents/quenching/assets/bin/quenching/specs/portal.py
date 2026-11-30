@@ -55,9 +55,11 @@ from quenching.specs import chat as chat_mod
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.commands.create import cmd_new
+from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.commands.granular import cmd_section
 from quenching.specs.commands.next import _priority_rank
+from quenching.specs import roles
 from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.push import cmd_push
 from quenching.specs.commands.task import cmd_discover
@@ -305,15 +307,21 @@ class Portal:
             return _validated(headers, self._sessions(), volatile="generatedAt")
         if route.startswith("chat/") and self.chat is not None:
             return self._chat_poll(route.split("/", 1)[1], query)
+        if route == "activity":
+            return self._activity(query, headers)
         with self.lock:
             snap = self._snapshot(fresh)
             if isinstance(snap, tuple):
                 return snap
             if route == "specs":
-                return _validated(headers, {
-                    "ok": True, "fetchedAt": snap["at"], "ttlSeconds": TTL_SECONDS,
-                    "count": len(snap["rows"]), "specs": snap["rows"], "stages": STAGE_ORDER,
-                    "pending": self._pending()})
+                obj = {"ok": True, "fetchedAt": snap["at"], "ttlSeconds": TTL_SECONDS,
+                       "count": len(snap["rows"]), "specs": snap["rows"], "stages": STAGE_ORDER,
+                       "pending": self._pending()}
+                name = (query.get("contract") or [None])[0]
+                if name is not None and name not in CONTRACTS:
+                    return _error(400, "sp-portal-unknown-contract",
+                                  f"unknown contract: {name}; known: {', '.join(CONTRACTS)}")
+                return _validated(headers, envelope(obj, "specList", name) if name else obj)
             if route.startswith("specs/"):
                 return self._detail(snap, route.split("/", 1)[1])
             if route == "search":
@@ -326,6 +334,28 @@ class Portal:
                 return _validated(headers, {"ok": True, "fetchedAt": snap["at"],
                                             **self._schedule(snap)})
         return _error(404, "sp-portal-not-found", f"no such route: /api/{route}")
+
+    def _activity(self, query: dict, headers: dict):
+        """`GET /api/activity` — the feed `cq specs activity` reads, with the same filters as
+        query parameters (`since`, `until`, `spec`, `actor`, `team`, `area`, `kind`, `limit`)."""
+        from quenching.specs.activity import DEFAULT_SINCE, activity_payload
+        arg = {k: (query.get(k) or [None])[0]
+               for k in ("since", "until", "spec", "actor", "team", "area", "kind", "limit",
+                         "contract")}
+        name = arg.pop("contract")
+        if name is not None and name not in CONTRACTS:
+            return _error(400, "sp-portal-unknown-contract",
+                          f"unknown contract: {name}; known: {', '.join(CONTRACTS)}")
+        raw_limit = arg.pop("limit")
+        if raw_limit is not None and not raw_limit.isdigit():
+            return _error(400, "sp-portal-bad-query", "`limit` takes a non-negative integer")
+        obj, err = activity_payload(self.root, **{**arg, "since": arg["since"] or DEFAULT_SINCE,
+                                                  "limit": int(raw_limit) if raw_limit else None})
+        if err:
+            return _error(400 if err.get("code") == "sp-activity-bad-date" else 409,
+                          err.get("code", "sp-activity"), err.get("message", ""))
+        return _validated(headers, envelope(obj, "activity", name) if name else obj,
+                          volatile="since")
 
     def _pending(self) -> dict:
         """The unsent local writes the header advertises, without reading the remote."""
@@ -592,6 +622,14 @@ class Portal:
         handler = handlers.get(route)
         if handler is None:
             return _error(404, "sp-portal-not-found", f"no such route: /api/{route}")
+        warning = None
+        if route in roles.PORTAL_ACTIONS:
+            # The role policy (spec 756): a person clicking, never an agent run; no override here.
+            warning, refusal = roles.guard_action(roles.PORTAL_ACTIONS[route], self.root,
+                                                  agent=False)
+            if refusal:
+                return _json(403, {"ok": False, **{k: v for k, v in refusal.items()
+                                                   if k != "exit"}})
         with self.lock:
             try:
                 result = handler(data)
@@ -599,7 +637,7 @@ class Portal:
                 self._cache = None
         if isinstance(result, tuple):
             return result
-        return _json(200, {"ok": True, **result})
+        return _json(200, {"ok": True, **result, **({"roles": warning} if warning else {})})
 
     def _verb(self, fn, args: dict, stdin: str = ""):
         """Run one CLI verb in-process and parse its `--json` payload. Returns the payload dict

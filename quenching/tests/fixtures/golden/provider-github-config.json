@@ -24,5 +24,67 @@
   "subjects": {},
   "tagCatalog": {},
   "workItemTypes": {},
+  "people": [],
+  "teams": [],
+  "directoryIssues": [],
+  "areas": [],
+  "areaIssues": [],
+  "iterations": [],
+  "milestones": [],
+  "planIssues": [],
+  "classesOfService": {
+    "expedite": {
+      "wipLimit": 1
+    },
+    "fixed-date": {
+      "leadDays": 14
+    },
+    "intangible": {
+      "promoteAfterDays": 90
+    }
+  },
+  "serviceIssues": [],
+  "flow": {
+    "minSamples": 10,
+    "historyDays": 90,
+    "cycleStart": "commitment",
+    "slePercentile": 85,
+    "trials": 2000
+  },
+  "flowIssues": [],
+  "rolePolicy": {
+    "mode": "enforce",
+    "agents": "allow",
+    "actions": {
+      "capture": [
+        "po",
+        "agilist",
+        "dev",
+        "reviewer"
+      ],
+      "prioritize": [
+        "po",
+        "agilist"
+      ],
+      "approve": [
+        "po",
+        "agilist"
+      ],
+      "plan": [
+        "po",
+        "agilist"
+      ],
+      "scope": [
+        "po",
+        "agilist"
+      ],
+      "assign": [
+        "po",
+        "agilist",
+        "dev"
+      ]
+    }
+  },
+  "roleIssues": [],
   "legacyPath": null
 }

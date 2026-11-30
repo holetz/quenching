@@ -481,6 +481,7 @@ const WRITE = new Set([
   "record", "task", "start", "target", "end", "assignee", "tags", "title",
   "verification", "depends", "promote", "reconcile", "discover", "new", "link",
   "epic", "scrub", "push", "artifact", "handoff", "sync", "migrate", "release",
+  "team", "area", "owner", "assignees", "iteration", "milestone", "service", "due",
 ])
 
 const writes = (verb: string, rest: string) =>

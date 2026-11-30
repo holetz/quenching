@@ -1,0 +1,320 @@
+"""The management activity feed (spec 755): append-only events the git store's write path records.
+
+`cq specs push` collapses the store branch into one parentless commit, so the feed lives in the
+tree (`specs/events/<day>/<writer>.jsonl`); these tests push and re-read it from a fresh clone."""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from test_specs_git_backend import GitStoreFixture
+from quenching.specs import activity, contract
+from quenching.specs.commands.activity import cmd_activity
+from quenching.specs.commands.output import Emitter
+from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.memory import MemoryBackend
+
+DOC = ("---\ntitle: Feed\ndate: 2026-11-29\n---\n\n# Feed\n\n## Problem\n\n"
+       "A secret problem body.\n")
+ANA = {"id": "ana", "name": "Ana Souza", "handles": {"github": "ana-gh"}, "roles": ["po"]}
+
+
+def _fm(text: str, line: str) -> str:
+    head, rest = text.split("\n---\n", 1)
+    return f"{head}\n{line}\n---\n{rest}"
+
+
+class DiffEvents(unittest.TestCase):
+    """Only names leave the diff: keys and headings, never values or bodies."""
+
+    def kinds(self, before, after, b_phase="plans", a_phase="plans"):
+        return [(k, f) for k, f, _ in activity.diff_events(before, after, b_phase, a_phase)]
+
+    def test_create_remove_and_the_phase_moves(self):
+        self.assertEqual([("create", [])], self.kinds(None, DOC, None))
+        self.assertEqual([("remove", [])], self.kinds(DOC, None, "plans", None))
+        self.assertEqual([("archive", [])], self.kinds(DOC, DOC, "plans", "archive"))
+        self.assertEqual([("restore", [])], self.kinds(DOC, DOC, "archive", "plans"))
+        self.assertEqual([], self.kinds(DOC, DOC))
+
+    def test_records_links_fields_and_sections_are_one_event_each(self):
+        after = _fm(DOC, "approved: {date: 2026-11-29, by: session}\nepic: 749\n"
+                         "tags: [\"x\"]\nstart: 2026-11-30")
+        after = after.replace("A secret problem body.", "Another body.") + "\n## Tasks\n\n- [ ] 1.1 T\n"
+        self.assertEqual([("record", ["approved"]), ("link", ["epic"]),
+                          ("field", ["start", "tags"]), ("section", ["Problem", "Tasks"])],
+                         self.kinds(DOC, after))
+
+    def test_team_and_area_come_from_the_frontmatter_when_declared(self):
+        after = _fm(DOC, "team: core\narea: cli")
+        [(_, _, scope)] = activity.diff_events(None, after, None, "plans")
+        self.assertEqual({"team": "core", "area": "cli"}, scope)
+
+    def test_a_malformed_line_is_skipped_and_counted(self):
+        events, skipped = activity.parse_lines('{"id": "a", "at": "t", "kind": "create"}\nnot json\n[1]\n')
+        self.assertEqual((["a"], 2), ([e["id"] for e in events], skipped))
+
+    def test_union_and_keep_compare_lines_by_id(self):
+        line = lambda i, s: json.dumps({"id": i, "at": "t", "kind": "field", "spec": s})  # noqa: E731
+        base = line("a", 1) + "\n"
+        local = base + line("b", 1) + "\n" + line("c", 2) + "\n"
+        remote = base + line("z", 3) + "\n"
+        self.assertEqual(remote + line("b", 1) + "\n" + line("c", 2) + "\n",
+                         activity.union_lines(base, local, remote))
+        self.assertEqual(base + line("c", 2) + "\n", activity.keep_lines(base, local, {2}))
+
+
+class Recording(GitStoreFixture):
+    """The store's own write path records every spec write; no command calls a logger."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(os.environ, {"QUENCHING_ACTOR": ""})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("QUENCHING_ACTOR", None)
+
+    def build(self, backend: GitBackend) -> None:
+        backend.create_spec("plans", DOC, push=False)
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, info["text"] + "\n## Proposal\n\nThe proposal body.\n")
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, _fm(info["text"], "approved: {date: 2026-11-29, by: session}"))
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, _fm(info["text"], "tags: [\"contract\"]\ndependsOn: [2]"))
+        info, _ = backend.read_spec(1)
+        backend.move_spec(info, "archive")
+
+    def test_every_write_lands_as_events_with_names_only(self):
+        backend = GitBackend(self.clone("a"))
+        self.build(backend)
+        events, skipped = backend.list_events()
+        self.assertEqual(0, skipped)
+        self.assertEqual([("create", []), ("section", ["Proposal"]), ("record", ["approved"]),
+                          ("link", ["dependsOn"]), ("field", ["tags"]), ("archive", [])],
+                         [(e["kind"], e["fields"]) for e in events])
+        self.assertTrue(all(e["spec"] == 1 and e["actor"] is None and e["via"] is None
+                            for e in events))
+        raw = json.dumps(events)
+        for leaked in ("fixture@example.test", "body", "session", "contract"):
+            self.assertNotIn(leaked, raw)
+
+    def test_the_events_survive_the_collapsing_push_and_a_fresh_clone_reads_them(self):
+        backend = GitBackend(self.clone("a"))
+        self.build(backend)                 # the archive is a sync: one parentless commit
+        backend.push()
+        self.assertEqual(1, len(self.remote_log()))
+        files = subprocess.run(["git", "ls-tree", "-r", "--name-only", "quenching", "--",
+                                activity.EVENTS_DIR], cwd=self.remote, capture_output=True,
+                               text=True, check=True).stdout.split()
+        self.assertEqual(1, len(files))
+        fresh = GitBackend(self.clone("b"))
+        self.assertEqual(6, len(fresh.list_events()[0]))
+        info, _ = fresh.read_spec(1)
+        fresh.write_spec(info, info["text"] + "\n## Outcome\n\n- done\n")   # a local write
+        self.assertEqual("collapsed", fresh.push()["history"])
+        self.assertEqual(1, len(self.remote_log()))
+        again = GitBackend(self.clone("c")).list_events()[0]
+        self.assertEqual([("archive", []), ("section", ["Outcome"])],
+                         [(e["kind"], e["fields"]) for e in again][-2:])
+        self.assertEqual(2, len({activity.event_path(e["at"], e["id"].split("-")[1])
+                                 for e in again}))
+
+    def test_two_clones_write_their_own_files_and_both_survive(self):
+        first = GitBackend(self.clone("a"))
+        first.create_spec("plans", DOC)
+        second = GitBackend(self.clone("b"))
+        second.create_spec("plans", DOC)
+        info, _ = first.read_spec(1)
+        first.write_spec(info, info["text"] + "\n## Risks\n\n- one\n")
+        first.push()
+        info, _ = second.read_spec(2)
+        second.write_spec(info, info["text"] + "\n## Risks\n\n- two\n")
+        second.push()
+        events = GitBackend(self.clone("c")).list_events()[0]
+        self.assertEqual([(1, "create"), (2, "create"), (1, "section"), (2, "section")],
+                         sorted(((e["spec"], e["kind"]) for e in events),
+                                key=lambda pair: (pair[1] != "create", pair[0])))
+        self.assertEqual(2, len({e["id"].split("-")[1] for e in events}))
+
+    def test_a_dropped_spec_takes_its_events_with_it(self):
+        backend = GitBackend(self.clone("a"))
+        backend.create_spec("plans", DOC)
+        backend.create_spec("plans", DOC)
+        for spec_id in (1, 2):
+            info, _ = backend.read_spec(spec_id)
+            backend.write_spec(info, info["text"] + f"\n## Risks\n\n- {spec_id}\n")
+        backend.push(drop=(2,))
+        events = GitBackend(self.clone("b")).list_events()[0]
+        self.assertEqual([(1, "create"), (2, "create"), (1, "section")],
+                         [(e["spec"], e["kind"]) for e in events])
+
+    def test_the_actor_is_the_directory_person_never_the_email(self):
+        backend = GitBackend(self.clone("a"))
+        backend.write_config({"people": [ANA]})
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            backend.create_spec("plans", DOC, push=False)
+        with mock.patch.dict(os.environ, {"GIT_AUTHOR_NAME": "Ana Souza"}):
+            other = GitBackend(backend.repo_root)
+            info, _ = other.read_spec(1)
+            other.write_spec(info, info["text"] + "\n## Risks\n\n- r\n")
+        events = GitBackend(backend.repo_root).list_events()[0]
+        self.assertEqual([("ana", "env"), ("ana", "git-name")],
+                         [(e["actor"], e["via"]) for e in events])
+
+    def test_a_backend_without_a_store_refuses_the_feed(self):
+        with self.assertRaises(BackendRefusal) as caught:
+            MemoryBackend().list_events()
+        self.assertEqual("sp-activity-unsupported", caught.exception.err["code"])
+
+
+
+def run_activity(root: str, as_json: bool = True, **flags) -> tuple[int, str]:
+    buf = io.StringIO()
+    args = argparse.Namespace(**{"json": as_json, "contract": None, "since": "7d", "until": None,
+                                 "spec": None, "actor": None, "team": None, "area": None,
+                                 "kind": None, "limit": None, **flags})
+    with contextlib.redirect_stdout(buf):
+        code = cmd_activity(args, root, Emitter())
+    return code, buf.getvalue()
+
+
+class FeedStore(GitStoreFixture):
+    """A store holding three events: spec 1 created by `ana` (team core, area cli), spec 2
+    created and approved by nobody of the directory."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("QUENCHING_ACTOR", None)
+        self.backend = GitBackend(self.clone("a"))
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            self.backend.write_config({"people": [ANA]})
+            self.backend.create_spec("plans", _fm(DOC, "team: core\narea: cli"), push=False)
+        self.backend = GitBackend(self.backend.repo_root)
+        self.backend.create_spec("plans", DOC, push=False)
+        info, _ = self.backend.read_spec(2)
+        self.backend.write_spec(info, _fm(info["text"], "approved: {date: 2026-11-29, by: session}"))
+        patcher = mock.patch("quenching.specs.backends.open_backend",
+                             return_value=(self.backend, {}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def payload(self, **flags) -> dict:
+        code, raw = run_activity(self.backend.repo_root, **flags)
+        self.assertEqual(0, code, raw)
+        return json.loads(raw)
+
+
+class TheReadVerb(FeedStore):
+    """`cq specs activity` over a real store, every filter and the contract."""
+
+    def test_the_contract_envelope_and_every_row_validate(self):
+        obj = self.payload(contract="management/v1")
+        self.assertEqual("activity", obj["kind"])
+        self.assertEqual([], contract.validate(obj))
+        self.assertEqual(3, obj["count"])
+        for event in obj["events"]:
+            self.assertEqual([], contract.validate(event, "event"))
+            self.assertLessEqual({"actor", "via", "fields", "team", "area"}, set(event))
+
+    def test_each_filter_narrows_the_feed(self):
+        self.assertEqual([2], [e["spec"] for e in self.payload(kind="record")["events"]])
+        self.assertEqual(["create", "record"], [e["kind"] for e in self.payload(spec="2")["events"]])
+        self.assertEqual([1], [e["spec"] for e in self.payload(actor="ana")["events"]])
+        self.assertEqual([1], [e["spec"] for e in self.payload(area="cli")["events"]])
+        self.assertEqual([1], [e["spec"] for e in self.payload(team="core")["events"]])
+        self.assertEqual(["record"], [e["kind"] for e in self.payload(limit=1)["events"]])
+        self.assertEqual(0, self.payload(since="2999-01-01")["count"])
+        self.assertEqual(0, self.payload(since="2000-01-01", until="2000-12-31")["count"])
+
+    def test_the_actor_filter_takes_a_handle_or_me_like_the_other_person_filters(self):
+        cfg = {"teams": [], "people": [ANA]}
+        with mock.patch("quenching.specs.config.load_config", return_value=cfg):
+            self.assertEqual([1], [e["spec"] for e in self.payload(actor="ana-gh")["events"]])
+            with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+                self.assertEqual([1], [e["spec"] for e in self.payload(actor="@me")["events"]])
+            with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "nobody"}):
+                code, raw = run_activity(self.backend.repo_root, actor="@me")
+        self.assertEqual((2, "sp-unknown-person"), (code, json.loads(raw)["code"]))
+
+    def test_a_team_also_matches_its_members_by_the_directory(self):
+        with mock.patch("quenching.specs.config.load_config",
+                        return_value={"teams": [{"id": "web", "members": ["ana"]}]}):
+            self.assertEqual([1], [e["spec"] for e in self.payload(team="web")["events"]])
+
+    def test_a_bad_bound_refuses_and_the_text_names_each_event(self):
+        code, raw = run_activity(self.backend.repo_root, since="yesterday")
+        self.assertEqual((2, "sp-activity-bad-date"), (code, json.loads(raw)["code"]))
+        code, text = run_activity(self.backend.repo_root, as_json=False)
+        self.assertEqual(0, code)
+        self.assertIn("record  approved  by —", text)
+        self.assertIn("create  by ana  team: core  area: cli", text)
+
+
+class TheMcpToolAndThePortal(FeedStore):
+    """`specs_read(verb="activity")` and `GET /api/activity` serve the same payload."""
+
+    def test_the_mcp_row_is_a_read_and_answers_in_the_contract(self):
+        from quenching.mcp import catalog
+        row = catalog.CATALOG["specs_activity"]
+        self.assertEqual(("specs", ("activity",), "read"), (row.pillar, row.path, row.cls))
+        self.assertEqual(["specs_read"], catalog.tool_names(("specs", "activity")))
+        props = catalog.describe("specs_activity", row)["inputSchema"]["properties"]
+        self.assertTrue({"since", "until", "spec", "actor", "team", "area", "kind", "limit",
+                         "contract"} <= set(props))
+        payload, failed = catalog.call("specs_activity", {"contract": contract.DEFAULT,
+                                                          "kind": "create"},
+                                       self.backend.repo_root)
+        self.assertFalse(failed, payload)
+        self.assertEqual(("activity", [1, 2]),
+                         (payload["kind"], [e["spec"] for e in payload["events"]]))
+        self.assertEqual([], contract.validate(payload))
+
+    def test_the_portal_route_filters_and_envelopes(self):
+        from quenching.specs import portal as portal_mod
+        portal = portal_mod.Portal(self.backend.repo_root, "t0ken", False, "127.0.0.1", 4321)
+
+        def get(target):
+            status, _, body = portal.handle(
+                "GET", target, {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken"})
+            return status, json.loads(body)
+        status, body = get("/api/activity?contract=management/v1&spec=2")
+        self.assertEqual(200, status)
+        self.assertEqual(("activity", ["create", "record"]),
+                         (body["kind"], [e["kind"] for e in body["events"]]))
+        self.assertEqual([], contract.validate(body))
+        self.assertEqual((400, "sp-activity-bad-date"), (get("/api/activity?since=soon")[0],
+                                                         get("/api/activity?since=soon")[1]["code"]))
+        self.assertEqual(400, get("/api/activity?limit=x")[0])
+        self.assertEqual(400, get("/api/activity?contract=management/v9")[0])
+
+
+class Bounds(unittest.TestCase):
+    def test_relative_days_and_iso_forms(self):
+        now = activity.datetime(2026, 11, 29, 12, 0, tzinfo=activity.timezone.utc)
+        self.assertEqual("2026-11-22T12:00:00Z", activity.parse_when("7d", now))
+        self.assertEqual("2026-11-15T12:00:00Z", activity.parse_when("2w", now))
+        self.assertEqual("2026-11-01T00:00:00Z", activity.parse_when("2026-11-01", now))
+        self.assertEqual("2026-11-01T23:59:59Z", activity.parse_when("2026-11-01", now, end=True))
+        self.assertEqual("2026-11-01T10:00:00Z",
+                         activity.parse_when("2026-11-01T12:00:00+02:00", now))
+        with self.assertRaises(ValueError):
+            activity.parse_when("soon", now)
+
+
+if __name__ == "__main__":
+    unittest.main()

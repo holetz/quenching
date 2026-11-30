@@ -143,6 +143,7 @@
       { "Workflows" = [
         "standards/workflows/index.md",
         "standards/workflows/agent-choice-catalogues.md",
+        "standards/workflows/management-model.md",
         "standards/workflows/plan-artifacts.md",
         "standards/workflows/plan-git-record.md",
         "standards/workflows/plan-lifecycle.md",
