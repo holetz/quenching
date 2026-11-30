@@ -8,7 +8,7 @@
   const ROW = 40, CARD = 72, LROW = 48;
   const FALLBACK_MS = 30000;
 
-  const state = { base: "", project: "", specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
+  const state = { base: "", project: "", projects: [], recent: [], specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
     conn: "init", cleanups: [] };
   const main = document.getElementById("main");
 
@@ -32,10 +32,10 @@
   }
 
   /* ── api ── */
-  async function api(path) {
+  async function api(path, base) {
     let res, data;
     try {
-      res = await fetch(state.base + "/api/" + path, { credentials: "same-origin" });
+      res = await fetch((base === undefined ? state.base : base) + "/api/" + path, { credentials: "same-origin" });
       data = await res.json();
     } catch (e) {
       setConn("offline");
@@ -55,16 +55,42 @@
     box.className = "conn " + next;
     document.getElementById("conn-text").textContent = { live: "ao vivo", offline: "sem conexão", init: "conectando" }[next];
   }
+  /* The project list is the central server's, so it is always read from the root, never under a
+     project's prefix; a single-project portal has no such route. */
+  async function loadProjects() {
+    const r = await api("projects", "");
+    state.projects = r && Array.isArray(r.projects) ? r.projects : [];
+    state.recent = r && Array.isArray(r.recent) ? r.recent : [];
+    return state.projects;
+  }
   async function pickProject() {
     const want = new URLSearchParams(location.search).get("p");
     try {
-      const r = await api("projects");
-      if (r && Array.isArray(r.projects) && r.projects.length) {
-        const p = r.projects.find((x) => x.name === want) || r.projects[0];
+      const list = await loadProjects();
+      if (list.length) {
+        const p = list.find((x) => x.name === want) || list.find((x) => x.name === state.recent[0]) || list[0];
         state.base = p.prefix; state.project = p.name;
       }
     } catch (e) { /* a single-project portal has no /api/projects */ }
     document.getElementById("project-name").textContent = state.project;
+  }
+  /* Changes the open project in place: the page keeps its shell and only its data is read again.
+     Recording the use is the switcher's (switcher.js), which listens for `quenching:project`. */
+  function switchProject(name) {
+    const p = state.projects.find((x) => x.name === name);
+    if (!p || p.name === state.project) return false;
+    state.base = p.prefix; state.project = p.name;
+    state.specs = state.human = state.epics = null;
+    document.getElementById("project-name").textContent = p.name;
+    document.getElementById("human-count").textContent = "0";
+    const url = new URL(location.href);
+    url.searchParams.set("p", p.name);
+    url.hash = "#/board";
+    history.replaceState(null, "", url);
+    loadHuman().catch(() => {});
+    render();
+    window.dispatchEvent(new CustomEvent("quenching:project", { detail: { name: p.name } }));
+    return true;
   }
 
   /* ── data ── */
@@ -284,11 +310,19 @@
     let timer = null;
     const fallback = () => { if (!timer) timer = setInterval(refresh, FALLBACK_MS); };
     if (typeof EventSource === "undefined") { fallback(); return; }
-    const es = new EventSource(state.base + "/api/events");
+    /* The central server's one stream, for every project: only the open project's change refreshes. */
+    const es = new EventSource("/api/events");
     es.addEventListener("hello", () => setConn("live"));
-    es.addEventListener("change", () => refresh());
+    es.addEventListener("change", (ev) => {
+      let who = null;
+      try { who = JSON.parse(ev.data).project; } catch (e) { /* no payload: refresh */ }
+      if (!who || who === state.project) refresh();
+    });
     es.onerror = () => { setConn("offline"); fallback(); };
   }
+
+  window.QUI = { projects: () => state.projects, recent: () => state.recent, current: () => state.project,
+    reloadProjects: loadProjects, switchProject };
 
   window.addEventListener("hashchange", render);
   (async function start() {
