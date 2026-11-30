@@ -2,12 +2,12 @@
 type: standard
 title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the HUD plugin manifest, every Claude marketplace entry and the bundled cq identity — and the copies it regenerates before the release commit
-resource: quenching/assets/modules.json, quenching/VERSION, integrations/claude-hud/**, integrations/claude-vitrine/**, integrations/claude-cache/.claude-plugin/plugin.json, .claude-plugin/marketplace.json, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py
+resource: quenching/assets/modules.json, .github/workflows/desktop-release.yml, quenching/VERSION, integrations/claude-hud/**, integrations/claude-vitrine/**, integrations/claude-cache/.claude-plugin/plugin.json, .claude-plugin/marketplace.json, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py
 tags: [release, versioning, lockstep, plugin, distribution]
 timestamp: 2026-11-29
 audience: both
 authority: current
-source: modularizar-specs-knowledge-components, one-entry-point, notice-installed-tool-version-drift, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, configurable-branch-strategy, spec 1634, spec 1635 (module extraction); Codex marketplace upgrade regression, 2026-10-22; spec 2125 (release redeploys the surface); spec 2160 (install only by deploy); spec 2168; lineage in ADR 0004, 0013, 0017
+source: modularizar-specs-knowledge-components, one-entry-point, notice-installed-tool-version-drift, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, configurable-branch-strategy, spec 1634, spec 1635 (module extraction); Codex marketplace upgrade regression, 2026-10-22; spec 2125 (release redeploys the surface); spec 2160 (install only by deploy); spec 2168, spec 740; lineage in ADR 0004, 0013, 0017
 maintainer: quenching
 ---
 
@@ -124,6 +124,18 @@ branch is about to be tagged and published: the bump commit IS the published sta
 points at it, contained in the primary branch. A bump committed after the tag would be the one
 thing the release forbids outright, the same way a post-merge commit to the base is forbidden
 everywhere else in this front.
+
+## The tag also publishes the desktop app
+
+Pushing the release tag `X.Y.Z` runs `.github/workflows/desktop-release.yml`, which builds the
+optional desktop app (`integrations/quenching-desktop/`) at version `X.Y.Z` and attaches its
+AppImage, `.deb`, per-user NSIS installer, portable zip and `SHA256SUMS` to the tag's GitHub
+release, creating that release when it does not exist. The app's version is never bumped by hand:
+the workflow injects the tag, so the app and the deploy it is compared with share one major
+version. When the maintainer's updater key is set (the `QUENCHING_DESKTOP_UPDATER_PUBKEY`
+variable and the `TAURI_SIGNING_PRIVATE_KEY` secret), the release also carries the updater's
+`latest.json`, and the installed apps move to the new version on their own. A pull request that
+touches the app builds and proves it without publishing.
 
 ## What a bump does not need to do any more
 

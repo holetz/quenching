@@ -4,10 +4,10 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py, integrations/opencode-vitrine/**
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-11-27
+timestamp: 2026-11-29
 audience: both
 authority: current
-source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656; lineage in ADR 0017, ADR 0019 and ADR 0022
+source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
 maintainer: quenching
 ---
 
@@ -402,6 +402,12 @@ them. The user runs the script by hand:
   extensions when the repository declares `shared.workspace.vscode` or the `github` projection.
 - A JSON file carrying comments is never rewritten: the item is `manual` and prints the exact
   snippet. Nothing edits a shell profile.
+- The quenching desktop app is opt-in: without `--desktop` the script only prints a hint, adds no
+  item and keeps its exit code. With `--desktop` the `desktop-app` item downloads the installer
+  of the deploy's own version from that version's GitHub release, refuses it when its SHA-256
+  differs from the release's `SHA256SUMS`, and installs it per user, with no administrator: the
+  NSIS installer run with `/S` on Windows, the AppImage placed at `~/.local/bin/quenching.AppImage`
+  on Linux. An app already there (or a `quenching-desktop` from a package) is `ok`.
 
 Nothing calls the script: no hook, no CI step, no grant and no `allowed-tools` entry. The three
 files are not in the manifest's `files`, because `.quenching/` is not versioned and a clone would

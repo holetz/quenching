@@ -8,6 +8,7 @@ mod service;
 mod settings;
 mod supervise;
 mod tray;
+mod updater;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -124,7 +125,9 @@ pub fn run() -> i32 {
         lang: texts.lang,
     };
     let service = Arc::new(Service::default());
-    let app = tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let updates = updater::configured(&context.config().plugins);
+    let mut builder = tauri::Builder::default()
         // First plugin: a second launch shows this instance's window and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             show_window(app)
@@ -132,7 +135,13 @@ pub fn run() -> i32 {
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![platform::AUTOSTART_ARG]),
-        ))
+        ));
+    // Only when the release build injected its configuration: the plugin refuses to start
+    // without the public key.
+    if updates {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    let app = builder
         .manage(service.clone())
         .manage(mode)
         .setup(move |app| {
@@ -163,6 +172,9 @@ pub fn run() -> i32 {
             std::thread::spawn(move || {
                 supervised.supervise(|status| on_service_change(&handle, status));
             });
+            if updates {
+                updater::spawn(app.handle().clone());
+            }
             Ok(())
         })
         .on_window_event(move |window, event| {
@@ -175,7 +187,7 @@ pub fn run() -> i32 {
             }
         })
         .invoke_handler(tauri::generate_handler![service_status, shell_mode])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to start the quenching desktop app");
     app.run(|app, event| {
         if let RunEvent::Exit = event {
