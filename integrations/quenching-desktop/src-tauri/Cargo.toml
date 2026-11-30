@@ -25,3 +25,12 @@ tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 # Updates from the GitHub releases, checked against the minisign key the release build injects.
 tauri-plugin-updater = "2.12"
+# SIGTERM, SIGINT and SIGHUP end the app through the Quit path, so the service child is stopped.
+ctrlc = { version = "3", features = ["termination"] }
+
+# The child dies with the app: `PR_SET_PDEATHSIG` on Linux, a kill-on-close Job Object on Windows.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }

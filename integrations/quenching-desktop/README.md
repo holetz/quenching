@@ -116,7 +116,10 @@ for itself, but never hands them to the `cq` (or `gdbus`) it starts. Each child 
 under `$APPDIR` are dropped, and the system `python3` behind `cq` starts as it would from a terminal.
 The `.deb` and Windows builds have no `AppRun`, so nothing changes there.
 
-Quitting the app stops the child.
+Quitting the app stops the child, and so does SIGTERM, SIGINT or SIGHUP: the signal handler takes
+the same path as the tray's Quit. If the app dies with no chance to clean up (SIGKILL, a crash),
+the child still goes: on Linux it is spawned with `PR_SET_PDEATHSIG`, and on Windows it joins a
+Job Object that kills it when the app's last handle closes.
 
 ## Building
 

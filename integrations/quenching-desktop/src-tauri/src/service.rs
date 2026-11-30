@@ -114,6 +114,7 @@ fn command(cq: &Path) -> Command {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    crate::orphan::bind(&mut command);
     command
 }
 
@@ -123,6 +124,7 @@ pub fn start(cq: &Path) -> Result<(Option<Running>, ServeOutput), String> {
     let mut child = command(cq)
         .spawn()
         .map_err(|err| format!("failed to run {}: {err}", cq.display()))?;
+    crate::orphan::adopt(&child);
     let stdout = child.stdout.take().ok_or("the child has no stdout")?;
     let mut reader = BufReader::new(stdout);
     let mut text = String::new();

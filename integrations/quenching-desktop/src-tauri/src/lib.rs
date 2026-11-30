@@ -5,6 +5,7 @@
 mod childenv;
 mod i18n;
 mod launch;
+mod orphan;
 mod platform;
 mod recents;
 mod service;
@@ -263,6 +264,7 @@ pub fn run() -> i32 {
         .invoke_handler(tauri::generate_handler![service_status, shell_mode])
         .build(context)
         .expect("failed to start the quenching desktop app");
+    orphan::exit_on_signal(app.handle().clone());
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             app.state::<Arc<Service>>().stop();
