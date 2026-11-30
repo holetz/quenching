@@ -285,6 +285,19 @@
     const [view, arg] = (location.hash.replace(/^#\/?/, "") || "board").split("/");
     return { view, arg: arg ? decodeURIComponent(arg) : "" };
   }
+  /* A project whose installed major differs from the app's (`compatible: false`, D14 of epic 732) says
+     so on every page, with the way out: the Módulos page updates it. `null` (never deployed) is not marked. */
+  function paintCompat() {
+    const old = document.getElementById("compat");
+    if (old) old.remove();
+    const p = state.projects.find((x) => x.name === state.project);
+    if (!p || p.compatible !== false) return;
+    main.prepend(h("p", { class: "compat", id: "compat", role: "alert" },
+      "Projeto incompatível: usa o quenching " + (p.installedVersion || "?") + " e o app é " + (p.version || "?") +
+      ". A parte maior difere, então nada é gravado nele e a leitura pode vir vazia. ",
+      h("a", { href: "#/modules" }, "Atualize pela página Módulos.")));
+  }
+
   async function render() {
     for (const fn of state.cleanups.splice(0)) fn();
     const route = parseRoute();
@@ -297,10 +310,12 @@
       if (!state.specs) await loadSpecs();
       const fn = ROUTES[route.view] || extraView(route.view);
       main.replaceChildren(fn ? await fn(route) : h("p", { class: "empty" }, "Visão desconhecida: " + route.view));
+      paintCompat();
       flushMounts();
     } catch (e) {
       main.replaceChildren(h("p", { class: "err", role: "alert" }, "Não foi possível ler: " + (e.message || e.code),
         h("button", { type: "button", class: "ghost", on: { click: render } }, "Tentar de novo")));
+      paintCompat();
     }
   }
   async function refresh() {

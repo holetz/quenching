@@ -208,6 +208,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: var(--step-0)/
 .conn.offline .dot { background: var(--bad); }
 main { min-width: 0; display: flex; flex-direction: column; overflow: hidden; padding: var(--space-5); gap: var(--space-4); }
 main:focus { outline: none; }
+.compat { margin: 0; padding: var(--space-3) var(--space-4); background: var(--bad-tint); color: var(--bad); border: 1px solid var(--bad); border-radius: var(--radius-1); font-size: var(--step--1); }
+.compat a { color: inherit; font-weight: 600; text-decoration: underline; }
 h2.view-title { margin: 0; font-size: var(--step-2); display: flex; gap: var(--space-3); align-items: baseline; }
 .meta { color: var(--muted); font-size: var(--step--1); }
 .empty, .loading, .err { color: var(--muted); padding: var(--space-5); }

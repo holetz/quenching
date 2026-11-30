@@ -474,6 +474,37 @@ class DetailContract(unittest.TestCase):
         self.assertNotIn('"present"', code)
 
 
+class IncompatibleProject(unittest.TestCase):
+    """A project whose major differs from the app's (`compatible: false`) is marked, never silent."""
+
+    def test_the_shell_marks_only_a_false_flag_on_every_page_with_the_way_to_modules(self):
+        shell = read("ui.js")
+        body = shell[shell.index("function paintCompat"):shell.index("async function render")]
+        self.assertIn("p.compatible !== false", body)
+        self.assertIn('role: "alert"', body)
+        self.assertIn('href: "#/modules"', body)
+        self.assertIn("p.installedVersion", body)
+        render = shell[shell.index("async function render"):shell.index("async function refresh")]
+        self.assertEqual(render.count("paintCompat()"), 2)  # the page, and the error state
+
+    def test_the_switcher_marks_the_project_in_its_list(self):
+        js = read("switcher.js")
+        self.assertIn('p.compatible === false ? h("span", { class: "sw-chip sw-bad"', js)
+        self.assertIn("incompatível", js)
+        self.assertIn("var(--bad-tint)", read("switcher.css"))
+
+    def test_the_central_server_reports_the_flag_the_page_reads(self):
+        from quenching.portal import compat
+        with tempfile.TemporaryDirectory() as root:
+            self.assertIsNone(compat.check(root)["compatible"])  # never deployed: not marked
+            version = pathlib.Path(root, compat.VERSION_FILE)
+            version.parent.mkdir(parents=True)
+            version.write_text("7.0.0\n", encoding="utf-8")
+            state = compat.check(root)
+        self.assertIs(state["compatible"], False)
+        self.assertEqual(state["installedVersion"], "7.0.0")
+
+
 class ProjectSwitcher(unittest.TestCase):
     """Ctrl+K (M6): the picker lives in switcher.js; ui.js only changes the open project."""
     JS = read("switcher.js")
