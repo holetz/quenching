@@ -77,7 +77,15 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   reaches a backend because every `/api/` path is answered before it;
 - `GET /api/projects` (token required) returns, per project, `name`, `path`, `prefix`
   (`/p/<name percent-encoded>`) and `worktrees[{path, branch, main}]`, read from the git directory
-  by `list_worktrees`, never through `git`;
+  by `list_worktrees`, never through `git`. Registry entries that resolve to the same git common dir
+  collapse into the first (a registered worktree is its repository's worktree, not a project), and
+  each worktree carries `slot` (its folder is named `<repo>-slot-<n>`) and `locked` (git's `locked`
+  file exists for it), read as files;
+- `GET /api/events` (token required, same `Host` gate) is a `text/event-stream`: `event: hello`
+  with `{projects: {<name>: <signature>}}`, then `event: change` with `{project, signature}` each
+  time a project's ref signature (`Portal.change_token`, no network) moves, and a `: keepalive`
+  comment every 15 s; a project whose backend keeps no signature never emits `change`. It is the
+  push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`;
 - `/p/<name>/api/<route>` (token required) strips the prefix and hands the request, query string
   included, to that project's `Portal`, which applies every gate of its own; an unregistered name
   is a 404 `portal-unknown-project`, and a non-API path under a prefix is a 404.
@@ -90,6 +98,13 @@ project and `_STDIO_LOCK` is per process, so two projects never capture each oth
 `SpecBackend.read_only` and `transport_read_only()` are process-wide and therefore hold for every
 project at once. `cq specs serve` is unchanged: its `Portal` has no `/api/projects`, so the page
 sees a 404 there and shows no project menu.
+
+`cq portal serve` also writes `~/.config/quenching/portal.json` (beside the registry; mode 0600,
+replaced atomically) once bound: `schemaVersion`, `pid`, `host`, `port`, `token`, `url` (no nonce),
+`startedAt`, `version`; it removes it on exit only when the `pid` is its own. `read_discovery` returns
+it only when a TCP connect to `host:port` succeeds (never a signal to the `pid`, which is destructive
+on Windows), and `cq portal info [--json]` prints it, refusing `portal-not-running` (exit 2) otherwise.
+The desktop shell and `cq app open` read this file.
 
 ## Routes
 
@@ -138,7 +153,7 @@ The read payloads the page consumes are fixed field by field:
   worktrees, and an absent one means the root (else `400 sp-portal-chat-worktree`); one job at a
   time per project (`409 sp-portal-chat-busy`); an unknown job is `404 sp-portal-chat-unknown-job`.
   The page polls every 1.5 s; there is no streaming and no WebSocket.
-- Under `cq portal serve` only: `GET /api/projects`, and every route above under
+- Under `cq portal serve` only: `GET /api/projects`, `GET /api/events` (SSE), and every route above under
   `/p/<project>/` (§Central server).
 - `POST /api/push` is the explicit publish gesture (decision D1 A, 30/10/2026): it delegates to
   `cmd_push` with `drop: None`, so it sends every pending local write in one push of the store
@@ -209,9 +224,36 @@ Static assets carry this CSP: `default-src 'none'; script-src 'self'; style-src 
 connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors
 'none'`, plus `no-store`, `nosniff` and `no-referrer`. No inline script or style, no CDN, no build.
 
+## The new interface
+
+The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
+(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`), beside the current page, which
+stays intact until the parity of M12. It needs no server code: `_static` serves any file under the
+assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
+data routes keep their token, so a page opened without the cookie reads a 401 and says so.
+
+- **Read-only.** It calls only GET routes (`projects`, `specs`, `specs/<id>`, `human`, `epics`,
+  `schedule`, `events`); no POST, no token in script, no storage. Writing is M7.
+- **Side menu.** Navigation is a left sidebar (Quadro, Ranking, Decidir with its count, Épicos,
+  Gantt) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
+  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`). The project is `?p=<name>` or the first of
+  `/api/projects`; with no such route (a one-project portal) the base is empty.
+- **Virtual lists.** `vlist.js` exposes the pure `range({count, rowHeight, scrollTop, viewport,
+  overscan})` and `mount(el, {count, rowHeight, render})`: a scroll container, a spacer of
+  `count × rowHeight` and a window moved by `transform`, so only the visible rows plus the overscan
+  exist in the DOM. The ranking, every board column, the three human queues and the Gantt rows use
+  fixed row heights through it; the Gantt draws, from the server's `schedule`, only the rows in the
+  viewport.
+- **Live.** It subscribes to `GET /api/events`; `change` rereads the lists, `hello` marks the
+  connection live, an error marks it offline and falls back to a 30 s reread.
+- **Same rules as the page.** Nodes are built with `createElement`/`createElementNS`; an inline style
+  is set through CSSOM (`el.style`), never as an attribute, because the CSP forbids it; `ui.css`
+  carries the same token block as `app.css`, which `test_portal_ui_next.py` compares until `app.css`
+  retires.
+
 ## No innerHTML
 
-`app.js` creates every node with `createElement` and `textContent`; spec text is never parsed as
+`app.js` and `ui/ui.js` create every node with `createElement` and `textContent`; spec text is never parsed as
 markup. A change that introduces `innerHTML`, `insertAdjacentHTML` or `document.write` is refused.
 
 ## The stylesheet carries the design system's tokens verbatim

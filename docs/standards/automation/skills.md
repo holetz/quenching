@@ -428,8 +428,9 @@ an **error on the plugin's own source** and a warn on a target.
 **`sk-unused` (info).** `cq components status` reports a skill of the surface that no session
 invoked in the last `shared.components.usageWindowDays` days (60 by default) **and** no other skill
 or reference cites by name. It is a signal and never a verdict: a skill the agent reads by path is
-cited, so it stays. The report lists it as an item for the human to decide; nothing deletes a skill
-for being unused. With no session read there is no evidence, so none is listed. `doctor` never emits
+cited, so it stays. The report lists it as an item for the human to decide, and `/quenching-align`
+reads it in its `components` probe and lists each one in its plan as a decision the batch OK never
+covers (spec 2276); nothing deletes a skill for being unused. With no session read there is no evidence, so none is listed. `doctor` never emits
 it: it reads the machine's transcripts, and the doctor and the gate stay deterministic.
 
 ## The verifier

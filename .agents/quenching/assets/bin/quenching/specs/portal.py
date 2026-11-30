@@ -79,6 +79,7 @@ from quenching.specs.schema import canonical_headings
 TOKEN_HEADER = "X-Quenching-Token"
 COOKIE_NAME = "qtoken"
 TTL_SECONDS = 5.0
+FETCH_REFRESH_S = 30.0  # the background fetch period; reads never wait on the remote
 MAX_BODY = 1_000_000
 STAGE_ORDER = ["captured", "ready", "approved", "executing", "blocked", "review",
                "archived"]
@@ -376,6 +377,40 @@ class Portal:
         return {"count": len(state["specs"]) + len(artifacts), "specs": state["specs"],
                 "artifacts": artifacts, "since": state["since"], "supported": True}
 
+    def _signature(self, backend):
+        """The refs' state as the backend reports it without the network, or None when the
+        backend keeps no such signature (then the TTL alone decides)."""
+        sig = getattr(backend, "index_signature", None)
+        if sig is None:
+            return None
+        try:
+            return sig()
+        except BackendRefusal:
+            return None
+
+    def change_token(self):
+        """The refs' signature, no network: what `GET /api/events` compares between ticks. None
+        when the backend keeps no signature or cannot be opened."""
+        with self.lock:
+            backend, err = open_backend(self.root)
+            return None if err else self._signature(backend)
+
+    def _start_refresher(self, backend) -> None:
+        """Move the remote fetch off the read path: the backend stops fetching on read and one
+        daemon thread per backend fetches every `FETCH_REFRESH_S`."""
+        if getattr(backend, "refresh_remote", None) is None or getattr(
+                backend, "_portal_refresher", None):
+            return
+        backend.fetch_on_read = False
+
+        def loop():
+            while True:
+                backend.refresh_remote()
+                time.sleep(FETCH_REFRESH_S)
+        thread = threading.Thread(target=loop, name="portal-fetch", daemon=True)
+        backend._portal_refresher = thread
+        thread.start()
+
     def _snapshot(self, fresh: bool):
         now = time.time()
         if not fresh and self._cache and now - self._cache["at"] < TTL_SECONDS:
@@ -384,18 +419,27 @@ class Portal:
         if err:
             return _json(_status_for(err), {"ok": False, **{k: v for k, v in err.items()
                                                             if k != "exit"}})
+        self._start_refresher(backend)
+        signature = self._signature(backend)
+        if (not fresh and self._cache and signature is not None
+                and self._cache.get("signature") == signature):
+            # The index is keyed by the ref tips: unchanged tips mean unchanged specs.
+            self._cache["at"] = now
+            return self._cache
         from quenching.specs.parse import derive_info
+        listed = backend.list_specs()
+        batch = backend.read_specs([s["id"] for s in listed])
         infos = []
-        for s in backend.list_specs():
-            info, rerr = backend.read_spec(s["id"])
-            infos.append(info if info and not rerr else derive_info(s, ""))
+        for s in listed:
+            info = batch.get(str(s["id"]))
+            infos.append(info if info else derive_info(s, ""))
         rows = [self._row(i) for i in infos]
         plans = sorted((r for r in rows if r["phase"] == "plans"),
                        key=lambda r: (_priority_rank(r["priority"])[0], r["date"], str(r["id"])))
         for rank, r in enumerate(plans, 1):
             r["rank"] = rank
         self._cache = {"at": now, "rows": rows, "infos": {str(i["id"]): i for i in infos},
-                       "backend": backend.name}
+                       "backend": backend.name, "signature": signature}
         return self._cache
 
     @staticmethod

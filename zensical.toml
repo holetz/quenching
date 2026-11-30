@@ -199,6 +199,7 @@
       "decisions/0023-fronts-are-align-arguments.md",
       "decisions/0024-repasse-de-resultado-de-worker-por-referencia.md",
       "decisions/0025-mapa-por-diretorio-codemap.md",
+      "decisions/0026-quenching-desktop-rust-tauri.md",
     ] },
     "glossary.md",
   ]

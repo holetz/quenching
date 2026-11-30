@@ -1015,3 +1015,80 @@ TOKEN_HEADER = portal_mod.TOKEN_HEADER
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignedMemory(MemoryBackend):
+    """A memory store that reports an index signature, as the git backend does, and counts reads."""
+    def __init__(self):
+        super().__init__()
+        self.listings = 0
+        self.batches = 0
+        self.singles = 0
+
+    def index_signature(self):
+        return (len(self.docs), sum(len(t) for _, t in self.docs.values()))
+
+    def list_specs(self, phase=None, lean=False):
+        self.listings += 1
+        return super().list_specs(phase, lean)
+
+    def read_spec(self, spec_id):
+        self.singles += 1
+        return super().read_spec(spec_id)
+
+    def read_specs(self, spec_ids):
+        self.batches += 1
+        out = {}
+        for spec_id in spec_ids:
+            doc = self.docs.get(int(spec_id))
+            out[str(spec_id)] = None if doc is None else \
+                __import__("quenching.specs.parse", fromlist=["derive_info"]).derive_info(
+                    self._descriptor(int(spec_id)), doc[1])
+        return out
+
+
+class IndexBench(unittest.TestCase):
+    """The persistent index: one batched read, reused while the refs' signature holds."""
+    N = 1300
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="quenching-portal-")
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        self.backend = SignedMemory()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.tmp] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        for i in range(self.N):
+            self.backend.create_spec("plans", READY.format(title=f"Spec {i}"))
+        self.portal = portal_mod.Portal(self.tmp, TOKEN, False, "127.0.0.1", PORT)
+
+    def get(self):
+        status, _, body = self.portal.handle("GET", "/api/specs", AUTH)
+        return status, json.loads(body)
+
+    def test_index_cold_is_batched_and_under_two_seconds(self):
+        import time
+        start = time.monotonic()
+        status, body = self.get()
+        cold = time.monotonic() - start
+        self.assertEqual((status, body["count"]), (200, self.N))
+        self.assertEqual((self.backend.batches, self.backend.singles), (1, 0))
+        self.assertLess(cold, 2.0)
+
+    def test_index_warm_list_is_under_100ms_and_skips_the_store(self):
+        import time
+        self.get()
+        self.portal._cache["at"] -= portal_mod.TTL_SECONDS + 1  # the TTL lapsed, the refs did not
+        listings = self.backend.listings
+        start = time.monotonic()
+        status, body = self.get()
+        warm = time.monotonic() - start
+        self.assertEqual((status, body["count"]), (200, self.N))
+        self.assertEqual(self.backend.listings, listings)
+        self.assertLess(warm, 0.1)
+
+    def test_index_rebuilds_when_the_signature_moves(self):
+        self.get()
+        self.portal._cache["at"] -= portal_mod.TTL_SECONDS + 1
+        self.backend.create_spec("plans", READY.format(title="New"))
+        self.assertEqual(self.get()[1]["count"], self.N + 1)

@@ -10,6 +10,7 @@ import datetime
 import json
 import os
 import pathlib
+import socket
 import subprocess
 
 from quenching.common.io import read_text, write_text
@@ -161,3 +162,62 @@ def import_orca(orca_dir: str | None = None) -> dict:
     data["orcaImport"] = {"date": datetime.date.today().isoformat()}
     save(data)
     return {"added": added, "unchanged": kept, "skipped": skipped}
+
+
+DISCOVERY_SCHEMA = 1
+
+
+def discovery_path() -> pathlib.Path:
+    return registry_path().with_name("portal.json")
+
+
+def write_discovery(info: dict) -> None:
+    """`portal.json`, mode 0600, replaced atomically: the port and token the app and `cq app open`
+    read. Written by `cq portal serve` once bound."""
+    path = discovery_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(json.dumps({"schemaVersion": DISCOVERY_SCHEMA, **info}, indent=2) + "\n")
+    os.replace(tmp, path)
+
+
+def remove_discovery(pid: int) -> bool:
+    """Remove the file only when it is this process's own."""
+    current = _read_discovery_file()
+    if not current or current.get("pid") != pid:
+        return False
+    try:
+        discovery_path().unlink()
+    except OSError:
+        return False
+    return True
+
+
+def _read_discovery_file() -> dict | None:
+    text = read_text(str(discovery_path()))
+    if text is None:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("schemaVersion") != DISCOVERY_SCHEMA:
+        return None
+    return data
+
+
+def read_discovery(timeout: float = 0.5) -> dict | None:
+    """The discovery file when its port answers; None when absent, unreadable or stale. The probe is
+    a TCP connect, not a signal to the pid: portable, and harmless on every platform."""
+    data = _read_discovery_file()
+    if not data or not isinstance(data.get("port"), int):
+        return None
+    host = data.get("host") if isinstance(data.get("host"), str) else "127.0.0.1"
+    try:
+        with socket.create_connection((host, data["port"]), timeout=timeout):
+            pass
+    except OSError:
+        return None
+    return data

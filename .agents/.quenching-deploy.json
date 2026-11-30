@@ -624,6 +624,14 @@
 
     ".agents/quenching/assets/portal/settings.js": "source",
 
+    ".agents/quenching/assets/portal/ui/index.html": "source",
+
+    ".agents/quenching/assets/portal/ui/ui.css": "source",
+
+    ".agents/quenching/assets/portal/ui/ui.js": "source",
+
+    ".agents/quenching/assets/portal/ui/vlist.js": "source",
+
     ".agents/quenching/assets/specs/management/v1/schema.json": "source",
 
     ".agents/quenching/assets/specs/schema.json": "source",

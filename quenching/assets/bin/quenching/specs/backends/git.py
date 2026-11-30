@@ -40,6 +40,7 @@ from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs import activity
 from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
+from quenching.specs.parse.fields import set_frontmatter_record
 
 
 STORE_BRANCH = "quenching"
@@ -205,13 +206,15 @@ class GitBackend(SpecBackend):
     # -- the card -------------------------------------------------------------- #
     def card(self):
         """The configured card client, or None when this repository keeps no card."""
-        if self._card_client is _UNSET:
-            if self.read_only:
-                self._card_client = None
-            else:
-                from quenching.specs import cards          # deferred: cards imports the trackers
-                self._card_client = cards.resolve_card_client(self.repo_root)
-        return self._card_client
+        if self._card_client is not _UNSET:
+            return self._card_client                # injected (tests, migration): used as given
+        if self.read_only:
+            return None
+        # Resolved from the configuration on EVERY call and never memoized: this backend lives
+        # as long as the process (`_STORES`), and a client kept from the first call would keep
+        # writing cards after the branch's `card.provider` was set to `none` (spec 2277).
+        from quenching.specs import cards          # deferred: cards imports the trackers
+        return cards.resolve_card_client(self.repo_root)
 
     def read_card(self, number: int) -> dict:
         """`{title, body, closed}` of an existing tracker item, for `new --card <n>`."""
@@ -249,7 +252,7 @@ class GitBackend(SpecBackend):
             cause = unresolved
             if client is not None:
                 try:
-                    client.update(int(new["id"]), cards.card_state(new, rows))
+                    client.update(cards.card_number(new), cards.card_state(new, rows))
                 except BackendRefusal as exc:
                     cause = exc.err
             if cause:
@@ -399,6 +402,23 @@ class GitBackend(SpecBackend):
         except OSError:
             pass
 
+    # A long-lived reader (the portal) sets this False and fetches on its own thread, so no
+    # read ever waits on the network.
+    fetch_on_read = True
+
+    def index_signature(self) -> tuple[str | None, str | None]:
+        """`(tip, pending)` as the refs stand, read without the network: it changes exactly when
+        a read would see a different set of specs."""
+        self._tip_memo = None
+        return self._heads()
+
+    def refresh_remote(self) -> None:
+        """One fetch of the store branch, for a background caller; a refusal is swallowed."""
+        try:
+            self._fetch(resolve=False)
+        except BackendRefusal:
+            pass
+
     def _fetched_fresh(self) -> bool:
         return self._fetched_at is not None and time.monotonic() - self._fetched_at <= FETCH_TTL_S
 
@@ -416,7 +436,7 @@ class GitBackend(SpecBackend):
         if memo is not None and time.monotonic() - memo[0] <= TIP_MEMO_S:
             return memo[1], memo[2]
         if not (self._fetched_fresh() or os.environ.get(NO_FETCH_ENV, "") not in ("", "0")
-                or self._cache_fresh()):
+                or self._cache_fresh() or not self.fetch_on_read):
             self._fetch(resolve=False)
         self._seen_pending = None
         tip = self._local_tip()
@@ -695,12 +715,31 @@ class GitBackend(SpecBackend):
                 raise
             created_card = True
         try:
-            locator = self._create(phase, text, spec_id, push)
+            try:
+                locator = self._create(phase, text, spec_id, push)
+            except BackendRefusal as exc:
+                if not created_card or exc.err.get("code") != "sp-git-id-taken":
+                    raise
+                # The tracker's number is already a spec (a legacy archived one): the counter
+                # gives the spec its next free id and the `card` record keeps the number.
+                number = int(spec_id)
+                text = set_frontmatter_record(text, "card", {"number": number})
+                locator = self._create(phase, text, None, push)
+                moved_id = int(locator.rsplit("/", 1)[1][:-3])
+                moved = derive_info({"id": moved_id, "phase": phase}, text)
+                try:
+                    client.update(number, cards.card_state(moved))
+                except BackendRefusal as card_exc:
+                    raise cards.card_refusal(moved["id"], "pointed at its spec", card_exc.err)
+                return locator
         except BackendRefusal as exc:
-            if created_card:
-                exc.err["message"] = (f"{exc.err.get('message', '')}; the card #{spec_id} was "
-                                      "already created and is now an orphan to close by hand")
+            if created_card and exc.err.get("code") != "sp-card-failed":
+                closed = client.close_orphan(int(spec_id))
+                tail = ("was already created and was closed as not planned" if closed else
+                        "was already created and is now an orphan to close by hand")
+                exc.err["message"] = f"{exc.err.get('message', '')}; the card #{spec_id} {tail}"
                 exc.err["orphanCard"] = int(spec_id)
+                exc.err["orphanClosed"] = bool(closed)
             raise
         if adopting:
             adopted = derive_info({"id": int(spec_id), "phase": phase}, text)

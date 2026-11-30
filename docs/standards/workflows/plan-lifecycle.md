@@ -147,6 +147,7 @@ record:
 
 | Record | Written by | Write-once | What only a human can answer |
 | --- | --- | --- | --- |
+| `card: {number}` | `create` | yes | not a human's answer but a tracker's: the card number when the store already held it as a spec ID, so the spec took another — absent, the card number is the ID |
 | `priority: {level, criticality, complexity, date}` | `triage` — `complexity` its own `[triage, create, develop]` | no | this spec's rank against every other one — `complexity` is the exception below |
 | `refined: {mode, date}` | `develop` | no | that a real interrogation happened, and in which mode |
 | `approved: {date, by}` | `develop`, or `execute` inline | yes | that this spec may be built, and on whose authority — a human's word on a complex path — the go the session read in the conversation (`by: human-in-context`) or one the client confirmed (`by: human`) —, autonomy the human declared (`by: orchestrator-forced`), or the session's own stamp on a simple path, where evidence alone closed the trust criterion (`by: session`; historical `by: low-gear` stays readable) |

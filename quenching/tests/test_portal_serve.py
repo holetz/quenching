@@ -4,6 +4,8 @@ import json
 import os
 import pathlib
 import shutil
+import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -72,7 +74,8 @@ class Routing(CentralCase):
         self.assertEqual(rows["beta b"]["prefix"], "/p/beta%20b")
         for row in rows.values():
             self.assertEqual(row["worktrees"], [{"path": row["path"], "branch": None,
-                                                 "main": True}])
+                                                 "main": True, "slot": False,
+                                                 "locked": False}])
 
     def test_each_prefix_reads_only_its_own_store(self):
         for name, titles in TITLES.items():
@@ -251,3 +254,160 @@ class Command(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True)
+
+
+class Grouping(CentralCase):
+    def test_a_registered_worktree_collapses_into_its_repository_with_slot_and_locked(self):
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "main")
+        _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty",
+             "-m", "i")
+        slot = self.tmp / "repo-slot-3"
+        _git(repo, "worktree", "add", "-q", "-b", "feat", str(slot))
+        _git(repo, "worktree", "lock", str(slot))
+        projects = [{"name": "repo", "path": str(repo)}, {"name": "slot", "path": str(slot)}]
+        central = serve_mod.Central(portal_mod, worktrees_mod.list_worktrees, projects, TOKEN,
+                                    host="127.0.0.1", port=PORT)
+        _, _, out = central.handle("GET", "/api/projects", AUTH)
+        rows = json.loads(out)["projects"]
+        self.assertEqual([r["name"] for r in rows], ["repo"])
+        trees = {os.path.realpath(w["path"]): w for w in rows[0]["worktrees"]}
+        self.assertEqual(len(trees), 2)
+        linked = trees[os.path.realpath(slot)]
+        self.assertEqual((linked["slot"], linked["locked"], linked["main"]), (True, True, False))
+        self.assertEqual((trees[os.path.realpath(repo)]["slot"],
+                          trees[os.path.realpath(repo)]["locked"]), (False, False))
+
+
+class Events(CentralCase):
+    def drive(self, sigs):
+        """Run the stream with `change_token` returning each round of `sigs` in turn."""
+        rounds = iter(sigs)
+        state = {}
+
+        def tick():
+            state.update(next(rounds))
+        tick()
+        for name, portal in self.central.portals.items():
+            portal.change_token = (lambda n=name: state.get(n))
+        out = []
+        gen = self.central.events(wait=1, keepalive=2, limit=len(sigs) - 1, sleep=lambda _: tick())
+        out.extend(gen)
+        return b"".join(out).decode()
+
+    def test_the_stream_requires_the_token(self):
+        self.assertTrue(self.central.is_events("GET", "/api/events"))
+        status, _, _ = self.central.events_gate("GET", "/api/events", HOST)
+        self.assertEqual(status, 401)
+        self.assertIsNone(self.central.events_gate("GET", "/api/events", AUTH))
+        forged = {**AUTH, "Host": "evil.example"}
+        self.assertEqual(self.central.events_gate("GET", "/api/events", forged)[0], 403)
+
+    def test_hello_then_change_only_when_a_signature_moves_then_keepalive(self):
+        text = self.drive([{"alpha": "a1", "beta b": "b1"},
+                           {"alpha": "a1", "beta b": "b1"},
+                           {"alpha": "a2", "beta b": "b1"},
+                           {"alpha": "a2", "beta b": "b1"},
+                           {"alpha": "a2", "beta b": "b1"}])
+        self.assertTrue(text.startswith("retry: 3000\n\nevent: hello\n"))
+        self.assertEqual(text.count("event: change"), 1)
+        self.assertIn('"project": "alpha", "signature": "a2"', text)
+        self.assertIn(": keepalive", text)
+
+    def test_a_backend_without_signature_never_emits_change(self):
+        text = self.drive([{}, {}, {}])
+        self.assertNotIn("event: change", text)
+
+    def test_a_real_socket_streams_events_with_the_token(self):
+        for portal in self.central.portals.values():
+            portal.change_token = lambda: "sig"
+        server = serve_mod.make_central_server(self.central)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            conn.sendall(f"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                         f"{portal_mod.TOKEN_HEADER}: {TOKEN}\r\n\r\n".encode())
+            data = b""
+            while b"event: hello" not in data:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+        self.assertIn(b"text/event-stream", data)
+        self.assertIn(b"event: hello", data)
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            conn.sendall(f"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+            self.assertIn(b" 401 ", conn.recv(4096))
+
+
+class Discovery(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="quenching-disc-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        patch = mock.patch.dict(os.environ, {"HOME": self.home, "USERPROFILE": self.home})
+        patch.start()
+        self.addCleanup(patch.stop)
+        from quenching.portal import registry
+        self.registry = registry
+
+    def listening(self):
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        self.addCleanup(sock.close)
+        return sock.getsockname()[1]
+
+    def test_written_0600_read_only_with_a_live_port_and_removed_by_its_owner(self):
+        reg = self.registry
+        port = self.listening()
+        reg.write_discovery({"pid": os.getpid(), "host": "127.0.0.1", "port": port,
+                             "token": "tok", "url": f"http://127.0.0.1:{port}/"})
+        path = reg.discovery_path()
+        if os.name == "posix":
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        found = reg.read_discovery()
+        self.assertEqual((found["port"], found["token"]), (port, "tok"))
+        self.assertFalse(reg.remove_discovery(os.getpid() + 1))
+        self.assertTrue(path.exists())
+        self.assertTrue(reg.remove_discovery(os.getpid()))
+        self.assertIsNone(reg.read_discovery())
+
+    def test_a_dead_port_or_a_missing_file_reads_as_none(self):
+        reg = self.registry
+        self.assertIsNone(reg.read_discovery())
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        dead = probe.getsockname()[1]
+        probe.close()
+        reg.write_discovery({"pid": 1, "host": "127.0.0.1", "port": dead, "token": "t",
+                             "url": "u"})
+        self.assertIsNone(reg.read_discovery())
+
+    def test_cq_portal_info_prints_the_file_or_refuses(self):
+        reg = self.registry
+        out = io_capture(lambda: portal_main(["info", "--json"]))
+        self.assertEqual(out[0], 2)
+        port = self.listening()
+        reg.write_discovery({"pid": os.getpid(), "host": "127.0.0.1", "port": port,
+                             "token": "tok", "url": f"http://127.0.0.1:{port}/"})
+        code, text = io_capture(lambda: portal_main(["info", "--json"]))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(text)["port"], port)
+
+
+def io_capture(fn):
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = fn()
+    return code, buf.getvalue()
