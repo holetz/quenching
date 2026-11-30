@@ -147,6 +147,11 @@ class Gates(CentralCase):
         self.assertEqual((status, body["code"]), (403, "sp-portal-bad-origin"))
         self.assertEqual(len(self.backends["alpha"].docs), 2)
 
+    def test_the_central_redirect_keeps_the_project_the_app_asked_for(self):
+        status, headers, _ = self.central.handle(
+            "GET", f"/?nonce={self.central.nonce}&p=alpha", HOST)
+        self.assertEqual((status, headers["Location"]), (303, "/?p=alpha"))
+
     def test_the_nonce_trades_once_for_the_cookie(self):
         nonce = self.central.nonce
         status, headers, _ = self.central.handle("GET", f"/?nonce={nonce}", HOST)

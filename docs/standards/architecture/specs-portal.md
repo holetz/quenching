@@ -157,9 +157,9 @@ The read payloads the page consumes are fixed field by field:
 - `GET /api/config` answers `{writable, readOnlyReason, ttlSeconds, stages[], headings[],
   sessions, chat, chatBudgetUsd}`.
 
-- `GET /api/settings[?category=<id>&key=<prefix>]` answers the payload of `cq config schema --values` (`categories[]`, `keys[]` with their pt-BR copy, `values{key: {value, source, path}}`, `layerPaths`), built by the same `config.schema_payload`; an unknown category is a 404 `cq-config-category-unknown`, and a `key` prefix matching nothing is a 404 `cq-config-key-unknown`. It is read-only: the Configuração tab (`settings.js`, its own script and `settings.css`, called by `app.js` for the `#/settings` route) has no POST route behind it, and writing configuration stays in `cq config set`.
-- `GET /api/modules` answers `{ok, target, source, version, installedVersion, compatible, deployed, modules[], installed[], command}`: the registry's owning modules (`name`, `short`, `installed`, `core`, `packages`, `skills`), the version the target's deploy manifest records against the source's, `compatible` (`null` with no manifest, else whether the two major parts match, decision D14 of epic 732), and the `cq deploy` command a human runs from a terminal. `GET /api/deploy-plan[?modules=<name,name>]` answers the payload of `cq deploy --json` (`changes`, `conflicts`, `warnings`, `written: false`), built by `deploy.cli.deploy_plan` over the target for the chosen registry names (absent: what the manifest recorded; an unknown name is `400 sp-deploy-bad-modules`), plus `planId` and `versionJump` (§The deploy route). The old page's Módulos tab (`modules.js`, its own script and `modules.css`, called by `app.js` for `#/modules`) stays read-only and shows the command; the new interface's Módulos page writes through `POST /api/deploy`.
-- `GET /api/docs` answers `{ok, target, links[], site, commands[]}`: the navigation links (`id`, `label`, `path`, `exists`, and `url` when the link is absent — the manual `quenching/README.md`, `docs/index.md` and `docs/standards/workflows/plugin-configuration.md`; each link resolves through an ordered list of candidate paths, so the configuration standard is also found at its deployed copy `.agents/quenching/references/specs-align/plugin-configuration.md`, and a link with no candidate on disk and a published copy carries that page as an `https` `url`, which the tab shows as "versão publicada" — the deploy ships neither the manual nor `docs/`, so an installed target never reads those two as plain "ausente"), the `site_url` the target's `zensical.toml` declares when it is `http(s)` (else `null`), and the command catalog read from the installed skills' `SKILL.md` frontmatter under `.claude/skills` and `.agents/skills` (`name`, `flows` parsed from a `Run one X flow: a, b.` description, `description`). Read-only and built by `specs/portal_docs.py`: no file's content is served and no POST route exists; the Docs tab (`docs.js`, its own script and `docs.css`, called by `app.js` for `#/docs`) shows the paths and the declared site link only.
+- `GET /api/settings[?category=<id>&key=<prefix>]` answers the payload of `cq config schema --values` (`categories[]`, `keys[]` with their pt-BR copy, `values{key: {value, source, path}}`, `layerPaths`), built by the same `config.schema_payload`; an unknown category is a 404 `cq-config-category-unknown`, and a `key` prefix matching nothing is a 404 `cq-config-key-unknown`. It is read-only: the Configuração page (`ui/settings.js`, its own script and `settings.css`, called by `ui.js` for the `#/settings` route) has no POST route behind it, and writing configuration stays in `cq config set`.
+- `GET /api/modules` answers `{ok, target, source, version, installedVersion, compatible, deployed, modules[], installed[], command}`: the registry's owning modules (`name`, `short`, `installed`, `core`, `packages`, `skills`), the version the target's deploy manifest records against the source's, `compatible` (`null` with no manifest, else whether the two major parts match, decision D14 of epic 732), and the `cq deploy` command a human runs from a terminal. `GET /api/deploy-plan[?modules=<name,name>]` answers the payload of `cq deploy --json` (`changes`, `conflicts`, `warnings`, `written: false`), built by `deploy.cli.deploy_plan` over the target for the chosen registry names (absent: what the manifest recorded; an unknown name is `400 sp-deploy-bad-modules`), plus `planId` and `versionJump` (§The deploy route). The Módulos page (`ui/deploy.js`, called by `ui.js` for `#/modules`) writes through `POST /api/deploy`; a project whose `compatible` is `false` is marked in the switcher and on every page, with the way to update it there.
+- `GET /api/docs` answers `{ok, target, links[], site, commands[]}`: the navigation links (`id`, `label`, `path`, `exists`, and `url` when the link is absent — the manual `quenching/README.md`, `docs/index.md` and `docs/standards/workflows/plugin-configuration.md`; each link resolves through an ordered list of candidate paths, so the configuration standard is also found at its deployed copy `.agents/quenching/references/specs-align/plugin-configuration.md`, and a link with no candidate on disk and a published copy carries that page as an `https` `url`, which the tab shows as "versão publicada" — the deploy ships neither the manual nor `docs/`, so an installed target never reads those two as plain "ausente"), the `site_url` the target's `zensical.toml` declares when it is `http(s)` (else `null`), and the command catalog read from the installed skills' `SKILL.md` frontmatter under `.claude/skills` and `.agents/skills` (`name`, `flows` parsed from a `Run one X flow: a, b.` description, `description`). Read-only and built by `specs/portal_docs.py`: no file's content is served and no POST route exists; the Guia page (`ui/guide.js`) shows the catalog, and the paths and the declared site link, only.
 - `GET /api/schedule` answers `{ok, fetchedAt, cycle, nodes, criticalPath}` as `cq specs schedule`
   derives it over the snapshot, each node carrying the portal's `stage`; the Gantt page (`#/gantt`)
   only draws it, as SVG built with `createElementNS`, and recomputes no date. It is read-only:
@@ -272,7 +272,7 @@ Kept as `portal.py` documents them in its docstring:
   accepted in a URL (`?token=` is refused). The URL the portal prints and `--open` hands to the
   browser holds only a random one-use nonce: `GET /?nonce=` trades it once for the cookie with a
   303 to `/`, and a used or wrong nonce is a 401. The token never reaches the argv, the history
-  or `app.js`.
+  or any script of `ui/`.
 - `Host` must name the bound loopback address; `Origin`, when sent, must be this server, and
   every POST must send it (a POST without `Origin` is refused with `sp-portal-bad-origin`).
 - Writes need `application/json`, are bounded by `MAX_BODY`, and are refused server-side under
@@ -305,8 +305,8 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 ## The new interface
 
 The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
-(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`), beside the current page, which
-stays intact until the parity of M12. It needs no server code: `_static` serves any file under the
+(`assets/portal/ui/`: `index.html`, `ui.css`, `icons.js`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`). It is the only interface: `/`, `/index.html`, `/ui` and `/ui/` all
+answer with `ui/index.html` (the page itself needs the cookie; the nonce redirect keeps `?p=<project>`), and the old page (`app.js`, `app.css`, `index.html` and the settings, modules and docs tabs of the portal root) was retired in epic 732, member M12. Its security and token-parity tests live in `test_portal_ui_next.py`. It needs no server code: `_static` serves any file under the
 assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
 data routes keep their token, so a page opened without the cookie reads a 401 and says so.
 
@@ -377,26 +377,26 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
 - **Live.** It subscribes to the central `GET /api/events` (the root one, not a project's prefix); a
   `change` of the open project rereads the lists, `hello` marks the
   connection live, an error marks it offline and falls back to a 30 s reread.
-- **Same rules as the page.** Nodes are built with `createElement`/`createElementNS`; an inline style
+- **Side menu.** Three sections, each a `role="group"` named by its title (Specs: Quadro, Ranking, Decidir with its counter, Épicos, Gantt; Ações: Capturar, Reordenar, Enviar; Agentes: Sessões, Chat), and a footer fixed outside the scrolling area (Módulos, Configuração, Guia and the "ao vivo" indicator). Every item has one icon of the design-system set (`icons.js`, same paths as `ICONS` in `design-system/build.py`, drawn by `createElementNS`) and a label that is always visible. The current item is in ink, not accent: heat is only the Decidir counter when it is above zero. The counter is the server's `human.count`.
+- **Same rules as before.** Nodes are built with `createElement`/`createElementNS`; an inline style
   is set through CSSOM (`el.style`), never as an attribute, because the CSP forbids it; `ui.css`
-  carries the same token block as `app.css`, which `test_portal_ui_next.py` compares until `app.css`
-  retires.
+  carries the design system's token block, which `test_portal_ui_next.py` compares with `tokens.json`.
 
 ## No innerHTML
 
-`app.js` and `ui/ui.js` create every node with `createElement` and `textContent`; spec text is never parsed as
+Every script of `ui/` creates every node with `createElement` and `textContent`; spec text is never parsed as
 markup. A change that introduces `innerHTML`, `insertAdjacentHTML` or `document.write` is refused.
 
 ## The stylesheet carries the design system's tokens verbatim
 
-`app.css` holds the design system's values between `/* ── tokens: generated from
+`ui/ui.css` holds the design system's values between `/* ── tokens: generated from
 design-system/tokens.json ── */` and `/* ── end tokens ── */`, in three layers: the light block
 (`:root, :root[data-theme="light"]`), the dark block, and the `@media (prefers-color-scheme: dark)`
 copy the `auto` theme needs, which must agree with the dark block value for value. No value in that
 block is hand-invented: a new token starts in `design-system/tokens.json`, the block follows it, and
 no script in this repository regenerates it.
 
-`test_portal_ui.py` is what holds the two together. It reads `tokens.json` itself — never the
+`test_portal_ui_next.py` (`TokenBlock`) is what holds the two together. It reads `tokens.json` itself — never the
 compiled `design-system/tokens.css`, so the check does not depend on `build.py` running inside the
 gate — and refuses a drifted value, a theme layer that disagrees, and any `var(--x)` the file reads
 without declaring. `[data-density="compact"]` rescales `space-*` and `step-*` in the stylesheet
@@ -463,7 +463,7 @@ dialog owns the keyboard first.
 - Every interactive target is at least 24 px; focus is visible and never removed.
 - The page has one `<h1>`, landmarks (`header`, `nav`, `main`, `footer`), a skip link, `lang="pt-BR"`
   and a single `<script>`/`<link>`; no inline style or script. Every `id` is unique across the page
-  (`test_portal_ui.py`'s `Shell.test_every_id_is_unique` pins it): a trigger and the dialog it opens
+  (`test_portal_ui_next.py` pins it): a trigger and the dialog it opens
   are the pair that collided once, when the help button and the help `<dialog>` both took `#help`.
 - Live regions are used sparingly: connection and loading announce, the event list does not.
 - Dialogs are native `<dialog>` with a title, focus trap and focus return; the palette and the

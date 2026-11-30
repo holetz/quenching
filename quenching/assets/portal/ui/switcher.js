@@ -73,7 +73,9 @@
         on: { click: () => choose(p.name), mousemove: () => { if (active !== i) { active = i; mark(); } } } },
         h("span", { class: "sw-name" }, p.name,
           p.name === ui.current() ? h("span", { class: "sw-chip" }, "aberto") : null,
-          recent.has(p.name) ? h("span", { class: "sw-chip" }, "recente") : null),
+          recent.has(p.name) ? h("span", { class: "sw-chip" }, "recente") : null,
+          p.compatible === false ? h("span", { class: "sw-chip sw-bad", title: "A parte maior da versão difere da do app; atualize pela página Módulos" },
+            "incompatível " + (p.installedVersion || "")) : null),
         h("span", { class: "sw-path" }, p.path),
         trees.length ? h("ul", { class: "sw-trees", "aria-label": "Worktrees de " + p.name }, trees.map(worktreeLine)) : null);
     });

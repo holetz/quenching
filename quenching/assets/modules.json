@@ -49,6 +49,7 @@
           "git",
           "session",
           "portal",
+          "app",
           "config",
           "mcp",
           "deploy"

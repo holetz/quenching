@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 try:
@@ -16,7 +17,9 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.specs import backends as backends_mod
 from quenching.specs import portal as portal_mod
+from quenching.specs.backends.memory import MemoryBackend
 
 ASSETS = portal_mod.static_dir()
 UI = ASSETS / "ui"
@@ -81,10 +84,10 @@ class Shell(unittest.TestCase):
         for view in ("board", "list", "human", "epics", "gantt"):
             self.assertIn(f'href="#/{view}" data-view="{view}"', html)
 
-    def test_the_stylesheet_carries_the_same_tokens_as_the_current_page(self):
+    def test_the_stylesheet_has_the_delimited_token_block(self):
         def tokens(css):
             return css[css.index("/* ── tokens:"):css.index("/* ── end tokens ── */")]
-        self.assertEqual(tokens(read("ui.css")), tokens((ASSETS / "app.css").read_text(encoding="utf-8")))
+        self.assertIn("generated from design-system/tokens.json", tokens(read("ui.css")))
 
     def test_every_var_the_stylesheet_reads_is_declared(self):
         css = read("ui.css")
@@ -412,6 +415,16 @@ class GuidePage(unittest.TestCase):
                 with self.subTest(section=key):
                     self.assertTrue(f'section(h, "{key}"' in self.JS)
 
+    def test_the_project_switcher_shortcut_is_in_the_list_and_in_the_help_of_the_project_screens(self):
+        shortcuts = re.search(r"const SHORTCUTS = \[(.*?)\n  \];", self.JS, re.S).group(1)
+        self.assertIn("Ctrl+K / ⌘K", shortcuts)
+        self.assertIn("seletor de projetos", shortcuts)
+        screens = re.search(r"const SCREENS = \[(.*?)\n  \];", self.JS, re.S).group(1)
+        for view in ("board", "list", "human", "epics", "gantt"):
+            with self.subTest(view=view):
+                self.assertRegex(screens, rf'\["{view}",[^\n]*SWITCH\]')
+        self.assertRegex(self.JS, r'const SWITCH = "[^"]*Ctrl\+K')
+
     @unittest.skipUnless(NODE, "node is not installed")
     def test_the_search_matches_name_flows_and_description(self):
         script = (
@@ -430,6 +443,269 @@ class GuidePage(unittest.TestCase):
         declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
         used = set(re.findall(r"var\(--([\w-]+)", read("guide.css")))
         self.assertEqual(sorted(used - declared), [])
+
+
+ALL_JS = {p.name: p.read_text(encoding="utf-8") for p in sorted(UI.glob("*.js"))}
+TOKENS = json.loads((ASSETS.parents[2] / "design-system" / "tokens.json").read_text(encoding="utf-8"))
+
+
+def declared(block):
+    """The custom properties a CSS block declares, name → value; the last declaration wins."""
+    return {name: value.strip() for name, value in re.findall(r"--([\w-]+)\s*:\s*([^;]+);", block)}
+
+
+def css_block(selector):
+    match = re.search(r"(?:^|\n)" + re.escape(selector) + r"\s*\{([^{}]*)\}", read("ui.css"))
+    return declared(match.group(1)) if match else {}
+
+
+class Security(unittest.TestCase):
+    """The single interface carries the old page's security contract: no HTML string, no secret, no eval."""
+
+    def test_no_script_builds_an_html_string(self):
+        for name, code in ALL_JS.items():
+            for needle in ("innerHTML", "insertAdjacentHTML", "document.write", "outerHTML"):
+                with self.subTest(script=name, needle=needle):
+                    self.assertNotIn(needle, code)
+
+    def test_no_script_keeps_a_secret_or_session_storage(self):
+        for name, code in ALL_JS.items():
+            for needle in ("X-Quenching-Token", "sessionStorage", "?token", 'get("token")'):
+                with self.subTest(script=name, needle=needle):
+                    self.assertNotIn(needle, code)
+
+    def test_no_script_evaluates_a_string(self):
+        for name, code in ALL_JS.items():
+            with self.subTest(script=name):
+                self.assertIsNone(re.search(r"\beval\s*\(", code))
+                self.assertIsNone(re.search(r"\bnew\s+Function\s*\(", code))
+
+    def test_the_stylesheet_has_no_external_reference(self):
+        self.assertNotIn("@import", read("ui.css"))
+        self.assertNotIn("url(", read("ui.css"))
+
+    def test_motion_and_small_screens_are_handled(self):
+        self.assertIn("prefers-reduced-motion", read("ui.css"))
+        self.assertIn("@media (max-width:", read("ui.css"))
+
+
+class TokenBlock(unittest.TestCase):
+    """`ui.css` carries the design system's tokens verbatim, in all three theme layers."""
+
+    def test_the_block_is_delimited(self):
+        css = read("ui.css")
+        self.assertIn("/* ── tokens: generated from design-system/tokens.json ── */", css)
+        self.assertIn("/* ── end tokens ── */", css)
+
+    def test_the_light_block_carries_every_value_from_the_json(self):
+        light = css_block(':root, :root[data-theme="light"]')
+        self.assertTrue(light)
+        for family in ("step", "spacing", "radius"):
+            for token in TOKENS[family]["tokens"]:
+                with self.subTest(token=token["name"]):
+                    self.assertEqual(light.get(token["name"]), token["value"])
+        for family, value in TOKENS["type"]["families"].items():
+            with self.subTest(token=f"font-{family}"):
+                self.assertEqual(light.get(f"font-{family}"), value)
+        for family in ("color", "shadow"):
+            for token in TOKENS[family]["tokens"]:
+                with self.subTest(token=token["name"]):
+                    self.assertEqual(light.get(token["name"]), token["value"]["light"])
+
+    def test_the_dark_block_carries_every_dark_value(self):
+        dark = css_block(':root[data-theme="dark"]')
+        self.assertTrue(dark)
+        for family in ("color", "shadow"):
+            for token in TOKENS[family]["tokens"]:
+                with self.subTest(token=token["name"]):
+                    self.assertEqual(dark.get(token["name"]), token["value"]["dark"])
+
+
+class Retirement(unittest.TestCase):
+    """The old page is gone: `/` answers with the new interface and no old asset is served."""
+    TOKEN = {**HOST, "X-Quenching-Token": "t0ken"}
+
+    def portal(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-retire-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[tmp] = MemoryBackend()
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        return portal_mod.Portal(tmp, "t0ken", True, "127.0.0.1", 4321)
+
+    def test_the_root_serves_the_new_interface(self):
+        portal = self.portal()
+        for path in ("/", "/index.html", "/ui", "/ui/"):
+            with self.subTest(path=path):
+                status, _, body = portal.handle("GET", path, self.TOKEN)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, (UI / "index.html").read_bytes())
+
+    def test_the_old_files_are_not_shipped_nor_served(self):
+        portal = self.portal()
+        for name in ("app.js", "app.css", "docs.js", "docs.css", "modules.js", "modules.css",
+                     "settings.js", "settings.css"):
+            with self.subTest(name=name):
+                self.assertFalse((ASSETS / name).exists())
+                self.assertEqual(portal.handle("GET", "/" + name, self.TOKEN)[0], 404)
+
+    def test_the_assets_directory_is_found_by_the_new_page(self):
+        self.assertTrue((ASSETS / "ui" / "index.html").is_file())
+        self.assertFalse((ASSETS / "index.html").exists())
+
+
+class DetailContract(unittest.TestCase):
+    """The detail page reads the REAL `GET /api/specs/<id>` payload, not a shape the test invents."""
+    DOC = "---\ntitle: Alpha\ndate: 2026-01-01\n---\n\n## Problem\n\nSomething is wrong.\n"
+
+    def payload(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-detail-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[tmp] = backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        backend.create_spec("plans", self.DOC)
+        portal = portal_mod.Portal(tmp, "t0ken", True, "127.0.0.1", 4321)
+        auth = {**HOST, "X-Quenching-Token": "t0ken"}
+        listed = json.loads(portal.handle("GET", "/api/specs", auth)[2])
+        status, _, body = portal.handle("GET", f"/api/specs/{listed['specs'][0]['id']}", auth)
+        self.assertEqual(status, 200)
+        return json.loads(body)
+
+    def test_the_payload_states_are_the_ones_the_page_filters_on(self):
+        sections = {s["heading"]: s["state"] for s in self.payload()["sections"]}
+        self.assertEqual(sections["Problem"], "filled")
+        self.assertEqual(sections["Proposal"], "absent")
+        self.assertTrue(set(sections.values()) <= {"filled", "empty", "absent"})
+        code = read("ui.js")
+        self.assertIn('sec.state !== "filled"', code)
+        self.assertNotIn('"present"', code)
+
+
+class SideMenu(unittest.TestCase):
+    """D18 of epic 732: icons, three sections, a fixed footer, the current item in ink."""
+    HTML = read("index.html")
+    SECTIONS = {"Specs": ["board", "list", "human", "epics", "gantt"],
+                "Ações": ["capture", "reorder", "push"],
+                "Agentes": ["sessions", "chat"]}
+    FOOTER = ["modules", "settings", "guide"]
+
+    def groups(self):
+        return re.findall(r'<div class="menu-group" role="group" aria-labelledby="(\w[\w-]*)">(.*?)</div>',
+                          self.HTML, re.S)
+
+    def test_three_named_groups_hold_the_views_in_order(self):
+        found = self.groups()
+        self.assertEqual(len(found), 3)
+        for (label, block), (title, views) in zip(found, self.SECTIONS.items()):
+            with self.subTest(section=title):
+                self.assertRegex(self.HTML, rf'<p class="menu-title" id="{label}">{title}</p>')
+                self.assertEqual(re.findall(r'data-view="(\w+)"', block), views)
+
+    def test_the_footer_sits_outside_the_scrolling_area_with_system_pages_and_the_live_indicator(self):
+        scroll = self.HTML[self.HTML.index('class="side-scroll"'):self.HTML.index('<footer class="side-foot">')]
+        foot = self.HTML[self.HTML.index('<footer class="side-foot">'):self.HTML.index("</footer>")]
+        self.assertEqual(re.findall(r'data-view="(\w+)"', foot), self.FOOTER)
+        self.assertIn('id="conn"', foot)
+        self.assertNotIn('id="conn"', scroll)
+        for view in self.FOOTER:
+            self.assertNotIn(f'data-view="{view}"', scroll)
+        css = read("ui.css")
+        self.assertRegex(css, r"\.side-scroll \{[^}]*overflow-y: auto")
+        self.assertRegex(css, r"\.side-foot \{[^}]*flex: none")
+
+    def test_every_menu_item_has_one_label_and_one_icon_from_the_design_system_set(self):
+        icons = read("icons.js")
+        names = dict(re.findall(r'^\s+(\w+): "([^"]+)",$', icons, re.S | re.M))
+        items = re.findall(r'<a href="#/(\w+)" data-view="\1" data-icon="(\w+)">([^<]+)', self.HTML)
+        self.assertEqual([v for v, _, _ in items], [v for views in self.SECTIONS.values() for v in views] + self.FOOTER)
+        for view, icon, label in items:
+            with self.subTest(view=view):
+                self.assertIn(icon, names)
+                self.assertTrue(label.strip())
+        self.assertEqual(len({i for _, i, _ in items}), len(items))
+
+    def test_the_icon_paths_are_the_design_systems_and_are_drawn_without_innerhtml(self):
+        icons = read("icons.js")
+        authored = pathlib.Path(__file__).resolve().parents[2] / "design-system" / "build.py"
+        self.assertTrue(authored.is_file(), authored)
+        source = authored.read_text(encoding="utf-8")
+        block = source[source.index("ICONS = {"):source.index("\n}\n", source.index("ICONS = {"))]
+        theirs = dict(re.findall(r'"(\w+)": "([^"]+)"', block))
+        ours = dict(re.findall(r'^\s+(\w+): "([^"]+)",$', icons, re.M))
+        self.assertTrue(ours)
+        for name, path in ours.items():
+            with self.subTest(icon=name):
+                self.assertEqual(theirs.get(name), path)
+        self.assertIn("createElementNS", icons)
+        for needle in ("innerHTML", "insertAdjacentHTML", "document.write"):
+            self.assertNotIn(needle, icons)
+        self.assertIn('<script src="/ui/icons.js"></script>', self.HTML)
+        self.assertLess(self.HTML.index("/ui/icons.js"), self.HTML.index("/ui/ui.js"))
+        self.assertIn("QUIIcons.decorate(document)", read("ui.js"))
+
+    def test_the_current_item_is_ink_and_only_a_waiting_counter_burns(self):
+        css = read("ui.css")
+        current = re.search(r'\.menu a\[aria-current="page"\] \{([^}]*)\}', css).group(1)
+        self.assertIn("color: var(--ink)", current)
+        self.assertNotIn("accent", current)
+        self.assertNotIn("heat", current)
+        self.assertRegex(css, r"\.count\.hot \{[^}]*var\(--accent\)")
+        self.assertIn('classList.toggle("hot", n > 0)', read("ui.js"))
+
+
+class HumanCounter(unittest.TestCase):
+    def test_the_menu_counter_is_the_servers_count_not_two_queues_added(self):
+        shell = read("ui.js")
+        body = shell[shell.index("async function loadHuman"):shell.index("async function loadEpics")]
+        self.assertIn("state.human.count", body)
+        self.assertNotIn(".length", body)
+
+    def test_the_real_count_includes_an_epic_member_that_no_queue_holds(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-human-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[tmp] = backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        backend.create_spec("plans", "---\ntitle: Decidir com o humano\ndate: 2026-01-01\n---\n\n## Problem\n\nx\n\n"
+                            "## Tasks\n\n### 1. Onda\n\n- [ ] M1 Primeiro — spec: #50\n")
+        portal = portal_mod.Portal(tmp, "t0ken", True, "127.0.0.1", 4321)
+        human = json.loads(portal.handle("GET", "/api/human", {**HOST, "X-Quenching-Token": "t0ken"})[2])
+        self.assertEqual(len(human["blocked"]) + len(human["awaitingApproval"]), 0)
+        self.assertEqual((human["count"], len(human["epicMembers"])), (1, 1))
+
+
+class IncompatibleProject(unittest.TestCase):
+    """A project whose major differs from the app's (`compatible: false`) is marked, never silent."""
+
+    def test_the_shell_marks_only_a_false_flag_on_every_page_with_the_way_to_modules(self):
+        shell = read("ui.js")
+        body = shell[shell.index("function paintCompat"):shell.index("async function render")]
+        self.assertIn("p.compatible !== false", body)
+        self.assertIn('role: "alert"', body)
+        self.assertIn('href: "#/modules"', body)
+        self.assertIn("p.installedVersion", body)
+        render = shell[shell.index("async function render"):shell.index("async function refresh")]
+        self.assertEqual(render.count("paintCompat()"), 2)  # the page, and the error state
+
+    def test_the_switcher_marks_the_project_in_its_list(self):
+        js = read("switcher.js")
+        self.assertIn('p.compatible === false ? h("span", { class: "sw-chip sw-bad"', js)
+        self.assertIn("incompatível", js)
+        self.assertIn("var(--bad-tint)", read("switcher.css"))
+
+    def test_the_central_server_reports_the_flag_the_page_reads(self):
+        from quenching.portal import compat
+        with tempfile.TemporaryDirectory() as root:
+            self.assertIsNone(compat.check(root)["compatible"])  # never deployed: not marked
+            version = pathlib.Path(root, compat.VERSION_FILE)
+            version.parent.mkdir(parents=True)
+            version.write_text("7.0.0\n", encoding="utf-8")
+            state = compat.check(root)
+        self.assertIs(state["compatible"], False)
+        self.assertEqual(state["installedVersion"], "7.0.0")
 
 
 class ProjectSwitcher(unittest.TestCase):

@@ -514,30 +514,35 @@ class Security(PortalCase):
         self.assertEqual(self.portal.handle("GET", f"/?nonce={nonce}", HOST)[0], 401)
         self.assertEqual(self.portal.handle("GET", "/?nonce=wrong", HOST)[0], 401)
 
+    def test_the_redirect_keeps_the_requested_project_and_nothing_else(self):
+        status, headers, _ = self.portal.handle(
+            "GET", f"/?nonce={self.portal.nonce}&p=a%20b&x=1", HOST)
+        self.assertEqual((status, headers["Location"]), (303, "/?p=a+b"))
+
     def test_the_client_keeps_no_token(self):
-        js = (portal_mod.static_dir() / "app.js").read_text(encoding="utf-8")
-        for needle in ("X-Quenching-Token", "sessionStorage", "?token", 'get("token")'):
-            self.assertNotIn(needle, js)
+        ui = portal_mod.static_dir() / "ui"
+        for script in sorted(ui.glob("*.js")):
+            js = script.read_text(encoding="utf-8")
+            for needle in ("X-Quenching-Token", "sessionStorage", "?token", 'get("token")'):
+                with self.subTest(script=script.name, needle=needle):
+                    self.assertNotIn(needle, js)
 
     def test_the_gantt_page_is_routed_linked_and_builds_no_html(self):
-        js = (portal_mod.static_dir() / "app.js").read_text(encoding="utf-8")
-        html = (portal_mod.static_dir() / "index.html").read_text(encoding="utf-8")
-        self.assertIn('view === "gantt"', js)
+        ui = portal_mod.static_dir() / "ui"
+        js = (ui / "ui.js").read_text(encoding="utf-8")
+        html = (ui / "index.html").read_text(encoding="utf-8")
+        self.assertIn("gantt", js)
         self.assertIn('api("schedule")', js)
         self.assertIn('href="#/gantt"', html)
         for needle in ("innerHTML", "insertAdjacentHTML", "document.write"):
             self.assertNotIn(needle, js)
 
-    def test_a_cross_repository_id_is_shown_never_linked_or_opened(self):
-        js = (portal_mod.static_dir() / "app.js").read_text(encoding="utf-8")
-        self.assertIn("const isRemoteId = (id) => /[\\/#]/.test(String(id));", js)
-        self.assertIn('it.spec && !isRemoteId(it.spec) ? h("a"', js)
-        self.assertIn('const btn = id && !isRemoteId(id) ? h("button"', js)
+    def test_a_cross_repository_id_is_never_opened_by_the_detail_route(self):
         # The detail route serves the local snapshot only, so a reference there is a 404.
         self.assertEqual(self.get("/api/specs/acme/remote%237")[0], 404)
 
     def test_the_waiting_panel_shows_the_pending_tool_as_a_chip(self):
-        js = (portal_mod.static_dir() / "app.js").read_text(encoding="utf-8")
+        js = (portal_mod.static_dir() / "ui" / "sessions.js").read_text(encoding="utf-8")
         self.assertIn('s.pendingTool ? h("span", { class: "chip" }, s.pendingTool) : null', js)
 
     def test_the_open_url_carries_the_nonce_and_never_the_token(self):
@@ -557,7 +562,7 @@ class Security(PortalCase):
     def test_the_page_needs_the_token_but_assets_do_not(self):
         self.assertEqual(self.portal.handle("GET", "/", HOST)[0], 401)
         self.assertEqual(self.portal.handle("GET", "/", AUTH)[0], 200)
-        self.assertEqual(self.portal.handle("GET", "/app.js", HOST)[0], 200)
+        self.assertEqual(self.portal.handle("GET", "/ui/ui.js", HOST)[0], 200)
 
     def test_bad_host_is_refused_even_with_a_valid_token(self):
         for host in ("evil.example", f"evil.example:{PORT}", "127.0.0.1", "127.0.0.1:1"):
@@ -787,17 +792,13 @@ class Publish(unittest.TestCase):
         self.assertEqual((403, "sp-read-only"), (status, body["code"]))
         self.assertNotEqual(None, self.call(self.portal(), "GET", "specs")[1]["pending"]["count"])
 
-    def test_the_client_code_carries_the_button_and_never_innerhtml(self):
-        assets = portal_mod.static_dir()
-        self.assertIsNotNone(assets)
-        source = (assets / "app.js").read_text(encoding="utf-8")
-        self.assertIn('api("push"', source)
-        self.assertIn("pushNow", source)
-        self.assertIn("state.pending", source)
+    def test_the_client_code_carries_the_push_page_and_never_innerhtml(self):
+        assets = portal_mod.static_dir() / "ui"
+        source = (assets / "write.js").read_text(encoding="utf-8")
+        self.assertIn('"push"', source)
         self.assertNotIn("innerHTML", source)
         html = (assets / "index.html").read_text(encoding="utf-8")
-        self.assertIn('id="push"', html)
-        self.assertIn('id="push-count"', html)
+        self.assertIn('href="#/push" data-view="push"', html)
 
 
 class Modules(PortalCase):

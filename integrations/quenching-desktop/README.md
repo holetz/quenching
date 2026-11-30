@@ -15,7 +15,15 @@ is a thin [Tauri 2](https://v2.tauri.app/) shell with no interface of its own: i
   keeps the two most recent projects' indexes warm (`cq portal serve --warm N`).
 - **Window created at startup, hidden**: opening it from the tray only shows it. Closing the
   window hides it; the app stays in the tray.
-- **Single instance**: launching the app again shows the running instance's window.
+- **Single instance**: launching the app again shows the running instance's window. With
+  `--project <name>` (a registered project) it switches that window to the project instead, and on
+  the first launch it opens the window on that project; this is how `cq app open` and
+  `/quenching-specs board` open it.
+- **`desktop.json`**: every release start records the app's executable (the AppImage path when
+  `$APPIMAGE` is set) and version beside `projects.json`, so `cq app open` finds the installed app.
+  Development builds write nothing. `cq app open --project <folder>` registers the repository,
+  launches the app on it and exits 2 with `app-not-installed` when no app is found; the board flow
+  then falls back to `cq portal serve --json --open` in the browser.
 - **Start at login, per user, no admin**: `HKCU\…\Run` on Windows, `~/.config/autostart` on Linux.
   It is on by default. The choice is kept in `settings.json` in the app's config directory, and a
   login start keeps the window hidden. Development builds never register a login entry.

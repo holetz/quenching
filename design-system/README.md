@@ -52,7 +52,7 @@ Motion is 120 to 200ms on `--ease` and it only reports a state change. Every int
 
 ## Iconography
 
-One authored set of 16px line icons at 1.5 stroke with round caps, shown in the `Icons` card, drawn as inline SVG by `createElementNS` so the CSP stays intact. Paths live in `ICONS` in `design-system/build.py`. Use `.i`; colour comes from `currentColor`. Unicode glyphs never stand in for icons. There is no logo file: the mark is the `.mark` block, a Q on a heat gradient, and the wordmark is plain type.
+One authored set of 16px line icons at 1.5 stroke with round caps, shown in the `Icons` card, drawn as inline SVG by `createElementNS` so the CSP stays intact. Paths live in `ICONS` in `design-system/build.py`. Use `.i`; colour comes from `currentColor`. Unicode glyphs never stand in for icons. The side menu of the portal draws its items from this set (`quenching/assets/portal/ui/icons.js` repeats the same paths, and a test compares them); `modules`, `docs`, `settings`, `reorder` and `push` were added for it. There is no logo file: the mark is the `.mark` block, a Q on a heat gradient, and the wordmark is plain type.
 
 ## Keyboard
 
@@ -81,4 +81,4 @@ Beyond what `app.css` defines: `control-line` (control borders at 3:1), `heat-ti
 
 ## Not synced
 
-From `quenching/assets/portal/app.css`: `--dur-1`, `--dur-2` and `--ease` stay in `components/bundle.css`, because this format has no motion family. The gradient of `.mark` uses `color-mix()` and stays in the stylesheet. No font files exist to bring. The portal has no component library, so previews are plain HTML over `components/bundle.css`, and there is no `bundle.js`.
+From `quenching/assets/portal/ui/ui.css`: `--dur-1`, `--dur-2` and `--ease` stay in `components/bundle.css`, because this format has no motion family. The gradient of `.mark` uses `color-mix()` and stays in the stylesheet. No font files exist to bring. The portal has no component library, so previews are plain HTML over `components/bundle.css`, and there is no `bundle.js`.

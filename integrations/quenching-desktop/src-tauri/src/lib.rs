@@ -3,6 +3,7 @@
 //! is only the page shown while the service starts, when it fails, and when there is no tray.
 
 mod i18n;
+mod launch;
 mod platform;
 mod recents;
 mod service;
@@ -34,6 +35,9 @@ struct Mode {
     trayless: bool,
     lang: &'static str,
 }
+
+/// The project the first launch named with `--project`, waiting for the portal's address.
+struct Launch(Mutex<Option<String>>);
 
 /// The saved settings and where they live.
 struct Prefs {
@@ -143,13 +147,36 @@ fn on_service_change(app: &AppHandle, status: &Status) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    match url.parse() {
+    let wanted = app
+        .try_state::<Launch>()
+        .and_then(|launch| launch.0.lock().ok().and_then(|mut slot| slot.take()));
+    let address = match wanted {
+        Some(name) => launch::with_project(url, &name),
+        None => url.clone(),
+    };
+    match address.parse() {
         Ok(url) => {
             if let Err(err) = window.navigate(url) {
                 eprintln!("failed to open the portal in the window: {err}");
             }
         }
-        Err(err) => eprintln!("cq printed an invalid URL {url}: {err}"),
+        Err(err) => eprintln!("cq printed an invalid URL {address}: {err}"),
+    }
+}
+
+/// Leaves `desktop.json` where `cq app open` looks for the installed app. A development build
+/// records nothing: it would point `cq` at the `target/` binary.
+fn record_discovery(app: &AppHandle) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let (Some(dir), Ok(exe)) = (recents::config_dir(), std::env::current_exe()) else {
+        return;
+    };
+    let version = app.package_info().version.to_string();
+    let appimage = std::env::var_os("APPIMAGE");
+    if let Err(err) = launch::write_discovery(&dir, &exe, appimage.as_deref(), &version) {
+        eprintln!("failed to write {}: {err}", launch::FILE);
     }
 }
 
@@ -168,9 +195,12 @@ pub fn run() -> i32 {
     let updates = updater::configured(&context.config().plugins);
     let mut builder = tauri::Builder::default()
         // First plugin: a second launch shows this instance's window and exits.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            show_window(app)
-        }))
+        .plugin(tauri_plugin_single_instance::init(
+            |app, argv, _cwd| match launch::project_arg(argv) {
+                Some(name) => open_project(app, &name),
+                None => show_window(app),
+            },
+        ))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![platform::AUTOSTART_ARG]),
@@ -184,6 +214,8 @@ pub fn run() -> i32 {
         .manage(service.clone())
         .manage(mode)
         .setup(move |app| {
+            app.manage(Launch(Mutex::new(launch::project_arg(std::env::args_os()))));
+            record_discovery(app.handle());
             let dir = app.path().app_config_dir()?;
             let current = Settings::load(&dir).unwrap_or_else(|| {
                 let first = Settings::default();
