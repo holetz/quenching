@@ -166,7 +166,7 @@
     const body = h("article", { class: "detail" });
     body.append(h("p", {}, stagePill(stageOf(sp)), " ", h("span", { class: "meta" }, sp.date || "")), progressBar(sp.progress));
     for (const sec of r.sections) {
-      if (sec.state !== "present") continue;
+      if (sec.state !== "filled") continue;
       body.append(h("section", {}, h("h3", {}, sec.heading), h("pre", {}, sec.body)));
     }
     if (r.tasks.length) {

@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 try:
@@ -16,7 +17,9 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.specs import backends as backends_mod
 from quenching.specs import portal as portal_mod
+from quenching.specs.backends.memory import MemoryBackend
 
 ASSETS = portal_mod.static_dir()
 UI = ASSETS / "ui"
@@ -440,6 +443,35 @@ class GuidePage(unittest.TestCase):
         declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
         used = set(re.findall(r"var\(--([\w-]+)", read("guide.css")))
         self.assertEqual(sorted(used - declared), [])
+
+
+class DetailContract(unittest.TestCase):
+    """The detail page reads the REAL `GET /api/specs/<id>` payload, not a shape the test invents."""
+    DOC = "---\ntitle: Alpha\ndate: 2026-01-01\n---\n\n## Problem\n\nSomething is wrong.\n"
+
+    def payload(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-detail-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[tmp] = backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        backend.create_spec("plans", self.DOC)
+        portal = portal_mod.Portal(tmp, "t0ken", True, "127.0.0.1", 4321)
+        auth = {**HOST, "X-Quenching-Token": "t0ken"}
+        listed = json.loads(portal.handle("GET", "/api/specs", auth)[2])
+        status, _, body = portal.handle("GET", f"/api/specs/{listed['specs'][0]['id']}", auth)
+        self.assertEqual(status, 200)
+        return json.loads(body)
+
+    def test_the_payload_states_are_the_ones_the_page_filters_on(self):
+        sections = {s["heading"]: s["state"] for s in self.payload()["sections"]}
+        self.assertEqual(sections["Problem"], "filled")
+        self.assertEqual(sections["Proposal"], "absent")
+        self.assertTrue(set(sections.values()) <= {"filled", "empty", "absent"})
+        code = read("ui.js")
+        self.assertIn('sec.state !== "filled"', code)
+        self.assertNotIn('"present"', code)
 
 
 class ProjectSwitcher(unittest.TestCase):
