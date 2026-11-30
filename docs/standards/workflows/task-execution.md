@@ -287,7 +287,7 @@ copy carries its harness's command spelling — so the declaration is over the t
 same file, copied".
 
 Measured on `2139` (task 3.1, 2026-11-01): `files:` named only
-`quenching/assets/portal/app.css`, while the gate also required all four regeneration
+the portal stylesheet `app.css` (retired since), while the gate also required all four regeneration
 commands, which rewrote 29 generated files — 13 `app.css` copies, 13 `app.js` copies carrying each
 provider's command form, and 3 manifests — committed with the task and in no task's `files:` and in
 no `## Impact` line.
