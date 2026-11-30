@@ -40,6 +40,7 @@ from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs import activity
 from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
+from quenching.specs.parse.fields import set_frontmatter_record
 
 
 STORE_BRANCH = "quenching"
@@ -249,7 +250,7 @@ class GitBackend(SpecBackend):
             cause = unresolved
             if client is not None:
                 try:
-                    client.update(int(new["id"]), cards.card_state(new, rows))
+                    client.update(cards.card_number(new), cards.card_state(new, rows))
                 except BackendRefusal as exc:
                     cause = exc.err
             if cause:
@@ -695,9 +696,25 @@ class GitBackend(SpecBackend):
                 raise
             created_card = True
         try:
-            locator = self._create(phase, text, spec_id, push)
+            try:
+                locator = self._create(phase, text, spec_id, push)
+            except BackendRefusal as exc:
+                if not created_card or exc.err.get("code") != "sp-git-id-taken":
+                    raise
+                # The tracker's number is already a spec (a legacy archived one): the counter
+                # gives the spec its next free id and the `card` record keeps the number.
+                number = int(spec_id)
+                text = set_frontmatter_record(text, "card", {"number": number})
+                locator = self._create(phase, text, None, push)
+                moved_id = int(locator.rsplit("/", 1)[1][:-3])
+                moved = derive_info({"id": moved_id, "phase": phase}, text)
+                try:
+                    client.update(number, cards.card_state(moved))
+                except BackendRefusal as card_exc:
+                    raise cards.card_refusal(moved["id"], "pointed at its spec", card_exc.err)
+                return locator
         except BackendRefusal as exc:
-            if created_card:
+            if created_card and exc.err.get("code") != "sp-card-failed":
                 exc.err["message"] = (f"{exc.err.get('message', '')}; the card #{spec_id} was "
                                       "already created and is now an orphan to close by hand")
                 exc.err["orphanCard"] = int(spec_id)

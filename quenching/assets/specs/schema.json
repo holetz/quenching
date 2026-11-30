@@ -11,11 +11,17 @@
 
   "frontmatter": {
     "required": ["title", "date"],
-    "optional": ["verification", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "classOfService", "due", "costOfDelay"],
+    "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "classOfService", "due", "costOfDelay"],
     "verification": ["per-task", "per-section", "end-of-plan"],
     "outcome": ["done", "abandoned"],
 
     "records": {
+      "card": {
+        "fields": ["number"],
+        "writtenBy": "create",
+        "writeOnce": true,
+        "why": "the tracker card a git-store spec projects onto, when its number is not the spec id: the card is created first and its number is the id, but a number the store already holds (a legacy archived spec) cannot be the id, so the spec takes the counter's next free id and the card number is kept here. Absent, the card number is the spec id. No derivation recovers it: the tracker never wrote the spec id anywhere the store reads."
+      },
       "priority": {
         "fields": ["level", "criticality", "complexity", "date"],
         "writtenBy": "triage",
