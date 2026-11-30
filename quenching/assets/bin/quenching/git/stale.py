@@ -16,7 +16,7 @@ from quenching.common.output import emit
 from quenching.common.paths import native_path
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _reflog
-from quenching.git.base import resolve_base
+from quenching.git.base import branch_flow
 from quenching.git.ignored import classify, declared_regenerable, ignored_entries
 from quenching.git.slots import has_own_work
 from quenching.session.worktrees import worktree_branch as _worktree_branch
@@ -444,13 +444,15 @@ def _groups(entries: list[dict]) -> list[dict]:
 
 def stale_report(cwd: str, remote: str = "origin") -> dict:
     """The report `cq git stale` prints, and the one `cq git prune` re-reads before it acts."""
-    base, _is_default = resolve_base(cwd, host_default=False)
+    flow = branch_flow(cwd)
+    base = flow["base"]
     current = _git(cwd, "branch", "--show-current").strip()
-    # `base` is permanent by convention, not "safe to delete just because its tip is an
-    # ancestor of base". `current` is excluded because you cannot delete the branch you are
+    # `base` and the primary are permanent by convention, not "safe to delete just because the
+    # tip is an ancestor of base" — under the integration flow the primary is behind the base
+    # between promotes, so it always reads as merged. `current` is excluded because you cannot delete the branch you are
     # standing on; cleanup (task 4.6) re-checks that at delete time regardless, this list is
     # a report, not a promise nothing else changed since.
-    protected = {base, current}
+    protected = {base, flow["releaseBranch"], current}
 
     # `merged` is an ancestor of the base that carried work of its own; `gone` only adds to it,
     # because `prune` deletes with `branch -d`, which refuses a branch the base does not hold.

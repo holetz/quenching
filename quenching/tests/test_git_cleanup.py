@@ -154,6 +154,22 @@ class Assessment(RepoCase):
         self.assertIn("open-pr", self._row(report, path)["blockers"])
         self.assertEqual([w["path"] for w in report["worktrees"]], [path])
 
+    def test_the_primary_behind_the_integration_branch_is_never_offered(self):
+        config = pathlib.Path(self.repo, ".agents", "quenching.json")
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"backend": "git", "shared": {"git": {
+            "integrationBranch": "develop", "releaseBranch": "main"}}}) + "\n", encoding="utf-8")
+        _run(self.repo, "checkout", "-q", "-b", "develop")
+        _merged_branch(self.repo, "feature")          # merges into main …
+        _run(self.repo, "checkout", "-q", "develop")
+        _run(self.repo, "merge", "-q", "--no-ff", "-m", "back-merge", "main")
+        _run(self.repo, "checkout", "-q", "-b", "elsewhere")
+        report = self._report()
+        refs = {e["ref"] for e in report["manifest"] if e["kind"] == "branch"}
+        self.assertNotIn("main", refs)
+        self.assertNotIn("develop", refs)
+        self.assertIn("feature", refs)
+
     def test_manifest_dates_the_observed_tip_and_keeps_legacy_lists(self):
         _merged_branch(self.repo, "merged")
         report = self._report()
