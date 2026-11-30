@@ -255,14 +255,27 @@ def find_python() -> str | None:
     return None
 
 
-def registered_prefix() -> str:
-    """The prefix the repository's `.mcp.json` falls back to without the variable."""
+def registered_prefix() -> tuple[list[str], bool]:
+    """`(prefix, reads_variable)`: the interpreter argv the repository's `.mcp.json` starts the
+    server with, and whether its `command` is `${QUENCHING_PYTHON:-<prefix>}`. A literal command
+    (`py -3`, which the deploy never wraps) is `command` plus the `args` before the `cq` path, and
+    the variable changes nothing there. No registered entry reads as the deploy's own default."""
     document, _strict, _error = read_document(REPO / ".mcp.json")
     servers = document.get("mcpServers") if isinstance(document, dict) else None
     entry = servers.get("quenching") if isinstance(servers, dict) else None
     command = entry.get("command") if isinstance(entry, dict) else None
-    match = _DEFAULT.match(command) if isinstance(command, str) else None
-    return match.group(1) if match else "python3"
+    if not isinstance(command, str) or not command.strip():
+        return ["python3"], True
+    match = _DEFAULT.match(command)
+    if match:
+        return [match.group(1)], True
+    args = entry.get("args") if isinstance(entry.get("args"), list) else []
+    prefix = [command]
+    for arg in args:
+        if not isinstance(arg, str) or arg.replace("\\", "/").endswith("assets/bin/cq"):
+            break
+        prefix.append(arg)
+    return prefix, False
 
 
 def _user_variable() -> str | None:
@@ -290,16 +303,26 @@ def plan_python() -> list[dict]:
     """`QUENCHING_PYTHON`, the interpreter the `.mcp.json` server starts on this machine: needed
     only where the registered prefix does not run (on Windows, `python3` is often the Store alias
     or uv's extensionless script); `--write` sets it on Windows, elsewhere the line is printed."""
+    prefix, reads_variable = registered_prefix()
+    shown = " ".join(prefix)
+    if not reads_variable:
+        ignored = (f"the registered `.mcp.json` names `{shown}` literally and does not read "
+                   f"{PYTHON_ENV}, so this script neither proposes nor sets it")
+        if python_runs(prefix):
+            return [action("python", "ok", f"`{shown}` runs; {ignored}")]
+        return [action("python", "manual", f"`{shown}` does not run here (the MCP server fails to "
+                       f"start); {ignored}: declare a one-word `shared.mcp.command` in "
+                       "`.agents/quenching.json` and redeploy, or install a Python that "
+                       f"`{shown}` reaches")]
     current = _user_variable() if WINDOWS else None
     current = current if current is not None else os.environ.get(PYTHON_ENV)
-    prefix = registered_prefix()
     if current is not None and current.strip() and python_runs([current]):
         return [action("python", "ok", f"{PYTHON_ENV}={current} runs")]
-    if current is None and python_runs([prefix]):
-        return [action("python", "ok", f"`{prefix}` runs; {PYTHON_ENV} is not needed")]
+    if current is None and python_runs(prefix):
+        return [action("python", "ok", f"`{shown}` runs; {PYTHON_ENV} is not needed")]
     why = (f"{PYTHON_ENV} is set but empty" if current is not None and not current.strip()
            else f"{PYTHON_ENV}={current} does not run a Python 3.11 or later" if current is not None
-           else f"`{prefix}` does not run here (the MCP server fails to start)")
+           else f"`{shown}` does not run here (the MCP server fails to start)")
     found = find_python()
     if not found:
         return [action("python", "manual", f"{why}; no Python 3.11 or later was found (tried "
