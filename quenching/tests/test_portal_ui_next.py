@@ -241,6 +241,61 @@ class DetailActions(unittest.TestCase):
                 self.assertNotIn(needle, self.JS)
 
 
+class WriteRoutesAnswer(unittest.TestCase):
+    """Every route the new scripts call exists on the server and takes the body they send."""
+    PORT = 4321
+    HEADERS = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": "t0ken",
+               "Origin": f"http://127.0.0.1:{PORT}", "Content-Type": "application/json"}
+    SPEC = "---\ntitle: {t}\ndate: 2026-01-01\ntags: [\"a\"]\n---\n\n## Problem\n\nSomething.\n"
+
+    def setUp(self):
+        import tempfile
+        from quenching.specs import backends as backends_mod
+        from quenching.specs.backends.memory import MemoryBackend
+        self.tmp = tempfile.mkdtemp(prefix="quenching-ui-write-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.tmp] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        for title in ("Alpha", "Beta"):
+            self.backend.create_spec("plans", self.SPEC.format(t=title))
+        self.portal = portal_mod.Portal(self.tmp, "t0ken", False, "127.0.0.1", self.PORT)
+
+    def call(self, method, route, data=None):
+        body = json.dumps(data).encode() if data is not None else b""
+        status, _, out = self.portal.handle(method, "/api/" + route, self.HEADERS, body)
+        return status, json.loads(out)
+
+    def test_the_config_carries_what_the_pages_read(self):
+        status, cfg = self.call("GET", "config")
+        self.assertEqual(status, 200)
+        for key in ("writable", "headings", "sessions", "chat"):
+            self.assertIn(key, cfg)
+        self.assertIn("Problem", cfg["headings"])
+
+    def test_capture_section_discovery_and_reorder_write_with_the_bodies_the_scripts_send(self):
+        status, body = self.call("POST", "capture", {"title": "Gamma", "problem": "It hurts.", "complexity": "low"})
+        self.assertEqual((status, body["ok"]), (200, True), body)
+        status, body = self.call("POST", "section", {"spec": "1", "heading": "Proposal", "body": "Do it."})
+        self.assertEqual((status, body["ok"]), (200, True), body)
+        status, body = self.call("POST", "discovery", {"spec": "1", "text": "found a thing"})
+        self.assertEqual((status, body["ok"]), (200, True), body)
+        status, body = self.call("POST", "reorder", {"order": ["2", "1"]})
+        self.assertEqual((status, body["ok"]), (200, True), body)
+
+    def test_approve_before_ready_is_refused_with_what_is_missing(self):
+        status, body = self.call("POST", "approve", {"spec": "1"})
+        self.assertEqual((status, body["ok"], body["code"]), (422, False, "sp-portal-not-ready"))
+        self.assertTrue(body["missing"])
+
+    def test_push_answers_json_and_sessions_are_off_without_their_flag(self):
+        status, body = self.call("POST", "push", {})
+        self.assertIn("ok", body)
+        self.assertNotEqual(status, 404)
+        self.assertEqual(self.call("GET", "sessions")[0], 404)
+
+
 class SessionsAndChat(unittest.TestCase):
     """`#/sessions` and `#/chat` (M7): gated by the server's own config flags."""
     JS = read("sessions.js")
