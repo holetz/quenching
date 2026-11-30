@@ -118,7 +118,9 @@ case "$TEST_SCOPE" in
   full|affected) ;;
   *) printf 'FAILED: QUENCHING_TEST_SCOPE must be full or affected, got "%s"\n' "$TEST_SCOPE" >&2; exit 2 ;;
 esac
-TEST_SCOPE_BASE="${QUENCHING_TEST_BASE:-origin/main}"
+# The diff's base is the one `cq git base` resolves (the integration branch under the integration
+# flow); `QUENCHING_TEST_BASE` overrides it, and a resolver that cannot answer keeps origin/main.
+TEST_SCOPE_BASE="${QUENCHING_TEST_BASE:-$(python3 -m scripts.toolchain.test --print-base 2>/dev/null || echo origin/main)}"
 TARGETS=(quenching/tests)
 WITH_COVERAGE=1
 SUITE_SKIP=""
