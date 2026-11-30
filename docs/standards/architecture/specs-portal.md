@@ -305,7 +305,7 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 ## The new interface
 
 The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
-(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `switcher.js`, `switcher.css`), beside the current page, which
+(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`), beside the current page, which
 stays intact until the parity of M12. It needs no server code: `_static` serves any file under the
 assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
 data routes keep their token, so a page opened without the cookie reads a 401 and says so.
@@ -354,9 +354,19 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   and `chat` (`#/chat`, `POST /api/chat` plus `GET /api/chat/<job>?after=` polling), each only when
   `GET /api/config` reports `sessions` or `chat` on, else it says the server was not started with the flag.
   The chat is read-only (Read, Grep, Glob); the server holds the cost ceiling and one job at a time.
+- **Guia page (M10).** `ui/guide.js` (and `ui/guide.css`, which reads only variables `ui.css` declares)
+  registers `guide` (`#/guide` and `#/guide/<screen>`): offline help made of the script's own prose
+  (first steps, the lifecycle with an SVG diagram, what each screen does, shortcuts, troubleshooting,
+  a short glossary) and the command catalog read from `GET /api/docs` (`commands`, derived from the
+  descriptions of the skills the deploy installed), filtered client-side by name, flow and description.
+  It is read-only: its only call is `api("docs")`, with no POST, no network beyond the portal and no
+  storage. Every screen has a `?` link (`#help`) that `ui.js` points to `#/guide/<view>` on each route,
+  and the `?` key (outside text fields) follows it; the guide scrolls to that screen's section and
+  highlights it. The README and the glossary are not installed by the deploy, so their content is a
+  curated summary in the script, never a runtime read.
 - **Side menu.** Navigation is a left sidebar (Quadro, Ranking, Decidir with its count, Épicos,
-  Gantt, Capturar, Reordenar, Enviar, Sessões, Chat, Módulos) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
-  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/capture`, `#/reorder`, `#/push`, `#/sessions`, `#/chat`, `#/modules`). The project is `?p=<name>`, else the latest
+  Gantt, Capturar, Reordenar, Enviar, Sessões, Chat, Módulos, Guia) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
+  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/capture`, `#/reorder`, `#/push`, `#/sessions`, `#/chat`, `#/modules`, `#/guide`). The project is `?p=<name>`, else the latest
   used, else the first of `/api/projects`; with no such route (a one-project portal) the base is empty.
 - **Virtual lists.** `vlist.js` exposes the pure `range({count, rowHeight, scrollTop, viewport,
   overscan})` and `mount(el, {count, rowHeight, render})`: a scroll container, a spacer of
