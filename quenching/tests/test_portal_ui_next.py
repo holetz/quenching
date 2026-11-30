@@ -241,5 +241,39 @@ class DetailActions(unittest.TestCase):
                 self.assertNotIn(needle, self.JS)
 
 
+class SessionsAndChat(unittest.TestCase):
+    """`#/sessions` and `#/chat` (M7): gated by the server's own config flags."""
+    JS = read("sessions.js")
+
+    def test_the_views_are_registered_linked_and_loaded_before_the_shell(self):
+        html = read("index.html")
+        for view in ("sessions", "chat"):
+            self.assertIn(f'href="#/{view}" data-view="{view}"', html)
+            self.assertIn(f"window.QUIViews.{view} = {view}", self.JS)
+        self.assertLess(html.index("/ui/sessions.js"), html.index("/ui/ui.js"))
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        status, _, body = portal.handle("GET", "/ui/sessions.js", HOST)
+        self.assertEqual((status, body), (200, (UI / "sessions.js").read_bytes()))
+
+    def test_it_reads_the_config_flags_and_writes_only_the_chat_question(self):
+        self.assertIn("cfg.sessions", self.JS)
+        self.assertIn("cfg.chat", self.JS)
+        self.assertEqual(self.JS.count('method: "POST"'), 1)
+        self.assertEqual(set(re.findall(r'request\(base\(\), "([^"?/]+)', self.JS)),
+                         {"config", "sessions", "chat"})
+        self.assertIn('request(base(), "chat", body)', self.JS)
+        self.assertIn('"chat/" + encodeURIComponent(job)', self.JS)
+
+    def test_it_builds_no_html_and_keeps_no_token(self):
+        for needle in FORBIDDEN:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+    def test_the_stylesheet_still_reads_only_declared_variables(self):
+        declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
+        used = set(re.findall(r"var\(--([\w-]+)", read("write.css")))
+        self.assertEqual(sorted(used - declared), [])
+
+
 if __name__ == "__main__":
     unittest.main()
