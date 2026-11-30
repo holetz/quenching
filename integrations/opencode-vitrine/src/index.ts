@@ -53,12 +53,6 @@ export default Plugin.define({
         }
         return configWrite(directory, key, layer, unset ? null : value)
       },
-      upgrade: async (input) => {
-        const { directory } = input as { directory: string }
-        const result = await quench.upgrade(directory)
-        if (result.ok) specs.forget()
-        return result
-      },
     })
 
     async function absorbStorage(sessionID: string, ledger: specs.Ledger): Promise<void> {
