@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/ui/write.css">
 <link rel="stylesheet" href="/ui/guide.css">
 <link rel="stylesheet" href="/ui/settings.css">
+<link rel="stylesheet" href="/ui/switcher.css">
 </head>
 <body>
 <a class="skip" href="#main">Ir para o conteúdo</a>
@@ -17,6 +18,7 @@
 <aside class="side">
   <h1 class="brand"><a href="#/board"><span class="mark" aria-hidden="true">Q</span> Quenching</a></h1>
   <p class="project-name" id="project-name"></p>
+  <button type="button" class="switch-open" id="switcher-open" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">Trocar de projeto <kbd>Ctrl K</kbd></button>
   <nav class="menu" aria-label="Visões" id="menu">
     <a href="#/board" data-view="board">Quadro</a>
     <a href="#/list" data-view="list">Ranking</a>
@@ -45,5 +47,6 @@
 <script src="/ui/sessions.js"></script>
 <script src="/ui/guide.js"></script>
 <script src="/ui/ui.js"></script>
+<script src="/ui/switcher.js"></script>
 </body>
 </html>

@@ -66,6 +66,12 @@ only orca's `profiles/*/orca-data.json` and keeps `repos[].path` and `repos[].di
 field there, tokens and credentials included, is never read into the registry or printed, and a
 second import is refused. Reading orca live is not part of this standard.
 
+Recent use lives beside it, in `~/.config/quenching/recent.json` (`{"schemaVersion": 1, "recent":
+[{"name", "at"}]}`, newest first, at most 20, replaced atomically). `cq portal recent [--touch <name>]
+[--json]` prints the registered names by recent use or marks one as used, refusing an unregistered name
+(`portal-project-not-found`); an absent or unreadable file is an empty list and a name no longer
+registered is dropped on read. The tray reads both files directly, with no token.
+
 ## Central server
 
 `cq portal serve [--host] [--port] [--read-only] [--open] [--sessions] [--chat] [--chat-budget-usd N]` binds one loopback
@@ -82,6 +88,19 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   each worktree carries `slot` (its folder is named `<repo>-slot-<n>`) and `locked` (git's `locked`
   file exists for it), read as files. It also carries `compatible`, `installedVersion` and
   `version` (§The version block);
+- `GET /api/projects` also returns `recent`, the served names by recent use. `POST /api/recent
+  {project}` marks one as used (an unknown name is a 404 `portal-unknown-project`) and `POST
+  /api/projects {path}` registers the repository holding a folder (`registry.add`; a non-repository is
+  a 400 `portal-not-a-repo`, a taken name a 409) and serves it with no restart, answering `{added,
+  project}` with the same row `GET` returns. Both need token, `Origin` and `application/json`, and
+  refuse `sp-read-only` (403) under `--read-only`, because the flag disables every write route;
+- **Warm indexes.** `--warm N` (default `DEFAULT_WARM`, 2; `0` turns the policy off) keeps the index
+  of the N most recently used projects in memory (`Portal.warm`, one signature comparison when the refs
+  did not move, no network) and releases every other (`Portal.cool`): on each `POST /api/recent` and
+  every 30 s. The default is the measured one: `cq portal bench [--project <name>] [--json]` reports,
+  per registered project, `coldMs` (a fresh portal's first read), `switchMs` (`/api/specs` and
+  `/api/human` with the index held and its TTL expired, the budget of 500 ms) and `retainedKiB`
+  (`tracemalloc`), and `suggestedWarm`, how many of the largest index fit 256 MiB (1 to 8);
 - `GET /api/events` (token required, same `Host` gate) is a `text/event-stream`: `event: hello`
   with `{projects: {<name>: <signature>}}`, then `event: change` with `{project, signature}` each
   time a project's ref signature (`Portal.change_token`, no network) moves, and a `: keepalive`
@@ -286,14 +305,14 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 ## The new interface
 
 The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
-(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`), beside the current page, which
+(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`), beside the current page, which
 stays intact until the parity of M12. It needs no server code: `_static` serves any file under the
 assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
 data routes keep their token, so a page opened without the cookie reads a 401 and says so.
 
 - **`ui.js` stays read-only.** It calls only GET routes (`projects`, `specs`, `specs/<id>`, `human`, `epics`,
   `schedule`, `events`); no POST, no token in script, no storage. Every write lives in a script of its own
-  (the Módulos page, the write pages and the detail actions below), each sending only its own verbs.
+  (the Módulos page, the project switcher, the write pages and the detail actions below), each sending only its own verbs.
 - **Extra views.** A script loaded before `ui.js` registers `window.QUIViews[<name>]`; for a hash
   route `ui.js` does not own, it calls that view with `(route, {h, api, base})`, so the view's own
   writes stay in its own file and `ui.js` stays free of `POST`.
@@ -305,6 +324,16 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   (§The deploy route). A `sp-deploy-plan-changed` repaints the new plan for a second confirmation;
   any other refusal is shown with its message and remedy. It is the only file of `ui/` that sends a
   POST, and only to `deploy`.
+- **Project switcher.** `ui/switcher.js` (loaded after `ui.js`, with `switcher.css`, which reads only
+  variables `ui.css` declares) opens on Ctrl+K / ⌘K or the sidebar button: a search over name, path and
+  worktree branch, the recent projects first, worktrees grouped under their repository with `slot`
+  and `locked`, and an "Adicionar pasta" field (a path, in the app and in the browser alike).
+  Choosing a project calls `window.QUI.switchProject`, which `ui.js` exposes and which changes the open
+  project in place and announces `quenching:project`; the switcher then sends `POST /api/recent`. It
+  is the second file of `ui/` that sends a POST, and only to `recent` and `projects`. The default
+  project is `?p=`, else the latest used, else the first. The tray's **Projetos recentes** submenu
+  (`recents.rs`, rebuilt only when the list changes) shows the window and runs `window.QUI.switchProject`
+  in the page.
 - **Configuração page.** `ui/settings.js` (and `ui/settings.css`) registers `settings`
   (`#/settings`): the keys of `GET /api/settings` by category with their effective value and source,
   and, for an editable key, a layer (`project`, or `local` when the key's scope allows it), the
@@ -337,15 +366,16 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   curated summary in the script, never a runtime read.
 - **Side menu.** Navigation is a left sidebar (Quadro, Ranking, Decidir with its count, Épicos,
   Gantt, Capturar, Reordenar, Enviar, Sessões, Chat, Módulos, Guia) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
-  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/capture`, `#/reorder`, `#/push`, `#/sessions`, `#/chat`, `#/modules`, `#/guide`). The project is `?p=<name>` or the first of
-  `/api/projects`; with no such route (a one-project portal) the base is empty.
+  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/capture`, `#/reorder`, `#/push`, `#/sessions`, `#/chat`, `#/modules`, `#/guide`). The project is `?p=<name>`, else the latest
+  used, else the first of `/api/projects`; with no such route (a one-project portal) the base is empty.
 - **Virtual lists.** `vlist.js` exposes the pure `range({count, rowHeight, scrollTop, viewport,
   overscan})` and `mount(el, {count, rowHeight, render})`: a scroll container, a spacer of
   `count × rowHeight` and a window moved by `transform`, so only the visible rows plus the overscan
   exist in the DOM. The ranking, every board column, the three human queues and the Gantt rows use
   fixed row heights through it; the Gantt draws, from the server's `schedule`, only the rows in the
   viewport.
-- **Live.** It subscribes to `GET /api/events`; `change` rereads the lists, `hello` marks the
+- **Live.** It subscribes to the central `GET /api/events` (the root one, not a project's prefix); a
+  `change` of the open project rereads the lists, `hello` marks the
   connection live, an error marks it offline and falls back to a 30 s reread.
 - **Same rules as the page.** Nodes are built with `createElement`/`createElementNS`; an inline style
   is set through CSSOM (`el.style`), never as an attribute, because the CSP forbids it; `ui.css`

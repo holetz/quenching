@@ -4,6 +4,7 @@
 
 mod i18n;
 mod platform;
+mod recents;
 mod service;
 mod settings;
 mod supervise;
@@ -22,6 +23,9 @@ use crate::settings::Settings;
 
 /// Name shown in the window and the tray.
 pub const APP_NAME: &str = "quenching";
+
+/// How often the tray rereads the recent projects.
+const RECENTS_POLL: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How this run of the app presents itself.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -55,6 +59,41 @@ pub(crate) fn show_window(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+/// Shows the window on a project: the page already open switches in place. While the local page
+/// still stands in for the portal, the page has no `QUI` and the call does nothing.
+pub(crate) fn open_project(app: &AppHandle, name: &str) {
+    show_window(app);
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(err) = window.eval(recents::switch_script(name)) {
+            eprintln!("failed to open project {name}: {err}");
+        }
+    }
+}
+
+/// Keeps the tray's recent-projects submenu current: the files are read every few seconds and the
+/// menu is only touched when the list changed. Runs for the life of the app.
+fn watch_recents(app: AppHandle) {
+    let Some(dir) = recents::config_dir() else {
+        return;
+    };
+    let mut last: Option<Vec<String>> = None;
+    loop {
+        std::thread::sleep(RECENTS_POLL);
+        let names = recents::read(&dir);
+        if last.as_ref() == Some(&names) {
+            continue;
+        }
+        last = Some(names.clone());
+        let handle = app.clone();
+        if app
+            .run_on_main_thread(move || tray::set_recents(&handle, names))
+            .is_err()
+        {
+            return;
+        }
     }
 }
 
@@ -163,6 +202,8 @@ pub fn run() -> i32 {
                 show_window(app.handle());
             } else {
                 tray::build(app.handle(), texts, autostart)?;
+                let watched = app.handle().clone();
+                std::thread::spawn(move || watch_recents(watched));
                 if !platform::launched_at_login(std::env::args_os()) {
                     show_window(app.handle());
                 }
