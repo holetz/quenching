@@ -103,9 +103,9 @@ class Client(unittest.TestCase):
                 self.assertNotIn(needle, self.JS)
 
     def test_it_reads_the_same_routes_as_the_current_page_and_watches_the_events(self):
-        for route in ('api("projects")', 'api("specs")', 'api("human")', 'api("epics")'):
+        for route in ('api("projects", "")', 'api("specs")', 'api("human")', 'api("epics")'):
             self.assertIn(route, self.JS)
-        self.assertIn('"/api/events"', self.JS)
+        self.assertIn('new EventSource("/api/events")', self.JS)
         self.assertIn("EventSource", self.JS)
 
     def test_the_board_and_the_ranking_mount_virtual_lists(self):
@@ -173,6 +173,76 @@ class ModulesPage(unittest.TestCase):
         declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
         used = set(re.findall(r"var\(--([\w-]+)", read("deploy.css")))
         self.assertEqual(sorted(used - declared), [])
+
+
+class ProjectSwitcher(unittest.TestCase):
+    """Ctrl+K (M6): the picker lives in switcher.js; ui.js only changes the open project."""
+    JS = read("switcher.js")
+    SHELL = read("ui.js")
+
+    def test_it_is_served_linked_after_the_shell_and_the_menu_carries_the_button(self):
+        html = read("index.html")
+        self.assertLess(html.index("/ui/ui.js"), html.index("/ui/switcher.js"))
+        self.assertIn('href="/ui/switcher.css"', html)
+        self.assertIn('id="switcher-open"', html)
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        for name in ("switcher.js", "switcher.css"):
+            with self.subTest(name=name):
+                status, _, body = portal.handle("GET", f"/ui/{name}", HOST)
+                self.assertEqual((status, body), (200, (UI / name).read_bytes()))
+
+    def test_the_shell_changes_project_in_place_and_stays_read_only(self):
+        self.assertIn("window.QUI = {", self.SHELL)
+        for name in ("switchProject", "reloadProjects", "projects", "recent", "current"):
+            self.assertIn(name, self.SHELL[self.SHELL.index("window.QUI = {"):])
+        self.assertIn('new CustomEvent("quenching:project"', self.SHELL)
+        self.assertIn('api("projects", "")', self.SHELL)  # the list is read from the root
+        self.assertIn("state.recent[0]", self.SHELL)  # the default project is the latest used
+
+    def test_only_the_open_projects_change_refreshes_the_page(self):
+        stream = self.SHELL[self.SHELL.index("function watch"):self.SHELL.index("window.QUI = {")]
+        self.assertIn("JSON.parse(ev.data).project", stream)
+        self.assertIn("who === state.project", stream)
+
+    def test_it_opens_on_ctrl_or_cmd_k_and_closes_on_escape(self):
+        self.assertIn("e.ctrlKey || e.metaKey", self.JS)
+        self.assertIn('e.key.toLowerCase() === "k"', self.JS)
+        self.assertIn('e.key === "Escape"', self.JS)
+        self.assertIn('role: "dialog"', self.JS)
+        self.assertIn('"aria-modal": "true"', self.JS)
+
+    def test_it_writes_only_the_two_routes_the_decision_gives_it(self):
+        self.assertEqual(self.JS.count("method: \"POST\""), 1)
+        self.assertEqual(sorted(set(re.findall(r'post\("([^"]+)"', self.JS))), ["projects", "recent"])
+        for needle in ("innerHTML", "insertAdjacentHTML", "document.write", "X-Quenching-Token",
+                       "sessionStorage", "localStorage", 'setAttribute("style"', "force"):
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+    def test_the_stylesheet_reads_only_variables_ui_css_declares(self):
+        declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
+        used = set(re.findall(r"var\(--([\w-]+)", read("switcher.css")))
+        self.assertEqual(sorted(used - declared), [])
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_list_is_recent_first_then_by_name_and_the_query_matches_branches_and_paths(self):
+        script = (
+            "const {order}=require(process.argv[1]);"
+            "const P=(name,wt=[])=>({name,path:'/r/'+name,worktrees:wt});"
+            "const ps=[P('zeta'),P('alpha'),P('mid',[{branch:'plan/9-x',path:'/r/mid-slot-1'}]),P('beta')];"
+            "const n=(r)=>r.map(p=>p.name);"
+            "console.log(JSON.stringify({all:n(order(ps,['beta','zeta'],'')),"
+            "branch:n(order(ps,[],'PLAN/9')),path:n(order(ps,[],'slot-1')),none:n(order(ps,[],'nope')),"
+            "blank:n(order(ps,[],'  ')),empty:n(order([],[],''))}));"
+        )
+        out = subprocess.run([NODE, "-e", script, str(UI / "switcher.js")], capture_output=True,
+                             text=True, check=True, timeout=30).stdout
+        r = json.loads(out)
+        self.assertEqual(r["all"], ["beta", "zeta", "alpha", "mid"])
+        self.assertEqual((r["branch"], r["path"], r["none"]), (["mid"], ["mid"], []))
+        self.assertEqual(r["blank"], ["alpha", "beta", "mid", "zeta"])
+        self.assertEqual(r["empty"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
