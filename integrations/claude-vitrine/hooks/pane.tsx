@@ -502,7 +502,7 @@ async function drawSpecs($: EngineInterface, els: Elements) {
     return (
       <Box flexDirection="column" gap={1}>
         <Text bold>cq was not found</Text>
-        <Text dimColor>{cq.detail || 'Run cq --version in this directory.'}</Text>
+        <Text dimColor>{cq.detail || 'The cq command could not be started in this directory.'}</Text>
         <Text dimColor>Install quenching in the project (cq deploy), or put cq on PATH, then reopen the pane.</Text>
         <Button key="refresh" label="Check again" onPress={() => refresh($)} />
       </Box>
