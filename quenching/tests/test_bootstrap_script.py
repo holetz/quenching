@@ -283,7 +283,7 @@ class ThePythonItem(unittest.TestCase):
     STORE = "C:/Users/u/AppData/Local/Microsoft/WindowsApps/python3.exe"
     REAL = "C:/Users/u/AppData/Roaming/uv/python/cpython-3.12/python.exe"
 
-    def load(self, which, runs, windows=False, env=None, registry=None):
+    def load(self, which, runs, windows=False, env=None, registry=None, repo=None):
         namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}
         text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
         exec(compile(text, str(TEMPLATE), "exec"), namespace)
@@ -297,7 +297,10 @@ class ThePythonItem(unittest.TestCase):
         namespace["_run"] = run
         namespace["WINDOWS"] = windows
         namespace["_user_variable"] = lambda: registry
-        namespace["registered_prefix"] = lambda: "python3"
+        if repo is None:
+            namespace["registered_prefix"] = lambda: (["python3"], True)
+        else:
+            namespace["REPO"] = pathlib.Path(repo)
         namespace["os"] = type("os", (), {"environ": env or {}, "path": os.path})
         return namespace
 
@@ -348,10 +351,43 @@ class ThePythonItem(unittest.TestCase):
             text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
             exec(compile(text, str(TEMPLATE), "exec"), namespace)
             namespace["REPO"] = pathlib.Path(tmp)
-            self.assertEqual("python3", namespace["registered_prefix"]())
+            self.assertEqual((["python3"], True), namespace["registered_prefix"]())
             (pathlib.Path(tmp) / ".mcp.json").write_text(json.dumps({"mcpServers": {"quenching": {
                 "command": "${QUENCHING_PYTHON:-/opt/py/bin/python3}"}}}), encoding="utf-8")
-            self.assertEqual("/opt/py/bin/python3", namespace["registered_prefix"]())
+            self.assertEqual((["/opt/py/bin/python3"], True), namespace["registered_prefix"]())
+
+    def mcp_json(self, tmp, command, args):
+        (pathlib.Path(tmp) / ".mcp.json").write_text(json.dumps({"mcpServers": {"quenching": {
+            "type": "stdio", "command": command, "args": args}}}), encoding="utf-8")
+
+    def test_a_literal_prefix_of_several_words_is_read_whole_and_reads_no_variable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.mcp_json(tmp, "py", ["-3", ".agents/quenching/assets/bin/cq", "mcp"])
+            ns = self.load({}, {}, repo=tmp)
+            self.assertEqual((["py", "-3"], False), ns["registered_prefix"]())
+
+    def test_a_literal_prefix_that_runs_is_ok_and_the_variable_is_neither_proposed_nor_set(self):
+        # Windows, `python3` only the Store alias, `py -3` real: the server the `.mcp.json` starts
+        # runs, so nothing is wrong and no HKCU write is planned for a variable it never reads.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.mcp_json(tmp, "py", ["-3", ".agents/quenching/assets/bin/cq", "mcp"])
+            ns = self.load({"py": "C:/Windows/py.exe", "python3": self.STORE},
+                           {("py", "-3"): self.REAL}, windows=True, repo=tmp)
+            item, = ns["plan_python"]()
+            self.assertEqual("ok", item["state"], item["detail"])
+            self.assertEqual([], item.get("writes") or [])
+            self.assertIn("does not read QUENCHING_PYTHON", item["detail"])
+
+    def test_a_literal_prefix_that_does_not_run_is_manual_with_no_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.mcp_json(tmp, "py", ["-3", ".agents/quenching/assets/bin/cq", "mcp"])
+            ns = self.load({"uv": "/bin/uv"}, {("uv", "python", "find"): self.REAL,
+                                               (self.REAL,): self.REAL}, windows=True, repo=tmp)
+            item, = ns["plan_python"]()
+            self.assertEqual("manual", item["state"])
+            self.assertEqual([], item.get("writes") or [])
+            self.assertIn("`py -3` does not run here", item["detail"])
+            self.assertIn("does not read QUENCHING_PYTHON", item["detail"])
 
 
 class ThePathHelper(unittest.TestCase):
