@@ -155,6 +155,10 @@ class CardClient:
         """`{title, body}` of an existing card, refusing anything that is not a plain item."""
         raise NotImplementedError
 
+    def close_orphan(self, number: int) -> bool:
+        """Best effort: close a card whose spec was never written. True when it was closed."""
+        return False
+
 
 class GitHubCard(CardClient):
     provider = "github"
@@ -194,6 +198,15 @@ class GitHubCard(CardClient):
             raise BackendRefusal({"code": "sp-gh-bad-response", "exit": 2,
                                   "message": "GitHub created the card but returned no number"})
         return number
+
+    def close_orphan(self, number: int) -> bool:
+        try:
+            self._api(f"closing orphan card #{number}", "-X", "PATCH",
+                      f"repos/{self.repo}/issues/{number}", "--input", "-",
+                      stdin=json.dumps({"state": "closed", "state_reason": "not_planned"}))
+        except BackendRefusal:
+            return False
+        return True
 
     def update(self, number: int, state: dict) -> None:
         link, text = self._link(state, number)

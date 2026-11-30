@@ -206,13 +206,15 @@ class GitBackend(SpecBackend):
     # -- the card -------------------------------------------------------------- #
     def card(self):
         """The configured card client, or None when this repository keeps no card."""
-        if self._card_client is _UNSET:
-            if self.read_only:
-                self._card_client = None
-            else:
-                from quenching.specs import cards          # deferred: cards imports the trackers
-                self._card_client = cards.resolve_card_client(self.repo_root)
-        return self._card_client
+        if self._card_client is not _UNSET:
+            return self._card_client                # injected (tests, migration): used as given
+        if self.read_only:
+            return None
+        # Resolved from the configuration on EVERY call and never memoized: this backend lives
+        # as long as the process (`_STORES`), and a client kept from the first call would keep
+        # writing cards after the branch's `card.provider` was set to `none` (spec 2277).
+        from quenching.specs import cards          # deferred: cards imports the trackers
+        return cards.resolve_card_client(self.repo_root)
 
     def read_card(self, number: int) -> dict:
         """`{title, body, closed}` of an existing tracker item, for `new --card <n>`."""
@@ -732,9 +734,12 @@ class GitBackend(SpecBackend):
                 return locator
         except BackendRefusal as exc:
             if created_card and exc.err.get("code") != "sp-card-failed":
-                exc.err["message"] = (f"{exc.err.get('message', '')}; the card #{spec_id} was "
-                                      "already created and is now an orphan to close by hand")
+                closed = client.close_orphan(int(spec_id))
+                tail = ("was already created and was closed as not planned" if closed else
+                        "was already created and is now an orphan to close by hand")
+                exc.err["message"] = f"{exc.err.get('message', '')}; the card #{spec_id} {tail}"
                 exc.err["orphanCard"] = int(spec_id)
+                exc.err["orphanClosed"] = bool(closed)
             raise
         if adopting:
             adopted = derive_info({"id": int(spec_id), "phase": phase}, text)

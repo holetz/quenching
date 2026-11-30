@@ -127,6 +127,26 @@ class CardCreation(GitStoreFixture):
     def test_without_a_record_the_card_number_is_the_spec_id(self):
         self.assertEqual(7, cards.card_number({"id": 7, "frontmatter": {}}))
 
+    def test_the_orphan_is_closed_when_the_tracker_allows_it(self):
+        fake = FakeCard(next_number=10)
+        fake.close_orphan = mock.Mock(return_value=True)
+        backend = GitBackend(self.clone("a"), card=fake)
+        with mock.patch.object(GitBackend, "_push",
+                               return_value=(128, "fatal: unable to access the remote")):
+            with self.assertRaises(BackendRefusal) as caught:
+                backend.create_spec("plans", _doc_with_tasks())
+        fake.close_orphan.assert_called_once_with(10)
+        self.assertTrue(caught.exception.err["orphanClosed"])
+        self.assertIn("closed as not planned", caught.exception.err["message"])
+
+    def test_the_card_client_follows_the_config_and_is_never_memoized(self):
+        backend = GitBackend(self.clone("a"))
+        with mock.patch.object(cards, "resolve_card_client",
+                               side_effect=[FakeCard(), None]) as resolve:
+            self.assertIsNotNone(backend.card())
+            self.assertIsNone(backend.card())
+        self.assertEqual(2, resolve.call_count)
+
     def test_a_pending_conflict_refuses_the_creation_before_the_card(self):
         fake = FakeCard(next_number=10)
         path = self.clone("a")
@@ -418,6 +438,14 @@ class GitHubTransport(unittest.TestCase):
         self.assertIn("spec:approved", payload["labels"])
         self.assertIn("https://github.com/o/r/blob/quenching/specs/archive/31.md",
                       payload["body"])
+
+    def test_close_orphan_is_one_patch_as_not_planned(self):
+        calls = []
+        with self._run(calls, {"number": 31}):
+            self.assertTrue(cards.GitHubCard("o/r", ".").close_orphan(31))
+        self.assertEqual({"state": "closed", "state_reason": "not_planned"}, calls[0]["payload"])
+        with mock.patch.object(gh_mod, "_gh_run", lambda *a, **k: (1, "", "boom", 1)):
+            self.assertFalse(cards.GitHubCard("o/r", ".").close_orphan(31))
 
     def test_adopting_a_pull_request_is_refused(self):
         calls = []
