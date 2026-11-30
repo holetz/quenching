@@ -174,6 +174,47 @@ class ModulesPage(unittest.TestCase):
         used = set(re.findall(r"var\(--([\w-]+)", read("deploy.css")))
         self.assertEqual(sorted(used - declared), [])
 
+class SettingsPage(unittest.TestCase):
+    """`#/settings` (M8): writes only `POST /api/settings`, previewing before it confirms."""
+    JS = read("settings.js")
+
+    def test_the_page_is_served_linked_from_the_menu_and_loaded_before_the_shell(self):
+        html = read("index.html")
+        self.assertIn('href="#/settings" data-view="settings"', html)
+        self.assertLess(html.index("/ui/settings.js"), html.index("/ui/ui.js"))
+        self.assertIn('href="/ui/settings.css"', html)
+        self.assertIn("window.QUIViews.settings = view", self.JS)
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        for name in ("settings.js", "settings.css"):
+            with self.subTest(name=name):
+                status, _, body = portal.handle("GET", f"/ui/{name}", HOST)
+                self.assertEqual((status, body), (200, (UI / name).read_bytes()))
+
+    def test_it_writes_only_settings_and_only_after_a_preview(self):
+        self.assertEqual(self.JS.count('method: "POST"'), 1)
+        self.assertIn('"/api/settings"', self.JS)
+        self.assertEqual(re.findall(r'\bapi\("([^"]+)"', self.JS), ["settings", "config"])
+        self.assertEqual(self.JS.split("(function", 1)[1].count("confirm: true"), 1)
+        confirm = self.JS[self.JS.index('confirm.addEventListener("click"'):]
+        self.assertIn("if (!pending) return;", confirm)
+        self.assertIn('{ ...pending, confirm: true }', confirm)
+
+    def test_it_offers_only_the_project_and_local_layers(self):
+        self.assertIn('{ project: ', self.JS)
+        self.assertNotIn('"user"', self.JS)
+        self.assertNotIn('"branch"', self.JS.split("const LAYERS")[1].split("\n")[0])
+
+    def test_it_builds_no_html_and_keeps_no_token(self):
+        for needle in FORBIDDEN:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+    def test_the_stylesheet_reads_only_variables_ui_css_declares(self):
+        declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
+        used = set(re.findall(r"var\(--([\w-]+)", read("settings.css")))
+        self.assertEqual(sorted(used - declared), [])
+
+
 FORBIDDEN = ("innerHTML", "insertAdjacentHTML", "document.write", "X-Quenching-Token", "sessionStorage",
              "localStorage", 'setAttribute("style"', "force", "allow-regress", "allowRegress")
 
