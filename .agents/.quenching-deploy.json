@@ -40,6 +40,8 @@
 
     ".agents/quenching/assets/bin/cq": "source",
 
+    ".agents/quenching/assets/bin/quenching/app/__init__.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/access.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/cache.py": "source",
@@ -610,24 +612,6 @@
 
     ".agents/quenching/assets/modules.json": "source",
 
-    ".agents/quenching/assets/portal/app.css": "source",
-
-    ".agents/quenching/assets/portal/app.js": "source",
-
-    ".agents/quenching/assets/portal/docs.css": "source",
-
-    ".agents/quenching/assets/portal/docs.js": "source",
-
-    ".agents/quenching/assets/portal/index.html": "source",
-
-    ".agents/quenching/assets/portal/modules.css": "source",
-
-    ".agents/quenching/assets/portal/modules.js": "source",
-
-    ".agents/quenching/assets/portal/settings.css": "source",
-
-    ".agents/quenching/assets/portal/settings.js": "source",
-
     ".agents/quenching/assets/portal/ui/deploy.css": "source",
 
     ".agents/quenching/assets/portal/ui/deploy.js": "source",
@@ -637,6 +621,8 @@
     ".agents/quenching/assets/portal/ui/guide.css": "source",
 
     ".agents/quenching/assets/portal/ui/guide.js": "source",
+
+    ".agents/quenching/assets/portal/ui/icons.js": "source",
 
     ".agents/quenching/assets/portal/ui/index.html": "source",
 
