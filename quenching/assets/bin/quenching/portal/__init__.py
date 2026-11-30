@@ -29,6 +29,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("list", help="print the registered projects")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
+    sp = sub.add_parser("info", help="print the running server's port, token and URL")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
     sp = sub.add_parser("serve", help="one loopback portal over every registered project")
     sp.add_argument("--port", type=int, default=0, help="port (default: a free one)")
     sp.add_argument("--host", default="127.0.0.1", help="loopback address only")
@@ -58,7 +61,7 @@ def main(argv: list[str]) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.cmd:
-        parser.error("choose add, remove, list or serve")
+        parser.error("choose add, remove, list, info or serve")
     if args.cmd == "serve":
         from quenching.portal.serve import cmd_serve
         return cmd_serve(args)
@@ -80,6 +83,14 @@ def main(argv: list[str]) -> int:
                 emit(as_json, _payload(**result),
                      f"{'added' if result['added'] else 'already registered'}: "
                      f"{project['name']} — {project['path']}")
+        elif args.cmd == "info":
+            found = registry.read_discovery()
+            if found is None:
+                return refuse({"code": "portal-not-running", "exit": 2,
+                               "message": "no `cq portal serve` answers on the recorded port"},
+                              as_json)
+            emit(as_json, _payload(**{k: v for k, v in found.items() if k != "schemaVersion"}),
+                 f"{found['url']}  (pid {found.get('pid')})")
         elif args.cmd == "remove":
             result = registry.remove(args.target)
             emit(as_json, _payload(**result), f"removed: {result['removed']['name']}")
