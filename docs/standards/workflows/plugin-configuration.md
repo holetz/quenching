@@ -572,8 +572,9 @@ Defaults apply only after the document has passed the envelope boundary. In part
   at its own boundary;
 - `specs` keeps its provider, Azure, catalogue, hook and profile semantics without
   importing values from `ops` or `proof`;
-- `git` derives its base branch from git facts (`origin/HEAD`, then `init.defaultBranch`, then
-  `main`) and does not use a front-owned flat key as a fallback.
+- `git` derives its base branch from the declared `shared.git` flow, else from git facts
+  (`origin/HEAD`, then `init.defaultBranch`, then `main`), and does not use a front-owned flat key
+  as a fallback.
 
 <!-- rationale -->
 

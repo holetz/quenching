@@ -279,8 +279,10 @@ moment the branch was created. **For a branch it adopts, `base` is inferred**, i
 stopping at the first that answers:
 
 1. the spec's own `branch.base` record, when one already exists;
-2. `git symbolic-ref refs/remotes/origin/HEAD` — the default the remote declares;
-3. `git config init.defaultBranch`, and then `main`.
+2. the `base` that `git_read(verb="base")` resolves — the declared `shared.git.integrationBranch`,
+   else `git symbolic-ref refs/remotes/origin/HEAD` (the default the remote declares), else
+   `git config init.defaultBranch`, and then `main`. Its exit 2 (`git-flow-collision`,
+   `git-flow-branch-missing`) stops the adopt with the payload's `remedy`.
 
 **Show the inference on the same line as the confirmation, before stamping** —
 `base: main — inferred; this branch was not cut by this command` — because the record is
