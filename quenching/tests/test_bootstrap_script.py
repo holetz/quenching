@@ -220,6 +220,49 @@ class TheBootstrapScript(unittest.TestCase):
         settings = declared.home / ".config" / "Code" / "User" / "settings.json"
         self.assertEqual(100, json.loads(settings.read_text(encoding="utf-8"))["chat.agent.maxRequests"])
         self.assertIn("code --install-extension GitHub.copilot-chat", done.stdout)
+        self.assertNotIn("GitHub.copilot;", done.stdout)
+        self.assertNotIn("--install-extension GitHub.copilot\n", done.stdout)
+
+    def test_a_built_in_copilot_chat_counts_as_installed(self):
+        machine = self.machine([], vscode=True)
+        machine.fake("code")
+        # the stand-in `code` lives in <root>/bin, so <root> is its install, versioned as on Windows
+        extensions = machine.bin.parent / "0a1b2c3d4e" / "resources" / "app" / "extensions" / "copilot"
+        extensions.mkdir(parents=True)
+        (extensions / "package.json").write_text(
+            json.dumps({"publisher": "GitHub", "name": "copilot-chat", "version": "0.76.0"}), encoding="utf-8")
+        done = machine.run("--check")
+        self.assertIn("ok     vscode-extensions", done.stdout)
+        calls = machine.calls.read_text(encoding="utf-8").splitlines()
+        self.assertFalse([c for c in calls if "--install-extension" in c], calls)
+
+    def refusing_code(self, machine, message):
+        """A `code` that lists nothing and refuses every install with `message`, exit 1."""
+        machine.fake("code")
+        path = machine.bin / "code"
+        path.write_text(path.read_text(encoding="utf-8")
+                        + f'case "$*" in *--install-extension*) echo "{message}" >&2; exit 1;; esac\n',
+                        encoding="utf-8")
+
+    def test_a_built_in_refusal_counts_as_installed(self):
+        machine = self.machine([], vscode=True)
+        self.refusing_code(machine, "Error while installing extension github.copilot-chat: Extension "
+                                    "'github.copilot-chat' is a built-in extension with version '0.76.0' "
+                                    "and cannot be downgraded to version '0.48.1'.")
+        done = machine.run("--write")
+        self.assertNotEqual(2, done.returncode, done.stdout + done.stderr)
+        self.assertIn("done   vscode-extensions", done.stdout)
+        self.assertNotIn("failed vscode-extensions", done.stderr)
+
+    def test_a_failed_install_is_manual_not_an_error(self):
+        machine = self.machine([], vscode=True)
+        self.refusing_code(machine, "network unreachable")
+        done = machine.run("--write")
+        self.assertNotEqual(2, done.returncode, done.stdout + done.stderr)
+        self.assertNotIn("failed vscode-extensions", done.stderr)
+        calls = machine.calls.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(["code --install-extension GitHub.copilot-chat"],
+                         [c for c in calls if "--install-extension" in c])
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the AppImage offer is the Linux half")
