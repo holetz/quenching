@@ -197,8 +197,8 @@ const taskInfo = {
 
 const board = {
   type: "object",
-  properties: { url: { type: "string" } },
-  required: ["url"],
+  properties: { url: { type: "string" }, opened: { type: "boolean" } },
+  required: [],
   additionalProperties: false,
 } as const
 
@@ -216,18 +216,6 @@ const quenchingHealth = {
     warnings: { type: "array", items: { type: "string" } },
   },
   required: ["installed", "version", "available", "outdated", "missing", "root", "error", "origin", "warnings"],
-  additionalProperties: false,
-} as const
-
-const quenchingUpdate = {
-  type: "object",
-  properties: {
-    ok: { type: "boolean" },
-    version: { type: "string" },
-    available: { type: "string" },
-    output: { type: "string" },
-  },
-  required: ["ok", "version", "available", "output"],
   additionalProperties: false,
 } as const
 
@@ -336,7 +324,6 @@ export type Quenching = {
   origin: string
   warnings: string[]
 }
-export type QuenchingUpdate = { ok: boolean; version: string; available: string; output: string }
 export type ConfigRead = { ok: boolean; json: string; error: string }
 export type ConfigWrite = { ok: boolean; message: string }
 export type ConfigLayer = "project" | "local"
@@ -449,15 +436,6 @@ export const Vitrine = Rpc.define({
         additionalProperties: false,
       },
       output: configWrite,
-    },
-    upgrade: {
-      input: {
-        type: "object",
-        properties: { directory: { type: "string" } },
-        required: ["directory"],
-        additionalProperties: false,
-      },
-      output: quenchingUpdate,
     },
   },
   events: { updated: { schema: counters }, changed: { schema: changed } },

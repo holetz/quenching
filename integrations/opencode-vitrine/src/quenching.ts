@@ -22,13 +22,6 @@ export type QuenchingHealth = {
   warnings: string[]
 }
 
-export type QuenchingUpdate = {
-  ok: boolean
-  version: string
-  available: string
-  output: string
-}
-
 const MANIFESTS = [
   ".agents/.quenching-deploy.json",
 ]
@@ -73,7 +66,6 @@ export function isOlder(installed: string, available: string): boolean {
 
 const ORIGIN: Record<Launch["source"], string> = {
   env: "QUENCHING_CQ",
-  project: "cq do projeto",
   source: "árvore do repositório-fonte",
   remote: "release remota",
   plugin: "checkout do plugin",
@@ -88,9 +80,6 @@ function absence(launch: Launch): string {
   if (launch.source === "path") return "cq não encontrado: nem QUENCHING_CQ, nem release remota (uvx), nem o checkout do plugin, nem o PATH"
   return `Python 3.11+ não encontrado (${launch.command}) para rodar o cq de ${ORIGIN[launch.source]}`
 }
-
-/** O primeiro `uvx` de uma tag clona e monta o pacote; o deploy remoto ganha mais folga. */
-const DEPLOY_TIMEOUT = { local: 180_000, remote: 600_000 }
 
 async function toolVersion(cwd: string, launch: Launch): Promise<{ version: string; error: string }> {
   // A tag já é a versão: abrir o painel não paga um clone pelo `uvx`.
@@ -127,28 +116,5 @@ export async function health(cwd: string): Promise<QuenchingHealth> {
     error: tool.error,
     origin: originOf(launch),
     warnings: installed ? await localWarnings(root) : [],
-  }
-}
-
-/**
- * Escreve a superfície do quenching no projeto com o mesmo `cq` (`toolCq`) que deu a
- * versão do aviso — por padrão a última release, pelo `uvx`. Um alvo já instalado reusa
- * o manifesto; um alvo novo recebe só o harness OpenCode.
- */
-export async function upgrade(cwd: string): Promise<QuenchingUpdate> {
-  const root = await rootOf(cwd)
-  const before = await installedVersion(root)
-  const args = ["deploy", "--target", root, "--write", "--json"]
-  if (!before) args.push("--harness", "opencode")
-  const launch = await toolCq(root)
-  const run = await runCq(launch, args, root, launch.source === "remote" ? DEPLOY_TIMEOUT.remote : DEPLOY_TIMEOUT.local)
-  const version = await installedVersion(root)
-  const tool = await toolVersion(root, launch)
-  const output = `${run.stdout}\n${run.stderr}`.trim()
-  return {
-    ok: run.code === 0,
-    version,
-    available: tool.version,
-    output: output.slice(-4_000),
   }
 }

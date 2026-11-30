@@ -12,7 +12,7 @@ import {
 } from "@opencode/plugin/gui"
 import {
   Vitrine, type Composite, type Composition, type Detail, type Member, type Neighbor, type Quenching,
-  type QuenchingUpdate, type Row, type TaskInfo, type Touch,
+  type Row, type TaskInfo, type Touch,
   type ConfigKey, type ConfigLayer, type ConfigRead, type ConfigSchema, type ConfigWrite,
 } from "./rpc.js"
 
@@ -66,22 +66,9 @@ function runBad(spec: Detail): boolean {
   return spec.run === "failed" || spec.run === "blocked" || spec.verifier === "fail"
 }
 
-function quenchLabel(state: Quenching): string {
-  if (state.missing) return state.available ? `Instalar ${state.available}` : "Instalar quenching"
-  return `Atualizar ${state.version} → ${state.available}`
-}
-
-function quenchTitle(state: Quenching): string {
-  if (state.error) return state.error
-  const tool = state.available ? `disponível ${state.available} (${state.origin})` : `cq não encontrado (${state.origin})`
-  if (state.missing) return `quenching não instalado em ${state.root}; ${tool}`
-  return `instalado ${state.version} em ${state.root}; ${tool}`
-}
-
 const css = `
 .qs { display: flex; flex-direction: column; gap: 8px; padding: 10px; font-size: 12px; height: 100%; min-height: 0; }
 .qs-head { display: flex; gap: 6px; align-items: center; }
-.qs-upgrade { flex: none; display: inline-flex; min-width: 0; }
 .qs-quench { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .qs-quench.warn { color: #fbbf24; border-color: color-mix(in srgb, #fbbf24 35%, var(--border)); }
 .qs-health-dot { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; flex: none; }
@@ -340,21 +327,9 @@ function SpecsPanel(props: PanelProps) {
   const [error, setError] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   const [quench, setQuench] = createSignal<Quenching>()
-  const [upgrading, setUpgrading] = createSignal(false)
   const directory = () => props.session.directory
   createEffect(() => rememberProject(ctx, directory()))
   const searching = () => query().trim().length > 0
-  // Só existe botão quando há o que consertar: ausente ou atrás do cq do PATH.
-  const stale = () => {
-    const state = quench()
-    return state && (state.missing || state.outdated) ? state : undefined
-  }
-  // Com a superfície em dia o painel mostra o estado, não um botão.
-  const healthy = () => {
-    const state = quench()
-    return state && !state.missing && !state.outdated ? state : undefined
-  }
-
   const loadTouched = () => {
     const dir = directory()
     if (!dir) return
@@ -456,68 +431,13 @@ function SpecsPanel(props: PanelProps) {
     if (!dir) return
     setBusy(true)
     try {
-      const found = await rpc().board({ directory: dir }) as { url: string }
+      const found = await rpc().board({ directory: dir }) as { url?: string; opened?: boolean }
       if (found.url) ctx.system.openExternal(found.url)
-      else setError("o portal não publicou uma URL")
+      else if (!found.opened) setError("o portal não publicou uma URL")
     } catch (cause) {
       setError(String(cause))
     } finally {
       setBusy(false)
-    }
-  }
-
-  const upgrade = async () => {
-    const state = quench()
-    const dir = directory()
-    if (!state || !dir || !state.available) return
-    const verb = state.missing ? "Instalar" : "Atualizar"
-    const question = state.missing
-      ? `Instalar quenching ${state.available}?`
-      : `Atualizar quenching ${state.version} → ${state.available}?`
-    const body = state.missing
-      ? `O cq deploy instala a superfície OpenCode em ${state.root} (.agents/ e .opencode/agents/). As specs não são alteradas.`
-      : `O cq deploy reescreve a superfície já instalada em ${state.root}, preservando os harnesses do manifesto. As specs não são alteradas.`
-    const description = `${body} Origem: ${state.origin}.`
-    const ok = await ctx.dialogs.confirm({
-      title: question,
-      description,
-      confirm: verb,
-      cancel: "Cancelar",
-    })
-    if (!ok) return
-    setUpgrading(true)
-    setError("")
-    try {
-      const result = await rpc().upgrade({ directory: dir }) as QuenchingUpdate
-      if (!result.ok) {
-        const detail = result.output.slice(-500) || "cq deploy recusou o pedido"
-        setError(detail)
-        ctx.toast.show({
-          title: `Falha ao ${verb.toLowerCase()} o quenching`,
-          description: detail,
-          variant: "error",
-          duration: 10_000,
-        })
-        return
-      }
-      const next = result.version || result.available
-      ctx.toast.show({
-        title: state.missing ? `quenching ${next} instalado` : `quenching ${next}`,
-        description: state.missing ? state.root : `${state.version} → ${next}`,
-        variant: "success",
-      })
-      await loadQuenching()
-      loadTouched()
-      const id = picked()
-      if (id) {
-        setDetail(undefined)
-        void rpc().detail({ directory: dir, id }).then((value) => setDetail(value as Detail)).catch((cause) => setError(String(cause)))
-      }
-    } catch (cause) {
-      setError(String(cause))
-      ctx.toast.show({ title: `Falha ao ${verb.toLowerCase()} o quenching`, description: String(cause), variant: "error" })
-    } finally {
-      setUpgrading(false)
     }
   }
 
@@ -530,28 +450,6 @@ function SpecsPanel(props: PanelProps) {
           value={query()}
           onInput={(event) => setQuery(event.currentTarget.value)}
         />
-        <Show when={stale()} keyed>
-          {(state) => (
-            <span class="qs-upgrade" title={quenchTitle(state)}>
-              <ctx.ui.Button
-                size="small"
-                busy={upgrading()}
-                disabled={!state.available}
-                onClick={() => void upgrade()}
-              >
-                {quenchLabel(state)}
-              </ctx.ui.Button>
-            </span>
-          )}
-        </Show>
-        <Show when={healthy()} keyed>
-          {(state) => (
-            <span class="qs-quench" classList={{ warn: !state.available }} title={quenchTitle(state)}>
-              <span class="qs-health-dot" />
-              {state.available ? `OK ${state.version}` : "sem cq"}
-            </span>
-          )}
-        </Show>
         <Show when={(quench()?.warnings ?? []).length > 0}>
           <span class="qs-quench warn" title={(quench()?.warnings ?? []).join("\n")}>
             <span class="qs-health-dot" />
