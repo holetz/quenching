@@ -13,6 +13,17 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 8.1.1
+
+**Correções do quenching-desktop achadas no primeiro uso real no Ubuntu:**
+  - O app abria com `sp-portal-token`, porque o WebKitGTK não enviava o cookie depois do 303 que
+    troca o nonce. O portal agora responde 200 com o cookie e uma página de meta refresh, e o cookie
+    continua `Strict` e de uso único (#805).
+  - O `cq portal serve` ficava órfão quando o app recebia SIGTERM. Agora ele é encerrado por handler
+    de sinal, `PR_SET_PDEATHSIG` no Linux e Job Object no Windows (#806).
+  - A entrada de início no login apontava para o executável antigo depois de trocar o AppImage. Ela
+    agora é regravada a cada início (#807).
+
 ## 8.1.0
 
 **quenching-desktop: o board vira app de bandeja, opcional, para Linux e Windows** (épico #732, ADR
