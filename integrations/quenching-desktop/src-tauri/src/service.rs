@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::childenv;
 use crate::supervise::Backoff;
 
 /// Overrides the `cq` the app runs (a path to the launcher).
@@ -66,13 +67,14 @@ pub fn resolve_cq(
     })
 }
 
-/// The `cq` this process would run.
+/// The `cq` this process would run, looked up on the `PATH` its child gets — never inside an
+/// AppImage.
 pub fn current_cq() -> Option<PathBuf> {
-    resolve_cq(
-        std::env::var_os(CQ_ENV),
-        std::env::var_os("PATH"),
-        cfg!(windows),
-    )
+    let path = match childenv::changed("PATH") {
+        Some(cleaned) => cleaned.map(OsString::from),
+        None => std::env::var_os("PATH"),
+    };
+    resolve_cq(std::env::var_os(CQ_ENV), path, cfg!(windows))
 }
 
 /// Reads one JSON value, possibly spread over several lines, from `cq`'s stdout. `None` when the
@@ -101,7 +103,7 @@ pub struct Running {
 
 fn command(cq: &Path) -> Command {
     let mut command = Command::new(cq);
-    command
+    childenv::apply(&mut command)
         .args(SERVE_ARGS)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

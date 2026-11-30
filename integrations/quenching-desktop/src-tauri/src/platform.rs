@@ -20,7 +20,8 @@ pub fn tray_available() -> bool {
     if !cfg!(target_os = "linux") {
         return true;
     }
-    std::process::Command::new("gdbus")
+    let mut gdbus = std::process::Command::new("gdbus");
+    crate::childenv::apply(&mut gdbus)
         .args([
             "call",
             "--session",

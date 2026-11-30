@@ -109,6 +109,13 @@ shows on the app's local page until a start succeeds, so register a project firs
 cq portal add <folder>
 ```
 
+Inside the AppImage, the `AppRun` exports the bundle's `PYTHONHOME`, `PYTHONPATH`,
+`LD_LIBRARY_PATH`, GTK and GStreamer paths, and puts the image first on `PATH`. The app keeps them
+for itself, but never hands them to the `cq` (or `gdbus`) it starts. Each child gets the value the
+`AppRun` saved, when it saved one (`APPIMAGE_ORIGINAL_<VAR>` or `<VAR>_ORIG`). Otherwise the entries
+under `$APPDIR` are dropped, and the system `python3` behind `cq` starts as it would from a terminal.
+The `.deb` and Windows builds have no `AppRun`, so nothing changes there.
+
 Quitting the app stops the child.
 
 ## Building
