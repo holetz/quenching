@@ -5,6 +5,7 @@
 mod childenv;
 mod i18n;
 mod launch;
+mod orphan;
 mod platform;
 mod recents;
 mod service;
@@ -130,13 +131,31 @@ fn reconcile_autostart(app: &AppHandle) {
         return;
     }
     let launcher = app.autolaunch();
-    let result = match (autostart_wanted(app), launcher.is_enabled()) {
-        (true, Ok(false) | Err(_)) => launcher.enable(),
-        (false, Ok(true)) => launcher.disable(),
-        _ => Ok(()),
+    let result = match autostart_action(autostart_wanted(app), launcher.is_enabled().ok()) {
+        Some(AutostartAction::Enable) => launcher.enable(),
+        Some(AutostartAction::Disable) => launcher.disable(),
+        None => Ok(()),
     };
     if let Err(err) = result {
         eprintln!("failed to reconcile the login entry: {err}");
+    }
+}
+
+/// What to do with the login entry.
+#[derive(Debug, PartialEq, Eq)]
+enum AutostartAction {
+    Enable,
+    Disable,
+}
+
+/// Decides the login entry's fate. When wanted it is always rewritten, even if already enabled:
+/// the plugin cannot read back the registered executable, and the entry would otherwise keep
+/// pointing at a replaced AppImage. `enabled` is `None` when the state could not be read.
+fn autostart_action(wanted: bool, enabled: Option<bool>) -> Option<AutostartAction> {
+    match (wanted, enabled) {
+        (true, _) => Some(AutostartAction::Enable),
+        (false, Some(true)) => Some(AutostartAction::Disable),
+        (false, _) => None,
     }
 }
 
@@ -263,10 +282,35 @@ pub fn run() -> i32 {
         .invoke_handler(tauri::generate_handler![service_status, shell_mode])
         .build(context)
         .expect("failed to start the quenching desktop app");
+    orphan::exit_on_signal(app.handle().clone());
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             app.state::<Arc<Service>>().stop();
         }
     });
     0
+}
+
+#[cfg(test)]
+mod autostart_tests {
+    use super::*;
+
+    #[test]
+    fn autostart_rewrites_an_enabled_entry_when_wanted() {
+        assert_eq!(
+            autostart_action(true, Some(true)),
+            Some(AutostartAction::Enable)
+        );
+        assert_eq!(autostart_action(true, None), Some(AutostartAction::Enable));
+    }
+
+    #[test]
+    fn autostart_removes_only_an_existing_entry_when_unwanted() {
+        assert_eq!(
+            autostart_action(false, Some(true)),
+            Some(AutostartAction::Disable)
+        );
+        assert_eq!(autostart_action(false, Some(false)), None);
+        assert_eq!(autostart_action(false, None), None);
+    }
 }
