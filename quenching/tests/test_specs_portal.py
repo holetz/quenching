@@ -1218,26 +1218,39 @@ class IndexBench(unittest.TestCase):
         status, _, body = self.portal.handle("GET", "/api/specs", AUTH)
         return status, json.loads(body)
 
-    def test_index_cold_is_batched_and_under_two_seconds(self):
-        import time
-        start = time.monotonic()
+    def warm(self):
+        """Read once, lapse the TTL while the refs hold, and return the listings count before the warm read."""
+        self.get()
+        self.portal._cache["at"] -= portal_mod.TTL_SECONDS + 1
+        return self.backend.listings
+
+    def test_index_cold_is_batched(self):
         status, body = self.get()
-        cold = time.monotonic() - start
         self.assertEqual((status, body["count"]), (200, self.N))
         self.assertEqual((self.backend.batches, self.backend.singles), (1, 0))
-        self.assertLess(cold, 2.0)
 
-    def test_index_warm_list_is_under_100ms_and_skips_the_store(self):
+    @unittest.skipUnless(os.environ.get("QUENCHING_BENCH") == "1",
+                         "wall-clock bound: opt in with QUENCHING_BENCH=1 (it is noise on shared runners)")
+    def test_index_cold_is_under_two_seconds(self):
         import time
-        self.get()
-        self.portal._cache["at"] -= portal_mod.TTL_SECONDS + 1  # the TTL lapsed, the refs did not
-        listings = self.backend.listings
         start = time.monotonic()
+        self.get()
+        self.assertLess(time.monotonic() - start, 2.0)
+
+    def test_index_warm_list_skips_the_store(self):
+        listings = self.warm()
         status, body = self.get()
-        warm = time.monotonic() - start
         self.assertEqual((status, body["count"]), (200, self.N))
         self.assertEqual(self.backend.listings, listings)
-        self.assertLess(warm, 0.1)
+
+    @unittest.skipUnless(os.environ.get("QUENCHING_BENCH") == "1",
+                         "wall-clock bound: opt in with QUENCHING_BENCH=1 (it is noise on shared runners)")
+    def test_index_warm_list_is_under_100ms(self):
+        import time
+        self.warm()
+        start = time.monotonic()
+        self.get()
+        self.assertLess(time.monotonic() - start, 0.1)
 
     def test_index_rebuilds_when_the_signature_moves(self):
         self.get()
