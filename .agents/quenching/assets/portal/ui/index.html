@@ -7,6 +7,7 @@
 <title>Quenching</title>
 <link rel="stylesheet" href="/ui/ui.css">
 <link rel="stylesheet" href="/ui/deploy.css">
+<link rel="stylesheet" href="/ui/write.css">
 </head>
 <body>
 <a class="skip" href="#main">Ir para o conteúdo</a>
@@ -20,6 +21,11 @@
     <a href="#/human" data-view="human">Decidir <span id="human-count" class="count" aria-label="esperando você">0</span></a>
     <a href="#/epics" data-view="epics">Épicos</a>
     <a href="#/gantt" data-view="gantt">Gantt</a>
+    <a href="#/capture" data-view="capture">Capturar</a>
+    <a href="#/reorder" data-view="reorder">Reordenar</a>
+    <a href="#/push" data-view="push">Enviar</a>
+    <a href="#/sessions" data-view="sessions">Sessões</a>
+    <a href="#/chat" data-view="chat">Chat</a>
     <a href="#/modules" data-view="modules">Módulos</a>
   </nav>
   <p class="conn" id="conn" role="status"><i class="dot"></i><span id="conn-text">conectando</span></p>
@@ -28,6 +34,9 @@
 </div>
 <script src="/ui/vlist.js"></script>
 <script src="/ui/deploy.js"></script>
+<script src="/ui/write.js"></script>
+<script src="/ui/detail.js"></script>
+<script src="/ui/sessions.js"></script>
 <script src="/ui/ui.js"></script>
 </body>
 </html>

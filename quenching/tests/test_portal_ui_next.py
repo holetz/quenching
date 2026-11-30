@@ -174,5 +174,161 @@ class ModulesPage(unittest.TestCase):
         used = set(re.findall(r"var\(--([\w-]+)", read("deploy.css")))
         self.assertEqual(sorted(used - declared), [])
 
+FORBIDDEN = ("innerHTML", "insertAdjacentHTML", "document.write", "X-Quenching-Token", "sessionStorage",
+             "localStorage", 'setAttribute("style"', "force", "allow-regress", "allowRegress")
+
+
+class WritePages(unittest.TestCase):
+    """`#/capture`, `#/reorder`, `#/push` (M7): each page calls only its own verb."""
+    JS = read("write.js")
+
+    def test_the_pages_are_served_linked_from_the_menu_and_loaded_before_the_shell(self):
+        html = read("index.html")
+        for view in ("capture", "reorder", "push"):
+            self.assertIn(f'href="#/{view}" data-view="{view}"', html)
+            self.assertIn(f"window.QUIViews.{view} = {view}", self.JS)
+        self.assertLess(html.index("/ui/write.js"), html.index("/ui/ui.js"))
+        self.assertIn('href="/ui/write.css"', html)
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        for name in ("write.js", "write.css"):
+            with self.subTest(name=name):
+                status, headers, body = portal.handle("GET", f"/ui/{name}", HOST)
+                self.assertEqual((status, body), (200, (UI / name).read_bytes()))
+
+    def test_each_page_writes_only_its_verb(self):
+        self.assertEqual(self.JS.count('method: "POST"'), 1)
+        for call in ('request(base(), "capture", body)', 'request(base(), "reorder", { order:',
+                     'request(base(), "push", {})'):
+            self.assertIn(call, self.JS)
+        self.assertEqual(set(re.findall(r'request\(base\(\), "([^"?]+)"', self.JS)),
+                         {"config", "capture", "reorder", "push"})
+        self.assertNotRegex(self.JS, r'drop\s*:')
+
+    def test_it_builds_no_html_and_keeps_no_token(self):
+        for needle in FORBIDDEN:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+    def test_the_stylesheet_reads_only_variables_ui_css_declares(self):
+        declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
+        used = set(re.findall(r"var\(--([\w-]+)", read("write.css")))
+        self.assertEqual(sorted(used - declared), [])
+
+
+class DetailActions(unittest.TestCase):
+    """The detail's section, discovery and approval (M7): the shell only calls the hook."""
+    JS = read("detail.js")
+
+    def test_the_hook_is_registered_loaded_before_the_shell_and_called_by_it(self):
+        html = read("index.html")
+        self.assertIn("window.QUIViews.detailActions = actions", self.JS)
+        self.assertLess(html.index("/ui/detail.js"), html.index("/ui/ui.js"))
+        self.assertIn("window.QUIViews.detailActions", read("ui.js"))
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        status, _, body = portal.handle("GET", "/ui/detail.js", HOST)
+        self.assertEqual((status, body), (200, (UI / "detail.js").read_bytes()))
+
+    def test_it_writes_only_the_three_verbs_and_approves_nothing_by_itself(self):
+        self.assertEqual(self.JS.count('method: "POST"'), 1)
+        self.assertEqual(set(re.findall(r'request\(base\(\), "([^"?]+)"', self.JS)),
+                         {"config", "section", "discovery", "approve"})
+        self.assertIn('request(base(), "approve", { spec: id })', self.JS)
+        self.assertNotIn("by:", self.JS)
+
+    def test_it_builds_no_html_and_keeps_no_token(self):
+        for needle in FORBIDDEN:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+
+class WriteRoutesAnswer(unittest.TestCase):
+    """Every route the new scripts call exists on the server and takes the body they send."""
+    PORT = 4321
+    HEADERS = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": "t0ken",
+               "Origin": f"http://127.0.0.1:{PORT}", "Content-Type": "application/json"}
+    SPEC = "---\ntitle: {t}\ndate: 2026-01-01\ntags: [\"a\"]\n---\n\n## Problem\n\nSomething.\n"
+
+    def setUp(self):
+        import tempfile
+        from quenching.specs import backends as backends_mod
+        from quenching.specs.backends.memory import MemoryBackend
+        self.tmp = tempfile.mkdtemp(prefix="quenching-ui-write-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.tmp] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        for title in ("Alpha", "Beta"):
+            self.backend.create_spec("plans", self.SPEC.format(t=title))
+        self.portal = portal_mod.Portal(self.tmp, "t0ken", False, "127.0.0.1", self.PORT)
+
+    def call(self, method, route, data=None):
+        body = json.dumps(data).encode() if data is not None else b""
+        status, _, out = self.portal.handle(method, "/api/" + route, self.HEADERS, body)
+        return status, json.loads(out)
+
+    def test_the_config_carries_what_the_pages_read(self):
+        status, cfg = self.call("GET", "config")
+        self.assertEqual(status, 200)
+        for key in ("writable", "headings", "sessions", "chat"):
+            self.assertIn(key, cfg)
+        self.assertIn("Problem", cfg["headings"])
+
+    def test_capture_section_discovery_and_reorder_write_with_the_bodies_the_scripts_send(self):
+        status, body = self.call("POST", "capture", {"title": "Gamma", "problem": "It hurts.", "complexity": "low"})
+        self.assertEqual((status, body["ok"]), (200, True), body)
+        status, body = self.call("POST", "section", {"spec": "1", "heading": "Proposal", "body": "Do it."})
+        self.assertEqual((status, body["ok"]), (200, True), body)
+        status, body = self.call("POST", "discovery", {"spec": "1", "text": "found a thing"})
+        self.assertEqual((status, body["ok"]), (200, True), body)
+        status, body = self.call("POST", "reorder", {"order": ["2", "1"]})
+        self.assertEqual((status, body["ok"]), (200, True), body)
+
+    def test_approve_before_ready_is_refused_with_what_is_missing(self):
+        status, body = self.call("POST", "approve", {"spec": "1"})
+        self.assertEqual((status, body["ok"], body["code"]), (422, False, "sp-portal-not-ready"))
+        self.assertTrue(body["missing"])
+
+    def test_push_answers_json_and_sessions_are_off_without_their_flag(self):
+        status, body = self.call("POST", "push", {})
+        self.assertIn("ok", body)
+        self.assertNotEqual(status, 404)
+        self.assertEqual(self.call("GET", "sessions")[0], 404)
+
+
+class SessionsAndChat(unittest.TestCase):
+    """`#/sessions` and `#/chat` (M7): gated by the server's own config flags."""
+    JS = read("sessions.js")
+
+    def test_the_views_are_registered_linked_and_loaded_before_the_shell(self):
+        html = read("index.html")
+        for view in ("sessions", "chat"):
+            self.assertIn(f'href="#/{view}" data-view="{view}"', html)
+            self.assertIn(f"window.QUIViews.{view} = {view}", self.JS)
+        self.assertLess(html.index("/ui/sessions.js"), html.index("/ui/ui.js"))
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        status, _, body = portal.handle("GET", "/ui/sessions.js", HOST)
+        self.assertEqual((status, body), (200, (UI / "sessions.js").read_bytes()))
+
+    def test_it_reads_the_config_flags_and_writes_only_the_chat_question(self):
+        self.assertIn("cfg.sessions", self.JS)
+        self.assertIn("cfg.chat", self.JS)
+        self.assertEqual(self.JS.count('method: "POST"'), 1)
+        self.assertEqual(set(re.findall(r'request\(base\(\), "([^"?/]+)', self.JS)),
+                         {"config", "sessions", "chat"})
+        self.assertIn('request(base(), "chat", body)', self.JS)
+        self.assertIn('"chat/" + encodeURIComponent(job)', self.JS)
+
+    def test_it_builds_no_html_and_keeps_no_token(self):
+        for needle in FORBIDDEN:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+    def test_the_stylesheet_still_reads_only_declared_variables(self):
+        declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
+        used = set(re.findall(r"var\(--([\w-]+)", read("write.css")))
+        self.assertEqual(sorted(used - declared), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -150,6 +150,8 @@
           t.commit ? h("span", { class: "meta" }, " (" + String(t.commit).slice(0, 7) + ")") : null)))));
     }
     root.append(h("a", { href: "#/board" }, "← Voltar"), view("#" + sp.id + " " + sp.title), body);
+    const extra = window.QUIViews && window.QUIViews.detailActions ? await window.QUIViews.detailActions(sp, { h, api, base: () => state.base }) : null;
+    if (extra) root.append(extra);
     return root;
   }
 
