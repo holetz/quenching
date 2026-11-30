@@ -51,11 +51,12 @@ DEFAULT_SCHEMA: dict = {
     },
     "frontmatter": {
         "required": ["title", "date"],
-        "optional": ["verification", "priority", "refined", "approved", "branch", "pr", "reviewed",
+        "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
                      "merge", "buildCost", "run", "swept", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
+            "card": {"fields": ["number"], "writtenBy": "create", "writeOnce": True},
             "priority": {"fields": ["level", "criticality", "complexity", "date"],
                          "writtenBy": "triage", "writeOnce": False, "label": "spec:ranked",
                          "complexity": {"levels": ["low", "medium", "high", "xhigh"],

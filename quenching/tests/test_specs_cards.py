@@ -88,14 +88,44 @@ class CardCreation(GitStoreFixture):
             backend.create_spec("plans", _doc_with_tasks())
         self.assertEqual([], backend.list_specs())
 
-    def test_a_taken_id_names_the_orphan_card(self):
+    def test_a_card_number_the_store_holds_moves_the_spec_to_the_next_free_id(self):
+        """A legacy archived spec already owns the card's number: the spec takes the counter's
+        next id, the `card` record keeps the number, and the card is pointed at that spec."""
         fake = FakeCard(next_number=1)
         backend = GitBackend(self.clone("a"), card=None)
         backend.create_spec("plans", _doc_with_tasks())
         backend = GitBackend(self.clone("b"), card=fake)
-        with self.assertRaises(BackendRefusal) as caught:
-            backend.create_spec("plans", _doc_with_tasks("Beta"))
-        self.assertIn("orphan", caught.exception.err["message"])
+        locator = backend.create_spec("plans", _doc_with_tasks("Beta"))
+        self.assertEqual("quenching:specs/2.md", locator)
+        info, _ = backend.read_spec(2)
+        self.assertEqual("1", str(info["frontmatter"]["card"]["number"]))
+        self.assertEqual(1, cards.card_number(info))
+        self.assertEqual(["create", "update"], fake.verbs())
+        number, state = fake.calls[1][1], fake.calls[1][2]
+        self.assertEqual((1, 2), (number, state["id"]))
+        self.assertEqual("Beta", state["title"])
+        self.assertEqual("3\n", self.remote_file("specs/.next-id"))
+
+    def test_a_moved_spec_s_transitions_update_its_card_number(self):
+        fake = FakeCard(next_number=1)
+        GitBackend(self.clone("a"), card=None).create_spec("plans", _doc_with_tasks())
+        path = self.clone("b")
+        GitBackend(path, card=fake).create_spec("plans", _doc_with_tasks("Beta"))
+        fake.calls.clear()
+        backend = GitBackend(path, card=fake)
+        info, _ = backend.read_spec(2)
+        backend.write_spec(info, info["text"].replace("- [ ] 1.1", "- [x] 1.1"))
+        backend.push()
+        self.assertEqual([("update", 1)], [(c[0], c[1]) for c in fake.calls])
+
+    def test_the_card_link_names_the_spec_id_not_the_card_number(self):
+        card = cards.GitHubCard("o/r", ".")
+        link, text = card._link({"phase": "plans", "id": 2}, 1)
+        self.assertEqual("specs/2.md", text)
+        self.assertTrue(link.endswith("/specs/2.md"))
+
+    def test_without_a_record_the_card_number_is_the_spec_id(self):
+        self.assertEqual(7, cards.card_number({"id": 7, "frontmatter": {}}))
 
     def test_a_pending_conflict_refuses_the_creation_before_the_card(self):
         fake = FakeCard(next_number=10)
