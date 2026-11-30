@@ -66,7 +66,6 @@ export function isOlder(installed: string, available: string): boolean {
 
 const ORIGIN: Record<Launch["source"], string> = {
   env: "QUENCHING_CQ",
-  project: "cq do projeto",
   source: "árvore do repositório-fonte",
   remote: "release remota",
   plugin: "checkout do plugin",
