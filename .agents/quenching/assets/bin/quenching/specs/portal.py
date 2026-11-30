@@ -388,6 +388,13 @@ class Portal:
         except BackendRefusal:
             return None
 
+    def change_token(self):
+        """The refs' signature, no network: what `GET /api/events` compares between ticks. None
+        when the backend keeps no signature or cannot be opened."""
+        with self.lock:
+            backend, err = open_backend(self.root)
+            return None if err else self._signature(backend)
+
     def _start_refresher(self, backend) -> None:
         """Move the remote fetch off the read path: the backend stops fetching on read and one
         daemon thread per backend fetches every `FETCH_REFRESH_S`."""

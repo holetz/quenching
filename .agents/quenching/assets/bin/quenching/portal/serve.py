@@ -11,18 +11,40 @@ The specs portal and the worktree reader are borrowed (`quenching.common.lent`),
 """
 from __future__ import annotations
 
+import json
+import os
+import re
 import secrets
 import sys
+import time
 from urllib.parse import quote, unquote, urlsplit
 
 from quenching.common.lent import borrow
 from quenching.common.output import OK, emit, refuse
+from quenching.common.version import VERSION
 from quenching.portal import registry
 from quenching.portal.registry import PortalRefusal
 
 SPECS = "portal.specs"
 WORKTREES = "portal.worktrees"
 PREFIX = "/p/"
+EVENTS = "/api/events"
+EVENT_TICK_S = 2.0
+KEEPALIVE_S = 15.0
+SLOT = re.compile(r"-slot-\d+$")
+
+
+def _locked(worktree: str) -> bool:
+    """Whether git holds a `locked` file for this linked worktree: its `.git` file points at the
+    gitdir, read as a file, no process. The main checkout's `.git` is a directory: never locked."""
+    try:
+        with open(os.path.join(worktree, ".git"), encoding="utf-8") as stream:
+            first = stream.readline().strip()
+    except OSError:
+        return False
+    if not first.startswith("gitdir:"):
+        return False
+    return os.path.isfile(os.path.join(first[len("gitdir:"):].strip(), "locked"))
 
 
 class Central:
@@ -32,7 +54,9 @@ class Central:
                  read_only: bool = False, host: str = "127.0.0.1", port: int = 0,
                  sessions: dict | None = None, nonce: str | None = None,
                  chat: dict | None = None) -> None:
-        self.specs, self.list_worktrees, self.projects = specs, list_worktrees, projects
+        self.specs, self.list_worktrees = specs, list_worktrees
+        self.projects = self._grouped(projects)
+        projects = self.projects
         self.door = specs.Portal("", token, read_only, host, port, nonce=nonce)
         self.door.serve_cmd = "cq portal serve"
         self.portals = {}
@@ -42,6 +66,23 @@ class Central:
                                   chat={**chat, "worktrees": list_worktrees} if chat else None)
             portal.nonce = None  # only the door trades a nonce for the cookie
             self.portals[project["name"]] = portal
+
+    @staticmethod
+    def _grouped(projects: list[dict]) -> list[dict]:
+        """One entry per repository: entries that resolve to the same git common dir collapse to
+        the first, so a registered worktree is the worktree of its main project, never a second
+        project. A path git cannot resolve stays as registered."""
+        seen, kept = set(), []
+        for project in projects:
+            try:
+                key = registry.repo_root(project["path"])
+            except PortalRefusal:
+                key = project["path"]
+            if key in seen:
+                continue
+            seen.add(key)
+            kept.append(project)
+        return kept
 
     @property
     def nonce(self) -> str | None:
@@ -88,9 +129,54 @@ class Central:
             trees = self.list_worktrees(root) or [{"path": root, "branch": None, "main": True}]
             rows.append({"name": project["name"], "path": root,
                          "prefix": f"{PREFIX}{quote(project['name'], safe='')}",
-                         "worktrees": [{k: w.get(k) for k in ("path", "branch", "main")}
-                                       for w in trees]})
+                         "worktrees": [{**{k: w.get(k) for k in ("path", "branch", "main")},
+                                        "slot": bool(SLOT.search(os.path.basename(w["path"]))),
+                                        "locked": _locked(w["path"])} for w in trees]})
         return rows
+
+    # ── change events (SSE) ──────────────────────────────────────────────────────────────
+    def is_events(self, method: str, target: str) -> bool:
+        return method == "GET" and urlsplit(target).path.rstrip("/") == EVENTS
+
+    def events_gate(self, method: str, target: str, headers: dict[str, str]):
+        """None when the stream may open; else the error tuple, the same gates as `handle`."""
+        low = {k.lower(): v for k, v in headers.items()}
+        error = self.specs._error
+        if not self.door.check_host(low):
+            return error(403, "sp-portal-bad-host", "Host header is not this server")
+        if not self.door.check_token(low):
+            return error(401, "sp-portal-token", "a valid token is required on every API call")
+        return None
+
+    def _signatures(self) -> dict:
+        return {name: portal.change_token() for name, portal in self.portals.items()}
+
+    @staticmethod
+    def _frame(event: str, data: dict) -> bytes:
+        return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+
+    def events(self, wait: float = EVENT_TICK_S, keepalive: float = KEEPALIVE_S,
+               limit: int | None = None, sleep=time.sleep):
+        """The SSE byte stream: `hello` with every project's signature, then `change` for each
+        project whose signature moved, and `: keepalive` comments. A project whose backend keeps
+        no signature never emits. `limit` ticks end the stream (tests); the server ends it when
+        the client closes."""
+        known = self._signatures()
+        yield b"retry: 3000\n\n" + self._frame("hello", {"projects": known})
+        idle, ticks = 0.0, 0
+        while limit is None or ticks < limit:
+            sleep(wait)
+            ticks += 1
+            sent = False
+            for name, signature in self._signatures().items():
+                if signature is not None and signature != known.get(name):
+                    known[name] = signature
+                    sent = True
+                    yield self._frame("change", {"project": name, "signature": signature})
+            idle = 0.0 if sent else idle + wait
+            if idle >= keepalive:
+                idle = 0.0
+                yield b": keepalive\n\n"
 
 
 def make_central_server(central: Central, host: str = "127.0.0.1", port: int = 0):
@@ -103,7 +189,36 @@ def make_central_server(central: Central, host: str = "127.0.0.1", port: int = 0
         server_version = "quenching-portal"
         protocol_version = "HTTP/1.1"
 
+        def _stream(self, method: str) -> bool:
+            if not central.is_events(method, self.path):
+                return False
+            refused = central.events_gate(method, self.path, dict(self.headers))
+            if refused is not None:
+                status, headers, payload = refused
+                self.send_response(status)
+                for k, v in headers.items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return True
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            try:
+                for chunk in central.events():
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except OSError:
+                pass  # the client closed the stream
+            return True
+
         def _run(self, method: str) -> None:
+            if self._stream(method):
+                return
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(min(length, max_body + 1)) if length else b""
             status, headers, payload = central.handle(method, self.path, dict(self.headers), body)
@@ -170,6 +285,10 @@ def cmd_serve(args) -> int:
     port = server.server_address[1]
     shown = args.host if ":" not in args.host else f"[{args.host}]"
     url = f"http://{shown}:{port}/?nonce={central.nonce}"
+    started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    registry.write_discovery({"pid": os.getpid(), "host": args.host, "port": port,
+                              "token": central.door.token, "url": f"http://{shown}:{port}/",
+                              "startedAt": started, "version": VERSION})
     writable, why = central.door.writes_enabled()
     emit(as_json, {"ok": True, "url": url, "host": args.host, "port": port,
                    "projects": [p["name"] for p in projects], "writable": writable,
@@ -187,4 +306,5 @@ def cmd_serve(args) -> int:
         pass
     finally:
         server.server_close()
+        registry.remove_discovery(os.getpid())
     return OK
