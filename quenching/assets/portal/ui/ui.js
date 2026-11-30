@@ -132,15 +132,121 @@
       stagePill(stageOf(s)), h("span", { class: "meta" }, p.checked + "/" + p.total), h("span", { class: "meta" }, s.complexity || "—"));
   }
 
+
+  async function viewDetail(route) {
+    const r = await api("specs/" + encodeURIComponent(route.arg));
+    const sp = r.spec;
+    const root = h("div", { class: "view fill" });
+    const body = h("article", { class: "detail" });
+    body.append(h("p", {}, stagePill(stageOf(sp)), " ", h("span", { class: "meta" }, sp.date || "")), progressBar(sp.progress));
+    for (const sec of r.sections) {
+      if (sec.state !== "present") continue;
+      body.append(h("section", {}, h("h3", {}, sec.heading), h("pre", {}, sec.body)));
+    }
+    if (r.tasks.length) {
+      body.append(h("section", {}, h("h3", {}, "Tarefas"), h("ul", {}, r.tasks.map((t) =>
+        h("li", {}, (t.checked ? "✓ " : t.blocked ? "✗ " : "· ") + t.id + " " + t.text,
+          t.reason ? h("span", { class: "meta" }, " — " + t.reason) : null,
+          t.commit ? h("span", { class: "meta" }, " (" + String(t.commit).slice(0, 7) + ")") : null)))));
+    }
+    root.append(h("a", { href: "#/board" }, "← Voltar"), view("#" + sp.id + " " + sp.title), body);
+    return root;
+  }
+
+  function queue(title, items, line) {
+    const list = h("div", { class: "queue-list" });
+    const box = h("section", { class: "queue", "aria-label": title },
+      h("h3", {}, title, " ", h("span", { class: "count" }, String(items.length))), list);
+    mountLater(list, { count: items.length, rowHeight: LROW, render: (i) => line(items[i]),
+      empty: () => h("p", { class: "empty" }, "Nada aqui.") });
+    return box;
+  }
+  function lrow(item, extra) {
+    const inner = [h("span", { class: "t" }, (item.id ? "#" + item.id + " " : "") + item.title),
+      h("span", { class: "meta" }, extra || "")];
+    return item.id
+      ? h("a", { class: "lrow", href: "#/spec/" + encodeURIComponent(item.id), title: item.title }, inner)
+      : h("div", { class: "lrow", title: item.title }, inner);
+  }
+  async function viewHuman() {
+    await loadHuman();
+    const hu = state.human;
+    const root = h("div", { class: "view fill" }, view("Decidir", "o que espera por você"));
+    root.append(h("div", { class: "queues" },
+      queue("Tarefas bloqueadas", hu.blocked, (b) => lrow(b, b.reasons.map((x) => x.reason || "(sem motivo escrito)").join("; "))),
+      queue("Aguardando aprovação", hu.awaitingApproval, (a) => lrow(a, STAGE_LABEL[a.stage] || a.stage)),
+      queue("Membros de épicos", hu.epicMembers, (m) => lrow(m, m.label + " · " + m.status))));
+    return root;
+  }
+
+  async function viewEpics() {
+    await loadEpics();
+    const root = h("div", { class: "view fill" }, view("Épicos", state.epics.epics.length + " composições"));
+    const box = h("div", { class: "epics" });
+    if (!state.epics.supported || !state.epics.epics.length) {
+      box.append(h("p", { class: "empty" }, "Nenhuma spec declara membros em ## Tasks."));
+    }
+    for (const e of state.epics.epics) {
+      box.append(h("section", { class: "panel", "aria-label": e.title },
+        h("h3", {}, h("a", { href: "#/spec/" + encodeURIComponent(e.id) }, "#" + e.id + " " + e.title)),
+        h("p", { class: "meta" }, e.level + " · " + e.done + "/" + e.total + " concluídos"),
+        progressBar({ checked: e.done, total: e.total }),
+        h("ul", {}, (e.items || []).slice(0, 200).map((i) =>
+          h("li", {}, i.label + " " + i.title, h("span", { class: "meta" }, " — " + i.status))))));
+    }
+    root.append(box);
+    return root;
+  }
+
+  const GANTT_ROW = 28, GANTT_LABEL = 220, DAY = 86400000, SCALE = 9;
+  const dayOf = (iso) => Math.floor(Date.parse(iso) / DAY);
+  async function viewGantt() {
+    const data = await api("schedule");
+    const root = h("div", { class: "view fill" }, view("Gantt", data.nodes.length + " specs · " + data.criticalPath.length + " no caminho crítico"));
+    if (data.cycle) {
+      root.append(h("p", { class: "err", role: "alert" }, "Ciclo de dependência: " + data.cycle.join(" → ")));
+      return root;
+    }
+    const placed = data.nodes.filter((n) => n.earliestStart && n.earliestFinish);
+    if (!placed.length) { root.append(h("p", { class: "empty" }, "Nada para agendar.")); return root; }
+    const spans = placed.map((n) => { const a = dayOf(n.earliestStart); return [n, a, Math.max(dayOf(n.earliestFinish), a + 1)]; });
+    const lo = Math.min(...spans.map((x) => x[1])) - 2, hi = Math.max(...spans.map((x) => x[2])) + 2;
+    const width = GANTT_LABEL + (hi - lo) * SCALE + 24;
+    const box = h("div", { class: "gantt-box" });
+    root.append(box);
+    const title = new Map((state.specs || []).map((x) => [String(x.id), x.title]));
+    /* Only the rows in the viewport (plus a margin) are drawn, so 1.300 rows never become 1.300 SVG groups. */
+    function paint() {
+      const r = window.QVList.range({ count: spans.length, rowHeight: GANTT_ROW, scrollTop: box.scrollTop,
+        viewport: box.clientHeight || 600, overscan: 8 });
+      const g = svg("svg", { class: "gantt-svg", width, height: r.total + 8, role: "img",
+        "aria-label": "Gantt de " + spans.length + " specs" });
+      for (let i = r.start; i < r.end; i++) {
+        const [n, a, b] = spans[i];
+        const y = i * GANTT_ROW;
+        g.append(
+          svg("text", { class: "gantt-label", x: 4, y: y + 18 }, "#" + n.id + " " + (title.get(String(n.id)) || n.title || "").slice(0, 28)),
+          svg("rect", { class: "gantt-bar stage-" + (n.stage || "captured") + (n.critical ? " crit" : ""),
+            x: GANTT_LABEL + (a - lo) * SCALE, y: y + 5, width: (b - a) * SCALE, height: 16, rx: 3 }));
+      }
+      box.replaceChildren(g);
+    }
+    box.addEventListener("scroll", paint, { passive: true });
+    pendingPaint.push(paint);
+    return root;
+  }
+  const pendingPaint = [];
+
   /* A virtual list needs a laid-out element to measure; mount it once the view is in the DOM. */
   const pending = [];
   function mountLater(el, opts) { pending.push([el, opts]); }
   function flushMounts() {
     for (const [el, opts] of pending.splice(0)) window.QVList.mount(el, opts);
+    for (const paint of pendingPaint.splice(0)) paint();
   }
 
   /* ── router ── */
-  const ROUTES = { board: viewBoard, list: viewRanking };
+  const ROUTES = { board: viewBoard, list: viewRanking, spec: viewDetail, human: viewHuman, epics: viewEpics, gantt: viewGantt };
   function parseRoute() {
     const [view, arg] = (location.hash.replace(/^#\/?/, "") || "board").split("/");
     return { view, arg: arg ? decodeURIComponent(arg) : "" };
@@ -155,7 +261,7 @@
     try {
       if (!state.specs) await loadSpecs();
       const fn = ROUTES[route.view];
-      main.replaceChildren(fn ? fn(route) : h("p", { class: "empty" }, "Visão desconhecida: " + route.view));
+      main.replaceChildren(fn ? await fn(route) : h("p", { class: "empty" }, "Visão desconhecida: " + route.view));
       flushMounts();
     } catch (e) {
       main.replaceChildren(h("p", { class: "err", role: "alert" }, "Não foi possível ler: " + (e.message || e.code),

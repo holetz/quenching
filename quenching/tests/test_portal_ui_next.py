@@ -112,6 +112,24 @@ class Client(unittest.TestCase):
         self.assertIn("window.QVList.mount", self.JS)
         self.assertGreaterEqual(self.JS.count("mountLater("), 3)  # definition + board + ranking
 
+    def test_the_six_views_are_routed_and_read_their_own_endpoint(self):
+        routes = re.search(r"const ROUTES = \{([^}]*)\}", self.JS).group(1)
+        for view in ("board", "list", "spec", "human", "epics", "gantt"):
+            self.assertRegex(routes, rf"\b{view}:")
+        for route in ('api("specs/"', 'api("schedule")', 'api("epics")', 'api("human")'):
+            self.assertIn(route, self.JS)
+
+    def test_the_gantt_draws_only_the_visible_rows_from_the_servers_schedule(self):
+        gantt = self.JS[self.JS.index("async function viewGantt"):self.JS.index("const pendingPaint")]
+        self.assertIn("QVList.range(", gantt)
+        self.assertIn("createElementNS", self.JS)
+        self.assertIn("earliestStart", gantt)
+
+    def test_the_human_queues_are_virtual_lists_of_fixed_height(self):
+        human = self.JS[self.JS.index("function queue("):self.JS.index("async function viewHuman")]
+        self.assertIn("mountLater(list", human)
+        self.assertIn("LROW", human)
+
 
 if __name__ == "__main__":
     unittest.main()
