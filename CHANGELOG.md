@@ -13,6 +13,40 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 8.1.0
+
+**quenching-desktop: o board vira app de bandeja, opcional, para Linux e Windows** (épico #732, ADR
+  0026). É uma casca Tauri 2 que roda `cq portal serve`. Tem bandeja, janela criada no início,
+  instância única e início no login sem admin (#788), e é distribuída como AppImage, `.deb`,
+  instalador NSIS por usuário e zip portátil, com atualização automática (#792). A interface é nova,
+  com menu lateral, leitura (#789), escrita (#794), troca de projetos pelo Ctrl+K e recentes na
+  bandeja (#795), deploy, módulos e atualização (#791), gravação de configuração (#798) e um guia
+  offline (#797). Por trás estão o serviço central com índice persistente (#784, #787) e o bloqueio
+  de escrita em projeto de outra versão maior. O fluxo `board` agora abre o app pelo comando novo
+  `cq app open` e, sem app, cai no navegador; a página antiga do portal sai (#799). A vitrine fica
+  só com specs (#793). A publicação dos binários na release depende de `QUENCHING_DESKTOP_PUBLISH`,
+  desligado por padrão.
+
+**Branch de desenvolvimento configurável** (#790): as specs integram na `develop` com CI leve, e só
+  o promote e o release levam à `main`.
+
+**Specs e PO:** épico #749, gestão ágil multi-time e o agente PO digital (#774); a aprovação humana
+  dada na conversa (#748); o conclude autônomo transforma achados em specs e prova o sweep (#708);
+  um achado repetido propõe virar check (#765); o card já ocupado não bloqueia mais a captura (#780,
+  #786).
+
+**Components e align:** o `components doctor` confere o AGENTS.md do alvo (#773); o align lista
+  as skills sem uso (#785); o `command-eval` mede um fluxo isolado (#770); o `command-retro`
+  aponta o front que causou a falha (#769); o glossário traz a correspondência para harness (#766).
+
+**Correções:** o verifier não reprova a branch só por estar atrás da base (#721) e trata o
+  inconclusivo de forma uniforme (#720); o reconcile e o `git prune` liberam slots (#701, #704);
+  o `git push` mantém o pre-push (#696) e o lease nasce com e-mail aceito (#698); o gate local roda
+  as guardas do functional-checks (#700, #695); o VS Code Copilot monta o MCP (#722); o HUD acha o
+  `cq` do alvo (#727); as pílulas de cota e cache cabem no desktop (#719, #734); o
+  `regenerablePaths` com barra final (#716); o AppImage não vaza o próprio ambiente para o `cq`
+  (#803); o teste de tempo do índice não derruba o gate sob cobertura (#802).
+
 ## 8.0.0
 
 **Major: a superfície instalada cai de 13 para 5 skills** (épico #673). Ficam `quenching-align`,
