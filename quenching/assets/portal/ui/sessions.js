@@ -101,7 +101,7 @@
       send.disabled = !!running;
     }
     async function poll(job) {
-      while (st.job === job && !DONE.includes(st.status) && root.isConnected !== false) {
+      while (st.job === job && !DONE.includes(st.status) && root.isConnected) {
         await new Promise((r) => setTimeout(r, POLL_MS));
         if (st.job !== job || !root.isConnected) return;
         const r = await request(base(), "chat/" + encodeURIComponent(job) + "?after=" + st.next);
