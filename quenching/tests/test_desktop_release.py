@@ -1,10 +1,12 @@
 """The quenching desktop release: the updater manifest and the sums the release workflow attaches
-to the tag's GitHub release (`integrations/quenching-desktop/scripts/release_manifests.py`)."""
+to the tag's GitHub release (`integrations/quenching-desktop/scripts/release_manifests.py`), the
+per-user bundle configuration, the workflow's publication rules and the no-admin proof script."""
 
 import hashlib
 import importlib.util
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -82,6 +84,78 @@ class TheReleaseManifests(unittest.TestCase):
                               "--version", "8.1.0", "--repo", "o/r"],
                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(run.returncode, 2)
+
+
+WORKFLOW = REPO / ".github" / "workflows" / "desktop-release.yml"
+PROOF = DESKTOP / "scripts" / "prove-no-admin.ps1"
+
+
+def job_block(text, job):
+    """The lines of one top-level job of the workflow, up to the next job."""
+    lines = text.splitlines()
+    start = lines.index(f"  {job}:")
+    end = next((i for i in range(start + 1, len(lines))
+                if lines[i].startswith("  ") and not lines[i].startswith("   ") and lines[i].strip()
+                and not lines[i].lstrip().startswith("#")), len(lines))
+    return "\n".join(lines[start:end])
+
+
+class TheBundleConfiguration(unittest.TestCase):
+    def setUp(self):
+        self.conf = json.loads((DESKTOP / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+        self.bundle = self.conf["bundle"]
+
+    def test_the_four_formats_need_no_administrator(self):
+        self.assertTrue(self.bundle["active"])
+        self.assertEqual(sorted(self.bundle["targets"]), ["appimage", "deb", "nsis"])
+        self.assertEqual(self.bundle["windows"]["nsis"]["installMode"], "currentUser")
+        self.assertNotIn("wix", self.bundle["windows"])
+
+    def test_webview2_comes_from_the_per_user_bootstrapper(self):
+        self.assertEqual(self.bundle["windows"]["webviewInstallMode"],
+                         {"type": "downloadBootstrapper", "silent": True})
+
+    def test_the_updater_block_is_injected_by_the_release_build_never_committed(self):
+        self.assertNotIn("updater", self.conf.get("plugins", {}))
+        self.assertNotIn("createUpdaterArtifacts", self.bundle)
+
+
+class TheReleaseWorkflow(unittest.TestCase):
+    def setUp(self):
+        self.text = WORKFLOW.read_text(encoding="utf-8")
+
+    def test_every_action_is_pinned_by_a_full_sha(self):
+        uses = re.findall(r"^\s*-?\s*uses:\s*(\S+)", self.text, re.M)
+        self.assertTrue(uses)
+        for ref in uses:
+            self.assertRegex(ref, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
+
+    def test_only_a_tag_publishes_and_only_the_publish_job_writes(self):
+        self.assertIn("tags: ['[0-9]+.[0-9]+.[0-9]+']", self.text)
+        self.assertEqual(self.text.count("contents: write"), 1)
+        publish = job_block(self.text, "publish")
+        self.assertIn("contents: write", publish)
+        self.assertIn("if: needs.plan.outputs.publish == 'true'", publish)
+        self.assertIn("publish=true", job_block(self.text, "plan").split("else")[0])
+
+    def test_windows_builds_the_portable_zip_and_runs_the_proof(self):
+        build = job_block(self.text, "build")
+        self.assertIn("_x64-portable.zip", build)
+        self.assertIn("prove-no-admin.ps1 -Installer", build)
+        self.assertNotIn("msi", build)
+
+    def test_the_updater_is_on_only_with_the_maintainer_key(self):
+        self.assertIn("QUENCHING_DESKTOP_UPDATER_PUBKEY", self.text)
+        self.assertIn("secrets.TAURI_SIGNING_PRIVATE_KEY", self.text)
+        self.assertIn("releases/latest/download/latest.json", self.text)
+
+
+class TheNoAdminProof(unittest.TestCase):
+    def test_it_checks_the_manifest_the_hives_and_the_portable_marker(self):
+        text = PROOF.read_text(encoding="utf-8")
+        for needle in ('requestedExecutionLevel level=', 'Entries "HKLM"', 'Entries "HKCU"',
+                       "--check-service", '"portable"', "LOCALAPPDATA"):
+            self.assertIn(needle, text)
 
 
 if __name__ == "__main__":

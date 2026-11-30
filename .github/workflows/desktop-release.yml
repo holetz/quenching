@@ -1,0 +1,221 @@
+name: desktop-release
+
+# Builds the optional quenching desktop app (integrations/quenching-desktop) on Linux (AppImage and
+# .deb) and on Windows (per-user NSIS installer and portable zip), proves on Windows that it
+# installs, runs and uninstalls per user (prove-no-admin.ps1), and assembles SHA256SUMS and, when
+# the updater key is set, the updater's latest.json.
+#
+# Only a quenching tag publishes: it attaches the artifacts to the tag's GitHub release, creating
+# the release when it does not exist. A pull request that touches the app or this workflow, and a
+# manual dispatch, build and prove without publishing; the artifacts stay on the run.
+#
+# The updater key is the maintainer's: the public key in the QUENCHING_DESKTOP_UPDATER_PUBKEY
+# repository variable, the private key in the TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD) secrets.
+# Without them the installers ship with no automatic update, and the run says so.
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+    branches-ignore: [quenching]
+    paths:
+      - 'integrations/quenching-desktop/**'
+      - '.github/workflows/desktop-release.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+      updater: ${{ steps.plan.outputs.updater }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The app version is the quenching tag (epic 732, D14); off a tag, the development version.
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          PUBKEY: ${{ vars.QUENCHING_DESKTOP_UPDATER_PUBKEY }}
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            version=$REF_NAME
+            publish=true
+          else
+            version=$(python3 -c "import json; print(json.load(open('integrations/quenching-desktop/src-tauri/tauri.conf.json'))['version'])")
+            publish=false
+          fi
+          if [ -n "$PUBKEY" ] && [ "$HAS_KEY" = true ]; then
+            updater=true
+          else
+            updater=false
+            echo "::warning::QUENCHING_DESKTOP_UPDATER_PUBKEY or TAURI_SIGNING_PRIVATE_KEY is not set: the installers ship with no automatic update."
+          fi
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "updater=$updater"
+          } >> "$GITHUB_OUTPUT"
+          echo "version $version, publish=$publish, updater=$updater"
+
+  build:
+    name: Build (${{ matrix.platform }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-24.04
+            bundles: appimage,deb
+          - platform: windows
+            os: windows-2025
+            bundles: nsis
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System dependencies of Tauri 2
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libxdo-dev libssl-dev build-essential file
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: integrations/quenching-desktop/src-tauri
+          key: desktop-release
+      # The Tauri CLI from package-lock.json, installed without scripts (ADR 0026: Node stays here).
+      - name: Tauri CLI
+        run: npm --prefix integrations/quenching-desktop ci --ignore-scripts --no-audit --no-fund
+      # Merged over tauri.conf.json: the version, and the updater block only when the key is set.
+      - name: Release configuration
+        env:
+          UPDATER: ${{ needs.plan.outputs.updater }}
+          PUBKEY: ${{ vars.QUENCHING_DESKTOP_UPDATER_PUBKEY }}
+          ENDPOINT: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+        run: |
+          python - "$RUNNER_TEMP/release.conf.json" <<'EOF'
+          import json, os, sys
+          conf = {"version": os.environ["VERSION"],
+                  "bundle": {"createUpdaterArtifacts": os.environ["UPDATER"] == "true"}}
+          if os.environ["UPDATER"] == "true":
+              conf["plugins"] = {"updater": {"pubkey": os.environ["PUBKEY"],
+                                             "endpoints": [os.environ["ENDPOINT"]],
+                                             "windows": {"installMode": "passive"}}}
+          open(sys.argv[1], "w", encoding="utf-8").write(json.dumps(conf))
+          EOF
+      - name: Build and bundle
+        working-directory: integrations/quenching-desktop/src-tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # linuxdeploy without FUSE, and without the strip that fails on .relr.dyn binaries.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          NO_STRIP: "true"
+        run: npx --no-install tauri build --ci --bundles "${{ matrix.bundles }}" --config "$RUNNER_TEMP/release.conf.json"
+      - name: Gather the artifacts
+        run: |
+          bundle=integrations/quenching-desktop/src-tauri/target/release/bundle
+          mkdir -p out
+          shopt -s nullglob
+          for f in "$bundle"/appimage/*.AppImage "$bundle"/appimage/*.AppImage.sig \
+                   "$bundle"/deb/*.deb "$bundle"/nsis/*-setup.exe "$bundle"/nsis/*-setup.exe.sig; do
+            cp "$f" out/
+          done
+          ls -la out
+          test -n "$(ls out)"
+      # The release executable and the `portable` marker, which turns the self-update off.
+      - name: Portable zip
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "portable"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item integrations/quenching-desktop/src-tauri/target/release/quenching-desktop.exe $stage
+          New-Item -ItemType File (Join-Path $stage "portable") | Out-Null
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath "out/quenching_$($env:VERSION)_x64-portable.zip"
+      - name: Prove the per-user install (no administrator)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem out/*-setup.exe).FullName
+          $portable = (Get-ChildItem out/*-portable.zip).FullName
+          ./integrations/quenching-desktop/scripts/prove-no-admin.ps1 -Installer $installer -Portable $portable
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: out/
+          if-no-files-found: error
+
+  assemble:
+    name: Assemble the manifests
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
+      - name: latest.json and SHA256SUMS
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          python3 integrations/quenching-desktop/scripts/release_manifests.py --artifacts dist \
+            --version "$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --notes "quenching $VERSION — see CHANGELOG.md."
+          ls -la dist
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-${{ needs.plan.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+
+  # The only job that writes, and only on a tag.
+  publish:
+    name: Attach to the tag's release
+    needs: [plan, assemble]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-${{ needs.plan.outputs.version }}
+          path: dist
+      - name: Create the release when absent, then upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.version }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+                 --title "quenching $TAG" --notes "quenching $TAG. The desktop app installers are attached; see CHANGELOG.md."
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
