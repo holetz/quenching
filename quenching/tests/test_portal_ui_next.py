@@ -131,5 +131,48 @@ class Client(unittest.TestCase):
         self.assertIn("LROW", human)
 
 
+
+class ModulesPage(unittest.TestCase):
+    """`#/modules` (M9): the only file of the new interface that writes, and only the deploy."""
+    JS = read("deploy.js")
+
+    def test_the_page_is_served_linked_from_the_menu_and_loaded_before_the_shell(self):
+        html = read("index.html")
+        self.assertIn('href="#/modules" data-view="modules"', html)
+        self.assertLess(html.index("/ui/deploy.js"), html.index("/ui/ui.js"))
+        self.assertIn('href="/ui/deploy.css"', html)
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        for name in ("deploy.js", "deploy.css"):
+            with self.subTest(name=name):
+                status, headers, body = portal.handle("GET", f"/ui/{name}", HOST)
+                self.assertEqual((status, body), (200, (UI / name).read_bytes()))
+
+    def test_it_registers_the_view_the_shell_routes_to(self):
+        self.assertIn("window.QUIViews.modules = view", self.JS)
+        shell = read("ui.js")
+        self.assertIn("ROUTES[route.view] || extraView(route.view)", shell)
+        self.assertIn("window.QUIViews", shell)
+
+    def test_it_reads_the_plan_and_writes_only_the_confirmed_deploy(self):
+        self.assertIn('api("modules")', self.JS)
+        self.assertIn('"deploy-plan?modules="', self.JS)
+        self.assertEqual(self.JS.count('method: "POST"'), 1)
+        self.assertIn('request(base(), "deploy", { modules: selection(), planId: plan.planId })', self.JS)
+        self.assertIn('"sp-deploy-plan-changed"', self.JS)
+        self.assertEqual(set(re.findall(r'request\(base\(\), "([^"?]+)', self.JS)), {"deploy-plan", "deploy"})
+        self.assertEqual(re.findall(r'\bapi\("([^"]+)"', self.JS), ["modules"])
+
+    def test_it_builds_no_html_keeps_no_token_and_no_flag_that_skips_a_refusal(self):
+        for needle in ("innerHTML", "insertAdjacentHTML", "document.write", "X-Quenching-Token",
+                       "sessionStorage", "localStorage", 'setAttribute("style"', "force",
+                       "allow-regress", "allowRegress", "prune", "remove:"):
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+    def test_the_stylesheet_reads_only_variables_ui_css_declares(self):
+        declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
+        used = set(re.findall(r"var\(--([\w-]+)", read("deploy.css")))
+        self.assertEqual(sorted(used - declared), [])
+
 if __name__ == "__main__":
     unittest.main()
