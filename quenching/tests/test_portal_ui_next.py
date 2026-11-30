@@ -174,5 +174,46 @@ class ModulesPage(unittest.TestCase):
         used = set(re.findall(r"var\(--([\w-]+)", read("deploy.css")))
         self.assertEqual(sorted(used - declared), [])
 
+FORBIDDEN = ("innerHTML", "insertAdjacentHTML", "document.write", "X-Quenching-Token", "sessionStorage",
+             "localStorage", 'setAttribute("style"', "force", "allow-regress", "allowRegress")
+
+
+class WritePages(unittest.TestCase):
+    """`#/capture`, `#/reorder`, `#/push` (M7): each page calls only its own verb."""
+    JS = read("write.js")
+
+    def test_the_pages_are_served_linked_from_the_menu_and_loaded_before_the_shell(self):
+        html = read("index.html")
+        for view in ("capture", "reorder", "push"):
+            self.assertIn(f'href="#/{view}" data-view="{view}"', html)
+            self.assertIn(f"window.QUIViews.{view} = {view}", self.JS)
+        self.assertLess(html.index("/ui/write.js"), html.index("/ui/ui.js"))
+        self.assertIn('href="/ui/write.css"', html)
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        for name in ("write.js", "write.css"):
+            with self.subTest(name=name):
+                status, headers, body = portal.handle("GET", f"/ui/{name}", HOST)
+                self.assertEqual((status, body), (200, (UI / name).read_bytes()))
+
+    def test_each_page_writes_only_its_verb(self):
+        self.assertEqual(self.JS.count('method: "POST"'), 1)
+        for call in ('request(base(), "capture", body)', 'request(base(), "reorder", { order:',
+                     'request(base(), "push", {})'):
+            self.assertIn(call, self.JS)
+        self.assertEqual(set(re.findall(r'request\(base\(\), "([^"?]+)"', self.JS)),
+                         {"config", "capture", "reorder", "push"})
+        self.assertNotRegex(self.JS, r'drop\s*:')
+
+    def test_it_builds_no_html_and_keeps_no_token(self):
+        for needle in FORBIDDEN:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+    def test_the_stylesheet_reads_only_variables_ui_css_declares(self):
+        declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
+        used = set(re.findall(r"var\(--([\w-]+)", read("write.css")))
+        self.assertEqual(sorted(used - declared), [])
+
+
 if __name__ == "__main__":
     unittest.main()
