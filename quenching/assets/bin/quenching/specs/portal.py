@@ -52,7 +52,7 @@ import time
 from argparse import Namespace
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from quenching.common.dates import today
 from quenching.common.lent import borrow
@@ -239,7 +239,9 @@ class Portal:
                 return _error(405, "sp-portal-method", "static files are read-only")
             if path in ("/", "/index.html") and not self.check_token(headers):
                 if method == "GET" and self.redeem_nonce((query.get("nonce") or [None])[0]):
-                    return 303, {"Location": "/", "Set-Cookie": self.cookie(),
+                    project = (query.get("p") or [None])[0]
+                    where = "/?" + urlencode({"p": project}) if project else "/"
+                    return 303, {"Location": where, "Set-Cookie": self.cookie(),
                                  "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}, b""
                 return _error(401, "sp-portal-token", f"open the URL `{self.serve_cmd}` printed")
             return self._static(path)

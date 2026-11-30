@@ -514,6 +514,11 @@ class Security(PortalCase):
         self.assertEqual(self.portal.handle("GET", f"/?nonce={nonce}", HOST)[0], 401)
         self.assertEqual(self.portal.handle("GET", "/?nonce=wrong", HOST)[0], 401)
 
+    def test_the_redirect_keeps_the_requested_project_and_nothing_else(self):
+        status, headers, _ = self.portal.handle(
+            "GET", f"/?nonce={self.portal.nonce}&p=a%20b&x=1", HOST)
+        self.assertEqual((status, headers["Location"]), (303, "/?p=a+b"))
+
     def test_the_client_keeps_no_token(self):
         js = (portal_mod.static_dir() / "app.js").read_text(encoding="utf-8")
         for needle in ("X-Quenching-Token", "sessionStorage", "?token", 'get("token")'):
