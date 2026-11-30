@@ -148,14 +148,15 @@ class Gates(CentralCase):
         self.assertEqual(len(self.backends["alpha"].docs), 2)
 
     def test_the_central_redirect_keeps_the_project_the_app_asked_for(self):
-        status, headers, _ = self.central.handle(
+        status, _, body = self.central.handle(
             "GET", f"/?nonce={self.central.nonce}&p=alpha", HOST)
-        self.assertEqual((status, headers["Location"]), (303, "/?p=alpha"))
+        self.assertEqual(status, 200)
+        self.assertIn(b'url=/?p=alpha">', body)
 
     def test_the_nonce_trades_once_for_the_cookie(self):
         nonce = self.central.nonce
         status, headers, _ = self.central.handle("GET", f"/?nonce={nonce}", HOST)
-        self.assertEqual(status, 303)
+        self.assertEqual(status, 200)
         self.assertIn("HttpOnly; SameSite=Strict; Path=/", headers["Set-Cookie"])
         self.assertEqual(self.central.handle("GET", f"/?nonce={nonce}", HOST)[0], 401)
         cookie = {**HOST, "Cookie": f"{portal_mod.COOKIE_NAME}={TOKEN}"}
