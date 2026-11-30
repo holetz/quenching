@@ -23,3 +23,5 @@ tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2"
 # A second launch hands its arguments to the running instance and exits.
 tauri-plugin-single-instance = "2"
+# Updates from the GitHub releases, checked against the minisign key the release build injects.
+tauri-plugin-updater = "2.12"
