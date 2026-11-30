@@ -31,8 +31,15 @@ pub enum Status {
 /// What `cq portal serve --json` printed: the bound URL, or a refusal.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ServeOutput {
-    Ready { url: String, raw: String },
-    Refused { code: String, message: String, raw: String },
+    Ready {
+        url: String,
+        raw: String,
+    },
+    Refused {
+        code: String,
+        message: String,
+        raw: String,
+    },
 }
 
 /// The `cq` to run: `QUENCHING_CQ` when set, else the first launcher on `PATH` —
@@ -315,8 +322,14 @@ mod tests {
         let (a, b) = (temp_dir("a"), temp_dir("b"));
         std::fs::write(b.join("cq"), "").unwrap();
         let path = std::env::join_paths([&a, &b]).unwrap();
-        assert_eq!(resolve_cq(None, Some(path.clone()), false), Some(b.join("cq")));
-        assert_eq!(resolve_cq(Some(OsString::new()), Some(path), false), Some(b.join("cq")));
+        assert_eq!(
+            resolve_cq(None, Some(path.clone()), false),
+            Some(b.join("cq"))
+        );
+        assert_eq!(
+            resolve_cq(Some(OsString::new()), Some(path), false),
+            Some(b.join("cq"))
+        );
         std::fs::remove_dir_all(&a).unwrap();
         std::fs::remove_dir_all(&b).unwrap();
     }
@@ -326,7 +339,10 @@ mod tests {
         let dir = temp_dir("win");
         std::fs::write(dir.join("cq.cmd"), "").unwrap();
         let path = std::env::join_paths([&dir]).unwrap();
-        assert_eq!(resolve_cq(None, Some(path.clone()), true), Some(dir.join("cq.cmd")));
+        assert_eq!(
+            resolve_cq(None, Some(path.clone()), true),
+            Some(dir.join("cq.cmd"))
+        );
         assert_eq!(resolve_cq(None, Some(path), false), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -341,7 +357,9 @@ mod tests {
         let text = "{\n  \"ok\": true,\n  \"url\": \"http://127.0.0.1:4000/?nonce=x\",\n  \"port\": 4000\n}\n";
         assert_eq!(parse_serve_output("{\n  \"ok\": true,\n"), None);
         match parse_serve_output(text) {
-            Some(ServeOutput::Ready { url, .. }) => assert_eq!(url, "http://127.0.0.1:4000/?nonce=x"),
+            Some(ServeOutput::Ready { url, .. }) => {
+                assert_eq!(url, "http://127.0.0.1:4000/?nonce=x")
+            }
             other => panic!("unexpected {other:?}"),
         }
     }
