@@ -246,8 +246,11 @@ and discuss under. The spec on the branch stays the source of truth.
   on the branch or in `.agents/quenching.json`. An absent provider is `github` when the remote is
   GitHub and `none` otherwise.
 - **Identity.** With a provider, the card is created first, in one request, and its native number
-  is the spec ID. A pending spec that conflicts with the remote refuses the creation before the
-  card exists; any refusal after the card was created names it as an orphan to close by hand.
+  is the spec ID. When the store already holds that number (a legacy archived spec), the spec
+  takes the counter's next free ID instead, the `card: {number}` record keeps the card's number,
+  and the card is rewritten at once to point at that spec; every later transition updates the
+  number the record names. A pending spec that conflicts with the remote refuses the creation before the
+  card exists; any other refusal after the card was created names it as an orphan to close by hand.
   **Capturing is a local write, sending is the sync:** `cq specs new` on the `git` backend lands the
   document and the counter in the clone's pending commit, with no push, so a creation costs no
   network beyond the card request and a fetch when the cache expired. The id is allocated over the

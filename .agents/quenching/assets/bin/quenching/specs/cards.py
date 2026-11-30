@@ -95,6 +95,14 @@ def card_state(info: dict, members: list[dict] | None = None) -> dict:
                       "total": len(rows)}}
 
 
+def card_number(info: dict) -> int:
+    """The tracker number of a spec's card: its `card.number` record when the store gave the spec
+    another id (the card's number was already a spec), the spec id otherwise."""
+    rec = (info.get("frontmatter") or {}).get("card")
+    number = str(rec.get("number") or "").strip() if isinstance(rec, dict) else ""
+    return int(number) if number.isdigit() else int(info["id"])
+
+
 def spec_path(phase: str, spec_id) -> str:
     return f"specs/{'archive/' if phase == 'archive' else ''}{spec_id}.md" \
         if spec_id else f"specs/{'archive/' if phase == 'archive' else ''}<id>.md"
@@ -147,11 +155,6 @@ class CardClient:
         """`{title, body}` of an existing card, refusing anything that is not a plain item."""
         raise NotImplementedError
 
-    def peek_next_number(self) -> int | None:
-        """Best effort: the number the tracker will give the NEXT card, or None when it cannot be
-        known cheaply. Only ever used to refuse a capture BEFORE a card is created."""
-        return None
-
     def close_orphan(self, number: int) -> bool:
         """Best effort: close a card whose spec was never written. True when it was closed."""
         return False
@@ -167,7 +170,7 @@ class GitHubCard(CardClient):
     def _link(self, state: dict, number: int | None) -> tuple[str, str]:
         base = f"https://github.com/{self.repo}"
         if number:
-            path = spec_path(state["phase"], number)
+            path = spec_path(state["phase"], state.get("id") or number)
             return f"{base}/blob/{STORE_BRANCH}/{path}", path
         return f"{base}/tree/{STORE_BRANCH}/specs", "specs/<this card's number>.md"
 
@@ -195,23 +198,6 @@ class GitHubCard(CardClient):
             raise BackendRefusal({"code": "sp-gh-bad-response", "exit": 2,
                                   "message": "GitHub created the card but returned no number"})
         return number
-
-    def peek_next_number(self) -> int | None:
-        # Issues and pull requests share one counter and the listing is newest first, so the
-        # highest number is the first row of `state=all`.
-        try:
-            rows = self._api("reading the newest issue number", "-X", "GET",
-                             f"repos/{self.repo}/issues?state=all&per_page=1")
-        except BackendRefusal:
-            return None
-        if not isinstance(rows, list):
-            return None
-        if not rows:
-            return 1
-        try:
-            return int((rows[0] or {}).get("number") or 0) + 1 or None
-        except (TypeError, ValueError):
-            return None
 
     def close_orphan(self, number: int) -> bool:
         try:
@@ -301,7 +287,8 @@ class AzureCard(CardClient):
         return argv
 
     def _body(self, state: dict, number: int | None) -> str:
-        path = spec_path(state["phase"], number) if number else "specs/<this item's id>.md"
+        path = (spec_path(state["phase"], state.get("id") or number) if number
+                else "specs/<this item's id>.md")
         return render_card_body(state, None, f"branch {STORE_BRANCH}, {path}", fmt="html")
 
     def _relations(self, number: int) -> list[dict]:

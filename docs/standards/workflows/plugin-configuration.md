@@ -256,9 +256,9 @@ one version; it is never seeded, never read and never refused.
 `delivery.provider` is read by `delivery/config.py`; `specs.artifactLanguage`, `specs.card` and
 `specs.cardAt` by `specs/config.py` (the last three may also sit on the `quenching` branch).
 The card client is resolved from that configuration on every capture, never kept for the life of
-the process, so `specs.card.provider: none` takes effect at once. A capture whose tracker number
-would collide with an existing spec id refuses with `sp-card-id-collision` before any card is
-created; the remedy is `specs.card.provider: none` or adopting an issue with `--card <n>`.
+the process, so `specs.card.provider: none` takes effect at once. A card created for a capture
+whose spec write is then refused is closed as not planned (best effort, GitHub only); when the
+close fails the refusal names the orphan card.
 
 ## The `shared.gitIdentity` block
 
