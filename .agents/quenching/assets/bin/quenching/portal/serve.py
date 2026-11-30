@@ -23,13 +23,16 @@ from urllib.parse import quote, unquote, urlsplit
 from quenching.common.lent import borrow
 from quenching.common.output import OK, emit, refuse
 from quenching.common.version import VERSION
-from quenching.portal import registry
+from quenching.portal import compat, registry
 from quenching.portal.registry import PortalRefusal
 
 SPECS = "portal.specs"
 WORKTREES = "portal.worktrees"
 PREFIX = "/p/"
 EVENTS = "/api/events"
+# The `POST` routes a project of another major still accepts: the confirmed deploy is what
+# updates its version, and the chat runs a read-only `claude -p` that writes nothing.
+OPEN_ROUTES = ("deploy", "chat")
 EVENT_TICK_S = 2.0
 KEEPALIVE_S = 15.0
 SLOT = re.compile(r"-slot-\d+$")
@@ -128,6 +131,15 @@ class Central:
                 return error(404, "portal-unknown-project", f"no registered project {unquote(name)!r}")
             if not rest.startswith("api/"):
                 return error(404, "sp-portal-not-found", f"no such route: {path}")
+            if method == "POST" and rest.removeprefix("api/").strip("/") not in OPEN_ROUTES:
+                state = compat.check(portal.root)
+                if state["compatible"] is False:
+                    return error(409, "portal-project-incompatible",
+                                 f"{unquote(name)!r} carries quenching {state['installedVersion']}"
+                                 f" and this app is {state['version']}: its major differs, so "
+                                 f"nothing is written to it; {state['offer']}",
+                                 installedVersion=state["installedVersion"],
+                                 version=state["version"], offer=state["offer"])
             query = f"?{parts.query}" if parts.query else ""
             return portal.handle(method, f"/{rest}{query}", headers, body)
         route = path.rstrip("/")
@@ -153,6 +165,7 @@ class Central:
         trees = self.list_worktrees(root) or [{"path": root, "branch": None, "main": True}]
         return {"name": project["name"], "path": root,
                 "prefix": f"{PREFIX}{quote(project['name'], safe='')}",
+                **{k: v for k, v in compat.check(root).items() if k != "offer"},
                 "worktrees": [{**{k: w.get(k) for k in ("path", "branch", "main")},
                                "slot": bool(SLOT.search(os.path.basename(w["path"]))),
                                "locked": _locked(w["path"])} for w in trees]}

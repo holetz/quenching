@@ -86,7 +86,8 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   by `list_worktrees`, never through `git`. Registry entries that resolve to the same git common dir
   collapse into the first (a registered worktree is its repository's worktree, not a project), and
   each worktree carries `slot` (its folder is named `<repo>-slot-<n>`) and `locked` (git's `locked`
-  file exists for it), read as files;
+  file exists for it), read as files. It also carries `compatible`, `installedVersion` and
+  `version` (§The version block);
 - `GET /api/projects` also returns `recent`, the served names by recent use. `POST /api/recent
   {project}` marks one as used (an unknown name is a 404 `portal-unknown-project`) and `POST
   /api/projects {path}` registers the repository holding a folder (`registry.add`; a non-repository is
@@ -105,6 +106,8 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   time a project's ref signature (`Portal.change_token`, no network) moves, and a `: keepalive`
   comment every 15 s; a project whose backend keeps no signature never emits `change`. It is the
   push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`;
+- a `POST` under `/p/<name>/api/` to a project whose installed major differs from the app's is
+  refused before the project's `Portal` sees it (§The version block);
 - `/p/<name>/api/<route>` (token required) strips the prefix and hands the request, query string
   included, to that project's `Portal`, which applies every gate of its own; an unregistered name
   is a 404 `portal-unknown-project`, and a non-API path under a prefix is a 404.
@@ -130,7 +133,7 @@ The desktop shell and `cq app open` read this file.
 GET: `/api/config`, `/api/specs`, `/api/specs/<id>`, `/api/search`, `/api/epics`, `/api/human`, `/api/schedule`, `/api/settings`, `/api/modules`, `/api/deploy-plan`, `/api/docs`; static assets
 under `/`. With `--sessions` only, also `GET /api/sessions`; without the flag it is a 404
 (`sp-portal-not-found`) like any unknown route, and `/api/config` reports `sessions: false`. POST: `/api/capture`, `/api/section`, `/api/approve`, `/api/reorder`,
-`/api/discovery`, `/api/push`, each delegating to the CLI's own verb so CAS and refusals are the
+`/api/discovery`, `/api/push`, `/api/settings` (§The settings route), each delegating to the CLI's own verb so CAS and refusals are the
 terminal's, and `/api/deploy`, delegating to `cq deploy`'s own `main` (§The deploy route).
 
 The read payloads the page consumes are fixed field by field:
@@ -188,7 +191,7 @@ The read payloads the page consumes are fixed field by field:
   terminal to rebase, or `cq specs push --drop <id>` for the named specs. The portal never resolves a
   stale write on its own and never offers `--drop`.
 - No new POST route enters without a human decision; `/api/chat` (epic 1810), `/api/push`
-  (D1 A, 30/10/2026) and `/api/deploy` (D4 of epic 732, 29/11/2026) are the three decided. Reading more is a GET over the same store.
+  (D1 A, 30/10/2026), `/api/deploy` (D4 of epic 732, 29/11/2026) and `/api/settings` (D4, 30/11/2026) are the four decided. Reading more is a GET over the same store.
 - A GET request starts no process beyond the read the store backend already makes (on the git backend, `git` reading the `quenching` branch), and never calls `gh`.
 - A POST request writes to the store through the CLI's own verb. On the git backend a write lands in the clone's local pending commit and reaches the remote only at the next sync point; a capture is a local write too, so every route, `/api/capture` included, stays local until a code push, a PR, `cq specs push` or `POST /api/push`. `cmd_serve` starts with `GIT_TERMINAL_PROMPT=0`, so a push without usable credentials fails with an error instead of blocking the server on a prompt. Every write route goes through the backend's write path, and with a card provider configured (`card: {provider: github}`) that path reaches `gh`: it creates the card on capture (`cmd_new` → `resolve_card_client`) and, through `_card_transitions` in the git backend at the sync, updates it when the `lifecycle_key` changed between the remote tip and the pushed commit (title, board state, phase, labels or tags). Which routes trigger it follows from that mechanism, not from a list. This describes what exists; it grants nothing new.
 - The portal's reads see the clone's pending writes: the backend's one-second tip memo holds the pending ref beside the remote tip, so a write made by another process of the clone is read once that memo and the portal's own snapshot TTL expire.
@@ -226,6 +229,37 @@ project's root, and only the plan the human saw:
 - It keeps every POST gate (token, `Origin`, `application/json`, `MAX_BODY`) and `writes_enabled`,
   so `--read-only` refuses it with `403 sp-read-only`. It never commits or pushes what the deploy
   wrote.
+
+## The version block
+
+Decision D14 of epic 732: the app's `cq` serves a project only when the major part of the
+project's `.agents/quenching/VERSION` equals its own (`quenching/portal/compat.py`). Under
+`cq portal serve`, `Central.handle` refuses every `POST` to `/p/<name>/api/<route>` of a project
+whose major differs, older or newer, with `409 portal-project-incompatible`, carrying
+`installedVersion`, `version` and an `offer`: update the project through `POST /api/deploy` when it
+is older, update the app when it is newer. Reads stay open. Two routes pass, by name
+(`serve.OPEN_ROUTES`): `deploy`, because the confirmed deploy is what updates the version, and
+`chat`, which writes nothing. A new write route is covered without code of its own. A project with
+no readable `X.Y.Z` there (never deployed) has nothing to compare: `compatible` is `null` and
+nothing is refused. `cq specs serve`, which has no app, does not apply the block.
+
+## The settings route
+
+`POST /api/settings` (decision D4 of epic 732, spec 569) runs `cq config set|unset` in process
+(`portal_settings.write_payload`), so the registry's validation, the scope rule and the layer files
+are the CLI's own:
+
+- The body is `{key, layer, action, value, confirm}`: `layer` is `project` or `local` (`400
+  sp-settings-bad-layer` otherwise; `user` and `branch` stay in the terminal), `action` is `set`
+  (default, `value` required) or `unset`.
+- Without `confirm: true` the answer is the preview, the CLI's payload with `dryRun: true` and
+  `previous`, `value`, `path` and `changed`, and nothing is written, not even `.git/info/exclude`.
+  With it the key is written, and the layer file is the only thing that moves.
+- A request the human can fix is `400` (`cq-config-key-unknown`, `cq-config-value-invalid`,
+  `cq-config-scope-project`); a state conflict (`cq-config-unparseable`,
+  `cq-config-provider-not-file`) is `409`, and the unreadable file is left as it was.
+- It keeps every POST gate and `writes_enabled`, so `--read-only` is `403 sp-read-only`, and it
+  never commits or pushes the file it wrote.
 
 ## Security guarantees
 
@@ -300,6 +334,12 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   project is `?p=`, else the latest used, else the first. The tray's **Projetos recentes** submenu
   (`recents.rs`, rebuilt only when the list changes) shows the window and runs `window.QUI.switchProject`
   in the page.
+- **Configuração page.** `ui/settings.js` (and `ui/settings.css`) registers `settings`
+  (`#/settings`): the keys of `GET /api/settings` by category with their effective value and source,
+  and, for an editable key, a layer (`project`, or `local` when the key's scope allows it), the
+  value, "Ver prévia" (a `POST /api/settings` without `confirm`), and "Confirmar e gravar", enabled
+  only after a preview that changes something and sending the same body with `confirm: true`
+  (§The settings route). A refusal is shown with its message and remedy.
 - **Write pages (M7).** `ui/write.js` registers `capture` (`#/capture`: title, problem and size →
   `POST /api/capture`), `reorder` (`#/reorder`: the ranking with up/down buttons, "Salvar ordem" sends
   the whole id list to `POST /api/reorder`) and `push` (`#/push`: the pending writes of `GET /api/specs`

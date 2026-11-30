@@ -290,6 +290,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/bench.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/compat.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/registry.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/serve.py": "source",
@@ -635,6 +637,10 @@
     ".agents/quenching/assets/portal/ui/index.html": "source",
 
     ".agents/quenching/assets/portal/ui/sessions.js": "source",
+
+    ".agents/quenching/assets/portal/ui/settings.css": "source",
+
+    ".agents/quenching/assets/portal/ui/settings.js": "source",
 
     ".agents/quenching/assets/portal/ui/switcher.css": "source",
 

@@ -28,6 +28,9 @@ SECURITY
   `claude -p` (`quenching.specs.chat`) in a worktree of this project, one job at a time, and
   `GET /api/chat/<job>` polls its projected events. It writes nothing to the store, so it is
   outside `writes_enabled`, but it keeps every other POST gate (token, Origin, JSON, size).
+* `POST /api/settings` (decision D4 of epic 732) runs `cq config set|unset` over this root on the
+  `project` or `local` layer only; without `confirm: true` it is a preview that writes nothing
+  (`portal_settings.write_payload`).
 * `POST /api/deploy` (decision D4 of epic 732) runs `cq deploy --write` over this root only for
   the plan whose `planId` the page confirmed, one deploy at a time per process, and never with
   `--force`, `--allow-regress`, `--prune-legacy` or `--remove` (`portal_modules.deploy_payload`).
@@ -75,7 +78,7 @@ from quenching.specs.parse.records import spec_records
 from quenching.specs.parse.sections import ready_report, section_state
 from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
-from quenching.specs.portal_settings import settings_payload
+from quenching.specs.portal_settings import settings_payload, write_payload
 from quenching.specs.parse.tasks import task_progress
 from quenching.specs.schema import canonical_headings
 
@@ -678,7 +681,7 @@ class Portal:
     def _post(self, route: str, data: dict):
         handlers = {"capture": self._capture, "section": self._section, "approve": self._approve,
                     "reorder": self._reorder, "discovery": self._discovery, "push": self._push,
-                    "deploy": self._deploy}
+                    "deploy": self._deploy, "settings": self._settings}
         handler = handlers.get(route)
         if handler is None:
             return _error(404, "sp-portal-not-found", f"no such route: /api/{route}")
@@ -774,6 +777,11 @@ class Portal:
         """Publish every pending write in one gesture, the same verb the CLI runs. `--drop`
         stays on the terminal: a stale write surfaces as a 409 instead of discarding work."""
         return self._verb(cmd_push, {"drop": None})
+
+    def _settings(self, data: dict):
+        """Decision D4 of epic 732: `cq config set|unset` on the project or local layer; a
+        preview unless the page sent `confirm: true`."""
+        return _json(*write_payload(self.root, data, _STDIO_LOCK))
 
     def _deploy(self, data: dict):
         """Decision D4 of epic 732: write the deploy plan the human confirmed by its `planId`,

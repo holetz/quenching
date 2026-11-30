@@ -164,6 +164,62 @@ class Gates(CentralCase):
         self.assertEqual((status, json.loads(out)["code"]), (403, "sp-read-only"))
 
 
+class Compatibility(CentralCase):
+    """Decision D14 of epic 732: a 7.x and an 8.x project registered together under an 8.x app."""
+
+    def setUp(self):
+        super().setUp()
+        from quenching.common.version import VERSION
+        self.mine = int(VERSION.split(".")[0])
+        for name, major in (("alpha", self.mine - 1), ("beta b", self.mine)):
+            root = pathlib.Path(self.central.portals[name].root)
+            (root / ".agents" / "quenching").mkdir(parents=True)
+            (root / ".agents" / "quenching" / "VERSION").write_text(f"{major}.4.0\n")
+
+    def write(self, name, route, data):
+        return self.call("POST", f"{self.prefix(name)}/api/{route}", JSON, data)
+
+    def test_the_current_major_writes_and_the_old_one_is_refused_with_the_update_offer(self):
+        status, body = self.write("beta b", "capture", {"title": "New8", "problem": "p"})
+        self.assertEqual(status, 200, body)
+        before = dict(self.backends["alpha"].docs)
+        refusals = [self.write("alpha", "capture", {"title": "New7", "problem": "p"}),
+                    self.write("alpha", "section", {"spec": "1", "heading": "Problem", "body": "x"}),
+                    self.write("alpha", "settings", {"key": "shared.ci.enforce", "layer": "project",
+                                                     "value": "always", "confirm": True})]
+        for status, body in refusals:
+            self.assertEqual((status, body["code"]), (409, "portal-project-incompatible"), body)
+            self.assertEqual(body["installedVersion"], f"{self.mine - 1}.4.0")
+            self.assertIn("update the project", body["offer"])
+        self.assertEqual(self.backends["alpha"].docs, before)
+        self.assertNotEqual(self.write("beta b", "settings", {})[1].get("code"),
+                            "portal-project-incompatible")
+
+    def test_the_confirmed_deploy_and_the_chat_pass_the_block(self):
+        for route in ("deploy", "chat"):
+            body = self.write("alpha", route, {})[1]
+            self.assertNotEqual(body.get("code"), "portal-project-incompatible", route)
+
+    def test_reads_stay_open_and_projects_carry_the_mark(self):
+        self.assertEqual(self.call("GET", "/p/alpha/api/specs")[0], 200)
+        rows = {p["name"]: p for p in self.call("GET", "/api/projects")[1]["projects"]}
+        self.assertIs(rows["alpha"]["compatible"], False)
+        self.assertIs(rows["beta b"]["compatible"], True)
+        self.assertEqual(rows["alpha"]["installedVersion"], f"{self.mine - 1}.4.0")
+
+    def test_a_newer_project_is_refused_and_a_project_without_version_is_not(self):
+        (pathlib.Path(self.central.portals["beta b"].root) / ".agents" / "quenching" / "VERSION"
+         ).write_text(f"{self.mine + 1}.0.0\n")
+        body = self.write("beta b", "capture", {"title": "x", "problem": "y"})[1]
+        self.assertEqual(body["code"], "portal-project-incompatible")
+        self.assertIn("update the app", body["offer"])
+        (pathlib.Path(self.central.portals["beta b"].root) / ".agents" / "quenching" / "VERSION"
+         ).unlink()
+        self.assertEqual(self.write("beta b", "capture", {"title": "x", "problem": "y"})[0], 200)
+        rows = {p["name"]: p for p in self.call("GET", "/api/projects")[1]["projects"]}
+        self.assertIsNone(rows["beta b"]["compatible"])
+
+
 class Chat(CentralCase):
     def test_a_project_chat_runs_in_its_own_worktree_only(self):
         from test_specs_chat import install_fake
