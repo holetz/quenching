@@ -1198,7 +1198,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual("guard.sh", commands[0])
         own = [c for c in commands if ".agents/quenching/assets/hooks/" in c]
         self.assertEqual(1, len(own))  # one process runs every body of the matcher
-        self.assertTrue(own[0].endswith('" deny-claude-coauthor warn-git-add-all'), own[0])
+        self.assertTrue(own[0].endswith('" --deadline=25 deny-claude-coauthor warn-git-add-all'), own[0])
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
         for name in ("dispatch", "adopt-worktree", "deny-claude-coauthor", "warn-git-add-all"):
@@ -1234,7 +1234,7 @@ class Deploy(unittest.TestCase):
         self.assertIn("warn-git-add-all", self.hook_commands()[0])
         self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(1, len(self.hook_commands()))
-        self.assertTrue(self.hook_commands()[0].endswith('" deny-claude-coauthor'))
+        self.assertTrue(self.hook_commands()[0].endswith('" --deadline=25 deny-claude-coauthor'))
         self.assertFalse((self.target / ".agents/quenching/assets/hooks/warn-git-add-all.py").exists())
         code, _ = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
         self.assertEqual(0, code)
