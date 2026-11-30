@@ -35,7 +35,9 @@ MAX_REQUESTS = 100
 MARKETPLACE = "quenching"
 MARKETPLACE_SOURCE = "holetz/quenching"
 CLAUDE_PLUGINS = ("quenching-hud", "quenching-cache")
-VSCODE_EXTENSIONS = ("GitHub.copilot", "GitHub.copilot-chat")
+# GitHub.copilot is deprecated and folded into Copilot Chat; installing it drags an old
+# copilot-chat that a VS Code shipping the chat built in refuses to downgrade to.
+VSCODE_EXTENSIONS = ("GitHub.copilot-chat",)
 OPENCODE_NAMES = ("opencode.json", "opencode.jsonc", "config.json")
 VITRINE = "integrations/opencode-vitrine"
 DESKTOP_RELEASES = "https://github.com/holetz/quenching/releases/download"
@@ -474,6 +476,25 @@ def vscode_settings() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or home() / ".config") / "Code" / "User" / "settings.json"
 
 
+def vscode_builtin(code: str) -> set[str]:
+    """The `publisher.name` ids VS Code ships inside its install, which `--list-extensions` omits.
+
+    `code` sits in `<install>/bin/` (Windows, Linux) or `Resources/app/bin/` (macOS); the newer
+    Windows installer nests the app under a commit-named folder. No version is read or pinned."""
+    install = Path(code).resolve().parent.parent
+    found = set()
+    for pattern in ("resources/app/extensions/*/package.json", "*/resources/app/extensions/*/package.json",
+                    "extensions/*/package.json"):
+        for manifest in install.glob(pattern):
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict) and data.get("publisher") and data.get("name"):
+                found.add(f"{data['publisher']}.{data['name']}".lower())
+    return found
+
+
 def plan_vscode() -> list[dict]:
     out = []
     target = vscode_settings()
@@ -505,7 +526,7 @@ def plan_vscode() -> list[dict]:
         return out
     done = subprocess.run([code, "--list-extensions"], capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
-    have = {line.strip().lower() for line in done.stdout.splitlines()}
+    have = {line.strip().lower() for line in done.stdout.splitlines()} | vscode_builtin(code)
     missing = [name for name in VSCODE_EXTENSIONS if name.lower() not in have]
     if done.returncode != 0:
         out.append(action("vscode-extensions", "manual", "`code --list-extensions` failed"))

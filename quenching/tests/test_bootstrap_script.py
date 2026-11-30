@@ -220,6 +220,21 @@ class TheBootstrapScript(unittest.TestCase):
         settings = declared.home / ".config" / "Code" / "User" / "settings.json"
         self.assertEqual(100, json.loads(settings.read_text(encoding="utf-8"))["chat.agent.maxRequests"])
         self.assertIn("code --install-extension GitHub.copilot-chat", done.stdout)
+        self.assertNotIn("GitHub.copilot;", done.stdout)
+        self.assertNotIn("--install-extension GitHub.copilot\n", done.stdout)
+
+    def test_a_built_in_copilot_chat_counts_as_installed(self):
+        machine = self.machine([], vscode=True)
+        machine.fake("code")
+        # the stand-in `code` lives in <root>/bin, so <root> is its install, versioned as on Windows
+        extensions = machine.bin.parent / "0a1b2c3d4e" / "resources" / "app" / "extensions" / "copilot"
+        extensions.mkdir(parents=True)
+        (extensions / "package.json").write_text(
+            json.dumps({"publisher": "GitHub", "name": "copilot-chat", "version": "0.76.0"}), encoding="utf-8")
+        done = machine.run("--check")
+        self.assertIn("ok     vscode-extensions", done.stdout)
+        calls = machine.calls.read_text(encoding="utf-8").splitlines()
+        self.assertFalse([c for c in calls if "--install-extension" in c], calls)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the AppImage offer is the Linux half")
