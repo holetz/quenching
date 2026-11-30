@@ -127,6 +127,22 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         # than intercepting Skill calls. This assertion therefore proves declaration/stage order,
         # not runtime invocation order.
 
+    def test_conductor_lists_unused_skills_for_the_human(self):
+        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        applicability = align.split("### Applicability", 1)[1].split("### Authorization", 1)[0]
+        authorization = align.split("### Authorization", 1)[1].split("### Front:", 1)[0]
+        report = align.split("### Report", 1)[1].split("## Flow: status", 1)[0]
+        invariants = align.split("## Invariants", 1)[1]
+
+        probe = applicability.split("- **`components`**", 1)[1].split("- **`ops`**", 1)[0]
+        self.assertIn('components_read(verb="status")', probe)
+        self.assertIn("`sk-unused`", probe)
+        nothing = applicability.split("If all applicable fronts are conformant", 1)[1]
+        self.assertIn("`sk-unused`", nothing)
+        self.assertIn("`sk-unused`", authorization)
+        self.assertIn("`sk-unused`", report)
+        self.assertRegex(invariants, r"Never delete or retire a skill[^\n]*\n?[^\n]*`sk-unused`")
+
     def test_build_gates_catalog_and_glossary_qa(self):
         build = (ROOT / "skills" / "quenching-knowledge" / "references" / "documentation-build.md").read_text(
             encoding="utf-8"
