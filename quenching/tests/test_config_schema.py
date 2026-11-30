@@ -115,6 +115,18 @@ class Validation(unittest.TestCase):
         self.assertIsNotNone(validate("nope.key", 1)[1])
         self.assertEqual(validate("shared.sharedPaths", ["a"]), (["a"], None))
 
+    def test_the_branch_flow_keys_are_project_keys(self):
+        for key in ("shared.git.integrationBranch", "shared.git.releaseBranch",
+                    "shared.ci.integrationEnforce"):
+            with self.subTest(key=key):
+                self.assertEqual(REGISTRY[key]["scope"], "project")
+                self.assertIsNone(REGISTRY[key]["default"])
+        self.assertEqual(validate("shared.git.integrationBranch", "develop"), ("develop", None))
+        self.assertIsNotNone(validate("shared.ci.integrationEnforce", "sometimes")[1])
+        self.assertEqual([], unknown_leaves({"shared": {
+            "git": {"integrationBranch": "develop", "releaseBranch": "main"},
+            "ci": {"enforce": "required", "integrationEnforce": "off"}}}))
+
     def test_the_quota_band_keys(self):
         self.assertEqual(validate("shared.quota.intervalSeconds", 60), (60, None))
         self.assertIsNotNone(validate("shared.quota.intervalSeconds", 59)[1])

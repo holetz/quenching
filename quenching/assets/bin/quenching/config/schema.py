@@ -166,6 +166,26 @@ _k("shared.ci.enforce", "enum", CI["enforce"], "git", "project",
    ("Exigir CI verde", "required: todo check verde; when-present: PR sem check pode mergear; "
     "off: também com checks pendentes. Check vermelho nunca mergeia, e um valor relaxado exige "
     "o registro do gate da cabeça do PR, verde (gravado pelo verify_repo.sh)."), choices=list(CI_ENFORCE))
+_k("shared.ci.integrationEnforce", "enum", None, "git", "project",
+   "cq git pr merge, for a PR whose base is shared.git.integrationBranch",
+   ("Require green CI into integration", "enforce for a PR into the integration branch, whose "
+    "gate record may be affected; unset inherits shared.ci.enforce. A PR into the primary "
+    "always follows shared.ci.enforce and a full record."),
+   ("Exigir CI verde na integração", "enforce para PR contra a branch de integração, cujo "
+    "registro do gate pode ser affected; ausente herda shared.ci.enforce. PR para a primária "
+    "segue sempre shared.ci.enforce e registro full."), choices=list(CI_ENFORCE))
+_k("shared.git.integrationBranch", "string", None, "git", "project",
+   "cq git base and every caller of the base chain",
+   ("Integration branch", "Declared: every spec is cut from it and opens its PR against it, and "
+    "only /quenching-git promote carries it to the primary. Unset: the trunk flow."),
+   ("Branch de integração", "Declarada: toda spec é cortada dela e abre PR contra ela, e só o "
+    "/quenching-git promote a leva à primária. Ausente: o fluxo trunk."))
+_k("shared.git.releaseBranch", "string", None, "git", "project",
+   "cq git base, cq specs release and /quenching-git promote",
+   ("Primary branch", "Where a release lands; unset: origin/HEAD, then init.defaultBranch, then "
+    "main. Must differ from the integration branch."),
+   ("Branch primária", "Onde o release fica; ausente: origin/HEAD, depois init.defaultBranch, "
+    "depois main. Deve diferir da branch de integração."))
 # — Skills and components —
 _k("shared.components.usageWindowDays", "integer", 60, "components", "either",
    "cq components status",
