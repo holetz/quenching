@@ -103,6 +103,7 @@ chooses when the accumulation becomes a version.
 A consumer deploys from a release tag. The HUD's marketplace accepts a `ref` — branch, tag or
 commit — and resolves through the host's default branch in its absence; that default is now
 `develop`, which carries unpublished work under the version label of the last release. So every
-install instruction names the ref: `holetz/quenching@main` for what was published, or a release tag
-for one exact version. Whoever installs that way keeps receiving what `main` carries, without
+install instruction names the ref: `holetz/quenching#main` in `/plugin marketplace add` (and
+`holetz/quenching@main` in a `uvx git+…` source) for what was published, or a release tag for one
+exact version. Whoever installs that way keeps receiving what `main` carries, without
 touching anything.

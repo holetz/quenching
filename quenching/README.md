@@ -564,7 +564,8 @@ uvx --from "git+https://github.com/holetz/quenching@<tag>#subdirectory=quenching
 
 `<tag>` is a release tag such as `7.0.0` (list them with
 `git ls-remote --tags https://github.com/holetz/quenching`); a literal `<tag>` fails with
-`Git operation failed`. To upgrade an installed target, drop `--modules`: the recorded manifest
+`Git operation failed`. `holetz/quenching@main` installs the last release's tree; never omit the
+ref, because the repository's default branch is `develop`, which carries unreleased work. To upgrade an installed target, drop `--modules`: the recorded manifest
 keeps its modules, while `--modules core` narrows a wider install and deletes the rest.
 
 | Option | Values |

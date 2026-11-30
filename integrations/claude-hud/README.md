@@ -34,9 +34,12 @@ qualquer pasta. Sem `cq` alcançável (exceção ou exit 127) a faixa mostra `sp
 ## Instalação
 
 ```
-/plugin marketplace add holetz/quenching
+/plugin marketplace add holetz/quenching#main
 /plugin install quenching-hud@quenching
 ```
+
+O `#main` fixa o que foi publicado: a branch padrão do repositório é `develop`, que carrega trabalho
+ainda não lançado. Para uma versão exata, troque `main` por uma tag de release (`#7.0.0`).
 
 ## Verificação
 

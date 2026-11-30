@@ -214,11 +214,11 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   (legacy `CLAUDE.md`), pointing into `/docs/`. The term is not renamed.
 - [**Impeccable**](standards/architecture/design-front.md) — optional screen-craft consumer that
   reads generated `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json` artifacts.
-- [**Integration branch**](standards/git/branching.md) — under the develop/main flow, `develop`:
-  where every `plan/<id>-<handle>` merges at conclude. It accumulates as many specs as it likes with
-  nothing published; it only becomes public once the **Publication branch** takes its deliberate
-  merge. See that entry for the other half of the pair — and for the note that this repository no
-  longer runs the flow both halves describe.
+- [**Integration branch**](standards/git/branching.md) — the branch `shared.git.integrationBranch`
+  declares (`develop` in this repository): the base every `plan/<id>-<handle>` is cut from and
+  merges into at conclude, under the light CI and `shared.ci.integrationEnforce`. A spec is `done`
+  when it lands here; nothing is published until `/quenching-git promote` carries it to the
+  **Publication branch**. Absent, the repository runs the trunk flow and has no such branch.
 - [**Language declaration**](standards/agents/communication.md) — the single line on a repo's
 - [**Layer**](standards/architecture/proof-front.md) — a declared, disjoint slice of a test suite
   whose reach and wall-clock budget describe what kind of verification it provides.
@@ -318,9 +318,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   which every checker in this repo is blind to by construction: the selftest proves the key *works*.
 - [**Provider ID**](standards/architecture/spec-backend.md) — the tracker's own identifier for a
   spec — a GitHub issue number, an Azure Boards work-item ID — and **the spec's whole identity**.
-- [**Publication branch**](standards/git/branching.md) — under the develop/main flow, `main`: the
-  one branch that takes the deliberate `develop → main` merge, the one moment the version lockstep
-  moves and a tag is created.
+- [**Publication branch**](standards/git/branching.md) — the primary, `shared.git.releaseBranch`
+  (else `origin/HEAD → init.defaultBranch → main`; `main` here): under the integration flow it takes
+  only the promote PR from the **Integration branch**, under the full CI, and it is where `/release`
+  moves the version lockstep and creates the tag. Under the trunk flow it is also every spec's base.
 - **Published skeleton** — the OKF bundle the plugin SHIPS, at
   `quenching/assets/knowledge/`: index files plus a single leaf standard
   (`standards/agents/communication.md`).
