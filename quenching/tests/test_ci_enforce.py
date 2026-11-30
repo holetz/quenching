@@ -207,6 +207,49 @@ class TheGitHubMerge(Repo):
             self.assertNotIn("ciRelaxed", result)
 
 
+class ThePrBase(Repo):
+    """`integrationEnforce` and an `affected` record count only for a PR into the integration
+    branch, read from the provider; a PR into the primary never relaxes by inheritance."""
+
+    merge = TheGitHubMerge.merge
+
+    def flow(self, **ci_block):
+        doc = {"shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"},
+                          "ci": ci_block}}
+        (self.repo / ".agents" / "quenching.json").write_text(json.dumps(doc), encoding="utf-8")
+
+    def merge_into(self, base, state, scope="full"):
+        self.record("abc", 0, scope=scope)
+        with mock.patch.object(pull, "_base_ref", return_value=base):
+            return self.merge(state)
+
+    def test_integration_enforce_applies_only_into_the_integration_branch(self):
+        self.flow(enforce="required", integrationEnforce="when-present")
+        self.assertEqual((0, True), self.merge_into("develop", "none")[::2])
+        code, result, merged = self.merge_into("main", "none")
+        self.assertEqual((1, "no-checks", False), (code, result["reason"], merged))
+
+    def test_an_affected_record_proves_only_into_the_integration_branch(self):
+        self.flow(enforce="when-present")
+        code, result, merged = self.merge_into("develop", "none", scope="affected")
+        self.assertEqual((0, True), (code, merged))
+        self.assertEqual("develop", result["ciRelaxed"]["integrationBase"])
+        code, result, merged = self.merge_into("main", "none", scope="affected")
+        self.assertEqual((1, "gate-proof-required", False), (code, result["reason"], merged))
+
+    def test_an_unreadable_base_is_judged_as_the_primary(self):
+        self.flow(enforce="required", integrationEnforce="off")
+        code, result, merged = self.merge_into(None, "none", scope="affected")
+        self.assertEqual((1, "no-checks", False), (code, result["reason"], merged))
+
+    def test_a_bad_integration_value_falls_back_to_enforce_and_is_named(self):
+        self.flow(enforce="required", integrationEnforce="sometimes")
+        mode, warnings, scopes = ci.exigence(str(self.repo), "develop")
+        self.assertEqual(("required", ci.INTEGRATION_SCOPES), (mode, scopes))
+        self.assertTrue(any("integrationEnforce" in w for w in warnings))
+        self.assertEqual([], ci.read(str(self.repo))[1])
+
+
 class TheAzureMerge(Repo):
     def merge(self, policies, gate_exit=None, **flags):
         if gate_exit is not None:

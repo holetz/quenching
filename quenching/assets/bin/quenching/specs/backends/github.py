@@ -532,7 +532,7 @@ SPEC_LABEL_META = {
     "spec:approved":     ("0e8a16", "approved is recorded — the record's `by:` says whose word it was"),
     "spec:built":        ("5319e7", "the derived stage — task or Handoff work is under way"),
     "spec:reviewed":     ("fbca04", "a human read the whole branch diff"),
-    "spec:merged":       ("1d76db", "the branch merged into the integration branch"),
+    "spec:merged":       ("1d76db", "the branch merged into its base"),
 }
 
 
