@@ -343,6 +343,10 @@ _k("shared.mcp", "object", None, "ops", "project", "cq deploy",
    ("MCP registration", "Overrides the mount and the Python prefix of the MCP server deploy always registers; edit in the file."),
    ("Registro do MCP", "Sobrescreve o mount e o prefixo de Python do servidor MCP que o deploy sempre registra; edite no arquivo."))
 
+_k("shared.dispatch", "object", None, "ops", "project", "cq deploy",
+   ("Hook dispatcher", "The PreToolUse timeout of the hook dispatcher and the repository's own hook bodies it runs in the same process; edit in the file."),
+   ("Despachante de hooks", "O timeout do PreToolUse do despachante de hooks e os corpos de hook do próprio repositório que ele roda no mesmo processo; edite no arquivo."))
+
 _k("shared.projections", "strings", [], "ops", "project", "cq deploy",
    ("Client projections", "The client file families cq deploy writes from the same source; `github` writes `.github/agents/`, `.github/instructions/` and `.github/workflows/copilot-setup-steps.yml`, and seeds `REVIEW.md`."),
    ("Projeções por cliente", "As famílias de arquivos por cliente que o cq deploy escreve da mesma fonte; `github` escreve `.github/agents/`, `.github/instructions/` e `.github/workflows/copilot-setup-steps.yml`, e semeia o `REVIEW.md`."))
