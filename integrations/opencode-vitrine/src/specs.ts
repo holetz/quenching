@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process"
 import { createInterface } from "node:readline"
 import {
-  cqBinary, cqJson, cqJsonPartial, forgetBinaries, git, mainRoot, singleFlight, spawnArgs, type Launch,
+  cqBinary, cqJson, cqJsonPartial, forgetBinaries, git, mainRoot, runCq, singleFlight, spawnArgs, type Launch,
 } from "./cq.js"
 
 /** Uma linha de `cq specs list`, normalizada para a GUI. */
@@ -842,7 +842,16 @@ async function start(cwd: string): Promise<string> {
  * um portal novo em vez de reaproveitar uma URL já gasta — era isso que devolvia
  * `sp-portal-token` a partir do segundo clique.
  */
-export async function board(cwd: string): Promise<{ url: string }> {
+export async function board(cwd: string): Promise<{ url?: string; opened?: boolean }> {
+  // D13: com o app instalado o Board abre o app no projeto; sem o verbo ou sem o app, o navegador.
+  try {
+    const { launch: cq } = await cqBinary(cwd)
+    const root = (await mainRoot(cwd)) ?? cwd
+    const run = await runCq(cq, ["app", "open", "--project", root], cwd, 10_000)
+    if (run.code === 0) return { opened: true }
+  } catch {
+    // sem `cq app open`: cai no portal do navegador
+  }
   stop()
   return { url: await start(cwd) }
 }

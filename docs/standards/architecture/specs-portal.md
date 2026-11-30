@@ -271,13 +271,14 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 ## The new interface
 
 The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
-(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `switcher.js`, `switcher.css`), beside the current page, which
+(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `switcher.js`, `switcher.css`), beside the current page, which
 stays intact until the parity of M12. It needs no server code: `_static` serves any file under the
 assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
 data routes keep their token, so a page opened without the cookie reads a 401 and says so.
 
-- **Read-only, except the Módulos page and the switcher.** `ui.js` calls only GET routes (`projects`, `specs`, `specs/<id>`, `human`, `epics`,
-  `schedule`, `events`); no POST, no token in script, no storage. Writing is M7.
+- **`ui.js` stays read-only.** It calls only GET routes (`projects`, `specs`, `specs/<id>`, `human`, `epics`,
+  `schedule`, `events`); no POST, no token in script, no storage. Every write lives in a script of its own
+  (the Módulos page, the project switcher, the write pages and the detail actions below), each sending only its own verbs.
 - **Extra views.** A script loaded before `ui.js` registers `window.QUIViews[<name>]`; for a hash
   route `ui.js` does not own, it calls that view with `(route, {h, api, base})`, so the view's own
   writes stay in its own file and `ui.js` stays free of `POST`.
@@ -299,9 +300,23 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   project is `?p=`, else the latest used, else the first. The tray's **Projetos recentes** submenu
   (`recents.rs`, rebuilt only when the list changes) shows the window and runs `window.QUI.switchProject`
   in the page.
+- **Write pages (M7).** `ui/write.js` registers `capture` (`#/capture`: title, problem and size →
+  `POST /api/capture`), `reorder` (`#/reorder`: the ranking with up/down buttons, "Salvar ordem" sends
+  the whole id list to `POST /api/reorder`) and `push` (`#/push`: the pending writes of `GET /api/specs`
+  and "Enviar" → `POST /api/push`, never with `drop`, so a stale write is shown as a refusal). Each page
+  reads `GET /api/config` and, when `writable` is false, shows `readOnlyReason` and disables its buttons.
+- **Detail actions (M7).** `ui/detail.js` registers `detailActions(spec, {h, api, base})`, which `ui.js`
+  calls at the end of the detail and appends: a section write (`POST /api/section`), a discovery
+  (`POST /api/discovery`) and, for a `captured` or `ready` spec, "Aprovar" (`POST /api/approve`). The
+  script never says who approved: the server checks the `ready` gate (`sp-portal-not-ready` lists what is
+  missing) and stamps `by=human`.
+- **Sessões and Chat (M7).** `ui/sessions.js` registers `sessions` (`#/sessions`, `GET /api/sessions`)
+  and `chat` (`#/chat`, `POST /api/chat` plus `GET /api/chat/<job>?after=` polling), each only when
+  `GET /api/config` reports `sessions` or `chat` on, else it says the server was not started with the flag.
+  The chat is read-only (Read, Grep, Glob); the server holds the cost ceiling and one job at a time.
 - **Side menu.** Navigation is a left sidebar (Quadro, Ranking, Decidir with its count, Épicos,
-  Gantt, Módulos) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
-  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/modules`). The project is `?p=<name>`, else the latest
+  Gantt, Capturar, Reordenar, Enviar, Sessões, Chat, Módulos) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
+  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/capture`, `#/reorder`, `#/push`, `#/sessions`, `#/chat`, `#/modules`). The project is `?p=<name>`, else the latest
   used, else the first of `/api/projects`; with no such route (a one-project portal) the base is empty.
 - **Virtual lists.** `vlist.js` exposes the pure `range({count, rowHeight, scrollTop, viewport,
   overscan})` and `mount(el, {count, rowHeight, render})`: a scroll container, a spacer of

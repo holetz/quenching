@@ -630,7 +630,11 @@
 
     ".agents/quenching/assets/portal/ui/deploy.js": "source",
 
+    ".agents/quenching/assets/portal/ui/detail.js": "source",
+
     ".agents/quenching/assets/portal/ui/index.html": "source",
+
+    ".agents/quenching/assets/portal/ui/sessions.js": "source",
 
     ".agents/quenching/assets/portal/ui/switcher.css": "source",
 
@@ -641,6 +645,10 @@
     ".agents/quenching/assets/portal/ui/ui.js": "source",
 
     ".agents/quenching/assets/portal/ui/vlist.js": "source",
+
+    ".agents/quenching/assets/portal/ui/write.css": "source",
+
+    ".agents/quenching/assets/portal/ui/write.js": "source",
 
     ".agents/quenching/assets/specs/management/v1/schema.json": "source",
 
