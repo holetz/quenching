@@ -1,0 +1,47 @@
+name: CI develop
+
+# The light gate of the integration branch: every spec PR targets develop and merges under
+# shared.ci.integrationEnforce. It runs the affected scope of the repository gate on the newest
+# Python, Ruff and the static functional guard; the full gate (both Pythons, Windows, the coverage
+# floor) runs only on main, in `ci.yml`, when /quenching-git promote opens develop → main.
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+
+concurrency:
+  group: ci-develop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate-light:
+    name: Gate light
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The affected selector diffs against origin/develop: the whole history and that ref.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --frozen --all-groups
+      - name: Ruff (E, F)
+        run: uv run ruff check .
+      - name: Repository gate, affected scope
+        env:
+          QUENCHING_TEST_SCOPE: affected
+          QUENCHING_TEST_BASE: origin/develop
+          PYTEST_RANDOMLY_SEED: ${{ github.run_id }}
+        run: QUENCHING_TEST_SLOTS="$(nproc)" uv run bash scripts/verify_repo.sh
+      - name: Static guard (selfcheck)
+        run: bash quenching/assets/checks/functional-checks.sh --selfcheck

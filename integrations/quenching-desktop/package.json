@@ -1,0 +1,11 @@
+{
+  "name": "quenching-desktop-release",
+  "private": true,
+  "description": "The Tauri CLI that bundles the quenching desktop installers, pinned by lockfile (npm ci --ignore-scripts; npx --no-install tauri).",
+  "engines": {
+    "node": "22"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.0"
+  }
+}

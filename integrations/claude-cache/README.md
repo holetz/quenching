@@ -55,8 +55,12 @@ the last reply, the chat's size and model, never its text.
 ## Installation
 
 ```
-/plugin install quenching-cache --marketplace holetz/quenching
+/plugin marketplace add holetz/quenching#main
+/plugin install quenching-cache@quenching
 ```
+
+`#main` pins what was published: the repository's default branch is `develop`, which carries
+unreleased work. For one exact version, replace `main` with a release tag (`#7.0.0`).
 
 It coexists with `quenching-hud`, which draws the spec band.
 

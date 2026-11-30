@@ -7,6 +7,9 @@ Generated into `.quenching/bootstrap/` by `cq deploy`; run it by hand. Nothing h
                             manual, 2 error
     bootstrap.py --write    list every write outside the repository, back up each file it changes
                             into .quenching/bootstrap/backups/<date-time>/, then apply
+    --desktop               opt in to the quenching desktop app: download the installer of this
+                            deploy's version from its GitHub release, check its SHA-256, install
+                            it per user (Windows: NSIS; Linux: an AppImage in ~/.local/bin)
 
 Idempotent: a second `--write` with everything done writes nothing. A JSON file carrying comments
 is never rewritten; its item is `manual` and prints the exact snippet to paste.
@@ -14,6 +17,7 @@ is never rewritten; its item is `manual` and prints the exact snippet to paste.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -21,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 CONFIG = json.loads(r"""__CONFIG__""")
@@ -33,6 +38,7 @@ CLAUDE_PLUGINS = ("quenching-hud", "quenching-cache")
 VSCODE_EXTENSIONS = ("GitHub.copilot", "GitHub.copilot-chat")
 OPENCODE_NAMES = ("opencode.json", "opencode.jsonc", "config.json")
 VITRINE = "integrations/opencode-vitrine"
+DESKTOP_RELEASES = "https://github.com/holetz/quenching/releases/download"
 
 REPO = Path(__file__).resolve().parents[2]
 WINDOWS = os.name == "nt"
@@ -384,9 +390,69 @@ def plan_vscode() -> list[dict]:
     return out
 
 
+# ---- desktop app (opt-in) -------------------------------------------------------------------
+
+def desktop_target() -> Path:
+    """Where the per-user install puts the app: the NSIS default, or the AppImage this script places."""
+    if WINDOWS:
+        local = os.environ.get("LOCALAPPDATA") or home() / "AppData" / "Local"
+        return Path(local) / "quenching" / "quenching-desktop.exe"
+    return home() / ".local" / "bin" / "quenching.AppImage"
+
+
+def desktop_asset(version: str) -> str:
+    return f"quenching_{version}_x64-setup.exe" if WINDOWS else f"quenching_{version}_amd64.AppImage"
+
+
+def _fetch(url: str) -> bytes:
+    with urllib.request.urlopen(url, timeout=120) as response:
+        return response.read()
+
+
+def _install_desktop(version: str, asset: str) -> None:
+    base = f"{os.environ.get('QUENCHING_DESKTOP_RELEASES', DESKTOP_RELEASES).rstrip('/')}/{version}"
+    listed = {}
+    for line in _fetch(f"{base}/SHA256SUMS").decode("utf-8").splitlines():
+        digest, _, name = line.partition("  ")
+        if name:
+            listed[name.strip()] = digest
+    if asset not in listed:
+        raise RuntimeError(f"the {version} release lists no {asset} in its SHA256SUMS")
+    data = _fetch(f"{base}/{asset}")
+    if hashlib.sha256(data).hexdigest() != listed[asset]:
+        raise RuntimeError(f"{asset} does not match its SHA-256; nothing was installed")
+    if WINDOWS:
+        installer = REPO / ".quenching" / "bootstrap" / "downloads" / asset
+        installer.parent.mkdir(parents=True, exist_ok=True)
+        installer.write_bytes(data)
+        subprocess.run([str(installer), "/S"], check=True)
+        return
+    target = desktop_target()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(target.name + ".part")
+    partial.write_bytes(data)
+    os.chmod(partial, 0o755)
+    os.replace(partial, target)
+
+
+def plan_desktop() -> list[dict]:
+    target = desktop_target()
+    if target.is_file():
+        return [action("desktop-app", "ok", f"{target} is installed")]
+    if not WINDOWS and shutil.which("quenching-desktop"):
+        return [action("desktop-app", "ok", "quenching-desktop is installed by the package manager")]
+    if not (WINDOWS or sys.platform.startswith("linux")):
+        return [action("desktop-app", "manual", "the desktop app is built for Linux and Windows only")]
+    version = CONFIG.get("version", "")
+    asset = desktop_asset(version)
+    how = "run it with /S (per user, no administrator)" if WINDOWS else f"place it at {target}"
+    return [action("desktop-app", "todo", f"download {asset} from the {version} release, check its "
+                   f"SHA-256 and {how}", [target], lambda: _install_desktop(version, asset))]
+
+
 # ---- driver ---------------------------------------------------------------------------------
 
-def build_plan(backup: Path, checkout: str | None = None) -> list[dict]:
+def build_plan(backup: Path, checkout: str | None = None, desktop: bool = False) -> list[dict]:
     harnesses = CONFIG.get("harnesses", [])
     out = plan_launcher(backup)
     if "opencode" in harnesses:
@@ -395,6 +461,8 @@ def build_plan(backup: Path, checkout: str | None = None) -> list[dict]:
         out += plan_claude_plugins()
     if CONFIG.get("vscode"):
         out += plan_vscode()
+    if desktop:
+        out += plan_desktop()
     return out
 
 
@@ -422,16 +490,20 @@ def main(argv: list[str]) -> int:
     mode.add_argument("--write", action="store_true", help="list, back up and apply")
     parser.add_argument("--quenching-checkout", default=None,
                         help="a quenching checkout, for the OpenCode vitrine path")
+    parser.add_argument("--desktop", action="store_true",
+                        help="also install the quenching desktop app, per user (opt-in)")
     args = parser.parse_args(argv)
     stamp = time.strftime("%Y%m%dT%H%M%S")
     backup = REPO / ".quenching" / "bootstrap" / "backups" / stamp
     try:
-        actions = build_plan(backup, args.quenching_checkout)
+        actions = build_plan(backup, args.quenching_checkout, args.desktop)
     except OSError as exc:
         print(f"bootstrap: {exc}", file=sys.stderr)
         return 2
     print(f"quenching bootstrap {CONFIG.get('version', '')} — {REPO}")
     report(actions)
+    if not args.desktop:
+        print("  optional: the quenching desktop app (the portal in the tray); rerun with --desktop")
     todo = [a for a in actions if a["state"] == "todo"]
     if not args.write:
         return 1 if any(a["state"] in ("todo", "manual") for a in actions) else 0
@@ -464,7 +536,7 @@ def main(argv: list[str]) -> int:
             print(f"  failed {item['item']}: {exc}", file=sys.stderr)
     if failed:
         return 2
-    remaining = [a for a in build_plan(backup, args.quenching_checkout) if a["state"] in ("todo", "manual")]
+    remaining = [a for a in build_plan(backup, args.quenching_checkout, args.desktop) if a["state"] in ("todo", "manual")]
     return 1 if remaining else 0
 
 

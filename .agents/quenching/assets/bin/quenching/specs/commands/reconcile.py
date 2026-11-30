@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 
+from quenching.common.config import GitFlowRefusal
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -80,8 +81,14 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
         info = infos.get((slot["holder"] or {}).get("spec") or "")
         if not info or info.get("phase") != "archive":
             continue
-        base = ((info.get("frontmatter") or {}).get("branch") or {}).get("base") \
-            or slots._default_base(root, remote)
+        base = ((info.get("frontmatter") or {}).get("branch") or {}).get("base")
+        if not base:
+            try:
+                base = slots._default_base(root, remote)
+            except GitFlowRefusal as exc:
+                rows.append({"path": slot["path"], "slot": slot["n"], "spec": str(info["id"]),
+                             "action": "kept", "blockers": [exc.err["message"]]})
+                continue
         evidence = slots.reclaim_evidence(root, slot, remote, base, rules, "archive")
         row = {"path": slot["path"], "slot": slot["n"], "spec": str(info["id"]),
                "action": "would-release", "blockers": evidence["blockers"]}

@@ -4,7 +4,7 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-11-27
+timestamp: 2026-11-29
 audience: both
 authority: current
 source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; spec 656
@@ -91,6 +91,7 @@ Where a local value lands depends on the key's **scope**, declared once in the k
 (`quenching/config/schema.py`, printed by `cq config schema`):
 
 - `project` — the team's contract (`backend`, `shared.worktreeSetup`, `shared.gitConventions`,
+  `shared.git`, `shared.ci`,
   `shared.hooks`, every `specs`, `ops` and `proof` key, …). A local value is ignored and listed in
   `localConfig.ignored`, and `show --effective` names it in `warnings`; an editor shows the key
   locked to the project layer.
@@ -237,7 +238,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
 | root | `backend` | legacy/provider metadata only; provider selection comes from `origin` |
-| `shared` | `worktreeSetup`, `sharedPaths`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
+| `shared` | `worktreeSetup`, `sharedPaths`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `chat`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
@@ -275,6 +276,33 @@ exit 2, because a typo that silently disabled it would defeat the declaration. I
 the merged envelope, so a user layer may hold a machine-wide list and the repository's own key
 replaces it whole. `cq config seed` does not emit it. What reads it, and where it refuses, is owned
 by [security-pillar.md](../architecture/security-pillar.md) §The identity allowlist.
+
+## The `shared.git` and `shared.ci` blocks
+
+`shared.git` declares the branch flow; both keys are project keys, read by `cq git base` and every
+caller of the base chain ([branching.md](../git/branching.md) §The two flows):
+
+```json
+{"shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"},
+            "ci": {"enforce": "required", "integrationEnforce": "when-present"}}}
+```
+
+- `shared.git.integrationBranch` — declared, every spec is cut from that branch and opens its PR
+  against it, and only `/quenching-git promote` reaches the primary; absent is the trunk flow. A
+  branch `origin` does not carry refuses `git-flow-branch-missing` (exit 2).
+- `shared.git.releaseBranch` — the primary, where a release lands; absent resolves
+  `origin/HEAD → init.defaultBranch → main`. Equal to the integration branch refuses
+  `git-flow-collision` (exit 2).
+- `shared.ci.enforce` — `required` (default), `when-present` or `off`: whether `cq git pr merge`
+  demands green CI. A relaxed value needs the gate record `scripts/verify_repo.sh` wrote for the
+  PR's head; a red, skipped or unreadable check refuses under every value.
+- `shared.ci.integrationEnforce` — the same values, applied only to a PR whose base, as the provider
+  reports it, is the integration branch, where an `affected` gate record also proves; absent
+  inherits `enforce`. A PR into any other base keeps `enforce` and a `full` record, so the
+  inheritance never relaxes the primary.
+
+`shared.ci` is read raw from the repository document, never the merged envelope: no user or local
+layer can widen what merges. `cq config seed` emits neither block.
 
 ## The `shared.mcp` block
 
@@ -548,8 +576,9 @@ Defaults apply only after the document has passed the envelope boundary. In part
   at its own boundary;
 - `specs` keeps its provider, Azure, catalogue, hook and profile semantics without
   importing values from `ops` or `proof`;
-- `git` derives its base branch from git facts (`origin/HEAD`, then `init.defaultBranch`, then
-  `main`) and does not use a front-owned flat key as a fallback.
+- `git` derives its base branch from the declared `shared.git` flow, else from git facts
+  (`origin/HEAD`, then `init.defaultBranch`, then `main`), and does not use a front-owned flat key
+  as a fallback.
 
 <!-- rationale -->
 

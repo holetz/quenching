@@ -26,8 +26,10 @@ Three tiers, one gate — pick the narrowest that answers the question:
 - closing a spec: `QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` runs the whole gate on
   that selection, the coverage floor reporting `SKIPPED`, and the site build and the `claude plugin`
   steps reporting `SKIPPED` unless the diff touches `docs/`, `quenching/skills/`, `quenching/references/`,
-  `zensical.toml` or `integrations/`; the merge waits for green CI;
-- CI and `/release`: the full gate, floor enforced; `QUENCHING_FULL_GATE=1` forces it locally.
+  `zensical.toml` or `integrations/`; every spec PR targets `develop` and merges on the light CI
+  (`ci-develop.yml`: Ruff, this affected gate against `origin/develop`, the static guard);
+- the promote `develop → main` and `/release`: the full gate on `ci.yml`, floor enforced;
+  `QUENCHING_FULL_GATE=1` forces it locally.
 
 This repository runs its own deployed surface: `.agents/quenching/`, `.agents/skills/`, the Claude
 bridge and the OpenCode subagents are generated from `quenching/`. After changing a command

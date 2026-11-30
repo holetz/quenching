@@ -38,9 +38,12 @@ hostile repository could plant it, and the mod runs in any folder. Without `cq` 
 The mod installs separately from the skills, through the marketplace this repository publishes:
 
 ```
-/plugin marketplace add holetz/quenching
+/plugin marketplace add holetz/quenching#main
 /plugin install quenching-vitrine@quenching
 ```
+
+`#main` pins what was published: the repository's default branch is `develop`, which carries
+unreleased work. For one exact version, replace `main` with a release tag (`#7.0.0`).
 
 ## Verify
 

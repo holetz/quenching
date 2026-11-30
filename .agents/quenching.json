@@ -65,6 +65,10 @@
     ],
     "workspace": {
       "vscode": true
+    },
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main"
     }
   },
   "proof": {

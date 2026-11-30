@@ -4,7 +4,7 @@ title: Spec delegation contract
 description: How an approved spec is delivered to the GitHub Copilot cloud agent — the facts the delegation requires (`approved`, `branch:`, the `github` project, a GitHub provider and the branch on `origin`), the briefing that carries the protocol and never the spec's body, the spec branch as the pull request's base, the setup workflow on the default branch, the `REVIEW.md` seed, and the records the delegation never writes
 resource: quenching/assets/bin/quenching/specs/commands/delegate.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/deploy/tree.py, quenching/assets/bin/quenching/deploy/translate.py, quenching/references/specs-develop/specs-surface.md, quenching/references/align/tool-resolution.md
 tags: [workflows, specs, delegation, copilot, branch, records]
-timestamp: 2026-11-25
+timestamp: 2026-11-29
 audience: both
 authority: current
 source: spec 464 (epic 453, S12); GitHub Docs pages for the Copilot cloud agent environment, custom agents, the GitHub CLI `agent-task` preview and code-review custom instructions, retrieved 2026-11-25
@@ -27,7 +27,7 @@ briefing. It never copies the spec, never invents a branch and never writes a re
 | Fact | Why the session depends on it | Refusal |
 | --- | --- | --- |
 | the spec is `approved` | the human's go-ahead is what a build needs; a delegated build is still a build | `sp-delegate-approved` |
-| the spec carries `branch: {base, work}` | `branch.work` is the pull request's base and the integration branch; the delegation does not derive a name from a title | `sp-delegate-branch` |
+| the spec carries `branch: {base, work}` | `branch.work` is the pull request's base and the branch the agent's work joins; the delegation does not derive a name from a title | `sp-delegate-branch` |
 | the repository declares `shared.projections: ["github"]` | the setup workflow and the projected runner agent are the environment; without them the cloud session has no `cq` runtime | `sp-delegate-projection` |
 | the provider is GitHub | `gh agent-task` is the invocation; another provider is another route, not a fallback | `sp-delegate-provider` |
 | the branch is on `origin` | `--base` needs a ref the cloud host can resolve; a local-only branch would open the PR against nothing | `sp-delegate-remote` |
@@ -49,7 +49,7 @@ second truth that drifts, and the cloud agent can read the store through the sam
 
 The cloud agent works on one branch of its own per task and opens one pull request. `--base` makes
 that PR target `branch.work`; the head stays the client's. `branch.work` therefore remains the
-integration branch and the spec's `branch:` record, and the delegation never rewrites it. The
+branch the agent's work joins and the spec's `branch:` record, and the delegation never rewrites it. The
 agent's PR is not the spec's `pr:` record: `pr:` remains the PR of the spec branch into `base`,
 written by `git:pr:create` or the conclude. The agent never merges, never concludes and never
 archives; those stay the human's.

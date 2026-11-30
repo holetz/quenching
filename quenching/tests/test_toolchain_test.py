@@ -7,7 +7,9 @@ than in a task lane.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import pathlib
 import subprocess
 import sys
@@ -113,6 +115,38 @@ class Forwarding(unittest.TestCase):
                 mock.patch.object(runner, "count_integration", return_value=0):
             runner.main(["--affected"])
         self.assertEqual("HEAD", select.call_args.args[1])
+
+
+class TheResolvedBase(unittest.TestCase):
+    """Without `QUENCHING_TEST_BASE`, the diff's base is `origin/` plus `cq git base`'s answer."""
+
+    def test_the_integration_base_is_used(self):
+        with mock.patch("quenching.git.base.branch_flow",
+                        return_value={"flow": "integration", "base": "develop",
+                                      "releaseBranch": "main"}):
+            self.assertEqual("origin/develop", runner.default_base(REPO_ROOT))
+
+    def test_a_refusal_keeps_the_fallback(self):
+        from quenching.common.config import GitFlowRefusal
+        with mock.patch("quenching.git.base.branch_flow",
+                        side_effect=GitFlowRefusal({"code": "x", "message": "m"})):
+            self.assertEqual(runner.FALLBACK_BASE, runner.default_base(REPO_ROOT))
+
+    def test_print_base_honours_the_override(self):
+        with mock.patch.dict("os.environ", {runner.BASE_ENV: "origin/other"}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(0, runner.main(["--print-base"]))
+        self.assertEqual("origin/other", out.getvalue().strip())
+
+    def test_the_resolved_base_reaches_the_selector(self):
+        selection = runner.affected.Selection("main", ("a.py",), ("quenching/tests/test_git.py",), (), False)
+        with mock.patch.dict("os.environ", {runner.BASE_ENV: ""}), \
+                mock.patch.object(runner, "default_base", return_value="origin/develop"), \
+                mock.patch.object(runner.affected, "select", return_value=selection) as select, \
+                mock.patch.object(runner.subprocess, "call", return_value=0), \
+                mock.patch.object(runner, "count_integration", return_value=0):
+            runner.main(["--affected"])
+        self.assertEqual("origin/develop", select.call_args.args[1])
 
 
 @unittest.skipUnless(HAS_PYTEST, "the end-to-end case runs pytest")

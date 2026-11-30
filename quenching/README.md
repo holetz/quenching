@@ -216,6 +216,7 @@ motion, shadows, breakpoints, and snippets remain in the source and sidecar.
 | `/quenching-git merge` | Merges a branch home on one of four strategies, offered and never chosen for the human. |
 | `/quenching-git sync` | Rebases a work branch onto the latest base, with `--update-refs` so a stacked branch is not orphaned. |
 | `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk — nothing pruned the human did not pick from that report. |
+| `/quenching-git promote` | Under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |
 
 **The one plugin-wide hook.** `quenching-specs` declares one `PreToolUse` hook in
@@ -563,7 +564,8 @@ uvx --from "git+https://github.com/holetz/quenching@<tag>#subdirectory=quenching
 
 `<tag>` is a release tag such as `7.0.0` (list them with
 `git ls-remote --tags https://github.com/holetz/quenching`); a literal `<tag>` fails with
-`Git operation failed`. To upgrade an installed target, drop `--modules`: the recorded manifest
+`Git operation failed`. `holetz/quenching@main` installs the last release's tree; never omit the
+ref, because the repository's default branch is `develop`, which carries unreleased work. To upgrade an installed target, drop `--modules`: the recorded manifest
 keeps its modules, while `--modules core` narrows a wider install and deletes the rest.
 
 | Option | Values |

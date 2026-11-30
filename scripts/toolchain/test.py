@@ -41,6 +41,19 @@ WORKERS_ENV = "QUENCHING_TEST_WORKERS"
 HAS_XDIST = importlib.util.find_spec("xdist") is not None
 
 
+def default_base(root: pathlib.Path) -> str:
+    """`origin/<base>` as `cq git base` resolves it — the integration branch under the
+    integration flow, the primary otherwise; `FALLBACK_BASE` when the resolver cannot answer."""
+    bin_dir = str(root / "quenching" / "assets" / "bin")
+    if bin_dir not in sys.path:
+        sys.path.insert(0, bin_dir)
+    try:
+        from quenching.git.base import branch_flow
+        return f"origin/{branch_flow(str(root))['base']}"
+    except Exception:  # a refusal or an unreadable checkout keeps the historical default
+        return FALLBACK_BASE
+
+
 def _asks_for_workers(extra: list[str]) -> bool:
     """Whether the caller already chose xdist's worker count."""
     return any(arg == "--numprocesses" or arg.startswith("--numprocesses=")
@@ -99,11 +112,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--affected", action="store_true", help="scope the run to the diff")
     parser.add_argument("--with-integration", action="store_true", help="keep the heavy layer")
     parser.add_argument("--base", default=None,
-                        help=f"merge-base reference (default: {FALLBACK_BASE} or {BASE_ENV})")
+                        help=f"merge-base reference (default: {BASE_ENV}, else origin/ "
+                             f"plus the resolved base, else {FALLBACK_BASE})")
+    parser.add_argument("--print-base", action="store_true",
+                        help="print the default merge-base reference and exit")
     parser.add_argument("targets", nargs="*", help="explicit test paths; without them the diff decides")
     args = parser.parse_args(head)
-    base = args.base or os.environ.get(BASE_ENV, FALLBACK_BASE)
     root = affected.import_root()
+    if args.print_base:
+        print(os.environ.get(BASE_ENV) or default_base(root))
+        return 0
+    base = args.base or os.environ.get(BASE_ENV) or default_base(root)
     targets, fallback = plan(root, base, args.affected, args.targets)
     if fallback:
         print(f"[test] whole suite: {fallback}", file=sys.stderr)

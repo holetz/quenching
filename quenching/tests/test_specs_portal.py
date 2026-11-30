@@ -828,12 +828,37 @@ class Modules(PortalCase):
 
     def test_the_plan_is_the_function_the_terminal_prints_and_writes_nothing(self):
         from quenching.deploy.cli import deploy_plan
+        from quenching.specs.portal_modules import plan_id
         status, body = self.get("/api/deploy-plan")
         self.assertEqual(status, 200)
         want = deploy_plan(pathlib.Path(self.tmp))[1]
-        self.assertEqual(body, want)
+        self.assertEqual({k: v for k, v in body.items() if k not in ("planId", "versionJump")}, want)
+        self.assertEqual(body["planId"], plan_id(want))
+        self.assertEqual(body["versionJump"], {"from": None, "to": want["version"], "major": False})
         self.assertTrue(body["changes"] and body["written"] is False)
         self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_the_plan_reads_the_chosen_modules_and_refuses_an_unknown_one(self):
+        body = self.get("/api/deploy-plan?modules=quenching-specs,quenching-git")[1]
+        self.assertEqual(body["modules"], ["quenching-specs", "quenching-git"])
+        status, body = self.get("/api/deploy-plan?modules=quenching-nope")
+        self.assertEqual((status, body["code"], body["unknown"]),
+                         (400, "sp-deploy-bad-modules", ["quenching-nope"]))
+
+    def test_an_installed_major_that_differs_is_incompatible_and_a_major_jump(self):
+        from quenching.common.version import VERSION
+        from quenching.specs.portal_modules import major_of, version_jump
+        manifest = pathlib.Path(self.tmp, ".agents", ".quenching-deploy.json")
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"version": "0.0.1", "modules": ["quenching-specs"]}),
+                            encoding="utf-8")
+        self.assertIs(self.get("/api/modules")[1]["compatible"], major_of(VERSION) == 0)
+        self.assertEqual(version_jump("0.0.1", VERSION)["major"], major_of(VERSION) != 0)
+        self.assertEqual(version_jump("8.0.0", "8.3.1"), {"from": "8.0.0", "to": "8.3.1", "major": False})
+        self.assertTrue(version_jump("7.9.0", "8.0.0")["major"])
+        self.assertIsNone(major_of("dev"))
+        manifest.unlink()
+        self.assertIsNone(self.get("/api/modules")[1]["compatible"])
 
     def test_they_need_the_token_and_no_write_route_exists(self):
         for route in ("modules", "deploy-plan"):
@@ -841,6 +866,64 @@ class Modules(PortalCase):
                 self.assertEqual(self.portal.handle("GET", f"/api/{route}", HOST)[0], 401)
                 status, body = self.post(route, {"write": True})
                 self.assertEqual((status, body["code"]), (404, "sp-portal-not-found"))
+
+
+class Deploy(PortalCase):
+    """`POST /api/deploy` (D4 of epic 732): only the confirmed plan is written, one at a time."""
+
+    def plan(self, modules="quenching-specs"):
+        status, body = self.get(f"/api/deploy-plan?modules={modules}")
+        self.assertEqual(status, 200)
+        return body
+
+    def test_a_stale_plan_id_is_refused_with_the_new_plan_and_writes_nothing(self):
+        status, body = self.post("deploy", {"modules": ["quenching-specs"], "planId": "0" * 64})
+        self.assertEqual((status, body["code"]), (409, "sp-deploy-plan-changed"))
+        self.assertEqual(body["plan"]["planId"], self.plan()["planId"])
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_the_confirmed_plan_is_written_and_then_nothing_is_left_to_change(self):
+        plan = self.plan()
+        status, body = self.post("deploy", {"modules": ["quenching-specs"], "planId": plan["planId"]})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["ok"] and body["written"])
+        self.assertEqual(body["planId"], plan["planId"])
+        self.assertTrue(pathlib.Path(self.tmp, ".agents", ".quenching-deploy.json").is_file())
+        after = self.plan()
+        self.assertEqual([c for c in after["changes"] if c["change"] != "unchanged"], [])
+        self.assertEqual(self.get("/api/modules")[1]["installed"], ["quenching-specs"])
+
+    def test_a_second_deploy_while_one_runs_is_busy(self):
+        from quenching.specs import portal_modules
+        plan = self.plan()
+        self.assertTrue(portal_modules._DEPLOY_LOCK.acquire(blocking=False))
+        try:
+            status, body = self.post("deploy", {"modules": ["quenching-specs"], "planId": plan["planId"]})
+        finally:
+            portal_modules._DEPLOY_LOCK.release()
+        self.assertEqual((status, body["code"]), (409, "sp-deploy-busy"))
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_the_route_keeps_every_post_gate_and_validates_its_input(self):
+        data = json.dumps({"modules": [], "planId": "x"}).encode()
+        self.assertEqual(self.portal.handle("POST", "/api/deploy", {**HOST, **ORIGIN,
+                         "Content-Type": "application/json"}, data)[0], 401)
+        self.assertEqual(self.portal.handle("POST", "/api/deploy", {**AUTH,
+                         "Content-Type": "application/json"}, data)[0], 403)
+        for payload, code in (({"modules": ["quenching-specs"]}, "sp-deploy-bad-plan"),
+                              ({"modules": "x", "planId": "x"}, "sp-deploy-bad-modules"),
+                              ({"modules": ["quenching-nope"], "planId": "x"}, "sp-deploy-bad-modules")):
+            with self.subTest(payload=payload):
+                status, body = self.post("deploy", payload)
+                self.assertEqual((status, body["code"]), (400, code))
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_a_read_only_portal_refuses_the_deploy(self):
+        portal = portal_mod.Portal(self.tmp, TOKEN, True, "127.0.0.1", PORT)
+        status, _, body = portal.handle("POST", "/api/deploy", JSON,
+                                        json.dumps({"planId": "x"}).encode())
+        self.assertEqual((status, json.loads(body)["code"]), (403, "sp-read-only"))
+        self.assertEqual(os.listdir(self.tmp), [])
 
 
 class Docs(PortalCase):

@@ -100,7 +100,7 @@ class ManifestSurfaceTests(unittest.TestCase):
             "knowledge": 13,
             "specs": 13,
             "components": 10,
-            "git": 13,
+            "git": 14,
             # The fronts are arguments of `/quenching-align` since spec 676: no skill of their own.
             "design": 0,
             "ops": 0,
