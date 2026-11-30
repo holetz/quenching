@@ -215,5 +215,31 @@ class WritePages(unittest.TestCase):
         self.assertEqual(sorted(used - declared), [])
 
 
+class DetailActions(unittest.TestCase):
+    """The detail's section, discovery and approval (M7): the shell only calls the hook."""
+    JS = read("detail.js")
+
+    def test_the_hook_is_registered_loaded_before_the_shell_and_called_by_it(self):
+        html = read("index.html")
+        self.assertIn("window.QUIViews.detailActions = actions", self.JS)
+        self.assertLess(html.index("/ui/detail.js"), html.index("/ui/ui.js"))
+        self.assertIn("window.QUIViews.detailActions", read("ui.js"))
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        status, _, body = portal.handle("GET", "/ui/detail.js", HOST)
+        self.assertEqual((status, body), (200, (UI / "detail.js").read_bytes()))
+
+    def test_it_writes_only_the_three_verbs_and_approves_nothing_by_itself(self):
+        self.assertEqual(self.JS.count('method: "POST"'), 1)
+        self.assertEqual(set(re.findall(r'request\(base\(\), "([^"?]+)"', self.JS)),
+                         {"config", "section", "discovery", "approve"})
+        self.assertIn('request(base(), "approve", { spec: id })', self.JS)
+        self.assertNotIn("by:", self.JS)
+
+    def test_it_builds_no_html_and_keeps_no_token(self):
+        for needle in FORBIDDEN:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+
 if __name__ == "__main__":
     unittest.main()
