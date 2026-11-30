@@ -94,7 +94,9 @@ class ClientContract(unittest.TestCase):
             self.assertEqual(1, len(ours), ours)
             code, _, tail = ours[0].partition(' -I -c "')[2].partition('"')
             self.assertIsNone(EXPANSIVE.search(code), code)
-            self.assertEqual(list(bodies), tail.split(), event)
+            self.assertIsNone(EXPANSIVE.search(tail), tail)
+            timeout = hooks[event][0]["hooks"][0]["timeout"]
+            self.assertEqual([f"--deadline={timeout - 5}", *bodies], tail.split(), event)
         self.assertEqual("startup|resume|clear|compact",
                          hooks["SessionStart"][0].get("matcher"))
         self.assertEqual(300, hooks["SessionStart"][0]["hooks"][0]["timeout"])

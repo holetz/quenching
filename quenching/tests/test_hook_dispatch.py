@@ -1,11 +1,14 @@
 """`dispatch.py` — every hook of one matcher in one process, combined, failing open."""
 
+import importlib.util
 import json
+import os
 import pathlib
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -68,6 +71,136 @@ class TheDispatcher(unittest.TestCase):
         self.assertEqual({}, self.run_it("not json", *BODIES))
         out = self.run_it("git add -A co-authored-by noreply@anthropic", *BODIES)
         self.assertNotIn("permissionDecision", out.get("hookSpecificOutput", {}))
+
+    def test_a_body_that_calls_sys_exit_is_skipped_and_the_others_still_answer(self):
+        (self.dir / "quits.py").write_text("import sys\ndef decide(raw):\n    sys.exit(3)\n")
+        (self.dir / "quits_at_import.py").write_text("raise SystemExit(1)\n")
+        out = self.run_it(payload("git add -A"), "quits", "quits_at_import", "warn-git-add-all")
+        self.assertIn("/quenching-git commit", out["systemMessage"])
+
+
+DEADLINE_CHILD = """
+import json, subprocess, sys
+proc = subprocess.Popen([sys.executable, "-I", sys.argv[1], "--deadline=1", *sys.argv[2:]],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+print(json.dumps({"pid": proc.pid}), flush=True)
+out = proc.stdout.readline()
+code = proc.wait(timeout=20)
+print(json.dumps({"out": out.decode(), "code": code}), flush=True)
+"""
+
+
+def alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        done = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True)
+        return str(pid) in done.stdout
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    # a zombie the parent has not reaped yet is not alive
+    status = pathlib.Path(f"/proc/{pid}/status")
+    return not (status.is_file() and "\nState:\tZ" in status.read_text())
+
+
+class TheDeadline(unittest.TestCase):
+    """The dispatcher ends itself past `--deadline`, however stuck the stdin or a body is."""
+
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        for name in ("dispatch", *BODIES):
+            shutil.copy(HOOKS / f"{name}.py", self.dir)
+
+    def launch(self, *names):
+        """The dispatcher under a parent that keeps its stdin open and never writes to it."""
+        started = time.monotonic()
+        done = subprocess.run([sys.executable, "-c", DEADLINE_CHILD, str(self.dir / "dispatch.py"),
+                               *names], capture_output=True, text=True, timeout=30)
+        lines = [json.loads(line) for line in done.stdout.splitlines()]
+        return lines[0]["pid"], lines[1], time.monotonic() - started
+
+    def test_a_stdin_that_never_closes_prints_an_empty_object_and_exits(self):
+        pid, result, took = self.launch(*BODIES)
+        self.assertEqual("{}\n", result["out"])
+        self.assertEqual(0, result["code"])
+        self.assertLess(took, 15)
+        self.assertFalse(alive(pid))
+
+    def test_a_body_that_hangs_is_cut_at_the_deadline(self):
+        (self.dir / "slow.py").write_text("import time\ndef decide(raw):\n    time.sleep(60)\n")
+        started = time.monotonic()
+        done = subprocess.run([sys.executable, "-I", str(self.dir / "dispatch.py"), "--deadline=1",
+                               "slow", "warn-git-add-all"],
+                              input=payload("git add -A"), capture_output=True, text=True,
+                              timeout=30)
+        self.assertEqual(0, done.returncode)
+        self.assertEqual({}, json.loads(done.stdout))
+        self.assertLess(time.monotonic() - started, 15)
+
+    def test_no_deadline_waits_for_the_bodies(self):
+        done = subprocess.run([sys.executable, "-I", str(self.dir / "dispatch.py"),
+                               "warn-git-add-all"], input=payload("git add -A"),
+                              capture_output=True, text=True, timeout=30)
+        self.assertIn("/quenching-git commit", json.loads(done.stdout)["systemMessage"])
+
+
+class TheRepositoryBodies(unittest.TestCase):
+    """A `.py` path relative to the project root runs in the same process as quenching's bodies."""
+
+    def setUp(self):
+        self.root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.hooks = self.root / ".agents" / "quenching" / "assets" / "hooks"
+        self.hooks.mkdir(parents=True)
+        for name in ("dispatch", *BODIES):
+            shutil.copy(HOOKS / f"{name}.py", self.hooks)
+        (self.root / "tools" / "hooks").mkdir(parents=True)
+        self.body = self.root / "tools" / "hooks" / "deny-rm.py"
+        self.body.write_text(
+            "import json\n"
+            "def decide(raw):\n"
+            "    command = json.loads(raw).get('tool_input', {}).get('command', '')\n"
+            "    if 'rm -rf' not in command:\n"
+            "        return {}\n"
+            "    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse',\n"
+            "            'permissionDecision': 'deny', 'permissionDecisionReason': 'no rm -rf'}}\n")
+
+    def run_it(self, raw, *names):
+        done = subprocess.run([sys.executable, "-I", str(self.hooks / "dispatch.py"), *names],
+                              input=raw, capture_output=True, text=True, cwd=tempfile.gettempdir())
+        self.assertEqual(0, done.returncode, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_a_declared_body_decides_the_same_alone_and_in_the_dispatcher(self):
+        spec = importlib.util.spec_from_file_location("deny_rm", self.body)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for command in ("rm -rf build", "ls"):
+            with self.subTest(command=command):
+                self.assertEqual(module.decide(payload(command)),
+                                 self.run_it(payload(command), "tools/hooks/deny-rm.py"))
+
+    def test_it_combines_with_quenching_bodies(self):
+        out = self.run_it(payload("git add -A && rm -rf x"), "tools/hooks/deny-rm.py", *BODIES)
+        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+        self.assertIn("/quenching-git commit", out["systemMessage"])
+
+    def test_a_path_outside_the_root_is_skipped(self):
+        outside = self.root.parent / f"{self.root.name}-outside.py"
+        outside.write_text(self.body.read_text())
+        self.addCleanup(outside.unlink)
+        names = [f"../{outside.name}", str(outside)]
+        try:
+            (self.root / "tools" / "link.py").symlink_to(outside)
+            names.append("tools/link.py")
+        except OSError:  # Windows without the symlink privilege
+            pass
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual({}, self.run_it(payload("rm -rf x"), name))
 
 
 if __name__ == "__main__":

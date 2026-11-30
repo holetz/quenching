@@ -108,6 +108,22 @@ class HookPrefix(unittest.TestCase):
         (project / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
         self.assertEqual("{}\n", self.run_it(MATCHING["blanket"], cwd=project))
 
+    def test_the_line_with_a_deadline_and_a_repository_body_answers_from_a_subdirectory(self):
+        body = self.target / "tools" / "hooks" / "deny-status.py"
+        body.parent.mkdir(parents=True)
+        body.write_text("import json\ndef decide(raw):\n"
+                        "    if 'git status' not in json.loads(raw)['tool_input']['command']:\n"
+                        "        return {}\n"
+                        "    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse',\n"
+                        "            'permissionDecision': 'deny', 'permissionDecisionReason': 'no'}}\n",
+                        encoding="utf-8")
+        self.command = settings.dispatch_command([*BODIES, "tools/hooks/deny-status.py"],
+                                                 prefix=[sys.executable], deadline=25)
+        nested = self.target / "tools"
+        answer = json.loads(self.run_it(QUIET, cwd=nested))
+        self.assertEqual("deny", answer["hookSpecificOutput"]["permissionDecision"])
+        self.assertIn("hookSpecificOutput", json.loads(self.run_it(MATCHING["coauthor"])))
+
     def test_the_absence_guard_answers_empty_and_exits_zero(self):
         outside = self.tmp / "outside"
         outside.mkdir()

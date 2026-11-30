@@ -199,7 +199,22 @@ later here, else `python3`. A prefix through `uv` or `uvx` never reaches the ser
 resolves the project before the server answers, which is what timed a harness out at 30 s. The MCP
 server and the Claude Code hooks run one and the same direct prefix
 ([hooks.md](../automation/hooks.md)), recorded as `mcp.command` and `claudeSettings.command`, and
-the deploy warns when it replaced a `uv` one. `initialize` plus `tools/list` of the whole server
+the deploy warns when it replaced a `uv` one.
+
+**`QUENCHING_PYTHON` names the interpreter per machine, in `.mcp.json` only.** The tracked
+`.mcp.json` carries `"command": "${QUENCHING_PYTHON:-<prefix>}"` when the prefix is one word: Claude
+Code expands `${VAR:-default}` in `command` (code.claude.com/docs/en/mcp) and so does the Copilot
+CLI in its MCP configuration values, so a machine where `<prefix>` does not run — on Windows, the
+Store alias or uv's extensionless `python3` script, which a direct process start never reaches —
+sets the variable to an absolute interpreter path and every other machine keeps running
+`<prefix>`. `.quenching/bootstrap/bootstrap.py` reports it (item `python`): `--check` only shows,
+`--write` on Windows sets `HKCU\Environment\QUENCHING_PYTHON` to what `uv python find`, then
+`py -3`, then `python` returns — never a WindowsApps path — and an empty or broken value is
+reported. A prefix of several words (`py -3`) stays literal, because an absolute path would not
+take its `-3`. `opencode.json` (`{env:VAR}` has no default) and `.codex/config.toml` (no expansion
+in `command`) keep the literal prefix, and so does the hook line
+([hooks.md](../automation/hooks.md)). The warning for a kept prefix that does not run here names
+the variable first. `initialize` plus `tools/list` of the whole server
 answer within one second (`quenching/tests/test_quenching_mcp_startup.py`).
 
 **The registered server closes the CLI door it replaces.** With the whole server (`all`) registered
