@@ -2,6 +2,7 @@
 //! process and fills the app's one window. The shell has no interface of its own; `ui/index.html`
 //! is only the page shown while the service starts, when it fails, and when there is no tray.
 
+mod childenv;
 mod i18n;
 mod launch;
 mod platform;
