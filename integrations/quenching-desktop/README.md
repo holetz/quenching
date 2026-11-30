@@ -53,12 +53,17 @@ the public key in the `QUENCHING_DESKTOP_UPDATER_PUBKEY` repository variable and
 secrets. Without them the release workflow warns and builds the installers with no updater, and
 those apps never check for updates.
 
+Publishing is a third switch, off by default: the workflow's `publish` job runs only when the
+`QUENCHING_DESKTOP_PUBLISH` repository variable is `true`. Without it a release tag still builds
+and proves the app, and the files stay on the run as artifacts; set the variable to `true` when
+the maintainer decides a tag should attach them to its release.
+
 ## The release workflow
 
 `.github/workflows/desktop-release.yml` builds AppImage and `.deb` on Ubuntu 24.04, and the NSIS
 installer and the portable zip on Windows. It then writes `SHA256SUMS` and, when the build signed
 the updater packages, `latest.json` (`scripts/release_manifests.py`). A tag attaches everything to
-its release. A pull request that touches this directory or the workflow, or a manual dispatch,
+its release when `QUENCHING_DESKTOP_PUBLISH` is `true`. A pull request that touches this directory or the workflow, or a manual dispatch,
 builds without publishing; the files stay on the run as artifacts.
 
 ## Proving it without administrator rights

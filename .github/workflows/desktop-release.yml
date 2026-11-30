@@ -5,12 +5,14 @@ name: desktop-release
 # installs, runs and uninstalls per user (prove-no-admin.ps1), and assembles SHA256SUMS and, when
 # the updater key is set, the updater's latest.json.
 #
-# Only a quenching tag publishes: it attaches the artifacts to the tag's GitHub release, creating
-# the release when it does not exist. A pull request that touches the app or this workflow, and a
+# Only a quenching tag publishes, and only when the QUENCHING_DESKTOP_PUBLISH repository variable
+# is 'true' (off by default): it attaches the artifacts to the tag's GitHub release, creating
+# the release when it does not exist. Unset, a tag builds and proves, and the artifacts stay on the run. A pull request that touches the app or this workflow, and a
 # manual dispatch, build and prove without publishing; the artifacts stay on the run.
 #
-# The updater key is the maintainer's: the public key in the QUENCHING_DESKTOP_UPDATER_PUBKEY
-# repository variable, the private key in the TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD) secrets.
+# The maintainer's switches: QUENCHING_DESKTOP_PUBLISH ('true' lets the tag publish), the updater
+# public key in the QUENCHING_DESKTOP_UPDATER_PUBKEY repository variable, and the private key in
+# the TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD) secrets.
 # Without them the installers ship with no automatic update, and the run says so.
 on:
   push:
@@ -204,7 +206,7 @@ jobs:
   publish:
     name: Attach to the tag's release
     needs: [plan, assemble]
-    if: needs.plan.outputs.publish == 'true'
+    if: needs.plan.outputs.publish == 'true' && vars.QUENCHING_DESKTOP_PUBLISH == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
