@@ -194,12 +194,10 @@ def _fetch_base(cwd: str, remote: str, base: str) -> tuple[str | None, str, dict
 
 
 def _default_base(cwd: str, remote: str) -> str:
-    """The remote's HEAD branch, else `init.defaultBranch`, else `main`."""
-    code, out, _err = _git_run(cwd, *SAFE, "symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD")
-    if code == 0 and out.strip().startswith(f"{remote}/"):
-        return out.strip()[len(remote) + 1:]
-    code, out, _err = _git_run(cwd, *SAFE, "config", "init.defaultBranch")
-    return out.strip() if code == 0 and out.strip() else "main"
+    """The base `cq git base` resolves for `remote`; raises `GitFlowRefusal` like it."""
+    from quenching.git.base import branch_flow   # deferred: base imports the backends
+
+    return branch_flow(cwd, remote=remote)["base"]
 
 
 @contextlib.contextmanager

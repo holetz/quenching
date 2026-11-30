@@ -63,8 +63,8 @@ class Slugify(unittest.TestCase):
 class InferBaseBranch(unittest.TestCase):
     """The chain `plan-git-record.md` declares once a spec's own `branch.base` record is
     absent: `origin_head`, then `init_default`, then the literal `main` — the primary
-    branch, where an unstamped spec's work belongs. `cfg` is passed for signature stability
-    (the callers still hand it in) and has no effect on the chain."""
+    branch, where an unstamped spec's work belongs. An empty `cfg` is the trunk flow, the
+    behaviour before `shared.git` existed; the declared flows are `test_git_branch_flow.py`'s."""
 
     CASES = (
         ({}, "origin-main", "init-main", "origin-main"),

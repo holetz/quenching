@@ -15,6 +15,7 @@ the tree, the isolation ref, the spec's own state, and the environment probe bel
 specs_write(verb="reconcile", write=true)   # archives merged specs carrying ## Outcome
 specs_read(verb="status", spec=<id>)
 specs_read(verb="config")
+git_read(verb="base")   # `base`, `flow`, `releaseBranch` — exit 2 is a declared flow that cannot resolve
 ```
 
 ```bash
@@ -22,7 +23,6 @@ git status --porcelain
 git branch --list "plan/<id>-<handle>"
 git branch --show-current
 git worktree list
-git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null
 # and the hook probe of 2b, in this same turn
 ```
 
@@ -64,9 +64,11 @@ alive. Two outcomes end the question here:
 **A ref that merely exists is not isolation.** Anything short of being **on** the ref falls through
 to the branches below.
 
-**Resolve the base branch next**, stopping at the first that answers: the spec's own `branch.base`
-record, when one already exists; else `git symbolic-ref refs/remotes/origin/HEAD` (already read
-above); else `git config init.defaultBranch`, and then `main`.
+**Resolve the base branch next**: the spec's own `branch.base` record, when one already exists;
+else the `base` that `git_read(verb="base")` returned above — the declared
+`shared.git.integrationBranch`, else `origin/HEAD → init.defaultBranch → main`. Its exit 2
+(`git-flow-collision`, `git-flow-branch-missing`) stops the build before any cut, with the
+payload's `remedy`.
 
 **Not on the base → adopt the current branch, and skip the cut.** `git branch --show-current`
 disagreeing with the resolved base means the human already answered the isolation question at

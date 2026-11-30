@@ -263,6 +263,31 @@ class CmdReleaseCommit(Lockstep):
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload.get("code"), "sp-release-dirty", payload)
 
+    def _declared_flow_payload(self) -> dict:
+        os.makedirs(os.path.join(self.tmp, ".agents"), exist_ok=True)
+        write_text(os.path.join(self.tmp, ".agents", "quenching.json"), json.dumps(
+            {"backend": "git", "shared": {"git": {"integrationBranch": "develop",
+                                                   "releaseBranch": "main"}}}))
+        from quenching.specs.commands.output import Emitter
+        from quenching.specs.commands.release import cmd_release
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, cwd)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cmd_release(argparse.Namespace(new_version="9.10.0", json=True), self.tmp, Emitter())
+        return json.loads(buf.getvalue())
+
+    def test_the_integration_branch_is_refused_as_the_wrong_branch(self):
+        self.git("checkout", "-q", "-b", "develop")
+        payload = self._declared_flow_payload()
+        self.assertEqual((payload.get("code"), payload.get("primaryBranch")),
+                         ("sp-release-wrong-branch", "main"), payload)
+
+    def test_the_declared_primary_passes_the_branch_check(self):
+        payload = self._declared_flow_payload()   # the config file itself dirties the tree
+        self.assertEqual(payload.get("code"), "sp-release-dirty", payload)
+
     def release(self):
         from quenching.specs.commands.output import Emitter
         from quenching.specs.commands.release import cmd_release

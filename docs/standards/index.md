@@ -117,7 +117,7 @@ generate list). The **agent-facing pointer** for this home is [AGENTS.md](AGENTS
 
 | Doc | Covers |
 | --- | --- |
-| [branching.md](git/branching.md) | One long-lived branch — the primary (main) — where every PR merges and review lives, the release as a deliberate local act that bumps, tags and publishes what the primary accumulated, the trigger on demand and with no cadence, the question that pushes toward grouping when the primary carries a single PR since the last tag, and the transition for anyone coming from the two-branch flow |
+| [branching.md](git/branching.md) | The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with no cadence, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag |
 
 ### naming/
 

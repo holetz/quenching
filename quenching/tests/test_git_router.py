@@ -6,8 +6,8 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ROUTER = REPO / "quenching/skills/quenching-git/SKILL.md"
 FLOWS = ('branch', 'commit', 'merge', 'sync', 'pr-create', 'pr-review', 'pr-status',
-         'cleanup', 'commit-incremental', 'push', 'revert', 'conflict-resolve')
-EXPLICIT_MENTION = ('push', 'revert', 'cleanup')
+         'cleanup', 'commit-incremental', 'push', 'revert', 'conflict-resolve', 'promote')
+EXPLICIT_MENTION = ('push', 'revert', 'cleanup', 'promote')
 
 
 def covered(tool, granted):
@@ -41,7 +41,7 @@ class GitRouter(unittest.TestCase):
 
     def test_explicit_mention_flows_are_stated(self):
         text = " ".join(self.text.split())
-        self.assertIn("`push`, `revert` and `cleanup` run only on an explicit mention", text)
+        self.assertIn("`push`, `revert`, `cleanup` and `promote` run only on an explicit mention", text)
 
     def test_grant_is_the_union_of_the_flows(self):
         front = self.text.split("---")[1]

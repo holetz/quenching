@@ -1,13 +1,14 @@
 name: CI
 
-# The repository gate runs once per commit: on pushes to main and on pull requests. A pull request
-# push is covered by the pull_request event alone, and the `quenching` specs-store branch (a
-# data branch, never code) triggers nothing.
+# The full repository gate guards the primary only: pushes to main and pull requests into main
+# (the promote from develop, a back-merge's source, a spec cut before the integration flow). A PR
+# into develop runs `ci-develop.yml`, the light gate, instead; the `quenching` specs-store branch
+# (a data branch, never code) matches neither filter.
 on:
   push:
     branches: [main]
   pull_request:
-    branches-ignore: [quenching]
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}

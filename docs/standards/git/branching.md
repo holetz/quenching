@@ -1,37 +1,63 @@
 ---
 type: standard
-title: Branch flow — PR onto the primary, deliberate release
-description: One long-lived branch — the primary (main) — where every PR merges and review lives, the release as a deliberate local act that bumps, tags and publishes what the primary accumulated, the trigger on demand and with no cadence, the question that pushes toward grouping when the primary carries a single PR since the last tag, and the transition for anyone coming from the two-branch flow
-resource: .agents/skills/release/SKILL.md, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md
-tags: [git, branching, release, workflow, main]
-timestamp: 2026-11-03
+title: Branch flow — trunk or integration, PR onto the base, deliberate release
+description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with no cadence, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
+resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
+tags: [git, branching, release, workflow, main, develop]
+timestamp: 2026-11-29
 audience: both
 authority: current
-source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); lineage in ADR 0004
+source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); lineage in ADR 0004
 maintainer: quenching
 ---
 
-# Branch flow — PR onto the primary, deliberate release
+# Branch flow — trunk or integration, PR onto the base, deliberate release
 
 <!-- rules -->
 
-This repository publishes from **one** long-lived branch. There is no separate integration branch:
-all work enters through a pull request and the release is the only act that publishes.
+A repository declares which of two flows it runs. The **base** is where a spec is cut from and
+where its PR merges; the **primary** (`releaseBranch`) is where a release lands and the tag lives.
+The trunk flow keeps them one branch; the integration flow separates them.
 
-## The single branch
+## The two flows
+
+| Flow | Declared by | Base | Primary |
+| --- | --- | --- | --- |
+| trunk (default) | no `shared.git.integrationBranch` | the primary | `shared.git.releaseBranch`, else `origin/HEAD → init.defaultBranch → main` |
+| integration | `shared.git.integrationBranch: "<branch>"` in `.agents/quenching.json` | that branch | `shared.git.releaseBranch`, else the same chain |
+
+`cq git base` answers both (`flow`, `base`, `releaseBranch`), and every caller of the base chain
+reads it there ([plan-git-record.md](../workflows/plan-git-record.md)). The declared key comes ahead
+of `origin/HEAD` on purpose: with the integration branch as the host default, a stale `origin/HEAD`
+still resolves right, and a declared `releaseBranch` is never inferred. A primary equal to the
+integration branch refuses `git-flow-collision`; an integration branch `origin` does not carry
+refuses `git-flow-branch-missing`, whose remedy is to create it from the primary. Without the key
+nothing changes for any repository.
+
+## This repository: the integration flow
 
 | Branch | Role |
 | --- | --- |
-| `main` | **Publishes.** It is the repository's default branch and where every PR merges. The release is the only act that moves the version lockstep ([versioning-release.md](../ci-cd/versioning-release.md)) and creates the tag. |
+| `develop` | **Integrates.** The host's default branch and the base of every spec: each PR merges here under `ci-develop.yml`, the light gate (Ruff, the repository gate on the `affected` scope against `origin/develop`, the static functional guard), and `shared.ci.integrationEnforce`. |
+| `main` | **Publishes.** Declared `releaseBranch`. It receives only the promote PR from `develop` (and a spec cut before the switch, whose write-once `branch.base` still names it) under `ci.yml`, the full gate, and `shared.ci.enforce`. The release is the only act that moves the version lockstep ([versioning-release.md](../ci-cd/versioning-release.md)) and creates the tag. |
 
-The primary branch is not configured — it resolves through the chain `origin/HEAD →
-init.defaultBranch → main` ([plan-git-record.md](../workflows/plan-git-record.md)).
+A spec is `done` when it enters `develop`: the archive gate reads its own `branch.base`, unchanged.
+Nothing records a spec's later arrival on `main`.
 
 ## The PR is the entry route
 
-All work enters `main` through a pull request: the spec execution route followed by
-`/quenching-git pr-create` opens the PR against the primary branch and human review lives in the PR.
-There is no local merge of specs — each change is reviewed before it enters, not after.
+All work enters its base through a pull request: `/quenching-git pr-create` opens it against the
+spec's `branch.base`, else the resolved base, and human review lives in the PR. There is no local
+merge of specs. The two long-lived branches move only by a merged PR — `/quenching-git push` refuses
+both.
+
+## The promote carries the integration branch to the primary
+
+`/quenching-git promote` refuses under the trunk flow. Under the integration flow it opens ONE PR
+`develop → main` whose body lists the specs integrated since the primary, merges it under
+`shared.ci.enforce` and a `full` gate record — `integrationEnforce` never applies to a PR into the
+primary — and, when the primary carries content `develop` lacks, opens the back-merge PR
+`main → develop`. It never versions or tags.
 
 ## The trigger is demand, not cadence
 
@@ -40,34 +66,20 @@ window — the trigger is "I decided to publish", never "time has passed" or "so
 
 **The mitigation against habit.** Nothing in the flow forces several specs to be grouped into one
 release: the maintainer is a single person, so the scenario where every spec becomes a release out
-of habit costs one release per spec and gains nothing. So when the primary carries **a single PR**
-since the last tag, the release command asks whether that is a release or a habit — no counter, no
-block, one question only, at the single moment where it fits.
+of habit costs one release per spec and gains nothing. So when **a single spec** was integrated since
+the last tag — counted as the merges into the base, `develop` here, never as merges into `main`,
+where one promote carries any number — the release command asks whether that is a release or a
+habit: one question only, at the single moment where it fits.
 
 ## Where the flow is declared
 
 | What | Where | Consumers |
 | --- | --- | --- |
+| The flow | `shared.git.integrationBranch`, `shared.git.releaseBranch` ([plugin-configuration.md](../workflows/plugin-configuration.md)) | `cq git base` and every caller of the chain |
+| The CI exigence per base | `shared.ci.enforce`, `shared.ci.integrationEnforce` | `cq git pr merge`, which reads the PR's base from the provider |
 | The policy in prose | this document | `/quenching-specs execute` and `/quenching-specs conclude`, as read-if-present |
 | The version bump | [versioning-release.md](../ci-cd/versioning-release.md) | the release verb |
 | The `base` inference chain | [plan-git-record.md](../workflows/plan-git-record.md) | the unstamped spec |
-
-The `base` inference chain — used when a spec starts on a branch nobody stamped — resolves
-`origin/HEAD → init.defaultBranch → main`, the primary branch, which is where the work belongs.
-
-## Adopting the flow in a repository that had develop
-
-A repository coming from the two-branch flow (develop integrates, main publishes) has work
-accumulated on `develop` that `main` has not received yet. The transition is **an act of the
-maintainer**: one last `develop → main` PR publishes the accumulation in one go, and from it on
-develop becomes orphaned and the single-branch flow governs. The new release (with no
-`develop → main` merge) does not publish that accumulation — the transition uses the very route the
-new flow adopts, the PR.
-
-A spec's `branch.base` is stamped once, at the start of the work, and never re-inferred afterwards
-— see [plan-git-record.md](../workflows/plan-git-record.md). A spec in flight with `base: develop`
-follows the write-once record through to conclusion; only the specs cut after the transition are
-born with the primary as their base.
 
 ## Publication, in two halves
 
@@ -76,18 +88,22 @@ born with the primary as their base.
   is not automatable: see [versioning-release.md](../ci-cd/versioning-release.md) on why a
   versioning policy stays out of scope.
 - **How the release is executed** — the artifacts' lockstep and the tag, mechanically — is the
-  `cq specs release` verb. No string surgery, covered by the test suite.
+  `cq specs release` verb, which refuses any checkout not on the primary.
 
 ## Publication is always local
 
-The bump, the commit and the tag happen on the primary branch, with no release PR. A local act lets
-the maintainer decide "I publish now" without depending on any external review: each spec's review
-already happened in its entry PR, and the release only chooses when the accumulation becomes a
-version.
+`/release` runs the promote, then the bump, the commit and the tag on `main` with no release PR,
+pushes `main` and the tag, and back-merges `main → develop` by PR — proven by
+`git merge-base --is-ancestor origin/main origin/develop` — so the next promote never conflicts on
+the version artifacts. Each spec's review already happened in its entry PR; the release only
+chooses when the accumulation becomes a version.
 
 ## The consumer changes nothing
 
-A consumer deploys from a release tag, and the HUD's marketplace accepts a `ref` — branch, tag or
-commit — resolving through the repository's default branch in its absence. `main` is that default
-and receives everything the repo publishes; whoever already installed keeps receiving what `main`
-carries, without touching anything.
+A consumer deploys from a release tag. The HUD's marketplace accepts a `ref` — branch, tag or
+commit — and resolves through the host's default branch in its absence; that default is now
+`develop`, which carries unpublished work under the version label of the last release. So every
+install instruction names the ref: `holetz/quenching#main` in `/plugin marketplace add` (and
+`holetz/quenching@main` in a `uvx git+…` source) for what was published, or a release tag for one
+exact version. Whoever installs that way keeps receiving what `main` carries, without
+touching anything.

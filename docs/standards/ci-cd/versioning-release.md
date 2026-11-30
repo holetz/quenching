@@ -4,7 +4,7 @@ title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the HUD plugin manifest, every Claude marketplace entry and the bundled cq identity — and the copies it regenerates before the release commit
 resource: quenching/assets/modules.json, quenching/VERSION, integrations/claude-hud/**, integrations/claude-vitrine/**, integrations/claude-cache/.claude-plugin/plugin.json, .claude-plugin/marketplace.json, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py
 tags: [release, versioning, lockstep, plugin, distribution]
-timestamp: 2026-11-03
+timestamp: 2026-11-29
 audience: both
 authority: current
 source: modularizar-specs-knowledge-components, one-entry-point, notice-installed-tool-version-drift, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, configurable-branch-strategy, spec 1634, spec 1635 (module extraction); Codex marketplace upgrade regression, 2026-10-22; spec 2125 (release redeploys the surface); spec 2160 (install only by deploy); spec 2168; lineage in ADR 0004, 0013, 0017
@@ -98,8 +98,9 @@ changelog entry says so.
 The surfaces move **once per release, on the primary branch, as the deliberate act that publishes
 it** — see [branching.md](../git/branching.md). A version bump is never a task in a
 spec's `## Tasks`, `/quenching-specs execute` never makes one, and `/quenching-specs conclude` no longer makes one
-either: a spec's own conclude merges into the primary branch with the lockstep untouched, and the
-artifacts move only when the release command runs `cq specs release`.
+either: a spec's own conclude merges into its base — the integration branch under the integration
+flow, the primary under the trunk flow — with the lockstep untouched, and the artifacts move only
+when the release command runs `cq specs release`.
 
 **Why not a task, and why not conclude either.** Three things break when the bump is scheduled as
 anything other than the release's own act:
@@ -109,10 +110,10 @@ anything other than the release's own act:
   the last tag — which may be several specs, not just the one concluding — and the task list inside
   any one of them is routinely revised mid-build. A number chosen at the top of a branch, or at that
   branch's own conclude, is a guess nothing downstream re-checks.
-- **Two specs concluding into the primary branch no longer collide.** Under the old rule both
+- **Two specs concluding into the same base no longer collide.** Under the old rule both
   bumped from the same base to the same number, and the second to merge resolved a conflict in
   `plugin.json`, `marketplace.json` and the version module by hand. With the bump moved to the
-  release, no conclude touches the lockstep at all — the primary branch accumulates any number of
+  release, no conclude touches the lockstep at all — the base accumulates any number of
   specs with nothing to conflict on, and the collision this section used to warn about does not
   arise.
 - **A spec that is abandoned or descoped carries no version claim to unwind.** Nothing in its own
