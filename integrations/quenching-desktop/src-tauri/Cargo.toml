@@ -1,0 +1,25 @@
+[package]
+name = "quenching-desktop"
+description = "quenching desktop shell: a system tray icon over the local `cq portal serve`."
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.88"
+publish = false
+
+[lib]
+name = "quenching_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 2.12 brings tao 0.37, which fixed the Wayland header bar swallowing clicks (tauri-apps/tauri#13440).
+tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
+# Login start per user: HKCU `Run` on Windows, `~/.config/autostart` on Linux — no admin.
+tauri-plugin-autostart = "2"
+# A second launch hands its arguments to the running instance and exits.
+tauri-plugin-single-instance = "2"
