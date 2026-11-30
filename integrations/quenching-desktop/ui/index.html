@@ -7,15 +7,71 @@
   <style>
     body { font-family: system-ui, sans-serif; margin: 0; display: grid; place-items: center;
            min-height: 100vh; background: #1b1411; color: #f3e9e2; }
-    main { max-width: 36rem; padding: 2rem; }
+    main { max-width: 38rem; padding: 2rem; }
     h1 { font-size: 1.4rem; margin: 0 0 1rem; }
     p { line-height: 1.5; }
+    code { background: #2e221c; padding: 0 .3em; border-radius: 3px; }
+    .note { border-left: 3px solid #d95d1e; padding-left: 1rem; }
+    [hidden] { display: none; }
   </style>
 </head>
 <body>
   <main>
     <h1>quenching</h1>
-    <p id="message">Iniciando o serviço…</p>
+    <p id="message"></p>
+    <p id="detail"></p>
+    <div id="trayless" class="note" hidden>
+      <p id="trayless-text"></p>
+    </div>
   </main>
+  <script>
+    // The local page only: it reads the shell's state and shows it. Once the service is bound,
+    // the shell navigates this window to the portal, and this page is gone.
+    const TEXT = {
+      "pt-BR": {
+        starting: "Iniciando o serviço…",
+        failed: "O serviço do quenching não subiu. O app tenta de novo sozinho.",
+        noProjects: "Registre um projeto com cq portal add <pasta> e o app tenta de novo.",
+        trayless: "Não há bandeja nesta sessão: no GNOME, instale e ative a extensão "
+          + "\"AppIndicator and KStatusNotifierItem Support\" e reabra o app. Até lá, esta janela "
+          + "é o app — fechá-la encerra o quenching.",
+      },
+      en: {
+        starting: "Starting the service…",
+        failed: "The quenching service did not start. The app retries on its own.",
+        noProjects: "Register a project with cq portal add <folder> and the app retries.",
+        trayless: "There is no tray in this session: on GNOME, install and enable the "
+          + "\"AppIndicator and KStatusNotifierItem Support\" extension and reopen the app. "
+          + "Until then this window is the app — closing it quits quenching.",
+      },
+    };
+    const invoke = window.__TAURI__.core.invoke;
+    const $ = (id) => document.getElementById(id);
+    let t = TEXT["pt-BR"];
+
+    async function poll() {
+      try {
+        const status = await invoke("service_status");
+        if (status.state === "failed") {
+          $("message").textContent = t.failed;
+          $("detail").textContent = status.code === "portal-no-projects"
+            ? t.noProjects : `${status.code}: ${status.message}`;
+        } else {
+          $("message").textContent = t.starting;
+          $("detail").textContent = "";
+        }
+      } catch (err) {
+        $("detail").textContent = String(err);
+      }
+      setTimeout(poll, 300);
+    }
+
+    invoke("shell_mode").then((mode) => {
+      t = TEXT[mode.lang] || TEXT.en;
+      document.documentElement.lang = mode.lang;
+      $("trayless-text").textContent = t.trayless;
+      $("trayless").hidden = !mode.trayless;
+    }).finally(poll);
+  </script>
 </body>
 </html>

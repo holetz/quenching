@@ -2,22 +2,97 @@
 //! process and fills the app's one window. The shell has no interface of its own; `ui/index.html`
 //! is only the page shown while the service starts, when it fails, and when there is no tray.
 
+mod i18n;
+mod platform;
 mod service;
+mod settings;
 mod supervise;
+mod tray;
 
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use tauri::{AppHandle, Manager, RunEvent};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri_plugin_autostart::ManagerExt as _;
 
 use crate::service::{Service, Status};
+use crate::settings::Settings;
 
 /// Name shown in the window and the tray.
 pub const APP_NAME: &str = "quenching";
+
+/// How this run of the app presents itself.
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Mode {
+    /// No tray host on the session (GNOME without AppIndicator): the window is the app.
+    trayless: bool,
+    lang: &'static str,
+}
+
+/// The saved settings and where they live.
+struct Prefs {
+    dir: PathBuf,
+    current: Mutex<Settings>,
+}
 
 /// The service's state, for the local page.
 #[tauri::command]
 fn service_status(service: tauri::State<'_, Arc<Service>>) -> Status {
     service.status()
+}
+
+/// Whether the app runs without a tray, and in which language, for the local page.
+#[tauri::command]
+fn shell_mode(mode: tauri::State<'_, Mode>) -> Mode {
+    *mode
+}
+
+/// Shows and focuses the main window, which exists from the start, hidden.
+pub(crate) fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The user's start-at-login choice.
+pub(crate) fn autostart_wanted(app: &AppHandle) -> bool {
+    app.state::<Prefs>()
+        .current
+        .lock()
+        .map(|s| s.autostart)
+        .unwrap_or(true)
+}
+
+/// Saves the start-at-login choice and applies it.
+pub(crate) fn set_autostart(app: &AppHandle, wanted: bool) {
+    let prefs = app.state::<Prefs>();
+    if let Ok(mut current) = prefs.current.lock() {
+        current.autostart = wanted;
+        if let Err(err) = current.save(&prefs.dir) {
+            eprintln!("failed to save {}: {err}", settings::FILE);
+        }
+    }
+    reconcile_autostart(app);
+}
+
+/// Registers or removes the per-user login entry to match the choice. A development build
+/// registers nothing: it would put the `target/` binary in the session's start.
+fn reconcile_autostart(app: &AppHandle) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let launcher = app.autolaunch();
+    let result = match (autostart_wanted(app), launcher.is_enabled()) {
+        (true, Ok(false) | Err(_)) => launcher.enable(),
+        (false, Ok(true)) => launcher.disable(),
+        _ => Ok(()),
+    };
+    if let Err(err) = result {
+        eprintln!("failed to reconcile the login entry: {err}");
+    }
 }
 
 /// Points the main window at the portal once the service is bound.
@@ -43,10 +118,46 @@ pub fn run() -> i32 {
     if service::has_flag(std::env::args_os(), "--check-service") {
         return service::check(service::current_cq());
     }
+    let texts = i18n::current();
+    let mode = Mode {
+        trayless: !platform::tray_available(),
+        lang: texts.lang,
+    };
     let service = Arc::new(Service::default());
     let app = tauri::Builder::default()
+        // First plugin: a second launch shows this instance's window and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show_window(app)
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![platform::AUTOSTART_ARG]),
+        ))
         .manage(service.clone())
+        .manage(mode)
         .setup(move |app| {
+            let dir = app.path().app_config_dir()?;
+            let current = Settings::load(&dir).unwrap_or_else(|| {
+                let first = Settings::default();
+                if let Err(err) = first.save(&dir) {
+                    eprintln!("failed to save {}: {err}", settings::FILE);
+                }
+                first
+            });
+            let autostart = current.autostart;
+            app.manage(Prefs {
+                dir,
+                current: Mutex::new(current),
+            });
+            reconcile_autostart(app.handle());
+            if mode.trayless {
+                show_window(app.handle());
+            } else {
+                tray::build(app.handle(), texts, autostart)?;
+                if !platform::launched_at_login(std::env::args_os()) {
+                    show_window(app.handle());
+                }
+            }
             let handle = app.handle().clone();
             let supervised = service.clone();
             std::thread::spawn(move || {
@@ -54,7 +165,16 @@ pub fn run() -> i32 {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![service_status])
+        .on_window_event(move |window, event| {
+            // With a tray, closing only hides the window; without one, it ends the app.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if !mode.trayless {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![service_status, shell_mode])
         .build(tauri::generate_context!())
         .expect("failed to start the quenching desktop app");
     app.run(|app, event| {
