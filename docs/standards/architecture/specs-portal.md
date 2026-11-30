@@ -271,7 +271,9 @@ Kept as `portal.py` documents them in its docstring:
   cookie (`HttpOnly; SameSite=Strict; Path=/`) or the `X-Quenching-Token` header, and never
   accepted in a URL (`?token=` is refused). The URL the portal prints and `--open` hands to the
   browser holds only a random one-use nonce: `GET /?nonce=` trades it once for the cookie with a
-  303 to `/`, and a used or wrong nonce is a 401. The token never reaches the argv, the history
+  200 that sets it and carries a minimal page with `<meta http-equiv="refresh" content="0; url=/">`
+  (with `?p=` when the app asked for a project), never a 303: the WebKitGTK of the desktop app drops
+  the `Strict` cookie on the request that follows a redirect. A used or wrong nonce is a 401. The token never reaches the argv, the history
   or any script of `ui/`.
 - `Host` must name the bound loopback address; `Origin`, when sent, must be this server, and
   every POST must send it (a POST without `Origin` is refused with `sp-portal-bad-origin`).
