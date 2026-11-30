@@ -13,6 +13,25 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 8.1.2
+
+**Hooks e MCP no Windows sob antivírus** (#2286), a partir do relato de um alvo em que o WMI e o
+  antivírus reagiam a cada processo criado pelos hooks:
+  - **Sem hook órfão.** O despachante ganha um prazo interno (`--deadline`, 5 s abaixo do timeout do
+    harness): no prazo escreve `{}` e encerra, mesmo com o stdin que nunca fecha, então nenhum
+    `dispatch.py` sobrevive ao timeout. O PreToolUse passa de 5 s para 30 s, configurável em
+    `shared.dispatch.timeout`. Um corpo que levanta `SystemExit` não derruba os outros.
+  - **Python por máquina para o MCP.** Com prefixo de uma palavra, o `.mcp.json` chama
+    `${QUENCHING_PYTHON:-<prefixo>}`. O `bootstrap --write` acha um interpretador que roda (`uv
+    python find`, `py -3`, `python`, nunca o alias da Microsoft Store) e grava `QUENCHING_PYTHON` no
+    ambiente do usuário. Com um prefixo literal de várias palavras (`py -3`), ele não propõe a
+    variável. A linha de hook, o OpenCode e o Codex mantêm o prefixo literal: o PowerShell e o cmd
+    não leem `${X:-y}`.
+  - **Hooks do repo no mesmo processo.** Corpos `.py` do próprio repositório com `decide(raw)`,
+    declarados em `shared.dispatch.bodies` (`path`, `event`, `matcher`, `timeout`), entram na
+    entrada do quenching do mesmo evento e matcher: uma cadeia de processos por chamada de
+    ferramenta. Um caminho fora do repositório recusa o deploy com `ct-deploy-dispatch`.
+
 ## 8.1.1
 
 **Correções do quenching-desktop achadas no primeiro uso real no Ubuntu:**
