@@ -371,5 +371,66 @@ class SessionsAndChat(unittest.TestCase):
         self.assertEqual(sorted(used - declared), [])
 
 
+class GuidePage(unittest.TestCase):
+    """`#/guide` (M10): offline help, read-only, with a "?" on every screen."""
+    JS = read("guide.js")
+
+    def test_the_page_is_served_linked_from_the_menu_and_loaded_before_the_shell(self):
+        html = read("index.html")
+        self.assertIn('href="#/guide" data-view="guide"', html)
+        self.assertIn("window.QUIViews.guide = view", self.JS)
+        self.assertLess(html.index("/ui/guide.js"), html.index("/ui/ui.js"))
+        self.assertIn('href="/ui/guide.css"', html)
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        for name in ("guide.js", "guide.css"):
+            with self.subTest(name=name):
+                status, _, body = portal.handle("GET", f"/ui/{name}", HOST)
+                self.assertEqual((status, body), (200, (UI / name).read_bytes()))
+
+    def test_it_reads_only_the_docs_catalog_and_needs_no_network(self):
+        self.assertEqual(re.findall(r'\bapi\("([^"]+)"', self.JS), ["docs"])
+        code = self.JS.replace("http://www.w3.org/2000/svg", "")
+        self.assertNotRegex(code, r"https?://")
+        for needle in ("method:", "fetch(", "XMLHttpRequest", "innerHTML", "insertAdjacentHTML",
+                       "document.write", "X-Quenching-Token", "sessionStorage", "localStorage",
+                       'setAttribute("style"'):
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, code)
+
+    def test_every_screen_has_a_help_target_and_the_shell_points_the_question_mark_at_it(self):
+        html = read("index.html")
+        self.assertIn('id="help"', html)
+        shell = read("ui.js")
+        self.assertIn('"#/guide/" + encodeURIComponent(route.view)', shell)
+        self.assertIn('e.key === "?"', shell)
+        views = re.findall(r'data-view="(\w+)"', html)
+        for view in views:
+            with self.subTest(view=view):
+                self.assertRegex(self.JS, rf'\b{view}:\s*"[a-z]+"')
+        for key in set(re.findall(r':\s*"([a-z]+)"', re.search(r"SCREEN_SECTION = \{(.*?)\};", self.JS, re.S).group(1))):
+            if key != "top":
+                with self.subTest(section=key):
+                    self.assertTrue(f'section(h, "{key}"' in self.JS)
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_search_matches_name_flows_and_description(self):
+        script = (
+            "global.window={};global.document={};require(process.argv[1]);"
+            "const f=window.QUIViews.guide.filterCommands;"
+            "const c=[{name:'quenching-specs',flows:['create','develop'],description:'Run one specs flow'},"
+            "{name:'quenching-git',flows:['branch'],description:'Run one git flow'}];"
+            "console.log(JSON.stringify([f(c,'').length,f(c,'DEVELOP').map(x=>x.name),f(c,'git flow').map(x=>x.name),"
+            "f(c,'nada').length]));"
+        )
+        out = subprocess.run([NODE, "-e", script, str(UI / "guide.js")], capture_output=True, text=True,
+                             check=True, timeout=30).stdout
+        self.assertEqual(json.loads(out), [2, ["quenching-specs"], ["quenching-git"], 0])
+
+    def test_the_stylesheet_reads_only_variables_ui_css_declares(self):
+        declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
+        used = set(re.findall(r"var\(--([\w-]+)", read("guide.css")))
+        self.assertEqual(sorted(used - declared), [])
+
+
 if __name__ == "__main__":
     unittest.main()
