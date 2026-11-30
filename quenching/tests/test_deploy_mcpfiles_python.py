@@ -3,7 +3,6 @@ tracked file stays the same everywhere, and without the variable the server runs
 before. OpenCode, Codex and the hook line keep the literal prefix."""
 
 import json
-import os
 import pathlib
 import subprocess
 import sys
