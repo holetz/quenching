@@ -17,7 +17,65 @@ is a thin [Tauri 2](https://v2.tauri.app/) shell with no interface of its own: i
   bus (GNOME without the *AppIndicator and KStatusNotifierItem Support* extension), the app opens
   its window at once with that instruction. Closing the window then quits the app.
 
-Installers, signing and automatic updates are not built here yet.
+## Installing
+
+Every quenching release tag attaches the app to its GitHub release, at the same version. Every
+format installs per user, with no administrator rights:
+
+| Format | File | Installs to | Updates |
+| --- | --- | --- | --- |
+| Windows installer (NSIS) | `quenching_<version>_x64-setup.exe` | `%LOCALAPPDATA%\quenching` | by itself |
+| Windows portable zip | `quenching_<version>_x64-portable.zip` | any folder you unzip it into | by hand |
+| Linux AppImage | `quenching_<version>_amd64.AppImage` | anywhere you keep it, executable | by itself |
+| Debian/Ubuntu package | `quenching_<version>_amd64.deb` | `/usr/bin` (installing a `.deb` needs `sudo`) | through the package manager |
+
+The NSIS installer asks for no elevation. When WebView2 is missing (Windows 10/11 already ship
+it), the installer downloads the Evergreen bootstrapper and installs it per user. The portable
+zip carries a `portable` file beside `quenching-desktop.exe`; that file keeps the copy from
+updating itself.
+
+The deploy's bootstrap installs the app for you: `.quenching/bootstrap/bootstrap.sh --write
+--desktop` (`bootstrap.cmd` on Windows) downloads the installer of the deployed version, checks
+it against the release's `SHA256SUMS`, and installs it per user. Without `--desktop` it only
+mentions the app.
+
+## Automatic updates
+
+A release build checks `https://github.com/holetz/quenching/releases/latest/download/latest.json`
+30 s after it starts and then every 6 h. It installs a newer version only where that needs no
+administrator rights: the NSIS install, which runs the new installer in passive mode, and the
+AppImage, which is replaced in place and then restarted. Packages are verified against the
+minisign public key built into the app.
+
+The key belongs to the maintainer. Generate it once with `npx tauri signer generate`, then put
+the public key in the `QUENCHING_DESKTOP_UPDATER_PUBKEY` repository variable and the private key
+(and its password) in the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+secrets. Without them the release workflow warns and builds the installers with no updater, and
+those apps never check for updates.
+
+## The release workflow
+
+`.github/workflows/desktop-release.yml` builds AppImage and `.deb` on Ubuntu 24.04, and the NSIS
+installer and the portable zip on Windows. It then writes `SHA256SUMS` and, when the build signed
+the updater packages, `latest.json` (`scripts/release_manifests.py`). A tag attaches everything to
+its release. A pull request that touches this directory or the workflow, or a manual dispatch,
+builds without publishing; the files stay on the run as artifacts.
+
+## Proving it without administrator rights
+
+`scripts/prove-no-admin.ps1` installs the NSIS installer silently, checks that it landed in
+`%LOCALAPPDATA%\quenching` with its uninstall entry under `HKCU` and none under `HKLM`, starts the
+app, and uninstalls it. It then runs the portable zip from a plain folder:
+
+```powershell
+powershell -NoProfile -File integrations/quenching-desktop/scripts/prove-no-admin.ps1 `
+  -Installer quenching_<version>_x64-setup.exe -Portable quenching_<version>_x64-portable.zip
+```
+
+The Windows job of the workflow runs it on every build. That runner is an administrator, so the
+proof that counts is a run on a corporate machine without administrator rights. A non-zero exit
+there names the blocked step, and it decides whether the installer needs Authenticode signing.
+The installers are not signed today.
 
 ## The `cq` it runs
 
@@ -46,6 +104,13 @@ cargo build --manifest-path integrations/quenching-desktop/src-tauri/Cargo.toml
 cargo test --manifest-path integrations/quenching-desktop/src-tauri/Cargo.toml
 cargo clippy --manifest-path integrations/quenching-desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo fmt --manifest-path integrations/quenching-desktop/src-tauri/Cargo.toml --check
+```
+
+The installers are built by the Tauri CLI, pinned in `package.json`:
+
+```bash
+npm --prefix integrations/quenching-desktop ci --ignore-scripts
+cd integrations/quenching-desktop/src-tauri && npx --no-install tauri build --bundles appimage,deb
 ```
 
 `--check-service` starts the child once, prints what `cq` printed and exits: 0 with a URL, 1 on
