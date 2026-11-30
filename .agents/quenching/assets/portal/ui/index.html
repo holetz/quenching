@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Quenching</title>
+<link rel="stylesheet" href="/ui/ui.css">
+</head>
+<body>
+<a class="skip" href="#main">Ir para o conteúdo</a>
+<div class="app">
+<aside class="side">
+  <h1 class="brand"><a href="#/board"><span class="mark" aria-hidden="true">Q</span> Quenching</a></h1>
+  <p class="project-name" id="project-name"></p>
+  <nav class="menu" aria-label="Visões" id="menu">
+    <a href="#/board" data-view="board">Quadro</a>
+    <a href="#/list" data-view="list">Ranking</a>
+    <a href="#/human" data-view="human">Decidir <span id="human-count" class="count" aria-label="esperando você">0</span></a>
+    <a href="#/epics" data-view="epics">Épicos</a>
+    <a href="#/gantt" data-view="gantt">Gantt</a>
+  </nav>
+  <p class="conn" id="conn" role="status"><i class="dot"></i><span id="conn-text">conectando</span></p>
+</aside>
+<main id="main" tabindex="-1"></main>
+</div>
+<script src="/ui/vlist.js"></script>
+<script src="/ui/ui.js"></script>
+</body>
+</html>
