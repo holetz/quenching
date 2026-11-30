@@ -506,8 +506,13 @@ class Security(PortalCase):
 
     def test_the_nonce_trades_once_for_an_httponly_strict_cookie(self):
         nonce = self.portal.nonce
-        status, headers, _ = self.portal.handle("GET", f"/?nonce={nonce}", HOST)
-        self.assertEqual((status, headers["Location"]), (303, "/"))
+        status, headers, body = self.portal.handle("GET", f"/?nonce={nonce}", HOST)
+        self.assertEqual(status, 200)
+        self.assertNotIn("Location", headers)
+        self.assertIn(b'<meta http-equiv="refresh" content="0; url=/">', body)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+        self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
         cookie = headers["Set-Cookie"]
         for part in (f"qtoken={TOKEN}", "HttpOnly", "SameSite=Strict", "Path=/"):
             self.assertIn(part, cookie)
@@ -515,9 +520,13 @@ class Security(PortalCase):
         self.assertEqual(self.portal.handle("GET", "/?nonce=wrong", HOST)[0], 401)
 
     def test_the_redirect_keeps_the_requested_project_and_nothing_else(self):
-        status, headers, _ = self.portal.handle(
+        status, _, body = self.portal.handle(
             "GET", f"/?nonce={self.portal.nonce}&p=a%20b&x=1", HOST)
-        self.assertEqual((status, headers["Location"]), (303, "/?p=a+b"))
+        self.assertEqual(status, 200)
+        self.assertIn(b'url=/?p=a+b">', body)
+        status, _, body = self.portal.handle(
+            "GET", f"/?nonce={self.portal.nonce}&p=a%22%3E%3Cb", HOST)
+        self.assertNotIn(b'"><b', body)
 
     def test_the_client_keeps_no_token(self):
         ui = portal_mod.static_dir() / "ui"

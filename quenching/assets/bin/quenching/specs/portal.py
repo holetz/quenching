@@ -14,7 +14,7 @@ SECURITY
 * A random per-run token is required on every `/api/` call and for the page, carried by the
   `qtoken` cookie (`HttpOnly; SameSite=Strict; Path=/`) or the `X-Quenching-Token` header; it is
   never accepted in a URL. The URL the portal prints and `--open` passes holds only a one-use
-  nonce, which `GET /?nonce=` trades for the cookie (303 to `/`). Static assets need nothing.
+  nonce, which `GET /?nonce=` trades for the cookie (a 200 whose page refreshes to `/`). Static assets need nothing.
 * `Host` must name the bound loopback address (DNS rebinding); `Origin`, when sent, must be this
   server, and every POST must send it (CSRF from another tab).
 * Writes need `application/json` and are refused SERVER-SIDE
@@ -40,6 +40,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import hmac
+import html
 import io
 import ipaddress
 import json
@@ -241,8 +242,15 @@ class Portal:
                 if method == "GET" and self.redeem_nonce((query.get("nonce") or [None])[0]):
                     project = (query.get("p") or [None])[0]
                     where = "/?" + urlencode({"p": project}) if project else "/"
-                    return 303, {"Location": where, "Set-Cookie": self.cookie(),
-                                 "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}, b""
+                    # 200 + meta refresh, not a 303: WebKitGTK drops the Strict cookie on the
+                    # request that follows a redirect of a script-started navigation.
+                    page = ('<!doctype html><meta charset="utf-8">'
+                            f'<meta http-equiv="refresh" content="0; url={html.escape(where)}">')
+                    return 200, {"Content-Type": "text/html; charset=utf-8",
+                                 "Set-Cookie": self.cookie(),
+                                 "Content-Security-Policy": "default-src 'none'",
+                                 "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                 "Referrer-Policy": "no-referrer"}, page.encode("utf-8")
                 return _error(401, "sp-portal-token", f"open the URL `{self.serve_cmd}` printed")
             return self._static(path)
         except BackendRefusal as e:
