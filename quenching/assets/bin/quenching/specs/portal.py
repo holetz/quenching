@@ -28,6 +28,9 @@ SECURITY
   `claude -p` (`quenching.specs.chat`) in a worktree of this project, one job at a time, and
   `GET /api/chat/<job>` polls its projected events. It writes nothing to the store, so it is
   outside `writes_enabled`, but it keeps every other POST gate (token, Origin, JSON, size).
+* `POST /api/deploy` (decision D4 of epic 732) runs `cq deploy --write` over this root only for
+  the plan whose `planId` the page confirmed, one deploy at a time per process, and never with
+  `--force`, `--allow-regress`, `--prune-legacy` or `--remove` (`portal_modules.deploy_payload`).
 """
 from __future__ import annotations
 
@@ -71,7 +74,7 @@ from quenching.specs.parse.fields import set_frontmatter_record
 from quenching.specs.parse.records import spec_records
 from quenching.specs.parse.sections import ready_report, section_state
 from quenching.specs.portal_docs import docs_payload
-from quenching.specs.portal_modules import modules_payload, plan_payload
+from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
 from quenching.specs.portal_settings import settings_payload
 from quenching.specs.parse.tasks import task_progress
 from quenching.specs.schema import canonical_headings
@@ -301,7 +304,7 @@ class Portal:
         if route == "modules":
             return _json(*modules_payload(self.root))
         if route == "deploy-plan":
-            return _json(*plan_payload(self.root))
+            return _json(*plan_payload(self.root, (query.get("modules") or [None])[0]))
         if route == "docs":
             return _json(*docs_payload(self.root))
         if route == "sessions" and self.sessions is not None:
@@ -662,7 +665,8 @@ class Portal:
     # ── writes ───────────────────────────────────────────────────────────────────────────
     def _post(self, route: str, data: dict):
         handlers = {"capture": self._capture, "section": self._section, "approve": self._approve,
-                    "reorder": self._reorder, "discovery": self._discovery, "push": self._push}
+                    "reorder": self._reorder, "discovery": self._discovery, "push": self._push,
+                    "deploy": self._deploy}
         handler = handlers.get(route)
         if handler is None:
             return _error(404, "sp-portal-not-found", f"no such route: /api/{route}")
@@ -674,6 +678,9 @@ class Portal:
             if refusal:
                 return _json(403, {"ok": False, **{k: v for k, v in refusal.items()
                                                    if k != "exit"}})
+        if route == "deploy":
+            # Outside the project lock: a deploy writes no spec, and the board keeps reading.
+            return handler(data)
         with self.lock:
             try:
                 result = handler(data)
@@ -755,6 +762,11 @@ class Portal:
         """Publish every pending write in one gesture, the same verb the CLI runs. `--drop`
         stays on the terminal: a stale write surfaces as a 409 instead of discarding work."""
         return self._verb(cmd_push, {"drop": None})
+
+    def _deploy(self, data: dict):
+        """Decision D4 of epic 732: write the deploy plan the human confirmed by its `planId`,
+        one deploy at a time; a refusal of the deploy is a 409 carrying its code."""
+        return _json(*deploy_payload(self.root, data, _STDIO_LOCK))
 
     def _approve(self, data: dict):
         """A human clicked: stamp `approved: {by: human}` through the CLI's own `record` verb.
