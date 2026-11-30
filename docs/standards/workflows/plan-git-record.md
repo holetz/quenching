@@ -4,7 +4,7 @@ title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
 resource: quenching/references/git/**, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-11-25
+timestamp: 2026-11-29
 audience: both
 authority: background
 source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
@@ -160,13 +160,20 @@ same admission test — a fact no derivation can reproduce:
   nothing stamped leaves `conclude` unable to diff the right range and leaves `git:merge` unable to
   say what it merges into. `base` is then **inferred**
   rather than observed, stopping at the first that answers: the spec's own `branch.base` record,
-  when one already exists; `git symbolic-ref refs/remotes/origin/HEAD`;
-  `git config init.defaultBranch`; then `main`.
+  when one already exists; the declared `shared.git.integrationBranch`;
+  `git symbolic-ref refs/remotes/origin/HEAD`; `git config init.defaultBranch`; then `main`.
 
-  `infer_base_branch` in `cq specs`, proved by
-  `tests/test_specs_parse.py`'s `InferBaseBranch` fixture, decides only the order; the git facts
-  `origin/HEAD` and `init.defaultBranch` resolve are
-  still read by the orchestrator, exactly as before.
+  The key comes ahead of `origin/HEAD` so that, with the integration branch as the host's
+  default, a clone whose `origin/HEAD` is stale still resolves the integration branch. The
+  **primary** — where a release lands — is a separate answer: `shared.git.releaseBranch`, else the
+  same chain without the key; under the trunk flow (no key) base and primary are one branch, and a
+  primary equal to a declared integration branch refuses `git-flow-collision`
+  ([branching.md](../git/branching.md) §The two flows).
+
+  `resolve_flow` in `common/config.py`, proved by `tests/test_specs_parse.py`'s `InferBaseBranch`
+  fixture (the trunk) and `tests/test_git_branch_flow.py` (both flows and the two refusals),
+  decides only the order; `cq git base` reads the git facts and reports `flow`, `base` and
+  `releaseBranch`.
 
   The inference is shown on the same line as the confirmation,
   before stamping, because the record is write-once and that is the only moment disagreeing with
@@ -211,7 +218,7 @@ base is the host's own default branch. `Closes #<n>` only populates `closingIssu
 | `cq git base`'s `isDefault` | `pr:`/`merge:` |
 | --- | --- |
 | `true` | **read on demand** — `gh pr view`/`git log` already answer the same question the record would, so a caller may skip stamping and read the host directly |
-| `false` (this repo's own case, base `develop`) | **mandatory stamp** — unchanged from above; nothing on the host names the link back |
+| `false` (a base that is not the host default — an integration branch the host does not default to, or a spec still cut from the primary after the host default moved to `develop`) | **mandatory stamp** — unchanged from above; nothing on the host names the link back |
 
 `/quenching-git pr-create` and `/quenching-git merge` both consult this fact before deciding
 whether to stamp; `/quenching-specs conclude` consults it only to decide which of the two to name
