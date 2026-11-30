@@ -630,6 +630,10 @@
 
     ".agents/quenching/assets/portal/ui/detail.js": "source",
 
+    ".agents/quenching/assets/portal/ui/guide.css": "source",
+
+    ".agents/quenching/assets/portal/ui/guide.js": "source",
+
     ".agents/quenching/assets/portal/ui/index.html": "source",
 
     ".agents/quenching/assets/portal/ui/sessions.js": "source",

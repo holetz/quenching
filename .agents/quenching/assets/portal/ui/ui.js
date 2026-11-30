@@ -262,6 +262,7 @@
   async function render() {
     for (const fn of state.cleanups.splice(0)) fn();
     const route = parseRoute();
+    document.getElementById("help").setAttribute("href", "#/guide/" + encodeURIComponent(route.view));
     for (const a of document.querySelectorAll("#menu a")) {
       if (a.dataset.view === route.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
@@ -293,6 +294,12 @@
   }
 
   window.addEventListener("hashchange", render);
+  /* "?" opens the guide at the current screen's section, except while typing in a field. */
+  window.addEventListener("keydown", (e) => {
+    const t = e.target;
+    const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if (e.key === "?" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) location.hash = document.getElementById("help").getAttribute("href");
+  });
   (async function start() {
     await pickProject();
     loadHuman().catch(() => {});
