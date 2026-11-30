@@ -28,6 +28,9 @@ SECURITY
   `claude -p` (`quenching.specs.chat`) in a worktree of this project, one job at a time, and
   `GET /api/chat/<job>` polls its projected events. It writes nothing to the store, so it is
   outside `writes_enabled`, but it keeps every other POST gate (token, Origin, JSON, size).
+* `POST /api/settings` (decision D4 of epic 732) runs `cq config set|unset` over this root on the
+  `project` or `local` layer only; without `confirm: true` it is a preview that writes nothing
+  (`portal_settings.write_payload`).
 * `POST /api/deploy` (decision D4 of epic 732) runs `cq deploy --write` over this root only for
   the plan whose `planId` the page confirmed, one deploy at a time per process, and never with
   `--force`, `--allow-regress`, `--prune-legacy` or `--remove` (`portal_modules.deploy_payload`).
@@ -49,7 +52,7 @@ import time
 from argparse import Namespace
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from quenching.common.dates import today
 from quenching.common.lent import borrow
@@ -75,7 +78,7 @@ from quenching.specs.parse.records import spec_records
 from quenching.specs.parse.sections import ready_report, section_state
 from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
-from quenching.specs.portal_settings import settings_payload
+from quenching.specs.portal_settings import settings_payload, write_payload
 from quenching.specs.parse.tasks import task_progress
 from quenching.specs.schema import canonical_headings
 
@@ -99,7 +102,7 @@ def static_dir() -> Path | None:
     here = Path(__file__).resolve()
     for candidate in ([Path(env)] if env else []) + [here.parents[3] / "portal",
                                                     here.parents[4] / "portal"]:
-        if (candidate / "index.html").is_file():
+        if (candidate / "ui" / "index.html").is_file():
             return candidate
     return None
 
@@ -236,7 +239,9 @@ class Portal:
                 return _error(405, "sp-portal-method", "static files are read-only")
             if path in ("/", "/index.html") and not self.check_token(headers):
                 if method == "GET" and self.redeem_nonce((query.get("nonce") or [None])[0]):
-                    return 303, {"Location": "/", "Set-Cookie": self.cookie(),
+                    project = (query.get("p") or [None])[0]
+                    where = "/?" + urlencode({"p": project}) if project else "/"
+                    return 303, {"Location": where, "Set-Cookie": self.cookie(),
                                  "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}, b""
                 return _error(401, "sp-portal-token", f"open the URL `{self.serve_cmd}` printed")
             return self._static(path)
@@ -251,7 +256,7 @@ class Portal:
         root = static_dir()
         if root is None:
             return _error(500, "sp-portal-assets", "the portal assets are not installed")
-        name = "index.html" if path in ("/", "") else path.lstrip("/")
+        name = "ui/index.html" if path in ("/", "", "/index.html", "/ui", "/ui/") else path.lstrip("/")
         file = (root / name).resolve()
         if root.resolve() not in file.parents or not file.is_file():
             return _error(404, "sp-portal-not-found", f"no such asset: {path}")
@@ -397,6 +402,18 @@ class Portal:
         with self.lock:
             backend, err = open_backend(self.root)
             return None if err else self._signature(backend)
+
+    def warm(self) -> bool:
+        """Open the index now, so the next read is a cache hit: `_snapshot(False)` costs one
+        signature comparison when the refs did not move. True when the index is in memory."""
+        with self.lock:
+            return isinstance(self._snapshot(False), dict)
+
+    def cool(self) -> bool:
+        """Release the in-memory index; the next read rebuilds it. True when one was held."""
+        with self.lock:
+            held, self._cache = self._cache is not None, None
+            return held
 
     def _start_refresher(self, backend) -> None:
         """Move the remote fetch off the read path: the backend stops fetching on read and one
@@ -666,7 +683,7 @@ class Portal:
     def _post(self, route: str, data: dict):
         handlers = {"capture": self._capture, "section": self._section, "approve": self._approve,
                     "reorder": self._reorder, "discovery": self._discovery, "push": self._push,
-                    "deploy": self._deploy}
+                    "deploy": self._deploy, "settings": self._settings}
         handler = handlers.get(route)
         if handler is None:
             return _error(404, "sp-portal-not-found", f"no such route: /api/{route}")
@@ -762,6 +779,11 @@ class Portal:
         """Publish every pending write in one gesture, the same verb the CLI runs. `--drop`
         stays on the terminal: a stale write surfaces as a 409 instead of discarding work."""
         return self._verb(cmd_push, {"drop": None})
+
+    def _settings(self, data: dict):
+        """Decision D4 of epic 732: `cq config set|unset` on the project or local layer; a
+        preview unless the page sent `confirm: true`."""
+        return _json(*write_payload(self.root, data, _STDIO_LOCK))
 
     def _deploy(self, data: dict):
         """Decision D4 of epic 732: write the deploy plan the human confirmed by its `planId`,

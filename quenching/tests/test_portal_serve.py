@@ -147,6 +147,11 @@ class Gates(CentralCase):
         self.assertEqual((status, body["code"]), (403, "sp-portal-bad-origin"))
         self.assertEqual(len(self.backends["alpha"].docs), 2)
 
+    def test_the_central_redirect_keeps_the_project_the_app_asked_for(self):
+        status, headers, _ = self.central.handle(
+            "GET", f"/?nonce={self.central.nonce}&p=alpha", HOST)
+        self.assertEqual((status, headers["Location"]), (303, "/?p=alpha"))
+
     def test_the_nonce_trades_once_for_the_cookie(self):
         nonce = self.central.nonce
         status, headers, _ = self.central.handle("GET", f"/?nonce={nonce}", HOST)
@@ -162,6 +167,62 @@ class Gates(CentralCase):
         status, _, out = central.handle("POST", "/p/alpha/api/capture", JSON,
                                         json.dumps({"title": "x", "problem": "y"}).encode())
         self.assertEqual((status, json.loads(out)["code"]), (403, "sp-read-only"))
+
+
+class Compatibility(CentralCase):
+    """Decision D14 of epic 732: a 7.x and an 8.x project registered together under an 8.x app."""
+
+    def setUp(self):
+        super().setUp()
+        from quenching.common.version import VERSION
+        self.mine = int(VERSION.split(".")[0])
+        for name, major in (("alpha", self.mine - 1), ("beta b", self.mine)):
+            root = pathlib.Path(self.central.portals[name].root)
+            (root / ".agents" / "quenching").mkdir(parents=True)
+            (root / ".agents" / "quenching" / "VERSION").write_text(f"{major}.4.0\n")
+
+    def write(self, name, route, data):
+        return self.call("POST", f"{self.prefix(name)}/api/{route}", JSON, data)
+
+    def test_the_current_major_writes_and_the_old_one_is_refused_with_the_update_offer(self):
+        status, body = self.write("beta b", "capture", {"title": "New8", "problem": "p"})
+        self.assertEqual(status, 200, body)
+        before = dict(self.backends["alpha"].docs)
+        refusals = [self.write("alpha", "capture", {"title": "New7", "problem": "p"}),
+                    self.write("alpha", "section", {"spec": "1", "heading": "Problem", "body": "x"}),
+                    self.write("alpha", "settings", {"key": "shared.ci.enforce", "layer": "project",
+                                                     "value": "always", "confirm": True})]
+        for status, body in refusals:
+            self.assertEqual((status, body["code"]), (409, "portal-project-incompatible"), body)
+            self.assertEqual(body["installedVersion"], f"{self.mine - 1}.4.0")
+            self.assertIn("update the project", body["offer"])
+        self.assertEqual(self.backends["alpha"].docs, before)
+        self.assertNotEqual(self.write("beta b", "settings", {})[1].get("code"),
+                            "portal-project-incompatible")
+
+    def test_the_confirmed_deploy_and_the_chat_pass_the_block(self):
+        for route in ("deploy", "chat"):
+            body = self.write("alpha", route, {})[1]
+            self.assertNotEqual(body.get("code"), "portal-project-incompatible", route)
+
+    def test_reads_stay_open_and_projects_carry_the_mark(self):
+        self.assertEqual(self.call("GET", "/p/alpha/api/specs")[0], 200)
+        rows = {p["name"]: p for p in self.call("GET", "/api/projects")[1]["projects"]}
+        self.assertIs(rows["alpha"]["compatible"], False)
+        self.assertIs(rows["beta b"]["compatible"], True)
+        self.assertEqual(rows["alpha"]["installedVersion"], f"{self.mine - 1}.4.0")
+
+    def test_a_newer_project_is_refused_and_a_project_without_version_is_not(self):
+        (pathlib.Path(self.central.portals["beta b"].root) / ".agents" / "quenching" / "VERSION"
+         ).write_text(f"{self.mine + 1}.0.0\n")
+        body = self.write("beta b", "capture", {"title": "x", "problem": "y"})[1]
+        self.assertEqual(body["code"], "portal-project-incompatible")
+        self.assertIn("update the app", body["offer"])
+        (pathlib.Path(self.central.portals["beta b"].root) / ".agents" / "quenching" / "VERSION"
+         ).unlink()
+        self.assertEqual(self.write("beta b", "capture", {"title": "x", "problem": "y"})[0], 200)
+        rows = {p["name"]: p for p in self.call("GET", "/api/projects")[1]["projects"]}
+        self.assertIsNone(rows["beta b"]["compatible"])
 
 
 class Chat(CentralCase):
@@ -251,6 +312,29 @@ class Command(unittest.TestCase):
         rc, body = self.run_json("--host", "0.0.0.0")
         self.assertEqual((rc, body["code"]), (2, "sp-serve-host"))
 
+    def test_cmd_serve_passes_the_default_n_and_the_flag(self):
+        self.assertEqual(serve_mod.DEFAULT_WARM, 2)
+        lent_mod.lend(serve_mod.SPECS, "quenching.specs.portal")
+        lent_mod.lend(serve_mod.WORKTREES, "quenching.session.worktrees")
+        seen = {}
+
+        class Stop(Exception):
+            pass
+
+        def fake_make(central, host, port):
+            seen["warm"] = central.warm_n
+            raise Stop
+
+        for flag, want in ((["serve"], serve_mod.DEFAULT_WARM), (["serve", "--warm", "0"], 0),
+                           (["serve", "--warm", "5"], 5)):
+            with self.subTest(flag=flag), mock.patch.object(
+                    serve_mod.registry, "list_projects",
+                    return_value=[{"name": "a", "path": "/tmp"}]), \
+                    mock.patch.object(serve_mod, "make_central_server", fake_make):
+                with self.assertRaises(Stop):
+                    portal_main(flag + ["--json"])
+                self.assertEqual(seen["warm"], want)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -282,6 +366,113 @@ class Grouping(CentralCase):
         self.assertEqual((linked["slot"], linked["locked"], linked["main"]), (True, True, False))
         self.assertEqual((trees[os.path.realpath(repo)]["slot"],
                           trees[os.path.realpath(repo)]["locked"]), (False, False))
+
+
+class Recents(CentralCase):
+    """Recent use, adding a folder, and the warm set — under a temp HOME holding the registry."""
+
+    def setUp(self):
+        super().setUp()
+        home = self.tmp / "home"
+        home.mkdir()
+        patch = mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        serve_mod.registry.save({"schemaVersion": 1, "projects": self.projects})
+
+    def central_of(self, warm=0):
+        self.central = serve_mod.Central(portal_mod, worktrees_mod.list_worktrees, self.projects,
+                                         TOKEN, host="127.0.0.1", port=PORT, warm=warm,
+                                         spawn=lambda fn: fn())
+        return self.central
+
+    def touch(self, name, headers=JSON):
+        return self.call("POST", "/api/recent", headers, {"project": name})
+
+    def test_projects_carry_the_recent_order_newest_first(self):
+        self.central_of()
+        self.assertEqual(self.call("GET", "/api/projects")[1]["recent"], [])
+        self.assertEqual(self.touch("alpha")[1]["recent"], ["alpha"])
+        self.touch("beta b")
+        self.assertEqual(self.call("GET", "/api/projects")[1]["recent"], ["beta b", "alpha"])
+
+    def test_touch_needs_origin_token_a_known_project_and_a_writable_server(self):
+        self.central_of()
+        self.assertEqual(self.touch("alpha", AUTH)[0], 403)  # no Origin on a POST
+        self.assertEqual(self.touch("alpha", {**JSON, "X-Quenching-Token": "bad"})[0], 401)
+        status, body = self.touch("nobody")
+        self.assertEqual((status, body["code"]), (404, "portal-unknown-project"))
+        self.assertEqual(self.call("POST", "/api/recent", {**JSON, "Content-Type": "text/plain"},
+                                   {"project": "alpha"})[0], 415)
+        ro = serve_mod.Central(portal_mod, worktrees_mod.list_worktrees, self.projects, TOKEN,
+                               read_only=True, host="127.0.0.1", port=PORT)
+        status, _, out = ro.handle("POST", "/api/recent", JSON, b'{"project": "alpha"}')
+        self.assertEqual((status, json.loads(out)["code"]), (403, "sp-read-only"))
+        self.assertEqual(serve_mod.registry.recents(), [])
+
+    def test_adding_a_folder_registers_the_repository_and_serves_it_without_a_restart(self):
+        self.central_of()
+        repo = self.tmp / "gamma"
+        repo.mkdir()
+        _git(repo, "init", "-q")
+        status, body = self.call("POST", "/api/projects", JSON, {"path": str(repo)})
+        self.assertEqual(status, 200, body)
+        self.assertEqual((body["added"], body["project"]["name"]), (True, "gamma"))
+        self.assertEqual(body["project"]["prefix"], "/p/gamma")
+        self.assertIn("gamma", [p["name"] for p in self.call("GET", "/api/projects")[1]["projects"]])
+        self.assertIn("gamma", self.central.portals)
+        self.assertIn("gamma", [p["name"] for p in serve_mod.registry.list_projects()])
+        again = self.call("POST", "/api/projects", JSON, {"path": str(repo)})[1]
+        self.assertFalse(again["added"])
+        self.assertEqual(self.touch("gamma")[1]["recent"], ["gamma"])
+
+    def test_adding_refuses_a_non_repository_a_missing_path_and_a_read_only_server(self):
+        self.central_of()
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        status, body = self.call("POST", "/api/projects", JSON, {"path": str(plain)})
+        self.assertEqual((status, body["code"]), (400, "portal-not-a-repo"))
+        self.assertEqual(self.call("POST", "/api/projects", JSON, {})[1]["code"], "portal-bad-path")
+        self.assertEqual(self.call("POST", "/api/projects", AUTH, {"path": "x"})[0], 403)
+        ro = serve_mod.Central(portal_mod, worktrees_mod.list_worktrees, self.projects, TOKEN,
+                               read_only=True, host="127.0.0.1", port=PORT)
+        self.assertEqual(ro.handle("POST", "/api/projects", JSON, b'{"path": "x"}')[0], 403)
+
+    def test_the_warm_set_is_the_n_most_recent_and_the_others_are_released(self):
+        central = self.central_of(warm=1)
+        for name in TITLES:  # every index read once
+            self.call("GET", self.prefix(name) + "/api/specs")
+        self.assertTrue(all(p._cache for p in central.portals.values()))
+        self.touch("beta b")
+        self.assertIsNone(central.portals["alpha"]._cache)
+        self.assertIsNotNone(central.portals["beta b"]._cache)
+        self.touch("alpha")
+        self.assertIsNotNone(central.portals["alpha"]._cache)
+        self.assertIsNone(central.portals["beta b"]._cache)
+
+    def test_warm_zero_keeps_no_policy_and_n_two_keeps_both(self):
+        central = self.central_of(warm=0)
+        self.call("GET", self.prefix("alpha") + "/api/specs")
+        self.touch("beta b")
+        self.assertIsNotNone(central.portals["alpha"]._cache)
+        self.assertIsNone(central.portals["beta b"]._cache)
+        self.assertIsNone(central.start_warming())
+        central = self.central_of(warm=2)
+        self.touch("beta b")
+        self.assertTrue(all(p._cache for p in central.portals.values()))
+
+    def test_warming_opens_the_first_registered_projects_when_nothing_is_recent(self):
+        central = self.central_of(warm=1)
+        stop = central.start_warming(refresh=0.01)
+        try:
+            for _ in range(200):
+                if central.portals["alpha"]._cache:
+                    break
+                threading.Event().wait(0.01)
+        finally:
+            stop.set()
+        self.assertIsNotNone(central.portals["alpha"]._cache)
+        self.assertIsNone(central.portals["beta b"]._cache)
 
 
 class Events(CentralCase):

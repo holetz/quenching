@@ -132,6 +132,39 @@ class PortalRegistry(unittest.TestCase):
     def test_orca_import_refuses_a_missing_dir(self):
         self.assertEqual(2, self.run_cq("add", "--from-orca", str(self.tmp / "nope"))[0])
 
+    def test_touch_moves_a_project_to_the_front_and_the_list_is_capped(self):
+        repos = [self.repo(f"r{i}") for i in range(3)]
+        for repo in repos:
+            self.run_cq("add", str(repo))
+        self.assertEqual([], json.loads(self.run_cq("recent", "--json")[1])["recent"])
+        for name in ("r0", "r1", "r0"):
+            code, out, _ = self.run_cq("recent", "--touch", name, "--json")
+            self.assertEqual(0, code)
+        self.assertEqual(["r0", "r1"], json.loads(out)["recent"])
+        saved = json.loads((self.home / ".config" / "quenching" / "recent.json").read_text())
+        self.assertEqual(1, saved["schemaVersion"])
+        self.assertEqual(["r0", "r1"], [e["name"] for e in saved["recent"]])
+        from quenching.portal import registry
+        with mock.patch.object(registry, "RECENT_LIMIT", 1):
+            self.assertEqual(["r2"], registry.touch("r2"))
+        self.assertEqual(1, len(json.loads(registry.recent_path().read_text())["recent"]))
+
+    def test_touch_refuses_an_unregistered_name_and_a_removed_project_drops_out(self):
+        self.run_cq("add", str(self.repo("keep")))
+        self.run_cq("add", str(self.repo("gone")))
+        code, _, err = self.run_cq("recent", "--touch", "nobody", "--json")
+        self.assertEqual(2, code)
+        self.assertIn("portal-project-not-found", err + _)
+        self.run_cq("recent", "--touch", "gone")
+        self.run_cq("remove", "gone")
+        self.assertEqual([], json.loads(self.run_cq("recent", "--json")[1])["recent"])
+
+    def test_an_unreadable_recent_file_is_an_empty_list(self):
+        self.run_cq("add", str(self.repo("one")))
+        path = self.home / ".config" / "quenching" / "recent.json"
+        path.write_text("{not json", encoding="utf-8")
+        self.assertEqual([], json.loads(self.run_cq("recent", "--json")[1])["recent"])
+
     def test_dispatcher_routes_portal_under_a_temp_home(self):
         env = dict(os.environ, HOME=str(self.home))
         run = subprocess.run([sys.executable, str(REAL), "portal", "list", "--json"],

@@ -66,6 +66,12 @@ only orca's `profiles/*/orca-data.json` and keeps `repos[].path` and `repos[].di
 field there, tokens and credentials included, is never read into the registry or printed, and a
 second import is refused. Reading orca live is not part of this standard.
 
+Recent use lives beside it, in `~/.config/quenching/recent.json` (`{"schemaVersion": 1, "recent":
+[{"name", "at"}]}`, newest first, at most 20, replaced atomically). `cq portal recent [--touch <name>]
+[--json]` prints the registered names by recent use or marks one as used, refusing an unregistered name
+(`portal-project-not-found`); an absent or unreadable file is an empty list and a name no longer
+registered is dropped on read. The tray reads both files directly, with no token.
+
 ## Central server
 
 `cq portal serve [--host] [--port] [--read-only] [--open] [--sessions] [--chat] [--chat-budget-usd N]` binds one loopback
@@ -80,12 +86,28 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   by `list_worktrees`, never through `git`. Registry entries that resolve to the same git common dir
   collapse into the first (a registered worktree is its repository's worktree, not a project), and
   each worktree carries `slot` (its folder is named `<repo>-slot-<n>`) and `locked` (git's `locked`
-  file exists for it), read as files;
+  file exists for it), read as files. It also carries `compatible`, `installedVersion` and
+  `version` (§The version block);
+- `GET /api/projects` also returns `recent`, the served names by recent use. `POST /api/recent
+  {project}` marks one as used (an unknown name is a 404 `portal-unknown-project`) and `POST
+  /api/projects {path}` registers the repository holding a folder (`registry.add`; a non-repository is
+  a 400 `portal-not-a-repo`, a taken name a 409) and serves it with no restart, answering `{added,
+  project}` with the same row `GET` returns. Both need token, `Origin` and `application/json`, and
+  refuse `sp-read-only` (403) under `--read-only`, because the flag disables every write route;
+- **Warm indexes.** `--warm N` (default `DEFAULT_WARM`, 2; `0` turns the policy off) keeps the index
+  of the N most recently used projects in memory (`Portal.warm`, one signature comparison when the refs
+  did not move, no network) and releases every other (`Portal.cool`): on each `POST /api/recent` and
+  every 30 s. The default is the measured one: `cq portal bench [--project <name>] [--json]` reports,
+  per registered project, `coldMs` (a fresh portal's first read), `switchMs` (`/api/specs` and
+  `/api/human` with the index held and its TTL expired, the budget of 500 ms) and `retainedKiB`
+  (`tracemalloc`), and `suggestedWarm`, how many of the largest index fit 256 MiB (1 to 8);
 - `GET /api/events` (token required, same `Host` gate) is a `text/event-stream`: `event: hello`
   with `{projects: {<name>: <signature>}}`, then `event: change` with `{project, signature}` each
   time a project's ref signature (`Portal.change_token`, no network) moves, and a `: keepalive`
   comment every 15 s; a project whose backend keeps no signature never emits `change`. It is the
   push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`;
+- a `POST` under `/p/<name>/api/` to a project whose installed major differs from the app's is
+  refused before the project's `Portal` sees it (§The version block);
 - `/p/<name>/api/<route>` (token required) strips the prefix and hands the request, query string
   included, to that project's `Portal`, which applies every gate of its own; an unregistered name
   is a 404 `portal-unknown-project`, and a non-API path under a prefix is a 404.
@@ -111,7 +133,7 @@ The desktop shell and `cq app open` read this file.
 GET: `/api/config`, `/api/specs`, `/api/specs/<id>`, `/api/search`, `/api/epics`, `/api/human`, `/api/schedule`, `/api/settings`, `/api/modules`, `/api/deploy-plan`, `/api/docs`; static assets
 under `/`. With `--sessions` only, also `GET /api/sessions`; without the flag it is a 404
 (`sp-portal-not-found`) like any unknown route, and `/api/config` reports `sessions: false`. POST: `/api/capture`, `/api/section`, `/api/approve`, `/api/reorder`,
-`/api/discovery`, `/api/push`, each delegating to the CLI's own verb so CAS and refusals are the
+`/api/discovery`, `/api/push`, `/api/settings` (§The settings route), each delegating to the CLI's own verb so CAS and refusals are the
 terminal's, and `/api/deploy`, delegating to `cq deploy`'s own `main` (§The deploy route).
 
 The read payloads the page consumes are fixed field by field:
@@ -135,9 +157,9 @@ The read payloads the page consumes are fixed field by field:
 - `GET /api/config` answers `{writable, readOnlyReason, ttlSeconds, stages[], headings[],
   sessions, chat, chatBudgetUsd}`.
 
-- `GET /api/settings[?category=<id>&key=<prefix>]` answers the payload of `cq config schema --values` (`categories[]`, `keys[]` with their pt-BR copy, `values{key: {value, source, path}}`, `layerPaths`), built by the same `config.schema_payload`; an unknown category is a 404 `cq-config-category-unknown`, and a `key` prefix matching nothing is a 404 `cq-config-key-unknown`. It is read-only: the Configuração tab (`settings.js`, its own script and `settings.css`, called by `app.js` for the `#/settings` route) has no POST route behind it, and writing configuration stays in `cq config set`.
-- `GET /api/modules` answers `{ok, target, source, version, installedVersion, compatible, deployed, modules[], installed[], command}`: the registry's owning modules (`name`, `short`, `installed`, `core`, `packages`, `skills`), the version the target's deploy manifest records against the source's, `compatible` (`null` with no manifest, else whether the two major parts match, decision D14 of epic 732), and the `cq deploy` command a human runs from a terminal. `GET /api/deploy-plan[?modules=<name,name>]` answers the payload of `cq deploy --json` (`changes`, `conflicts`, `warnings`, `written: false`), built by `deploy.cli.deploy_plan` over the target for the chosen registry names (absent: what the manifest recorded; an unknown name is `400 sp-deploy-bad-modules`), plus `planId` and `versionJump` (§The deploy route). The old page's Módulos tab (`modules.js`, its own script and `modules.css`, called by `app.js` for `#/modules`) stays read-only and shows the command; the new interface's Módulos page writes through `POST /api/deploy`.
-- `GET /api/docs` answers `{ok, target, links[], site, commands[]}`: the navigation links (`id`, `label`, `path`, `exists`, and `url` when the link is absent — the manual `quenching/README.md`, `docs/index.md` and `docs/standards/workflows/plugin-configuration.md`; each link resolves through an ordered list of candidate paths, so the configuration standard is also found at its deployed copy `.agents/quenching/references/specs-align/plugin-configuration.md`, and a link with no candidate on disk and a published copy carries that page as an `https` `url`, which the tab shows as "versão publicada" — the deploy ships neither the manual nor `docs/`, so an installed target never reads those two as plain "ausente"), the `site_url` the target's `zensical.toml` declares when it is `http(s)` (else `null`), and the command catalog read from the installed skills' `SKILL.md` frontmatter under `.claude/skills` and `.agents/skills` (`name`, `flows` parsed from a `Run one X flow: a, b.` description, `description`). Read-only and built by `specs/portal_docs.py`: no file's content is served and no POST route exists; the Docs tab (`docs.js`, its own script and `docs.css`, called by `app.js` for `#/docs`) shows the paths and the declared site link only.
+- `GET /api/settings[?category=<id>&key=<prefix>]` answers the payload of `cq config schema --values` (`categories[]`, `keys[]` with their pt-BR copy, `values{key: {value, source, path}}`, `layerPaths`), built by the same `config.schema_payload`; an unknown category is a 404 `cq-config-category-unknown`, and a `key` prefix matching nothing is a 404 `cq-config-key-unknown`. It is read-only: the Configuração page (`ui/settings.js`, its own script and `settings.css`, called by `ui.js` for the `#/settings` route) has no POST route behind it, and writing configuration stays in `cq config set`.
+- `GET /api/modules` answers `{ok, target, source, version, installedVersion, compatible, deployed, modules[], installed[], command}`: the registry's owning modules (`name`, `short`, `installed`, `core`, `packages`, `skills`), the version the target's deploy manifest records against the source's, `compatible` (`null` with no manifest, else whether the two major parts match, decision D14 of epic 732), and the `cq deploy` command a human runs from a terminal. `GET /api/deploy-plan[?modules=<name,name>]` answers the payload of `cq deploy --json` (`changes`, `conflicts`, `warnings`, `written: false`), built by `deploy.cli.deploy_plan` over the target for the chosen registry names (absent: what the manifest recorded; an unknown name is `400 sp-deploy-bad-modules`), plus `planId` and `versionJump` (§The deploy route). The Módulos page (`ui/deploy.js`, called by `ui.js` for `#/modules`) writes through `POST /api/deploy`; a project whose `compatible` is `false` is marked in the switcher and on every page, with the way to update it there.
+- `GET /api/docs` answers `{ok, target, links[], site, commands[]}`: the navigation links (`id`, `label`, `path`, `exists`, and `url` when the link is absent — the manual `quenching/README.md`, `docs/index.md` and `docs/standards/workflows/plugin-configuration.md`; each link resolves through an ordered list of candidate paths, so the configuration standard is also found at its deployed copy `.agents/quenching/references/specs-align/plugin-configuration.md`, and a link with no candidate on disk and a published copy carries that page as an `https` `url`, which the tab shows as "versão publicada" — the deploy ships neither the manual nor `docs/`, so an installed target never reads those two as plain "ausente"), the `site_url` the target's `zensical.toml` declares when it is `http(s)` (else `null`), and the command catalog read from the installed skills' `SKILL.md` frontmatter under `.claude/skills` and `.agents/skills` (`name`, `flows` parsed from a `Run one X flow: a, b.` description, `description`). Read-only and built by `specs/portal_docs.py`: no file's content is served and no POST route exists; the Guia page (`ui/guide.js`) shows the catalog, and the paths and the declared site link, only.
 - `GET /api/schedule` answers `{ok, fetchedAt, cycle, nodes, criticalPath}` as `cq specs schedule`
   derives it over the snapshot, each node carrying the portal's `stage`; the Gantt page (`#/gantt`)
   only draws it, as SVG built with `createElementNS`, and recomputes no date. It is read-only:
@@ -169,7 +191,7 @@ The read payloads the page consumes are fixed field by field:
   terminal to rebase, or `cq specs push --drop <id>` for the named specs. The portal never resolves a
   stale write on its own and never offers `--drop`.
 - No new POST route enters without a human decision; `/api/chat` (epic 1810), `/api/push`
-  (D1 A, 30/10/2026) and `/api/deploy` (D4 of epic 732, 29/11/2026) are the three decided. Reading more is a GET over the same store.
+  (D1 A, 30/10/2026), `/api/deploy` (D4 of epic 732, 29/11/2026) and `/api/settings` (D4, 30/11/2026) are the four decided. Reading more is a GET over the same store.
 - A GET request starts no process beyond the read the store backend already makes (on the git backend, `git` reading the `quenching` branch), and never calls `gh`.
 - A POST request writes to the store through the CLI's own verb. On the git backend a write lands in the clone's local pending commit and reaches the remote only at the next sync point; a capture is a local write too, so every route, `/api/capture` included, stays local until a code push, a PR, `cq specs push` or `POST /api/push`. `cmd_serve` starts with `GIT_TERMINAL_PROMPT=0`, so a push without usable credentials fails with an error instead of blocking the server on a prompt. Every write route goes through the backend's write path, and with a card provider configured (`card: {provider: github}`) that path reaches `gh`: it creates the card on capture (`cmd_new` → `resolve_card_client`) and, through `_card_transitions` in the git backend at the sync, updates it when the `lifecycle_key` changed between the remote tip and the pushed commit (title, board state, phase, labels or tags). Which routes trigger it follows from that mechanism, not from a list. This describes what exists; it grants nothing new.
 - The portal's reads see the clone's pending writes: the backend's one-second tip memo holds the pending ref beside the remote tip, so a write made by another process of the clone is read once that memo and the portal's own snapshot TTL expire.
@@ -208,6 +230,37 @@ project's root, and only the plan the human saw:
   so `--read-only` refuses it with `403 sp-read-only`. It never commits or pushes what the deploy
   wrote.
 
+## The version block
+
+Decision D14 of epic 732: the app's `cq` serves a project only when the major part of the
+project's `.agents/quenching/VERSION` equals its own (`quenching/portal/compat.py`). Under
+`cq portal serve`, `Central.handle` refuses every `POST` to `/p/<name>/api/<route>` of a project
+whose major differs, older or newer, with `409 portal-project-incompatible`, carrying
+`installedVersion`, `version` and an `offer`: update the project through `POST /api/deploy` when it
+is older, update the app when it is newer. Reads stay open. Two routes pass, by name
+(`serve.OPEN_ROUTES`): `deploy`, because the confirmed deploy is what updates the version, and
+`chat`, which writes nothing. A new write route is covered without code of its own. A project with
+no readable `X.Y.Z` there (never deployed) has nothing to compare: `compatible` is `null` and
+nothing is refused. `cq specs serve`, which has no app, does not apply the block.
+
+## The settings route
+
+`POST /api/settings` (decision D4 of epic 732, spec 569) runs `cq config set|unset` in process
+(`portal_settings.write_payload`), so the registry's validation, the scope rule and the layer files
+are the CLI's own:
+
+- The body is `{key, layer, action, value, confirm}`: `layer` is `project` or `local` (`400
+  sp-settings-bad-layer` otherwise; `user` and `branch` stay in the terminal), `action` is `set`
+  (default, `value` required) or `unset`.
+- Without `confirm: true` the answer is the preview, the CLI's payload with `dryRun: true` and
+  `previous`, `value`, `path` and `changed`, and nothing is written, not even `.git/info/exclude`.
+  With it the key is written, and the layer file is the only thing that moves.
+- A request the human can fix is `400` (`cq-config-key-unknown`, `cq-config-value-invalid`,
+  `cq-config-scope-project`); a state conflict (`cq-config-unparseable`,
+  `cq-config-provider-not-file`) is `409`, and the unreadable file is left as it was.
+- It keeps every POST gate and `writes_enabled`, so `--read-only` is `403 sp-read-only`, and it
+  never commits or pushes the file it wrote.
+
 ## Security guarantees
 
 Kept as `portal.py` documents them in its docstring:
@@ -219,7 +272,7 @@ Kept as `portal.py` documents them in its docstring:
   accepted in a URL (`?token=` is refused). The URL the portal prints and `--open` hands to the
   browser holds only a random one-use nonce: `GET /?nonce=` trades it once for the cookie with a
   303 to `/`, and a used or wrong nonce is a 401. The token never reaches the argv, the history
-  or `app.js`.
+  or any script of `ui/`.
 - `Host` must name the bound loopback address; `Origin`, when sent, must be this server, and
   every POST must send it (a POST without `Origin` is refused with `sp-portal-bad-origin`).
 - Writes need `application/json`, are bounded by `MAX_BODY`, and are refused server-side under
@@ -252,14 +305,14 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 ## The new interface
 
 The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
-(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`), beside the current page, which
-stays intact until the parity of M12. It needs no server code: `_static` serves any file under the
+(`assets/portal/ui/`: `index.html`, `ui.css`, `icons.js`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`). It is the only interface: `/`, `/index.html`, `/ui` and `/ui/` all
+answer with `ui/index.html` (the page itself needs the cookie; the nonce redirect keeps `?p=<project>`), and the old page (`app.js`, `app.css`, `index.html` and the settings, modules and docs tabs of the portal root) was retired in epic 732, member M12. Its security and token-parity tests live in `test_portal_ui_next.py`. It needs no server code: `_static` serves any file under the
 assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
 data routes keep their token, so a page opened without the cookie reads a 401 and says so.
 
 - **`ui.js` stays read-only.** It calls only GET routes (`projects`, `specs`, `specs/<id>`, `human`, `epics`,
   `schedule`, `events`); no POST, no token in script, no storage. Every write lives in a script of its own
-  (the Módulos page, the write pages and the detail actions below), each sending only its own verbs.
+  (the Módulos page, the project switcher, the write pages and the detail actions below), each sending only its own verbs.
 - **Extra views.** A script loaded before `ui.js` registers `window.QUIViews[<name>]`; for a hash
   route `ui.js` does not own, it calls that view with `(route, {h, api, base})`, so the view's own
   writes stay in its own file and `ui.js` stays free of `POST`.
@@ -271,6 +324,22 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   (§The deploy route). A `sp-deploy-plan-changed` repaints the new plan for a second confirmation;
   any other refusal is shown with its message and remedy. It is the only file of `ui/` that sends a
   POST, and only to `deploy`.
+- **Project switcher.** `ui/switcher.js` (loaded after `ui.js`, with `switcher.css`, which reads only
+  variables `ui.css` declares) opens on Ctrl+K / ⌘K or the sidebar button: a search over name, path and
+  worktree branch, the recent projects first, worktrees grouped under their repository with `slot`
+  and `locked`, and an "Adicionar pasta" field (a path, in the app and in the browser alike).
+  Choosing a project calls `window.QUI.switchProject`, which `ui.js` exposes and which changes the open
+  project in place and announces `quenching:project`; the switcher then sends `POST /api/recent`. It
+  is the second file of `ui/` that sends a POST, and only to `recent` and `projects`. The default
+  project is `?p=`, else the latest used, else the first. The tray's **Projetos recentes** submenu
+  (`recents.rs`, rebuilt only when the list changes) shows the window and runs `window.QUI.switchProject`
+  in the page.
+- **Configuração page.** `ui/settings.js` (and `ui/settings.css`) registers `settings`
+  (`#/settings`): the keys of `GET /api/settings` by category with their effective value and source,
+  and, for an editable key, a layer (`project`, or `local` when the key's scope allows it), the
+  value, "Ver prévia" (a `POST /api/settings` without `confirm`), and "Confirmar e gravar", enabled
+  only after a preview that changes something and sending the same body with `confirm: true`
+  (§The settings route). A refusal is shown with its message and remedy.
 - **Write pages (M7).** `ui/write.js` registers `capture` (`#/capture`: title, problem and size →
   `POST /api/capture`), `reorder` (`#/reorder`: the ranking with up/down buttons, "Salvar ordem" sends
   the whole id list to `POST /api/reorder`) and `push` (`#/push`: the pending writes of `GET /api/specs`
@@ -285,38 +354,49 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   and `chat` (`#/chat`, `POST /api/chat` plus `GET /api/chat/<job>?after=` polling), each only when
   `GET /api/config` reports `sessions` or `chat` on, else it says the server was not started with the flag.
   The chat is read-only (Read, Grep, Glob); the server holds the cost ceiling and one job at a time.
+- **Guia page (M10).** `ui/guide.js` (and `ui/guide.css`, which reads only variables `ui.css` declares)
+  registers `guide` (`#/guide` and `#/guide/<screen>`): offline help made of the script's own prose
+  (first steps, the lifecycle with an SVG diagram, what each screen does, shortcuts, troubleshooting,
+  a short glossary) and the command catalog read from `GET /api/docs` (`commands`, derived from the
+  descriptions of the skills the deploy installed), filtered client-side by name, flow and description.
+  It is read-only: its only call is `api("docs")`, with no POST, no network beyond the portal and no
+  storage. Every screen has a `?` link (`#help`) that `ui.js` points to `#/guide/<view>` on each route,
+  and the `?` key (outside text fields) follows it; the guide scrolls to that screen's section and
+  highlights it. The README and the glossary are not installed by the deploy, so their content is a
+  curated summary in the script, never a runtime read.
 - **Side menu.** Navigation is a left sidebar (Quadro, Ranking, Decidir with its count, Épicos,
-  Gantt, Capturar, Reordenar, Enviar, Sessões, Chat, Módulos) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
-  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/capture`, `#/reorder`, `#/push`, `#/sessions`, `#/chat`, `#/modules`). The project is `?p=<name>` or the first of
-  `/api/projects`; with no such route (a one-project portal) the base is empty.
+  Gantt, Capturar, Reordenar, Enviar, Sessões, Chat, Módulos, Guia) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
+  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/capture`, `#/reorder`, `#/push`, `#/sessions`, `#/chat`, `#/modules`, `#/guide`). The project is `?p=<name>`, else the latest
+  used, else the first of `/api/projects`; with no such route (a one-project portal) the base is empty.
 - **Virtual lists.** `vlist.js` exposes the pure `range({count, rowHeight, scrollTop, viewport,
   overscan})` and `mount(el, {count, rowHeight, render})`: a scroll container, a spacer of
   `count × rowHeight` and a window moved by `transform`, so only the visible rows plus the overscan
   exist in the DOM. The ranking, every board column, the three human queues and the Gantt rows use
   fixed row heights through it; the Gantt draws, from the server's `schedule`, only the rows in the
   viewport.
-- **Live.** It subscribes to `GET /api/events`; `change` rereads the lists, `hello` marks the
+- **Live.** It subscribes to the central `GET /api/events` (the root one, not a project's prefix); a
+  `change` of the open project rereads the lists, `hello` marks the
   connection live, an error marks it offline and falls back to a 30 s reread.
-- **Same rules as the page.** Nodes are built with `createElement`/`createElementNS`; an inline style
+- **Side menu.** Three sections, each a `role="group"` named by its title (Specs: Quadro, Ranking, Decidir with its counter, Épicos, Gantt; Ações: Capturar, Reordenar, Enviar; Agentes: Sessões, Chat), and a footer fixed outside the scrolling area (Módulos, Configuração, Guia and the "ao vivo" indicator). Every item has one icon of the design-system set (`icons.js`, same paths as `ICONS` in `design-system/build.py`, drawn by `createElementNS`) and a label that is always visible. The current item is in ink, not accent: heat is only the Decidir counter when it is above zero. The counter is the server's `human.count`.
+- **Same rules as before.** Nodes are built with `createElement`/`createElementNS`; an inline style
   is set through CSSOM (`el.style`), never as an attribute, because the CSP forbids it; `ui.css`
-  carries the same token block as `app.css`, which `test_portal_ui_next.py` compares until `app.css`
-  retires.
+  carries the design system's token block, which `test_portal_ui_next.py` compares with `tokens.json`.
 
 ## No innerHTML
 
-`app.js` and `ui/ui.js` create every node with `createElement` and `textContent`; spec text is never parsed as
+Every script of `ui/` creates every node with `createElement` and `textContent`; spec text is never parsed as
 markup. A change that introduces `innerHTML`, `insertAdjacentHTML` or `document.write` is refused.
 
 ## The stylesheet carries the design system's tokens verbatim
 
-`app.css` holds the design system's values between `/* ── tokens: generated from
+`ui/ui.css` holds the design system's values between `/* ── tokens: generated from
 design-system/tokens.json ── */` and `/* ── end tokens ── */`, in three layers: the light block
 (`:root, :root[data-theme="light"]`), the dark block, and the `@media (prefers-color-scheme: dark)`
 copy the `auto` theme needs, which must agree with the dark block value for value. No value in that
 block is hand-invented: a new token starts in `design-system/tokens.json`, the block follows it, and
 no script in this repository regenerates it.
 
-`test_portal_ui.py` is what holds the two together. It reads `tokens.json` itself — never the
+`test_portal_ui_next.py` (`TokenBlock`) is what holds the two together. It reads `tokens.json` itself — never the
 compiled `design-system/tokens.css`, so the check does not depend on `build.py` running inside the
 gate — and refuses a drifted value, a theme layer that disagrees, and any `var(--x)` the file reads
 without declaring. `[data-density="compact"]` rescales `space-*` and `step-*` in the stylesheet
@@ -383,7 +463,7 @@ dialog owns the keyboard first.
 - Every interactive target is at least 24 px; focus is visible and never removed.
 - The page has one `<h1>`, landmarks (`header`, `nav`, `main`, `footer`), a skip link, `lang="pt-BR"`
   and a single `<script>`/`<link>`; no inline style or script. Every `id` is unique across the page
-  (`test_portal_ui.py`'s `Shell.test_every_id_is_unique` pins it): a trigger and the dialog it opens
+  (`test_portal_ui_next.py` pins it): a trigger and the dialog it opens
   are the pair that collided once, when the help button and the help `<dialog>` both took `#help`.
 - Live regions are used sparingly: connection and loading announce, the event list does not.
 - Dialogs are native `<dialog>` with a title, focus trap and focus return; the palette and the

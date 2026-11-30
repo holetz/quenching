@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import sys
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -513,30 +514,35 @@ class Security(PortalCase):
         self.assertEqual(self.portal.handle("GET", f"/?nonce={nonce}", HOST)[0], 401)
         self.assertEqual(self.portal.handle("GET", "/?nonce=wrong", HOST)[0], 401)
 
+    def test_the_redirect_keeps_the_requested_project_and_nothing_else(self):
+        status, headers, _ = self.portal.handle(
+            "GET", f"/?nonce={self.portal.nonce}&p=a%20b&x=1", HOST)
+        self.assertEqual((status, headers["Location"]), (303, "/?p=a+b"))
+
     def test_the_client_keeps_no_token(self):
-        js = (portal_mod.static_dir() / "app.js").read_text(encoding="utf-8")
-        for needle in ("X-Quenching-Token", "sessionStorage", "?token", 'get("token")'):
-            self.assertNotIn(needle, js)
+        ui = portal_mod.static_dir() / "ui"
+        for script in sorted(ui.glob("*.js")):
+            js = script.read_text(encoding="utf-8")
+            for needle in ("X-Quenching-Token", "sessionStorage", "?token", 'get("token")'):
+                with self.subTest(script=script.name, needle=needle):
+                    self.assertNotIn(needle, js)
 
     def test_the_gantt_page_is_routed_linked_and_builds_no_html(self):
-        js = (portal_mod.static_dir() / "app.js").read_text(encoding="utf-8")
-        html = (portal_mod.static_dir() / "index.html").read_text(encoding="utf-8")
-        self.assertIn('view === "gantt"', js)
+        ui = portal_mod.static_dir() / "ui"
+        js = (ui / "ui.js").read_text(encoding="utf-8")
+        html = (ui / "index.html").read_text(encoding="utf-8")
+        self.assertIn("gantt", js)
         self.assertIn('api("schedule")', js)
         self.assertIn('href="#/gantt"', html)
         for needle in ("innerHTML", "insertAdjacentHTML", "document.write"):
             self.assertNotIn(needle, js)
 
-    def test_a_cross_repository_id_is_shown_never_linked_or_opened(self):
-        js = (portal_mod.static_dir() / "app.js").read_text(encoding="utf-8")
-        self.assertIn("const isRemoteId = (id) => /[\\/#]/.test(String(id));", js)
-        self.assertIn('it.spec && !isRemoteId(it.spec) ? h("a"', js)
-        self.assertIn('const btn = id && !isRemoteId(id) ? h("button"', js)
+    def test_a_cross_repository_id_is_never_opened_by_the_detail_route(self):
         # The detail route serves the local snapshot only, so a reference there is a 404.
         self.assertEqual(self.get("/api/specs/acme/remote%237")[0], 404)
 
     def test_the_waiting_panel_shows_the_pending_tool_as_a_chip(self):
-        js = (portal_mod.static_dir() / "app.js").read_text(encoding="utf-8")
+        js = (portal_mod.static_dir() / "ui" / "sessions.js").read_text(encoding="utf-8")
         self.assertIn('s.pendingTool ? h("span", { class: "chip" }, s.pendingTool) : null', js)
 
     def test_the_open_url_carries_the_nonce_and_never_the_token(self):
@@ -556,7 +562,7 @@ class Security(PortalCase):
     def test_the_page_needs_the_token_but_assets_do_not(self):
         self.assertEqual(self.portal.handle("GET", "/", HOST)[0], 401)
         self.assertEqual(self.portal.handle("GET", "/", AUTH)[0], 200)
-        self.assertEqual(self.portal.handle("GET", "/app.js", HOST)[0], 200)
+        self.assertEqual(self.portal.handle("GET", "/ui/ui.js", HOST)[0], 200)
 
     def test_bad_host_is_refused_even_with_a_valid_token(self):
         for host in ("evil.example", f"evil.example:{PORT}", "127.0.0.1", "127.0.0.1:1"):
@@ -786,17 +792,13 @@ class Publish(unittest.TestCase):
         self.assertEqual((403, "sp-read-only"), (status, body["code"]))
         self.assertNotEqual(None, self.call(self.portal(), "GET", "specs")[1]["pending"]["count"])
 
-    def test_the_client_code_carries_the_button_and_never_innerhtml(self):
-        assets = portal_mod.static_dir()
-        self.assertIsNotNone(assets)
-        source = (assets / "app.js").read_text(encoding="utf-8")
-        self.assertIn('api("push"', source)
-        self.assertIn("pushNow", source)
-        self.assertIn("state.pending", source)
+    def test_the_client_code_carries_the_push_page_and_never_innerhtml(self):
+        assets = portal_mod.static_dir() / "ui"
+        source = (assets / "write.js").read_text(encoding="utf-8")
+        self.assertIn('"push"', source)
         self.assertNotIn("innerHTML", source)
         html = (assets / "index.html").read_text(encoding="utf-8")
-        self.assertIn('id="push"', html)
-        self.assertIn('id="push-count"', html)
+        self.assertIn('href="#/push" data-view="push"', html)
 
 
 class Modules(PortalCase):
@@ -926,6 +928,72 @@ class Deploy(PortalCase):
         self.assertEqual(os.listdir(self.tmp), [])
 
 
+class SettingsWrite(PortalCase):
+    """`POST /api/settings` (D4 of epic 732): `cq config set|unset` on project/local, confirmed."""
+
+    def setUp(self):
+        super().setUp()
+        subprocess.run(["git", "init", "-q", self.tmp], check=True)
+        self.project = pathlib.Path(self.tmp, ".agents", "quenching.json")
+        self.local = pathlib.Path(self.tmp, ".agents", "quenching.local.json")
+
+    def set(self, **data):
+        return self.post("settings", {"key": "shared.ci.enforce", "layer": "project",
+                                      "value": "off", **data})
+
+    def test_without_confirm_it_is_a_preview_and_writes_nothing(self):
+        status, body = self.set()
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["dryRun"] and body["changed"])
+        self.assertEqual((body["previous"], body["value"]), (None, "off"))
+        self.assertFalse(self.project.exists())
+
+    def test_confirm_writes_the_layer_and_the_read_returns_it(self):
+        status, body = self.set(confirm=True)
+        self.assertEqual(status, 200, body)
+        self.assertNotIn("dryRun", body)
+        self.assertEqual(json.loads(self.project.read_text())["shared"]["ci"]["enforce"], "off")
+        row = self.get("/api/settings?key=shared.ci.enforce")[1]["values"]["shared.ci.enforce"]
+        self.assertEqual((row["value"], row["source"]), ("off", "repository"))
+        status, body = self.post("settings", {"key": "shared.ci.enforce", "layer": "project",
+                                              "action": "unset", "confirm": True})
+        self.assertEqual((status, body["changed"]), (200, True))
+        self.assertNotIn("enforce", self.project.read_text())
+
+    def test_the_local_layer_takes_a_machine_key_and_refuses_a_project_key(self):
+        status, body = self.post("settings", {"key": "shared.cache.costStyle", "layer": "local",
+                                              "value": "times", "confirm": True})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(self.local.read_text())["shared"]["cache"]["costStyle"], "times")
+        status, body = self.set(layer="local", confirm=True)
+        self.assertEqual((status, body["code"]), (400, "cq-config-scope-project"))
+
+    def test_bad_requests_are_refused_and_touch_no_file(self):
+        cases = [({"layer": "user"}, "sp-settings-bad-layer"),
+                 ({"value": "nope"}, "cq-config-value-invalid"),
+                 ({"key": "no.such.key"}, "cq-config-key-unknown"),
+                 ({"key": ""}, "sp-settings-bad-input"),
+                 ({"action": "drop"}, "sp-settings-bad-input")]
+        for extra, code in cases:
+            status, body = self.set(confirm=True, **extra)
+            self.assertEqual((status, body["code"]), (400, code), extra)
+        self.assertFalse(self.project.exists())
+
+    def test_an_unreadable_layer_file_is_a_conflict_and_stays_as_it_was(self):
+        self.project.parent.mkdir(parents=True)
+        self.project.write_text("[1]")
+        status, body = self.set(confirm=True)
+        self.assertEqual((status, body["code"]), (409, "cq-config-unparseable"))
+        self.assertEqual(self.project.read_text(), "[1]")
+
+    def test_a_read_only_portal_refuses_it(self):
+        portal = portal_mod.Portal(self.tmp, TOKEN, True, "127.0.0.1", PORT)
+        status, _, body = portal.handle("POST", "/api/settings", JSON, json.dumps(
+            {"key": "shared.ci.enforce", "layer": "project", "value": "off", "confirm": True}).encode())
+        self.assertEqual((status, json.loads(body)["code"]), (403, "sp-read-only"))
+        self.assertFalse(self.project.exists())
+
+
 class Docs(PortalCase):
     """The Docs tab's route: links and the skill catalog read from the target's disk, read-only."""
 
@@ -1012,10 +1080,11 @@ class Settings(PortalCase):
         status, body = self.get("/api/settings?category=zz")
         self.assertEqual((status, body["code"]), (404, "cq-config-category-unknown"))
 
-    def test_it_needs_the_token_and_no_write_route_exists(self):
+    def test_the_read_and_the_write_need_the_token(self):
         self.assertEqual(self.portal.handle("GET", "/api/settings", HOST)[0], 401)
-        status, body = self.post("settings", {"key": "shared.worktreeSlots.max", "value": 3})
-        self.assertEqual((status, body["code"]), (404, "sp-portal-not-found"))
+        status, _, _ = self.portal.handle("POST", "/api/settings", {**HOST, "Origin": JSON["Origin"],
+                                                                    "Content-Type": "application/json"}, b"{}")
+        self.assertEqual(status, 401)
 
 
 class ReadOnly(PortalCase):

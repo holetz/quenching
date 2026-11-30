@@ -130,7 +130,9 @@ everywhere else in this front.
 Pushing the release tag `X.Y.Z` runs `.github/workflows/desktop-release.yml`, which builds the
 optional desktop app (`integrations/quenching-desktop/`) at version `X.Y.Z` and attaches its
 AppImage, `.deb`, per-user NSIS installer, portable zip and `SHA256SUMS` to the tag's GitHub
-release, creating that release when it does not exist. The app's version is never bumped by hand:
+release, creating that release when it does not exist, but only when the `QUENCHING_DESKTOP_PUBLISH`
+repository variable is `true`: it is off by default, and without it the tag builds and proves the
+app and the files stay on the run. The app's version is never bumped by hand:
 the workflow injects the tag, so the app and the deploy it is compared with share one major
 version. When the maintainer's updater key is set (the `QUENCHING_DESKTOP_UPDATER_PUBKEY`
 variable and the `TAURI_SIGNING_PRIVATE_KEY` secret), the release also carries the updater's

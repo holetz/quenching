@@ -7,9 +7,23 @@ is a thin [Tauri 2](https://v2.tauri.app/) shell with no interface of its own: i
 - **Tray icon** with **Open quenching**, **Start at login** and **Quit** (**Abrir quenching**,
   **Iniciar com o sistema**, **Sair** when the system locale is Portuguese). On Windows a left
   click opens the window; on Linux (AppIndicator) a click opens the menu.
+- **Recent projects** (**Projetos recentes**): a submenu with the eight projects used last, then the
+  rest of the registry in order. It reads `~/.config/quenching/recent.json` and `projects.json`
+  every five seconds and rebuilds only when the list changed (the AppIndicator closes an open menu
+  on every change). Choosing one shows the window and switches the page in place. In the window,
+  **Ctrl+K** (⌘K) opens the same switcher with search, worktrees and **Adicionar pasta**; the app
+  keeps the two most recent projects' indexes warm (`cq portal serve --warm N`).
 - **Window created at startup, hidden**: opening it from the tray only shows it. Closing the
   window hides it; the app stays in the tray.
-- **Single instance**: launching the app again shows the running instance's window.
+- **Single instance**: launching the app again shows the running instance's window. With
+  `--project <name>` (a registered project) it switches that window to the project instead, and on
+  the first launch it opens the window on that project; this is how `cq app open` and
+  `/quenching-specs board` open it.
+- **`desktop.json`**: every release start records the app's executable (the AppImage path when
+  `$APPIMAGE` is set) and version beside `projects.json`, so `cq app open` finds the installed app.
+  Development builds write nothing. `cq app open --project <folder>` registers the repository,
+  launches the app on it and exits 2 with `app-not-installed` when no app is found; the board flow
+  then falls back to `cq portal serve --json --open` in the browser.
 - **Start at login, per user, no admin**: `HKCU\…\Run` on Windows, `~/.config/autostart` on Linux.
   It is on by default. The choice is kept in `settings.json` in the app's config directory, and a
   login start keeps the window hidden. Development builds never register a login entry.
@@ -53,12 +67,17 @@ the public key in the `QUENCHING_DESKTOP_UPDATER_PUBKEY` repository variable and
 secrets. Without them the release workflow warns and builds the installers with no updater, and
 those apps never check for updates.
 
+Publishing is a third switch, off by default: the workflow's `publish` job runs only when the
+`QUENCHING_DESKTOP_PUBLISH` repository variable is `true`. Without it a release tag still builds
+and proves the app, and the files stay on the run as artifacts; set the variable to `true` when
+the maintainer decides a tag should attach them to its release.
+
 ## The release workflow
 
 `.github/workflows/desktop-release.yml` builds AppImage and `.deb` on Ubuntu 24.04, and the NSIS
 installer and the portable zip on Windows. It then writes `SHA256SUMS` and, when the build signed
 the updater packages, `latest.json` (`scripts/release_manifests.py`). A tag attaches everything to
-its release. A pull request that touches this directory or the workflow, or a manual dispatch,
+its release when `QUENCHING_DESKTOP_PUBLISH` is `true`. A pull request that touches this directory or the workflow, or a manual dispatch,
 builds without publishing; the files stay on the run as artifacts.
 
 ## Proving it without administrator rights

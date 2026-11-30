@@ -40,6 +40,8 @@
 
     ".agents/quenching/assets/bin/cq": "source",
 
+    ".agents/quenching/assets/bin/quenching/app/__init__.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/access.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/cache.py": "source",
@@ -287,6 +289,10 @@
     ".agents/quenching/assets/bin/quenching/ops/registry.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/__init__.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/bench.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/compat.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/registry.py": "source",
 
@@ -606,33 +612,29 @@
 
     ".agents/quenching/assets/modules.json": "source",
 
-    ".agents/quenching/assets/portal/app.css": "source",
-
-    ".agents/quenching/assets/portal/app.js": "source",
-
-    ".agents/quenching/assets/portal/docs.css": "source",
-
-    ".agents/quenching/assets/portal/docs.js": "source",
-
-    ".agents/quenching/assets/portal/index.html": "source",
-
-    ".agents/quenching/assets/portal/modules.css": "source",
-
-    ".agents/quenching/assets/portal/modules.js": "source",
-
-    ".agents/quenching/assets/portal/settings.css": "source",
-
-    ".agents/quenching/assets/portal/settings.js": "source",
-
     ".agents/quenching/assets/portal/ui/deploy.css": "source",
 
     ".agents/quenching/assets/portal/ui/deploy.js": "source",
 
     ".agents/quenching/assets/portal/ui/detail.js": "source",
 
+    ".agents/quenching/assets/portal/ui/guide.css": "source",
+
+    ".agents/quenching/assets/portal/ui/guide.js": "source",
+
+    ".agents/quenching/assets/portal/ui/icons.js": "source",
+
     ".agents/quenching/assets/portal/ui/index.html": "source",
 
     ".agents/quenching/assets/portal/ui/sessions.js": "source",
+
+    ".agents/quenching/assets/portal/ui/settings.css": "source",
+
+    ".agents/quenching/assets/portal/ui/settings.js": "source",
+
+    ".agents/quenching/assets/portal/ui/switcher.css": "source",
+
+    ".agents/quenching/assets/portal/ui/switcher.js": "source",
 
     ".agents/quenching/assets/portal/ui/ui.css": "source",
 

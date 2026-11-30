@@ -8,7 +8,7 @@
   const ROW = 40, CARD = 72, LROW = 48;
   const FALLBACK_MS = 30000;
 
-  const state = { base: "", project: "", specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
+  const state = { base: "", project: "", projects: [], recent: [], specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
     conn: "init", cleanups: [] };
   const main = document.getElementById("main");
 
@@ -32,10 +32,10 @@
   }
 
   /* ── api ── */
-  async function api(path) {
+  async function api(path, base) {
     let res, data;
     try {
-      res = await fetch(state.base + "/api/" + path, { credentials: "same-origin" });
+      res = await fetch((base === undefined ? state.base : base) + "/api/" + path, { credentials: "same-origin" });
       data = await res.json();
     } catch (e) {
       setConn("offline");
@@ -55,16 +55,42 @@
     box.className = "conn " + next;
     document.getElementById("conn-text").textContent = { live: "ao vivo", offline: "sem conexão", init: "conectando" }[next];
   }
+  /* The project list is the central server's, so it is always read from the root, never under a
+     project's prefix; a single-project portal has no such route. */
+  async function loadProjects() {
+    const r = await api("projects", "");
+    state.projects = r && Array.isArray(r.projects) ? r.projects : [];
+    state.recent = r && Array.isArray(r.recent) ? r.recent : [];
+    return state.projects;
+  }
   async function pickProject() {
     const want = new URLSearchParams(location.search).get("p");
     try {
-      const r = await api("projects");
-      if (r && Array.isArray(r.projects) && r.projects.length) {
-        const p = r.projects.find((x) => x.name === want) || r.projects[0];
+      const list = await loadProjects();
+      if (list.length) {
+        const p = list.find((x) => x.name === want) || list.find((x) => x.name === state.recent[0]) || list[0];
         state.base = p.prefix; state.project = p.name;
       }
     } catch (e) { /* a single-project portal has no /api/projects */ }
     document.getElementById("project-name").textContent = state.project;
+  }
+  /* Changes the open project in place: the page keeps its shell and only its data is read again.
+     Recording the use is the switcher's (switcher.js), which listens for `quenching:project`. */
+  function switchProject(name) {
+    const p = state.projects.find((x) => x.name === name);
+    if (!p || p.name === state.project) return false;
+    state.base = p.prefix; state.project = p.name;
+    state.specs = state.human = state.epics = null;
+    document.getElementById("project-name").textContent = p.name;
+    paintHumanCount(0);
+    const url = new URL(location.href);
+    url.searchParams.set("p", p.name);
+    url.hash = "#/board";
+    history.replaceState(null, "", url);
+    loadHuman().catch(() => {});
+    render();
+    window.dispatchEvent(new CustomEvent("quenching:project", { detail: { name: p.name } }));
+    return true;
   }
 
   /* ── data ── */
@@ -73,10 +99,16 @@
     state.specs = r.specs;
     state.stages = r.stages && r.stages.length ? r.stages : STAGES_FALLBACK;
   }
+  /* Heat marks what waits for the human: the counter burns only when it is above zero. */
+  function paintHumanCount(n) {
+    const el = document.getElementById("human-count");
+    el.textContent = String(n);
+    el.classList.toggle("hot", n > 0);
+  }
   async function loadHuman() {
     state.human = await api("human");
-    document.getElementById("human-count").textContent =
-      String(state.human.blocked.length + state.human.awaitingApproval.length);
+    /* The server's own count, the rule of the old page: it also counts the epic members and joins a spec in two queues once. */
+    paintHumanCount(state.human.count);
   }
   async function loadEpics() { state.epics = await api("epics"); }
 
@@ -140,7 +172,7 @@
     const body = h("article", { class: "detail" });
     body.append(h("p", {}, stagePill(stageOf(sp)), " ", h("span", { class: "meta" }, sp.date || "")), progressBar(sp.progress));
     for (const sec of r.sections) {
-      if (sec.state !== "present") continue;
+      if (sec.state !== "filled") continue;
       body.append(h("section", {}, h("h3", {}, sec.heading), h("pre", {}, sec.body)));
     }
     if (r.tasks.length) {
@@ -259,10 +291,24 @@
     const [view, arg] = (location.hash.replace(/^#\/?/, "") || "board").split("/");
     return { view, arg: arg ? decodeURIComponent(arg) : "" };
   }
+  /* A project whose installed major differs from the app's (`compatible: false`, D14 of epic 732) says
+     so on every page, with the way out: the Módulos page updates it. `null` (never deployed) is not marked. */
+  function paintCompat() {
+    const old = document.getElementById("compat");
+    if (old) old.remove();
+    const p = state.projects.find((x) => x.name === state.project);
+    if (!p || p.compatible !== false) return;
+    main.prepend(h("p", { class: "compat", id: "compat", role: "alert" },
+      "Projeto incompatível: usa o quenching " + (p.installedVersion || "?") + " e o app é " + (p.version || "?") +
+      ". A parte maior difere, então nada é gravado nele e a leitura pode vir vazia. ",
+      h("a", { href: "#/modules" }, "Atualize pela página Módulos.")));
+  }
+
   async function render() {
     for (const fn of state.cleanups.splice(0)) fn();
     const route = parseRoute();
-    for (const a of document.querySelectorAll("#menu a")) {
+    document.getElementById("help").setAttribute("href", "#/guide/" + encodeURIComponent(route.view));
+    for (const a of document.querySelectorAll(".menu a")) {
       if (a.dataset.view === route.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
     main.replaceChildren(loading());
@@ -270,10 +316,12 @@
       if (!state.specs) await loadSpecs();
       const fn = ROUTES[route.view] || extraView(route.view);
       main.replaceChildren(fn ? await fn(route) : h("p", { class: "empty" }, "Visão desconhecida: " + route.view));
+      paintCompat();
       flushMounts();
     } catch (e) {
       main.replaceChildren(h("p", { class: "err", role: "alert" }, "Não foi possível ler: " + (e.message || e.code),
         h("button", { type: "button", class: "ghost", on: { click: render } }, "Tentar de novo")));
+      paintCompat();
     }
   }
   async function refresh() {
@@ -286,14 +334,29 @@
     let timer = null;
     const fallback = () => { if (!timer) timer = setInterval(refresh, FALLBACK_MS); };
     if (typeof EventSource === "undefined") { fallback(); return; }
-    const es = new EventSource(state.base + "/api/events");
+    /* The central server's one stream, for every project: only the open project's change refreshes. */
+    const es = new EventSource("/api/events");
     es.addEventListener("hello", () => setConn("live"));
-    es.addEventListener("change", () => refresh());
+    es.addEventListener("change", (ev) => {
+      let who = null;
+      try { who = JSON.parse(ev.data).project; } catch (e) { /* no payload: refresh */ }
+      if (!who || who === state.project) refresh();
+    });
     es.onerror = () => { setConn("offline"); fallback(); };
   }
 
+  window.QUI = { projects: () => state.projects, recent: () => state.recent, current: () => state.project,
+    reloadProjects: loadProjects, switchProject };
+
   window.addEventListener("hashchange", render);
+  /* "?" opens the guide at the current screen's section, except while typing in a field. */
+  window.addEventListener("keydown", (e) => {
+    const t = e.target;
+    const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if (e.key === "?" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) location.hash = document.getElementById("help").getAttribute("href");
+  });
   (async function start() {
+    if (window.QUIIcons) window.QUIIcons.decorate(document);
     await pickProject();
     loadHuman().catch(() => {});
     await render();

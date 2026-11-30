@@ -6,6 +6,8 @@ use serde::Serialize;
 pub struct Texts {
     pub lang: &'static str,
     pub open: &'static str,
+    pub recents: &'static str,
+    pub no_recents: &'static str,
     pub autostart: &'static str,
     pub quit: &'static str,
 }
@@ -13,6 +15,8 @@ pub struct Texts {
 const PT: Texts = Texts {
     lang: "pt-BR",
     open: "Abrir quenching",
+    recents: "Projetos recentes",
+    no_recents: "Nenhum projeto registrado",
     autostart: "Iniciar com o sistema",
     quit: "Sair",
 };
@@ -20,6 +24,8 @@ const PT: Texts = Texts {
 const EN: Texts = Texts {
     lang: "en",
     open: "Open quenching",
+    recents: "Recent projects",
+    no_recents: "No project registered",
     autostart: "Start at login",
     quit: "Quit",
 };
@@ -48,6 +54,16 @@ mod tests {
     fn portuguese_locale_picks_portuguese() {
         assert_eq!(for_locale(Some("pt_BR.UTF-8")).open, "Abrir quenching");
         assert_eq!(for_locale(Some("PT")).quit, "Sair");
+    }
+
+    #[test]
+    fn the_recent_projects_submenu_is_translated() {
+        assert_eq!(for_locale(Some("pt_BR")).recents, "Projetos recentes");
+        assert_eq!(for_locale(Some("en_US")).recents, "Recent projects");
+        assert_ne!(
+            for_locale(Some("pt")).no_recents,
+            for_locale(None).no_recents
+        );
     }
 
     #[test]
