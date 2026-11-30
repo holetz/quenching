@@ -97,15 +97,6 @@ AZURE_PLACEMENT_KEYS = ("areaPath", "workItemType", "discoveryTag", "team",
 # so it defaults rather than refuses; configurable only to resolve a collision with a tag the project already uses.
 AZ_DEFAULT_DISCOVERY_TAG = "quenching-spec"
 DEFAULT_BACKEND = None
-# These two default to `None` in `load_config`'s own return — never
-# to the literal "develop"/"main" below. The base-inference chain
-# (`infer_base_branch`) must tell "declared" from "not declared" to know whether it may
-# skip `origin/HEAD`; baking the default into `load_config` would erase that distinction
-# for every repo that never opted into the develop/main flow. Callers that need an actual
-# branch name once a value IS missing — `cq specs release` among them — apply these two
-# constants themselves, at the point of use.
-DEFAULT_INTEGRATION_BRANCH = "develop"
-DEFAULT_RELEASE_BRANCH = "main"
 # `azureStates` has NO default, and that is the decision rather than an omission. GitHub's
 # open/closed is universal, so `github` needs no such key; an Azure Boards state is defined
 # by the project's PROCESS — Basic says To Do/Doing/Done, Agile says New/Active/Resolved/
