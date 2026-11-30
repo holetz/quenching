@@ -1,0 +1,135 @@
+"""The new interface's asset contract (served under `/ui/`): virtual list, shell, views, read-only.
+
+The old page keeps its own contract in `test_portal_ui.py`; this file pins only `assets/portal/ui/`.
+"""
+
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.specs import portal as portal_mod
+
+ASSETS = portal_mod.static_dir()
+UI = ASSETS / "ui"
+HOST = {"Host": "127.0.0.1:4321"}
+NODE = shutil.which("node")
+
+
+def read(name):
+    return (UI / name).read_text(encoding="utf-8")
+
+
+class VirtualList(unittest.TestCase):
+    def test_the_list_ships_as_a_plain_script(self):
+        js = read("vlist.js")
+        self.assertIn("root.QVList = api", js)
+        for needle in ("innerHTML", "insertAdjacentHTML", "document.write"):
+            self.assertNotIn(needle, js)
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_window_holds_a_small_fraction_of_1300_rows(self):
+        script = (
+            "const {range}=require(process.argv[1]);"
+            "const o=(s,c=1300)=>range({count:c,rowHeight:40,scrollTop:s,viewport:600,overscan:6});"
+            "console.log(JSON.stringify({top:o(0),mid:o(20000),end:o(1300*40-600),none:o(0,0),neg:o(-50),"
+            "one:o(0,1)}));"
+        )
+        out = subprocess.run([NODE, "-e", script, str(UI / "vlist.js")], capture_output=True,
+                             text=True, check=True, timeout=30).stdout
+        r = json.loads(out)
+        self.assertEqual(r["top"], {"start": 0, "end": 21, "offset": 0, "total": 52000})
+        self.assertEqual((r["mid"]["start"], r["mid"]["end"]), (494, 521))
+        self.assertEqual(r["mid"]["offset"], 494 * 40)
+        self.assertEqual(r["end"]["end"], 1300)
+        self.assertLess(r["end"]["end"] - r["end"]["start"], 30)
+        self.assertEqual(r["none"], {"start": 0, "end": 0, "offset": 0, "total": 0})
+        self.assertEqual(r["neg"]["start"], 0)
+        self.assertEqual(r["one"], {"start": 0, "end": 1, "offset": 0, "total": 40})
+        for key in ("top", "mid", "end"):
+            self.assertLess(r[key]["end"] - r[key]["start"], 80)
+
+
+class Shell(unittest.TestCase):
+    def test_the_page_is_served_under_ui_with_the_strict_csp(self):
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        for name in ("index.html", "ui.css", "ui.js", "vlist.js"):
+            with self.subTest(name=name):
+                status, headers, body = portal.handle("GET", f"/ui/{name}", HOST)
+                self.assertEqual(status, 200)
+                self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+                self.assertEqual(body, (UI / name).read_bytes())
+
+    def test_the_document_has_one_h1_a_sidebar_menu_and_no_inline_code(self):
+        html = read("index.html")
+        self.assertEqual(html.count("<h1"), 1)
+        self.assertIn('<aside class="side">', html)
+        self.assertIn('lang="pt-BR"', html)
+        self.assertLess(html.index("/ui/vlist.js"), html.index("/ui/ui.js"))
+        self.assertNotRegex(html, r"<script(?![^>]*\bsrc=)")
+        self.assertNotRegex(html, r"\sstyle=|\son[a-z]+=")
+        ids = re.findall(r'\bid="([^"]+)"', html)
+        self.assertEqual(len(ids), len(set(ids)))
+        for view in ("board", "list", "human", "epics", "gantt"):
+            self.assertIn(f'href="#/{view}" data-view="{view}"', html)
+
+    def test_the_stylesheet_carries_the_same_tokens_as_the_current_page(self):
+        def tokens(css):
+            return css[css.index("/* ── tokens:"):css.index("/* ── end tokens ── */")]
+        self.assertEqual(tokens(read("ui.css")), tokens((ASSETS / "app.css").read_text(encoding="utf-8")))
+
+    def test_every_var_the_stylesheet_reads_is_declared(self):
+        css = read("ui.css")
+        declared = set(re.findall(r"--([\w-]+)\s*:", css))
+        used = set(re.findall(r"var\(--([\w-]+)", css))
+        self.assertEqual(sorted(used - declared), [])
+
+
+class Client(unittest.TestCase):
+    JS = read("ui.js")
+
+    def test_the_client_is_read_only_and_builds_no_html(self):
+        for needle in ("innerHTML", "insertAdjacentHTML", "document.write", "POST", "body:",
+                       "X-Quenching-Token", "sessionStorage", "localStorage", 'setAttribute("style"'):
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+    def test_it_reads_the_same_routes_as_the_current_page_and_watches_the_events(self):
+        for route in ('api("projects")', 'api("specs")', 'api("human")', 'api("epics")'):
+            self.assertIn(route, self.JS)
+        self.assertIn('"/api/events"', self.JS)
+        self.assertIn("EventSource", self.JS)
+
+    def test_the_board_and_the_ranking_mount_virtual_lists(self):
+        self.assertIn("window.QVList.mount", self.JS)
+        self.assertGreaterEqual(self.JS.count("mountLater("), 3)  # definition + board + ranking
+
+    def test_the_six_views_are_routed_and_read_their_own_endpoint(self):
+        routes = re.search(r"const ROUTES = \{([^}]*)\}", self.JS).group(1)
+        for view in ("board", "list", "spec", "human", "epics", "gantt"):
+            self.assertRegex(routes, rf"\b{view}:")
+        for route in ('api("specs/"', 'api("schedule")', 'api("epics")', 'api("human")'):
+            self.assertIn(route, self.JS)
+
+    def test_the_gantt_draws_only_the_visible_rows_from_the_servers_schedule(self):
+        gantt = self.JS[self.JS.index("async function viewGantt"):self.JS.index("const pendingPaint")]
+        self.assertIn("QVList.range(", gantt)
+        self.assertIn("createElementNS", self.JS)
+        self.assertIn("earliestStart", gantt)
+
+    def test_the_human_queues_are_virtual_lists_of_fixed_height(self):
+        human = self.JS[self.JS.index("function queue("):self.JS.index("async function viewHuman")]
+        self.assertIn("mountLater(list", human)
+        self.assertIn("LROW", human)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -224,9 +224,36 @@ Static assets carry this CSP: `default-src 'none'; script-src 'self'; style-src 
 connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors
 'none'`, plus `no-store`, `nosniff` and `no-referrer`. No inline script or style, no CDN, no build.
 
+## The new interface
+
+The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
+(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`), beside the current page, which
+stays intact until the parity of M12. It needs no server code: `_static` serves any file under the
+assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
+data routes keep their token, so a page opened without the cookie reads a 401 and says so.
+
+- **Read-only.** It calls only GET routes (`projects`, `specs`, `specs/<id>`, `human`, `epics`,
+  `schedule`, `events`); no POST, no token in script, no storage. Writing is M7.
+- **Side menu.** Navigation is a left sidebar (Quadro, Ranking, Decidir with its count, Épicos,
+  Gantt) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
+  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`). The project is `?p=<name>` or the first of
+  `/api/projects`; with no such route (a one-project portal) the base is empty.
+- **Virtual lists.** `vlist.js` exposes the pure `range({count, rowHeight, scrollTop, viewport,
+  overscan})` and `mount(el, {count, rowHeight, render})`: a scroll container, a spacer of
+  `count × rowHeight` and a window moved by `transform`, so only the visible rows plus the overscan
+  exist in the DOM. The ranking, every board column, the three human queues and the Gantt rows use
+  fixed row heights through it; the Gantt draws, from the server's `schedule`, only the rows in the
+  viewport.
+- **Live.** It subscribes to `GET /api/events`; `change` rereads the lists, `hello` marks the
+  connection live, an error marks it offline and falls back to a 30 s reread.
+- **Same rules as the page.** Nodes are built with `createElement`/`createElementNS`; an inline style
+  is set through CSSOM (`el.style`), never as an attribute, because the CSP forbids it; `ui.css`
+  carries the same token block as `app.css`, which `test_portal_ui_next.py` compares until `app.css`
+  retires.
+
 ## No innerHTML
 
-`app.js` creates every node with `createElement` and `textContent`; spec text is never parsed as
+`app.js` and `ui/ui.js` create every node with `createElement` and `textContent`; spec text is never parsed as
 markup. A change that introduces `innerHTML`, `insertAdjacentHTML` or `document.write` is refused.
 
 ## The stylesheet carries the design system's tokens verbatim
