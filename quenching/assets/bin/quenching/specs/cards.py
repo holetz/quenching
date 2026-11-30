@@ -147,6 +147,15 @@ class CardClient:
         """`{title, body}` of an existing card, refusing anything that is not a plain item."""
         raise NotImplementedError
 
+    def peek_next_number(self) -> int | None:
+        """Best effort: the number the tracker will give the NEXT card, or None when it cannot be
+        known cheaply. Only ever used to refuse a capture BEFORE a card is created."""
+        return None
+
+    def close_orphan(self, number: int) -> bool:
+        """Best effort: close a card whose spec was never written. True when it was closed."""
+        return False
+
 
 class GitHubCard(CardClient):
     provider = "github"
@@ -186,6 +195,32 @@ class GitHubCard(CardClient):
             raise BackendRefusal({"code": "sp-gh-bad-response", "exit": 2,
                                   "message": "GitHub created the card but returned no number"})
         return number
+
+    def peek_next_number(self) -> int | None:
+        # Issues and pull requests share one counter and the listing is newest first, so the
+        # highest number is the first row of `state=all`.
+        try:
+            rows = self._api("reading the newest issue number", "-X", "GET",
+                             f"repos/{self.repo}/issues?state=all&per_page=1")
+        except BackendRefusal:
+            return None
+        if not isinstance(rows, list):
+            return None
+        if not rows:
+            return 1
+        try:
+            return int((rows[0] or {}).get("number") or 0) + 1 or None
+        except (TypeError, ValueError):
+            return None
+
+    def close_orphan(self, number: int) -> bool:
+        try:
+            self._api(f"closing orphan card #{number}", "-X", "PATCH",
+                      f"repos/{self.repo}/issues/{number}", "--input", "-",
+                      stdin=json.dumps({"state": "closed", "state_reason": "not_planned"}))
+        except BackendRefusal:
+            return False
+        return True
 
     def update(self, number: int, state: dict) -> None:
         link, text = self._link(state, number)

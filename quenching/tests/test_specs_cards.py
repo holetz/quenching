@@ -97,6 +97,41 @@ class CardCreation(GitStoreFixture):
             backend.create_spec("plans", _doc_with_tasks("Beta"))
         self.assertIn("orphan", caught.exception.err["message"])
 
+    def test_a_next_number_that_is_already_a_spec_refuses_before_any_card(self):
+        fake = FakeCard(next_number=1)
+        fake.peek_next_number = mock.Mock(return_value=1)
+        GitBackend(self.clone("a"), card=None).create_spec("plans", _doc_with_tasks())
+        backend = GitBackend(self.clone("b"), card=fake)
+        with self.assertRaises(BackendRefusal) as caught:
+            backend.create_spec("plans", _doc_with_tasks("Beta"))
+        self.assertEqual("sp-card-id-collision", caught.exception.err["code"])
+        self.assertIn("card.provider", caught.exception.err["message"])
+        self.assertEqual([], fake.verbs())
+
+    def test_an_unknown_next_number_still_creates_the_card(self):
+        fake = FakeCard(next_number=50)
+        fake.peek_next_number = mock.Mock(return_value=None)
+        GitBackend(self.clone("a"), card=fake).create_spec("plans", _doc_with_tasks())
+        self.assertEqual(["create"], fake.verbs())
+
+    def test_the_orphan_of_a_race_is_closed_when_the_tracker_allows_it(self):
+        fake = FakeCard(next_number=1)
+        fake.close_orphan = mock.Mock(return_value=True)
+        GitBackend(self.clone("a"), card=None).create_spec("plans", _doc_with_tasks())
+        with self.assertRaises(BackendRefusal) as caught:
+            GitBackend(self.clone("b"), card=fake).create_spec("plans", _doc_with_tasks("Beta"))
+        fake.close_orphan.assert_called_once_with(1)
+        self.assertTrue(caught.exception.err["orphanClosed"])
+        self.assertIn("closed as not planned", caught.exception.err["message"])
+
+    def test_the_card_client_follows_the_config_and_is_never_memoized(self):
+        backend = GitBackend(self.clone("a"))
+        with mock.patch.object(cards, "resolve_card_client",
+                               side_effect=[FakeCard(), None]) as resolve:
+            self.assertIsNotNone(backend.card())
+            self.assertIsNone(backend.card())
+        self.assertEqual(2, resolve.call_count)
+
     def test_a_pending_conflict_refuses_the_creation_before_the_card(self):
         fake = FakeCard(next_number=10)
         path = self.clone("a")
@@ -388,6 +423,26 @@ class GitHubTransport(unittest.TestCase):
         self.assertIn("spec:approved", payload["labels"])
         self.assertIn("https://github.com/o/r/blob/quenching/specs/archive/31.md",
                       payload["body"])
+
+    def test_peek_next_number_is_the_newest_item_plus_one_and_unknown_on_failure(self):
+        calls = []
+        with self._run(calls, [{"number": 782}]):
+            self.assertEqual(783, cards.GitHubCard("o/r", ".").peek_next_number())
+        self.assertEqual(["api", "-X", "GET", "repos/o/r/issues?state=all&per_page=1"],
+                         calls[0]["argv"])
+        with self._run([], []):
+            self.assertEqual(1, cards.GitHubCard("o/r", ".").peek_next_number())
+        with mock.patch.object(gh_mod, "_gh_run", lambda *a, **k: (1, "", "boom", 1)):
+            self.assertIsNone(cards.GitHubCard("o/r", ".").peek_next_number())
+        self.assertIsNone(cards.AzureCard("o", "p", ".").peek_next_number())
+
+    def test_close_orphan_is_one_patch_as_not_planned(self):
+        calls = []
+        with self._run(calls, {"number": 31}):
+            self.assertTrue(cards.GitHubCard("o/r", ".").close_orphan(31))
+        self.assertEqual({"state": "closed", "state_reason": "not_planned"}, calls[0]["payload"])
+        with mock.patch.object(gh_mod, "_gh_run", lambda *a, **k: (1, "", "boom", 1)):
+            self.assertFalse(cards.GitHubCard("o/r", ".").close_orphan(31))
 
     def test_adopting_a_pull_request_is_refused(self):
         calls = []
