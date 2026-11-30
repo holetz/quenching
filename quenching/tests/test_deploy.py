@@ -1615,15 +1615,15 @@ class TargetLauncher(unittest.TestCase):
         self.assertNotEqual(0, run.returncode)
         self.assertIn("nosuchā", run.stderr.decode("utf-8"))
 
-    def test_it_exposes_fourteen_pillars(self):
+    def test_it_exposes_fifteen_pillars(self):
         run = subprocess.run([sys.executable, str(REAL), "--help"], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         choices = next(line.strip() for line in run.stdout.splitlines()
                        if line.strip().startswith("{") and line.strip().endswith("}"))
         pillars = set(choices[1:-1].split(","))
-        self.assertEqual(14, len(pillars))
+        self.assertEqual(15, len(pillars))
         self.assertEqual({"specs", "knowledge", "design", "components", "ops", "proof", "git",
-                          "toolchain", "delivery", "security", "opensource", "portal", "config", "mcp"}, pillars)
+                          "toolchain", "delivery", "security", "opensource", "portal", "app", "config", "mcp"}, pillars)
 
     def test_it_answers_the_version_lockstep(self):
         run = subprocess.run([*launcher(self.shim), "--version"], capture_output=True, text=True)
