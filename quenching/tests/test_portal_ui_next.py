@@ -474,6 +474,78 @@ class DetailContract(unittest.TestCase):
         self.assertNotIn('"present"', code)
 
 
+class SideMenu(unittest.TestCase):
+    """D18 of epic 732: icons, three sections, a fixed footer, the current item in ink."""
+    HTML = read("index.html")
+    SECTIONS = {"Specs": ["board", "list", "human", "epics", "gantt"],
+                "Ações": ["capture", "reorder", "push"],
+                "Agentes": ["sessions", "chat"]}
+    FOOTER = ["modules", "settings", "guide"]
+
+    def groups(self):
+        return re.findall(r'<div class="menu-group" role="group" aria-labelledby="(\w[\w-]*)">(.*?)</div>',
+                          self.HTML, re.S)
+
+    def test_three_named_groups_hold_the_views_in_order(self):
+        found = self.groups()
+        self.assertEqual(len(found), 3)
+        for (label, block), (title, views) in zip(found, self.SECTIONS.items()):
+            with self.subTest(section=title):
+                self.assertRegex(self.HTML, rf'<p class="menu-title" id="{label}">{title}</p>')
+                self.assertEqual(re.findall(r'data-view="(\w+)"', block), views)
+
+    def test_the_footer_sits_outside_the_scrolling_area_with_system_pages_and_the_live_indicator(self):
+        scroll = self.HTML[self.HTML.index('class="side-scroll"'):self.HTML.index('<footer class="side-foot">')]
+        foot = self.HTML[self.HTML.index('<footer class="side-foot">'):self.HTML.index("</footer>")]
+        self.assertEqual(re.findall(r'data-view="(\w+)"', foot), self.FOOTER)
+        self.assertIn('id="conn"', foot)
+        self.assertNotIn('id="conn"', scroll)
+        for view in self.FOOTER:
+            self.assertNotIn(f'data-view="{view}"', scroll)
+        css = read("ui.css")
+        self.assertRegex(css, r"\.side-scroll \{[^}]*overflow-y: auto")
+        self.assertRegex(css, r"\.side-foot \{[^}]*flex: none")
+
+    def test_every_menu_item_has_one_label_and_one_icon_from_the_design_system_set(self):
+        icons = read("icons.js")
+        names = dict(re.findall(r'^\s+(\w+): "([^"]+)",$', icons, re.S | re.M))
+        items = re.findall(r'<a href="#/(\w+)" data-view="\1" data-icon="(\w+)">([^<]+)', self.HTML)
+        self.assertEqual([v for v, _, _ in items], [v for views in self.SECTIONS.values() for v in views] + self.FOOTER)
+        for view, icon, label in items:
+            with self.subTest(view=view):
+                self.assertIn(icon, names)
+                self.assertTrue(label.strip())
+        self.assertEqual(len({i for _, i, _ in items}), len(items))
+
+    def test_the_icon_paths_are_the_design_systems_and_are_drawn_without_innerhtml(self):
+        icons = read("icons.js")
+        authored = pathlib.Path(__file__).resolve().parents[2] / "design-system" / "build.py"
+        self.assertTrue(authored.is_file(), authored)
+        source = authored.read_text(encoding="utf-8")
+        block = source[source.index("ICONS = {"):source.index("\n}\n", source.index("ICONS = {"))]
+        theirs = dict(re.findall(r'"(\w+)": "([^"]+)"', block))
+        ours = dict(re.findall(r'^\s+(\w+): "([^"]+)",$', icons, re.M))
+        self.assertTrue(ours)
+        for name, path in ours.items():
+            with self.subTest(icon=name):
+                self.assertEqual(theirs.get(name), path)
+        self.assertIn("createElementNS", icons)
+        for needle in ("innerHTML", "insertAdjacentHTML", "document.write"):
+            self.assertNotIn(needle, icons)
+        self.assertIn('<script src="/ui/icons.js"></script>', self.HTML)
+        self.assertLess(self.HTML.index("/ui/icons.js"), self.HTML.index("/ui/ui.js"))
+        self.assertIn("QUIIcons.decorate(document)", read("ui.js"))
+
+    def test_the_current_item_is_ink_and_only_a_waiting_counter_burns(self):
+        css = read("ui.css")
+        current = re.search(r'\.menu a\[aria-current="page"\] \{([^}]*)\}', css).group(1)
+        self.assertIn("color: var(--ink)", current)
+        self.assertNotIn("accent", current)
+        self.assertNotIn("heat", current)
+        self.assertRegex(css, r"\.count\.hot \{[^}]*var\(--accent\)")
+        self.assertIn('classList.toggle("hot", n > 0)', read("ui.js"))
+
+
 class HumanCounter(unittest.TestCase):
     def test_the_menu_counter_is_the_servers_count_not_two_queues_added(self):
         shell = read("ui.js")

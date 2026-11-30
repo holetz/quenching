@@ -82,7 +82,7 @@
     state.base = p.prefix; state.project = p.name;
     state.specs = state.human = state.epics = null;
     document.getElementById("project-name").textContent = p.name;
-    document.getElementById("human-count").textContent = "0";
+    paintHumanCount(0);
     const url = new URL(location.href);
     url.searchParams.set("p", p.name);
     url.hash = "#/board";
@@ -99,10 +99,16 @@
     state.specs = r.specs;
     state.stages = r.stages && r.stages.length ? r.stages : STAGES_FALLBACK;
   }
+  /* Heat marks what waits for the human: the counter burns only when it is above zero. */
+  function paintHumanCount(n) {
+    const el = document.getElementById("human-count");
+    el.textContent = String(n);
+    el.classList.toggle("hot", n > 0);
+  }
   async function loadHuman() {
     state.human = await api("human");
     /* The server's own count, the rule of the old page: it also counts the epic members and joins a spec in two queues once. */
-    document.getElementById("human-count").textContent = String(state.human.count);
+    paintHumanCount(state.human.count);
   }
   async function loadEpics() { state.epics = await api("epics"); }
 
@@ -302,7 +308,7 @@
     for (const fn of state.cleanups.splice(0)) fn();
     const route = parseRoute();
     document.getElementById("help").setAttribute("href", "#/guide/" + encodeURIComponent(route.view));
-    for (const a of document.querySelectorAll("#menu a")) {
+    for (const a of document.querySelectorAll(".menu a")) {
       if (a.dataset.view === route.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
     main.replaceChildren(loading());
@@ -350,6 +356,7 @@
     if (e.key === "?" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) location.hash = document.getElementById("help").getAttribute("href");
   });
   (async function start() {
+    if (window.QUIIcons) window.QUIIcons.decorate(document);
     await pickProject();
     loadHuman().catch(() => {});
     await render();
