@@ -50,6 +50,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "(sonnet, Read/Grep/Glob only) in a worktree, polled (off by default)")
     sp.add_argument("--chat-budget-usd", type=float, default=None, dest="chat_budget_usd",
                     help="the dollar ceiling of one chat question (default: 0.50)")
+    sp.add_argument("--warm", type=int, default=None, metavar="N",
+                    help="keep the index of the N most recently used projects in memory and "
+                         "release the others (default: measured by `cq portal bench`; 0 = off)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
     return p
 

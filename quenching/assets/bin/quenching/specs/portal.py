@@ -398,6 +398,18 @@ class Portal:
             backend, err = open_backend(self.root)
             return None if err else self._signature(backend)
 
+    def warm(self) -> bool:
+        """Open the index now, so the next read is a cache hit: `_snapshot(False)` costs one
+        signature comparison when the refs did not move. True when the index is in memory."""
+        with self.lock:
+            return isinstance(self._snapshot(False), dict)
+
+    def cool(self) -> bool:
+        """Release the in-memory index; the next read rebuilds it. True when one was held."""
+        with self.lock:
+            held, self._cache = self._cache is not None, None
+            return held
+
     def _start_refresher(self, backend) -> None:
         """Move the remote fetch off the read path: the backend stops fetching on read and one
         daemon thread per backend fetches every `FETCH_REFRESH_S`."""
