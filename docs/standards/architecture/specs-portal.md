@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-11-03
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140 and 2142 and 1020213 and the owner decisions B-O1 to B-O4 of epics 1768 and 1810, plus D1 A of 2026-10-30; spec 2160 (install only by deploy)
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140 and 2142 and 1020213 and the owner decisions B-O1 to B-O4 of epics 1768 and 1810, plus D1 A of 2026-10-30; spec 2160 (install only by deploy); spec 744 and decision D4 of epic 732 (the deploy route)
 maintainer: quenching
 ---
 
@@ -112,7 +112,7 @@ GET: `/api/config`, `/api/specs`, `/api/specs/<id>`, `/api/search`, `/api/epics`
 under `/`. With `--sessions` only, also `GET /api/sessions`; without the flag it is a 404
 (`sp-portal-not-found`) like any unknown route, and `/api/config` reports `sessions: false`. POST: `/api/capture`, `/api/section`, `/api/approve`, `/api/reorder`,
 `/api/discovery`, `/api/push`, each delegating to the CLI's own verb so CAS and refusals are the
-terminal's.
+terminal's, and `/api/deploy`, delegating to `cq deploy`'s own `main` (§The deploy route).
 
 The read payloads the page consumes are fixed field by field:
 
@@ -136,7 +136,7 @@ The read payloads the page consumes are fixed field by field:
   sessions, chat, chatBudgetUsd}`.
 
 - `GET /api/settings[?category=<id>&key=<prefix>]` answers the payload of `cq config schema --values` (`categories[]`, `keys[]` with their pt-BR copy, `values{key: {value, source, path}}`, `layerPaths`), built by the same `config.schema_payload`; an unknown category is a 404 `cq-config-category-unknown`, and a `key` prefix matching nothing is a 404 `cq-config-key-unknown`. It is read-only: the Configuração tab (`settings.js`, its own script and `settings.css`, called by `app.js` for the `#/settings` route) has no POST route behind it, and writing configuration stays in `cq config set`.
-- `GET /api/modules` answers `{ok, target, source, version, installedVersion, deployed, modules[], installed[], command}`: the registry's owning modules (`name`, `short`, `installed`, `core`, `packages`, `skills`), the version the target's deploy manifest records against the source's, and the `cq deploy` command a human runs. `GET /api/deploy-plan` answers the payload of `cq deploy --json` (`changes`, `conflicts`, `warnings`, `written: false`), built by `deploy.cli.deploy_plan` over the target. Both are read-only: the Módulos tab (`modules.js`, its own script and `modules.css`, called by `app.js` for `#/modules`) has no POST route behind it and never runs a deploy; applying the plan stays `cq deploy --write` in the terminal.
+- `GET /api/modules` answers `{ok, target, source, version, installedVersion, compatible, deployed, modules[], installed[], command}`: the registry's owning modules (`name`, `short`, `installed`, `core`, `packages`, `skills`), the version the target's deploy manifest records against the source's, `compatible` (`null` with no manifest, else whether the two major parts match, decision D14 of epic 732), and the `cq deploy` command a human runs from a terminal. `GET /api/deploy-plan[?modules=<name,name>]` answers the payload of `cq deploy --json` (`changes`, `conflicts`, `warnings`, `written: false`), built by `deploy.cli.deploy_plan` over the target for the chosen registry names (absent: what the manifest recorded; an unknown name is `400 sp-deploy-bad-modules`), plus `planId` and `versionJump` (§The deploy route). The old page's Módulos tab (`modules.js`, its own script and `modules.css`, called by `app.js` for `#/modules`) stays read-only and shows the command; the new interface's Módulos page writes through `POST /api/deploy`.
 - `GET /api/docs` answers `{ok, target, links[], site, commands[]}`: the navigation links (`id`, `label`, `path`, `exists`, and `url` when the link is absent — the manual `quenching/README.md`, `docs/index.md` and `docs/standards/workflows/plugin-configuration.md`; each link resolves through an ordered list of candidate paths, so the configuration standard is also found at its deployed copy `.agents/quenching/references/specs-align/plugin-configuration.md`, and a link with no candidate on disk and a published copy carries that page as an `https` `url`, which the tab shows as "versão publicada" — the deploy ships neither the manual nor `docs/`, so an installed target never reads those two as plain "ausente"), the `site_url` the target's `zensical.toml` declares when it is `http(s)` (else `null`), and the command catalog read from the installed skills' `SKILL.md` frontmatter under `.claude/skills` and `.agents/skills` (`name`, `flows` parsed from a `Run one X flow: a, b.` description, `description`). Read-only and built by `specs/portal_docs.py`: no file's content is served and no POST route exists; the Docs tab (`docs.js`, its own script and `docs.css`, called by `app.js` for `#/docs`) shows the paths and the declared site link only.
 - `GET /api/schedule` answers `{ok, fetchedAt, cycle, nodes, criticalPath}` as `cq specs schedule`
   derives it over the snapshot, each node carrying the portal's `stage`; the Gantt page (`#/gantt`)
@@ -168,8 +168,8 @@ The read payloads the page consumes are fixed field by field:
   sp-git-stale-write`, carrying the conflicting `ids` and the remedy text: run `cq specs push` in a
   terminal to rebase, or `cq specs push --drop <id>` for the named specs. The portal never resolves a
   stale write on its own and never offers `--drop`.
-- No new POST route enters without a human decision; `/api/chat` (epic 1810) and `/api/push`
-  (D1 A, 30/10/2026) are the two decided. Reading more is a GET over the same store.
+- No new POST route enters without a human decision; `/api/chat` (epic 1810), `/api/push`
+  (D1 A, 30/10/2026) and `/api/deploy` (D4 of epic 732, 29/11/2026) are the three decided. Reading more is a GET over the same store.
 - A GET request starts no process beyond the read the store backend already makes (on the git backend, `git` reading the `quenching` branch), and never calls `gh`.
 - A POST request writes to the store through the CLI's own verb. On the git backend a write lands in the clone's local pending commit and reaches the remote only at the next sync point; a capture is a local write too, so every route, `/api/capture` included, stays local until a code push, a PR, `cq specs push` or `POST /api/push`. `cmd_serve` starts with `GIT_TERMINAL_PROMPT=0`, so a push without usable credentials fails with an error instead of blocking the server on a prompt. Every write route goes through the backend's write path, and with a card provider configured (`card: {provider: github}`) that path reaches `gh`: it creates the card on capture (`cmd_new` → `resolve_card_client`) and, through `_card_transitions` in the git backend at the sync, updates it when the `lifecycle_key` changed between the remote tip and the pushed commit (title, board state, phase, labels or tags). Which routes trigger it follows from that mechanism, not from a list. This describes what exists; it grants nothing new.
 - The portal's reads see the clone's pending writes: the backend's one-second tip memo holds the pending ref beside the remote tip, so a write made by another process of the clone is read once that memo and the portal's own snapshot TTL expire.
@@ -182,6 +182,31 @@ The read payloads the page consumes are fixed field by field:
   and `activity` (60 per-minute counts). Every row is rebuilt field by field, so a field Claude
   Code adds tomorrow never reaches the page. It starts no process: the liveness check is a
   signal 0, and worktrees are read from the git directory, not through `git`.
+
+## The deploy route
+
+`POST /api/deploy` (decision D4 of epic 732, spec 744) writes `cq deploy --write` over the
+project's root, and only the plan the human saw:
+
+- `GET /api/deploy-plan` names each plan with `planId`, the sha256 of the canonical JSON of its
+  `version`, `installedVersion`, `modules`, `profiles`, `harnesses`, `runtime`, `changes` and
+  `conflicts` (`warnings` stay out: they carry probes of the environment), and carries
+  `versionJump: {from, to, major}`, `major` true when the major parts differ.
+- The POST takes `{modules, planId}`. It recomputes the plan for those modules and refuses `409
+  sp-deploy-plan-changed`, carrying the new `plan`, when the `planId` does not match; a missing
+  `planId` is `400 sp-deploy-bad-plan` and an unknown module `400 sp-deploy-bad-modules`. A plan with
+  conflicts is refused `409 ct-deploy-unowned` before any write.
+- One deploy at a time per process (`portal_modules._DEPLOY_LOCK`, taken without waiting): under
+  `cq portal serve` every project lives in one process, so a second deploy of any project is `409
+  sp-deploy-busy`. The deploy runs outside the project's `Portal.lock`, so the board keeps reading.
+- It runs `deploy.cli.main(["--target", <root>, "--modules", <plan modules>, "--write", "--json"])`
+  in process, its stdout captured under `_STDIO_LOCK`; exit 0 answers 200 with the deploy's payload
+  plus `planId` and `versionJump`, any refusal (`ct-deploy-edited`, `ct-deploy-regress`, …) is a 409
+  carrying the deploy's own `code` and `remedy`. `--force`, `--allow-regress`, `--prune-legacy` and
+  `--remove` are never passed: those stay in the terminal.
+- It keeps every POST gate (token, `Origin`, `application/json`, `MAX_BODY`) and `writes_enabled`,
+  so `--read-only` refuses it with `403 sp-read-only`. It never commits or pushes what the deploy
+  wrote.
 
 ## Security guarantees
 
@@ -227,16 +252,27 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 ## The new interface
 
 The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
-(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`), beside the current page, which
+(`assets/portal/ui/`: `index.html`, `ui.css`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`), beside the current page, which
 stays intact until the parity of M12. It needs no server code: `_static` serves any file under the
 assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
 data routes keep their token, so a page opened without the cookie reads a 401 and says so.
 
-- **Read-only.** It calls only GET routes (`projects`, `specs`, `specs/<id>`, `human`, `epics`,
+- **Read-only, except the Módulos page.** `ui.js` calls only GET routes (`projects`, `specs`, `specs/<id>`, `human`, `epics`,
   `schedule`, `events`); no POST, no token in script, no storage. Writing is M7.
+- **Extra views.** A script loaded before `ui.js` registers `window.QUIViews[<name>]`; for a hash
+  route `ui.js` does not own, it calls that view with `(route, {h, api, base})`, so the view's own
+  writes stay in its own file and `ui.js` stays free of `POST`.
+- **Módulos page.** `ui/deploy.js` (and `ui/deploy.css`, which reads only variables `ui.css`
+  declares) registers `modules` (`#/modules`): checkboxes over `GET /api/modules` (`quenching-specs`
+  fixed), the installed version against the app's with the incompatible mark of `compatible:
+  false`, "Ver plano" reading `GET /api/deploy-plan?modules=`, and "Confirmar e aplicar", enabled
+  only for a plan with changes and no conflicts, sending `POST /api/deploy` with its `planId`
+  (§The deploy route). A `sp-deploy-plan-changed` repaints the new plan for a second confirmation;
+  any other refusal is shown with its message and remedy. It is the only file of `ui/` that sends a
+  POST, and only to `deploy`.
 - **Side menu.** Navigation is a left sidebar (Quadro, Ranking, Decidir with its count, Épicos,
-  Gantt) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
-  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`). The project is `?p=<name>` or the first of
+  Gantt, Módulos) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
+  `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/modules`). The project is `?p=<name>` or the first of
   `/api/projects`; with no such route (a one-project portal) the base is empty.
 - **Virtual lists.** `vlist.js` exposes the pure `range({count, rowHeight, scrollTop, viewport,
   overscan})` and `mount(el, {count, rowHeight, render})`: a scroll container, a spacer of

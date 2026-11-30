@@ -624,6 +624,10 @@
 
     ".agents/quenching/assets/portal/settings.js": "source",
 
+    ".agents/quenching/assets/portal/ui/deploy.css": "source",
+
+    ".agents/quenching/assets/portal/ui/deploy.js": "source",
+
     ".agents/quenching/assets/portal/ui/index.html": "source",
 
     ".agents/quenching/assets/portal/ui/ui.css": "source",
