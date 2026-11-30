@@ -247,6 +247,12 @@
 
   /* ── router ── */
   const ROUTES = { board: viewBoard, list: viewRanking, spec: viewDetail, human: viewHuman, epics: viewEpics, gantt: viewGantt };
+  /* A view another script registers (window.QUIViews[name], loaded before this one) gets the
+     builder, the GET reader and the project's API base; its writes stay in its own file. */
+  function extraView(name) {
+    const fn = window.QUIViews && Object.prototype.hasOwnProperty.call(window.QUIViews, name) ? window.QUIViews[name] : null;
+    return fn ? (route) => fn(route, { h, api, base: () => state.base }) : null;
+  }
   function parseRoute() {
     const [view, arg] = (location.hash.replace(/^#\/?/, "") || "board").split("/");
     return { view, arg: arg ? decodeURIComponent(arg) : "" };
@@ -260,7 +266,7 @@
     main.replaceChildren(loading());
     try {
       if (!state.specs) await loadSpecs();
-      const fn = ROUTES[route.view];
+      const fn = ROUTES[route.view] || extraView(route.view);
       main.replaceChildren(fn ? await fn(route) : h("p", { class: "empty" }, "Visão desconhecida: " + route.view));
       flushMounts();
     } catch (e) {
