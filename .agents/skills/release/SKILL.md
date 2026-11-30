@@ -6,7 +6,8 @@ description: >-
   asks to "publish a release", "cut a release", "release this", "is it time to release",
   or "publish quenching". Judges patch/minor/major from what actually accumulated and
   asks for confirmation before touching anything; when the primary branch carries exactly
-  one PR since the last release, asks once whether this is a release or a habit. When it
+  one PR since the last release, asks once whether this is a release or a habit (under the
+  integration flow, the specs integrated into develop since the last tag). When it
   finishes: the bump and its tag live on the primary branch's tip, on origin. Not for:
   concluding or merging ONE spec into the primary branch → /quenching-specs conclude.
 argument-hint: "[version — optional, skips the proposal and confirms this exact X.Y.Z]"
@@ -18,9 +19,11 @@ allowed-tools: Bash(git:*), Bash(python3:*), Bash(gh api:*), Bash(QUENCHING_FULL
 **Input**: `$ARGUMENTS` (optionally an exact `X.Y.Z` version; omitted → the command proposes one
 from what accumulated and confirms it with you).
 
-This repository publishes from a single long-lived branch —
+This repository runs the integration flow —
 [docs/standards/git/branching.md](/docs/standards/git/branching.md): every spec lands on the
-primary branch (`main`) through a reviewed pull request, and the release is the one deliberate act
+integration branch (`develop`) through a reviewed pull request under the light CI, only
+`/quenching-git promote` carries it to the primary branch (`main`) under the full CI, and the
+release is the one deliberate act
 that moves the version-carrying artifacts (the source `VERSION`, the marketplace's, and each marketplace plugin's `plugin.json` — `integrations/claude-hud/`, `integrations/claude-vitrine/` and `integrations/claude-cache/`)
 ([docs/standards/ci-cd/versioning-release.md](/docs/standards/ci-cd/versioning-release.md))
 and creates a tag. This command is that deliberate act. The mechanical half — the artifact
@@ -36,14 +39,17 @@ different, possibly older, copy than the one being released.
 
 ## Workflow
 
-### 1. Resolve the primary branch and where its checkout lives
+### 1. Resolve the two branches and where the primary's checkout lives
 ```bash
 python3 quenching/assets/bin/cq specs config --json
 python3 quenching/assets/bin/cq git base --json
 git worktree list --porcelain
 ```
-The primary branch is the `base` `cq git base` resolves (`origin/HEAD`, else
-`init.defaultBranch`, else `main`). Find which checkout holds it — the bump runs there.
+The primary branch is the payload's `releaseBranch`; under `flow: integration` the payload's
+`base` is the integration branch the promote carries. Under `flow: trunk` the two are one branch,
+step 3b's promote and step 5's back-merge are skipped, and the release reads the primary alone. Exit 2
+(`git-flow-collision`, `git-flow-branch-missing`) stops the release with the payload's `remedy`.
+Find which checkout holds the primary — the bump runs there.
 **No checkout holds the primary branch** → stop without bumping, name the branch and that nothing
 has it checked out, and name the fix — check it out, or add a worktree of it. Never manufacture a
 temporary checkout ([plan-git-record.md](/docs/standards/workflows/plan-git-record.md)).
@@ -52,11 +58,14 @@ why.
 
 ### 2. Read what accumulated, and ask "release or habit?" at exactly one
 ```bash
-git -C <primary checkout from step 1> describe --tags --abbrev=0
-git -C <primary checkout from step 1> log --oneline --merges <last-tag>..HEAD
+git -C <primary checkout from step 1> fetch origin <base> <releaseBranch>
+git -C <primary checkout from step 1> describe --tags --abbrev=0 origin/<releaseBranch>
+git -C <primary checkout from step 1> log --oneline --merges <last-tag>..origin/<base>
 ```
-The first names the last tag; the second lists every PR merged into the primary branch since it —
-"since the last release", without depending on a second branch. **No tag yet** → the range is the
+The second names the last tag; the third lists every spec PR merged into the integration branch
+since it — "since the last release", counted where specs land (`develop`), never as merges into
+`main`, where a promote is one merge whatever it carries. Under the trunk flow `<base>` is the
+primary and the count reads as before. **No tag yet** → the range is the
 whole history; treat the count as "since the beginning". **Zero** → nothing to publish; report that
 and stop. **Exactly one** → ask, once, on a decision sheet ([specs-develop/questions.md](/quenching/references/specs-develop/questions.md) §1; A habit-stop recommended, B release): "the primary branch carries one PR
 since the last release — is this a release, or is it habit?" (the mitigation
@@ -79,11 +88,21 @@ runs from the primary checkout: exit 1 (a prefix or flow budget passed, a citati
 resolve, a verb of the cycle that failed) or 2 stops the release and reports the findings — the plan
 is never presented over a red bench. Its fixed cost and the cycle times go in the plan.
 
-Present ONE plan and wait for it: the proposed version, "bump the version artifacts and tag
-`<version>` on the primary branch", and "push the primary branch and the tag `<version>` to origin" —
+Present ONE plan and wait for it: the proposed version, under the integration flow "promote
+`<base>` → `<releaseBranch>` by PR (step 3b)", "bump the version artifacts and tag `<version>` on
+the primary branch", "push the primary branch and the tag `<version>` to origin" and "back-merge
+`<releaseBranch>` → `<base>` by PR (step 5)" —
 the push is part of this same plan, not a second confirmation, because an unpushed release reaches
 nobody who deploys from the tag. **Done when:** the human has confirmed one exact `X.Y.Z`,
 or declined — a decline stops the run with nothing written.
+
+### 3b. Promote, under the integration flow
+Run the workflow of [promote.md](/quenching/skills/quenching-git/references/promote.md) steps 1–3
+with `autonomous` — the plan confirmed in step 3 covers it — through the local tool: `python3 quenching/assets/bin/cq git pr create --base
+<releaseBranch> --head <base> …` and `python3 quenching/assets/bin/cq git pr merge --url <url> --wait
+<seconds>`. The promote PR merges under `shared.ci.enforce` and the full CI; a refusal stops the
+release with nothing bumped. Then fast-forward the primary's checkout (`git -C <primary checkout>
+pull --ff-only origin <releaseBranch>`): step 4 judges that exact commit.
 
 ### 4. Bump on the primary branch, and push
 Before the bump, confirm that CI ran green on the **exact commit** the tag will sit on top of — the
@@ -128,7 +147,17 @@ on the wrong branch, then re-run this same `cq specs release <version>` command 
 primary branch's checkout) but it is **never retried automatically**. **Done when:** `cq specs
 release` exited 0 and the push succeeded — or the run has stopped naming exactly which step failed.
 
-### 5. Self-check and report
+### 5. Back-merge, self-check and report
+Under the integration flow the bump lives only on the primary, and the next promote would conflict
+on the version artifacts without it: run [promote.md](/quenching/skills/quenching-git/references/promote.md)
+step 4 (the back-merge PR `<releaseBranch>` → `<base>`, merged under `integrationEnforce`), then
+prove it after a fresh fetch:
+```bash
+git -C <primary checkout from step 1> fetch origin <base> <releaseBranch>
+git -C <primary checkout from step 1> merge-base --is-ancestor origin/<releaseBranch> origin/<base>
+```
+Exit 0 is the only pass; anything else is reported as **back-merge pending** with the PR's URL —
+the release itself stands, and the next run of `/quenching-git promote` repeats step 4.
 ```bash
 git -C <primary checkout from step 1> merge-base --is-ancestor <version>^{commit} <primary-branch>
 git -C <primary checkout from step 1> log -1 --format=%s <primary-branch>
@@ -139,7 +168,7 @@ is the tip the release published. `^{commit}` is required because the tag is ann
 also match `git -C <primary checkout> rev-parse <version>^{commit}`.
 Report the old and new version, the artifacts that moved (from step 4's JSON `artifacts`),
 the tag, and that both are on origin.
-**Done when:** the ancestry check passes, the JSON `commit` matches the tag's commit, and the
+**Done when:** the ancestry checks pass, the JSON `commit` matches the tag's commit, and the
 report names what changed — or names the mismatch as a finding rather than claiming success.
 
 ## Not published until step 4 exits 0
