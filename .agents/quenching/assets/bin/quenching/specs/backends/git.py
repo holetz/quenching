@@ -399,6 +399,23 @@ class GitBackend(SpecBackend):
         except OSError:
             pass
 
+    # A long-lived reader (the portal) sets this False and fetches on its own thread, so no
+    # read ever waits on the network.
+    fetch_on_read = True
+
+    def index_signature(self) -> tuple[str | None, str | None]:
+        """`(tip, pending)` as the refs stand, read without the network: it changes exactly when
+        a read would see a different set of specs."""
+        self._tip_memo = None
+        return self._heads()
+
+    def refresh_remote(self) -> None:
+        """One fetch of the store branch, for a background caller; a refusal is swallowed."""
+        try:
+            self._fetch(resolve=False)
+        except BackendRefusal:
+            pass
+
     def _fetched_fresh(self) -> bool:
         return self._fetched_at is not None and time.monotonic() - self._fetched_at <= FETCH_TTL_S
 
@@ -416,7 +433,7 @@ class GitBackend(SpecBackend):
         if memo is not None and time.monotonic() - memo[0] <= TIP_MEMO_S:
             return memo[1], memo[2]
         if not (self._fetched_fresh() or os.environ.get(NO_FETCH_ENV, "") not in ("", "0")
-                or self._cache_fresh()):
+                or self._cache_fresh() or not self.fetch_on_read):
             self._fetch(resolve=False)
         self._seen_pending = None
         tip = self._local_tip()
