@@ -6,6 +6,12 @@ throwaway repository and a bare `origin`.
 """
 from __future__ import annotations
 
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -67,6 +73,71 @@ class ResolveFlow(unittest.TestCase):
         self.assertEqual(infer_base_branch(cfg, None, None), "develop")
         self.assertEqual(infer_release_branch(cfg, None, None), "main")
         self.assertEqual(infer_release_branch({}, "master", None), "master")
+
+
+CQ = str(pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq")
+
+
+def _git(cwd: str, *argv: str) -> None:
+    subprocess.run(["git", *argv], cwd=cwd, check=True, capture_output=True, text=True)
+
+
+class GitBaseCommand(unittest.TestCase):
+    """`cq git base --json` and the slot default, over a clone of a bare `origin`."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        bare = os.path.join(tmp.name, "origin.git")
+        seed = os.path.join(tmp.name, "seed")
+        self.repo = os.path.join(tmp.name, "repo")
+        _git(tmp.name, "init", "-q", "--bare", "-b", "main", bare)
+        _git(tmp.name, "init", "-q", "-b", "main", seed)
+        for key, value in (("user.email", "t@example.com"), ("user.name", "T")):
+            _git(seed, "config", key, value)
+        pathlib.Path(seed, "a.txt").write_text("x\n", encoding="utf-8")
+        _git(seed, "add", "a.txt")
+        _git(seed, "commit", "-q", "-m", "init")
+        _git(seed, "push", "-q", bare, "main")
+        _git(tmp.name, "clone", "-q", bare, self.repo)
+
+    def _declare(self, **git) -> None:
+        path = pathlib.Path(self.repo, ".agents", "quenching.json")
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"backend": "git", "shared": {"git": git}}), encoding="utf-8")
+
+    def _base(self) -> tuple[int, dict]:
+        proc = subprocess.run([sys.executable, CQ, "git", "base", "--json"], cwd=self.repo,
+                              capture_output=True, text=True, encoding="utf-8")
+        return proc.returncode, json.loads(proc.stdout)
+
+    def test_trunk_reports_one_branch(self):
+        code, out = self._base()
+        self.assertEqual(code, 0)
+        self.assertEqual((out["flow"], out["base"], out["releaseBranch"]), ("trunk", "main", "main"))
+
+    def test_integration_reports_develop_and_the_primary(self):
+        _git(self.repo, "push", "-q", "origin", "main:develop")
+        _git(self.repo, "fetch", "-q", "origin")
+        self._declare(integrationBranch="develop", releaseBranch="main")
+        code, out = self._base()
+        self.assertEqual(code, 0)
+        self.assertEqual((out["flow"], out["base"], out["releaseBranch"]),
+                         ("integration", "develop", "main"))
+        from quenching.git.slots import _default_base
+        self.assertEqual(_default_base(self.repo, "origin"), "develop")
+
+    def test_integration_origin_lacks_is_exit_2(self):
+        self._declare(integrationBranch="develop")
+        code, out = self._base()
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-flow-branch-missing")
+
+    def test_collision_is_exit_2(self):
+        self._declare(integrationBranch="main")
+        code, out = self._base()
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-flow-collision")
 
 
 if __name__ == "__main__":
