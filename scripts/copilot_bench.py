@@ -245,7 +245,9 @@ def measure_mcp(root: pathlib.Path) -> dict:
     entry = read_mcp_entry(root)
     if entry["state"] != "present":
         return entry | {"hypotheses": {}}
-    server = probe_server(root, str(entry["command"]), [str(arg) for arg in entry["args"]])
+    from quenching.deploy.mcpfiles import expand_command
+    command = expand_command(str(entry["command"]), dict(os.environ))
+    server = probe_server(root, command, [str(arg) for arg in entry["args"]])
     section = {**entry, **server}
     if server["state"] != "ok":
         observation = (f"o servidor `quenching` não respondeu `tools/list` "

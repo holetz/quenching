@@ -277,6 +277,119 @@ class TheDesktopOffer(unittest.TestCase):
         self.assertIn(f"lists no {self.APPIMAGE}", done.stderr)
 
 
+class ThePythonItem(unittest.TestCase):
+    """`QUENCHING_PYTHON`: the interpreter that really runs, never the WindowsApps alias."""
+
+    STORE = "C:/Users/u/AppData/Local/Microsoft/WindowsApps/python3.exe"
+    REAL = "C:/Users/u/AppData/Roaming/uv/python/cpython-3.12/python.exe"
+
+    def load(self, which, runs, windows=False, env=None, registry=None, repo=None):
+        namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}
+        text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
+        exec(compile(text, str(TEMPLATE), "exec"), namespace)
+        self.calls = []
+
+        def run(argv):
+            self.calls.append(argv)
+            return runs.get(tuple(argv[:-2]) if argv[-2:-1] == ["-c"] else tuple(argv))
+
+        namespace["_which"] = which.get
+        namespace["_run"] = run
+        namespace["WINDOWS"] = windows
+        namespace["_user_variable"] = lambda: registry
+        if repo is None:
+            namespace["registered_prefix"] = lambda: (["python3"], True)
+        else:
+            namespace["REPO"] = pathlib.Path(repo)
+        namespace["os"] = type("os", (), {"environ": env or {}, "path": os.path})
+        return namespace
+
+    def test_uv_python_find_wins_and_the_store_alias_is_never_chosen(self):
+        ns = self.load({"uv": "/bin/uv", "python3": self.STORE, "python": self.STORE},
+                       {("uv", "python", "find"): self.REAL, (self.REAL,): self.REAL})
+        self.assertEqual(self.REAL, ns["find_python"]())
+        self.assertFalse(any(call[0] == self.STORE for call in self.calls))
+
+    def test_without_uv_py_launcher_then_python(self):
+        ns = self.load({"py": "C:/Windows/py.exe", "python": self.STORE},
+                       {("py", "-3"): self.REAL})
+        self.assertEqual(self.REAL, ns["find_python"]())
+        ns = self.load({"python": self.STORE}, {})
+        self.assertIsNone(ns["find_python"]())
+
+    def test_an_alias_that_reports_a_windowsapps_executable_is_refused(self):
+        ns = self.load({"python": "C:/tools/python.exe"}, {("python",): self.STORE})
+        self.assertIsNone(ns["python_runs"](["python"]))
+
+    def test_on_windows_the_item_writes_the_user_variable(self):
+        ns = self.load({"uv": "/bin/uv", "python3": self.STORE},
+                       {("uv", "python", "find"): self.REAL, (self.REAL,): self.REAL}, windows=True)
+        item, = ns["plan_python"]()
+        self.assertEqual("todo", item["state"])
+        self.assertIn(f"QUENCHING_PYTHON={self.REAL}", item["detail"])
+        self.assertEqual(["HKCU\\Environment\\QUENCHING_PYTHON"], item["writes"])
+
+    def test_a_prefix_that_runs_needs_nothing(self):
+        ns = self.load({"python3": "/usr/bin/python3"}, {("python3",): "/usr/bin/python3.12"})
+        self.assertEqual("ok", ns["plan_python"]()[0]["state"])
+
+    def test_an_empty_or_invalid_variable_is_reported(self):
+        runs = {("python3",): "/usr/bin/python3.12", ("/usr/bin/python3",): "/usr/bin/python3.12"}
+        which = {"python3": "/usr/bin/python3"}
+        for value, said in (("", "set but empty"), ("/nope/python", "does not run")):
+            with self.subTest(value=value):
+                item, = self.load(which, runs, env={"QUENCHING_PYTHON": value})["plan_python"]()
+                self.assertEqual("manual", item["state"])
+                self.assertIn(said, item["detail"])
+                self.assertIn('export QUENCHING_PYTHON="/usr/bin/python3.12"', item["snippet"])
+        item, = self.load(which, runs, env={"QUENCHING_PYTHON": "/usr/bin/python3"})["plan_python"]()
+        self.assertEqual("ok", item["state"])
+
+    def test_the_registered_default_is_read_from_the_mcp_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}
+            text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
+            exec(compile(text, str(TEMPLATE), "exec"), namespace)
+            namespace["REPO"] = pathlib.Path(tmp)
+            self.assertEqual((["python3"], True), namespace["registered_prefix"]())
+            (pathlib.Path(tmp) / ".mcp.json").write_text(json.dumps({"mcpServers": {"quenching": {
+                "command": "${QUENCHING_PYTHON:-/opt/py/bin/python3}"}}}), encoding="utf-8")
+            self.assertEqual((["/opt/py/bin/python3"], True), namespace["registered_prefix"]())
+
+    def mcp_json(self, tmp, command, args):
+        (pathlib.Path(tmp) / ".mcp.json").write_text(json.dumps({"mcpServers": {"quenching": {
+            "type": "stdio", "command": command, "args": args}}}), encoding="utf-8")
+
+    def test_a_literal_prefix_of_several_words_is_read_whole_and_reads_no_variable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.mcp_json(tmp, "py", ["-3", ".agents/quenching/assets/bin/cq", "mcp"])
+            ns = self.load({}, {}, repo=tmp)
+            self.assertEqual((["py", "-3"], False), ns["registered_prefix"]())
+
+    def test_a_literal_prefix_that_runs_is_ok_and_the_variable_is_neither_proposed_nor_set(self):
+        # Windows, `python3` only the Store alias, `py -3` real: the server the `.mcp.json` starts
+        # runs, so nothing is wrong and no HKCU write is planned for a variable it never reads.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.mcp_json(tmp, "py", ["-3", ".agents/quenching/assets/bin/cq", "mcp"])
+            ns = self.load({"py": "C:/Windows/py.exe", "python3": self.STORE},
+                           {("py", "-3"): self.REAL}, windows=True, repo=tmp)
+            item, = ns["plan_python"]()
+            self.assertEqual("ok", item["state"], item["detail"])
+            self.assertEqual([], item.get("writes") or [])
+            self.assertIn("does not read QUENCHING_PYTHON", item["detail"])
+
+    def test_a_literal_prefix_that_does_not_run_is_manual_with_no_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.mcp_json(tmp, "py", ["-3", ".agents/quenching/assets/bin/cq", "mcp"])
+            ns = self.load({"uv": "/bin/uv"}, {("uv", "python", "find"): self.REAL,
+                                               (self.REAL,): self.REAL}, windows=True, repo=tmp)
+            item, = ns["plan_python"]()
+            self.assertEqual("manual", item["state"])
+            self.assertEqual([], item.get("writes") or [])
+            self.assertIn("`py -3` does not run here", item["detail"])
+            self.assertIn("does not read QUENCHING_PYTHON", item["detail"])
+
+
 class ThePathHelper(unittest.TestCase):
     def load(self):
         namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}

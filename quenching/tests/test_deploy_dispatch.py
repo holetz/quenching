@@ -1,0 +1,131 @@
+"""`shared.dispatch` as the deploy writes it: the PreToolUse timeout the target declares, the
+repository's own hook bodies joined to quenching's entry of their pair, and every path that leaves
+the repository refused before anything is written."""
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+
+try:
+    import _paths  # noqa: F401
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+
+from quenching.deploy.cli import main as deploy_main  # noqa: E402
+
+PY = ["/opt/py/bin/python3"]
+BODY = "tools/hooks/deny-rm.py"
+
+
+class Dispatch(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.target = pathlib.Path(tmp.name)
+        subprocess.run(["git", "-C", str(self.target), "init", "-q"], check=True,
+                       capture_output=True)
+        xdg = pathlib.Path(tempfile.mkdtemp(dir=tmp.name, prefix="xdg-"))
+        env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(xdg), "OPENCODE_CONFIG": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        precompile = mock.patch("quenching.deploy.cli._precompile", return_value=None)
+        precompile.start()
+        self.addCleanup(precompile.stop)
+
+    def deploy(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = deploy_main(["--target", str(self.target), "--modules", "specs,git",
+                                "--harness", "claude", *argv, "--json"])
+        return code, json.loads(out.getvalue() or "{}")
+
+    def configure(self, dispatch):
+        document = {"shared": {"mcp": {"command": PY}, "dispatch": dispatch}}
+        path = self.target / ".agents/quenching.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+
+    def entries(self):
+        doc = json.loads((self.target / ".claude/settings.json").read_text(encoding="utf-8"))
+        return {(event, group["matcher"]): hook for event, groups in doc["hooks"].items()
+                for group in groups for hook in group["hooks"]}
+
+    def test_without_the_block_pretooluse_waits_30_seconds_with_a_deadline_under_it(self):
+        self.configure({})
+        code, payload = self.deploy("--write")
+        self.assertEqual(0, code, payload)
+        hook = self.entries()[("PreToolUse", "Bash|PowerShell|bash|powershell")]
+        self.assertEqual(30, hook["timeout"])
+        self.assertTrue(hook["command"].endswith(
+            '" --deadline=25 deny-claude-coauthor warn-git-add-all'), hook["command"])
+
+    def test_the_declared_timeout_reaches_the_generated_settings(self):
+        self.configure({"timeout": 45})
+        self.assertEqual(0, self.deploy("--write")[0])
+        hooks = self.entries()
+        pre = hooks[("PreToolUse", "Bash|PowerShell|bash|powershell")]
+        self.assertEqual(45, pre["timeout"])
+        self.assertIn('" --deadline=40 ', pre["command"])
+        start = hooks[("SessionStart", "startup|resume|clear|compact")]
+        self.assertEqual(300, start["timeout"])
+        self.assertEqual([], self.deploy("--check")[1]["changes"])
+
+    def test_a_repository_body_joins_quenching_s_entry_of_its_pair(self):
+        (self.target / BODY).parent.mkdir(parents=True)
+        (self.target / BODY).write_text("def decide(raw):\n    return {}\n", encoding="utf-8")
+        self.configure({"bodies": [
+            {"path": BODY, "event": "PreToolUse", "matcher": "Bash|PowerShell|bash|powershell"},
+            {"path": "tools/hooks/edit.py", "event": "PreToolUse", "matcher": "Edit",
+             "timeout": 10}]})
+        code, payload = self.deploy("--write")
+        self.assertEqual(0, code, payload)
+        hooks = self.entries()
+        self.assertEqual(3, len(hooks))
+        pre = hooks[("PreToolUse", "Bash|PowerShell|bash|powershell")]
+        self.assertTrue(pre["command"].endswith(
+            f'" --deadline=25 deny-claude-coauthor warn-git-add-all {BODY}'), pre["command"])
+        edit = hooks[("PreToolUse", "Edit")]
+        self.assertEqual(10, edit["timeout"])
+        self.assertTrue(edit["command"].endswith('" --deadline=5 tools/hooks/edit.py'))
+        self.assertTrue(any("tools/hooks/edit.py is not a file" in w for w in payload["warnings"]),
+                        payload["warnings"])
+        self.assertFalse((self.target / ".agents/quenching/assets/hooks/deny-rm.py").exists())
+        self.assertEqual([], self.deploy("--check")[1]["changes"])
+
+    def test_a_path_that_leaves_the_repository_is_refused_before_anything_is_written(self):
+        for path in ("../outside.py", "/etc/x.py", "a/../../x.py", "C:/x.py", "a b.py",
+                     "tools/x.sh"):
+            with self.subTest(path=path):
+                self.configure({"bodies": [{"path": path, "event": "PreToolUse",
+                                            "matcher": "Bash"}]})
+                code, payload = self.deploy("--write")
+                self.assertEqual(2, code, payload)
+                self.assertEqual("ct-deploy-dispatch", payload["code"])
+                self.assertFalse((self.target / ".claude/settings.json").exists())
+
+    def test_a_bad_event_timeout_or_key_is_refused(self):
+        for dispatch in ({"timeout": 3}, {"timeout": True}, {"other": 1}, {"bodies": {}},
+                         {"bodies": [{"path": BODY, "event": "Stop", "matcher": "x"}]},
+                         {"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": ""}]},
+                         {"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": "x",
+                                      "timeout": 2}]}):
+            with self.subTest(dispatch=dispatch):
+                self.configure(dispatch)
+                code, payload = self.deploy("--write")
+                self.assertEqual(2, code, payload)
+                self.assertEqual("ct-deploy-dispatch", payload["code"])
+
+
+if __name__ == "__main__":
+    unittest.main()

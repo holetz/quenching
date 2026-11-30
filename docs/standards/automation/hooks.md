@@ -105,8 +105,15 @@ and the Copilot CLI — reads the same `.claude/settings.json` and, on Windows, 
 through PowerShell or cmd, where a bash line fails and a failed `preToolUse` command **denies the
 tool call**. The deployed command is therefore `<python prefix> -I -c "<code>" <name> <name>…`,
 where `<code>` holds no `$`, no backtick, no `%`, no `!` and no inner double quote, and each `<name>`
-matches `[A-Za-z0-9_-]+` (the deploy refuses any other), so bash, PowerShell and cmd all hand it to
-Python unchanged. The code resolves the project root in one order: `CLAUDE_PROJECT_DIR` (both
+matches `[A-Za-z0-9_-]+` or is a repository body's relative `.py` path (the repository bodies below; the
+deploy refuses any other), so bash, PowerShell and cmd all hand it to Python unchanged. The first
+argument is `--deadline=<seconds>` (the deadline below). **The prefix stays literal here, never an
+environment variable**: `${QUENCHING_PYTHON:-python3}` is read that way only by bash, while Claude
+Code on Windows without Git Bash runs the hook in PowerShell (the per-hook `shell` field defaults
+to `powershell` there) and Copilot runs PowerShell or cmd, where the form is an error and the
+denies would switch off in silence. The per-machine interpreter is the MCP server's
+(`QUENCHING_PYTHON`, [deploy-mode.md](../architecture/deploy-mode.md#mcp-registration)); under Git
+Bash the hook's `python3` follows the shell's `PATH`, which finds an extensionless uv script too. The code resolves the project root in one order: `CLAUDE_PROJECT_DIR` (both
 harnesses export it), then `COPILOT_PROJECT_DIR` (Copilot's own), then a walk up from the working
 directory to the first ancestor carrying `.git` — the worktree root. It prints `{}` when the
 dispatcher is not installed — the absence guard, inside Python — and otherwise runs
@@ -123,7 +130,33 @@ reason is kept; `systemMessage` joins with `"; "`, `additionalContext` with `" "
 installed, has no `decide` or raises is skipped; an error of the dispatcher itself prints `{}`; it
 always exits 0. A body stays runnable alone as `__main__`. An entry of the older one-per-body
 layout is still recognised as quenching's by its marker path, so `cq deploy --check` reports it as
-`settings` drift and one `--write` replaces it, in place, by the single entry.
+`settings` drift and one `--write` replaces it, in place, by the single entry. A body's `SystemExit`
+— at import or inside `decide` — skips that body like an exception does, and the others still
+answer.
+
+**The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
+leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
+their parent died. So the dispatcher bounds itself: stdin and every body run on a worker thread,
+and the main thread waits `--deadline=<seconds>` — the entry's `timeout` minus 5 s, at least 1 —
+then prints `{}` and ends the process with `os._exit(0)`. **The deadline fails open**, exactly like
+the harness timeout it precedes: a body that would have denied but had not answered yet is cut, and
+the call goes through. `PreToolUse` waits **30 s** (`modules.json`), sized to a Windows machine
+under an on-access antivirus where the chain takes 10–30 s; the repository changes it with
+`shared.dispatch.timeout` (integer ≥ 6), and `SessionStart` keeps its own 300 s.
+
+**Repository bodies.** A target that keeps hook bodies of its own declares them in
+`shared.dispatch.bodies` — `[{path, event, matcher, timeout?}]`, read from the repository document
+only — and pays one interpreter start per tool call instead of one chain per hook. `path` is a
+`.py` relative to the repository root in letters, digits, `_`, `.`, `-` and `/`, with no `..`
+segment; `event` is `PreToolUse` or `SessionStart`; anything else refuses the deploy
+(`ct-deploy-dispatch`) before a file is written, and a missing file only warns. The body exposes
+the same `decide(raw) -> dict`, joins the dispatcher entry of its `(event, matcher)` after
+quenching's bodies — a pair quenching does not declare gets an entry of its own — and the
+dispatcher resolves it against the root four levels above `.agents/quenching/assets/hooks/`,
+skipping a path that resolves outside it (a symlink included). It runs with the same trust as a
+hook the repository writes into its own `.claude/settings.json`: the declaration is versioned and
+reviewed like that file, so no new grant is involved. The repository's own older entries stay
+its own; removing them is its change.
 
 **The prefix is a direct interpreter, never `uv`.** It is the one that starts the MCP server — the
 repository's `shared.mcp.command` when declared, else the one the last deploy recorded, else the
@@ -155,7 +188,7 @@ tree with no slot lock, no `worktreeSetup` and no `branch:` record. **A `Session
 (`adopt-worktree` below).
 
 **`deny-claude-coauthor`.** `quenching-specs` declares one rung-2 `PreToolUse` hook matched to
-the shell tools, running `assets/hooks/deny-claude-coauthor.py` (5-second timeout, absence-guarded). It denies a
+the shell tools, running `assets/hooks/deny-claude-coauthor.py` (30-second timeout, absence-guarded). It denies a
 message-writing command (`git commit`/`merge`/`tag`/`notes`, `gh pr`, `cq git`) that carries the
 co-authorship of an AI coding agent — a `Co-Authored-By:` trailer naming Claude/Anthropic, Copilot,
 Codex/OpenAI or OpenCode, the `noreply@anthropic.com`/`noreply@openai.com` addresses even under

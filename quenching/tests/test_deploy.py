@@ -718,7 +718,7 @@ class Deploy(unittest.TestCase):
         code, payload = self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(0, code, payload)
         claude = json.loads((self.target / ".mcp.json").read_text())
-        self.assertEqual({"type": "stdio", "command": "/opt/py/bin/python3",
+        self.assertEqual({"type": "stdio", "command": "${QUENCHING_PYTHON:-/opt/py/bin/python3}",
                           "args": [".agents/quenching/assets/bin/cq", "mcp"]},
                          claude["mcpServers"]["quenching"])
         codex = (self.target / ".codex/config.toml").read_text()
@@ -802,7 +802,8 @@ class Deploy(unittest.TestCase):
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
         self.assertEqual(own[0].split(" -I -c ")[0].split(" "), manifest["claudeSettings"]["command"])
         self.assertEqual(manifest["claudeSettings"]["command"], manifest["mcp"]["command"])
-        self.assertEqual([server["command"], *server["args"][:-2]], manifest["mcp"]["command"])
+        self.assertEqual([mcpfiles.expand_command(server["command"], {}), *server["args"][:-2]],
+                         manifest["mcp"]["command"])
         self.assertEqual((0, []), (self.run_deploy("--check")[0], self.run_deploy("--check")[1]["changes"]))
 
     def test_a_uv_prefix_warns_without_the_claude_harness(self):
@@ -829,7 +830,8 @@ class Deploy(unittest.TestCase):
             code, payload = self.run_deploy("--modules", "specs", "--check")
         self.assertEqual((0, []), (code, payload["changes"]))
         self.assertEqual(before, (self.target / ".mcp.json").read_text())
-        self.assertEqual("python3", json.loads(before)["mcpServers"]["quenching"]["command"])
+        self.assertEqual("${QUENCHING_PYTHON:-python3}",
+                         json.loads(before)["mcpServers"]["quenching"]["command"])
         warning = self.unrunnable(payload)
         self.assertEqual(1, len(warning), payload["warnings"])
         self.assertIn("`python3` does not run", warning[0])
@@ -893,7 +895,7 @@ class Deploy(unittest.TestCase):
         code, payload = self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(0, code, payload)
         server = json.loads((self.target / ".mcp.json").read_text())["mcpServers"]["quenching"]
-        self.assertEqual("/opt/py/bin/python3", server["command"])
+        self.assertEqual("${QUENCHING_PYTHON:-/opt/py/bin/python3}", server["command"])
 
     def test_a_hand_written_mcp_file_keeps_its_own_entries(self):
         self.configure(self.mcp_config())
@@ -1198,7 +1200,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual("guard.sh", commands[0])
         own = [c for c in commands if ".agents/quenching/assets/hooks/" in c]
         self.assertEqual(1, len(own))  # one process runs every body of the matcher
-        self.assertTrue(own[0].endswith('" deny-claude-coauthor warn-git-add-all'), own[0])
+        self.assertTrue(own[0].endswith('" --deadline=25 deny-claude-coauthor warn-git-add-all'), own[0])
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
         for name in ("dispatch", "adopt-worktree", "deny-claude-coauthor", "warn-git-add-all"):
@@ -1234,7 +1236,7 @@ class Deploy(unittest.TestCase):
         self.assertIn("warn-git-add-all", self.hook_commands()[0])
         self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(1, len(self.hook_commands()))
-        self.assertTrue(self.hook_commands()[0].endswith('" deny-claude-coauthor'))
+        self.assertTrue(self.hook_commands()[0].endswith('" --deadline=25 deny-claude-coauthor'))
         self.assertFalse((self.target / ".agents/quenching/assets/hooks/warn-git-add-all.py").exists())
         code, _ = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
         self.assertEqual(0, code)

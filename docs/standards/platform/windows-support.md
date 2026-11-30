@@ -23,6 +23,16 @@ talks to the forge, and the Azure CLI `az` when the specs backend is Azure Board
 launcher or `python` must resolve on the user's `PATH`. The bootstrap installs the Azure CLI from
 the official versioned ZIP under `%LOCALAPPDATA%`, without elevation.
 
+**The MCP server's Python is per machine.** Claude Code starts the `.mcp.json` server with no
+shell, so `python3` there reaches only a real `.exe`: uv's `~/.local/bin/python3` is an
+extensionless script and the name falls to the Microsoft Store alias, which closes the connection.
+The registered command is `${QUENCHING_PYTHON:-python3}`, and `bootstrap.py --write` sets
+`QUENCHING_PYTHON` for the user (`HKCU\Environment`, no elevation) to the interpreter `uv python
+find`, `py -3` or `python` really runs, never a WindowsApps path; the bootstrap neither copies nor
+creates an executable, so an antivirus that blocks a new `python3.exe` is not involved. The hooks
+keep the literal prefix (see [hooks.md](../automation/hooks.md)) and end themselves before their
+timeout, so a dispatcher never outlives the shell that started it.
+
 **What the port covers:**
 
 - **External tools without `cmd.exe`.** `common/tools.spawn_argv` leaves every argv alone on POSIX;

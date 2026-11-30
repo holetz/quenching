@@ -21,8 +21,8 @@ from _tools import bash  # noqa: E402
 # bare name reaches the WSL launcher, which runs nothing when no distribution is installed.
 SHELLS = {"bash": bash(), "sh": shutil.which("sh"), "pwsh": shutil.which("pwsh")}
 
-COAUTHOR = {"name": "deny-claude-coauthor", "event": "PreToolUse", "matcher": "Bash", "timeout": 5}
-WARN = {"name": "warn-git-add-all", "event": "PreToolUse", "matcher": "Bash", "timeout": 5}
+COAUTHOR = {"name": "deny-claude-coauthor", "event": "PreToolUse", "matcher": "Bash", "timeout": 30}
+WARN = {"name": "warn-git-add-all", "event": "PreToolUse", "matcher": "Bash", "timeout": 30}
 USER_HOOK = {"type": "command", "command": "guard.sh"}
 
 
@@ -40,10 +40,10 @@ class TheSettingsMerge(unittest.TestCase):
         doc = load(merged)
         entry = doc["hooks"]["PreToolUse"][0]
         self.assertEqual("Bash", entry["matcher"])
-        self.assertEqual(5, entry["hooks"][0]["timeout"])
+        self.assertEqual(30, entry["hooks"][0]["timeout"])
         self.assertIn("'.agents/quenching/assets/hooks/dispatch.py'", entry["hooks"][0]["command"])
         self.assertTrue(entry["hooks"][0]["command"].startswith("python3 -I -c "))
-        self.assertTrue(entry["hooks"][0]["command"].endswith('" deny-claude-coauthor'))
+        self.assertTrue(entry["hooks"][0]["command"].endswith('" --deadline=25 deny-claude-coauthor'))
         self.assertEqual({"commit": "", "pr": ""}, doc["attribution"])
         self.assertEqual(["commit", "pr"], merged.attribution)
 
@@ -69,7 +69,7 @@ class TheSettingsMerge(unittest.TestCase):
         first["hooks"]["PreToolUse"][1]["hooks"][0]["timeout"] = 99
         first["hooks"]["PreToolUse"].insert(0, {"matcher": "Edit", "hooks": [USER_HOOK]})
         doc = load(settings.merge(json.dumps(first), want(COAUTHOR)))
-        self.assertEqual(5, doc["hooks"]["PreToolUse"][2]["hooks"][0]["timeout"])
+        self.assertEqual(30, doc["hooks"]["PreToolUse"][2]["hooks"][0]["timeout"])
         self.assertEqual(3, len(doc["hooks"]["PreToolUse"]))
 
     def test_a_mixed_group_loses_only_the_own_hook(self):
@@ -88,14 +88,14 @@ class TheSettingsMerge(unittest.TestCase):
         narrowed = load(settings.merge(added.text, want(COAUTHOR)))
         commands = [h["command"] for g in narrowed["hooks"]["PreToolUse"] for h in g["hooks"]]
         self.assertEqual(1, len(commands))
-        self.assertTrue(commands[0].endswith('" deny-claude-coauthor'))
+        self.assertTrue(commands[0].endswith('" --deadline=25 deny-claude-coauthor'))
 
     def test_one_matcher_gets_one_entry_running_every_body(self):
-        doc = load(settings.merge(None, want(COAUTHOR, {**WARN, "timeout": 7})))
+        doc = load(settings.merge(None, want({**COAUTHOR, "timeout": 7}, WARN)))
         group, = doc["hooks"]["PreToolUse"]
         hook, = group["hooks"]
-        self.assertTrue(hook["command"].endswith('" deny-claude-coauthor warn-git-add-all'))
-        self.assertEqual(7, hook["timeout"])
+        self.assertTrue(hook["command"].endswith('" --deadline=25 deny-claude-coauthor warn-git-add-all'))
+        self.assertEqual(30, hook["timeout"])
         other = want(COAUTHOR, {**WARN, "matcher": "Edit"})
         self.assertEqual(["Bash", "Edit"], [e["matcher"] for e in other])
 
@@ -107,7 +107,7 @@ class TheSettingsMerge(unittest.TestCase):
             for name in ("deny-claude-coauthor", "warn-git-add-all")]}}
         first = settings.merge(json.dumps(legacy), want(COAUTHOR, WARN))
         group, = load(first)["hooks"]["PreToolUse"]
-        self.assertEqual([settings.dispatch_command(["deny-claude-coauthor", "warn-git-add-all"])],
+        self.assertEqual([settings.dispatch_command(["deny-claude-coauthor", "warn-git-add-all"], deadline=25)],
                          [h["command"] for h in group["hooks"]])
         self.assertEqual(first.text, settings.merge(first.text, want(COAUTHOR, WARN)).text)
 
@@ -115,6 +115,29 @@ class TheSettingsMerge(unittest.TestCase):
         for name in ("a b", "x;rm", "$x", "dispatch"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 settings.dispatch_command([name])
+
+    def test_a_repository_body_joins_the_entry_of_its_pair(self):
+        body = {"name": "tools/hooks/deny-rm.py", "event": "PreToolUse", "matcher": "Bash",
+                "timeout": 40}
+        doc = load(settings.merge(None, want(COAUTHOR, WARN, body)))
+        group, = doc["hooks"]["PreToolUse"]
+        hook, = group["hooks"]
+        self.assertTrue(hook["command"].endswith(
+            '" --deadline=35 deny-claude-coauthor warn-git-add-all tools/hooks/deny-rm.py'))
+        self.assertEqual(40, hook["timeout"])
+        alone = want({**body, "matcher": "Edit"})
+        self.assertEqual(["Edit"], [e["matcher"] for e in alone])
+
+    def test_a_repository_path_outside_the_root_or_shell_unsafe_is_refused(self):
+        for name in ("../x.py", "/abs/x.py", "a/../../x.py", "a b.py", "x;rm.py", "C:\\x.py",
+                     "x.sh", "$HOME/x.py"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                settings.dispatch_command([name])
+
+    def test_the_deadline_sits_under_the_timeout(self):
+        self.assertEqual(25, settings.deadline_for(30))
+        self.assertEqual(295, settings.deadline_for(300))
+        self.assertEqual(1, settings.deadline_for(5))
 
     def test_attribution_keeps_a_value_the_user_set_and_warns(self):
         current = json.dumps({"attribution": {"commit": "Co-authored by me"}})
@@ -150,7 +173,7 @@ class TheSettingsMerge(unittest.TestCase):
             {"matcher": "Bash", "hooks": [USER_HOOK, {"type": "command", "command": legacy, "timeout": 5}]}]}})
         doc = load(settings.merge(current, want(COAUTHOR)))
         group, = doc["hooks"]["PreToolUse"]
-        self.assertEqual([USER_HOOK["command"], settings.dispatch_command(["deny-claude-coauthor"])],
+        self.assertEqual([USER_HOOK["command"], settings.dispatch_command(["deny-claude-coauthor"], deadline=25)],
                          [h["command"] for h in group["hooks"]])
 
     def test_a_widened_matcher_moves_the_entry_instead_of_duplicating_it(self):
