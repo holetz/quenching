@@ -14,7 +14,8 @@ import argparse
 import os
 import sys
 
-from quenching.common.output import REFUSAL, NoAbbrevParser
+from quenching.common.config import GitFlowRefusal
+from quenching.common.output import REFUSAL, NoAbbrevParser, emit_err
 from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
 from quenching.git.base import cmd_base
@@ -297,4 +298,7 @@ def main(argv: list[str]) -> int:
             print(f"cq git: --root {root!r} is not a directory", file=sys.stderr)
             return REFUSAL
         os.chdir(root)
-    return DISPATCH[args.cmd](args)
+    try:
+        return DISPATCH[args.cmd](args)
+    except GitFlowRefusal as exc:
+        return emit_err(getattr(args, "json", False), exc.err)

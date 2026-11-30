@@ -1,7 +1,7 @@
 ---
 name: quenching-git
-description: "Run one git flow: branch, commit, merge, sync, conflict-resolve, pr-create, pr-review, pr-status, commit-incremental, push, revert, cleanup. \"abrir um PR\", \"commit this\". Not for: specs → /quenching-specs."
-argument-hint: "[branch|commit|commit-incremental|merge|sync|conflict-resolve|push|revert|cleanup|pr-create|pr-review|pr-status] [input]"
+description: "Run one git flow: branch, commit, merge, sync, conflict-resolve, pr-create, pr-review, pr-status, commit-incremental, push, revert, cleanup, promote. \"abrir um PR\", \"commit this\". Not for: specs → /quenching-specs."
+argument-hint: "[branch|commit|commit-incremental|merge|sync|conflict-resolve|push|revert|cleanup|promote|pr-create|pr-review|pr-status] [input]"
 allowed-tools: Bash(.agents/quenching/bin/cq:*), Bash(.agents/quenching/bin/cq.cmd:*), Bash(git status:*), Bash(git diff:*), Bash(git ls-files:*), Bash(git add:*), Bash(git commit:*), Bash(git log:*), Bash(git worktree:*), Bash(git merge:*), Bash(git rebase:*), Bash(git branch:*), Bash(git remote:*), Bash(git rev-parse:*), Bash(git rev-list:*), Bash(git reflog:*), Bash(git ls-remote:*), Bash(git push:*), Bash(git merge-base:*), Bash(git show:*), Bash(git revert:*), Bash(git fetch:*), Bash(git for-each-ref:*), Bash(gh repo view:*), Bash(gh pr view:*), Bash(gh api graphql:*), Bash(az repos pr:*), Bash(az devops invoke:*), Bash(az rest:*), Bash(python3:*), Read, Edit, AskUserQuestion, Skill, mcp__quenching
 ---
 
@@ -32,7 +32,7 @@ per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolutio
 
 The phrases that route to each flow, the map the description no longer carries:
 
-branch: "criar um worktree", "cut a worktree"; commit: "commitar o que está staged", "commit this"; merge: "mergear essa branch", "merge the branch"; sync: "atualizar essa branch com a main", "sync with main"; conflict-resolve: "resolver o conflito do merge", "resolve the merge conflict"; pr-create: "abrir um PR", "open a PR"; pr-review: "resolver os comentários do PR", "address the review threads"; pr-status: "como está o PR", "check the PR checks"; commit-incremental (only when named): "commits coesos do que mudou", "split into commits"; push (only when named): "enviar essa branch", "push the branch"; revert (only when named): "reverter o commit", "revert that commit"; cleanup (only when named): "limpar as branches mescladas", "clean up merged branches".
+branch: "criar um worktree", "cut a worktree"; commit: "commitar o que está staged", "commit this"; merge: "mergear essa branch", "merge the branch"; sync: "atualizar essa branch com a main", "sync with main"; conflict-resolve: "resolver o conflito do merge", "resolve the merge conflict"; pr-create: "abrir um PR", "open a PR"; pr-review: "resolver os comentários do PR", "address the review threads"; pr-status: "como está o PR", "check the PR checks"; commit-incremental (only when named): "commits coesos do que mudou", "split into commits"; push (only when named): "enviar essa branch", "push the branch"; revert (only when named): "reverter o commit", "revert that commit"; cleanup (only when named): "limpar as branches mescladas", "clean up merged branches"; promote (only when named): "promover a develop para a main", "promote develop to main".
 
 ## Workflow
 
@@ -54,9 +54,10 @@ returns `STATE: blocked` with `NOTE: needs-human:` carrying it.
 | `push` | [references/push.md](.agents/skills/quenching-git/references/push.md) | the request names `push`: publishing a branch without a PR |
 | `revert` | [references/revert.md](.agents/skills/quenching-git/references/revert.md) | the request names `revert`: undoing one known commit into a new commit |
 | `cleanup` | [references/cleanup.md](.agents/skills/quenching-git/references/cleanup.md) | the request names `cleanup`: pruning merged or gone branches and orphan worktrees |
+| `promote` | [references/promote.md](.agents/skills/quenching-git/references/promote.md) | the request names `promote`: carrying the integration branch to the primary by PR, with the back-merge |
 | `pr-status` | [references/pr-status.md](.agents/skills/quenching-git/references/pr-status.md) | a read-only read of a PR's checks, reviews and mergeability |
 
-**`push`, `revert` and `cleanup` run only on an explicit mention.** The human's request must name the flow; a request picked by stage or by description never chooses one of them, because each publishes, rewrites the record or deletes refs.
+**`push`, `revert`, `cleanup` and `promote` run only on an explicit mention.** The human's request must name the flow; a request picked by stage or by description never chooses one of them, because each publishes, rewrites the record or deletes refs.
 
 **Done when:** exactly one flow is chosen, with its input.
 
@@ -71,4 +72,4 @@ command. A `/quenching-git <flow>` the flow names as the next step is this route
 
 - Never run two flows in one invocation; the flow's own next-step block names the following one.
 - Never edit what a flow's reference says: a flow's behavior changes in its reference, never here.
-- Never choose `push`, `revert` or `cleanup` unless the human's request names the flow.
+- Never choose `push`, `revert`, `cleanup` or `promote` unless the human's request names the flow.

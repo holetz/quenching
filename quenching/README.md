@@ -216,6 +216,7 @@ motion, shadows, breakpoints, and snippets remain in the source and sidecar.
 | `/quenching-git merge` | Merges a branch home on one of four strategies, offered and never chosen for the human. |
 | `/quenching-git sync` | Rebases a work branch onto the latest base, with `--update-refs` so a stacked branch is not orphaned. |
 | `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk — nothing pruned the human did not pick from that report. |
+| `/quenching-git promote` | Under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |
 
 **The one plugin-wide hook.** `quenching-specs` declares one `PreToolUse` hook in

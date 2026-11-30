@@ -315,7 +315,9 @@ def _merge(args) -> int:
                    and (c.get("bucket") not in GREEN or state == "skipped"))
     payload = {"ok": False, "url": args.url, "number": int(match.group(1)), "checks": state,
                "notGreen": names}
-    refusal = ci_refusal(args, payload, state, head, _base_ref(args.url))
+    # The base decides only what a non-green state may do; a green PR costs no extra read.
+    base = _base_ref(args.url) if state != "green" else None
+    refusal = ci_refusal(args, payload, state, head, base)
     if refusal is not None:
         payload["reason"] = refusal[0] or {"red": "failed", "pending": "pending",
                                            "none": "no-checks", "skipped": "skipped-required"}.get(

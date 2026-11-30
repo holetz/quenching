@@ -814,6 +814,8 @@
 
     ".agents/skills/quenching-git/references/pr-status.md": "source",
 
+    ".agents/skills/quenching-git/references/promote.md": "source",
+
     ".agents/skills/quenching-git/references/push.md": "source",
 
     ".agents/skills/quenching-git/references/revert.md": "source",
@@ -1031,6 +1033,8 @@
     ".claude/skills/quenching-git/references/pr-review.md": "source",
 
     ".claude/skills/quenching-git/references/pr-status.md": "source",
+
+    ".claude/skills/quenching-git/references/promote.md": "source",
 
     ".claude/skills/quenching-git/references/push.md": "source",
 
