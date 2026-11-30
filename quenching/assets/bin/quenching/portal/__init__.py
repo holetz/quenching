@@ -29,6 +29,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("list", help="print the registered projects")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
+    sp = sub.add_parser("recent", help="print the projects by recent use, or mark one as used")
+    sp.add_argument("--touch", metavar="NAME", help="mark this registered project as just used")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
     sp = sub.add_parser("info", help="print the running server's port, token and URL")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
@@ -61,7 +65,7 @@ def main(argv: list[str]) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.cmd:
-        parser.error("choose add, remove, list, info or serve")
+        parser.error("choose add, remove, list, recent, info or serve")
     if args.cmd == "serve":
         from quenching.portal.serve import cmd_serve
         return cmd_serve(args)
@@ -91,6 +95,9 @@ def main(argv: list[str]) -> int:
                               as_json)
             emit(as_json, _payload(**{k: v for k, v in found.items() if k != "schemaVersion"}),
                  f"{found['url']}  (pid {found.get('pid')})")
+        elif args.cmd == "recent":
+            names = registry.touch(args.touch) if args.touch else registry.recents()
+            emit(as_json, _payload(recent=names), "\n".join(names) or "no recent projects")
         elif args.cmd == "remove":
             result = registry.remove(args.target)
             emit(as_json, _payload(**result), f"removed: {result['removed']['name']}")

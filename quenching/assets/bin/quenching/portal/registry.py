@@ -121,6 +121,50 @@ def list_projects() -> list[dict]:
     return [dict(p) for p in load()["projects"]]
 
 
+RECENT_SCHEMA = 1
+RECENT_LIMIT = 20
+
+
+def recent_path() -> pathlib.Path:
+    return registry_path().with_name("recent.json")
+
+
+def _read_recent() -> list[dict]:
+    text = read_text(str(recent_path()))
+    try:
+        data = json.loads(text) if text is not None else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or data.get("schemaVersion") != RECENT_SCHEMA:
+        return []
+    return [e for e in data.get("recent") or []
+            if isinstance(e, dict) and isinstance(e.get("name"), str)]
+
+
+def recents() -> list[str]:
+    """The registered projects' names, most recently used first. A name no longer registered is
+    dropped; an absent or unreadable `recent.json` is an empty list, never an error."""
+    registered = {p.get("name") for p in load()["projects"]}
+    return [e["name"] for e in _read_recent() if e["name"] in registered]
+
+
+def touch(name: str) -> list[str]:
+    """Mark a registered project as just used: it moves to the front, the list keeps the newest
+    `RECENT_LIMIT`, and the file is replaced atomically."""
+    if not any(p.get("name") == name for p in load()["projects"]):
+        raise PortalRefusal("portal-project-not-found", f"no registered project named {name!r}")
+    entries = [e for e in _read_recent() if e["name"] != name]
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    entries.insert(0, {"name": name, "at": now})
+    path = recent_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    write_text(str(tmp), json.dumps({"schemaVersion": RECENT_SCHEMA,
+                                     "recent": entries[:RECENT_LIMIT]}, indent=2) + "\n")
+    os.replace(tmp, path)
+    return recents()
+
+
 def _orca_repos(orca_dir: str) -> tuple[list[tuple[str, str | None]], int]:
     found: list[tuple[str, str | None]] = []
     files = sorted(pathlib.Path(orca_dir).glob("profiles/*/orca-data.json"))
