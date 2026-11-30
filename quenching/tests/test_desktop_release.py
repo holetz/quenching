@@ -88,6 +88,8 @@ class TheReleaseManifests(unittest.TestCase):
 
 WORKFLOW = REPO / ".github" / "workflows" / "desktop-release.yml"
 PROOF = DESKTOP / "scripts" / "prove-no-admin.ps1"
+README = DESKTOP / "README.md"
+VERSIONING = REPO / "docs" / "standards" / "ci-cd" / "versioning-release.md"
 
 
 def job_block(text, job):
@@ -137,6 +139,14 @@ class TheReleaseWorkflow(unittest.TestCase):
         self.assertIn("contents: write", publish)
         self.assertIn("if: needs.plan.outputs.publish == 'true'", publish)
         self.assertIn("publish=true", job_block(self.text, "plan").split("else")[0])
+
+    def test_publishing_is_off_unless_the_maintainer_sets_the_variable(self):
+        publish = job_block(self.text, "publish")
+        self.assertIn("if: needs.plan.outputs.publish == 'true' && vars.QUENCHING_DESKTOP_PUBLISH == 'true'",
+                      publish)
+        for doc in (README, VERSIONING):
+            with self.subTest(doc=doc.name):
+                self.assertIn("QUENCHING_DESKTOP_PUBLISH", doc.read_text(encoding="utf-8"))
 
     def test_windows_builds_the_portable_zip_and_runs_the_proof(self):
         build = job_block(self.text, "build")
