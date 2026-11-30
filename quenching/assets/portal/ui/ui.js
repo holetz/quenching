@@ -1,0 +1,188 @@
+/* Quenching new interface (read-only). Every node is built with createElement/textContent. */
+(function () {
+  "use strict";
+
+  const STAGES_FALLBACK = ["captured", "ready", "approved", "executing", "blocked", "review", "archived"];
+  const STAGE_LABEL = { captured: "Capturada", ready: "Pronta", approved: "Aprovada", executing: "Em execução",
+    blocked: "Bloqueada", review: "Em revisão", archived: "Arquivada" };
+  const ROW = 40, CARD = 72, LROW = 48;
+  const FALLBACK_MS = 30000;
+
+  const state = { base: "", project: "", specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
+    conn: "init", cleanups: [] };
+  const main = document.getElementById("main");
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === false || v == null) continue;
+      if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+      else if (k === "class") el.className = v;
+      else if (k === "style") el.style.cssText = v; /* CSSOM, not the attribute: the CSP forbids inline style */
+      else el.setAttribute(k, v === true ? "" : String(v));
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+    return el;
+  }
+  function svg(tag, attrs, ...kids) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, String(v));
+    for (const kid of kids.flat()) if (kid != null) el.append(kid);
+    return el;
+  }
+
+  /* ── api ── */
+  async function api(path) {
+    let res, data;
+    try {
+      res = await fetch(state.base + "/api/" + path, { credentials: "same-origin" });
+      data = await res.json();
+    } catch (e) {
+      setConn("offline");
+      throw { code: "network", message: "o servidor do portal não respondeu" };
+    }
+    if (!res.ok || data.ok === false) {
+      if (res.status >= 500) setConn("offline");
+      throw { code: data.code || "http-" + res.status, message: data.message || res.statusText };
+    }
+    setConn("live");
+    return data;
+  }
+  function setConn(next) {
+    if (state.conn === next) return;
+    state.conn = next;
+    const box = document.getElementById("conn");
+    box.className = "conn " + next;
+    document.getElementById("conn-text").textContent = { live: "ao vivo", offline: "sem conexão", init: "conectando" }[next];
+  }
+  async function pickProject() {
+    const want = new URLSearchParams(location.search).get("p");
+    try {
+      const r = await api("projects");
+      if (r && Array.isArray(r.projects) && r.projects.length) {
+        const p = r.projects.find((x) => x.name === want) || r.projects[0];
+        state.base = p.prefix; state.project = p.name;
+      }
+    } catch (e) { /* a single-project portal has no /api/projects */ }
+    document.getElementById("project-name").textContent = state.project;
+  }
+
+  /* ── data ── */
+  async function loadSpecs() {
+    const r = await api("specs");
+    state.specs = r.specs;
+    state.stages = r.stages && r.stages.length ? r.stages : STAGES_FALLBACK;
+  }
+  async function loadHuman() {
+    state.human = await api("human");
+    document.getElementById("human-count").textContent =
+      String(state.human.blocked.length + state.human.awaitingApproval.length);
+  }
+  async function loadEpics() { state.epics = await api("epics"); }
+
+  /* ── pieces ── */
+  const stageOf = (s) => s.stage || "captured";
+  function progressBar(p) {
+    const pct = p && p.total ? Math.round((100 * p.checked) / p.total) : 0;
+    return h("div", { class: "bar", role: "img", "aria-label": pct + "% das tarefas" }, h("i", { style: "width:" + pct + "%" }));
+  }
+  function stagePill(stage) { return h("span", { class: "pill stage-" + stage }, STAGE_LABEL[stage] || stage); }
+  function view(title, meta) {
+    return h("h2", { class: "view-title" }, title, meta ? h("span", { class: "meta" }, meta) : null);
+  }
+  function loading(text) { return h("p", { class: "loading", role: "status" }, text || "Carregando…"); }
+
+  /* ── views ── */
+  function viewBoard() {
+    const root = h("div", { class: "view fill" });
+    const board = h("div", { class: "board" });
+    const by = new Map(state.stages.map((s) => [s, []]));
+    for (const s of state.specs) (by.get(stageOf(s)) || by.set(stageOf(s), []).get(stageOf(s))).push(s);
+    for (const [stage, items] of by) {
+      if (!items.length) continue;
+      const list = h("div", { class: "col-list" });
+      const col = h("section", { class: "col", style: "--stage:var(--stage-" + stage + ")", "aria-label": STAGE_LABEL[stage] || stage },
+        h("h3", {}, STAGE_LABEL[stage] || stage, h("span", { class: "count" }, String(items.length))), list);
+      board.append(col);
+      mountLater(list, { count: items.length, rowHeight: CARD + 8, render: (i) => cardOf(items[i]) });
+    }
+    root.append(view("Quadro", state.specs.length + " specs"), board);
+    return root;
+  }
+  function cardOf(s) {
+    return h("a", { class: "card", href: "#/spec/" + encodeURIComponent(s.id), title: s.title },
+      h("span", { class: "t" }, "#" + s.id + " " + s.title),
+      progressBar(s.progress));
+  }
+  function viewRanking() {
+    const rows = state.specs.filter((s) => s.rank != null).sort((a, b) => a.rank - b.rank);
+    const root = h("div", { class: "view fill" });
+    const list = h("div", { class: "rank-list" });
+    root.append(view("Ranking", rows.length + " specs abertas"),
+      h("div", { class: "table-head", "aria-hidden": "true" }, h("span", {}, "#"), h("span", {}, "Título"), h("span", {}, "Estágio"), h("span", {}, "Tarefas"), h("span", {}, "Tamanho")),
+      list);
+    mountLater(list, { count: rows.length, rowHeight: ROW, render: (i) => rowOf(rows[i]),
+      empty: () => h("p", { class: "empty" }, "Nenhuma spec aberta no ranking.") });
+    return root;
+  }
+  function rowOf(s) {
+    const p = s.progress || { checked: 0, total: 0 };
+    return h("a", { class: "row", href: "#/spec/" + encodeURIComponent(s.id), title: s.title },
+      h("span", {}, String(s.rank)), h("span", { class: "t" }, "#" + s.id + " " + s.title),
+      stagePill(stageOf(s)), h("span", { class: "meta" }, p.checked + "/" + p.total), h("span", { class: "meta" }, s.complexity || "—"));
+  }
+
+  /* A virtual list needs a laid-out element to measure; mount it once the view is in the DOM. */
+  const pending = [];
+  function mountLater(el, opts) { pending.push([el, opts]); }
+  function flushMounts() {
+    for (const [el, opts] of pending.splice(0)) window.QVList.mount(el, opts);
+  }
+
+  /* ── router ── */
+  const ROUTES = { board: viewBoard, list: viewRanking };
+  function parseRoute() {
+    const [view, arg] = (location.hash.replace(/^#\/?/, "") || "board").split("/");
+    return { view, arg: arg ? decodeURIComponent(arg) : "" };
+  }
+  async function render() {
+    for (const fn of state.cleanups.splice(0)) fn();
+    const route = parseRoute();
+    for (const a of document.querySelectorAll("#menu a")) {
+      if (a.dataset.view === route.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    }
+    main.replaceChildren(loading());
+    try {
+      if (!state.specs) await loadSpecs();
+      const fn = ROUTES[route.view];
+      main.replaceChildren(fn ? fn(route) : h("p", { class: "empty" }, "Visão desconhecida: " + route.view));
+      flushMounts();
+    } catch (e) {
+      main.replaceChildren(h("p", { class: "err", role: "alert" }, "Não foi possível ler: " + (e.message || e.code),
+        h("button", { type: "button", class: "ghost", on: { click: render } }, "Tentar de novo")));
+    }
+  }
+  async function refresh() {
+    try { await loadSpecs(); loadHuman().catch(() => {}); } catch (e) { return; }
+    render();
+  }
+
+  /* ── live: SSE with a slow fallback ── */
+  function watch() {
+    let timer = null;
+    const fallback = () => { if (!timer) timer = setInterval(refresh, FALLBACK_MS); };
+    if (typeof EventSource === "undefined") { fallback(); return; }
+    const es = new EventSource(state.base + "/api/events");
+    es.addEventListener("hello", () => setConn("live"));
+    es.addEventListener("change", () => refresh());
+    es.onerror = () => { setConn("offline"); fallback(); };
+  }
+
+  window.addEventListener("hashchange", render);
+  (async function start() {
+    await pickProject();
+    loadHuman().catch(() => {});
+    await render();
+    watch();
+  })();
+})();

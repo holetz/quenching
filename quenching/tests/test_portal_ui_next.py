@@ -5,6 +5,7 @@ The old page keeps its own contract in `test_portal_ui.py`; this file pins only 
 
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,9 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 from quenching.specs import portal as portal_mod
 
-UI = portal_mod.static_dir() / "ui"
+ASSETS = portal_mod.static_dir()
+UI = ASSETS / "ui"
+HOST = {"Host": "127.0.0.1:4321"}
 NODE = shutil.which("node")
 
 
@@ -53,6 +56,61 @@ class VirtualList(unittest.TestCase):
         self.assertEqual(r["one"], {"start": 0, "end": 1, "offset": 0, "total": 40})
         for key in ("top", "mid", "end"):
             self.assertLess(r[key]["end"] - r[key]["start"], 80)
+
+
+class Shell(unittest.TestCase):
+    def test_the_page_is_served_under_ui_with_the_strict_csp(self):
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        for name in ("index.html", "ui.css", "ui.js", "vlist.js"):
+            with self.subTest(name=name):
+                status, headers, body = portal.handle("GET", f"/ui/{name}", HOST)
+                self.assertEqual(status, 200)
+                self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+                self.assertEqual(body, (UI / name).read_bytes())
+
+    def test_the_document_has_one_h1_a_sidebar_menu_and_no_inline_code(self):
+        html = read("index.html")
+        self.assertEqual(html.count("<h1"), 1)
+        self.assertIn('<aside class="side">', html)
+        self.assertIn('lang="pt-BR"', html)
+        self.assertLess(html.index("/ui/vlist.js"), html.index("/ui/ui.js"))
+        self.assertNotRegex(html, r"<script(?![^>]*\bsrc=)")
+        self.assertNotRegex(html, r"\sstyle=|\son[a-z]+=")
+        ids = re.findall(r'\bid="([^"]+)"', html)
+        self.assertEqual(len(ids), len(set(ids)))
+        for view in ("board", "list", "human", "epics", "gantt"):
+            self.assertIn(f'href="#/{view}" data-view="{view}"', html)
+
+    def test_the_stylesheet_carries_the_same_tokens_as_the_current_page(self):
+        def tokens(css):
+            return css[css.index("/* ── tokens:"):css.index("/* ── end tokens ── */")]
+        self.assertEqual(tokens(read("ui.css")), tokens((ASSETS / "app.css").read_text(encoding="utf-8")))
+
+    def test_every_var_the_stylesheet_reads_is_declared(self):
+        css = read("ui.css")
+        declared = set(re.findall(r"--([\w-]+)\s*:", css))
+        used = set(re.findall(r"var\(--([\w-]+)", css))
+        self.assertEqual(sorted(used - declared), [])
+
+
+class Client(unittest.TestCase):
+    JS = read("ui.js")
+
+    def test_the_client_is_read_only_and_builds_no_html(self):
+        for needle in ("innerHTML", "insertAdjacentHTML", "document.write", "POST", "body:",
+                       "X-Quenching-Token", "sessionStorage", "localStorage", 'setAttribute("style"'):
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, self.JS)
+
+    def test_it_reads_the_same_routes_as_the_current_page_and_watches_the_events(self):
+        for route in ('api("projects")', 'api("specs")', 'api("human")', 'api("epics")'):
+            self.assertIn(route, self.JS)
+        self.assertIn('"/api/events"', self.JS)
+        self.assertIn("EventSource", self.JS)
+
+    def test_the_board_and_the_ranking_mount_virtual_lists(self):
+        self.assertIn("window.QVList.mount", self.JS)
+        self.assertGreaterEqual(self.JS.count("mountLater("), 3)  # definition + board + ranking
 
 
 if __name__ == "__main__":
