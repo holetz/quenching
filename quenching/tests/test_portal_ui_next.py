@@ -474,6 +474,28 @@ class DetailContract(unittest.TestCase):
         self.assertNotIn('"present"', code)
 
 
+class HumanCounter(unittest.TestCase):
+    def test_the_menu_counter_is_the_servers_count_not_two_queues_added(self):
+        shell = read("ui.js")
+        body = shell[shell.index("async function loadHuman"):shell.index("async function loadEpics")]
+        self.assertIn("state.human.count", body)
+        self.assertNotIn(".length", body)
+
+    def test_the_real_count_includes_an_epic_member_that_no_queue_holds(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-human-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[tmp] = backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        backend.create_spec("plans", "---\ntitle: Decidir com o humano\ndate: 2026-01-01\n---\n\n## Problem\n\nx\n\n"
+                            "## Tasks\n\n### 1. Onda\n\n- [ ] M1 Primeiro — spec: #50\n")
+        portal = portal_mod.Portal(tmp, "t0ken", True, "127.0.0.1", 4321)
+        human = json.loads(portal.handle("GET", "/api/human", {**HOST, "X-Quenching-Token": "t0ken"})[2])
+        self.assertEqual(len(human["blocked"]) + len(human["awaitingApproval"]), 0)
+        self.assertEqual((human["count"], len(human["epicMembers"])), (1, 1))
+
+
 class IncompatibleProject(unittest.TestCase):
     """A project whose major differs from the app's (`compatible: false`) is marked, never silent."""
 

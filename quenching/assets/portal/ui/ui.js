@@ -101,8 +101,8 @@
   }
   async function loadHuman() {
     state.human = await api("human");
-    document.getElementById("human-count").textContent =
-      String(state.human.blocked.length + state.human.awaitingApproval.length);
+    /* The server's own count, the rule of the old page: it also counts the epic members and joins a spec in two queues once. */
+    document.getElementById("human-count").textContent = String(state.human.count);
   }
   async function loadEpics() { state.epics = await api("epics"); }
 
