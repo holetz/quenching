@@ -84,10 +84,10 @@ class Shell(unittest.TestCase):
         for view in ("board", "list", "human", "epics", "gantt"):
             self.assertIn(f'href="#/{view}" data-view="{view}"', html)
 
-    def test_the_stylesheet_carries_the_same_tokens_as_the_current_page(self):
+    def test_the_stylesheet_has_the_delimited_token_block(self):
         def tokens(css):
             return css[css.index("/* ── tokens:"):css.index("/* ── end tokens ── */")]
-        self.assertEqual(tokens(read("ui.css")), tokens((ASSETS / "app.css").read_text(encoding="utf-8")))
+        self.assertIn("generated from design-system/tokens.json", tokens(read("ui.css")))
 
     def test_every_var_the_stylesheet_reads_is_declared(self):
         css = read("ui.css")
@@ -443,6 +443,115 @@ class GuidePage(unittest.TestCase):
         declared = set(re.findall(r"--([\w-]+)\s*:", read("ui.css")))
         used = set(re.findall(r"var\(--([\w-]+)", read("guide.css")))
         self.assertEqual(sorted(used - declared), [])
+
+
+ALL_JS = {p.name: p.read_text(encoding="utf-8") for p in sorted(UI.glob("*.js"))}
+TOKENS = json.loads((ASSETS.parents[2] / "design-system" / "tokens.json").read_text(encoding="utf-8"))
+
+
+def declared(block):
+    """The custom properties a CSS block declares, name → value; the last declaration wins."""
+    return {name: value.strip() for name, value in re.findall(r"--([\w-]+)\s*:\s*([^;]+);", block)}
+
+
+def css_block(selector):
+    match = re.search(r"(?:^|\n)" + re.escape(selector) + r"\s*\{([^{}]*)\}", read("ui.css"))
+    return declared(match.group(1)) if match else {}
+
+
+class Security(unittest.TestCase):
+    """The single interface carries the old page's security contract: no HTML string, no secret, no eval."""
+
+    def test_no_script_builds_an_html_string(self):
+        for name, code in ALL_JS.items():
+            for needle in ("innerHTML", "insertAdjacentHTML", "document.write", "outerHTML"):
+                with self.subTest(script=name, needle=needle):
+                    self.assertNotIn(needle, code)
+
+    def test_no_script_keeps_a_secret_or_session_storage(self):
+        for name, code in ALL_JS.items():
+            for needle in ("X-Quenching-Token", "sessionStorage", "?token", 'get("token")'):
+                with self.subTest(script=name, needle=needle):
+                    self.assertNotIn(needle, code)
+
+    def test_no_script_evaluates_a_string(self):
+        for name, code in ALL_JS.items():
+            with self.subTest(script=name):
+                self.assertIsNone(re.search(r"\beval\s*\(", code))
+                self.assertIsNone(re.search(r"\bnew\s+Function\s*\(", code))
+
+    def test_the_stylesheet_has_no_external_reference(self):
+        self.assertNotIn("@import", read("ui.css"))
+        self.assertNotIn("url(", read("ui.css"))
+
+    def test_motion_and_small_screens_are_handled(self):
+        self.assertIn("prefers-reduced-motion", read("ui.css"))
+        self.assertIn("@media (max-width:", read("ui.css"))
+
+
+class TokenBlock(unittest.TestCase):
+    """`ui.css` carries the design system's tokens verbatim, in all three theme layers."""
+
+    def test_the_block_is_delimited(self):
+        css = read("ui.css")
+        self.assertIn("/* ── tokens: generated from design-system/tokens.json ── */", css)
+        self.assertIn("/* ── end tokens ── */", css)
+
+    def test_the_light_block_carries_every_value_from_the_json(self):
+        light = css_block(':root, :root[data-theme="light"]')
+        self.assertTrue(light)
+        for family in ("step", "spacing", "radius"):
+            for token in TOKENS[family]["tokens"]:
+                with self.subTest(token=token["name"]):
+                    self.assertEqual(light.get(token["name"]), token["value"])
+        for family, value in TOKENS["type"]["families"].items():
+            with self.subTest(token=f"font-{family}"):
+                self.assertEqual(light.get(f"font-{family}"), value)
+        for family in ("color", "shadow"):
+            for token in TOKENS[family]["tokens"]:
+                with self.subTest(token=token["name"]):
+                    self.assertEqual(light.get(token["name"]), token["value"]["light"])
+
+    def test_the_dark_block_carries_every_dark_value(self):
+        dark = css_block(':root[data-theme="dark"]')
+        self.assertTrue(dark)
+        for family in ("color", "shadow"):
+            for token in TOKENS[family]["tokens"]:
+                with self.subTest(token=token["name"]):
+                    self.assertEqual(dark.get(token["name"]), token["value"]["dark"])
+
+
+class Retirement(unittest.TestCase):
+    """The old page is gone: `/` answers with the new interface and no old asset is served."""
+    TOKEN = {**HOST, "X-Quenching-Token": "t0ken"}
+
+    def portal(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-retire-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[tmp] = MemoryBackend()
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        return portal_mod.Portal(tmp, "t0ken", True, "127.0.0.1", 4321)
+
+    def test_the_root_serves_the_new_interface(self):
+        portal = self.portal()
+        for path in ("/", "/index.html", "/ui", "/ui/"):
+            with self.subTest(path=path):
+                status, _, body = portal.handle("GET", path, self.TOKEN)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, (UI / "index.html").read_bytes())
+
+    def test_the_old_files_are_not_shipped_nor_served(self):
+        portal = self.portal()
+        for name in ("app.js", "app.css", "docs.js", "docs.css", "modules.js", "modules.css",
+                     "settings.js", "settings.css"):
+            with self.subTest(name=name):
+                self.assertFalse((ASSETS / name).exists())
+                self.assertEqual(portal.handle("GET", "/" + name, self.TOKEN)[0], 404)
+
+    def test_the_assets_directory_is_found_by_the_new_page(self):
+        self.assertTrue((ASSETS / "ui" / "index.html").is_file())
+        self.assertFalse((ASSETS / "index.html").exists())
 
 
 class DetailContract(unittest.TestCase):

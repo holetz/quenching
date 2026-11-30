@@ -102,7 +102,7 @@ def static_dir() -> Path | None:
     here = Path(__file__).resolve()
     for candidate in ([Path(env)] if env else []) + [here.parents[3] / "portal",
                                                     here.parents[4] / "portal"]:
-        if (candidate / "index.html").is_file():
+        if (candidate / "ui" / "index.html").is_file():
             return candidate
     return None
 
@@ -256,7 +256,7 @@ class Portal:
         root = static_dir()
         if root is None:
             return _error(500, "sp-portal-assets", "the portal assets are not installed")
-        name = "index.html" if path in ("/", "") else path.lstrip("/")
+        name = "ui/index.html" if path in ("/", "", "/index.html", "/ui", "/ui/") else path.lstrip("/")
         file = (root / name).resolve()
         if root.resolve() not in file.parents or not file.is_file():
             return _error(404, "sp-portal-not-found", f"no such asset: {path}")
