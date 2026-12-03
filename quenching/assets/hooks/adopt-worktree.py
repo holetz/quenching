@@ -74,12 +74,36 @@ def _context(payload: dict) -> str:
     )
 
 
+MARKER = "quenching-primary"
+
+
+def _mark_primary(cwd: str) -> None:
+    """In a linked worktree, record the primary checkout's path in the worktree's git dir, the
+    one file `guard-edits` reads to deny an edit that escapes into the primary. A primary
+    checkout (git dir equal to the common dir) writes nothing."""
+    done = subprocess.run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-dir",
+                           "--git-common-dir"], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=20)
+    lines = done.stdout.splitlines()
+    if done.returncode != 0 or len(lines) != 2:
+        return
+    git_dir, common = (os.path.realpath(line.strip()) for line in lines)
+    if git_dir == common or os.path.basename(common) != ".git":
+        return
+    with open(os.path.join(git_dir, MARKER), "w", encoding="utf-8", newline="") as handle:
+        handle.write(os.path.dirname(common))
+
+
 def decide(raw: str) -> dict:
     try:
         event = json.loads(raw)
         if not isinstance(event, dict):
             return {}
         cwd = _cwd(event)
+        try:
+            _mark_primary(cwd)
+        except (OSError, subprocess.SubprocessError):
+            pass
         cq = _cq(cwd)
         if cq is None:
             return {}

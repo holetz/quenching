@@ -186,6 +186,11 @@ _k("shared.git.releaseBranch", "string", None, "git", "project",
     "main. Must differ from the integration branch."),
    ("Branch primária", "Onde o release fica; ausente: origin/HEAD, depois init.defaultBranch, "
     "depois main. Deve diferir da branch de integração."))
+_k("shared.git.branchPattern", "string", None, "git", "project", "the guard-shell hook",
+   ("Branch name pattern", "Regex a new branch name must match; the guard-shell hook warns on a "
+    "branch created outside it. Unset: nothing is judged."),
+   ("Padrão de nome de branch", "Regex que o nome de uma branch nova precisa casar; o hook "
+    "guard-shell avisa sobre branch criada fora dela. Ausente: nada é julgado."))
 _k("shared.git.subjectPatterns", "strings", None, "git", "project", "the commit-msg githook",
    ("Commit subject patterns", "Regexes a commit subject must match at least one of; the shipped "
     "commit-msg hook then also refuses a plan/ subject naming another branch and an agent "

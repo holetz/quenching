@@ -70,6 +70,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/leak.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/leak_patterns.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/lent.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/modules.py": "source",
@@ -556,6 +558,8 @@
 
     ".agents/quenching/assets/hooks/guard-edits.py": "source",
 
+    ".agents/quenching/assets/hooks/guard-shell.py": "source",
+
     ".agents/quenching/assets/hooks/protect-branches.py": "source",
 
     ".agents/quenching/assets/hooks/report-check.py": "source",
@@ -563,6 +567,8 @@
     ".agents/quenching/assets/hooks/spec-pointer.py": "source",
 
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
+
+    ".agents/quenching/assets/hooks/warn-hooks-inactive.py": "source",
 
     ".agents/quenching/assets/knowledge/assets/glossary-abbreviations.txt": "source",
 
@@ -1289,9 +1295,11 @@
       "deny-claude-coauthor",
       "guard-edits",
       "adopt-worktree",
+      "warn-hooks-inactive",
       "spec-pointer",
       "report-check",
       "warn-git-add-all",
+      "guard-shell",
       "scripts/hooks/pending.py",
       "scripts/hooks/pending.py"
     ],

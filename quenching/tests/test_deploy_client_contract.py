@@ -29,16 +29,17 @@ from quenching.deploy.cli import main as deploy_main  # noqa: E402
 from quenching.deploy.settings import MARKER  # noqa: E402
 
 DENY = ["deny-claude-coauthor"]
-BOTH = [*DENY, "warn-git-add-all"]
-EDITS = {f"{tool}(//**/{group}/**)": ["guard-edits"]
-         for group in (".agents", ".claude", ".opencode", ".github", ".specs", "quenching/skills")
-         for tool in ("Edit", "Write")}
+GUARD = ["guard-shell"]
+BOTH = [*DENY, "warn-git-add-all", *GUARD]
+PULL = [*DENY, *GUARD]
+EDITS = {None: ["guard-edits"]}
 # The handlers of each event: the `if` rule (None for a handler without one) and its bodies.
 HANDLERS = {
     "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
-                   "Bash(gh pr *)": DENY, "Bash(*cq git *)": DENY,
-                   "PowerShell(gh pr *)": DENY, "PowerShell(*cq git *)": DENY, **EDITS},
-    "SessionStart": {None: ["adopt-worktree", "spec-pointer"]},
+                   "Bash(gh pr *)": PULL, "Bash(*cq git *)": DENY,
+                   "PowerShell(gh pr *)": PULL, "PowerShell(*cq git *)": DENY,
+                   "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD, **EDITS},
+    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "spec-pointer"]},
     "SubagentStop": {None: ["report-check"]},
 }
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.

@@ -351,13 +351,29 @@ set by `git config` beforehand, a variable or an alias goes unseen — so it is 
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
 no frontmatter hook.
 
+**`guard-shell`.** `quenching-git` declares a rung-2 `PreToolUse` hook on the shell tools, running
+`assets/hooks/guard-shell.py`. It **denies** `git push --force`/`-f` without `--force-with-lease`,
+`gh pr merge --admin` and, in the integration flow, `gh pr create --base <release>` from any branch
+but the integration one. It **warns** on a raw `gh pr merge`, a branch created outside
+`shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
+`git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
+`shared.git.subjectPatterns`, and a loop left in the background (`nohup`, a final `&`, `while`/`until`
+with `sleep` and no `timeout`). Its `if` names `git *` and `gh pr *` for both shells, plus `*nohup *`,
+`*sleep *` and `*&` for `Bash`. Cost claim: every matching shell call × one regex and a tokenize
+inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
+reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
+
 **`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
 (`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
 (30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
 and `cq deploy --write`; a path under `.specs/` when the repository declares `backend: git`;
 `context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
 result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
-introduced in the import-memory sources. "Introduced" is more occurrences in the resulting text than
+introduced in the import-memory sources; and content that introduces a match of a generic leak
+pattern (`quenching/common/leak_patterns.py`, the same set `cq security leak` scans), outside test
+and fixture paths (`tests/`, `fixtures/`, `testdata/`). The hook loads that module by path, never
+importing the `cq` package, and the reason names the pattern label and never the matched text.
+"Introduced" is more occurrences in the resulting text than
 in the current one. The root judged is the **edited file's** (first ancestor carrying `.git`), so a
 session in the primary checkout that edits a sibling slot is judged by that slot, and the reason
 cites only the root-relative path.
@@ -368,15 +384,28 @@ generated or bridged skill folder as prefixes, every other generated file by exa
 hand-written skill, agent or rule, the seeds, the bootstrap files and the merged
 `.claude/settings.json` are not listed; with no sidecar nothing on the surface is denied.
 
-Its `if` names `Edit(...)` and `Write(...)` for `//**/.agents/**`, `//**/.claude/**`,
-`//**/.opencode/**`, `//**/.github/**`, `//**/.specs/**` and `//**/quenching/skills/**`: measured on
-Claude Code 2.1.335, an `Edit(path)` rule does not fire for the `Write` tool, and `//**/` matches
-outside the working directory. `MultiEdit` and `NotebookEdit` have no rule of their own, so Claude
-Code starts no handler for them; a harness without `if` hands them to the body. A harness that also
-ignored the matcher reaches it with every tool, so the body lets a non-editing tool through. Cost
-claim: every edit matching one rule × one dispatcher process and a read of the sidecar, zero tokens
-on no-match; any other edit starts no process. Like every `if`, it is not a boundary: a shell
-redirect writes the same file unseen.
+It declares **no `if`**: two of its checks depend on the session, not on the path — the denial of
+an edit that escapes into the primary checkout and the ephemeral-write warning — so a path filter
+would hide them. Cost claim: every edit × one dispatcher process and a read of the sidecar plus,
+in a worktree, one marker file, zero tokens on no-match. Like any hook, it is not a boundary: a
+shell redirect writes the same file unseen.
+
+**The primary-checkout guard.** `adopt-worktree` writes the primary checkout's path into
+the file `quenching-primary` in the git dir of a linked worktree. When that marker exists, `guard-edits` denies an
+Edit/Write whose resolved path is inside the primary and outside the session's worktree; without the
+marker nothing changes. The reason cites no absolute path. A deliberate write to the primary uses
+`git -C`, which the guard does not read.
+
+**The ephemeral-write warning.** A `Write` outside the session's root, outside any repository and
+outside a `scratchpad` directory is **warned, never blocked**, with a constant message citing
+[ephemeral-writes.md](../agents/ephemeral-writes.md).
+
+**`warn-hooks-inactive`.** A second `SessionStart` body of `quenching-specs`, same sources and timeout.
+It reads `core.hooksPath` from the text of the common `.git/config` (no process) and, when the
+repository ships `.agents/quenching/assets/githooks` and the key is absent, returns a constant
+`additionalContext` with the activation command (`git config core.hooksPath
+.agents/quenching/assets/githooks`); otherwise `{}`. It reads only the local config, so a key set
+globally still warns. It forces nothing: the key is a per-machine choice.
 
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second
@@ -391,6 +420,15 @@ returns the context that says the session is already isolated. **The side effect
 contract**: the VS Code agent host runs a `SessionStart` command for its effects and discards the
 answer, and the runner and the orchestrator detect the worktree from git, so adoption never depends
 on the message.
+
+**`guard-test-scope`.** This repository's own body, `scripts/hooks/guard-test-scope.py`, declared in
+`shared.dispatch.bodies` and never shipped: a rung-2 `PreToolUse` warn (never a block) on
+`scripts/verify_repo.sh` without a `QUENCHING_TEST_SCOPE` assignment and on `pytest` with no target,
+the narrowest test range `AGENTS.md` asks for. Its `if` names `*verify_repo.sh*` and `*pytest*` for
+`Bash` and `PowerShell`. It reads the command through the tokenizer of
+`quenching/assets/hooks/guard-shell.py`, so a quoted mention stays silent. Cost claim: every shell
+call matching one of those rules × one regex and, on a hit, one tokenize inside the dispatcher
+process; zero tokens on no-match and no process on any other call.
 
 **Before it, this repo wired no hook of its own.** It once wired the OKF checker itself, at rungs 2 and
 3, via a `hooks.json` shipped under this plugin's own `hooks/` — a `PostToolUse` hook matched to `Write|Edit` and a
