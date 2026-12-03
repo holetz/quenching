@@ -2,7 +2,7 @@
 type: standard
 title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
-resource: .claude/settings.json, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
+resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
 timestamp: 2026-12-03
 audience: both
@@ -487,3 +487,24 @@ The full pricing doctrine lives once, in
 `quenching/references/components-command-new/capabilities.md` §Hooks;
 this standard is the repo-side projection of it. An unparseable `settings*.json` is
 `sk-hook-unparseable` — every hook wired in it is dead.
+
+## OpenCode: the `quenching-guard` plugin
+
+OpenCode does not run the hooks of `.claude/settings.json`, so `integrations/opencode-guard/`
+applies the same rules in process through the V2 plugin API, and nothing in a target's hook wiring
+changes. It judges by the `rules.json` the deploy writes beside the bodies (the same file the Python
+bodies read), never by a copy of the values.
+
+- **Denial goes through `permission.hook("evaluate")`** (`effect: "deny"` with a `message`), the shell
+  and edit rules of `guard-shell`, `deny-claude-coauthor` and `guard-edits`; the blocking contract of
+  `tool.hook("execute.before")` is undocumented, so it is not the path.
+- **The shell hook** (`shell.hook("create.before")`) exports `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` so
+  `core.hooksPath` reaches the shipped githooks in a clone that never activated them, and caps `timeout`.
+- **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
+  linked-worktree session; `session.instructions.entry.put` carries the spec pointer and the deploy and
+  gate pendings; the `compaction` hook writes the pointer again.
+- **The cost rule holds here as in every hook**: no `cq` or `git` process and no large read on a path
+  that matches no rule; a quiet command is let through before it is tokenized. The plugin's tests assert it.
+- **One conformance corpus.** `quenching/tests/fixtures/hooks/cases.json` runs through the Python
+  bodies (`test_hook_conformance.py`) and through the plugin's engine (`npm test` under vitest), so the
+  two cannot diverge.
