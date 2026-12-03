@@ -304,6 +304,16 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
 `shared.ci` is read raw from the repository document, never the merged envelope: no user or local
 layer can widen what merges. `cq config seed` emits neither block.
 
+## The `shared.git.subjectPatterns` key
+
+`shared.git.subjectPatterns` is a non-empty list of Python regexes; a commit subject must match at
+least one of them (`re.search`). It is opt-in: absent, the shipped `commit-msg` githook judges
+nothing. It is a project key, read by the hook from the repository file only
+(`.agents/quenching.json`, else the legacy `.claude/quenching.json`), never from a user or local
+layer. A pattern that does not compile, or a value that is not a non-empty list of strings, is
+warned about on stderr and the subject is let through, so a typo never locks every local commit.
+What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commit-msg` githook.
+
 ## The `shared.mcp` block
 
 `cq deploy` registers the whole quenching MCP server in the target's harnesses with no

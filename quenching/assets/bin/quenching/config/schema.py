@@ -186,6 +186,13 @@ _k("shared.git.releaseBranch", "string", None, "git", "project",
     "main. Must differ from the integration branch."),
    ("Branch primária", "Onde o release fica; ausente: origin/HEAD, depois init.defaultBranch, "
     "depois main. Deve diferir da branch de integração."))
+_k("shared.git.subjectPatterns", "strings", None, "git", "project", "the commit-msg githook",
+   ("Commit subject patterns", "Regexes a commit subject must match at least one of; the shipped "
+    "commit-msg hook then also refuses a plan/ subject naming another branch and an agent "
+    "co-authorship trailer. Unset: nothing is judged."),
+   ("Padrões de assunto de commit", "Regexes das quais o assunto do commit precisa casar ao menos "
+    "uma; o hook commit-msg enviado recusa então também um assunto plan/ de outra branch e um "
+    "trailer de coautoria de agente. Ausente: nada é julgado."))
 # — Skills and components —
 _k("shared.components.usageWindowDays", "integer", 60, "components", "either",
    "cq components status",
