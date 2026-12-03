@@ -100,9 +100,9 @@ excerpts, so a field they do not mention is **inconclusive**, never "ignored".
 
 | Field | Claude Code | GitHub Copilot (CLI and VS Code) |
 | --- | --- | --- |
-| `if` | **honoured** — documented, one permission rule per handler, tool events only; measured below | **inconclusive** — no excerpt of the [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference) or the [VS Code page](https://code.visualstudio.com/docs/agent-customization/hooks) names it |
-| `args` (exec form) | **honoured** — [hooks reference](https://code.claude.com/docs/en/hooks); measured: `a b` and `$HOME;x` arrived as literal argv | **honoured in Copilot's own format** (`exec` plus `args`, per its hooks reference); `command` plus `args` inside `.claude/settings.json` is **inconclusive** |
-| `type: mcp_tool` | **honoured** — same reference; measured: the tool was called with `${tool_input.command}` substituted | **inconclusive** — the reference excerpts document `command` and `http` handlers and say nothing about `mcp_tool` |
+| `if` | **honoured** — [hooks reference](https://code.claude.com/docs/en/hooks): a permission rule on one handler, for tool events; measured below | **inconclusive** — no excerpt of the [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference) or the [VS Code page](https://code.visualstudio.com/docs/agent-customization/hooks) names it |
+| `args` (exec form) | **honoured** — measured: `a b` and `$HOME;x` arrived as literal argv | **honoured in Copilot's own format** (`exec` plus `args`, per its hooks reference); `command` plus `args` inside `.claude/settings.json` is **inconclusive** |
+| `type: mcp_tool` | **honoured** — measured: the tool was called with `${tool_input.command}` substituted | **inconclusive** — the reference excerpts document `command` and `http` handlers and say nothing about `mcp_tool` |
 
 **What a wrong guess costs on Copilot.** Its reference makes a `preToolUse` command hook
 **fail-closed**: a crash or any non-zero exit other than a timeout denies the tool call, and
