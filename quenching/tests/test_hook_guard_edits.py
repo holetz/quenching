@@ -151,7 +151,7 @@ class GuardEdits(unittest.TestCase):
         self.assertNotIn(key, reason)
         edit = self.edit(SKILL, new=key)
         self.assertIn("aws-access-key-id", self.reason(edit))
-        for rel in ("quenching/tests/test_a.py", "x/fixtures/a.json"):
+        for rel in ("/".join(("quenching", "tests", "test_a.py")), "/".join(("x", "fixtures", "a.json"))):
             with self.subTest(rel=rel):
                 self.assertEqual({}, self.call("Write", file_path=str(self.root / rel),
                                                content=f"k = '{key}'\n"))

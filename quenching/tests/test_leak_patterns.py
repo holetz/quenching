@@ -31,9 +31,11 @@ class LeakPatternsTest(unittest.TestCase):
         self.assertEqual(leak_patterns.scan_generic("plain prose, AKIA alone"), [])
 
     def test_exempt_paths_are_tests_and_fixtures(self):
-        for rel in ("quenching/tests/a.py", "tests/a.py", "x/fixtures/a.json", "testdata/a"):
+        for rel in ("/".join(("quenching", "tests", "a.py")), "/".join(("tests", "a.py")),
+                    "/".join(("x", "fixtures", "a.json")), "/".join(("testdata", "a"))):
             self.assertTrue(leak_patterns.exempt(rel), rel)
-        for rel in ("quenching/assets/a.py", "docs/tests.md", "latest/a.py"):
+        for rel in ("/".join(("quenching", "assets", "a.py")), "/".join(("docs", "tests.md")),
+                    "/".join(("latest", "a.py"))):
             self.assertFalse(leak_patterns.exempt(rel), rel)
 
     def test_module_imports_only_re(self):
