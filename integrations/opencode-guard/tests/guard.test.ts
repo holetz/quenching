@@ -236,7 +236,7 @@ describe("a ferramenta nativa worktree_create", () => {
   const call = (tool: string, codemode = false): ToolCall => ({ tool, sessionID: "ses_1", codemode, input: { name: "x" } })
 
   it("é recusada com a mensagem do fluxo de slots, pela chamada direta e pelo Code Mode", () => {
-    const root = repo("tool-deny")
+    const root = repo("tool-deny", { git: { worktreeGuard: true } })
     const wired = guard(environment(), root)
     for (const tool of ["worktree_create", "opencode_worktree_create", "opencode.worktree_create"]) {
       for (const codemode of [false, true]) {
@@ -245,7 +245,11 @@ describe("a ferramenta nativa worktree_create", () => {
     }
   })
 
-  it("não toca outras ferramentas nem o disco", () => {
+  it("sem a chave só avisa, e não toca outras ferramentas nem o disco", () => {
+    const root = repo("tool-warn")
+    const wired = guard(environment(), root)
+    expect(() => wired.tool(call("worktree_create"))).not.toThrow()
+    expect(wired.pending.get("ses_1")?.[0]).toContain("shared.git.worktreeGuard")
     const touches: string[] = []
     const probe: Probe = {
       read: (p) => (touches.push(p), null), stamp: (p) => (touches.push(p), null),

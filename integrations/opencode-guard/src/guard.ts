@@ -100,7 +100,7 @@ export interface Guard {
   readonly pending: Map<string, string[]>
   evaluate(event: PermissionEvaluation): Promise<void> | void
   shell(event: ShellCreate): void
-  /** Recusa a ferramenta nativa `worktree_create`, pela chamada direta e pelo Code Mode. */
+  /** Recusa a ferramenta nativa `worktree_create` com `shared.git.worktreeGuard`; sem ela, só avisa. */
   tool(event: ToolCall): void
   /** Regrava o ponteiro da spec de uma sessão, como a compactação pede. */
   pointer(sessionID: string): Promise<void>
@@ -240,7 +240,8 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
     },
     tool(event) {
       if (!WORKTREE_TOOL.test(event.tool)) return
-      throw new Error(WORKTREE_REFUSAL)
+      if (env.rules.at(base)?.git.worktreeGuard === true) throw new Error(WORKTREE_REFUSAL)
+      note(event.sessionID, [`${WORKTREE_REFUSAL} (\`shared.git.worktreeGuard\` refuses it)`])
     },
     shell(event) {
       const shipped = inactiveHooks(event.cwd || base)
