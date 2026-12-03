@@ -365,7 +365,7 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 
 <a id="the-declarative-rules"></a>
 **The declarative rules.** The rules the hook bodies judge by live in one generated file, never in
-a body: `cq deploy` writes `.agents/quenching/assets/hooks/rules.json` beside the dispatcher
+a body: `cq deploy` writes `rules.json` beside the dispatcher, in the payload's `assets/hooks/`
 (`version`, `constants`, `git`, `generated`). `constants` holds what the bodies used to carry — the
 agents whose co-authorship is refused, their `noreply` domains, the opt-out variables, the `plan/`
 branch pattern, the subject length limit, the spec-store branch and the release opt-out variable;
