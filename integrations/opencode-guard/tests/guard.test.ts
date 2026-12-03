@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import {
   GITHOOKS, MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
-  type PermissionEvaluation, type ShellCreate,
+  type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
 import { disk, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
@@ -12,7 +12,7 @@ import { RELATIVE, RulesReader } from "../src/rules.ts"
 const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 
-function repo(name: string, options: { githooks?: boolean; config?: string; generated?: string[] } = {}): string {
+function repo(name: string, options: { githooks?: boolean; config?: string; generated?: string[]; git?: Record<string, unknown> } = {}): string {
   const root = join(scratch, name)
   mkdirSync(join(root, ".git"), { recursive: true })
   writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
@@ -20,7 +20,7 @@ function repo(name: string, options: { githooks?: boolean; config?: string; gene
   mkdirSync(join(root, RELATIVE, ".."), { recursive: true })
   writeFileSync(join(root, RELATIVE), JSON.stringify({
     constants: { agents: "claude|copilot", noreply: "anthropic|openai", optOuts: ["QUENCHING_ALLOW_AGENT_COAUTHOR"] },
-    git: {}, generated: { prefixes: [".agents/quenching/"], files: [".claude/rules/x.md"] },
+    git: options.git ?? {}, generated: { prefixes: [".agents/quenching/"], files: [".claude/rules/x.md"] },
   }))
   if (options.githooks) mkdirSync(join(root, GITHOOKS), { recursive: true })
   return root
@@ -232,6 +232,31 @@ describe("a sessão", () => {
   })
 })
 
+describe("a ferramenta nativa worktree_create", () => {
+  const call = (tool: string, codemode = false): ToolCall => ({ tool, sessionID: "ses_1", codemode, input: { name: "x" } })
+
+  it("é recusada com a mensagem do fluxo de slots, pela chamada direta e pelo Code Mode", () => {
+    const root = repo("tool-deny")
+    const wired = guard(environment(), root)
+    for (const tool of ["worktree_create", "opencode_worktree_create", "opencode.worktree_create"]) {
+      for (const codemode of [false, true]) {
+        expect(() => wired.tool(call(tool, codemode)), `${tool} ${codemode}`).toThrow(/\/quenching-git branch/)
+      }
+    }
+  })
+
+  it("não toca outras ferramentas nem o disco", () => {
+    const touches: string[] = []
+    const probe: Probe = {
+      read: (p) => (touches.push(p), null), stamp: (p) => (touches.push(p), null),
+      exists: (p) => (touches.push(p), false), isFile: (p) => (touches.push(p), false),
+    }
+    const quiet = guard({ probe, rules: new RulesReader(probe), env: {} }, "/w")
+    for (const tool of ["read", "worktree_list", "worktree_remove", "bash", "my_worktree_create_x"]) quiet.tool(call(tool))
+    expect(touches).toEqual([])
+  })
+})
+
 describe("o registro", () => {
   it("registra a permissão, a shell e a compactação no contexto", async () => {
     const seen: string[] = []
@@ -240,6 +265,7 @@ describe("o registro", () => {
       location: { directory: "/w" },
       permission: { hook: hook("permission") },
       shell: { hook: hook("shell") },
+      tool: { hook: hook("tool") },
       session: {
         update: async () => undefined,
         instructions: { entry: { put: async () => undefined, remove: async () => undefined } },
@@ -247,6 +273,6 @@ describe("o registro", () => {
       },
     }
     await register(ctx, environment())
-    expect(seen).toEqual(["permission.evaluate", "shell.create.before", "session.compaction"])
+    expect(seen).toEqual(["permission.evaluate", "shell.create.before", "tool.execute.before", "session.compaction"])
   })
 })
