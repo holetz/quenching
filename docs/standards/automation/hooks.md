@@ -358,8 +358,17 @@ but the integration one. It **warns** on a raw `gh pr merge`, a branch created o
 `shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
 `git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
 `shared.git.subjectPatterns`, and a loop left in the background (`nohup`, a final `&`, `while`/`until`
-with `sleep` and no `timeout`). Its `if` names `git *` and `gh pr *` for both shells, plus `*nohup *`,
-`*sleep *` and `*&` for `Bash`. Cost claim: every matching shell call × one regex and a tokenize
+with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (also after `cd` or
+`git -C`) whose destination is not a `<repo>-slot-N` sibling of the primary checkout, and any
+`--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
+pointing at `/quenching-git branch`; the primary is read from `.git` and `commondir` without a
+process, the slot pattern is a copy of `slots._slot_pattern` that a conformance test ties to it, and a
+destination the text does not fix (`$`, a backtick) passes. **The secret rule**: `cp`, `ln`, `rsync`,
+`install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
+outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
+copy by variable, alias or script goes unseen. Its `if` names `git *` and `gh pr *` for both shells,
+plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*` and `*.env*` for `Bash` and `*worktree add*` for
+`PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
 inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
 
@@ -370,7 +379,7 @@ a body: `cq deploy` writes `rules.json` beside the dispatcher, in the payload's 
 agents whose co-authorship is refused, their `noreply` domains, the opt-out variables, the `plan/`
 branch pattern, the subject length limit, the spec-store branch and the release opt-out variable;
 `git` holds the `shared.git` keys `subjectPatterns`, `branchPattern`, `protectBranches`,
-`integrationBranch` and `releaseBranch`, resolved from the repository's configuration (the legacy
+`integrationBranch`, `releaseBranch` and `worktreeGuard`, resolved from the repository's configuration (the legacy
 `.claude/quenching.json` wins while it exists); `generated` is the surface `guard-edits` protects.
 The Python bodies read it through `hooks/_rules.py` and the TypeScript plugin reads the same file, so
 the two engines cannot diverge. Two consequences: a change to `shared.git` takes effect at the next
@@ -437,7 +446,12 @@ the verb refuses and the body prints `{}`, so a session that was never isolated 
 start and one `git rev-parse` (about 30 ms) and zero tokens. Inside a linked worktree it links the
 declared `sharedPaths`, symlinks the declared `shared.regenerablePaths` directories the primary
 holds, runs the declared `worktreeSetup` once per worktree (marker in the worktree's git dir) and
-returns the context that says the session is already isolated. **The side effects are the
+returns the context that says the session is already isolated, with a warning naming the path and
+`/quenching-git branch` when the worktree is **outside the pool** — a linked worktree that is neither
+a `<repo>-slot-N` slot nor under `<repo>.worktrees/` (`/tmp`, a harness scratchpad, OpenCode's data
+directory); adoption still happens and nothing is blocked, and the warning reuses the payload's
+`outsidePool`, so no new process starts. `cq git stale` marks the same worktrees `outside-pool`
+without changing their eligibility. **The side effects are the
 contract**: the VS Code agent host runs a `SessionStart` command for its effects and discards the
 answer, and the runner and the orchestrator detect the worktree from git, so adoption never depends
 on the message.
@@ -496,8 +510,13 @@ changes. It judges by the `rules.json` the deploy writes beside the bodies (the 
 bodies read), never by a copy of the values.
 
 - **Denial goes through `permission.hook("evaluate")`** (`effect: "deny"` with a `message`), the shell
-  and edit rules of `guard-shell`, `deny-claude-coauthor` and `guard-edits`; the blocking contract of
-  `tool.hook("execute.before")` is undocumented, so it is not the path.
+  and edit rules of `guard-shell` (the pool and secret rules included), `deny-claude-coauthor` and
+  `guard-edits`.
+- **The native `worktree_create` is refused on `tool.hook("execute.before")`**, because that tool has
+  no permission step and the permission hook never sees it: the trigger carries `codemode`, so a
+  direct call and `tools.opencode.worktree_create` reach it alike, and a throw fails the call with the
+  slot flow's message. With `shared.git.worktreeGuard` it refuses; without, it only warns. The id is
+  matched with or without a namespace prefix.
 - **The shell hook** (`shell.hook("create.before")`) exports `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` so
   `core.hooksPath` reaches the shipped githooks in a clone that never activated them, and caps `timeout`.
 - **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
