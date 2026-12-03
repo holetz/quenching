@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-11-25
+timestamp: 2026-12-03
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); lineage in ADR 0004
@@ -91,6 +91,48 @@ the real installed line against a throwaway target, demands identical bytes from
 under two hash seeds, two timezones and repetition, refuses the volatile shapes above, and fails
 before the root walk existed. `/quenching-components hook-new` mints under this rule; a new
 volatile shape is added to that check before any hook may emit it.
+
+## `if`, `args` and `mcp_tool` on the two harnesses
+
+Surveyed on 2026-12-03. Claude Code was measured on CLI 2.1.334 (Linux); Copilot is documentary
+only — no usable Copilot CLI or VS Code was on the machine, and its pages were read as search
+excerpts, so a field they do not mention is **inconclusive**, never "ignored".
+
+| Field | Claude Code | GitHub Copilot (CLI and VS Code) |
+| --- | --- | --- |
+| `if` | **honoured** — documented, one permission rule per handler, tool events only; measured below | **inconclusive** — no excerpt of the [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference) or the [VS Code page](https://code.visualstudio.com/docs/agent-customization/hooks) names it |
+| `args` (exec form) | **honoured** — [hooks reference](https://code.claude.com/docs/en/hooks); measured: `a b` and `$HOME;x` arrived as literal argv | **honoured in Copilot's own format** (`exec` plus `args`, per its hooks reference); `command` plus `args` inside `.claude/settings.json` is **inconclusive** |
+| `type: mcp_tool` | **honoured** — same reference; measured: the tool was called with `${tool_input.command}` substituted | **inconclusive** — the reference excerpts document `command` and `http` handlers and say nothing about `mcp_tool` |
+
+**What a wrong guess costs on Copilot.** Its reference makes a `preToolUse` command hook
+**fail-closed**: a crash or any non-zero exit other than a timeout denies the tool call, and
+[copilot-cli#4001](https://github.com/github/copilot-cli/issues/4001) reports exactly that for a
+`.claude/settings.json` command its shell could not parse. Whether an unknown field or handler type
+counts as such an error is **inconclusive**. VS Code also reads `.claude/settings.json`, and its
+Local harness gates the Claude files behind `chat.useClaudeHooks`. So none of the three enters the
+deployed entry on the strength of this survey: it needs a run on a real Copilot first.
+
+**Measured on Claude Code.** A throwaway project outside the repository declared five `PreToolUse`
+`Bash` handlers, each appending a marker, and ran
+`claude -p "Run exactly this bash command once and then reply DONE: echo probe" --setting-sources project --mcp-config <probe.json> --strict-mcp-config --allowedTools "Bash(echo:*)" --debug-file <log>`.
+The handler with `"if": "Bash(git *)"` left no marker and the log reads
+`Skipping hook due to if condition "Bash(git *)" not matching`: **a non-matching `if` starts no
+process**. The handler with `"if": "Bash(echo *)"`, the one with none, the exec form and the
+`mcp_tool` one all ran.
+
+**The cost it would save** is one dispatcher run per shell call: **median 70 ms** (min 50, max 91,
+30 runs, Linux, Python 3.12.3) for an event neither body acts on. Reproduce from the repository
+root; the key is `median_ms`:
+
+```bash
+python3 -I -c "import json,os,subprocess,time,statistics
+c=json.load(open('.claude/settings.json'))['hooks']['PreToolUse'][0]['hooks'][0]['command']
+e=json.dumps({'hook_event_name':'PreToolUse','tool_name':'Bash','tool_input':{'command':'ls -la'}})
+v=dict(os.environ,CLAUDE_PROJECT_DIR=os.getcwd());t=[]
+for _ in range(30):
+    s=time.perf_counter();subprocess.run(['bash','-c',c],input=e,capture_output=True,text=True,env=v);t.append((time.perf_counter()-s)*1000)
+print('median_ms=%.0f'%statistics.median(t))"
+```
 
 ## What this repo's own surface does under it
 
