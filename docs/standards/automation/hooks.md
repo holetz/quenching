@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-11-25
+timestamp: 2026-12-03
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); lineage in ADR 0004
@@ -95,7 +95,7 @@ volatile shape is added to that check before any hook may emit it.
 ## What this repo's own surface does under it
 
 **The source declares its hooks in `modules.json`; deploy installs them.** A module lists its hooks
-in `owned.hooks` (`name`, `event`, `matcher`, `timeout`; the body is the Python file
+in `owned.hooks` (`name`, `event`, `matcher`, `timeout`, optional `if`; the body is the Python file
 `assets/hooks/<name>.py`), and `cq deploy` merges them into the target's `.claude/settings.json`.
 The owner of a hook is the module that declares it.
 
@@ -121,18 +121,33 @@ dispatcher is not installed — the absence guard, inside Python — and otherwi
 the cwd the walk has nowhere to go, so the guard answers `{}` rather than a `.agents` outside the
 project.
 
-**One process per `(event, matcher)`, never one per hook.** Claude Code starts every matching hook
-entry in parallel, so N entries cost N interpreter starts on every shell call. The deploy writes
-**one** entry per `(event, matcher)` pair declared in `owned.hooks`, its `timeout` the widest of the
-group, and `dispatch.py` reads stdin once and calls each body's `decide(raw) -> dict` in
+**One process per `(event, matcher)` and `if` rule, never one per hook.** Claude Code starts every
+matching hook handler in parallel, so one handler per body costs one interpreter start per body.
+The deploy writes **one** group per `(event, matcher)` pair declared in `owned.hooks`: the bodies
+with no `if` share one handler, and each distinct `if` rule gets a handler of its own running the
+same polyglot line over only the bodies whose list holds that rule, its `timeout` the widest of
+those bodies. `dispatch.py` reads stdin once and calls each body's `decide(raw) -> dict` in
 declaration order. The answers combine: the first `permissionDecision: deny` wins and every deny
 reason is kept; `systemMessage` joins with `"; "`, `additionalContext` with `" "`. A body that is not
 installed, has no `decide` or raises is skipped; an error of the dispatcher itself prints `{}`; it
 always exits 0. A body stays runnable alone as `__main__`. An entry of the older one-per-body
-layout is still recognised as quenching's by its marker path, so `cq deploy --check` reports it as
-`settings` drift and one `--write` replaces it, in place, by the single entry. A body's `SystemExit`
+layout, or an entry without the `if` a body now declares, is still recognised as quenching's by its
+marker path, so `cq deploy --check` reports it as `settings` drift and one `--write` replaces it, in
+place, by the pair's handlers; a key the user added to a handler of the same rule stays. A body's `SystemExit`
 — at import or inside `decide` — skips that body like an exception does, and the others still
 answer.
+
+**The `if` filter.** `if` is a nonempty list of permission rules (`Tool` or `Tool(pattern)`, such
+as `Bash(git *)`). Claude Code takes exactly one rule per handler and starts no process for a
+handler whose rule does not match, so a body declares the calls it has something to say about and
+every other call pays nothing. A rule holding `$`, a backtick, `%`, `!`, a double quote or a line
+break is refused, and so is `if` outside `PreToolUse`: on `SessionStart` a handler carrying it never
+runs. The filter is best-effort and saves cost, it is not a boundary: Claude Code matches each
+subcommand and runs the handler anyway on a command it cannot split, but a program invoked in a
+form no rule names (`/usr/bin/git commit`, `bash -c "git commit …"`) reaches no body. A command that
+matches two rules starts two processes, whose identical denies the harness combines. A body whose
+check cannot be written as such rules declares no `if`. A harness that ignored the field would run
+every handler on every call.
 
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
@@ -145,13 +160,14 @@ under an on-access antivirus where the chain takes 10–30 s; the repository cha
 `shared.dispatch.timeout` (integer ≥ 6), and `SessionStart` keeps its own 300 s.
 
 **Repository bodies.** A target that keeps hook bodies of its own declares them in
-`shared.dispatch.bodies` — `[{path, event, matcher, timeout?}]`, read from the repository document
-only — and pays one interpreter start per tool call instead of one chain per hook. `path` is a
+`shared.dispatch.bodies` — `[{path, event, matcher, timeout?, if?}]`, read from the repository
+document only — and shares the interpreter start of its handler instead of paying one chain per hook. `path` is a
 `.py` relative to the repository root in letters, digits, `_`, `.`, `-` and `/`, with no `..`
 segment; `event` is `PreToolUse` or `SessionStart`; anything else refuses the deploy
 (`ct-deploy-dispatch`) before a file is written, and a missing file only warns. The body exposes
-the same `decide(raw) -> dict`, joins the dispatcher entry of its `(event, matcher)` after
-quenching's bodies — a pair quenching does not declare gets an entry of its own — and the
+the same `decide(raw) -> dict`, joins the handlers of its `(event, matcher)` by the same `if` rule,
+after quenching's bodies — the handler without `if` when it declares none, and a pair quenching does
+not declare gets a group of its own — and the
 dispatcher resolves it against the root four levels above `.agents/quenching/assets/hooks/`,
 skipping a path that resolves outside it (a symlink included). It runs with the same trust as a
 hook the repository writes into its own `.claude/settings.json`: the declaration is versioned and
@@ -198,8 +214,9 @@ names. The identities are one constant (`AGENTS`), never a branch per client: a 
 one entry and one test case. A `Co-Authored-By:` naming a person passes. The body's name is
 historical — the declaration, the matcher and the settings entry stay stable while the scope widens.
 Rung 1 does not suffice: a skill-scoped hook misses every commit made outside
-`/quenching-git commit`. Cost claim: every shell call × one regex over the raw input inside the
-shared dispatcher process, zero tokens on no-match; the JSON is parsed only when that regex names a co-author. It denies rather than
+`/quenching-git commit`. Its `if` names `git *`, `gh pr *` and `*cq git *` for `Bash` and
+`PowerShell`. Cost claim: every shell call matching one of those rules × one regex over the raw input
+inside the shared dispatcher process, zero tokens on no-match; any other call starts no process; the JSON is parsed only when that regex names a co-author. It denies rather than
 rewrites, because `updatedInput` applies only paired with `allow`, which would auto-approve the
 whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 `QUENCHING_ALLOW_CLAUDE_COAUTHOR=1` stays accepted.
@@ -209,8 +226,9 @@ whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 command that skips the git hooks — `--no-verify`, `git commit -n`, `git -c core.hooksPath=` — since
 the leak and identity gates only exist while those hooks run. Both rules share one body, so a shell
 call runs them in one body; the file keeps its first rule's name because the dispatcher is handed
-it by name. Cost claim: every shell call × two regexes over the raw input inside the shared
-dispatcher process, zero tokens on no-match; a regex hit is confirmed on the tokenized
+it by name. Its `if` names `git *` for `Bash` and `PowerShell`. Cost claim: every `git` shell call × two
+regexes over the raw input inside the shared dispatcher process, zero tokens on no-match, and no
+process on any other call; a regex hit is confirmed on the tokenized
 command, so a quoted commit message or an `echo` that only mentions a flag stays silent. It reads the command text only — a hook path
 set by `git config` beforehand, a variable or an alias goes unseen — so it is a reminder, not a
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
