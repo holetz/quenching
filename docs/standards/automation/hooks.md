@@ -366,7 +366,7 @@ marker nothing changes. The reason cites no absolute path. A deliberate write to
 
 **The ephemeral-write warning.** A `Write` outside the session's root, outside any repository and
 outside a `scratchpad` directory is **warned, never blocked**, with a constant message citing
-[ephemeral-writes.md](/docs/standards/agents/ephemeral-writes.md).
+[ephemeral-writes.md](../agents/ephemeral-writes.md).
 
 **`warn-hooks-inactive`.** A second `SessionStart` body of `quenching-specs`, same sources and timeout.
 It reads `core.hooksPath` from the text of the common `.git/config` (no process) and, when the
