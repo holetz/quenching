@@ -2,7 +2,7 @@
 type: standard
 title: Security pillar
 description: A read-only pillar that reports workflow permissions, secret and ignore coverage, advisory dependency configuration and access ownership without owning a converged tree
-resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**, integrations/*/hooks/**, integrations/*/src/cq.ts
+resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**, integrations/*/hooks/**, integrations/*/src/cq.ts
 tags: [architecture, security, pillar, read-only, permissions]
 timestamp: 2026-11-29
 audience: both
@@ -95,6 +95,12 @@ guard):
 - **A private denylist** outside the repository, one case-insensitive regex per line, read from
   `$QUENCHING_DENYLIST_FILE` or `~/.config/quenching/denylist.txt`. The hooks fail closed without
   it (exit 2); `--generic-only` skips it, for CI, which never sees it.
+
+The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` only), which
+`leak.py` imports and the `guard-edits` hook loads by path, so a write is judged **at write time**:
+the hook denies an Edit or Write that introduces a generic match, naming the label and never the
+text, and lets through test and fixture paths (`EXEMPT_PATH`: `tests/`, `fixtures/`, `testdata/`).
+The exemption is the hook's only; `cq security leak --all` still scans every tracked file.
 
 The verb reads and never corrects: the hook refuses the commit, and a finding is fixed by removing
 the content, never by weakening a pattern or passing `--no-verify`. The repository publishes the two
