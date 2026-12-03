@@ -19,6 +19,7 @@ from quenching.common.version import VERSION
 from quenching.components.commands import bridge
 from quenching.deploy import bootstrap as deploy_bootstrap
 from quenching.deploy import mcpfiles
+from quenching.deploy import rules as deploy_rules
 from quenching.deploy import settings as claude_settings
 from quenching.deploy import translate
 
@@ -30,9 +31,6 @@ GITHUB_INSTRUCTIONS = ".github/instructions"
 CLAUDE_SKILLS = ".claude/skills"
 CLAUDE_AGENTS = ".claude/agents"
 OPENCODE_AGENTS = ".opencode/agents"
-# The generated-surface list `guard-edits` reads, beside its body.
-GUARD_EDITS = "guard-edits"
-GUARD_EDITS_SIDECAR = f"{PAYLOAD}/assets/hooks/{GUARD_EDITS}.json"
 GITHUB_AGENTS = ".github/agents"
 # What the manifest records for a file in the plugin's own source repository instead of its sha256.
 # There every generated file is a function of a tracked source, so a per-file hash only makes two
@@ -478,7 +476,7 @@ def _standards_index(target: Path) -> bool:
     return len(parts) >= 3 and re.search(r"(?m)^okf_version\s*:", parts[1]) is not None
 
 
-def generated_surface(tree: dict) -> str:
+def generated_surface(tree: dict) -> dict:
     """What the deploy writes, for `guard-edits`: the payload and each generated or bridged skill
     folder as prefixes, every other generated file by its exact path. Seeds, bootstrap files and
     the merged harness files are not in `tree`, so they stay the user's."""
@@ -492,7 +490,7 @@ def generated_surface(tree: dict) -> str:
             prefixes.add(f"{home}/{folder}/")
         else:
             files.append(rel)
-    return json.dumps({"prefixes": sorted(prefixes), "files": sorted(files)}, indent=2) + "\n"
+    return {"prefixes": sorted(prefixes), "files": sorted(files)}
 
 
 def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[str],
@@ -742,8 +740,13 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     # Written by the deploy, run by nobody but the user: outside `files` (see `deploy.bootstrap`).
     bootstrap_files = deploy_bootstrap.files(source, VERSION, harnesses,
                                              workspace or "github" in (projections or []))
-    if any(hook["name"] == GUARD_EDITS for hook in hooks):
-        _add(tree, GUARD_EDITS_SIDECAR, generated_surface(tree).encode("utf-8"))
+    # The rules every hook engine reads, beside the bodies: constants, the resolved `shared.git`
+    # keys and the generated surface `guard-edits` protects.
+    _add(tree, f"{PAYLOAD}/assets/hooks/guard-edits.json",
+         (json.dumps(generated_surface(tree), indent=2) + "\n").encode("utf-8"))
+    _add(tree, deploy_rules.PATH,
+         deploy_rules.document(target, generated_surface(tree),
+                               seeds[".agents/quenching.json"]).encode("utf-8"))
     hosted = self_hosted(target)
     document = {
         "generator": "cq deploy",

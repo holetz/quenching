@@ -1,0 +1,97 @@
+"""`rules.json` as the deploy writes it: the constants of the hook bodies, the `shared.git` keys
+resolved from the repository's configuration, and the generated surface — one file both hook
+engines read."""
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+
+try:
+    import _paths  # noqa: F401
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+
+from quenching.deploy import rules  # noqa: E402
+from quenching.deploy.cli import main as deploy_main  # noqa: E402
+
+RULES = ".agents/quenching/assets/hooks/rules.json"
+PY = ["/opt/py/bin/python3"]
+
+
+class DeployRules(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.target = pathlib.Path(tmp.name)
+        subprocess.run(["git", "-C", str(self.target), "init", "-q"], check=True,
+                       capture_output=True)
+        xdg = pathlib.Path(tempfile.mkdtemp(dir=tmp.name, prefix="xdg-"))
+        env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(xdg), "OPENCODE_CONFIG": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        precompile = mock.patch("quenching.deploy.cli._precompile", return_value=None)
+        precompile.start()
+        self.addCleanup(precompile.stop)
+
+    def deploy(self, *argv) -> int:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return deploy_main(["--target", str(self.target), "--modules", "specs,git",
+                                "--harness", "claude", *argv, "--json"])
+
+    def configure(self, shared: dict, home: str = ".agents/quenching.json"):
+        path = self.target / home
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"shared": {"mcp": {"command": PY}, **shared}}) + "\n",
+                        encoding="utf-8")
+
+    def written(self) -> dict:
+        return json.loads((self.target / RULES).read_text(encoding="utf-8"))
+
+    def test_the_file_carries_the_constants_the_resolved_git_keys_and_the_generated_surface(self):
+        git = {"subjectPatterns": ["^plan/\\d+-"], "branchPattern": "^plan/", "protectBranches": True,
+               "integrationBranch": "develop", "releaseBranch": "main", "ignored": 1}
+        self.configure({"git": git})
+        self.assertEqual(0, self.deploy("--write"))
+        document = self.written()
+        self.assertEqual(rules.VERSION, document["version"])
+        self.assertEqual(rules.CONSTANTS, document["constants"])
+        self.assertEqual({key: git[key] for key in rules.GIT_KEYS}, document["git"])
+        self.assertIn(".agents/quenching/", document["generated"]["prefixes"])
+
+    def test_the_legacy_home_wins_and_an_unreadable_file_declares_nothing(self):
+        self.configure({"git": {"branchPattern": "agents"}})
+        self.configure({"git": {"branchPattern": "legacy"}}, ".claude/quenching.json")
+        self.assertEqual({"branchPattern": "legacy"}, rules.git_settings(self.target))
+        (self.target / ".claude/quenching.json").write_text("{", encoding="utf-8")
+        self.assertEqual({}, rules.git_settings(self.target))
+
+    def test_a_change_to_the_declaration_is_drift_until_the_next_write(self):
+        self.configure({"git": {"branchPattern": "^a/"}})
+        self.assertEqual(0, self.deploy("--write"))
+        self.assertEqual(0, self.deploy("--check"))
+        self.configure({"git": {"branchPattern": "^b/"}})
+        self.assertNotEqual(0, self.deploy("--check"))
+        self.assertEqual(0, self.deploy("--write"))
+        self.assertEqual({"branchPattern": "^b/"}, self.written()["git"])
+        self.assertEqual(0, self.deploy("--check"))
+
+    def test_without_a_declaration_the_seed_stands_for_the_absent_file(self):
+        self.assertEqual({}, rules.git_settings(self.target, '{"shared": {"git": {}}}'))
+        self.assertEqual({"protectBranches": True},
+                         rules.git_settings(self.target,
+                                            '{"shared": {"git": {"protectBranches": true}}}'))
+
+
+if __name__ == "__main__":
+    unittest.main()
