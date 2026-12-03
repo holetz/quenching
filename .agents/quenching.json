@@ -21,6 +21,21 @@
         "*@users.noreply.github.com"
       ]
     },
+    "dispatch": {
+      "bodies": [
+        {
+          "path": "scripts/hooks/guard-test-scope.py",
+          "event": "PreToolUse",
+          "matcher": "Bash|PowerShell|bash|powershell",
+          "if": [
+            "Bash(*verify_repo.sh*)",
+            "Bash(*pytest*)",
+            "PowerShell(*verify_repo.sh*)",
+            "PowerShell(*pytest*)"
+          ]
+        }
+      ]
+    },
     "mcp": {
       "command": [
         "python3"
@@ -69,6 +84,7 @@
     "git": {
       "integrationBranch": "develop",
       "releaseBranch": "main",
+      "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$",
       "protectBranches": true,
       "subjectPatterns": [
         "^plan/[0-9]+(-[a-z0-9-]+)?: [0-9]+(\\.[0-9]+)* \\S",

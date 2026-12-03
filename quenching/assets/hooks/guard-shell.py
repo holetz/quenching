@@ -1,0 +1,476 @@
+"""PreToolUse(Bash|PowerShell) guard for the git flow rules a shell call can break.
+
+Denies:
+
+* `git push --force`/`-f` without `--force-with-lease`;
+* `gh pr merge --admin`;
+* in the integration flow (`shared.git.integrationBranch` declared), `gh pr create --base <release>`
+  from any branch but the integration one.
+
+Warns on:
+
+* a raw `gh pr merge`;
+* a branch created outside `shared.git.branchPattern` (opt-in);
+* `git commit --amend` or `git rebase` when `HEAD` is already in its upstream (the one process this
+  body starts, only when the text matches);
+* a `git commit -m` subject matching none of `shared.git.subjectPatterns`;
+* a loop left in the background: `nohup`, a final `&`, or `while`/`until` with `sleep` and no
+  `timeout`.
+
+The command is tokenized after a quote-aware pass drops comments and heredoc bodies, so text that
+only mentions a flag (an echo, a quoted message) stays silent. The checked-out branch is read from
+`HEAD` without a process, in the event's `cwd` as moved by a preceding `cd` or `git -C`. It is not
+a security boundary: it reads the command text, so an alias or a variable goes unseen. Fails open:
+a command that does not tokenize, an unreadable configuration or any crash prints `{}`.
+
+Runs under `python3 -I` and imports nothing of `cq`.
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+FAST = re.compile(r"git|gh|nohup|sleep|&")  # a raw JSON `\\ngit` has no word boundary
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+CONFIGS = (os.path.join(".claude", "quenching.json"), os.path.join(".agents", "quenching.json"))
+PREFIXES = ("then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
+            "command", "exec", "while", "until")
+SEPARATORS = ";&|()\n"
+# git's global options that take their value as the next word; every other `-x`/`--x` is a flag.
+GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
+                        "--config-env")
+
+
+# --- reading the command -------------------------------------------------------------------------
+
+def strip_noise(command: str) -> str:
+    """The command without comments, heredoc bodies and line continuations."""
+    out: list[str] = []
+    quote, pending, substitution, index = None, [], False, 0
+    while index < len(command):
+        char = command[index]
+        if char == "\\" and quote != "'":
+            if command[index + 1:index + 2] != "\n":
+                out.append(command[index:index + 2])
+            index += 2
+            continue
+        if quote:
+            if char == quote:
+                quote, substitution = None, False
+            elif quote == '"' and command.startswith("$(", index):
+                substitution = True
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (index == 0 or command[index - 1] in " \t\n;&|("):
+            end = command.find("\n", index)
+            index = len(command) if end < 0 else end
+            continue
+        if char == "<" and (quote is None or (quote == '"' and substitution)):
+            found = HEREDOC.match(command, index)
+            if found and command[index - 1:index] != "<":
+                pending.append(found.group(3))
+                out.append(found.group(0))
+                index = found.end()
+                continue
+        out.append(char)
+        index += 1
+        if char == "\n" and pending:
+            for delimiter in pending:
+                while index < len(command):
+                    end = command.find("\n", index)
+                    end = len(command) if end < 0 else end
+                    line, index = command[index:end], end + 1
+                    if line.strip() == delimiter:
+                        break
+            pending = []
+    return "".join(out)
+
+
+def tokens_of(command: str) -> list[str]:
+    lexer = shlex.shlex(strip_noise(command), posix=True, punctuation_chars=SEPARATORS + "<>")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    return list(lexer)
+
+
+def is_separator(token: str) -> bool:
+    return bool(token) and set(token) <= set(SEPARATORS)
+
+
+def segments(tokens: list[str]) -> list[list[str]]:
+    found: list[list[str]] = [[]]
+    for token in tokens:
+        if is_separator(token):
+            found.append([])
+        else:
+            found[-1].append(token)
+    return [words for words in found if words]
+
+
+def command_words(words: list[str]) -> list[str]:
+    """The segment from its program on: assignments, shell keywords and wrappers skipped."""
+    while words:
+        head = words[0]
+        if ASSIGNMENT.match(head) or head in PREFIXES:
+            words = words[1:]
+        elif head == "timeout":
+            words = words[1:]
+            while words and words[0].startswith("-"):
+                words = words[2:] if words[0] in ("-s", "-k", "--signal", "--kill-after") \
+                    else words[1:]
+            words = words[1:]  # the duration
+        else:
+            break
+    return words
+
+
+def without_redirects(words: list[str]) -> list[str]:
+    """The segment's words, each redirection dropped with its descriptor and its target."""
+    kept: list[str] = []
+    skip = False
+    for word in words:
+        if word and set(word) <= set("<>&|") and set(word) & set("<>"):
+            if kept and kept[-1].isdigit():
+                kept.pop()
+            skip = True
+        elif skip:
+            skip = False
+        else:
+            kept.append(word)
+    return kept
+
+
+def git_call(words: list[str], directory):
+    """`(subcommand, arguments, directory)` of a `git` invocation, else None."""
+    if not words or os.path.basename(words[0]) != "git":
+        return None
+    rest = words[1:]
+    while rest and rest[0].startswith("-"):
+        if rest[0] in GLOBAL_VALUE_OPTIONS:
+            if rest[0] == "-C" and len(rest) > 1:
+                directory = moved(directory, rest[1])
+            rest = rest[2:]
+        else:
+            rest = rest[1:]
+    return (rest[0], rest[1:], directory) if rest else None
+
+
+def gh_call(words: list[str]) -> list[str] | None:
+    """The words after `gh`, its `-R`/`--repo` option dropped, else None."""
+    if not words or os.path.basename(words[0]) != "gh":
+        return None
+    rest, kept = words[1:], []
+    while rest:
+        if rest[0] in ("-R", "--repo"):
+            rest = rest[2:]
+        elif rest[0].startswith(("--repo=", "-R")):
+            rest = rest[1:]
+        else:
+            kept.append(rest[0])
+            rest = rest[1:]
+    return kept
+
+
+def option_value(args: list[str], long: str, short: str) -> str | None:
+    """The value of `--long x`, `--long=x`, `-s x` or `-sx`; the last one wins."""
+    value = None
+    for index, arg in enumerate(args):
+        if arg in (long, short):
+            value = args[index + 1] if index + 1 < len(args) else None
+        elif arg.startswith(long + "="):
+            value = arg[len(long) + 1:]
+        elif arg.startswith(short) and not arg.startswith("--") and len(arg) > len(short):
+            value = arg[len(short):].lstrip("=")
+    return value
+
+
+# --- reading the repository ----------------------------------------------------------------------
+
+def moved(directory, target: str):
+    """The directory after `cd target`, or None when the target cannot be known from the text."""
+    if "$" in target or "`" in target or target == "-":
+        return None
+    target = os.path.expanduser(target)
+    if os.path.isabs(target):
+        return target
+    return None if directory is None else os.path.join(directory, target)
+
+
+def repository(directory) -> str | None:
+    if directory is None:
+        return None
+    path = os.path.abspath(directory)
+    while True:
+        if os.path.exists(os.path.join(path, ".git")):
+            return path
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        path = parent
+
+
+def git_settings(directory) -> dict:
+    """The `shared.git` block of the repository holding `directory`; `{}` when unreadable."""
+    root = repository(directory)
+    if root is None:
+        return {}
+    for name in CONFIGS:
+        path = os.path.join(root, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8-sig") as handle:
+                block = json.load(handle)["shared"]["git"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+        return block if isinstance(block, dict) else {}
+    return {}
+
+
+def current_branch(directory) -> str | None:
+    """The checked-out branch read from `HEAD`, following a linked worktree's `gitdir:` file."""
+    root = repository(directory)
+    if root is None:
+        return None
+    git = os.path.join(root, ".git")
+    try:
+        if os.path.isfile(git):
+            with open(git, encoding="utf-8") as handle:
+                git = os.path.join(root, handle.read().partition("gitdir:")[2].strip())
+        with open(os.path.join(git, "HEAD"), encoding="utf-8") as handle:
+            head = handle.read().strip()
+    except OSError:
+        return None
+    prefix = "ref: refs/heads/"
+    return head[len(prefix):] if head.startswith(prefix) else None
+
+
+def published(directory) -> bool:
+    """Whether `HEAD` is already contained in its upstream; False without one."""
+    if repository(directory) is None:
+        return False
+    try:
+        done = subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", "HEAD",
+                               "@{u}"], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
+# --- the rules -----------------------------------------------------------------------------------
+
+def forces_push(args: list[str]) -> bool:
+    forced, skip = False, False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg == "--":
+            break
+        elif arg == "--force-with-lease" or arg.startswith("--force-with-lease="):
+            return False
+        elif arg == "--force":
+            forced = True
+        elif arg in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
+            skip = True
+        elif arg.startswith("-") and not arg.startswith("--"):
+            for letter in arg[1:]:
+                if letter == "o":
+                    break
+                forced = forced or letter == "f"
+    return forced
+
+
+def new_branch(subcommand: str, args: list[str]) -> str | None:
+    """The name of the branch this call creates, else None."""
+    if subcommand == "worktree":
+        if args[:1] != ["add"]:
+            return None
+        subcommand, args = "checkout", args[1:]
+    if subcommand in ("checkout", "switch"):
+        longs = ("--create", "--force-create") if subcommand == "switch" else ()
+        letters = "cC" if subcommand == "switch" else "bB"
+        for index, arg in enumerate(args):
+            if arg == "--":
+                return None
+            if arg in longs or (arg.startswith("-") and not arg.startswith("--")
+                                and arg[-1] in letters):
+                return args[index + 1] if index + 1 < len(args) else None
+            if arg.startswith(tuple(long + "=" for long in longs)):
+                return arg.partition("=")[2]
+    elif subcommand == "branch":
+        options = [arg for arg in args if arg.startswith("-")]
+        if all(arg in ("-f", "--force", "-t", "--track", "--no-track", "-q", "--quiet")
+               for arg in options):
+            names = [arg for arg in args if arg not in options]
+            return names[0] if names else None
+    return None
+
+
+def commit_subject(args: list[str]) -> str | None:
+    """The first line of the first `-m`/`--message`, None when absent or built by the shell."""
+    message = None
+    for index, arg in enumerate(args):
+        following = args[index + 1] if index + 1 < len(args) else None
+        if arg == "--":
+            break
+        if arg == "--message":
+            message = following
+        elif arg.startswith("--message="):
+            message = arg.partition("=")[2]
+        else:
+            cluster = re.match(r"-[aeinopqsvz]*m(.*)", arg, re.S)
+            if cluster:
+                message = cluster.group(1) or following
+        if message is not None:
+            break
+    if message is None or "$(" in message or "${" in message or "`" in message:
+        return None
+    return next((line.strip() for line in message.splitlines() if line.strip()), None)
+
+
+def matches_any(patterns, text: str) -> bool:
+    """True when `text` matches one pattern, or when the declaration cannot judge it."""
+    if not (isinstance(patterns, list) and patterns):
+        return True
+    try:
+        return any(re.search(pattern, text) for pattern in patterns)
+    except (re.error, TypeError):
+        return True
+
+
+def judge_git(call, found: dict) -> None:
+    subcommand, args, directory = call
+    if subcommand == "push" and forces_push(args):
+        found["deny"].append("`git push --force` overwrites the remote branch without checking "
+                             "what is there: use `git push --force-with-lease`.")
+    name = new_branch(subcommand, args)
+    if name and "$" not in name:
+        pattern = git_settings(directory).get("branchPattern")
+        if isinstance(pattern, str) and not matches_any([pattern], name):
+            found["warn"].append(f"the branch `{name}` is outside `shared.git.branchPattern` "
+                                 f"(`{pattern}`): cut it with `/quenching-git branch`.")
+    if subcommand == "commit":
+        subject = commit_subject(args)
+        if subject and not matches_any(git_settings(directory).get("subjectPatterns"), subject):
+            found["warn"].append(f"the subject {subject!r} matches none of "
+                                 "`shared.git.subjectPatterns`.")
+    rewrites = ((subcommand == "commit" and "--amend" in args)
+                or (subcommand == "rebase" and not set(args) & {
+                    "--abort", "--continue", "--skip", "--quit", "--edit-todo",
+                    "--show-current-patch"}))
+    if rewrites and published(directory):
+        found["warn"].append(f"`HEAD` is already published and `git {subcommand}` rewrites it: "
+                             "prefer a new commit.")
+
+
+def judge_background(tokens: list[str], found: dict) -> None:
+    loops, sleeps, bounded, detached = False, False, False, False
+    for words in segments(tokens):
+        program = command_words(words)
+        wrappers = words[:len(words) - len(program)]
+        loops = loops or "while" in wrappers or "until" in wrappers
+        detached = detached or "nohup" in wrappers
+        bounded = bounded or "timeout" in wrappers
+        sleeps = sleeps or program[:1] == ["sleep"]
+    last = next((token for token in reversed(tokens) if token.strip("\n;")), "")
+    ending = last.replace("\n", "").replace(";", "")
+    final = is_separator(last) and ending.endswith("&") and not ending.endswith(("&&", "|&"))
+    if detached or final or (loops and sleeps and not bounded):
+        found["warn"].append("this leaves a process or a loop that can outlive the command "
+                             "(`nohup`, a final `&`, or `while`/`until` with `sleep` and no "
+                             "`timeout`): run it in the foreground or bound it with `timeout`.")
+
+
+def judge_gh(args: list[str], directory, found: dict) -> None:
+    if args[:2] == ["pr", "merge"]:
+        if "--admin" in args:
+            found["deny"].append("`gh pr merge --admin` skips the branch protection and the "
+                                 "required checks: merge with `cq git pr merge`.")
+        else:
+            found["warn"].append("a raw `gh pr merge` skips `shared.ci.enforce`: merge with "
+                                 "`cq git pr merge`.")
+    elif args[:2] == ["pr", "create"]:
+        base = option_value(args[2:], "--base", "-B")
+        if base is None:
+            return
+        settings = git_settings(directory)
+        integration = settings.get("integrationBranch")
+        release = settings.get("releaseBranch") or "main"
+        branch = current_branch(directory)
+        if integration and base == release and branch and branch != integration:
+            found["deny"].append(f"a PR from `{branch}` targets `{integration}`, not `{release}`: "
+                                 f"only `/quenching-git promote` carries `{integration}` to "
+                                 f"`{release}`.")
+
+
+def judge(command: str, directory) -> dict:
+    """`{"deny": [...], "warn": [...]}` for one shell command run from `directory`."""
+    found: dict = {"deny": [], "warn": []}
+    tokens = tokens_of(command)
+    judge_background(tokens, found)
+    for words in segments(tokens):
+        words = command_words(without_redirects(words))
+        if words[:1] == ["cd"] and len(words) > 1:
+            directory = moved(directory, words[1])
+            continue
+        call = git_call(words, directory)
+        if call:
+            judge_git(call, found)
+        args = gh_call(words)
+        if args:
+            judge_gh(args, directory, found)
+    return found
+
+
+def event_of(raw: str) -> tuple[str | None, str | None]:
+    """The shell command and directory, from Claude's `tool_input` or Copilot's `toolArgs`."""
+    event = json.loads(raw)
+    args = event.get("tool_input")
+    if args is None:
+        args = event.get("toolArgs")
+        if isinstance(args, str):
+            args = json.loads(args)
+    command = args.get("command") if isinstance(args, dict) else None
+    directory = event.get("cwd")
+    return (command if isinstance(command, str) else None,
+            directory if isinstance(directory, str) and directory else os.getcwd())
+
+
+def decide(raw: str) -> dict:
+    if not FAST.search(raw):
+        return {}
+    try:
+        command, directory = event_of(raw)
+        if not command:
+            return {}
+        found = judge(command, directory)
+    except (ValueError, AttributeError):
+        return {}
+    denies, warns = list(dict.fromkeys(found["deny"])), list(dict.fromkeys(found["warn"]))
+    if not (denies or warns):
+        return {}
+    specific: dict = {"hookEventName": "PreToolUse"}
+    out: dict = {"hookSpecificOutput": specific}
+    if denies:
+        specific["permissionDecision"] = "deny"
+        specific["permissionDecisionReason"] = " ".join(denies)
+    if warns:
+        out["systemMessage"] = "; ".join(warns)
+        specific["additionalContext"] = " ".join(warns)
+    return out
+
+
+def main() -> None:
+    try:
+        out = decide(sys.stdin.read())
+    except Exception:
+        out = {}
+    print(json.dumps(out))
+
+
+if __name__ == "__main__":
+    main()

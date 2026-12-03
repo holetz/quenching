@@ -558,6 +558,8 @@
 
     ".agents/quenching/assets/hooks/guard-edits.py": "source",
 
+    ".agents/quenching/assets/hooks/guard-shell.py": "source",
+
     ".agents/quenching/assets/hooks/protect-branches.py": "source",
 
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
@@ -1290,7 +1292,9 @@
       "guard-edits",
       "adopt-worktree",
       "warn-hooks-inactive",
-      "warn-git-add-all"
+      "warn-git-add-all",
+      "guard-shell",
+      "scripts/hooks/guard-test-scope.py"
     ],
     "attribution": [],
     "command": [

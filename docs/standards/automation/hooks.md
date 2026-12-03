@@ -335,6 +335,18 @@ set by `git config` beforehand, a variable or an alias goes unseen — so it is 
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
 no frontmatter hook.
 
+**`guard-shell`.** `quenching-git` declares a rung-2 `PreToolUse` hook on the shell tools, running
+`assets/hooks/guard-shell.py`. It **denies** `git push --force`/`-f` without `--force-with-lease`,
+`gh pr merge --admin` and, in the integration flow, `gh pr create --base <release>` from any branch
+but the integration one. It **warns** on a raw `gh pr merge`, a branch created outside
+`shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
+`git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
+`shared.git.subjectPatterns`, and a loop left in the background (`nohup`, a final `&`, `while`/`until`
+with `sleep` and no `timeout`). Its `if` names `git *` and `gh pr *` for both shells, plus `*nohup *`,
+`*sleep *` and `*&` for `Bash`. Cost claim: every matching shell call × one regex and a tokenize
+inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
+reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
+
 **`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
 (`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
 (30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
@@ -392,6 +404,15 @@ returns the context that says the session is already isolated. **The side effect
 contract**: the VS Code agent host runs a `SessionStart` command for its effects and discards the
 answer, and the runner and the orchestrator detect the worktree from git, so adoption never depends
 on the message.
+
+**`guard-test-scope`.** This repository's own body, `scripts/hooks/guard-test-scope.py`, declared in
+`shared.dispatch.bodies` and never shipped: a rung-2 `PreToolUse` warn (never a block) on
+`scripts/verify_repo.sh` without a `QUENCHING_TEST_SCOPE` assignment and on `pytest` with no target,
+the narrowest test range `AGENTS.md` asks for. Its `if` names `*verify_repo.sh*` and `*pytest*` for
+`Bash` and `PowerShell`. It reads the command through the tokenizer of
+`quenching/assets/hooks/guard-shell.py`, so a quoted mention stays silent. Cost claim: every shell
+call matching one of those rules × one regex and, on a hit, one tokenize inside the dispatcher
+process; zero tokens on no-match and no process on any other call.
 
 **Before it, this repo wired no hook of its own.** It once wired the OKF checker itself, at rungs 2 and
 3, via a `hooks.json` shipped under this plugin's own `hooks/` — a `PostToolUse` hook matched to `Write|Edit` and a
