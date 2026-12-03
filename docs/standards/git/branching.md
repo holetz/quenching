@@ -2,9 +2,9 @@
 type: standard
 title: Branch flow — trunk or integration, PR onto the base, deliberate release
 description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with no cadence, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
-resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
+resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-11-29
+timestamp: 2026-12-03
 audience: both
 authority: current
 source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); lineage in ADR 0004
@@ -49,7 +49,10 @@ Nothing records a spec's later arrival on `main`.
 All work enters its base through a pull request: `/quenching-git pr-create` opens it against the
 spec's `branch.base`, else the resolved base, and human review lives in the PR. There is no local
 merge of specs. The two long-lived branches move only by a merged PR — `/quenching-git push` refuses
-both.
+both, and where `shared.git.protectBranches` is on, as in this repository, the git hooks refuse a
+direct commit or push to them from any client
+([hooks.md](../automation/hooks.md) §The branch protection githooks). The release is the one direct
+write to the primary, declared by `QUENCHING_RELEASE=1`.
 
 ## The promote carries the integration branch to the primary
 

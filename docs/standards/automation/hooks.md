@@ -2,7 +2,7 @@
 type: standard
 title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
-resource: .claude/settings.json, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
+resource: .claude/settings.json, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
 timestamp: 2026-12-03
 audience: both
@@ -118,6 +118,34 @@ Comment lines and everything past the scissors line are not the message, so the 
 `git commit --verbose` is never judged. The body runs under `python3 -I` and imports nothing of
 `cq`. It fails open: an invalid pattern or value skips the pattern check with a warning, and an
 unreadable configuration or an interpreter that cannot run it lets the commit through.
+
+## The branch protection githooks
+
+<!-- rules -->
+
+**A long-lived branch is guarded where every client writes it.** `/quenching-git push` refuses one,
+but a plain `git push` or a local commit never passes through it. `cq deploy` ships the guard as
+`assets/hooks/protect-branches.py`, run by the shipped `pre-commit` and `pre-push` after the
+identity check. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
+the leak scan and then the shipped ones.
+
+It judges only where `shared.git.protectBranches` is `true`
+([plugin-configuration.md](../workflows/plugin-configuration.md)). Then:
+
+- `pre-commit` refuses a commit while `HEAD` is the integration branch, the release branch or the
+  spec store branch `quenching`; a detached `HEAD` is not judged;
+- `pre-push` refuses a ref line that updates or deletes `refs/heads/<integration>` or
+  `refs/heads/<release>`; tags and every other ref pass;
+- `QUENCHING_RELEASE=1` lets the release branch through, and no other. `cq specs release` exports it
+  to its commit and tag, and the `release` skill declares it on the push of the primary;
+- `cq`'s own store writes use `commit-tree` and `push --no-verify`, so they reach no hook and need
+  no exemption.
+
+The release branch is `shared.git.releaseBranch`, else `origin/HEAD`, else `main`. It and `HEAD` are
+read from the git directory's files and the configuration from the repository file, with no process
+and no import of `cq`. It fails open: a value that is not a boolean, an unreadable configuration or
+an interpreter that cannot run it lets the operation through. It is a local boundary, not the
+host's branch protection: `--no-verify` and a clone without `core.hooksPath` pass it.
 
 ## `if`, `args` and `mcp_tool` on the two harnesses
 

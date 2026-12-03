@@ -325,8 +325,11 @@ class TheCeiling(SlotRepo):
     def test_wait_times_out_to_needs_human(self):
         for n in range(1, 4):
             self.run_verb("acquire", branch=f"plan/{n}-x")
-        with mock.patch.object(slots.time, "sleep"), \
-                mock.patch.object(slots.time, "monotonic", side_effect=[0, 0, 61, 61, 61]):
+        # The module's own clock, never the process one: another thread reading it would eat
+        # the sequence.
+        clock = mock.Mock(wraps=slots.time, sleep=mock.Mock(),
+                          monotonic=mock.Mock(side_effect=[0, 0, 61, 61, 61]))
+        with mock.patch.object(slots, "time", clock):
             code, out = self.run_verb("acquire", branch="plan/9-new", wait=True,
                                       timeout_minutes=1)
         self.assertEqual(code, 2)
