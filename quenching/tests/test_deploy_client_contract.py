@@ -38,7 +38,8 @@ HANDLERS = {
     "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
                    "Bash(gh pr *)": DENY, "Bash(*cq git *)": DENY,
                    "PowerShell(gh pr *)": DENY, "PowerShell(*cq git *)": DENY, **EDITS},
-    "SessionStart": {None: ["adopt-worktree"]},
+    "SessionStart": {None: ["adopt-worktree", "spec-pointer"]},
+    "SubagentStop": {None: ["report-check"]},
 }
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.
 EXPANSIVE = re.compile(r'[$`"]')

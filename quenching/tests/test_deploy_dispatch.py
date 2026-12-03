@@ -98,7 +98,8 @@ class Dispatch(unittest.TestCase):
         code, payload = self.deploy("--write")
         self.assertEqual(0, code, payload)
         hooks = self.entries()
-        self.assertEqual({"PreToolUse", "SessionStart"}, {event for event, _, _ in hooks})
+        self.assertEqual({"PreToolUse", "SessionStart", "SubagentStop"},
+                         {event for event, _, _ in hooks})
         # With no `if` of its own, the body gets the pair's unfiltered handler.
         pre = hooks[("PreToolUse", SHELLS, None)]
         self.assertTrue(pre["command"].endswith(f'" --deadline=25 {BODY}'), pre["command"])
