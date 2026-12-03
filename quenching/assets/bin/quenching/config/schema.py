@@ -359,7 +359,7 @@ _k("shared.mcp", "object", None, "ops", "project", "cq deploy",
    ("Registro do MCP", "Sobrescreve o mount e o prefixo de Python do servidor MCP que o deploy sempre registra; edite no arquivo."))
 
 _k("shared.dispatch", "object", None, "ops", "project", "cq deploy",
-   ("Hook dispatcher", "The PreToolUse timeout of the hook dispatcher and the repository's own hook bodies it runs in the same process, each with an optional `if` list of permission rules; edit in the file."),
+   ("Hook dispatcher", "The PreToolUse timeout of the hook dispatcher and the repository's own hook bodies it runs in the same process (PreToolUse, PostToolUse, SessionStart, Stop or SubagentStop), each with an optional `if` list of permission rules; edit in the file."),
    ("Despachante de hooks", "O timeout do PreToolUse do despachante de hooks e os corpos de hook do próprio repositório que ele roda no mesmo processo, cada um com uma lista `if` opcional de regras de permissão; edite no arquivo."))
 
 _k("shared.projections", "strings", [], "ops", "project", "cq deploy",

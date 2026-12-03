@@ -112,6 +112,21 @@ class Dispatch(unittest.TestCase):
         self.assertFalse((self.target / ".agents/quenching/assets/hooks/deny-rm.py").exists())
         self.assertEqual([], self.deploy("--check")[1]["changes"])
 
+    def test_the_end_of_turn_events_get_a_handler_each(self):
+        self.configure({"bodies": [
+            {"path": BODY, "event": "PostToolUse", "matcher": "Edit|Write"},
+            {"path": BODY, "event": "Stop", "matcher": ".*"},
+            {"path": BODY, "event": "SubagentStop", "matcher": "quenching-spec-runner"}]})
+        code, payload = self.deploy("--write")
+        self.assertEqual(0, code, payload)
+        hooks = self.entries()
+        for event, matcher in (("PostToolUse", "Edit|Write"), ("Stop", ".*"),
+                               ("SubagentStop", "quenching-spec-runner")):
+            with self.subTest(event=event):
+                self.assertTrue(hooks[(event, matcher, None)]["command"].endswith(
+                    f'" --deadline=25 {BODY}'))
+        self.assertEqual([], self.deploy("--check")[1]["changes"])
+
     def test_a_path_that_leaves_the_repository_is_refused_before_anything_is_written(self):
         for path in ("../outside.py", "/etc/x.py", "a/../../x.py", "C:/x.py", "a b.py",
                      "tools/x.sh"):
@@ -151,7 +166,9 @@ class Dispatch(unittest.TestCase):
 
     def test_a_bad_event_timeout_or_key_is_refused(self):
         for dispatch in ({"timeout": 3}, {"timeout": True}, {"other": 1}, {"bodies": {}},
-                         {"bodies": [{"path": BODY, "event": "Stop", "matcher": "x"}]},
+                         {"bodies": [{"path": BODY, "event": "Bogus", "matcher": "x"}]},
+                         {"bodies": [{"path": BODY, "event": "Stop", "matcher": "x",
+                                      "if": ["Bash(git *)"]}]},
                          {"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": ""}]},
                          {"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": "x",
                                       "timeout": 2}]}):
