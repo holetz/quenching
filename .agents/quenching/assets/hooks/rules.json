@@ -1,0 +1,73 @@
+{
+  "constants": {
+    "agents": "claude|anthropic|copilot|openai|codex|opencode",
+    "noreply": "anthropic|openai",
+    "optOuts": [
+      "QUENCHING_ALLOW_AGENT_COAUTHOR",
+      "QUENCHING_ALLOW_CLAUDE_COAUTHOR"
+    ],
+    "planBranch": "plan/\\d+-.+",
+    "releaseExempt": "QUENCHING_RELEASE",
+    "storeBranch": "quenching",
+    "subjectLimit": 72
+  },
+  "generated": {
+    "files": [
+      ".claude/agents/quenching-spec-orchestrator.md",
+      ".claude/agents/quenching-spec-reviewer.md",
+      ".claude/agents/quenching-spec-runner.md",
+      ".claude/agents/quenching-spec-scout.md",
+      ".claude/agents/quenching-spec-verifier.md",
+      ".claude/rules/command-fork.md",
+      ".claude/rules/import-memory-models.md",
+      ".claude/skills/.generated-files.json",
+      ".github/agents/quenching-spec-orchestrator.agent.md",
+      ".github/agents/quenching-spec-reviewer.agent.md",
+      ".github/agents/quenching-spec-runner.agent.md",
+      ".github/agents/quenching-spec-scout.agent.md",
+      ".github/agents/quenching-spec-verifier.agent.md",
+      ".github/instructions/command-fork.instructions.md",
+      ".github/instructions/import-memory-models.instructions.md",
+      ".github/workflows/copilot-setup-steps.yml",
+      ".opencode/agents/quenching-spec-orchestrator.md",
+      ".opencode/agents/quenching-spec-reviewer.md",
+      ".opencode/agents/quenching-spec-runner.md",
+      ".opencode/agents/quenching-spec-scout.md",
+      ".opencode/agents/quenching-spec-verifier.md"
+    ],
+    "prefixes": [
+      ".agents/quenching/",
+      ".agents/skills/quenching-align/",
+      ".agents/skills/quenching-components/",
+      ".agents/skills/quenching-git/",
+      ".agents/skills/quenching-knowledge/",
+      ".agents/skills/quenching-specs/",
+      ".claude/skills/commands-tighten/",
+      ".claude/skills/quenching-align/",
+      ".claude/skills/quenching-components/",
+      ".claude/skills/quenching-git/",
+      ".claude/skills/quenching-knowledge/",
+      ".claude/skills/quenching-specs/",
+      ".claude/skills/references-tighten/",
+      ".claude/skills/release/",
+      ".claude/skills/skill-map/"
+    ]
+  },
+  "git": {
+    "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$",
+    "integrationBranch": "develop",
+    "protectBranches": true,
+    "releaseBranch": "main",
+    "subjectPatterns": [
+      "^plan/[0-9]+(-[a-z0-9-]+)?: [0-9]+(\\.[0-9]+)* \\S",
+      "^plan/[0-9]+(-[a-z0-9-]+)?: merge \\([a-z-]+\\)$",
+      "^plan/[0-9]+(-[a-z0-9-]+)?: record \\S",
+      "^plan/[0-9]+(-[a-z0-9-]+)?: conclude [a-z]+: \\S",
+      "^release: \\S",
+      "^Merge ",
+      "^Revert \"",
+      "^(?!plan/)(?![A-Za-z]+(\\([^)]*\\))?!?: )[A-Z\u00c0-\u00de].*[^.\\s]$"
+    ]
+  },
+  "version": 1
+}

@@ -363,6 +363,27 @@ with `sleep` and no `timeout`). Its `if` names `git *` and `gh pr *` for both sh
 inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
 
+<a id="the-declarative-rules"></a>
+**The declarative rules.** The rules the hook bodies judge by live in one generated file, never in
+a body: `cq deploy` writes `rules.json` beside the dispatcher, in the payload's `assets/hooks/`
+(`version`, `constants`, `git`, `generated`). `constants` holds what the bodies used to carry — the
+agents whose co-authorship is refused, their `noreply` domains, the opt-out variables, the `plan/`
+branch pattern, the subject length limit, the spec-store branch and the release opt-out variable;
+`git` holds the `shared.git` keys `subjectPatterns`, `branchPattern`, `protectBranches`,
+`integrationBranch` and `releaseBranch`, resolved from the repository's configuration (the legacy
+`.claude/quenching.json` wins while it exists); `generated` is the surface `guard-edits` protects.
+The Python bodies read it through `hooks/_rules.py` and the TypeScript plugin reads the same file, so
+the two engines cannot diverge. Two consequences: a change to `shared.git` takes effect at the next
+`cq deploy --write`, and `cq deploy --check` reports the divergence until then; without `rules.json`
+(or with one that does not parse) a body fails open and prints `{}`, and the git hooks judge nothing.
+
+The conformance corpus is `quenching/tests/fixtures/hooks/cases.json`: each case names a body, an
+input event, the `rules.json` it runs under and the expected decision (`allow`, `warn` or `deny`,
+with a fragment of the message). The Python tests run every case through the body's `decide`; the
+TypeScript engine runs the same file. **Cost.** The reader loads the file at most once per process and
+only when a decision needs a rule, so a call that matches nothing reads no file and starts no process;
+`test_hook_rules_cost.py` asserts it.
+
 **`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
 (`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
 (30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
@@ -378,15 +399,15 @@ in the current one. The root judged is the **edited file's** (first ancestor car
 session in the primary checkout that edits a sibling slot is judged by that slot, and the reason
 cites only the root-relative path.
 
-The generated surface is not recomputed per call: `cq deploy` writes
-the `guard-edits.json` sidecar beside the hook body from the tree it generates — the payload and each
-generated or bridged skill folder as prefixes, every other generated file by exact path. A
+The generated surface is not recomputed per call: `cq deploy` writes it as the `generated` key of
+[`rules.json`](#the-declarative-rules) beside the hook body, from the tree it generates — the payload
+and each generated or bridged skill folder as prefixes, every other generated file by exact path. A
 hand-written skill, agent or rule, the seeds, the bootstrap files and the merged
-`.claude/settings.json` are not listed; with no sidecar nothing on the surface is denied.
+`.claude/settings.json` are not listed; with no `rules.json` nothing on the surface is denied.
 
 It declares **no `if`**: two of its checks depend on the session, not on the path — the denial of
 an edit that escapes into the primary checkout and the ephemeral-write warning — so a path filter
-would hide them. Cost claim: every edit × one dispatcher process and a read of the sidecar plus,
+would hide them. Cost claim: every edit × one dispatcher process and one read of `rules.json` plus,
 in a worktree, one marker file, zero tokens on no-match. Like any hook, it is not a boundary: a
 shell redirect writes the same file unseen.
 

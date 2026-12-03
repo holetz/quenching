@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 
+from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: F401  (temp root and git isolation)
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -40,10 +41,7 @@ class Repository(unittest.TestCase):
         self.declare(self.settings)
 
     def declare(self, settings):
-        home = self.root / ".agents"
-        home.mkdir(exist_ok=True)
-        (home / "quenching.json").write_text(json.dumps({"shared": {"git": settings}}),
-                                             encoding="utf-8")
+        install(self.root, git=settings)
 
     def assertDenied(self, command, text, cwd=None):
         out = run(command, cwd or self.root)

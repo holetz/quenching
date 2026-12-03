@@ -2,7 +2,6 @@
 against `shared.git.subjectPatterns`."""
 from __future__ import annotations
 
-import json
 import os
 import pathlib
 import subprocess
@@ -10,6 +9,7 @@ import sys
 import tempfile
 import unittest
 
+from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: F401
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -31,8 +31,7 @@ class CommitMsg(unittest.TestCase):
         (git or self.root / ".git").joinpath("HEAD").write_text(f"ref: refs/heads/{branch}\n")
 
     def declare(self, patterns):
-        shared = {} if patterns is None else {"git": {"subjectPatterns": patterns}}
-        (self.root / ".agents" / "quenching.json").write_text(json.dumps({"shared": shared}))
+        install(self.root, git={} if patterns is None else {"subjectPatterns": patterns})
 
     def run_hook(self, message: str, **env) -> subprocess.CompletedProcess:
         path = self.root / "MESSAGE"
@@ -54,7 +53,7 @@ class CommitMsg(unittest.TestCase):
     def test_without_the_key_nothing_is_judged(self):
         self.declare(None)
         self.assertEqual("", self.assert_passes("anything\n\nCo-Authored-By: Claude <x@y>\n"))
-        (self.root / ".agents" / "quenching.json").unlink()
+        (self.root / rules.PATH).unlink()
         self.assert_passes("anything\n")
 
     def test_the_subject_must_match_one_pattern(self):
@@ -103,7 +102,7 @@ class CommitMsg(unittest.TestCase):
         self.assert_refused("plan/9-z: 1.1 x\n", "on branch")
 
     def test_an_unreadable_configuration_fails_open(self):
-        (self.root / ".agents" / "quenching.json").write_text("{")
+        (self.root / rules.PATH).write_text("{")
         self.assertIn("not judged", self.assert_passes("anything\n"))
 
 

@@ -25,6 +25,7 @@ from quenching.deploy import settings  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import _paths  # noqa: E402,F401
+from _hook_rules import install  # noqa: E402
 
 BODIES = ("deny-claude-coauthor", "warn-git-add-all", "guard-edits")
 HOOKS = PLUGIN_ROOT / "assets" / "hooks"
@@ -53,10 +54,9 @@ class HookPrefix(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.target = self.tmp / "project"
         (self.target / ".agents" / "quenching" / "assets" / "hooks").mkdir(parents=True)
-        for name in ("dispatch", *BODIES):
+        for name in ("dispatch", "_rules", *BODIES):
             shutil.copy(HOOKS / f"{name}.py", self.target / ".agents" / "quenching" / "assets" / "hooks")
-        (self.target / ".agents" / "quenching" / "assets" / "hooks" / "guard-edits.json").write_text(
-            '{"files": [".claude/rules/x.md"], "prefixes": []}', encoding="utf-8")
+        install(self.target, generated={"files": [".claude/rules/x.md"], "prefixes": []})
         subprocess.run(["git", "-C", str(self.target), "init", "-q"], check=True,
                        capture_output=True)
         self.command = settings.dispatch_command(list(BODIES), prefix=[sys.executable])

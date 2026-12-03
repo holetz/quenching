@@ -15,14 +15,11 @@ lets the operation through.
 Runs as `python3 -I protect-branches.py pre-commit|pre-push` from the worktree root, as git runs
 the hook (`pre-push` reads git's ref lines on stdin), and imports nothing of `cq`.
 """
-import json
+import importlib.util
 import os
 import sys
 
 KEY = "shared.git.protectBranches"
-CONFIGS = (os.path.join(".claude", "quenching.json"), os.path.join(".agents", "quenching.json"))
-STORE = "quenching"
-EXEMPT = "QUENCHING_RELEASE"
 HEADS = "refs/heads/"
 
 
@@ -30,24 +27,31 @@ def warn(text: str) -> None:
     sys.stderr.write(f"protect-branches: warning: {text}\n")
 
 
+def _rules():
+    """`_rules.py` beside this body, loaded once per process by path."""
+    module = sys.modules.get("quenching_hook_rules")
+    if module is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_rules.py")
+        spec = importlib.util.spec_from_file_location("quenching_hook_rules", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules["quenching_hook_rules"] = module
+    return module
+
+
 def declared(root: str) -> dict | None:
-    """The repository's `shared.git` block where it turns protection on (the legacy home wins
-    while it exists)."""
-    for name in CONFIGS:
-        path = os.path.join(root, name)
-        if os.path.isfile(path):
-            with open(path, encoding="utf-8-sig") as handle:
-                document = json.load(handle)
-            shared = document.get("shared") if isinstance(document, dict) else None
-            git = shared.get("git") if isinstance(shared, dict) else None
-            value = git.get("protectBranches") if isinstance(git, dict) else None
-            if value is None or value is False:
-                return None
-            if value is not True:
-                warn(f"{KEY} is not a boolean; no branch is protected")
-                return None
-            return git
-    return None
+    """The repository's `shared.git` block, as `rules.json` resolved it, where it turns protection
+    on."""
+    block = _rules().git(root)
+    if _rules().unreadable():
+        warn("rules.json is unreadable; the branches were not judged")
+    value = block.get("protectBranches")
+    if value is None or value is False:
+        return None
+    if value is not True:
+        warn(f"{KEY} is not a boolean; no branch is protected")
+        return None
+    return block
 
 
 def first_line(path: str) -> str:
@@ -89,13 +93,13 @@ def branches(root: str, block: dict) -> tuple[str | None, str]:
     return pick("integrationBranch"), release
 
 
-def refused(branch: str, integration: str | None, release: str) -> str | None:
+def refused(branch: str, integration: str | None, release: str, exempt: str) -> str | None:
     """Why `branch` takes no direct write, or None when it does."""
     if branch == integration:
         return f"{branch!r} is the integration branch: it moves only by pull request"
-    if branch == release and os.environ.get(EXEMPT) != "1":
+    if branch == release and os.environ.get(exempt) != "1":
         return (f"{branch!r} is the release branch: it moves only by pull request "
-                f"(a release sets {EXEMPT}=1)")
+                f"(a release sets {exempt}=1)")
     return None
 
 
@@ -104,19 +108,21 @@ def judge(root: str, mode: str, lines: str) -> list[str]:
     if block is None:
         return []
     integration, release = branches(root, block)
+    constants = _rules().constants(root)
+    store, exempt = constants["storeBranch"], constants["releaseExempt"]
     if mode == "pre-commit":
         branch = symref(os.path.join(git_dir(root), "HEAD"), HEADS)
         if branch is None:
             return []  # detached: a rebase or a bisect writes no branch
-        if branch == STORE:
+        if branch == store:
             return [f"{branch!r} is the spec store branch: only cq writes it"]
-        found = refused(branch, integration, release)
+        found = refused(branch, integration, release, exempt)
         return [found] if found else []
     found = []
     for line in lines.splitlines():
         parts = line.split()
         if len(parts) == 4 and parts[2].startswith(HEADS):
-            why = refused(parts[2][len(HEADS):], integration, release)
+            why = refused(parts[2][len(HEADS):], integration, release, exempt)
             if why:
                 found.append(why)
     return found

@@ -166,6 +166,8 @@
 
     ".agents/quenching/assets/bin/quenching/deploy/mcpfiles.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/deploy/rules.py": "source",
+
     ".agents/quenching/assets/bin/quenching/deploy/settings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/deploy/translate.py": "source",
@@ -546,6 +548,8 @@
 
     ".agents/quenching/assets/githooks/pre-push": "source",
 
+    ".agents/quenching/assets/hooks/_rules.py": "source",
+
     ".agents/quenching/assets/hooks/adopt-worktree.py": "source",
 
     ".agents/quenching/assets/hooks/commit-msg.py": "source",
@@ -554,8 +558,6 @@
 
     ".agents/quenching/assets/hooks/dispatch.py": "source",
 
-    ".agents/quenching/assets/hooks/guard-edits.json": "source",
-
     ".agents/quenching/assets/hooks/guard-edits.py": "source",
 
     ".agents/quenching/assets/hooks/guard-shell.py": "source",
@@ -563,6 +565,8 @@
     ".agents/quenching/assets/hooks/protect-branches.py": "source",
 
     ".agents/quenching/assets/hooks/report-check.py": "source",
+
+    ".agents/quenching/assets/hooks/rules.json": "source",
 
     ".agents/quenching/assets/hooks/spec-pointer.py": "source",
 
