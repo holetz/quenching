@@ -356,15 +356,28 @@ generated or bridged skill folder as prefixes, every other generated file by exa
 hand-written skill, agent or rule, the seeds, the bootstrap files and the merged
 `.claude/settings.json` are not listed; with no sidecar nothing on the surface is denied.
 
-Its `if` names `Edit(...)` and `Write(...)` for `//**/.agents/**`, `//**/.claude/**`,
-`//**/.opencode/**`, `//**/.github/**`, `//**/.specs/**` and `//**/quenching/skills/**`: measured on
-Claude Code 2.1.335, an `Edit(path)` rule does not fire for the `Write` tool, and `//**/` matches
-outside the working directory. `MultiEdit` and `NotebookEdit` have no rule of their own, so Claude
-Code starts no handler for them; a harness without `if` hands them to the body. A harness that also
-ignored the matcher reaches it with every tool, so the body lets a non-editing tool through. Cost
-claim: every edit matching one rule × one dispatcher process and a read of the sidecar, zero tokens
-on no-match; any other edit starts no process. Like every `if`, it is not a boundary: a shell
-redirect writes the same file unseen.
+It declares **no `if`**: two of its checks depend on the session, not on the path — the denial of
+an edit that escapes into the primary checkout and the ephemeral-write warning — so a path filter
+would hide them. Cost claim: every edit × one dispatcher process and a read of the sidecar plus,
+in a worktree, one marker file, zero tokens on no-match. Like any hook, it is not a boundary: a
+shell redirect writes the same file unseen.
+
+**The primary-checkout guard.** `adopt-worktree` writes the primary checkout's path into
+the file `quenching-primary` in the git dir of a linked worktree. When that marker exists, `guard-edits` denies an
+Edit/Write whose resolved path is inside the primary and outside the session's worktree; without the
+marker nothing changes. The reason cites no absolute path. A deliberate write to the primary uses
+`git -C`, which the guard does not read.
+
+**The ephemeral-write warning.** A `Write` outside the session's root, outside any repository and
+outside a `scratchpad` directory is **warned, never blocked**, with a constant message citing
+[ephemeral-writes.md](../agents/ephemeral-writes.md).
+
+**`warn-hooks-inactive`.** A second `SessionStart` body of `quenching-specs`, same sources and timeout.
+It reads `core.hooksPath` from the text of the common `.git/config` (no process) and, when the
+repository ships `.agents/quenching/assets/githooks` and the key is absent, returns a constant
+`additionalContext` with the activation command (`git config core.hooksPath
+.agents/quenching/assets/githooks`); otherwise `{}`. It reads only the local config, so a key set
+globally still warns. It forces nothing: the key is a per-machine choice.
 
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second

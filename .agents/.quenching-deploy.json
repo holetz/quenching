@@ -562,6 +562,8 @@
 
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
+    ".agents/quenching/assets/hooks/warn-hooks-inactive.py": "source",
+
     ".agents/quenching/assets/knowledge/assets/glossary-abbreviations.txt": "source",
 
     ".agents/quenching/assets/knowledge/catalog/index.md": "source",
@@ -1287,6 +1289,7 @@
       "deny-claude-coauthor",
       "guard-edits",
       "adopt-worktree",
+      "warn-hooks-inactive",
       "warn-git-add-all"
     ],
     "attribution": [],

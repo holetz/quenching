@@ -4,6 +4,8 @@ It denies, with the reason:
 * a path on the generated surface: what `cq deploy` writes, as listed in the sidecar
   `guard-edits.json` the deploy leaves beside this body. No sidecar, nothing is denied;
 * a path under `.specs/` while the repository declares `backend: git`;
+* in a linked worktree that carries the primary-checkout marker `adopt-worktree` writes in its git
+  dir, a path inside the primary checkout and outside the session's worktree;
 * `context: fork` introduced in a plugin skill source, outside `FORK_ALLOWED`;
 * a `haiku` model introduced in the import-memory sources;
 * content that introduces a match of a generic leak pattern (a provider token, a private key, a tax
@@ -14,6 +16,9 @@ It denies, with the reason:
 "Introduced" means the resulting text holds more occurrences than the current one. The root judged
 is the edited file's own (the first ancestor carrying `.git`), not the process's: one session edits
 sibling worktrees. Reasons name only the root-relative path.
+
+It also warns, without blocking, when a `Write` lands outside the session's root, outside any
+repository and outside a scratchpad: the constant message cites `ephemeral-writes.md`.
 
 Reads Claude's `tool_input` and Copilot's `toolArgs` (an object or JSON text). Runs under Claude
 Code and the GitHub Copilot harness; a harness that ignores the matcher reaches the body with every
@@ -48,6 +53,15 @@ CONTENT_KEYS = ("content", "file_text", "new_source")
 OLD_KEYS = ("old_string", "oldString", "old_str")
 NEW_KEYS = ("new_string", "newString", "new_str")
 FRAGMENT_KEYS = ("code", "newCode", "insert_text", *NEW_KEYS)
+PRIMARY_MARKER = "quenching-primary"
+WRITE_TOOLS = frozenset(("Write", "create", "create_file", "createFile"))
+PRIMARY_REASON = ("quenching: this session works in a linked worktree and this path is in the "
+                  "primary checkout, outside it. Edit the same relative path inside the "
+                  "worktree; a deliberate write to the primary goes through `git -C`.")
+EPHEMERAL_WARNING = ("quenching: this file is written outside the project and outside the session "
+                     "scratchpad. A file that can be remade belongs in the session scratchpad, "
+                     "else in the declared durable-ignored area: see "
+                     "/docs/standards/agents/ephemeral-writes.md")
 
 
 def _leak_patterns():
@@ -248,6 +262,48 @@ def base_of(event: dict) -> str:
     return root_of(os.path.join(os.getcwd(), "_")) or os.getcwd()
 
 
+def _git_dir(root: str) -> str | None:
+    """The git dir of a checkout: `.git` itself, or the one a linked worktree's `.git` file names."""
+    dot = os.path.join(root, ".git")
+    if os.path.isdir(dot):
+        return dot
+    text = _read(dot)
+    if text is None or not text.startswith("gitdir:"):
+        return None
+    return os.path.normpath(os.path.join(root, text[len("gitdir:"):].strip()))
+
+
+def _inside(path: str, root: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.normcase(path), os.path.normcase(root)]) == os.path.normcase(root)
+    except ValueError:
+        return False
+
+
+def primary_of(session_root: str) -> str | None:
+    """The primary checkout `adopt-worktree` recorded for this linked worktree, or None."""
+    git_dir = _git_dir(session_root)
+    text = _read(os.path.join(git_dir, PRIMARY_MARKER)) if git_dir else None
+    return text.strip() or None if text is not None else None
+
+
+def escapes_to_primary(session_root: str | None, path: str) -> bool:
+    primary = primary_of(session_root) if session_root else None
+    if not primary:
+        return False
+    real, home, main = (os.path.realpath(item) for item in (path, session_root, primary))
+    return _inside(real, main) and not _inside(real, home)
+
+
+def ephemeral(session_root: str | None, path: str) -> bool:
+    """A write outside the session's root, outside any repository and outside a scratchpad."""
+    if session_root and _inside(os.path.realpath(path), os.path.realpath(session_root)):
+        return False
+    if root_of(path) is not None:
+        return False
+    return "scratchpad" not in os.path.normcase(path).replace("\\", "/").split("/")
+
+
 def decide(raw: str) -> dict:
     event = json.loads(raw)
     tool = event.get("tool_name") or event.get("toolName")
@@ -257,12 +313,20 @@ def decide(raw: str) -> dict:
     if not isinstance(args, dict) or args.get("command") == "view":
         return {}
     base = base_of(event)
+    session_root = root_of(os.path.join(base, "_"))
+    warn = False
     for path, change in changes_of(args):
-        reason = judge(os.path.normpath(os.path.join(base, path)), change)
+        path = os.path.normpath(os.path.join(base, path))
+        reason = (PRIMARY_REASON if escapes_to_primary(session_root, path) else None) or judge(path, change)
         if reason:
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                            "permissionDecision": "deny",
                                            "permissionDecisionReason": reason}}
+        warn = warn or (tool in WRITE_TOOLS and ephemeral(session_root, path))
+    if warn:
+        return {"systemMessage": EPHEMERAL_WARNING,
+                "hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                       "additionalContext": EPHEMERAL_WARNING}}
     return {}
 
 
