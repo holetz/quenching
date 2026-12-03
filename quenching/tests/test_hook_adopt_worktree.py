@@ -56,6 +56,20 @@ class TheAdoptionContext(unittest.TestCase):
         self.assertIn("main", inner["additionalContext"])
         self.assertIn("Do not cut another worktree", inner["additionalContext"])
 
+    def test_a_worktree_outside_the_pool_adds_the_warning_with_the_right_flow(self):
+        fake_cq(self.root, {**ADOPTED, "worktree": "/tmp/scratch/wt", "outsidePool": True})
+        context = run({"cwd": str(self.root)})["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("/tmp/scratch/wt is outside the quenching slot pool", context)
+        self.assertIn("/quenching-git branch", context)
+        self.assertIn("cq git worktree acquire", context)
+
+    def test_a_worktree_inside_the_pool_or_the_harness_folder_has_no_warning(self):
+        for extra in ({"outsidePool": False}, {}):
+            with self.subTest(extra=extra):
+                fake_cq(self.root, {**ADOPTED, **extra})
+                context = run({"cwd": str(self.root)})["hookSpecificOutput"]["additionalContext"]
+                self.assertNotIn("outside the quenching slot pool", context)
+
     def test_every_payload_spelling_of_the_session_directory_is_read(self):
         fake_cq(self.root, ADOPTED)
         for payload in ({"workingDirectory": str(self.root)},

@@ -65,12 +65,18 @@ def _cq(cwd: str) -> str | None:
 def _context(payload: dict) -> str:
     branch = payload.get("branch") or "(detached)"
     base = payload.get("base") or "main"
+    warning = (
+        f" Warning: {payload['worktree']} is outside the quenching slot pool "
+        f"(`<repo>-slot-N`) and outside `<repo>.worktrees/`: it has no slot lock and no "
+        f"`branch:` record. Do not cut more worktrees here; take a slot for spec work with "
+        f"`/quenching-git branch` (`cq git worktree acquire`)."
+        if payload.get("outsidePool") else "")
     return (
         f"quenching: this session already stands in the linked worktree {payload['worktree']} "
         f"on branch {branch}, cut before the session started. Do not cut another worktree and do "
         f"not acquire a slot for it: adopt this checkout. Its declared shared paths and "
         f"regenerable directories are linked, and any declared `worktreeSetup` has run. When a "
-        f"spec starts here, stamp `branch: {{base: {base}, work: {branch}}}`."
+        f"spec starts here, stamp `branch: {{base: {base}, work: {branch}}}`." + warning
     )
 
 
