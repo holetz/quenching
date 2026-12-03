@@ -359,7 +359,7 @@ in a worktree, one marker file, zero tokens on no-match. Like any hook, it is no
 shell redirect writes the same file unseen.
 
 **The primary-checkout guard.** `adopt-worktree` writes the primary checkout's path into
-`<git-dir>/quenching-primary` of a linked worktree. When that marker exists, `guard-edits` denies an
+the file `quenching-primary` in the git dir of a linked worktree. When that marker exists, `guard-edits` denies an
 Edit/Write whose resolved path is inside the primary and outside the session's worktree; without the
 marker nothing changes. The reason cites no absolute path. A deliberate write to the primary uses
 `git -C`, which the guard does not read.
