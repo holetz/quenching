@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
-import { GITHOOKS, MAX_TIMEOUT_MS, guard, register, type GuardContext, type PermissionEvaluation, type ShellCreate } from "../src/guard.ts"
+import {
+  GITHOOKS, MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
+  type PermissionEvaluation, type ShellCreate,
+} from "../src/guard.ts"
 import { disk, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 
@@ -153,15 +156,97 @@ describe("a shell", () => {
   })
 })
 
+function recorder(): { host: Host; permissions: any[]; entries: Map<string, string> } {
+  const permissions: any[] = []
+  const entries = new Map<string, string>()
+  return {
+    permissions, entries,
+    host: {
+      permissions: async (sessionID, rules) => void permissions.push({ sessionID, rules }),
+      instruction: async (_sessionID, key, value) => void (value === null ? entries.delete(key) : entries.set(key, value)),
+    },
+  }
+}
+
+describe("a sessão", () => {
+  it("nega a edição no checkout primário numa worktree adotada e deixa a própria worktree", async () => {
+    const primary = repo("primary")
+    const worktree = repo("worktree")
+    writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+    const { host, permissions } = recorder()
+    const wired = guard(environment(), worktree, undefined, host)
+    const outside = evaluation("edit", { resources: [join(primary, "src/a.ts")] })
+    await wired.evaluate(outside)
+    expect(outside.effect).toBe("deny")
+    expect(outside.message).toContain("primary checkout")
+    const own = evaluation("edit", { resources: [join(worktree, "src/a.ts")] })
+    await wired.evaluate(own)
+    expect(own.effect).toBe("allow")
+    expect(permissions).toHaveLength(1) // uma vez por sessão
+    expect(permissions[0].rules).toEqual([
+      { action: "edit", resource: join(primary, "**"), effect: "deny" },
+      { action: "edit", resource: join(worktree, "**"), effect: "allow" },
+    ])
+  })
+
+  it("sem o marcador não há regra de checkout primário", async () => {
+    const root = repo("no-marker")
+    const { host, permissions } = recorder()
+    const wired = guard(environment(), root, undefined, host)
+    const event = evaluation("edit", { resources: [join(root, "a.ts")] })
+    await wired.evaluate(event)
+    expect(event.effect).toBe("allow")
+    expect(permissions).toEqual([])
+  })
+
+  it("grava o ponteiro da spec pela branch de trabalho e o regrava na compactação", async () => {
+    const root = repo("pointer")
+    const { host, entries } = recorder()
+    const wired = guard(environment(), root, undefined, host)
+    await wired.evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
+    expect(entries.get(POINTER_KEY)).toContain("spec 7")
+    entries.clear()
+    await wired.pointer("ses_1")
+    expect(entries.get(POINTER_KEY)).toContain("cq specs status 7")
+  })
+
+  it("não grava ponteiro fora de uma branch de spec", async () => {
+    const root = repo("no-pointer")
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/develop\n")
+    const { host, entries } = recorder()
+    await guard(environment(), root, undefined, host).evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
+    expect(entries.has(POINTER_KEY)).toBe(false)
+  })
+
+  it("lembra o deploy e o gate pendentes e os limpa quando rodam", async () => {
+    const root = repo("pending")
+    const { host, entries } = recorder()
+    const wired = guard(environment(), root, undefined, host)
+    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching/skills/a.md")] }))
+    expect(entries.get(PENDING_KEY)).toContain("cq deploy --target . --write")
+    expect(entries.get(PENDING_KEY)).toContain("toolchain.test")
+    await wired.evaluate(evaluation("bash", { metadata: { command: "python3 quenching/assets/bin/cq deploy --target . --write", cwd: root } }))
+    expect(entries.get(PENDING_KEY)).not.toContain("cq deploy")
+    await wired.evaluate(evaluation("bash", { metadata: { command: "bash scripts/verify_repo.sh", cwd: root } }))
+    expect(entries.has(PENDING_KEY)).toBe(false)
+  })
+})
+
 describe("o registro", () => {
-  it("registra a permissão e a shell no contexto", async () => {
+  it("registra a permissão, a shell e a compactação no contexto", async () => {
     const seen: string[] = []
+    const hook = (kind: string) => async (name: unknown) => (seen.push(`${kind}.${String(name)}`), undefined)
     const ctx: GuardContext = {
       location: { directory: "/w" },
-      permission: { hook: async (name) => (seen.push(`permission.${String(name)}`), undefined) },
-      shell: { hook: async (name) => (seen.push(`shell.${String(name)}`), undefined) },
+      permission: { hook: hook("permission") },
+      shell: { hook: hook("shell") },
+      session: {
+        update: async () => undefined,
+        instructions: { entry: { put: async () => undefined, remove: async () => undefined } },
+        hook: hook("session"),
+      },
     }
     await register(ctx, environment())
-    expect(seen).toEqual(["permission.evaluate", "shell.create.before"])
+    expect(seen).toEqual(["permission.evaluate", "shell.create.before", "session.compaction"])
   })
 })

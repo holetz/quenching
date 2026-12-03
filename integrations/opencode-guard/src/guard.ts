@@ -4,8 +4,9 @@
  */
 import { join } from "node:path"
 import {
-  gitDir, judgeCoauthor, judgeEdit, judgeShell, repository, verdict, type Env, type Found,
+  currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeShell, repository, verdict, type Env, type Found,
 } from "./judge.ts"
+import { isAbsolute, resolve } from "node:path"
 
 /** O teto de uma shell sem limite declarado: 10 minutos, em ms. */
 export const MAX_TIMEOUT_MS = 600_000
@@ -32,8 +33,31 @@ export interface ShellCreate {
   env: Record<string, string | undefined>
 }
 
+/** O que o guard escreve na sessão: permissões e entradas de instrução. */
+export interface Host {
+  permissions(sessionID: string, rules: ReadonlyArray<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }>): Promise<void>
+  /** Grava a entrada; `null` a remove. */
+  instruction(sessionID: string, key: string, value: string | null): Promise<void>
+}
+
+export const POINTER_KEY = "quenching.spec"
+export const PENDING_KEY = "quenching.pending"
+/** O marcador que `adopt-worktree` deixa no diretório git de uma worktree ligada. */
+export const PRIMARY_MARKER = "quenching-primary"
+const PRIMARY_REASON =
+  "quenching: this session works in a linked worktree and this path is in the primary checkout, outside it. " +
+  "Edit the same relative path inside the worktree; a deliberate write to the primary goes through `git -C`."
+const SURFACE = ["quenching/skills/", "quenching/references/", "quenching/assets/"]
+const DEPLOYED = /\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b/
+const TESTED = /scripts\.toolchain\.test|verify_repo\.sh/
+const PENDING_REASONS = {
+  deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
+  gate: "files changed since the last test run: run `python3 -m scripts.toolchain.test --affected`",
+}
+
 export interface GuardContext {
   readonly location: { readonly directory: string }
+  readonly session: SessionSurface
   readonly permission: { readonly hook: HookRegistrar<{ evaluate: PermissionEvaluation }> }
   readonly shell: { readonly hook: HookRegistrar<{ "create.before": ShellCreate }> }
 }
@@ -60,12 +84,14 @@ const merge = (...all: Found[]): Found => ({
 export interface Guard {
   /** Os avisos que ainda esperam entrega, por sessão. */
   readonly pending: Map<string, string[]>
-  evaluate(event: PermissionEvaluation): void
+  evaluate(event: PermissionEvaluation): Promise<void> | void
   shell(event: ShellCreate): void
+  /** Regrava o ponteiro da spec de uma sessão, como a compactação pede. */
+  pointer(sessionID: string): Promise<void>
 }
 
 /** O núcleo dos hooks de permissão e de shell, sem registrar nada. */
-export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS): Guard {
+export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, host?: Host): Guard {
   const pending = new Map<string, string[]>()
   const hooks = new Map<string, { at: number; value: string | null }>()
   const now = Date.now
@@ -96,27 +122,105 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS): G
     return value
   }
 
+  // --- por sessão: o que se grava uma vez e o que muda com o trabalho ---------------------------
+
+  const begun = new Set<string>()
+  const owed = new Map<string, { deploy: boolean; gate: boolean }>()
+  let primary: { value: string | null } | null = null
+
+  /** O checkout primário que `adopt-worktree` registrou para esta worktree ligada, ou null. */
+  const primaryOf = (): string | null => {
+    if (primary === null) {
+      const root = repository(env, base)
+      const dir = root === null ? null : gitDir(env, root)
+      const text = dir === null ? null : env.probe.read(join(dir, PRIMARY_MARKER))
+      primary = { value: text?.trim() || null }
+    }
+    return primary.value
+  }
+
+  const pointerText = (): string | null => {
+    const found = /^plan\/(\d+)(?:-.*)?$/.exec(currentBranch(env, base) ?? "")
+    return found
+      ? `quenching: this session is building spec ${found[1]} (branch plan/${found[1]}-…). ` +
+        `Run \`cq specs status ${found[1]}\` to see its stage and next task before continuing.`
+      : null
+  }
+
+  const writePointer = async (sessionID: string): Promise<void> => {
+    if (!host) return
+    const text = pointerText()
+    if (text) await host.instruction(sessionID, POINTER_KEY, text)
+  }
+
+  const begin = async (sessionID: string): Promise<void> => {
+    if (!host || begun.has(sessionID)) return
+    begun.add(sessionID)
+    const main = primaryOf()
+    if (main) {
+      await host.permissions(sessionID, [
+        { action: "edit", resource: join(main, "**"), effect: "deny" },
+        { action: "edit", resource: join(base, "**"), effect: "allow" },
+      ])
+    }
+    await writePointer(sessionID)
+  }
+
+  const escapesToPrimary = (path: string): boolean => {
+    const main = primaryOf()
+    if (!main) return false
+    const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
+    return inside(main, full) !== null && inside(base, full) === null
+  }
+
+  const track = async (sessionID: string, paths: string[], command: string | null): Promise<void> => {
+    if (!host) return
+    const state = owed.get(sessionID) ?? { deploy: false, gate: false }
+    const before = `${state.deploy}${state.gate}`
+    if (command) {
+      if (DEPLOYED.test(command)) state.deploy = false
+      if (TESTED.test(command)) state.gate = false
+    }
+    for (const path of paths) {
+      const rel = inside(base, isAbsolute(path) ? path : resolve(base, path))
+      if (rel === null) continue
+      state.gate = true
+      if (SURFACE.some((prefix) => rel.startsWith(prefix))) state.deploy = true
+    }
+    owed.set(sessionID, state)
+    if (before === `${state.deploy}${state.gate}`) return
+    const reasons = [state.deploy ? PENDING_REASONS.deploy : "", state.gate ? PENDING_REASONS.gate : ""].filter(Boolean)
+    await host.instruction(sessionID, PENDING_KEY, reasons.length ? reasons.join("; ") : null)
+  }
+
   return {
     pending,
+    pointer: writePointer,
     evaluate(event) {
       const action = event.action.toLowerCase()
       let found: Found | null = null
+      let command: string | null = null
+      const edited: string[] = []
       if (SHELL_ACTIONS.has(action)) {
-        const command = commandOf(event)
+        command = commandOf(event)
         if (!command) return
         const cwd = directoryOf(event, base)
         found = merge(judgeShell(env, command, cwd), judgeCoauthor(env, command, cwd))
       } else if (EDIT_ACTIONS.has(action) && event.resources.length) {
-        found = judgeEdit(env, [...event.resources], directoryOf(event, base))
+        edited.push(...event.resources)
+        found = judgeEdit(env, edited, directoryOf(event, base))
+        if (edited.some(escapesToPrimary)) found.deny.push(PRIMARY_REASON)
       }
       if (!found) return
       const { decision, text } = verdict(found)
       if (decision === "deny") {
         event.effect = "deny"
         event.message = text
-      } else if (decision === "warn") {
-        note(event.sessionID, found.warn)
+        return host ? begin(event.sessionID) : undefined
       }
+      if (decision === "warn") note(event.sessionID, found.warn)
+      if (!host) return
+      return begin(event.sessionID).then(() => track(event.sessionID, edited, command))
     },
     shell(event) {
       const shipped = inactiveHooks(event.cwd || base)
@@ -132,10 +236,26 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS): G
   }
 }
 
+/** A superfície de sessão que o `register` usa além dos hooks de permissão e de shell. */
+export interface SessionSurface {
+  update(input: { sessionID: string; permissions: ReadonlyArray<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }> }): Promise<unknown>
+  instructions: { entry: { put(input: { sessionID: string; key: string; value: string }): Promise<unknown>; remove(input: { sessionID: string; key: string }): Promise<unknown> } }
+  hook: HookRegistrar<{ compaction: { readonly sessionID: string } }>
+}
+
+const hostOf = (session: SessionSurface): Host => ({
+  permissions: async (sessionID, permissions) => void (await session.update({ sessionID, permissions })),
+  instruction: async (sessionID, key, value) =>
+    void (await (value === null
+      ? session.instructions.entry.remove({ sessionID, key })
+      : session.instructions.entry.put({ sessionID, key, value }))),
+})
+
 /** Registra os hooks do guard no contexto do plugin. */
 export async function register(ctx: GuardContext, env: Env, limit?: number): Promise<Guard> {
-  const wired = guard(env, ctx.location.directory, limit)
+  const wired = guard(env, ctx.location.directory, limit, hostOf(ctx.session))
   await ctx.permission.hook("evaluate", (event) => wired.evaluate(event))
   await ctx.shell.hook("create.before", (event) => wired.shell(event))
+  await ctx.session.hook("compaction", (event) => wired.pointer(event.sessionID))
   return wired
 }
