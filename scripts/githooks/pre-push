@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# pre-push — refuse a push whose commits (added lines, messages, author and committer emails) leak.
-# Git passes the refs being pushed on stdin; `cq security leak --pre-push` reads them there.
+# pre-push — refuse a push whose commits (added lines, messages, author and committer emails) leak,
+# then run the shipped `pre-push` (identity allowlist and branch protection).
+# Git passes the refs being pushed on stdin, read once here and handed to both.
 set -Eeuo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
+REFS="$(cat)"
 # Generic patterns only: there is no private denylist (retired on 2026-10-27; see CONTRIBUTING.md).
-exec python3 "$ROOT/quenching/assets/bin/cq" security leak --pre-push --generic-only --remote "$1" --root "$ROOT"
+printf '%s\n' "$REFS" | python3 "$ROOT/quenching/assets/bin/cq" security leak --pre-push --generic-only --remote "$1" --root "$ROOT"
+printf '%s\n' "$REFS" | "$ROOT/quenching/assets/githooks/pre-push" "$@"

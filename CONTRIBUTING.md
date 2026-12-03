@@ -44,13 +44,18 @@ email; fix it with `git config user.email <an allowed address>`, or re-sign a co
 with `git commit --amend --reset-author`. The specs store refuses the same identities on its own
 writes.
 
+Both also run the shipped branch protection, on here through `shared.git.protectBranches`: a direct
+commit or push to `develop` or `main` is refused, and work enters them by pull request
+([hooks.md](docs/standards/automation/hooks.md) §The branch protection githooks).
+
 `scripts/githooks/` also carries a `commit-msg` hook: it refuses a subject outside
 `shared.git.subjectPatterns`, a `plan/` subject naming another branch, and an agent co-authorship
 trailer ([hooks.md](docs/standards/automation/hooks.md) §The `commit-msg` githook).
 
 A target repository gets the identity check through `cq deploy`, which ships `pre-commit` and
 `pre-push` under `.agents/quenching/assets/githooks/` (they run `cq git identity`, which needs no
-optional module), plus the `commit-msg` hook, which judges nothing until the target declares
+optional module, and the branch protection, off until the target declares
+`shared.git.protectBranches`), plus the `commit-msg` hook, which judges nothing until the target declares
 `shared.git.subjectPatterns`. Deploy writes no git configuration and warns while the hooks are inactive in a
 target that declares the list; activate them once per clone:
 
