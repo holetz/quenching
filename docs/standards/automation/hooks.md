@@ -321,6 +321,15 @@ contract**: the VS Code agent host runs a `SessionStart` command for its effects
 answer, and the runner and the orchestrator detect the worktree from git, so adoption never depends
 on the message.
 
+**`guard-test-scope`.** This repository's own body, `scripts/hooks/guard-test-scope.py`, declared in
+`shared.dispatch.bodies` and never shipped: a rung-2 `PreToolUse` warn (never a block) on
+`scripts/verify_repo.sh` without a `QUENCHING_TEST_SCOPE` assignment and on `pytest` with no target,
+the narrowest test range `AGENTS.md` asks for. Its `if` names `*verify_repo.sh*` and `*pytest*` for
+`Bash` and `PowerShell`. It reads the command through the tokenizer of
+`quenching/assets/hooks/guard-shell.py`, so a quoted mention stays silent. Cost claim: every shell
+call matching one of those rules × one regex and, on a hit, one tokenize inside the dispatcher
+process; zero tokens on no-match and no process on any other call.
+
 **Before it, this repo wired no hook of its own.** It once wired the OKF checker itself, at rungs 2 and
 3, via a `hooks.json` shipped under this plugin's own `hooks/` — a `PostToolUse` hook matched to `Write|Edit` and a
 `stopScan: "dirty"`-gated `Stop` sweep, both invoking `cq knowledge hook` — for every repo that had

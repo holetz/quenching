@@ -1278,7 +1278,8 @@
     "hooks": [
       "deny-claude-coauthor",
       "adopt-worktree",
-      "warn-git-add-all"
+      "warn-git-add-all",
+      "scripts/hooks/guard-test-scope.py"
     ],
     "attribution": [],
     "command": [
