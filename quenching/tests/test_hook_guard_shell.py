@@ -117,5 +117,81 @@ class PullRequests(Repository):
         self.assertSilent("gh pr create --base main")
 
 
+class BranchNames(Repository):
+    settings = {**FLOW, "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$"}
+
+    def test_a_branch_outside_the_pattern_is_warned(self):
+        for command in ("git checkout -b fix/x", "git switch -c fix/x", "git switch --create=fix/x",
+                        "git branch fix/x origin/develop", "git worktree add -b fix/x ../x",
+                        "git checkout -qb fix/x"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "branchPattern")
+
+    def test_a_matching_branch_or_no_creation_is_silent(self):
+        for command in ("git checkout -b plan/8-y", "git switch develop", "git branch -d fix/x",
+                        "git branch --list 'fix/*'", "git branch 2>/dev/null", "git branch",
+                        "git checkout -b $NAME", 'echo "git checkout -b fix/x"'):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_it_is_opt_in(self):
+        self.declare(FLOW)
+        self.assertSilent("git checkout -b fix/x")
+
+
+class PublishedHistory(Repository):
+    def publish(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+        git(self.root, "branch", "published")
+        git(self.root, "branch", "-q", "--set-upstream-to=published")
+
+    def test_rewriting_a_published_head_is_warned(self):
+        self.publish()
+        for command in ("git commit --amend --no-edit", "git rebase -i HEAD~1"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "already published")
+        self.assertSilent("git rebase --abort")
+
+    def test_an_unpublished_head_or_no_upstream_is_silent(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+        self.assertSilent("git commit --amend --no-edit")
+        self.publish()
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "two")
+        self.assertSilent("git commit --amend --no-edit")
+
+
+class Subjects(Repository):
+    settings = {**FLOW, "subjectPatterns": ["^plan/[0-9]+: ", "^[A-Z][^.]*$"]}
+
+    def test_a_subject_outside_the_patterns_is_warned(self):
+        for command in ("git commit -m 'feat: x'", "git commit -am 'feat: x'",
+                        "git commit --message='feat: x'", "git commit -mwip"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "subjectPatterns")
+
+    def test_a_matching_or_unreadable_subject_is_silent(self):
+        for command in ("git commit -m 'Add the thing' -m 'feat: body'", "git commit",
+                        "git commit -F message.txt", 'git commit -m "$(cat <<EOF\nfeat: x\nEOF\n)"',
+                        "git log -m", "echo \"git commit -m 'feat: x'\""):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+
+class Background(Repository):
+    def test_what_outlives_the_command_is_warned(self):
+        for command in ("nohup python3 serve.py", "python3 serve.py &", "FOO=1 nohup x > log 2>&1",
+                        "while true; do sleep 5; done", "until test -f x\ndo\n sleep 1\ndone"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "outlive the command")
+
+    def test_a_bounded_or_foreground_command_is_silent(self):
+        for command in ("make && echo ok", "x 2>&1 | tail", "x &> log", "sleep 1",
+                        "timeout 60 bash loop.sh", "timeout 9 sh -c 'while :; do sleep 1; done'",
+                        "while read line; do echo $line; done < f", "echo 'nohup x &'",
+                        "git commit -m 'Run a & b'", "a & wait"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+
 if __name__ == "__main__":
     unittest.main()

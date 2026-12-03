@@ -4,7 +4,7 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-11-29
+timestamp: 2026-12-03
 audience: both
 authority: current
 source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; spec 656
@@ -313,6 +313,14 @@ nothing. It is a project key, read by the hook from the repository file only
 layer. A pattern that does not compile, or a value that is not a non-empty list of strings, is
 warned about on stderr and the subject is let through, so a typo never locks every local commit.
 What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commit-msg` githook.
+
+## The `shared.git.branchPattern` key
+
+`shared.git.branchPattern` is one Python regex a new branch name must match (`re.search`, so anchor
+it). It is opt-in and a project key, read by the `guard-shell` hook from the repository file only: a
+branch created outside it is warned about, never refused. Absent, or a pattern that does not
+compile, nothing is judged. The same hook reads `shared.git.subjectPatterns` to warn on a
+`git commit -m` before git runs.
 
 ## The `shared.mcp` block
 

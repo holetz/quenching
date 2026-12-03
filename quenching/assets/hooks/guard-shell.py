@@ -7,7 +7,15 @@ Denies:
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr create --base <release>`
   from any branch but the integration one.
 
-Warns on a raw `gh pr merge`.
+Warns on:
+
+* a raw `gh pr merge`;
+* a branch created outside `shared.git.branchPattern` (opt-in);
+* `git commit --amend` or `git rebase` when `HEAD` is already in its upstream (the one process this
+  body starts, only when the text matches);
+* a `git commit -m` subject matching none of `shared.git.subjectPatterns`;
+* a loop left in the background: `nohup`, a final `&`, or `while`/`until` with `sleep` and no
+  `timeout`.
 
 The command is tokenized after a quote-aware pass drops comments and heredoc bodies, so text that
 only mentions a flag (an echo, a quoted message) stays silent. The checked-out branch is read from
@@ -21,9 +29,10 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 
-FAST = re.compile(r"git|gh")  # a raw JSON `\\ngit` has no word boundary
+FAST = re.compile(r"git|gh|nohup|sleep|&")  # a raw JSON `\\ngit` has no word boundary
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 CONFIGS = (os.path.join(".claude", "quenching.json"), os.path.join(".agents", "quenching.json"))
@@ -117,6 +126,22 @@ def command_words(words: list[str]) -> list[str]:
         else:
             break
     return words
+
+
+def without_redirects(words: list[str]) -> list[str]:
+    """The segment's words, each redirection dropped with its descriptor and its target."""
+    kept: list[str] = []
+    skip = False
+    for word in words:
+        if word and set(word) <= set("<>&|") and set(word) & set("<>"):
+            if kept and kept[-1].isdigit():
+                kept.pop()
+            skip = True
+        elif skip:
+            skip = False
+        else:
+            kept.append(word)
+    return kept
 
 
 def git_call(words: list[str], directory):
@@ -224,6 +249,18 @@ def current_branch(directory) -> str | None:
     return head[len(prefix):] if head.startswith(prefix) else None
 
 
+def published(directory) -> bool:
+    """Whether `HEAD` is already contained in its upstream; False without one."""
+    if repository(directory) is None:
+        return False
+    try:
+        done = subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", "HEAD",
+                               "@{u}"], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
 # --- the rules -----------------------------------------------------------------------------------
 
 def forces_push(args: list[str]) -> bool:
@@ -247,11 +284,105 @@ def forces_push(args: list[str]) -> bool:
     return forced
 
 
+def new_branch(subcommand: str, args: list[str]) -> str | None:
+    """The name of the branch this call creates, else None."""
+    if subcommand == "worktree":
+        if args[:1] != ["add"]:
+            return None
+        subcommand, args = "checkout", args[1:]
+    if subcommand in ("checkout", "switch"):
+        longs = ("--create", "--force-create") if subcommand == "switch" else ()
+        letters = "cC" if subcommand == "switch" else "bB"
+        for index, arg in enumerate(args):
+            if arg == "--":
+                return None
+            if arg in longs or (arg.startswith("-") and not arg.startswith("--")
+                                and arg[-1] in letters):
+                return args[index + 1] if index + 1 < len(args) else None
+            if arg.startswith(tuple(long + "=" for long in longs)):
+                return arg.partition("=")[2]
+    elif subcommand == "branch":
+        options = [arg for arg in args if arg.startswith("-")]
+        if all(arg in ("-f", "--force", "-t", "--track", "--no-track", "-q", "--quiet")
+               for arg in options):
+            names = [arg for arg in args if arg not in options]
+            return names[0] if names else None
+    return None
+
+
+def commit_subject(args: list[str]) -> str | None:
+    """The first line of the first `-m`/`--message`, None when absent or built by the shell."""
+    message = None
+    for index, arg in enumerate(args):
+        following = args[index + 1] if index + 1 < len(args) else None
+        if arg == "--":
+            break
+        if arg == "--message":
+            message = following
+        elif arg.startswith("--message="):
+            message = arg.partition("=")[2]
+        else:
+            cluster = re.match(r"-[aeinopqsvz]*m(.*)", arg, re.S)
+            if cluster:
+                message = cluster.group(1) or following
+        if message is not None:
+            break
+    if message is None or "$(" in message or "${" in message or "`" in message:
+        return None
+    return next((line.strip() for line in message.splitlines() if line.strip()), None)
+
+
+def matches_any(patterns, text: str) -> bool:
+    """True when `text` matches one pattern, or when the declaration cannot judge it."""
+    if not (isinstance(patterns, list) and patterns):
+        return True
+    try:
+        return any(re.search(pattern, text) for pattern in patterns)
+    except (re.error, TypeError):
+        return True
+
+
 def judge_git(call, found: dict) -> None:
-    subcommand, args, _ = call
+    subcommand, args, directory = call
     if subcommand == "push" and forces_push(args):
         found["deny"].append("`git push --force` overwrites the remote branch without checking "
                              "what is there: use `git push --force-with-lease`.")
+    name = new_branch(subcommand, args)
+    if name and "$" not in name:
+        pattern = git_settings(directory).get("branchPattern")
+        if isinstance(pattern, str) and not matches_any([pattern], name):
+            found["warn"].append(f"the branch `{name}` is outside `shared.git.branchPattern` "
+                                 f"(`{pattern}`): cut it with `/quenching-git branch`.")
+    if subcommand == "commit":
+        subject = commit_subject(args)
+        if subject and not matches_any(git_settings(directory).get("subjectPatterns"), subject):
+            found["warn"].append(f"the subject {subject!r} matches none of "
+                                 "`shared.git.subjectPatterns`.")
+    rewrites = ((subcommand == "commit" and "--amend" in args)
+                or (subcommand == "rebase" and not set(args) & {
+                    "--abort", "--continue", "--skip", "--quit", "--edit-todo",
+                    "--show-current-patch"}))
+    if rewrites and published(directory):
+        found["warn"].append(f"`HEAD` is already published and `git {subcommand}` rewrites it: "
+                             "prefer a new commit.")
+
+
+def judge_background(tokens: list[str], found: dict) -> None:
+    loops, sleeps, bounded, detached = False, False, False, False
+    for words in segments(tokens):
+        program = command_words(words)
+        wrappers = words[:len(words) - len(program)]
+        loops = loops or "while" in wrappers or "until" in wrappers
+        detached = detached or "nohup" in wrappers
+        bounded = bounded or "timeout" in wrappers
+        sleeps = sleeps or program[:1] == ["sleep"]
+    last = next((token for token in reversed(tokens) if token.strip("\n;")), "")
+    ending = last.replace("\n", "").replace(";", "")
+    final = is_separator(last) and ending.endswith("&") and not ending.endswith(("&&", "|&"))
+    if detached or final or (loops and sleeps and not bounded):
+        found["warn"].append("this leaves a process or a loop that can outlive the command "
+                             "(`nohup`, a final `&`, or `while`/`until` with `sleep` and no "
+                             "`timeout`): run it in the foreground or bound it with `timeout`.")
 
 
 def judge_gh(args: list[str], directory, found: dict) -> None:
@@ -279,8 +410,10 @@ def judge_gh(args: list[str], directory, found: dict) -> None:
 def judge(command: str, directory) -> dict:
     """`{"deny": [...], "warn": [...]}` for one shell command run from `directory`."""
     found: dict = {"deny": [], "warn": []}
-    for words in segments(tokens_of(command)):
-        words = command_words(words)
+    tokens = tokens_of(command)
+    judge_background(tokens, found)
+    for words in segments(tokens):
+        words = command_words(without_redirects(words))
         if words[:1] == ["cd"] and len(words) > 1:
             directory = moved(directory, words[1])
             continue
