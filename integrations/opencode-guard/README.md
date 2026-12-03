@@ -9,6 +9,8 @@ those hooks, so this plugin applies the same rules **in process**, through the V
 | a forced push, `gh pr merge --admin`, a PR to the release branch from a work branch | `guard-shell.py` | `permission.hook("evaluate")` denies with the rule's message |
 | a raw `gh pr merge`, a branch or subject outside the declared patterns, a loop left in the background | `guard-shell.py` | the warning is held and delivered as an instruction entry |
 | an agent's `Co-Authored-By:` or `Generated with` in a commit or PR message | `deny-claude-coauthor.py` | denied, with its opt-out (`QUENCHING_ALLOW_AGENT_COAUTHOR=1`) |
+| `git worktree add` outside a `<repo>-slot-N` slot of the repository, or with `--detach`; a `.env*` copied or linked out of the checkout | `guard-shell.py` | the first is denied with `shared.git.worktreeGuard` and warned without it; the secret copy is only warned |
+| the native `worktree_create` tool (it has no permission step, so the permission hook never sees it) | — | `tool.hook("execute.before")` refuses it with `shared.git.worktreeGuard` (direct and Code Mode calls alike) and warns without it |
 | a path of the generated surface | `guard-edits.py` | an `edit` permission is denied; the message names the source to edit |
 | an edit in the primary checkout from a linked worktree session | `guard-edits.py` + the `quenching-primary` marker | `session.update({permissions})` once per session, and the same check in process |
 | the spec the session is building | `spec-pointer.py` | `session.instructions.entry.put`, rewritten when the session compacts |
@@ -22,7 +24,7 @@ plugin reads the `rules.json` that `cq deploy` writes beside the Python hook bod
 ## Cost
 
 A guard runs on every tool call, so the quiet path is free: a command with no `git`, `gh`, `nohup`,
-`sleep` or `&` is let through before it is tokenized, with no file read and no process; the rules and
+`sleep`, `&` or `.env` is let through before it is tokenized, with no file read and no process; the rules and
 the githooks answer are cached for a few seconds. `tests/cost.test.ts` and `tests/guard.test.ts` assert
 that a quiet command touches nothing on disk.
 

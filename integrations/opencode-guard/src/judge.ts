@@ -4,7 +4,7 @@
  * casamento não lê arquivo nem inicia processo: o filtro rápido decide antes de tokenizar, e o disco
  * só é tocado quando uma regra precisa do repositório.
  */
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { Probe } from "./probe.ts"
 import type { Rules, RulesReader, Section } from "./rules.ts"
 import {
@@ -34,7 +34,7 @@ export function verdict(found: Found): { decision: Decision; text: string } {
   return { decision: "allow", text: "" }
 }
 
-const FAST = /git|gh|nohup|sleep|&/
+const FAST = /git|gh|nohup|sleep|&|\.env/
 const COAUTHOR_FAST = /co-authored-by|generated (?:with|by)|noreply@(?:anthropic|openai)/i
 const WRITES_MESSAGE = /\bgit\b[^\n|;&]*\b(commit|merge|tag|notes)\b|\bgh\s+pr\b|\bcq\s+git\b/
 const COAUTHOR_REASON =
@@ -169,8 +169,102 @@ export function matchesAny(patterns: unknown, subject: string): boolean {
   }
 }
 
+/** O checkout primário do repositório que contém `directory`, lido de `.git` e `commondir`; null sem resposta. */
+export function primaryOf(env: Env, directory: string | null): string | null {
+  const root = repository(env, directory)
+  if (root === null) return null
+  let common = join(root, ".git")
+  if (env.probe.isFile(common)) {
+    common = gitDir(env, root)
+    const shared = firstLine(env, join(common, "commondir"))
+    if (!shared) return null
+    common = join(common, shared)
+  }
+  common = resolve(common)
+  return basename(common) === ".git" ? dirname(common) : null
+}
+
+const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/** A regra de `slots.py` do `cq git worktree`, em cópia: um irmão do primário chamado `<primário>-slot-N`. */
+export function isSlotPath(primary: string, path: string): boolean {
+  const home = resolve(primary)
+  const target = resolve(path)
+  return new RegExp(`^${escapeRegExp(basename(home))}-slot-\\d+$`).test(basename(target)) && dirname(target) === dirname(home)
+}
+
+function worktreeAdd(args: string[]): { destination: string | null; detached: boolean } {
+  let destination: string | null = null
+  let detached = false
+  let skip = false
+  for (const arg of args) {
+    if (skip) skip = false
+    else if (["-b", "-B", "--reason"].includes(arg)) skip = true
+    else if (arg === "--detach" || arg === "-d") detached = true
+    else if (!arg.startsWith("-") && destination === null) destination = arg
+  }
+  return { destination, detached }
+}
+
+function judgeWorktree(env: Env, args: string[], directory: string | null, found: Found): void {
+  if (args[0] !== "add") return
+  const { destination, detached } = worktreeAdd(args.slice(1))
+  const problems: string[] = []
+  if (detached) {
+    problems.push("`git worktree add --detach` leaves a worktree with no branch and no `branch:` record")
+  }
+  const primary = primaryOf(env, directory)
+  const target = destination ? moved(directory, destination) : null
+  if (primary && target && !isSlotPath(primary, target)) {
+    problems.push(`\`${destination}\` is not a \`${basename(primary)}-slot-N\` slot of this repository`)
+  }
+  if (!problems.length) return
+  const guarded = gitSettings(env, directory).worktreeGuard === true
+  found[guarded ? "deny" : "warn"].push(
+    `${problems.join(" and ")}: take a slot with \`/quenching-git branch\` (\`cq git worktree acquire\`), which links, sets up and records it` +
+      (guarded ? "." : " (`shared.git.worktreeGuard` denies this)."),
+  )
+}
+
+const SECRET_PROGRAMS = ["cp", "ln", "rsync", "install", "mv"]
+const SECRET = /^\.env(\..+)?$/
+const SECRET_TEMPLATES = [".example", ".sample", ".template", ".dist"]
+
+/** Avisa a cópia ou o link de um `.env*` para fora do checkout; destino ou fonte que o texto não fixa passa. */
+function copiesSecret(env: Env, words: string[], directory: string | null, found: Found): void {
+  if (!words.length || !SECRET_PROGRAMS.includes(basename(words[0]))) return
+  const args: string[] = []
+  let target: string | null = null
+  let skip = false
+  words.slice(1).forEach((arg, index) => {
+    if (skip) skip = false
+    else if (arg === "-t" || arg === "--target-directory") {
+      target = words[index + 2] ?? null
+      skip = true
+    } else if (arg.startsWith("--target-directory=")) target = arg.slice("--target-directory=".length)
+    else if (!arg.startsWith("-")) args.push(arg)
+  })
+  const sources = target ? args : args.slice(0, -1)
+  const destination: string | null = target ?? args[args.length - 1] ?? null
+  const secret = sources.map((source) => basename(source)).find(
+    (name) => SECRET.test(name) && !SECRET_TEMPLATES.some((end) => name.endsWith(end)),
+  )
+  const root = repository(env, directory)
+  if (!secret || !destination || root === null) return
+  const where = moved(directory, destination)
+  const remote = destination.includes(":") && !/^[/.~]/.test(destination)
+  if (where !== null && !remote) {
+    const rel = relative(resolve(root), resolve(where))
+    if (!rel.startsWith("..") && !isAbsolute(rel)) return
+  } else if (!remote) return
+  found.warn.push(
+    `\`${secret}\` holds secrets and leaves the checkout: declare it in \`shared.sharedPaths\` or \`worktreeSetup\`, which \`cq git worktree link\` applies to a slot.`,
+  )
+}
+
 function judgeGit(env: Env, call: GitCall, found: Found): void {
   const { subcommand, args, directory } = call
+  if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
     found.deny.push("`git push --force` overwrites the remote branch without checking what is there: use `git push --force-with-lease`.")
   }
@@ -254,6 +348,7 @@ export function judgeShell(env: Env, command: string, directory: string | null):
       where = moved(where, words[1])
       continue
     }
+    copiesSecret(env, words, where, found)
     const call = gitCall(words, where)
     if (call) judgeGit(env, call, found)
     const args = ghCall(words)
