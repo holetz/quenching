@@ -92,6 +92,33 @@ under two hash seeds, two timezones and repetition, refuses the volatile shapes 
 before the root walk existed. `/quenching-components hook-new` mints under this rule; a new
 volatile shape is added to that check before any hook may emit it.
 
+## The `commit-msg` githook
+
+<!-- rules -->
+
+**The subject is judged where every commit passes.** A harness guard reads a command's text, so
+`git commit -F <file>` and a commit written in the editor slip past it; git's own `commit-msg` hook
+reads the message itself. `cq deploy` ships it as `.agents/quenching/assets/githooks/commit-msg`,
+with its body `assets/hooks/commit-msg.py` and the co-authorship guard the body borrows from, for
+every harness, inert until a clone points `core.hooksPath` at the githooks. This repository points
+it at `scripts/githooks/`, whose `commit-msg` runs the source body.
+
+It judges only where `shared.git.subjectPatterns` is declared
+([plugin-configuration.md](../workflows/plugin-configuration.md)); absent, nothing is judged,
+co-authorship included. Declared, it:
+
+- refuses a subject (first non-blank, non-comment line) matching none of the patterns;
+- refuses a `plan/` subject whose prefix is not the checked-out `plan/<id>-<handle>` branch, read
+  from `HEAD` without a process; another branch or a detached `HEAD` is not judged;
+- refuses an AI coding agent's co-authorship anywhere in the message, with the one identity list
+  and the opt-outs of `deny-claude-coauthor`;
+- only warns on a subject above 72 characters.
+
+Comment lines and everything past the scissors line are not the message, so the diff of
+`git commit --verbose` is never judged. The body runs under `python3 -I` and imports nothing of
+`cq`. It fails open: an invalid pattern or value skips the pattern check with a warning, and an
+unreadable configuration or an interpreter that cannot run it lets the commit through.
+
 ## What this repo's own surface does under it
 
 **The source declares its hooks in `modules.json`; deploy installs them.** A module lists its hooks
