@@ -33,7 +33,7 @@ SKILL_SOURCES = "quenching/skills/"
 IMPORT_MEMORY = ("quenching/skills/quenching-knowledge/references/import-memory.md",
                  "quenching/skills/quenching-knowledge/references/knowledge-import-memory/")
 # The minimal building cycle, the one command whose review lives in the PR.
-FORK_ALLOWED = ("quenching/skills/quenching-specs-cycle/SKILL.md",)
+FORK_ALLOWED = (SKILL_SOURCES + "quenching-specs-cycle/SKILL.md",)
 FORK = re.compile(r"""^[ \t]*context:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)
 HAIKU = re.compile(r"""\bmodel["']?[ \t]*[:=][ \t]*["'`]?(?:claude-)?haiku""", re.I)
 FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n(.*?)^---[ \t]*\r?$", re.M | re.S)

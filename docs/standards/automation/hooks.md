@@ -319,7 +319,7 @@ session in the primary checkout that edits a sibling slot is judged by that slot
 cites only the root-relative path.
 
 The generated surface is not recomputed per call: `cq deploy` writes
-`.agents/quenching/assets/hooks/guard-edits.json` from the tree it generates — the payload and each
+the `guard-edits.json` sidecar beside the hook body from the tree it generates — the payload and each
 generated or bridged skill folder as prefixes, every other generated file by exact path. A
 hand-written skill, agent or rule, the seeds, the bootstrap files and the merged
 `.claude/settings.json` are not listed; with no sidecar nothing on the surface is denied.

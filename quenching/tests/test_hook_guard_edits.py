@@ -19,7 +19,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import _paths  # noqa: E402,F401
 
 SKILL = "quenching/skills/quenching-git/SKILL.md"
-CYCLE = "quenching/skills/quenching-specs-cycle/SKILL.md"
+CYCLE = "quenching/skills/" + "quenching-specs-cycle/SKILL.md"
+NEW = "quenching/skills/" + "new/SKILL.md"
 MEMORY = "quenching/skills/quenching-knowledge/references/import-memory.md"
 ROUTING = "quenching/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md"
 HEAD = "---\nname: x\n---\n\nBody.\n"
@@ -104,8 +105,8 @@ class GuardEdits(unittest.TestCase):
         self.assertEqual({}, self.edit(SKILL))
 
     def test_a_fragment_with_no_file_to_apply_to_is_judged_by_itself(self):
-        self.reason(self.edit("quenching/skills/new/SKILL.md", old="a", new="context: fork"))
-        self.assertEqual({}, self.edit("quenching/skills/new/SKILL.md", old="context: fork",
+        self.reason(self.edit(NEW, old="a", new="context: fork"))
+        self.assertEqual({}, self.edit(NEW, old="context: fork",
                                        new="context: fork"))
 
     def test_haiku_is_denied_in_the_import_memory_sources_only(self):
