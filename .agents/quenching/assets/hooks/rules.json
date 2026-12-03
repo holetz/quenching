@@ -67,7 +67,8 @@
       "^Merge ",
       "^Revert \"",
       "^(?!plan/)(?![A-Za-z]+(\\([^)]*\\))?!?: )[A-Z\u00c0-\u00de].*[^.\\s]$"
-    ]
+    ],
+    "worktreeGuard": true
   },
   "version": 1
 }

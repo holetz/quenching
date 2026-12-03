@@ -10,6 +10,10 @@ Denies:
 Warns on:
 
 * a raw `gh pr merge`;
+* `git worktree add` to a place that is not a `<repo>-slot-N` slot of the repository, or with
+  `--detach`: denied instead when `shared.git.worktreeGuard` is true;
+* `cp`, `ln`, `rsync`, `install` or `mv` of a `.env*` file (not an `.example` template) to a
+  place outside the checkout;
 * a branch created outside `shared.git.branchPattern` (opt-in);
 * `git commit --amend` or `git rebase` when `HEAD` is already in its upstream (the one process this
   body starts, only when the text matches);
@@ -33,7 +37,10 @@ import shlex
 import subprocess
 import sys
 
-FAST = re.compile(r"git|gh|nohup|sleep|&")  # a raw JSON `\\ngit` has no word boundary
+FAST = re.compile(r"git|gh|nohup|sleep|&|\.env")  # a raw JSON `\\ngit` has no word boundary
+SECRET_PROGRAMS = ("cp", "ln", "rsync", "install", "mv")
+SECRET = re.compile(r"^\.env(\..+)?$")
+SECRET_TEMPLATES = (".example", ".sample", ".template", ".dist")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 PREFIXES = ("then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
@@ -343,8 +350,110 @@ def matches_any(patterns, text: str) -> bool:
         return True
 
 
+def primary_of(directory) -> str | None:
+    """The primary checkout of the repository holding `directory`, read from `.git` and its
+    `commondir` without a process; None when the files do not say."""
+    root = repository(directory)
+    if root is None:
+        return None
+    git = os.path.join(root, ".git")
+    try:
+        if os.path.isfile(git):
+            with open(git, encoding="utf-8") as handle:
+                git = os.path.join(root, handle.read().partition("gitdir:")[2].strip())
+            with open(os.path.join(git, "commondir"), encoding="utf-8") as handle:
+                git = os.path.join(git, handle.read().strip())
+    except OSError:
+        return None
+    common = os.path.realpath(git)
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def is_slot_path(primary: str, path: str) -> bool:
+    """The same rule as `quenching.git.slots._slot_pattern`, copied because a hook body imports
+    nothing of `cq`: a sibling of the primary named `<primary>-slot-N`."""
+    primary, path = os.path.realpath(primary), os.path.realpath(path)
+    pattern = re.escape(os.path.basename(primary)) + r"-slot-(\d+)$"
+    return (re.match(pattern, os.path.basename(path)) is not None
+            and os.path.dirname(path) == os.path.dirname(primary))
+
+
+def worktree_add(args: list[str]) -> tuple[str | None, bool]:
+    """`(destination, detached)` of the arguments after `git worktree add`."""
+    destination, detached, skip = None, False, False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg in ("-b", "-B", "--reason"):
+            skip = True
+        elif arg in ("--detach", "-d"):
+            detached = True
+        elif not arg.startswith("-") and destination is None:
+            destination = arg
+    return destination, detached
+
+
+def judge_worktree(args: list[str], directory, found: dict) -> None:
+    if args[:1] != ["add"]:
+        return
+    destination, detached = worktree_add(args[1:])
+    problems = []
+    if detached:
+        problems.append("`git worktree add --detach` leaves a worktree with no branch and no "
+                        "`branch:` record")
+    primary = primary_of(directory)
+    target = moved(directory, destination) if destination else None
+    if primary and target and not is_slot_path(primary, target):
+        problems.append(f"`{destination}` is not a `{os.path.basename(primary)}-slot-N` slot "
+                        "of this repository")
+    if problems:
+        guard = git_settings(directory).get("worktreeGuard") is True
+        found["deny" if guard else "warn"].append(
+            " and ".join(problems) + ": take a slot with `/quenching-git branch` "
+            "(`cq git worktree acquire`), which links, sets up and records it"
+            + ("" if guard else " (`shared.git.worktreeGuard` denies this)") + ".")
+
+
+def copies_secret(words: list[str], directory, found: dict) -> None:
+    """Warns on `cp`, `ln`, `rsync`, `install` or `mv` of a `.env*` file to a place outside the
+    checkout; a destination or source the text does not fix is left alone."""
+    if not words or os.path.basename(words[0]) not in SECRET_PROGRAMS:
+        return
+    args, target, skip = [], None, False
+    for index, arg in enumerate(words[1:], 1):
+        if skip:
+            skip = False
+        elif arg in ("-t", "--target-directory"):
+            target = words[index + 1] if index + 1 < len(words) else None
+            skip = True
+        elif arg.startswith("--target-directory="):
+            target = arg.partition("=")[2]
+        elif not arg.startswith("-"):
+            args.append(arg)
+    sources, destination = (args, target) if target else (args[:-1], args[-1] if args else None)
+    secret = next((os.path.basename(source) for source in sources
+                   if SECRET.match(os.path.basename(source))
+                   and not os.path.basename(source).endswith(SECRET_TEMPLATES)), None)
+    root = repository(directory)
+    if not (secret and destination and root):
+        return
+    where = moved(directory, destination)
+    remote = ":" in destination and not destination.startswith(("/", ".", "~"))
+    if where is not None and not remote:
+        root, where = os.path.realpath(root), os.path.realpath(where)
+        if os.path.commonpath([root, where]) == root:
+            return
+    elif where is None and not remote:
+        return
+    found["warn"].append(f"`{secret}` holds secrets and leaves the checkout: declare it in "
+                         "`shared.sharedPaths` or `worktreeSetup`, which `cq git worktree link` "
+                         "applies to a slot.")
+
+
 def judge_git(call, found: dict) -> None:
     subcommand, args, directory = call
+    if subcommand == "worktree":
+        judge_worktree(args, directory, found)
     if subcommand == "push" and forces_push(args):
         found["deny"].append("`git push --force` overwrites the remote branch without checking "
                              "what is there: use `git push --force-with-lease`.")
@@ -418,6 +527,7 @@ def judge(command: str, directory) -> dict:
         if words[:1] == ["cd"] and len(words) > 1:
             directory = moved(directory, words[1])
             continue
+        copies_secret(words, directory, found)
         call = git_call(words, directory)
         if call:
             judge_git(call, found)
