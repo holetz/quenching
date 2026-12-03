@@ -1,10 +1,10 @@
-"""The one process every quenching hook of an `(event, matcher)` pair runs in.
+"""The one process the quenching hooks of a `.claude/settings.json` handler run in.
 
-The deploy wires a single `.claude/settings.json` entry per pair and passes the body names as
-arguments: `<python> -I -c "<load this file>" --deadline=25 deny-claude-coauthor warn-git-add-all`.
+The deploy wires, per `(event, matcher)` pair, one handler for the bodies with no `if` and one per
+distinct `if` rule, and passes the body names as arguments:
+`<python> -I -c "<load this file>" --deadline=25 deny-claude-coauthor warn-git-add-all`.
 This file reads stdin once, hands it to each body's `decide(raw) -> dict` in the order given, and
-prints one combined answer, so a shell call pays one interpreter start however many hooks are
-declared.
+prints one combined answer, so a handler pays one interpreter start however many bodies it runs.
 
 A body is a quenching name (`[A-Za-z0-9_-]+`, looked up beside this file) or a `.py` path relative
 to the project root that the repository declared in `shared.dispatch.bodies`; a path that resolves

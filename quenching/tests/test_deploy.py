@@ -815,9 +815,11 @@ class Deploy(unittest.TestCase):
         self.assertNotIn(server["command"], ("uv", "uvx"))
         self.assertNotIn("run", server["args"])
         own = [c for c in self.hook_commands() if ".agents/quenching/assets/hooks/" in c]
-        self.assertEqual(1, len(own))
-        self.assertFalse(own[0].startswith("uv"), own[0])
-        self.assertIn(" -I -c ", own[0])
+        self.assertTrue(own)
+        for command in own:
+            self.assertFalse(command.startswith("uv"), command)
+            self.assertIn(" -I -c ", command)
+        self.assertEqual(1, len({command.split(" -I -c ")[0] for command in own}), own)
         warning = [w for w in payload["warnings"] if "runs through uv" in w]
         self.assertTrue(warning, payload["warnings"])
         self.assertIn("the hooks and the MCP server run", warning[0])
@@ -1221,8 +1223,14 @@ class Deploy(unittest.TestCase):
         commands = self.hook_commands()
         self.assertEqual("guard.sh", commands[0])
         own = [c for c in commands if ".agents/quenching/assets/hooks/" in c]
-        self.assertEqual(1, len(own))  # one process runs every body of the matcher
-        self.assertTrue(own[0].endswith('" --deadline=25 deny-claude-coauthor warn-git-add-all'), own[0])
+        # One handler per distinct `if` rule, each running exactly the bodies that declare it.
+        handlers = {h["if"]: h["command"].split('" --deadline=25 ', 1)[1]
+                    for g in self.settings()["hooks"]["PreToolUse"] for h in g["hooks"] if "if" in h}
+        self.assertEqual(len(own), len(handlers))
+        both, deny = "deny-claude-coauthor warn-git-add-all", "deny-claude-coauthor"
+        self.assertEqual({"Bash(git *)": both, "PowerShell(git *)": both,
+                          "Bash(gh pr *)": deny, "Bash(*cq git *)": deny,
+                          "PowerShell(gh pr *)": deny, "PowerShell(*cq git *)": deny}, handlers)
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
         for name in ("dispatch", "adopt-worktree", "deny-claude-coauthor", "warn-git-add-all"):
@@ -1254,11 +1262,12 @@ class Deploy(unittest.TestCase):
     def test_a_narrower_module_set_or_harness_removes_only_the_own_hooks(self):
         self.write(".claude/settings.json", json.dumps({"model": "x"}))
         self.run_deploy("--modules", "specs,git", "--write")
-        self.assertEqual(1, len(self.hook_commands()))
-        self.assertIn("warn-git-add-all", self.hook_commands()[0])
+        self.assertEqual(6, len(self.hook_commands()))
+        self.assertEqual(2, sum("warn-git-add-all" in c for c in self.hook_commands()))
         self.run_deploy("--modules", "specs", "--write")
-        self.assertEqual(1, len(self.hook_commands()))
-        self.assertTrue(self.hook_commands()[0].endswith('" --deadline=25 deny-claude-coauthor'))
+        self.assertEqual(6, len(self.hook_commands()))
+        for command in self.hook_commands():
+            self.assertTrue(command.endswith('" --deadline=25 deny-claude-coauthor'), command)
         self.assertFalse((self.target / ".agents/quenching/assets/hooks/warn-git-add-all.py").exists())
         code, _ = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
         self.assertEqual(0, code)
