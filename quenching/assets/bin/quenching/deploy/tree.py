@@ -30,6 +30,9 @@ GITHUB_INSTRUCTIONS = ".github/instructions"
 CLAUDE_SKILLS = ".claude/skills"
 CLAUDE_AGENTS = ".claude/agents"
 OPENCODE_AGENTS = ".opencode/agents"
+# The generated-surface list `guard-edits` reads, beside its body.
+GUARD_EDITS = "guard-edits"
+GUARD_EDITS_SIDECAR = f"{PAYLOAD}/assets/hooks/{GUARD_EDITS}.json"
 GITHUB_AGENTS = ".github/agents"
 # What the manifest records for a file in the plugin's own source repository instead of its sha256.
 # There every generated file is a function of a tracked source, so a per-file hash only makes two
@@ -475,6 +478,23 @@ def _standards_index(target: Path) -> bool:
     return len(parts) >= 3 and re.search(r"(?m)^okf_version\s*:", parts[1]) is not None
 
 
+def generated_surface(tree: dict) -> str:
+    """What the deploy writes, for `guard-edits`: the payload and each generated or bridged skill
+    folder as prefixes, every other generated file by its exact path. Seeds, bootstrap files and
+    the merged harness files are not in `tree`, so they stay the user's."""
+    prefixes, files = {PAYLOAD + "/"}, []
+    for rel in tree:
+        if rel.startswith(PAYLOAD + "/"):
+            continue
+        home = next((home for home in (SKILLS, CLAUDE_SKILLS) if rel.startswith(home + "/")), None)
+        folder, separator, _ = rel[len(home) + 1:].partition("/") if home else ("", "", "")
+        if separator:
+            prefixes.add(f"{home}/{folder}/")
+        else:
+            files.append(rel)
+    return json.dumps({"prefixes": sorted(prefixes), "files": sorted(files)}, indent=2) + "\n"
+
+
 def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[str],
                runtime: str = "vendor", profiles: list[str] | None = None,
                mcp: dict | None = None, python: list[str] | None = None,
@@ -722,6 +742,8 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     # Written by the deploy, run by nobody but the user: outside `files` (see `deploy.bootstrap`).
     bootstrap_files = deploy_bootstrap.files(source, VERSION, harnesses,
                                              workspace or "github" in (projections or []))
+    if any(hook["name"] == GUARD_EDITS for hook in hooks):
+        _add(tree, GUARD_EDITS_SIDECAR, generated_surface(tree).encode("utf-8"))
     hosted = self_hosted(target)
     document = {
         "generator": "cq deploy",

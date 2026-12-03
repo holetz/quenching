@@ -335,6 +335,33 @@ set by `git config` beforehand, a variable or an alias goes unseen — so it is 
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
 no frontmatter hook.
 
+**`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
+(`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
+(30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
+and `cq deploy --write`; a path under `.specs/` when the repository declares `backend: git`;
+`context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
+result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
+introduced in the import-memory sources. "Introduced" is more occurrences in the resulting text than
+in the current one. The root judged is the **edited file's** (first ancestor carrying `.git`), so a
+session in the primary checkout that edits a sibling slot is judged by that slot, and the reason
+cites only the root-relative path.
+
+The generated surface is not recomputed per call: `cq deploy` writes
+the `guard-edits.json` sidecar beside the hook body from the tree it generates — the payload and each
+generated or bridged skill folder as prefixes, every other generated file by exact path. A
+hand-written skill, agent or rule, the seeds, the bootstrap files and the merged
+`.claude/settings.json` are not listed; with no sidecar nothing on the surface is denied.
+
+Its `if` names `Edit(...)` and `Write(...)` for `//**/.agents/**`, `//**/.claude/**`,
+`//**/.opencode/**`, `//**/.github/**`, `//**/.specs/**` and `//**/quenching/skills/**`: measured on
+Claude Code 2.1.335, an `Edit(path)` rule does not fire for the `Write` tool, and `//**/` matches
+outside the working directory. `MultiEdit` and `NotebookEdit` have no rule of their own, so Claude
+Code starts no handler for them; a harness without `if` hands them to the body. A harness that also
+ignored the matcher reaches it with every tool, so the body lets a non-editing tool through. Cost
+claim: every edit matching one rule × one dispatcher process and a read of the sidecar, zero tokens
+on no-match; any other edit starts no process. Like every `if`, it is not a boundary: a shell
+redirect writes the same file unseen.
+
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second
 timeout. Rung 4 because the condition is the session's own cwd — a linked worktree the harness cut —
