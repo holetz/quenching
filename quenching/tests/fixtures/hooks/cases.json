@@ -1,0 +1,672 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "name": "shell: a plain listing is allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "ls -la"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a forced push is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force origin plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a short forced push is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push -f"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a push with lease is allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force-with-lease origin plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: merging as admin is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr merge 5 --admin"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--admin"
+   }
+  },
+  {
+   "name": "shell: a raw merge is warned",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr merge 5 --squash"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "cq git pr merge"
+   }
+  },
+  {
+   "name": "shell: a PR to the release branch from a work branch is denied in the integration flow",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --title t"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "only `/quenching-git promote`"
+   }
+  },
+  {
+   "name": "shell: a PR to the integration branch is allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base develop --title t"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a PR to the release branch is allowed where no integration branch is declared",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --title t"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a branch outside the pattern is warned",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -b feature/x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "branchPattern"
+   }
+  },
+  {
+   "name": "shell: a branch inside the pattern is allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -b plan/8-y"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a subject outside the patterns is warned",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git commit -m \"fix stuff\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "subjectPatterns"
+   }
+  },
+  {
+   "name": "shell: a subject inside the patterns is allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git commit -m \"plan/7-x: 1.1 do it\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a final ampersand is warned",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sleep 100 &"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "outlive"
+   }
+  },
+  {
+   "name": "shell: a mention inside a quoted message is silent",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo \"git push --force\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "coauthor: an agent trailer on a commit is denied",
+   "body": "deny-claude-coauthor",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git commit -m x -m \"Co-Authored-By: Claude <noreply@anthropic.com>\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "co-authorship"
+   }
+  },
+  {
+   "name": "coauthor: a signature on a PR body is denied",
+   "body": "deny-claude-coauthor",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --body \"Generated with [Claude Code]\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "co-authorship"
+   }
+  },
+  {
+   "name": "coauthor: a human co-author is allowed",
+   "body": "deny-claude-coauthor",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git commit -m x -m \"Co-Authored-By: Maria <maria@example.com>\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "coauthor: the trailer outside a message-writing command is allowed",
+   "body": "deny-claude-coauthor",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo \"Co-Authored-By: Claude <noreply@anthropic.com>\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "commit-msg: a subject matching a pattern is allowed",
+   "body": "commit-msg",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "message": "plan/7-x: 1.1 do it\n"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "commit-msg: a subject matching no pattern is refused",
+   "body": "commit-msg",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "message": "fix stuff\n"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "subjectPatterns"
+   }
+  },
+  {
+   "name": "commit-msg: a plan subject naming another branch is refused",
+   "body": "commit-msg",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "message": "plan/9-z: 1.1 do it\n"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "on branch"
+   }
+  },
+  {
+   "name": "commit-msg: an agent trailer is refused",
+   "body": "commit-msg",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "message": "plan/7-x: 1.1 do it\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "co-authorship"
+   }
+  },
+  {
+   "name": "commit-msg: nothing is judged without a declared pattern",
+   "body": "commit-msg",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "message": "anything\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "protect-branches: a commit on the integration branch is refused",
+   "body": "protect-branches",
+   "branch": "develop",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "mode": "pre-commit",
+    "lines": ""
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "integration branch"
+   }
+  },
+  {
+   "name": "protect-branches: a commit on the release branch is refused",
+   "body": "protect-branches",
+   "branch": "main",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "mode": "pre-commit",
+    "lines": ""
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "release branch"
+   }
+  },
+  {
+   "name": "protect-branches: a commit on the spec store branch is refused",
+   "body": "protect-branches",
+   "branch": "quenching",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "mode": "pre-commit",
+    "lines": ""
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "spec store"
+   }
+  },
+  {
+   "name": "protect-branches: a commit on a work branch is allowed",
+   "body": "protect-branches",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "mode": "pre-commit",
+    "lines": ""
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "protect-branches: a push to the release branch is refused",
+   "body": "protect-branches",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "mode": "pre-push",
+    "lines": "refs/heads/x 1111111111111111111111111111111111111111 refs/heads/main 0000000000000000000000000000000000000000\n"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "release branch"
+   }
+  },
+  {
+   "name": "protect-branches: a push to a work branch is allowed",
+   "body": "protect-branches",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "mode": "pre-push",
+    "lines": "refs/heads/x 1111111111111111111111111111111111111111 refs/heads/plan/7-x 0000000000000000000000000000000000000000\n"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "protect-branches: protection off judges nothing",
+   "body": "protect-branches",
+   "branch": "develop",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main"
+   },
+   "event": {
+    "mode": "pre-commit",
+    "lines": ""
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  }
+ ]
+}
