@@ -122,6 +122,8 @@ class Deploy(unittest.TestCase):
         config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
         config["shared"]["git"] = {"subjectPatterns": ["^release: "]}
         self.write(".agents/quenching.json", json.dumps(config))
+        # The declaration reaches the hooks through `rules.json`, written by the next deploy.
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
         self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "user.name", "Dev")
@@ -167,6 +169,8 @@ class Deploy(unittest.TestCase):
         config["shared"]["git"] = {"protectBranches": True, "integrationBranch": "develop",
                                    "releaseBranch": "main"}
         self.write(".agents/quenching.json", json.dumps(config))
+        # The declaration reaches the hooks through `rules.json`, written by the next deploy.
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
         self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "user.name", "Dev")
