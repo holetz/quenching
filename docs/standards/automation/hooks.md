@@ -109,8 +109,12 @@ excerpts, so a field they do not mention is **inconclusive**, never "ignored".
 [copilot-cli#4001](https://github.com/github/copilot-cli/issues/4001) reports exactly that for a
 `.claude/settings.json` command its shell could not parse. Whether an unknown field or handler type
 counts as such an error is **inconclusive**. VS Code also reads `.claude/settings.json`, and its
-Local harness gates the Claude files behind `chat.useClaudeHooks`. So none of the three enters the
-deployed entry on the strength of this survey: it needs a run on a real Copilot first.
+Local harness gates the Claude files behind `chat.useClaudeHooks`. So neither `args` nor `mcp_tool`
+enters the deployed entry on the strength of this survey: each needs a run on a real Copilot first.
+**`if` is the exception, by the owner's decision (2026-12-03, spec 2291):** it is published in
+`.claude/settings.json` and the Claude-family settings before a Copilot run is measured, risk
+accepted. A Copilot that ignored it would run every handler on every shell call; what one that
+rejected it would do stays **inconclusive**.
 
 **Measured on Claude Code.** A throwaway project outside the repository declared five `PreToolUse`
 `Bash` handlers, each appending a marker, and ran
