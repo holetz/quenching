@@ -219,7 +219,7 @@ motion, shadows, breakpoints, and snippets remain in the source and sidecar.
 | `/quenching-git promote` | Under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |
 
-**The one plugin-wide hook.** `quenching-specs` declares one `PreToolUse` hook in
+**The co-authorship guard.** `quenching-specs` declares a `PreToolUse` hook in
 `assets/modules.json`: on the shell tools it **denies** any `git commit`/`merge`/`tag`/`notes`,
 `gh pr` or `cq git` command whose message carries the co-authorship of an AI coding agent — a
 `Co-Authored-By:` trailer naming Claude/Anthropic, Copilot, Codex/OpenAI or OpenCode, the
@@ -232,6 +232,13 @@ command chains), fails open on any crash, and is off when `QUENCHING_ALLOW_AGENT
 historical `QUENCHING_ALLOW_CLAUDE_COAUTHOR=1` stays accepted. Pair it with
 `"attribution": {"commit": "", "pr": ""}` in the target's settings so the trailer is never written
 in the first place.
+
+**The editing guard.** `quenching-specs` also declares `guard-edits` on the editing tools: it
+**denies** a write to the surface `cq deploy` generates (listed in the `guard-edits.json` the deploy
+leaves beside the body), to `.specs/` under `backend: git`, and, in the plugin's own sources, the
+introduction of `context: fork` outside the minimal building cycle or of a `haiku` model in
+import-memory. The detail is in
+[`automation/hooks.md`](../docs/standards/automation/hooks.md).
 
 The `security` and `git` pillars carry no `align`: they converge no tree, only answer read-only
 questions about the target's live evidence, so there is nothing a probe could find drifted
