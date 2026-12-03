@@ -307,6 +307,18 @@ set by `git config` beforehand, a variable or an alias goes unseen — so it is 
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
 no frontmatter hook.
 
+**`guard-shell`.** `quenching-git` declares a rung-2 `PreToolUse` hook on the shell tools, running
+`assets/hooks/guard-shell.py`. It **denies** `git push --force`/`-f` without `--force-with-lease`,
+`gh pr merge --admin` and, in the integration flow, `gh pr create --base <release>` from any branch
+but the integration one. It **warns** on a raw `gh pr merge`, a branch created outside
+`shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
+`git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
+`shared.git.subjectPatterns`, and a loop left in the background (`nohup`, a final `&`, `while`/`until`
+with `sleep` and no `timeout`). Its `if` names `git *` and `gh pr *` for both shells, plus `*nohup *`,
+`*sleep *` and `*&` for `Bash`. Cost claim: every matching shell call × one regex and a tokenize
+inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
+reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
+
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second
 timeout. Rung 4 because the condition is the session's own cwd — a linked worktree the harness cut —

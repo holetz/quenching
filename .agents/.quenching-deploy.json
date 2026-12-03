@@ -552,6 +552,8 @@
 
     ".agents/quenching/assets/hooks/dispatch.py": "source",
 
+    ".agents/quenching/assets/hooks/guard-shell.py": "source",
+
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
     ".agents/quenching/assets/knowledge/assets/glossary-abbreviations.txt": "source",
@@ -1279,6 +1281,7 @@
       "deny-claude-coauthor",
       "adopt-worktree",
       "warn-git-add-all",
+      "guard-shell",
       "scripts/hooks/guard-test-scope.py"
     ],
     "attribution": [],

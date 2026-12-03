@@ -107,6 +107,21 @@
               "Bash(git *)",
               "PowerShell(git *)"
             ]
+          },
+          {
+            "name": "guard-shell",
+            "event": "PreToolUse",
+            "matcher": "Bash|PowerShell|bash|powershell",
+            "timeout": 30,
+            "if": [
+              "Bash(git *)",
+              "Bash(gh pr *)",
+              "Bash(*nohup *)",
+              "Bash(*sleep *)",
+              "Bash(*&)",
+              "PowerShell(git *)",
+              "PowerShell(gh pr *)"
+            ]
           }
         ]
       },

@@ -71,9 +71,9 @@ class Dispatch(unittest.TestCase):
         hook = entries[("PreToolUse", SHELLS, "Bash(git *)")]
         self.assertEqual(30, hook["timeout"])
         self.assertTrue(hook["command"].endswith(
-            '" --deadline=25 deny-claude-coauthor warn-git-add-all'), hook["command"])
+            '" --deadline=25 deny-claude-coauthor warn-git-add-all guard-shell'), hook["command"])
         other = entries[("PreToolUse", SHELLS, "Bash(gh pr *)")]
-        self.assertTrue(other["command"].endswith('" --deadline=25 deny-claude-coauthor'),
+        self.assertTrue(other["command"].endswith('" --deadline=25 deny-claude-coauthor guard-shell'),
                         other["command"])
         self.assertNotIn(("PreToolUse", SHELLS, None), entries)
 
