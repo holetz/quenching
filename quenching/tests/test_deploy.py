@@ -111,6 +111,28 @@ class Deploy(unittest.TestCase):
                     ".claude/settings.json"):
             self.assertNotIn(b"\r\n", (self.target / rel).read_bytes(), rel)
 
+    def test_the_commit_msg_hook_ships_with_every_harness_and_refuses_when_active(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        hook = self.target / ".agents/quenching/assets/githooks/commit-msg"
+        self.assertTrue(hook.is_file())
+        if os.name != "nt":
+            self.assertTrue(hook.stat().st_mode & 0o111)
+        for name in ("commit-msg", "deny-claude-coauthor"):
+            self.assertTrue((self.target / f".agents/quenching/assets/hooks/{name}.py").is_file(), name)
+        config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
+        config["shared"]["git"] = {"subjectPatterns": ["^release: "]}
+        self.write(".agents/quenching.json", json.dumps(config))
+        self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "user.name", "Dev")
+        self.git("config", "user.email", "dev@example.org")
+        self.git("add", "-A")
+        refused = subprocess.run(["git", "-C", str(self.target), "commit", "-q", "-m", "outside"],
+                                 capture_output=True, text=True)
+        self.assertNotEqual(0, refused.returncode)
+        self.assertIn("matches none", refused.stderr)
+        self.git("commit", "-q", "-m", "release: 1")
+
     def test_the_identity_hooks_ship_warn_until_active_and_refuse_an_outside_email(self):
         self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
         for hook in ("pre-commit", "pre-push"):

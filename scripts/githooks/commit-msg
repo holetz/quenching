@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# commit-msg — refuse a commit message outside `shared.git.subjectPatterns`, a `plan/` subject naming
+# another branch, or an agent co-authorship trailer. Runs the source body, not the deployed copy.
+# Install: git config core.hooksPath scripts/githooks (see CONTRIBUTING.md).
+set -Eeuo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+exec python3 -I "$ROOT/quenching/assets/hooks/commit-msg.py" "$1"

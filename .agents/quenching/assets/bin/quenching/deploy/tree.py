@@ -528,8 +528,11 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         sweep.append(PAYLOAD + "/references")
     whole("assets/templates", translate.reference_document)
     whole("assets/translation")
-    # The identity hooks: inert until a clone points `core.hooksPath` at them.
+    # The git hooks: inert until a clone points `core.hooksPath` at them. `commit-msg` runs a Python
+    # body that borrows the agent identity list of the co-authorship guard, so both travel with it.
     whole("assets/githooks")
+    for name in ("commit-msg", "deny-claude-coauthor"):
+        _add_tree(tree, source, f"assets/hooks/{name}.py")
     # The bootstrap template travels with the payload so a vendored deploy renders it too.
     whole("assets/bootstrap")
     for module in selected:
