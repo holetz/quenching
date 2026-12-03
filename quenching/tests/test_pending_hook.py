@@ -23,9 +23,9 @@ class Pending(unittest.TestCase):
         return pending.decide(json.dumps({"hook_event_name": name, "cwd": str(self.root),
                                           **fields}))
 
-    def edit(self, rel):
+    def edit(self, *parts):
         return self.call("PostToolUse", tool_name="Edit",
-                         tool_input={"file_path": str(self.root / rel)})
+                         tool_input={"file_path": str(self.root.joinpath(*parts))})
 
     def shell(self, command):
         return self.call("PostToolUse", tool_name="Bash", tool_input={"command": command})
@@ -34,18 +34,18 @@ class Pending(unittest.TestCase):
         return (self.root / ".quenching/hooks" / name).exists()
 
     def test_a_surface_edit_marks_deploy_and_gate_and_other_edits_only_the_gate(self):
-        self.edit("docs/a.md")
+        self.edit("docs", "a.md")
         self.assertEqual((False, True), (self.marker("deploy-pending"), self.marker("gate-pending")))
-        self.edit("quenching/skills/x/SKILL.md")
+        self.edit("quenching", "skills", "x", "SKILL.md")
         self.assertTrue(self.marker("deploy-pending"))
 
     def test_the_markers_themselves_and_outside_paths_mark_nothing(self):
-        self.edit(".quenching/hooks/gate-pending")
+        self.edit(".quenching", "hooks", "gate-pending")
         self.call("PostToolUse", tool_name="Write", tool_input={"file_path": "/etc/hosts"})
         self.assertFalse(self.marker("gate-pending"))
 
     def test_a_successful_deploy_or_test_run_clears_its_marker(self):
-        self.edit("quenching/assets/x.py")
+        self.edit("quenching", "assets", "x.py")
         self.shell("python3 quenching/assets/bin/cq deploy --target . --check")
         self.assertTrue(self.marker("deploy-pending"))
         self.shell("python3 quenching/assets/bin/cq deploy --target . --write")
@@ -56,7 +56,7 @@ class Pending(unittest.TestCase):
 
     def test_stop_blocks_once_and_with_stop_hook_active_answers_nothing(self):
         self.assertEqual({}, self.call("Stop"))
-        self.edit("quenching/assets/x.py")
+        self.edit("quenching", "assets", "x.py")
         self.assertEqual({}, self.call("Stop", stop_hook_active=True))
         self.assertTrue(self.marker("gate-pending"))
         out = self.call("Stop")
