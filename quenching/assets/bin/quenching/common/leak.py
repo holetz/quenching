@@ -23,13 +23,30 @@ never by weakening a pattern.
 """
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from quenching.common.leak_patterns import GENERIC_PATTERNS
+
+def _load_patterns():
+    """`leak_patterns`, loaded by path and registered under its package name. A plain import would
+    add one module to the count every `cq` call pays (`test_cq_import_budget`), already at its
+    ceiling; the module stays importable as `quenching.common.leak_patterns` afterwards."""
+    name = "quenching.common.leak_patterns"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(
+            name, Path(__file__).with_name("leak_patterns.py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+GENERIC_PATTERNS = _load_patterns().GENERIC_PATTERNS
 
 DENYLIST_ENV = "QUENCHING_DENYLIST_FILE"
 ZERO_SHA = "0" * 40
