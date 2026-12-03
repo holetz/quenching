@@ -80,8 +80,10 @@ class TheCoauthorHook(unittest.TestCase):
         modules = {m["name"]: m for m in json.loads(MODULES.read_text())["modules"]}
         hooks = modules["quenching-specs"]["owned"]["hooks"]
         hook = next(h for h in hooks if h["name"] == "deny-claude-coauthor")
+        rules = [f"{tool}({command})" for tool in ("Bash", "PowerShell")
+                 for command in ("git *", "gh pr *", "*cq git *")]
         self.assertEqual({"name": "deny-claude-coauthor", "event": "PreToolUse",
-                          "matcher": "Bash|PowerShell|bash|powershell", "timeout": 30}, hook)
+                          "matcher": "Bash|PowerShell|bash|powershell", "timeout": 30, "if": rules}, hook)
         self.assertTrue((HANDLER.parent / (hook["name"] + ".py")).is_file())
 
 
