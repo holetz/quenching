@@ -234,8 +234,8 @@ historical `QUENCHING_ALLOW_CLAUDE_COAUTHOR=1` stays accepted. Pair it with
 in the first place.
 
 **The editing guard.** `quenching-specs` also declares `guard-edits` on the editing tools: it
-**denies** a write to the surface `cq deploy` generates (listed in the `guard-edits.json` the deploy
-leaves beside the body), to `.specs/` under `backend: git`, and, in the plugin's own sources, the
+**denies** a write to the surface `cq deploy` generates (listed in `rules.json`, which the deploy
+leaves beside the body and `_rules.py` reads), to `.specs/` under `backend: git`, and, in the plugin's own sources, the
 introduction of `context: fork` outside the minimal building cycle or of a `haiku` model in
 import-memory. The detail is in
 [`automation/hooks.md`](../docs/standards/automation/hooks.md).
