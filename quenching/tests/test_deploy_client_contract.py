@@ -39,7 +39,8 @@ HANDLERS = {
                    "Bash(gh pr *)": PULL, "Bash(*cq git *)": DENY,
                    "PowerShell(gh pr *)": PULL, "PowerShell(*cq git *)": DENY,
                    "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD, **EDITS},
-    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive"]},
+    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "spec-pointer"]},
+    "SubagentStop": {None: ["report-check"]},
 }
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.
 EXPANSIVE = re.compile(r'[$`"]')

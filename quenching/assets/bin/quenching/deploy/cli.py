@@ -86,7 +86,7 @@ def _worktree_setup(target: Path) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
-DISPATCH_EVENTS = ("PreToolUse", "SessionStart")
+DISPATCH_EVENTS = ("PreToolUse", "PostToolUse", "SessionStart", "Stop", "SubagentStop")
 DISPATCH_MIN_TIMEOUT = claude_settings.DEADLINE_MARGIN + 1
 DISPATCH_DEFAULT_TIMEOUT = 30  # a repository body's timeout when neither it nor the block names one
 
@@ -95,7 +95,7 @@ def _dispatch_refusal(message: str, **extra) -> dict:
     return {"code": "ct-deploy-dispatch", "message": message, **extra,
             "remedy": "declare `shared.dispatch` as {timeout: <seconds ≥ "
                       f"{DISPATCH_MIN_TIMEOUT}>, bodies: [{{path: <relative .py inside the "
-                      "repository>, event: PreToolUse|SessionStart, matcher: <string>, "
+                      "repository>, event: " + "|".join(DISPATCH_EVENTS) + ", matcher: <string>, "
                       "timeout?: <seconds>, if?: [<permission rule>] (PreToolUse)}]}, or remove "
                       "the key"}
 
