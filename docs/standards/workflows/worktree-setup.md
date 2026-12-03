@@ -56,7 +56,9 @@ A verb that prepares a checkout runs it, and only those — `cq git worktree acq
 acquire of a worktree slot, immediately after the slot is switched to the spec's branch and linked,
 with **cwd inside the slot**; `cq git worktree add`, the one-off form, once after the cut; and
 `cq git worktree adopt`, once per worktree the harness cut, marked in the worktree's own git dir so
-a resumed session does not run it again. The cwd is the entire point: the tree that lacks the
+a resumed session does not run it again. The `adopt-worktree` hook also records the primary
+checkout's path in the worktree's git dir (`quenching-primary`), which `guard-edits` reads to deny an
+Edit/Write into the primary from that session (`/docs/standards/automation/hooks.md`). The cwd is the entire point: the tree that lacks the
 dependencies is the tree that must install them.
 
 `cq specs` reads the value and never executes it. That split is not ceremony — whether the command
