@@ -7,7 +7,11 @@ It denies, with the reason:
 * in a linked worktree that carries the primary-checkout marker `adopt-worktree` writes in its git
   dir, a path inside the primary checkout and outside the session's worktree;
 * `context: fork` introduced in a plugin skill source, outside `FORK_ALLOWED`;
-* a `haiku` model introduced in the import-memory sources.
+* a `haiku` model introduced in the import-memory sources;
+* content that introduces a match of a generic leak pattern (a provider token, a private key, a tax
+  id, hidden Unicode), outside test and fixture paths. The patterns are the leak scanner's, loaded
+  by path from `leak_patterns.py` without importing the `cq` package; the reason names the label
+  and never the text that matched.
 
 "Introduced" means the resulting text holds more occurrences than the current one. The root judged
 is the edited file's own (the first ancestor carrying `.git`), not the process's: one session edits
@@ -21,6 +25,7 @@ Code and the GitHub Copilot harness; a harness that ignores the matcher reaches 
 tool, so a call to a tool that does not edit is let through. Fails open: unparseable input or any
 crash prints `{}`.
 """
+import importlib.util
 import json
 import os
 import re
@@ -57,6 +62,31 @@ EPHEMERAL_WARNING = ("quenching: this file is written outside the project and ou
                      "scratchpad. A file that can be remade belongs in the session scratchpad, "
                      "else in the declared durable-ignored area: see "
                      "/docs/standards/agents/ephemeral-writes.md")
+
+
+def _leak_patterns():
+    """The leak scanner's generic patterns, loaded by path from the `cq` payload beside the hooks
+    (the same layout in the source tree and in `.agents/quenching/assets/`); None when absent."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "bin", "quenching",
+                        "common", "leak_patterns.py")
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location("quenching_leak_patterns", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def leak_reason(rel: str, before: str, after: str) -> str | None:
+    patterns = _leak_patterns()
+    if patterns is None or patterns.exempt(rel):
+        return None
+    held = set(patterns.scan_generic(before))
+    labels = [label for label in patterns.scan_generic(after) if label not in held]
+    if not labels:
+        return None
+    return (f"quenching: the text written to `{rel}` matches the leak gate ({', '.join(labels)}). "
+            "Remove the secret or identifier and write again; the match is not repeated here.")
 
 
 def _first(args: dict, keys) -> str | None:
@@ -204,10 +234,13 @@ def judge(path: str, change: dict) -> str | None:
     if rel.startswith(".specs/") and git_backend(root):
         return (f"quenching: `{rel}` is not the spec store: this repository declares `backend: "
                 "git`. Write specs through `cq specs` or the `quenching` MCP tools.")
+    before, after, whole = texts_of(path, change)
+    leaked = leak_reason(rel, before, after)
+    if leaked:
+        return leaked
     if not (rel.startswith(SKILL_SOURCES) and rel.endswith(".md")):
         return None
     memory = rel == IMPORT_MEMORY[0] or rel.startswith(IMPORT_MEMORY[1])
-    before, after, whole = texts_of(path, change)
     if memory and introduces(HAIKU, before, after):
         return (f"quenching: `{rel}` must never downgrade classification or executor sub-agents "
                 "to `haiku`.")

@@ -341,7 +341,11 @@ no frontmatter hook.
 and `cq deploy --write`; a path under `.specs/` when the repository declares `backend: git`;
 `context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
 result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
-introduced in the import-memory sources. "Introduced" is more occurrences in the resulting text than
+introduced in the import-memory sources; and content that introduces a match of a generic leak
+pattern (`quenching/common/leak_patterns.py`, the same set `cq security leak` scans), outside test
+and fixture paths (`tests/`, `fixtures/`, `testdata/`). The hook loads that module by path, never
+importing the `cq` package, and the reason names the pattern label and never the matched text.
+"Introduced" is more occurrences in the resulting text than
 in the current one. The root judged is the **edited file's** (first ancestor carrying `.git`), so a
 session in the primary checkout that edits a sibling slot is judged by that slot, and the reason
 cites only the root-relative path.
