@@ -1,7 +1,7 @@
 """`guard-edits.py` — the PreToolUse guard over the editing tools.
 
 It denies a write to the generated surface (as the deploy's sidecar lists it), to `.specs/` under
-the git backend, and the two safety rules of the plugin sources; everything else, a malformed event
+the git backend, the two safety rules of the plugin sources and a generic leak pattern; everything else, a malformed event
 included, prints `{}`.
 """
 
@@ -142,6 +142,21 @@ class GuardEdits(unittest.TestCase):
         generated = str(self.root / ".claude/rules/context-fork.md")
         self.assertEqual({}, self.call("Read", file_path=generated))
         self.assertEqual({}, self.call("str_replace_editor", command="view", path=generated))
+
+    def test_a_generic_leak_pattern_is_denied_by_label_and_exempt_in_fixtures(self):
+        key = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
+        out = self.call("Write", file_path=str(self.root / "src/a.py"), content=f"k = '{key}'\n")
+        reason = self.reason(out)
+        self.assertIn("aws-access-key-id", reason)
+        self.assertNotIn(key, reason)
+        edit = self.edit(SKILL, new=key)
+        self.assertIn("aws-access-key-id", self.reason(edit))
+        for rel in ("/".join(("quenching", "tests", "test_a.py")), "/".join(("x", "fixtures", "a.json"))):
+            with self.subTest(rel=rel):
+                self.assertEqual({}, self.call("Write", file_path=str(self.root / rel),
+                                               content=f"k = '{key}'\n"))
+        self.assertEqual({}, self.call("Write", file_path=str(self.root / "src/b.py"),
+                                       content="k = 'AKIA'\n"))
 
     def test_it_fails_open(self):
         for raw in ("{garbage", "[]", '{"tool_name": "Edit", "tool_input": {"file_path": 3}}'):
