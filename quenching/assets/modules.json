@@ -48,24 +48,16 @@
             "name": "guard-edits",
             "event": "PreToolUse",
             "matcher": "Edit|Write|MultiEdit|NotebookEdit|edit|create|str_replace_editor|apply_patch|create_file|replace_string_in_file|multi_replace_string_in_file|insert_edit_into_file|edit_notebook_file|createFile|editFiles",
-            "timeout": 30,
-            "if": [
-              "Edit(//**/.agents/**)",
-              "Write(//**/.agents/**)",
-              "Edit(//**/.claude/**)",
-              "Write(//**/.claude/**)",
-              "Edit(//**/.opencode/**)",
-              "Write(//**/.opencode/**)",
-              "Edit(//**/.github/**)",
-              "Write(//**/.github/**)",
-              "Edit(//**/.specs/**)",
-              "Write(//**/.specs/**)",
-              "Edit(//**/quenching/skills/**)",
-              "Write(//**/quenching/skills/**)"
-            ]
+            "timeout": 30
           },
           {
             "name": "adopt-worktree",
+            "event": "SessionStart",
+            "matcher": "startup|resume|clear|compact",
+            "timeout": 300
+          },
+          {
+            "name": "warn-hooks-inactive",
             "event": "SessionStart",
             "matcher": "startup|resume|clear|compact",
             "timeout": 300
