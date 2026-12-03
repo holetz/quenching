@@ -98,7 +98,8 @@ class Dispatch(unittest.TestCase):
         code, payload = self.deploy("--write")
         self.assertEqual(0, code, payload)
         hooks = self.entries()
-        self.assertEqual({"PreToolUse", "SessionStart"}, {event for event, _, _ in hooks})
+        self.assertEqual({"PreToolUse", "SessionStart", "SubagentStop"},
+                         {event for event, _, _ in hooks})
         # With no `if` of its own, the body gets the pair's unfiltered handler.
         pre = hooks[("PreToolUse", SHELLS, None)]
         self.assertTrue(pre["command"].endswith(f'" --deadline=25 {BODY}'), pre["command"])
@@ -110,6 +111,21 @@ class Dispatch(unittest.TestCase):
         self.assertTrue(any("tools/hooks/edit.py is not a file" in w for w in payload["warnings"]),
                         payload["warnings"])
         self.assertFalse((self.target / ".agents/quenching/assets/hooks/deny-rm.py").exists())
+        self.assertEqual([], self.deploy("--check")[1]["changes"])
+
+    def test_the_end_of_turn_events_get_a_handler_each(self):
+        self.configure({"bodies": [
+            {"path": BODY, "event": "PostToolUse", "matcher": "Edit|Write"},
+            {"path": BODY, "event": "Stop", "matcher": ".*"},
+            {"path": BODY, "event": "SubagentStop", "matcher": "quenching-spec-runner"}]})
+        code, payload = self.deploy("--write")
+        self.assertEqual(0, code, payload)
+        hooks = self.entries()
+        for event, matcher in (("PostToolUse", "Edit|Write"), ("Stop", ".*"),
+                               ("SubagentStop", "quenching-spec-runner")):
+            with self.subTest(event=event):
+                self.assertTrue(hooks[(event, matcher, None)]["command"].endswith(
+                    f'" --deadline=25 {BODY}'))
         self.assertEqual([], self.deploy("--check")[1]["changes"])
 
     def test_a_path_that_leaves_the_repository_is_refused_before_anything_is_written(self):
@@ -151,7 +167,9 @@ class Dispatch(unittest.TestCase):
 
     def test_a_bad_event_timeout_or_key_is_refused(self):
         for dispatch in ({"timeout": 3}, {"timeout": True}, {"other": 1}, {"bodies": {}},
-                         {"bodies": [{"path": BODY, "event": "Stop", "matcher": "x"}]},
+                         {"bodies": [{"path": BODY, "event": "Bogus", "matcher": "x"}]},
+                         {"bodies": [{"path": BODY, "event": "Stop", "matcher": "x",
+                                      "if": ["Bash(git *)"]}]},
                          {"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": ""}]},
                          {"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": "x",
                                       "timeout": 2}]}):

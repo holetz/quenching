@@ -229,7 +229,9 @@ with no `if` share one handler, and each distinct `if` rule gets a handler of it
 same polyglot line over only the bodies whose list holds that rule, its `timeout` the widest of
 those bodies. `dispatch.py` reads stdin once and calls each body's `decide(raw) -> dict` in
 declaration order. The answers combine: the first `permissionDecision: deny` wins and every deny
-reason is kept; `systemMessage` joins with `"; "`, `additionalContext` with `" "`. A body that is not
+reason is kept; `systemMessage` joins with `"; "`, `additionalContext` with `" "`; a body that answers
+`{"decision": "block", "reason": …}` (`Stop`, `SubagentStop`, `PostToolUse`) blocks the event and the
+reasons join with `" "`. A body that is not
 installed, has no `decide` or raises is skipped; an error of the dispatcher itself prints `{}`; it
 always exits 0. A body stays runnable alone as `__main__`. An entry of the older one-per-body
 layout, or an entry without the `if` a body now declares, is still recognised as quenching's by its
@@ -264,7 +266,7 @@ under an on-access antivirus where the chain takes 10–30 s; the repository cha
 `shared.dispatch.bodies` — `[{path, event, matcher, timeout?, if?}]`, read from the repository
 document only — and shares the interpreter start of its handler instead of paying one chain per hook. `path` is a
 `.py` relative to the repository root in letters, digits, `_`, `.`, `-` and `/`, with no `..`
-segment; `event` is `PreToolUse` or `SessionStart`; anything else refuses the deploy
+segment; `event` is `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop` or `SubagentStop`; anything else refuses the deploy
 (`ct-deploy-dispatch`) before a file is written, and a missing file only warns. The body exposes
 the same `decide(raw) -> dict`, joins the handlers of its `(event, matcher)` by the same `if` rule,
 after quenching's bodies — the handler without `if` when it declares none, and a pair quenching does
@@ -274,6 +276,20 @@ skipping a path that resolves outside it (a symlink included). It runs with the 
 hook the repository writes into its own `.claude/settings.json`: the declaration is versioned and
 reviewed like that file, so no new grant is involved. The repository's own older entries stay
 its own; removing them is its change.
+
+**End-of-turn reminders.** `PostToolUse`, `Stop` and `SubagentStop` carry three bodies. In this
+repository `scripts/hooks/pending.py` (declared in `shared.dispatch.bodies`) writes the empty markers
+`.quenching/hooks/deploy-pending` (a source under `quenching/skills|references|assets` was edited)
+and `gate-pending` (any edit) on `PostToolUse` of Edit/Write, clears them when the shell finishes a
+`cq deploy … --write` or a test lane (`PostToolUse` of the shell fires only on success, so no exit
+code is read), and `Stop` blocks **once**: it deletes the markers as it blocks and answers `{}` under
+`stop_hook_active`, so the turn after the reminder is never blocked again. The quiet path costs one
+`os.path.exists` per marker. Shipped with `quenching-specs`: `spec-pointer` shares the
+`SessionStart` pair of `adopt-worktree` and, on `source: compact` only, reads `.git/HEAD` and answers
+a constant pointer to `cq specs status <id>` for a `plan/<id>-…` branch (`{}` elsewhere);
+`report-check` runs on `SubagentStop` of the spec runner and verifier and, when the event carries
+`last_assistant_message`, blocks once asking to redo a report that lacks lines of the fixed format
+— without the field it answers `{}` and the check is not delivered.
 
 **The prefix is a direct interpreter, never `uv`.** It is the one that starts the MCP server — the
 repository's `shared.mcp.command` when declared, else the one the last deploy recorded, else the

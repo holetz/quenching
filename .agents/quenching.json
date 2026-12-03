@@ -54,6 +54,20 @@
         }
       ]
     },
+    "dispatch": {
+      "bodies": [
+        {
+          "path": "scripts/hooks/pending.py",
+          "event": "PostToolUse",
+          "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell"
+        },
+        {
+          "path": "scripts/hooks/pending.py",
+          "event": "Stop",
+          "matcher": ".*"
+        }
+      ]
+    },
     "profiles": {
       "installed": [
         "knowledge",

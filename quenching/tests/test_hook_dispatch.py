@@ -191,6 +191,17 @@ class TheRepositoryBodies(unittest.TestCase):
         self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
         self.assertIn("/quenching-git commit", out["systemMessage"])
 
+    def test_a_blocking_body_blocks_the_end_of_turn_and_the_reasons_join(self):
+        for name, reason in (("block-a", "a"), ("block-b", "b")):
+            (self.root / "tools" / "hooks" / f"{name}.py").write_text(
+                "def decide(raw):\n"
+                f"    return {{'decision': 'block', 'reason': '{reason}'}}\n")
+        (self.root / "tools" / "hooks" / "quiet.py").write_text("def decide(raw):\n    return {}\n")
+        out = self.run_it("{}", "tools/hooks/block-a.py", "tools/hooks/quiet.py",
+                          "tools/hooks/block-b.py")
+        self.assertEqual({"decision": "block", "reason": "a b"}, out)
+        self.assertEqual({}, self.run_it("{}", "tools/hooks/quiet.py"))
+
     def test_a_path_outside_the_root_is_skipped(self):
         outside = self.root.parent / f"{self.root.name}-outside.py"
         outside.write_text(self.body.read_text())
