@@ -556,6 +556,8 @@
 
     ".agents/quenching/assets/hooks/guard-edits.py": "source",
 
+    ".agents/quenching/assets/hooks/protect-branches.py": "source",
+
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
     ".agents/quenching/assets/knowledge/assets/glossary-abbreviations.txt": "source",

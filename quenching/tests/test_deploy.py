@@ -160,6 +160,40 @@ class Deploy(unittest.TestCase):
         self.git("-c", "user.email=dev@example.org", "commit", "-q", "-m", "inside")
         self.assertEqual("dev@example.org", self.git("log", "-1", "--format=%ae").strip())
 
+    def test_the_branch_protection_hooks_ship_and_refuse_when_the_key_is_on(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        self.assertTrue((self.target / ".agents/quenching/assets/hooks/protect-branches.py").is_file())
+        config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
+        config["shared"]["git"] = {"protectBranches": True, "integrationBranch": "develop",
+                                   "releaseBranch": "main"}
+        self.write(".agents/quenching.json", json.dumps(config))
+        self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "user.name", "Dev")
+        self.git("config", "user.email", "dev@example.org")
+        self.git("symbolic-ref", "HEAD", "refs/heads/develop")
+        self.git("add", "-A")
+
+        def attempt(*args, **env):
+            return subprocess.run(["git", "-C", str(self.target), *args], capture_output=True,
+                                  text=True, env={**os.environ, **env})
+
+        refused = attempt("commit", "-q", "-m", "on develop")
+        self.assertNotEqual(0, refused.returncode)
+        self.assertIn("integration branch", refused.stderr)
+        self.git("symbolic-ref", "HEAD", "refs/heads/plan/1-a")
+        self.git("commit", "-q", "-m", "on a work branch")
+        remote = self.target.parent / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+        refused = attempt("push", "-q", str(remote), "HEAD:refs/heads/develop")
+        self.assertNotEqual(0, refused.returncode)
+        self.assertIn("integration branch", refused.stderr)
+        released = attempt("push", "-q", str(remote), "HEAD:refs/heads/main", QUENCHING_RELEASE="1")
+        self.assertEqual(0, released.returncode, released.stderr)
+        self.git("tag", "v1")
+        tagged = attempt("push", "-q", str(remote), "refs/tags/v1")
+        self.assertEqual(0, tagged.returncode, tagged.stderr)
+
     def test_build_tree_writes_the_copilot_projection_only_when_asked(self):
         names = ("spec-orchestrator", "spec-reviewer", "spec-runner", "spec-scout",
                  "spec-verifier")
