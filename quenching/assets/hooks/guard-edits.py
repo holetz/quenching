@@ -1,0 +1,245 @@
+"""PreToolUse(Edit|Write|...) block-level guard over the files an editing tool is about to write.
+It denies, with the reason:
+
+* a path on the generated surface: what `cq deploy` writes, as listed in the sidecar
+  `guard-edits.json` the deploy leaves beside this body. No sidecar, nothing is denied;
+* a path under `.specs/` while the repository declares `backend: git`;
+* `context: fork` introduced in a plugin skill source, outside `FORK_ALLOWED`;
+* a `haiku` model introduced in the import-memory sources.
+
+"Introduced" means the resulting text holds more occurrences than the current one. The root judged
+is the edited file's own (the first ancestor carrying `.git`), not the process's: one session edits
+sibling worktrees. Reasons name only the root-relative path.
+
+Reads Claude's `tool_input` and Copilot's `toolArgs` (an object or JSON text). Runs under Claude
+Code and the GitHub Copilot harness; a harness that ignores the matcher reaches the body with every
+tool, so a call to a tool that does not edit is let through. Fails open: unparseable input or any
+crash prints `{}`.
+"""
+import json
+import os
+import re
+import sys
+
+EDIT_TOOLS = frozenset((
+    "Edit", "Write", "MultiEdit", "NotebookEdit",
+    "edit", "create", "str_replace_editor", "apply_patch",
+    "create_file", "replace_string_in_file", "multi_replace_string_in_file",
+    "insert_edit_into_file", "edit_notebook_file", "createFile", "editFiles",
+))
+SIDECAR = ".agents/quenching/assets/hooks/guard-edits.json"
+CONFIGS = (".claude/quenching.json", ".agents/quenching.json")
+SKILL_SOURCES = "quenching/skills/"
+IMPORT_MEMORY = ("quenching/skills/quenching-knowledge/references/import-memory.md",
+                 "quenching/skills/quenching-knowledge/references/knowledge-import-memory/")
+# The minimal building cycle, the one command whose review lives in the PR.
+FORK_ALLOWED = ("quenching/skills/quenching-specs-cycle/SKILL.md",)
+FORK = re.compile(r"""^[ \t]*context:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)
+HAIKU = re.compile(r"""\bmodel["']?[ \t]*[:=][ \t]*["'`]?(?:claude-)?haiku""", re.I)
+FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n(.*?)^---[ \t]*\r?$", re.M | re.S)
+PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)[ \t\r]*$")
+PATH_KEYS = ("file_path", "filePath", "path", "notebook_path")
+CONTENT_KEYS = ("content", "file_text", "new_source")
+OLD_KEYS = ("old_string", "oldString", "old_str")
+NEW_KEYS = ("new_string", "newString", "new_str")
+FRAGMENT_KEYS = ("code", "newCode", "insert_text", *NEW_KEYS)
+
+
+def _first(args: dict, keys) -> str | None:
+    return next((args[key] for key in keys if isinstance(args.get(key), str)), None)
+
+
+def arguments_of(event: dict):
+    """The tool arguments, from Claude's `tool_input` or Copilot's `toolArgs`. An `apply_patch`
+    call may carry the patch itself as the whole argument."""
+    args = event.get("tool_input")
+    if args is None:
+        args = event.get("toolArgs")
+    if isinstance(args, str) and not args.lstrip().startswith("***"):
+        args = json.loads(args)
+    return {"input": args} if isinstance(args, str) else args
+
+
+def _patch_changes(text: str) -> list[tuple[str, dict]]:
+    changes: list[tuple[str, dict]] = []
+    for line in text.splitlines():
+        header = PATCH_FILE.match(line)
+        if header:
+            changes.append((header.group(1), {"old": [], "new": []}))
+        elif changes and line.startswith(("+", "-")):
+            changes[-1][1]["new" if line[0] == "+" else "old"].append(line[1:])
+    return [(path, {"fragments": ("\n".join(c["old"]), "\n".join(c["new"]))}) for path, c in changes]
+
+
+def _change_of(args: dict) -> dict:
+    old, new = _first(args, OLD_KEYS), _first(args, NEW_KEYS)
+    if old is not None and new is not None:
+        return {"replace": [(old, new, bool(args.get("replace_all") or args.get("replaceAll")))]}
+    content = _first(args, CONTENT_KEYS)
+    if content is not None:
+        return {"content": content}
+    return {"fragments": ("", _first(args, FRAGMENT_KEYS) or "")}
+
+
+def changes_of(args: dict) -> list[tuple[str, dict]]:
+    """`(path, change)` for every file the call writes."""
+    patch = _first(args, ("input", "patch"))
+    if patch is not None and "*** " in patch:
+        return _patch_changes(patch)
+    path = _first(args, PATH_KEYS)
+    changes: list[tuple[str, dict]] = []
+    for key in ("edits", "replacements"):
+        items = args.get(key)
+        for item in items if isinstance(items, list) else ():
+            own = _first(item, PATH_KEYS) or path
+            if own:
+                changes.append((own, _change_of(item)))
+    if not changes and path:
+        changes.append((path, _change_of(args)))
+    files = args.get("files")
+    changes += [(item, {"fragments": ("", "")}) for item in (files if isinstance(files, list) else ())
+                if isinstance(item, str)]
+    merged: dict[str, dict] = {}
+    for own, change in changes:
+        if own in merged and "replace" in merged[own] and "replace" in change:
+            merged[own]["replace"] += change["replace"]
+        else:
+            merged[own] = change
+    return list(merged.items())
+
+
+def _read(path: str) -> str | None:
+    try:
+        with open(path, encoding="utf-8", errors="replace", newline="") as handle:
+            return handle.read().replace("\r\n", "\n")
+    except OSError:
+        return None
+
+
+def texts_of(path: str, change: dict) -> tuple[str, str, bool]:
+    """`(before, after, whole)`: the file before and after the change, or, with no file or no
+    match to apply it to, the fragments the call carries."""
+    current = _read(path)
+    if "content" in change:
+        return current or "", change["content"].replace("\r\n", "\n"), True
+    if "fragments" in change:
+        return (*change["fragments"], False)
+    result = current
+    for old, new, every in change["replace"]:
+        old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
+        if result is None or not old or old not in result:
+            return ("\n".join(item[0] for item in change["replace"]),
+                    "\n".join(item[1] for item in change["replace"]), False)
+        result = result.replace(old, new) if every else result.replace(old, new, 1)
+    return current, result, True
+
+
+def introduces(pattern: re.Pattern, before: str, after: str) -> bool:
+    return len(pattern.findall(after)) > len(pattern.findall(before))
+
+
+def _frontmatter(text: str) -> str:
+    found = FRONTMATTER.match(text)
+    return found.group(1) if found else ""
+
+
+def root_of(path: str) -> str | None:
+    directory = os.path.dirname(path)
+    while True:
+        if os.path.exists(os.path.join(directory, ".git")):
+            return directory
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+
+
+def _json(path: str):
+    text = _read(path)
+    return None if text is None else json.loads(text.lstrip("\ufeff"))
+
+
+def generated(root: str, rel: str) -> bool:
+    listed = _json(os.path.join(root, SIDECAR))
+    if not isinstance(listed, dict):
+        return False
+    key = os.path.normcase(rel)
+    return (any(key == os.path.normcase(item) for item in listed.get("files", ()))
+            or any(key.startswith(os.path.normcase(item)) for item in listed.get("prefixes", ())))
+
+
+def git_backend(root: str) -> bool:
+    for name in CONFIGS:
+        path = os.path.join(root, name)
+        if os.path.isfile(path):
+            document = _json(path)
+            return isinstance(document, dict) and document.get("backend") == "git"
+    return False
+
+
+def judge(path: str, change: dict) -> str | None:
+    """The reason to deny writing `path` (absolute), or None."""
+    root = root_of(path)
+    if root is None:
+        return None
+    rel = os.path.relpath(path, root).replace(os.sep, "/")
+    if generated(root, rel):
+        return (f"quenching: `{rel}` is generated by `cq deploy`, so an edit there is lost on the "
+                "next deploy. Edit its source (the plugin source, or the repository's own "
+                "`.agents/skills/` or `.agents/rules/`) and run `cq deploy --write`.")
+    if rel.startswith(".specs/") and git_backend(root):
+        return (f"quenching: `{rel}` is not the spec store: this repository declares `backend: "
+                "git`. Write specs through `cq specs` or the `quenching` MCP tools.")
+    if not (rel.startswith(SKILL_SOURCES) and rel.endswith(".md")):
+        return None
+    memory = rel == IMPORT_MEMORY[0] or rel.startswith(IMPORT_MEMORY[1])
+    before, after, whole = texts_of(path, change)
+    if memory and introduces(HAIKU, before, after):
+        return (f"quenching: `{rel}` must never downgrade classification or executor sub-agents "
+                "to `haiku`.")
+    if whole:
+        before, after = _frontmatter(before), _frontmatter(after)
+    if rel not in FORK_ALLOWED and introduces(FORK, before, after):
+        return (f"quenching: `{rel}` must not add `context: fork` beside a mid-flow gate; the "
+                "minimal building cycle is the only documented exception.")
+    return None
+
+
+def base_of(event: dict) -> str:
+    """Where a relative path starts: the event's `cwd`, else the project root, resolved as the
+    deployed line resolves it."""
+    for found in (event.get("cwd"), os.environ.get("CLAUDE_PROJECT_DIR"),
+                  os.environ.get("COPILOT_PROJECT_DIR")):
+        if isinstance(found, str) and found:
+            return found
+    return root_of(os.path.join(os.getcwd(), "_")) or os.getcwd()
+
+
+def decide(raw: str) -> dict:
+    event = json.loads(raw)
+    tool = event.get("tool_name") or event.get("toolName")
+    if tool and tool not in EDIT_TOOLS:
+        return {}
+    args = arguments_of(event)
+    if not isinstance(args, dict) or args.get("command") == "view":
+        return {}
+    base = base_of(event)
+    for path, change in changes_of(args):
+        reason = judge(os.path.normpath(os.path.join(base, path)), change)
+        if reason:
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                           "permissionDecision": "deny",
+                                           "permissionDecisionReason": reason}}
+    return {}
+
+
+def main() -> None:
+    try:
+        out = decide(sys.stdin.read())
+    except Exception:
+        out = {}
+    print(json.dumps(out))
+
+
+if __name__ == "__main__":
+    main()
