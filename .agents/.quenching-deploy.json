@@ -538,11 +538,15 @@
 
     ".agents/quenching/assets/bootstrap/bootstrap.py": "source",
 
+    ".agents/quenching/assets/githooks/commit-msg": "source",
+
     ".agents/quenching/assets/githooks/pre-commit": "source",
 
     ".agents/quenching/assets/githooks/pre-push": "source",
 
     ".agents/quenching/assets/hooks/adopt-worktree.py": "source",
+
+    ".agents/quenching/assets/hooks/commit-msg.py": "source",
 
     ".agents/quenching/assets/hooks/deny-claude-coauthor.py": "source",
 
