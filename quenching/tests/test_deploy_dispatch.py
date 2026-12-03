@@ -114,6 +114,18 @@ class Dispatch(unittest.TestCase):
                 self.assertEqual("ct-deploy-dispatch", payload["code"])
                 self.assertFalse((self.target / ".claude/settings.json").exists())
 
+    def test_a_repository_body_with_if_gets_a_handler_of_its_own_rule(self):
+        (self.target / BODY).parent.mkdir(parents=True)
+        (self.target / BODY).write_text("def decide(raw):\n    return {}\n", encoding="utf-8")
+        self.configure({"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": "Edit",
+                                    "if": ["Edit(*.py)"]}]})
+        code, payload = self.deploy("--write")
+        self.assertEqual(0, code, payload)
+        hook = self.entries()[("PreToolUse", "Edit")]
+        self.assertEqual("Edit(*.py)", hook["if"])
+        self.assertTrue(hook["command"].endswith(f" {BODY}"), hook["command"])
+        self.assertEqual([], self.deploy("--check")[1]["changes"])
+
     def test_a_bad_if_is_refused_before_anything_is_written(self):
         pre = {"path": BODY, "event": "PreToolUse", "matcher": "Bash"}
         bad = [{**pre, "if": value} for value in (

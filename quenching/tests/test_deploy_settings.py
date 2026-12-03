@@ -112,6 +112,45 @@ class TheSettingsMerge(unittest.TestCase):
                          [h["command"] for h in group["hooks"]])
         self.assertEqual(first.text, settings.merge(first.text, want(COAUTHOR, WARN)).text)
 
+    def test_each_if_rule_gets_a_handler_running_exactly_the_bodies_that_declare_it(self):
+        git, pr = "Bash(git *)", "Bash(gh pr *)"
+        plain = {**COAUTHOR, "name": "plain"}
+        doc = load(settings.merge(None, want({**COAUTHOR, "if": [git, pr, git]},
+                                             {**WARN, "if": [git], "timeout": 40}, plain)))
+        group, = doc["hooks"]["PreToolUse"]
+        got = [(h.get("if"), h["command"].split('" ', 1)[1], h["timeout"]) for h in group["hooks"]]
+        self.assertEqual([
+            (None, "--deadline=25 plain", 30),
+            (git, "--deadline=35 deny-claude-coauthor warn-git-add-all", 40),
+            (pr, "--deadline=25 deny-claude-coauthor", 30)], got)
+        self.assertNotIn("if", group["hooks"][0])
+
+    def test_the_entry_without_if_is_rewritten_in_place_by_the_filtered_handlers(self):
+        old = settings.merge(json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [USER_HOOK]}]}}), want(COAUTHOR, WARN))
+        doc = load(old)
+        doc["hooks"]["PreToolUse"][1]["hooks"][0]["statusMessage"] = "mine"
+        doc["hooks"]["PreToolUse"].append({"matcher": "Edit", "hooks": [USER_HOOK]})
+        filtered = want({**COAUTHOR, "if": ["Bash(git *)", "Bash(gh pr *)"]},
+                        {**WARN, "if": ["Bash(git *)"]})
+        first = settings.merge(json.dumps(doc), filtered)
+        groups = load(first)["hooks"]["PreToolUse"]
+        self.assertEqual(["Bash", "Bash", "Edit"], [g["matcher"] for g in groups])
+        self.assertEqual([USER_HOOK], groups[0]["hooks"])
+        self.assertEqual(["Bash(git *)", "Bash(gh pr *)"], [h["if"] for h in groups[1]["hooks"]])
+        self.assertEqual("mine", groups[1]["hooks"][0]["statusMessage"])
+        self.assertEqual(first.text, settings.merge(first.text, filtered).text)
+
+    def test_a_rule_that_left_and_a_dropped_if_leave_no_stale_handler(self):
+        first = settings.merge(None, want({**COAUTHOR, "if": ["Bash(git *)", "Bash(gh pr *)"]}))
+        narrowed = load(settings.merge(first.text, want({**COAUTHOR, "if": ["Bash(gh pr *)"]})))
+        self.assertEqual(["Bash(gh pr *)"],
+                         [h["if"] for h in narrowed["hooks"]["PreToolUse"][0]["hooks"]])
+        plain = load(settings.merge(first.text, want(COAUTHOR)))
+        hook, = plain["hooks"]["PreToolUse"][0]["hooks"]
+        self.assertNotIn("if", hook)
+        self.assertEqual({}, load(settings.merge(first.text, [])))
+
     def test_a_name_a_shell_could_expand_is_refused(self):
         for name in ("a b", "x;rm", "$x", "dispatch"):
             with self.subTest(name=name), self.assertRaises(ValueError):
