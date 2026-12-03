@@ -12,7 +12,6 @@ Runs as `python3 -I commit-msg.py <message file>` from the worktree root, as git
 imports nothing of `cq`: it runs on every commit.
 """
 import importlib.util
-import json
 import os
 import re
 import sys
