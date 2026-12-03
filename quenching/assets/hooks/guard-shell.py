@@ -343,8 +343,74 @@ def matches_any(patterns, text: str) -> bool:
         return True
 
 
+def primary_of(directory) -> str | None:
+    """The primary checkout of the repository holding `directory`, read from `.git` and its
+    `commondir` without a process; None when the files do not say."""
+    root = repository(directory)
+    if root is None:
+        return None
+    git = os.path.join(root, ".git")
+    try:
+        if os.path.isfile(git):
+            with open(git, encoding="utf-8") as handle:
+                git = os.path.join(root, handle.read().partition("gitdir:")[2].strip())
+            with open(os.path.join(git, "commondir"), encoding="utf-8") as handle:
+                git = os.path.join(git, handle.read().strip())
+    except OSError:
+        return None
+    common = os.path.realpath(git)
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def is_slot_path(primary: str, path: str) -> bool:
+    """The same rule as `quenching.git.slots._slot_pattern`, copied because a hook body imports
+    nothing of `cq`: a sibling of the primary named `<primary>-slot-N`."""
+    primary, path = os.path.realpath(primary), os.path.realpath(path)
+    pattern = re.escape(os.path.basename(primary)) + r"-slot-(\d+)$"
+    return (re.match(pattern, os.path.basename(path)) is not None
+            and os.path.dirname(path) == os.path.dirname(primary))
+
+
+def worktree_add(args: list[str]) -> tuple[str | None, bool]:
+    """`(destination, detached)` of the arguments after `git worktree add`."""
+    destination, detached, skip = None, False, False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg in ("-b", "-B", "--reason"):
+            skip = True
+        elif arg in ("--detach", "-d"):
+            detached = True
+        elif not arg.startswith("-") and destination is None:
+            destination = arg
+    return destination, detached
+
+
+def judge_worktree(args: list[str], directory, found: dict) -> None:
+    if args[:1] != ["add"]:
+        return
+    destination, detached = worktree_add(args[1:])
+    problems = []
+    if detached:
+        problems.append("`git worktree add --detach` leaves a worktree with no branch and no "
+                        "`branch:` record")
+    primary = primary_of(directory)
+    target = moved(directory, destination) if destination else None
+    if primary and target and not is_slot_path(primary, target):
+        problems.append(f"`{destination}` is not a `{os.path.basename(primary)}-slot-N` slot "
+                        "of this repository")
+    if problems:
+        guard = git_settings(directory).get("worktreeGuard") is True
+        found["deny" if guard else "warn"].append(
+            " and ".join(problems) + ": take a slot with `/quenching-git branch` "
+            "(`cq git worktree acquire`), which links, sets up and records it"
+            + ("" if guard else " (`shared.git.worktreeGuard` denies this)") + ".")
+
+
 def judge_git(call, found: dict) -> None:
     subcommand, args, directory = call
+    if subcommand == "worktree":
+        judge_worktree(args, directory, found)
     if subcommand == "push" and forces_push(args):
         found["deny"].append("`git push --force` overwrites the remote branch without checking "
                              "what is there: use `git push --force-with-lease`.")

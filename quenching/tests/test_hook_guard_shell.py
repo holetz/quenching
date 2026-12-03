@@ -1,11 +1,13 @@
 """`guard-shell.py` — the PreToolUse guard of the git flow rules a shell call can break."""
 
+import importlib.util
 import json
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: F401  (temp root and git isolation)
@@ -189,6 +191,95 @@ class Background(Repository):
                         "git commit -m 'Run a & b'", "a & wait"):
             with self.subTest(command=command):
                 self.assertSilent(command)
+
+
+class WorktreePool(Repository):
+    settings = {**FLOW, "worktreeGuard": True}
+
+    def slot(self, n=3):
+        return self.root.parent / f"{self.root.name}-slot-{n}"
+
+    def test_outside_the_pool_is_denied_with_the_guard(self):
+        for command in ("git worktree add /tmp/x", "git worktree add ../outro-nome",
+                        f"git worktree add -b plan/x {self.root.parent}/scratch/wt origin/develop",
+                        "git worktree add ../repo-slot-3x", "git worktree add ../repo-slot-",
+                        "git worktree add ~/wt", "git worktree add ../other-slot-3",
+                        f"git worktree add {self.root}-slot-3/nested"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "/quenching-git branch")
+
+    def test_a_slot_passes_from_every_directory_form(self):
+        slot = self.slot()
+        for command in (f"git worktree add {slot} -b plan/x origin/develop",
+                        "git worktree add ../repo-slot-3 -b plan/x origin/develop",
+                        f"git -C {self.root} worktree add {slot}",
+                        f"cd {self.root} && git worktree add ../repo-slot-12",
+                        "git worktree list", "git worktree remove ../x",
+                        'echo "git worktree add /tmp/x"',
+                        "git worktree add $WHERE", "git worktree add `pwd`/x"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_a_slot_is_resolved_from_inside_another_slot(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+        git(self.root, "worktree", "add", "-q", "-b", "plan/y", str(self.slot(1)))
+        install(self.slot(1), git=self.settings)
+        self.assertSilent("git worktree add ../repo-slot-2", cwd=self.slot(1))
+        self.assertDenied("git worktree add ../elsewhere", "slot of this repository",
+                          cwd=self.slot(1))
+
+    def test_detach_is_denied_even_in_a_slot(self):
+        for command in (f"git worktree add --detach {self.slot()}",
+                        f"git worktree add -d {self.slot()}",
+                        "git worktree add ../repo-slot-3 --detach origin/develop"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "--detach")
+
+    def test_without_the_key_it_only_warns(self):
+        self.declare(FLOW)
+        self.assertWarned("git worktree add /tmp/x", "shared.git.worktreeGuard")
+        self.assertWarned(f"git worktree add --detach {self.slot()}", "--detach")
+        self.assertSilent(f"git worktree add {self.slot()}")
+
+
+def load_body(name):
+    spec = importlib.util.spec_from_file_location(name, HANDLER)
+    body = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(body)
+    return body
+
+
+class SlotRuleConformance(unittest.TestCase):
+    """The copy in the hook body must answer as `slots._slot_pattern` and `survey` do."""
+
+    def test_the_copy_answers_as_the_quenching_rule(self):
+        sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+        from quenching.git import slots
+        body = load_body("guard_shell_body")
+        with tempfile.TemporaryDirectory() as holder:
+            primary = str(pathlib.Path(holder, "repo"))
+            parent = pathlib.Path(primary).resolve().parent
+            for name in ("repo-slot-1", "repo-slot-12", "repo-slot-", "repo-slot-1x", "repo-slotx-1",
+                         "other-slot-1", "repo", "repo.worktrees/x", "repo/repo-slot-1",
+                         "x/../repo-slot-2"):
+                path = str(pathlib.Path(holder, name))
+                real = pathlib.Path(path).resolve()
+                expected = (slots._slot_pattern(primary).match(real.name) is not None
+                            and real.parent == parent)
+                with self.subTest(name=name):
+                    self.assertEqual(expected, body.is_slot_path(primary, path))
+
+
+class NoMatchCost(unittest.TestCase):
+    def test_a_command_outside_the_prefilter_opens_nothing(self):
+        body = load_body("guard_shell_cost")
+        for command in ("ls -la src; cat README.md", "cp a.cfg ../b.cfg"):
+            raw = json.dumps({"tool_input": {"command": command}, "cwd": "/"})
+            with mock.patch("subprocess.run") as run, mock.patch("subprocess.Popen") as popen, \
+                    mock.patch("builtins.open") as opened, mock.patch("os.stat") as stat:
+                self.assertEqual({}, body.decide(raw))
+            for spy in (run, popen, opened, stat):
+                spy.assert_not_called()
 
 
 if __name__ == "__main__":
