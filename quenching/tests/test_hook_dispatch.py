@@ -11,6 +11,8 @@ import tempfile
 import time
 import unittest
 
+from _hook_rules import rules
+
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOOKS = PLUGIN_ROOT / "assets" / "hooks"
 BODIES = ("deny-claude-coauthor", "warn-git-add-all")
@@ -24,8 +26,9 @@ class TheDispatcher(unittest.TestCase):
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
-        for name in ("dispatch", *BODIES):
+        for name in ("dispatch", "_rules", *BODIES):
             shutil.copy(HOOKS / f"{name}.py", self.dir)
+        (self.dir / "rules.json").write_text(json.dumps({"constants": rules.CONSTANTS}))
 
     def run_it(self, raw, *names):
         done = subprocess.run([sys.executable, "-I", str(self.dir / "dispatch.py"), *names],

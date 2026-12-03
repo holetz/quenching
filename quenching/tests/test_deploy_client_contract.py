@@ -115,7 +115,7 @@ class ClientContract(unittest.TestCase):
         self.assertEqual(300, hooks["SessionStart"][0]["hooks"][0]["timeout"])
 
     def test_the_guard_s_sidecar_lists_what_the_deploy_generates_and_nothing_of_the_target_s(self):
-        listed = self.read(".agents/quenching/assets/hooks/guard-edits.json")
+        listed = self.read(".agents/quenching/assets/hooks/rules.json")["generated"]
         for prefix in (".agents/quenching/", ".agents/skills/quenching-specs/",
                        ".claude/skills/quenching-specs/", ".claude/skills/target-own/"):
             self.assertIn(prefix, listed["prefixes"])

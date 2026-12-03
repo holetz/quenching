@@ -7,16 +7,25 @@ it prints `{}` for everything else — including a human co-author and a malform
 crashed guard must never block a session.
 """
 
+import atexit
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+
+from _hook_rules import install
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "deny-claude-coauthor.py"
 MODULES = PLUGIN_ROOT / "assets" / "modules.json"
+# The repository the hook runs in: its `rules.json` carries the agents the body judges by.
+REPOSITORY = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, REPOSITORY, True)
+install(REPOSITORY)
 
 
 def run(command, raw=None, **env):
@@ -26,7 +35,7 @@ def run(command, raw=None, **env):
 
 def _run(payload, **env):
     done = subprocess.run([sys.executable, str(HANDLER)], input=payload, capture_output=True, text=True,
-                          env={**os.environ, "QUENCHING_ALLOW_AGENT_COAUTHOR": "",
+                          cwd=REPOSITORY, env={**os.environ, "QUENCHING_ALLOW_AGENT_COAUTHOR": "",
                                "QUENCHING_ALLOW_CLAUDE_COAUTHOR": "", **env})
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)

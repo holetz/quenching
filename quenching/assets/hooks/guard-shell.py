@@ -25,6 +25,7 @@ a command that does not tokenize, an unreadable configuration or any crash print
 
 Runs under `python3 -I` and imports nothing of `cq`.
 """
+import importlib.util
 import json
 import os
 import re
@@ -35,7 +36,6 @@ import sys
 FAST = re.compile(r"git|gh|nohup|sleep|&")  # a raw JSON `\\ngit` has no word boundary
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-CONFIGS = (os.path.join(".claude", "quenching.json"), os.path.join(".agents", "quenching.json"))
 PREFIXES = ("then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
             "command", "exec", "while", "until")
 SEPARATORS = ";&|()\n"
@@ -213,22 +213,23 @@ def repository(directory) -> str | None:
         path = parent
 
 
+def _rules():
+    """`_rules.py` beside this body, loaded once per process by path."""
+    module = sys.modules.get("quenching_hook_rules")
+    if module is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_rules.py")
+        spec = importlib.util.spec_from_file_location("quenching_hook_rules", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules["quenching_hook_rules"] = module
+    return module
+
+
 def git_settings(directory) -> dict:
-    """The `shared.git` block of the repository holding `directory`; `{}` when unreadable."""
+    """The `shared.git` keys of the repository holding `directory`, as its `rules.json` resolved
+    them; `{}` when it has none."""
     root = repository(directory)
-    if root is None:
-        return {}
-    for name in CONFIGS:
-        path = os.path.join(root, name)
-        if not os.path.isfile(path):
-            continue
-        try:
-            with open(path, encoding="utf-8-sig") as handle:
-                block = json.load(handle)["shared"]["git"]
-        except (OSError, ValueError, KeyError, TypeError):
-            return {}
-        return block if isinstance(block, dict) else {}
-    return {}
+    return {} if root is None else _rules().git(root)
 
 
 def current_branch(directory) -> str | None:

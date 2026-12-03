@@ -1,6 +1,6 @@
 """`guard-edits.py` — the PreToolUse guard over the editing tools.
 
-It denies a write to the generated surface (as the deploy's sidecar lists it), to `.specs/` under
+It denies a write to the generated surface (as the deploy's `rules.json` lists it), to `.specs/` under
 the git backend, the two safety rules of the plugin sources and a generic leak pattern; everything else, a malformed event
 included, prints `{}`.
 """
@@ -16,6 +16,7 @@ PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "guard-edits.py"
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: E402,F401
 
 SKILL = "quenching/skills/quenching-git/SKILL.md"
@@ -34,9 +35,9 @@ class GuardEdits(unittest.TestCase):
         self.tmp = pathlib.Path(tmp.name)
         self.root = self.tmp / "repo"
         (self.root / ".git").mkdir(parents=True)
-        self.put(".agents/quenching/assets/hooks/guard-edits.json", json.dumps(
-            {"prefixes": [".agents/quenching/", ".claude/skills/quenching-git/"],
-             "files": [".claude/rules/context-fork.md"]}))
+        install(self.root, generated={
+            "prefixes": [".agents/quenching/", ".claude/skills/quenching-git/"],
+            "files": [".claude/rules/context-fork.md"]})
         self.put(".agents/quenching.json", '{"backend": "git"}')
         self.put(SKILL, HEAD)
         self.put(MEMORY, "Executors run on the session model.\n")
@@ -84,8 +85,8 @@ class GuardEdits(unittest.TestCase):
         self.assertEqual({}, self.call("Write", content="x",
                                        file_path=str(sibling / ".claude/rules/context-fork.md")))
 
-    def test_without_a_sidecar_the_surface_is_not_judged(self):
-        (self.root / ".agents/quenching/assets/hooks/guard-edits.json").unlink()
+    def test_without_rules_the_surface_is_not_judged(self):
+        (self.root / rules.PATH).unlink()
         self.assertEqual({}, self.edit(".claude/skills/quenching-git/SKILL.md"))
 
     def test_specs_is_denied_only_under_the_git_backend(self):

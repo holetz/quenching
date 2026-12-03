@@ -21,6 +21,8 @@ GIT_KEYS = ("subjectPatterns", "branchPattern", "protectBranches", "integrationB
 CONSTANTS = {
     # The coding agents whose co-authorship trailer, signature or noreply address is refused.
     "agents": "claude|anthropic|copilot|openai|codex|opencode",
+    # The domains whose `noreply@` address is an agent's signature.
+    "noreply": "anthropic|openai",
     "optOuts": ["QUENCHING_ALLOW_AGENT_COAUTHOR", "QUENCHING_ALLOW_CLAUDE_COAUTHOR"],
     # A branch whose commit subject must carry its own name as prefix.
     "planBranch": r"plan/\d+-.+",

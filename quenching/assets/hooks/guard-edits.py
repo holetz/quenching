@@ -1,8 +1,8 @@
 """PreToolUse(Edit|Write|...) block-level guard over the files an editing tool is about to write.
 It denies, with the reason:
 
-* a path on the generated surface: what `cq deploy` writes, as listed in the sidecar
-  `guard-edits.json` the deploy leaves beside this body. No sidecar, nothing is denied;
+* a path on the generated surface: what `cq deploy` writes, as listed in the
+  `generated` key of the `rules.json` the deploy leaves beside this body. No `rules.json`, nothing is denied;
 * a path under `.specs/` while the repository declares `backend: git`;
 * in a linked worktree that carries the primary-checkout marker `adopt-worktree` writes in its git
   dir, a path inside the primary checkout and outside the session's worktree;
@@ -37,7 +37,6 @@ EDIT_TOOLS = frozenset((
     "create_file", "replace_string_in_file", "multi_replace_string_in_file",
     "insert_edit_into_file", "edit_notebook_file", "createFile", "editFiles",
 ))
-SIDECAR = ".agents/quenching/assets/hooks/guard-edits.json"
 CONFIGS = (".claude/quenching.json", ".agents/quenching.json")
 SKILL_SOURCES = "quenching/skills/"
 IMPORT_MEMORY = ("quenching/skills/quenching-knowledge/references/import-memory.md",
@@ -203,10 +202,20 @@ def _json(path: str):
     return None if text is None else json.loads(text.lstrip("\ufeff"))
 
 
+def _rules():
+    """`_rules.py` beside this body, loaded once per process by path."""
+    module = sys.modules.get("quenching_hook_rules")
+    if module is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_rules.py")
+        spec = importlib.util.spec_from_file_location("quenching_hook_rules", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules["quenching_hook_rules"] = module
+    return module
+
+
 def generated(root: str, rel: str) -> bool:
-    listed = _json(os.path.join(root, SIDECAR))
-    if not isinstance(listed, dict):
-        return False
+    listed = _rules().generated(root)
     key = os.path.normcase(rel)
     return (any(key == os.path.normcase(item) for item in listed.get("files", ()))
             or any(key.startswith(os.path.normcase(item)) for item in listed.get("prefixes", ())))

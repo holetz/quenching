@@ -68,6 +68,9 @@ class DeployRules(unittest.TestCase):
         self.assertEqual(rules.CONSTANTS, document["constants"])
         self.assertEqual({key: git[key] for key in rules.GIT_KEYS}, document["git"])
         self.assertIn(".agents/quenching/", document["generated"]["prefixes"])
+        hooks = self.target / ".agents/quenching/assets/hooks"
+        self.assertTrue((hooks / "_rules.py").is_file())
+        self.assertFalse((hooks / "guard-edits.json").exists())
 
     def test_the_legacy_home_wins_and_an_unreadable_file_declares_nothing(self):
         self.configure({"git": {"branchPattern": "agents"}})

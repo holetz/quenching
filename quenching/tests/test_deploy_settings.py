@@ -16,6 +16,7 @@ from quenching.common import modules  # noqa: E402
 from quenching.deploy import mcpfiles, settings  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _hook_rules import install  # noqa: E402
 from _tools import bash  # noqa: E402
 
 # The shells a hook command may land in, resolved once. `bash` is `_tools.bash()`: on Windows the
@@ -287,8 +288,9 @@ class ThePolyglotCommand(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         hooks = self.root / settings.MARKER
         hooks.mkdir(parents=True)
-        for name in ("dispatch", "deny-claude-coauthor", "warn-git-add-all"):
+        for name in ("dispatch", "_rules", "deny-claude-coauthor", "warn-git-add-all"):
             shutil.copy(PLUGIN_ROOT / "assets" / "hooks" / f"{name}.py", hooks)
+        install(self.root)
 
     def run_in(self, shell, command, payload, **env):
         argv = {"bash": [SHELLS["bash"], "-c", command], "sh": [SHELLS["sh"], "-c", command],

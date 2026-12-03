@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 
+from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: F401
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -33,8 +34,7 @@ class ProtectBranches(unittest.TestCase):
         (git or self.root / ".git").joinpath("HEAD").write_text(f"ref: refs/heads/{branch}\n")
 
     def declare(self, **block):
-        (self.root / ".agents" / "quenching.json").write_text(
-            json.dumps({"shared": {"git": block}}))
+        install(self.root, git=block)
 
     def run_hook(self, mode: str, lines: str = "", **env) -> subprocess.CompletedProcess:
         clean = {k: v for k, v in os.environ.items() if k != "QUENCHING_RELEASE"}
@@ -111,7 +111,7 @@ class ProtectBranches(unittest.TestCase):
         self.assertEqual(0, self.run_hook("pre-commit").returncode)
 
     def test_an_unreadable_configuration_lets_the_commit_through(self):
-        (self.root / ".agents" / "quenching.json").write_text("{")
+        (self.root / rules.PATH).write_text("{")
         self.head("develop")
         done = self.run_hook("pre-commit")
         self.assertEqual(0, done.returncode)
