@@ -134,6 +134,21 @@ class Assessment(RepoCase):
         self.assertIn("unmerged-head", self._row(report, ahead)["blockers"])
         self.assertFalse(any(w["eligible"] for w in report["worktrees"]))
 
+    def test_a_worktree_outside_the_pool_is_marked_without_changing_its_eligibility(self):
+        path = self._worktree()
+        slot = os.path.realpath(os.path.join(self.tmp, "repo-slot-1"))
+        _run(self.repo, "worktree", "add", "-q", "-b", "slot-b", slot)
+        harness = os.path.realpath(os.path.join(self.repo + ".worktrees", "h"))
+        _run(self.repo, "worktree", "add", "-q", "-b", "h-b", harness)
+        report = self._report()
+        self.assertTrue(self._row(report, path)["outsidePool"])
+        self.assertTrue(self._row(report, path)["eligible"])
+        self.assertFalse(self._row(report, slot)["outsidePool"])
+        self.assertFalse(self._row(report, harness)["outsidePool"])
+        entry = next(e for e in report["manifest"] if e["ref"] == path)
+        self.assertTrue(entry["outsidePool"])
+        self.assertEqual(["merged-clean"], entry["reasons"])
+
     def test_a_tracked_change_blocks_with_its_own_reason(self):
         path = self._worktree()
         pathlib.Path(path, "a.txt").write_text("changed\n", encoding="utf-8")
