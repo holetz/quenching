@@ -65,6 +65,47 @@ class ThePrimaryGuard(Linked):
         self.assertEqual({}, self.edit(self.tree / "a.txt"))
 
 
+SPAWNLESS = """
+import os, runpy, subprocess, sys
+
+def refuse(*args, **kwargs):
+    raise RuntimeError("guard-edits spawned a process")
+
+subprocess.Popen = refuse
+os.system = refuse
+for name in ("posix_spawn", "posix_spawnp", "fork", "execv", "execvp"):
+    if hasattr(os, name):
+        setattr(os, name, refuse)
+runpy.run_path(sys.argv[1], run_name="__main__")
+"""
+
+
+class TheNoMatchPathSpawnsNothing(Linked):
+    """`guard-edits` starts on every edit, so its no-match path may cost one interpreter and no
+    child process: the answer is `{}` with Popen, os.system and the spawn calls all refusing."""
+
+    def spawnless(self, cwd, path):
+        event = {"tool_name": "Edit", "cwd": str(cwd), "tool_input": {
+            "file_path": str(path), "old_string": "a", "new_string": "b"}}
+        done = subprocess.run([sys.executable, "-c", SPAWNLESS, str(HOOKS / "guard-edits.py")],
+                              input=json.dumps(event), capture_output=True, text=True,
+                              encoding="utf-8", cwd=str(cwd), env={"PATH": ""}, timeout=30)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_a_plain_edit_in_the_primary_answers_empty_with_no_child_process(self):
+        self.assertEqual({}, self.spawnless(self.primary, self.primary / "a.txt"))
+
+    def test_a_plain_edit_in_a_marked_worktree_answers_empty_with_no_child_process(self):
+        run("adopt-worktree", {"cwd": str(self.tree)})
+        self.assertEqual({}, self.spawnless(self.tree, self.tree / "a.txt"))
+
+    def test_the_denial_path_spawns_nothing_either(self):
+        run("adopt-worktree", {"cwd": str(self.tree)})
+        out = self.spawnless(self.tree, self.primary / "a.txt")
+        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+
+
 class TheInactiveHooksWarning(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
