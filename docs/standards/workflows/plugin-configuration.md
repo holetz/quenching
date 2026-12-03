@@ -304,6 +304,15 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
 `shared.ci` is read raw from the repository document, never the merged envelope: no user or local
 layer can widen what merges. `cq config seed` emits neither block.
 
+## The `shared.git.protectBranches` key
+
+`shared.git.protectBranches` is a boolean, off by default. `true` makes the shipped `pre-commit`
+and `pre-push` githooks refuse direct work on the branches the repository only moves by pull
+request. It is a project key, read by the hook from the repository file only, like
+`subjectPatterns`; a value that is not a boolean is warned about and protects nothing. What the
+hooks refuse, and the `QUENCHING_RELEASE=1` exemption, is owned by
+[hooks.md](../automation/hooks.md) §The branch protection githooks.
+
 ## The `shared.git.subjectPatterns` key
 
 `shared.git.subjectPatterns` is a non-empty list of Python regexes; a commit subject must match at

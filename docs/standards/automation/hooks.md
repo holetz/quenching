@@ -2,7 +2,7 @@
 type: standard
 title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
-resource: .claude/settings.json, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
+resource: .claude/settings.json, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
 timestamp: 2026-12-03
 audience: both
@@ -118,6 +118,34 @@ Comment lines and everything past the scissors line are not the message, so the 
 `git commit --verbose` is never judged. The body runs under `python3 -I` and imports nothing of
 `cq`. It fails open: an invalid pattern or value skips the pattern check with a warning, and an
 unreadable configuration or an interpreter that cannot run it lets the commit through.
+
+## The branch protection githooks
+
+<!-- rules -->
+
+**A long-lived branch is guarded where every client writes it.** `/quenching-git push` refuses one,
+but a plain `git push` or a local commit never passes through it. `cq deploy` ships the guard as
+`assets/hooks/protect-branches.py`, run by the shipped `pre-commit` and `pre-push` after the
+identity check. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
+the leak scan and then the shipped ones.
+
+It judges only where `shared.git.protectBranches` is `true`
+([plugin-configuration.md](../workflows/plugin-configuration.md)). Then:
+
+- `pre-commit` refuses a commit while `HEAD` is the integration branch, the release branch or the
+  spec store branch `quenching`; a detached `HEAD` is not judged;
+- `pre-push` refuses a ref line that updates or deletes `refs/heads/<integration>` or
+  `refs/heads/<release>`; tags and every other ref pass;
+- `QUENCHING_RELEASE=1` lets the release branch through, and no other. `cq specs release` exports it
+  to its commit and tag, and the `release` skill declares it on the push of the primary;
+- `cq`'s own store writes use `commit-tree` and `push --no-verify`, so they reach no hook and need
+  no exemption.
+
+The release branch is `shared.git.releaseBranch`, else `origin/HEAD`, else `main`. It and `HEAD` are
+read from the git directory's files and the configuration from the repository file, with no process
+and no import of `cq`. It fails open: a value that is not a boolean, an unreadable configuration or
+an interpreter that cannot run it lets the operation through. It is a local boundary, not the
+host's branch protection: `--no-verify` and a clone without `core.hooksPath` pass it.
 
 ## `if`, `args` and `mcp_tool` on the two harnesses
 
@@ -318,6 +346,33 @@ with `sleep` and no `timeout`). Its `if` names `git *` and `gh pr *` for both sh
 `*sleep *` and `*&` for `Bash`. Cost claim: every matching shell call × one regex and a tokenize
 inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
+
+**`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
+(`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
+(30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
+and `cq deploy --write`; a path under `.specs/` when the repository declares `backend: git`;
+`context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
+result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
+introduced in the import-memory sources. "Introduced" is more occurrences in the resulting text than
+in the current one. The root judged is the **edited file's** (first ancestor carrying `.git`), so a
+session in the primary checkout that edits a sibling slot is judged by that slot, and the reason
+cites only the root-relative path.
+
+The generated surface is not recomputed per call: `cq deploy` writes
+the `guard-edits.json` sidecar beside the hook body from the tree it generates — the payload and each
+generated or bridged skill folder as prefixes, every other generated file by exact path. A
+hand-written skill, agent or rule, the seeds, the bootstrap files and the merged
+`.claude/settings.json` are not listed; with no sidecar nothing on the surface is denied.
+
+Its `if` names `Edit(...)` and `Write(...)` for `//**/.agents/**`, `//**/.claude/**`,
+`//**/.opencode/**`, `//**/.github/**`, `//**/.specs/**` and `//**/quenching/skills/**`: measured on
+Claude Code 2.1.335, an `Edit(path)` rule does not fire for the `Write` tool, and `//**/` matches
+outside the working directory. `MultiEdit` and `NotebookEdit` have no rule of their own, so Claude
+Code starts no handler for them; a harness without `if` hands them to the body. A harness that also
+ignored the matcher reaches it with every tool, so the body lets a non-editing tool through. Cost
+claim: every edit matching one rule × one dispatcher process and a read of the sidecar, zero tokens
+on no-match; any other edit starts no process. Like every `if`, it is not a boundary: a shell
+redirect writes the same file unseen.
 
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second

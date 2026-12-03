@@ -32,12 +32,15 @@ DENY = ["deny-claude-coauthor"]
 GUARD = ["guard-shell"]
 BOTH = [*DENY, "warn-git-add-all", *GUARD]
 PULL = [*DENY, *GUARD]
+EDITS = {f"{tool}(//**/{group}/**)": ["guard-edits"]
+         for group in (".agents", ".claude", ".opencode", ".github", ".specs", "quenching/skills")
+         for tool in ("Edit", "Write")}
 # The handlers of each event: the `if` rule (None for a handler without one) and its bodies.
 HANDLERS = {
     "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
                    "Bash(gh pr *)": PULL, "Bash(*cq git *)": DENY,
                    "PowerShell(gh pr *)": PULL, "PowerShell(*cq git *)": DENY,
-                   "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD},
+                   "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD, **EDITS},
     "SessionStart": {None: ["adopt-worktree"]},
 }
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.
@@ -112,6 +115,27 @@ class ClientContract(unittest.TestCase):
         self.assertEqual("startup|resume|clear|compact",
                          hooks["SessionStart"][0].get("matcher"))
         self.assertEqual(300, hooks["SessionStart"][0]["hooks"][0]["timeout"])
+
+    def test_the_guard_s_sidecar_lists_what_the_deploy_generates_and_nothing_of_the_target_s(self):
+        listed = self.read(".agents/quenching/assets/hooks/guard-edits.json")
+        for prefix in (".agents/quenching/", ".agents/skills/quenching-specs/",
+                       ".claude/skills/quenching-specs/", ".claude/skills/target-own/"):
+            self.assertIn(prefix, listed["prefixes"])
+        self.assertNotIn(".agents/skills/target-own/", listed["prefixes"])
+        self.assertIn(".claude/agents/quenching-spec-runner.md", listed["files"])
+        for rel in ("AGENTS.md", ".agents/quenching.json", ".claude/settings.json", ".mcp.json"):
+            self.assertNotIn(rel, listed["files"])
+
+        def answer(rel):
+            event = {"tool_name": "Write", "tool_input": {"file_path": rel, "content": "x"},
+                     "cwd": str(self.target)}
+            body = self.target / ".agents/quenching/assets/hooks/guard-edits.py"
+            done = subprocess.run([sys.executable, "-I", str(body)], input=json.dumps(event),
+                                  capture_output=True, text=True, check=True)
+            return json.loads(done.stdout)
+
+        self.assertIn("hookSpecificOutput", answer(".claude/skills/target-own/SKILL.md"))
+        self.assertEqual({}, answer(".agents/skills/target-own/SKILL.md"))
 
     def test_the_bridge_owns_the_targets_skills_and_not_the_deploys(self):
         expected = bridge.expected_tree(self.target)

@@ -552,7 +552,13 @@
 
     ".agents/quenching/assets/hooks/dispatch.py": "source",
 
+    ".agents/quenching/assets/hooks/guard-edits.json": "source",
+
+    ".agents/quenching/assets/hooks/guard-edits.py": "source",
+
     ".agents/quenching/assets/hooks/guard-shell.py": "source",
+
+    ".agents/quenching/assets/hooks/protect-branches.py": "source",
 
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
@@ -1279,6 +1285,7 @@
   "claudeSettings": {
     "hooks": [
       "deny-claude-coauthor",
+      "guard-edits",
       "adopt-worktree",
       "warn-git-add-all",
       "guard-shell",

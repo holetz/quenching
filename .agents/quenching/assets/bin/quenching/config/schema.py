@@ -198,6 +198,14 @@ _k("shared.git.subjectPatterns", "strings", None, "git", "project", "the commit-
    ("Padrões de assunto de commit", "Regexes das quais o assunto do commit precisa casar ao menos "
     "uma; o hook commit-msg enviado recusa então também um assunto plan/ de outra branch e um "
     "trailer de coautoria de agente. Ausente: nada é julgado."))
+_k("shared.git.protectBranches", "boolean", False, "git", "project",
+   "the pre-commit and pre-push githooks",
+   ("Protect long-lived branches", "The shipped hooks refuse a direct commit on the integration, "
+    "release and spec store branches, and a push updating the integration or release branch; "
+    "QUENCHING_RELEASE=1 lets the release through on the release branch."),
+   ("Proteger branches longas", "Os hooks enviados recusam commit direto nas branches de "
+    "integração, release e do store de specs, e push que atualize a integração ou a release; "
+    "QUENCHING_RELEASE=1 libera o release na branch de release."))
 # — Skills and components —
 _k("shared.components.usageWindowDays", "integer", 60, "components", "either",
    "cq components status",
