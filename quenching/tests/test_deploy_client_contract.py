@@ -1,5 +1,6 @@
 """O piso agnóstico: os artefatos que qualquer cliente lê, e que nenhum membro do épico 453 pode
-quebrar. Só afirma o que já é verdade — uma entrada por evento e matcher, uma ponte byte a byte,
+quebrar. Só afirma o que já é verdade — um grupo por evento e matcher, um handler por regra `if`,
+uma ponte byte a byte,
 uma recusa — e nada que dependa de um cliente em particular."""
 
 import contextlib
@@ -27,8 +28,15 @@ from quenching.components.commands import bridge  # noqa: E402
 from quenching.deploy.cli import main as deploy_main  # noqa: E402
 from quenching.deploy.settings import MARKER  # noqa: E402
 
-BODIES = ("deny-claude-coauthor", "warn-git-add-all")
-SESSION_BODIES = ("adopt-worktree",)
+DENY = ["deny-claude-coauthor"]
+BOTH = [*DENY, "warn-git-add-all"]
+# The handlers of each event: the `if` rule (None for a handler without one) and its bodies.
+HANDLERS = {
+    "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
+                   "Bash(gh pr *)": DENY, "Bash(*cq git *)": DENY,
+                   "PowerShell(gh pr *)": DENY, "PowerShell(*cq git *)": DENY},
+    "SessionStart": {None: ["adopt-worktree"]},
+}
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.
 EXPANSIVE = re.compile(r'[$`"]')
 
@@ -81,22 +89,23 @@ class ClientContract(unittest.TestCase):
         self.assertIn("quenching", settings["enabledMcpjsonServers"])
         self.assertNotIn("quenching", settings.get("disabledMcpjsonServers") or [])
 
-    def test_one_hook_entry_per_event_and_matcher_runs_the_marker_without_an_expansive_character(self):
+    def test_one_hook_group_per_event_and_matcher_runs_the_marker_without_an_expansive_character(self):
         hooks = self.read(".claude/settings.json")["hooks"]
         pairs = [(event, group.get("matcher", "")) for event, groups in hooks.items()
                  for group in groups]
         self.assertEqual(len(pairs), len(set(pairs)), pairs)
-        expected = {"PreToolUse": BODIES, "SessionStart": SESSION_BODIES}
-        self.assertEqual(sorted(expected), sorted(hooks))
-        for event, bodies in expected.items():
-            ours = [hook["command"] for group in hooks[event] for hook in group["hooks"]
+        self.assertEqual(sorted(HANDLERS), sorted(hooks))
+        for event, expected in HANDLERS.items():
+            ours = [hook for group in hooks[event] for hook in group["hooks"]
                     if hook.get("type") == "command" and MARKER in hook["command"]]
-            self.assertEqual(1, len(ours), ours)
-            code, _, tail = ours[0].partition(' -I -c "')[2].partition('"')
-            self.assertIsNone(EXPANSIVE.search(code), code)
-            self.assertIsNone(EXPANSIVE.search(tail), tail)
-            timeout = hooks[event][0]["hooks"][0]["timeout"]
-            self.assertEqual([f"--deadline={timeout - 5}", *bodies], tail.split(), event)
+            self.assertEqual(sorted(map(str, expected)),
+                             sorted(str(hook.get("if")) for hook in ours), event)
+            for hook in ours:
+                code, _, tail = hook["command"].partition(' -I -c "')[2].partition('"')
+                self.assertIsNone(EXPANSIVE.search(code), code)
+                self.assertIsNone(EXPANSIVE.search(tail), tail)
+                self.assertEqual([f"--deadline={hook['timeout'] - 5}", *expected[hook.get("if")]],
+                                 tail.split(), event)
         self.assertEqual("startup|resume|clear|compact",
                          hooks["SessionStart"][0].get("matcher"))
         self.assertEqual(300, hooks["SessionStart"][0]["hooks"][0]["timeout"])

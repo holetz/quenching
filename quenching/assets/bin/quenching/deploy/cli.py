@@ -12,6 +12,7 @@ from pathlib import Path
 
 from quenching.common import access
 from quenching.common.deploy import MANIFEST, dumps_hash_manifest, read_manifest
+from quenching.common.modules import hook_rules_refusal
 from quenching.common import workspace as workspace_settings
 from quenching.common.config import repository_document
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
@@ -95,7 +96,8 @@ def _dispatch_refusal(message: str, **extra) -> dict:
             "remedy": "declare `shared.dispatch` as {timeout: <seconds ≥ "
                       f"{DISPATCH_MIN_TIMEOUT}>, bodies: [{{path: <relative .py inside the "
                       "repository>, event: PreToolUse|SessionStart, matcher: <string>, "
-                      "timeout?: <seconds>}]}, or remove the key"}
+                      "timeout?: <seconds>, if?: [<permission rule>] (PreToolUse)}]}, or remove "
+                      "the key"}
 
 
 def _timeout(value) -> bool:
@@ -134,10 +136,10 @@ def _dispatch_option(target: Path) -> tuple[dict | None, list[str], dict | None]
         return None, [], _dispatch_refusal("`shared.dispatch.bodies` must be a list")
     for index, body in enumerate(raw_bodies):
         where = f"`shared.dispatch.bodies[{index}]`"
-        if not isinstance(body, dict) or set(body) - {"path", "event", "matcher", "timeout"}:
+        if not isinstance(body, dict) or set(body) - {"path", "event", "matcher", "timeout", "if"}:
             return None, [], _dispatch_refusal(
                 f"{where} must be an object with `path`, `event`, `matcher` and an optional "
-                "`timeout`")
+                "`timeout` and `if`")
         path, event, matcher = body.get("path"), body.get("event"), body.get("matcher")
         if not isinstance(path, str) or not claude_settings.project_body(path):
             return None, [], _dispatch_refusal(
@@ -153,11 +155,17 @@ def _dispatch_option(target: Path) -> tuple[dict | None, list[str], dict | None]
             return None, [], _dispatch_refusal(
                 f"{where}.timeout must be an integer ≥ {DISPATCH_MIN_TIMEOUT}",
                 timeout=body_timeout)
+        rules = {}
+        if "if" in body:
+            refusal = hook_rules_refusal(body["if"], event)
+            if refusal:
+                return None, [], _dispatch_refusal(f"{where}: {refusal}", rules=body["if"])
+            rules = {"if": list(body["if"])}
         if not (target / path).is_file():
             warnings.append(f"shared.dispatch: {path} is not a file in the repository; the "
                             "dispatcher skips it until it exists")
         bodies.append({"name": path, "event": event, "matcher": matcher,
-                       "timeout": body_timeout})
+                       "timeout": body_timeout, **rules})
     return {"timeout": timeout, "bodies": bodies}, warnings, None
 
 

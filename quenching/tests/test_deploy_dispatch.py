@@ -26,6 +26,7 @@ from quenching.deploy.cli import main as deploy_main  # noqa: E402
 
 PY = ["/opt/py/bin/python3"]
 BODY = "tools/hooks/deny-rm.py"
+SHELLS = "Bash|PowerShell|bash|powershell"
 
 
 class Dispatch(unittest.TestCase):
@@ -58,26 +59,32 @@ class Dispatch(unittest.TestCase):
 
     def entries(self):
         doc = json.loads((self.target / ".claude/settings.json").read_text(encoding="utf-8"))
-        return {(event, group["matcher"]): hook for event, groups in doc["hooks"].items()
+        return {(event, group["matcher"], hook.get("if")): hook
+                for event, groups in doc["hooks"].items()
                 for group in groups for hook in group["hooks"]}
 
     def test_without_the_block_pretooluse_waits_30_seconds_with_a_deadline_under_it(self):
         self.configure({})
         code, payload = self.deploy("--write")
         self.assertEqual(0, code, payload)
-        hook = self.entries()[("PreToolUse", "Bash|PowerShell|bash|powershell")]
+        entries = self.entries()
+        hook = entries[("PreToolUse", SHELLS, "Bash(git *)")]
         self.assertEqual(30, hook["timeout"])
         self.assertTrue(hook["command"].endswith(
             '" --deadline=25 deny-claude-coauthor warn-git-add-all'), hook["command"])
+        other = entries[("PreToolUse", SHELLS, "Bash(gh pr *)")]
+        self.assertTrue(other["command"].endswith('" --deadline=25 deny-claude-coauthor'),
+                        other["command"])
+        self.assertNotIn(("PreToolUse", SHELLS, None), entries)
 
     def test_the_declared_timeout_reaches_the_generated_settings(self):
         self.configure({"timeout": 45})
         self.assertEqual(0, self.deploy("--write")[0])
         hooks = self.entries()
-        pre = hooks[("PreToolUse", "Bash|PowerShell|bash|powershell")]
+        pre = hooks[("PreToolUse", SHELLS, "Bash(git *)")]
         self.assertEqual(45, pre["timeout"])
         self.assertIn('" --deadline=40 ', pre["command"])
-        start = hooks[("SessionStart", "startup|resume|clear|compact")]
+        start = hooks[("SessionStart", "startup|resume|clear|compact", None)]
         self.assertEqual(300, start["timeout"])
         self.assertEqual([], self.deploy("--check")[1]["changes"])
 
@@ -91,11 +98,13 @@ class Dispatch(unittest.TestCase):
         code, payload = self.deploy("--write")
         self.assertEqual(0, code, payload)
         hooks = self.entries()
-        self.assertEqual(3, len(hooks))
-        pre = hooks[("PreToolUse", "Bash|PowerShell|bash|powershell")]
-        self.assertTrue(pre["command"].endswith(
-            f'" --deadline=25 deny-claude-coauthor warn-git-add-all {BODY}'), pre["command"])
-        edit = hooks[("PreToolUse", "Edit")]
+        self.assertEqual({"PreToolUse", "SessionStart"}, {event for event, _, _ in hooks})
+        # With no `if` of its own, the body gets the pair's unfiltered handler.
+        pre = hooks[("PreToolUse", SHELLS, None)]
+        self.assertTrue(pre["command"].endswith(f'" --deadline=25 {BODY}'), pre["command"])
+        git = hooks[("PreToolUse", SHELLS, "Bash(git *)")]
+        self.assertNotIn(BODY, git["command"])
+        edit = hooks[("PreToolUse", "Edit", None)]
         self.assertEqual(10, edit["timeout"])
         self.assertTrue(edit["command"].endswith('" --deadline=5 tools/hooks/edit.py'))
         self.assertTrue(any("tools/hooks/edit.py is not a file" in w for w in payload["warnings"]),
@@ -109,6 +118,32 @@ class Dispatch(unittest.TestCase):
             with self.subTest(path=path):
                 self.configure({"bodies": [{"path": path, "event": "PreToolUse",
                                             "matcher": "Bash"}]})
+                code, payload = self.deploy("--write")
+                self.assertEqual(2, code, payload)
+                self.assertEqual("ct-deploy-dispatch", payload["code"])
+                self.assertFalse((self.target / ".claude/settings.json").exists())
+
+    def test_a_repository_body_with_if_gets_a_handler_of_its_own_rule(self):
+        (self.target / BODY).parent.mkdir(parents=True)
+        (self.target / BODY).write_text("def decide(raw):\n    return {}\n", encoding="utf-8")
+        self.configure({"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": "Edit",
+                                    "if": ["Edit(*.py)"]}]})
+        code, payload = self.deploy("--write")
+        self.assertEqual(0, code, payload)
+        hook = self.entries()[("PreToolUse", "Edit", "Edit(*.py)")]
+        self.assertTrue(hook["command"].endswith(f" {BODY}"), hook["command"])
+        self.assertEqual([], self.deploy("--check")[1]["changes"])
+
+    def test_a_bad_if_is_refused_before_anything_is_written(self):
+        pre = {"path": BODY, "event": "PreToolUse", "matcher": "Bash"}
+        bad = [{**pre, "if": value} for value in (
+            [], "Bash(git *)", [1], ["git *("], ["Bash(echo $HOME)"], ["Bash(echo `id`)"],
+            ["Bash(echo %PATH%)"], ["Bash(echo !x)"], ['Bash(echo "x")'], ["Bash(a\nb)"])]
+        bad.append({"path": BODY, "event": "SessionStart", "matcher": "startup",
+                    "if": ["Bash(git *)"]})
+        for body in bad:
+            with self.subTest(body=body):
+                self.configure({"bodies": [body]})
                 code, payload = self.deploy("--write")
                 self.assertEqual(2, code, payload)
                 self.assertEqual("ct-deploy-dispatch", payload["code"])
