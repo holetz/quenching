@@ -1271,7 +1271,8 @@ class Deploy(unittest.TestCase):
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
         for name in ("dispatch", "adopt-worktree", "warn-hooks-inactive", "deny-claude-coauthor",
-                     "warn-git-add-all", "guard-shell", "guard-edits"):
+                     "warn-git-add-all", "guard-shell", "guard-edits", "spec-pointer",
+                     "report-check"):
             self.assertTrue((self.target / f".agents/quenching/assets/hooks/{name}.py").is_file(), name)
         session = self.session_hooks()
         self.assertEqual(1, len(session))
@@ -1280,7 +1281,8 @@ class Deploy(unittest.TestCase):
         self.assertEqual(300, session[0]["timeout"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
         self.assertEqual(["adopt-worktree", "deny-claude-coauthor", "guard-edits", "guard-shell",
-                          "warn-git-add-all", "warn-hooks-inactive"],
+                          "report-check", "spec-pointer", "warn-git-add-all",
+                          "warn-hooks-inactive"],
                          sorted(manifest["claudeSettings"]["hooks"]))
         self.assertNotIn(".claude/settings.json", manifest["files"])
         before = (self.target / ".claude/settings.json").read_text()
