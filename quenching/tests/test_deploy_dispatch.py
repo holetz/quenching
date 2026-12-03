@@ -114,6 +114,21 @@ class Dispatch(unittest.TestCase):
                 self.assertEqual("ct-deploy-dispatch", payload["code"])
                 self.assertFalse((self.target / ".claude/settings.json").exists())
 
+    def test_a_bad_if_is_refused_before_anything_is_written(self):
+        pre = {"path": BODY, "event": "PreToolUse", "matcher": "Bash"}
+        bad = [{**pre, "if": value} for value in (
+            [], "Bash(git *)", [1], ["git *("], ["Bash(echo $HOME)"], ["Bash(echo `id`)"],
+            ["Bash(echo %PATH%)"], ["Bash(echo !x)"], ['Bash(echo "x")'], ["Bash(a\nb)"])]
+        bad.append({"path": BODY, "event": "SessionStart", "matcher": "startup",
+                    "if": ["Bash(git *)"]})
+        for body in bad:
+            with self.subTest(body=body):
+                self.configure({"bodies": [body]})
+                code, payload = self.deploy("--write")
+                self.assertEqual(2, code, payload)
+                self.assertEqual("ct-deploy-dispatch", payload["code"])
+                self.assertFalse((self.target / ".claude/settings.json").exists())
+
     def test_a_bad_event_timeout_or_key_is_refused(self):
         for dispatch in ({"timeout": 3}, {"timeout": True}, {"other": 1}, {"bodies": {}},
                          {"bodies": [{"path": BODY, "event": "Stop", "matcher": "x"}]},

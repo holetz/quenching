@@ -12,6 +12,7 @@ import unittest
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
+from quenching.common import modules  # noqa: E402
 from quenching.deploy import mcpfiles, settings  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -180,6 +181,42 @@ class TheSettingsMerge(unittest.TestCase):
         added = settings.merge(None, want(COAUTHOR))
         widened = load(settings.merge(added.text, want({**COAUTHOR, "matcher": "Bash|PowerShell"})))
         self.assertEqual(["Bash|PowerShell"], [g["matcher"] for g in widened["hooks"]["PreToolUse"]])
+
+
+class TheManifestIf(unittest.TestCase):
+    """`owned.hooks[].if`, validated when the deploy manifest is loaded."""
+
+    def load(self, hook):
+        root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        manifest = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text(encoding="utf-8"))
+        manifest["modules"] = [{"name": "m", "owned": {"hooks": [hook], "packages": [],
+                                                       "agents": False, "skills": []},
+                                "generatedSupport": {"packages": [], "references": []}}]
+        path = root / modules.MANIFEST
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        (path.parent / "hooks").mkdir()
+        (path.parent / "hooks" / f"{hook['name']}.py").write_text("", encoding="utf-8")
+        return modules.load_manifest(root)
+
+    def test_a_list_of_rules_is_accepted(self):
+        self.load({**COAUTHOR, "event": "PreToolUse",
+                   "if": ["Bash(git *)", "Bash(*cq git *)", "PowerShell(gh pr *)", "Bash"]})
+
+    def test_a_shell_expandable_rule_or_a_bad_shape_is_refused(self):
+        for value in ([], "Bash(git *)", ["Bash(git $X)"], ["Bash(`id`)"], ["Bash(%X%)"],
+                      ["Bash(!x)"], ['Bash("x")'], ["Bash("]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.load({**COAUTHOR, "if": value})
+
+    def test_if_outside_pretooluse_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.load({**COAUTHOR, "event": "SessionStart", "if": ["Bash(git *)"]})
+
+    def test_an_unknown_field_is_still_refused(self):
+        with self.assertRaises(ValueError):
+            self.load({**COAUTHOR, "when": ["Bash(git *)"]})
 
 
 class TheHooksPrefix(unittest.TestCase):
