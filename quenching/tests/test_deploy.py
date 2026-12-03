@@ -1228,19 +1228,26 @@ class Deploy(unittest.TestCase):
                     for g in self.settings()["hooks"]["PreToolUse"] for h in g["hooks"] if "if" in h}
         self.assertEqual(len(own), len(handlers))
         both, deny = "deny-claude-coauthor warn-git-add-all", "deny-claude-coauthor"
+        edits = {f"{tool}(//**/{group}/**)": "guard-edits"
+                 for group in (".agents", ".claude", ".opencode", ".github", ".specs",
+                               "quenching/skills")
+                 for tool in ("Edit", "Write")}
         self.assertEqual({"Bash(git *)": both, "PowerShell(git *)": both,
                           "Bash(gh pr *)": deny, "Bash(*cq git *)": deny,
-                          "PowerShell(gh pr *)": deny, "PowerShell(*cq git *)": deny}, handlers)
+                          "PowerShell(gh pr *)": deny, "PowerShell(*cq git *)": deny, **edits},
+                         handlers)
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
-        for name in ("dispatch", "adopt-worktree", "deny-claude-coauthor", "warn-git-add-all"):
+        for name in ("dispatch", "adopt-worktree", "deny-claude-coauthor", "warn-git-add-all",
+                     "guard-edits"):
             self.assertTrue((self.target / f".agents/quenching/assets/hooks/{name}.py").is_file(), name)
         session = self.session_hooks()
         self.assertEqual(1, len(session))
         self.assertIn("adopt-worktree", session[0]["command"])
         self.assertEqual(300, session[0]["timeout"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
-        self.assertEqual(["adopt-worktree", "deny-claude-coauthor", "warn-git-add-all"],
+        self.assertEqual(["adopt-worktree", "deny-claude-coauthor", "guard-edits",
+                          "warn-git-add-all"],
                          sorted(manifest["claudeSettings"]["hooks"]))
         self.assertNotIn(".claude/settings.json", manifest["files"])
         before = (self.target / ".claude/settings.json").read_text()
@@ -1262,11 +1269,11 @@ class Deploy(unittest.TestCase):
     def test_a_narrower_module_set_or_harness_removes_only_the_own_hooks(self):
         self.write(".claude/settings.json", json.dumps({"model": "x"}))
         self.run_deploy("--modules", "specs,git", "--write")
-        self.assertEqual(6, len(self.hook_commands()))
+        self.assertEqual(18, len(self.hook_commands()))  # 6 shell rules and 12 editing rules
         self.assertEqual(2, sum("warn-git-add-all" in c for c in self.hook_commands()))
         self.run_deploy("--modules", "specs", "--write")
-        self.assertEqual(6, len(self.hook_commands()))
-        for command in self.hook_commands():
+        self.assertEqual(18, len(self.hook_commands()))
+        for command in [c for c in self.hook_commands() if "guard-edits" not in c]:
             self.assertTrue(command.endswith('" --deadline=25 deny-claude-coauthor'), command)
         self.assertFalse((self.target / ".agents/quenching/assets/hooks/warn-git-add-all.py").exists())
         code, _ = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
