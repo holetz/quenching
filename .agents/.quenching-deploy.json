@@ -558,6 +558,10 @@
 
     ".agents/quenching/assets/hooks/protect-branches.py": "source",
 
+    ".agents/quenching/assets/hooks/report-check.py": "source",
+
+    ".agents/quenching/assets/hooks/spec-pointer.py": "source",
+
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
     ".agents/quenching/assets/knowledge/assets/glossary-abbreviations.txt": "source",
@@ -1285,7 +1289,11 @@
       "deny-claude-coauthor",
       "guard-edits",
       "adopt-worktree",
-      "warn-git-add-all"
+      "spec-pointer",
+      "report-check",
+      "warn-git-add-all",
+      "scripts/hooks/pending.py",
+      "scripts/hooks/pending.py"
     ],
     "attribution": [],
     "command": [

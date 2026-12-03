@@ -69,6 +69,18 @@
             "event": "SessionStart",
             "matcher": "startup|resume|clear|compact",
             "timeout": 300
+          },
+          {
+            "name": "spec-pointer",
+            "event": "SessionStart",
+            "matcher": "startup|resume|clear|compact",
+            "timeout": 30
+          },
+          {
+            "name": "report-check",
+            "event": "SubagentStop",
+            "matcher": "quenching-spec-runner|quenching-spec-verifier|spec-runner|spec-verifier",
+            "timeout": 30
           }
         ],
         "mcp": true,
