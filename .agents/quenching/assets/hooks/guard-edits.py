@@ -215,6 +215,10 @@ def _rules():
 
 
 def generated(root: str, rel: str) -> bool:
+    """Whether `rel` is on the generated surface. That surface lives under dot directories only
+    (`test_deploy_hook_rules.py` holds the deploy to it), so any other path reads no `rules.json`."""
+    if not rel.startswith("."):
+        return False
     listed = _rules().generated(root)
     key = os.path.normcase(rel)
     return (any(key == os.path.normcase(item) for item in listed.get("files", ()))

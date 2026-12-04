@@ -110,6 +110,44 @@ class QuietBodies(unittest.TestCase):
                 self.assert_quiet(decide, raw)
 
 
+class GuardEditsReadsRulesOnlyForDotPaths(unittest.TestCase):
+    """The generated surface lives under dot directories, so an edit anywhere else never opens
+    `rules.json`, and an edit on the surface is still denied."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name).resolve()
+        (self.root / ".git").mkdir()
+        install(self.root, generated={"prefixes": [".agents/quenching/"],
+                                      "files": [".claude/agents/quenching-spec-runner.md"]})
+        self.body = load("guard-edits")
+
+    def decide(self, rel: str):
+        real = builtins.open
+        reads = []
+
+        def counting(path, *args, **kwargs):
+            reads.append(str(path))
+            return real(path, *args, **kwargs)
+
+        raw = json.dumps({"tool_name": "Edit", "cwd": str(self.root), "tool_input": {
+            "file_path": str(self.root / rel), "old_string": "a", "new_string": "b"}})
+        with mock.patch.object(builtins, "open", counting):
+            out = self.body.decide(raw)
+        return out, [path for path in reads if path.endswith("rules.json")]
+
+    def test_an_edit_outside_the_dot_directories_reads_no_rules_json(self):
+        for rel in ("README.md", "quenching/assets/hooks/guard-edits.py", "docs/index.md"):
+            with self.subTest(rel=rel):
+                self.assertEqual(({}, []), self.decide(rel))
+
+    def test_an_edit_on_the_generated_surface_is_still_denied(self):
+        out, reads = self.decide(".claude/agents/quenching-spec-runner.md")
+        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+        self.assertLessEqual(len(reads), 1)
+
+
 class RulesReader(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

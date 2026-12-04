@@ -73,6 +73,17 @@ class DeployRules(unittest.TestCase):
         self.assertTrue((hooks / "_rules.py").is_file())
         self.assertFalse((hooks / "guard-edits.json").exists())
 
+    def test_every_generated_entry_lives_under_a_dot_directory(self):
+        """`guard-edits` reads `rules.json` only for a path whose first segment starts with a dot."""
+        self.configure({"projections": ["github"]})
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, deploy_main(["--target", str(self.target), "--modules", "all",
+                                             "--write", "--json"]))
+        generated = self.written()["generated"]
+        entries = generated["prefixes"] + generated["files"]
+        self.assertTrue(any(entry.startswith(".github/") for entry in entries), entries)
+        self.assertEqual([], [entry for entry in entries if not entry.startswith(".")])
+
     def test_the_legacy_home_wins_and_an_unreadable_file_declares_nothing(self):
         self.configure({"git": {"branchPattern": "agents"}})
         self.configure({"git": {"branchPattern": "legacy"}}, ".claude/quenching.json")
