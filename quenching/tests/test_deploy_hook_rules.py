@@ -69,6 +69,7 @@ class DeployRules(unittest.TestCase):
         document = self.written()
         self.assertEqual(rules.VERSION, document["version"])
         self.assertEqual(rules.CONSTANTS, document["constants"])
+        self.assertEqual(rules.EDITS, document["edits"])
         self.assertEqual({key: git[key] for key in rules.GIT_KEYS}, document["git"])
         self.assertIn(".agents/quenching/", document["generated"]["prefixes"])
         hooks = self.target / ".agents/quenching/assets/hooks"
@@ -129,6 +130,28 @@ class DeployRules(unittest.TestCase):
         self.assertEqual({"protectBranches": True},
                          rules.git_settings(self.target,
                                             '{"shared": {"git": {"protectBranches": true}}}'))
+
+
+class EditRules(unittest.TestCase):
+    """`edits` carries the values `guard-edits.py` judges by, so the plugin copies none."""
+
+    def test_edits_equal_the_constants_of_guard_edits_and_the_leak_patterns(self):
+        path = PLUGIN_ROOT / "assets" / "hooks" / "guard-edits.py"
+        spec = importlib.util.spec_from_file_location("edit_rules_guard_edits", path)
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        from quenching.common import leak_patterns
+        edits = rules.EDITS
+        self.assertEqual(list(guard.CONFIGS), edits["configs"])
+        self.assertEqual(guard.SKILL_SOURCES, edits["skillSources"])
+        self.assertEqual(list(guard.IMPORT_MEMORY), edits["importMemory"])
+        self.assertEqual(list(guard.FORK_ALLOWED), edits["forkAllowed"])
+        self.assertEqual({"source": guard.FORK.pattern, "flags": "m"}, edits["fork"])
+        self.assertEqual({"source": guard.HAIKU.pattern, "flags": "i"}, edits["haiku"])
+        self.assertEqual(list(leak_patterns.GENERIC_PATTERNS), list(edits["leak"]["patterns"]))
+        for label, pattern in leak_patterns.GENERIC_PATTERNS.items():
+            self.assertEqual(pattern.pattern, edits["leak"]["patterns"][label]["source"])
+        self.assertEqual(leak_patterns.EXEMPT_PATH.pattern, edits["leak"]["exempt"]["source"])
 
 
 if __name__ == "__main__":
