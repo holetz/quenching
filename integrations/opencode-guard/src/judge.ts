@@ -84,16 +84,18 @@ function gitSettings(env: Env, directory: string | null): Section {
 
 // --- as regras de git -------------------------------------------------------------------------
 
+// `--force`/`-f`, mesmo ao lado de `--force-with-lease` (o git deixa vencer), ou um refspec `+`.
 export function forcesPush(args: string[]): boolean {
   let forced = false
   let skip = false
+  let positional = false
   for (const arg of args) {
     if (skip) {
       skip = false
+    } else if (positional || !arg.startsWith("-")) {
+      forced = forced || arg.startsWith("+")
     } else if (arg === "--") {
-      break
-    } else if (arg === "--force-with-lease" || arg.startsWith("--force-with-lease=")) {
-      return false
+      positional = true
     } else if (arg === "--force") {
       forced = true
     } else if (["-o", "--push-option", "--repo", "--receive-pack", "--exec"].includes(arg)) {
@@ -270,7 +272,7 @@ function judgeGit(env: Env, call: GitCall, found: Found): void {
   const { subcommand, args, directory } = call
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
-    found.deny.push("`git push --force` overwrites the remote branch without checking what is there: use `git push --force-with-lease`.")
+    found.deny.push("`git push --force`, `-f` or a `+` refspec overwrites the remote branch without checking what is there: use `git push --force-with-lease` alone.")
   }
   const name = newBranch(subcommand, args)
   if (name && !name.includes("$")) {
@@ -314,9 +316,12 @@ function judgeBackground(tokens: string[], found: Found): void {
   }
 }
 
+// o que o `strconv.ParseBool` do gh lê como falso
+const FALSE_FLAGS = ["0", "f", "F", "false", "FALSE", "False"]
+
 function judgeGh(env: Env, args: string[], directory: string | null, found: Found): void {
   if (args[0] === "pr" && args[1] === "merge") {
-    if (args.includes("--admin")) {
+    if (args.some((arg) => arg === "--admin" || (arg.startsWith("--admin=") && !FALSE_FLAGS.includes(arg.slice(8))))) {
       found.deny.push("`gh pr merge --admin` skips the branch protection and the required checks: merge with `cq git pr merge`.")
     } else {
       found.warn.push("a raw `gh pr merge` skips `shared.ci.enforce`: merge with `cq git pr merge`.")
