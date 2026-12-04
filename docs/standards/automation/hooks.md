@@ -563,7 +563,12 @@ bodies read), never by a copy of the values.
   deployed, `cq doctor` reads the project and the global OpenCode configuration (`plugins` or
   `plugin`) and the plugin directories OpenCode loads (`.opencode/plugins/`,
   `$XDG_CONFIG_HOME/opencode/plugins/` — `~/.config/opencode/plugins/` by default — and
-  `$OPENCODE_CONFIG_DIR/plugins/`) and adds `opencodeGuard` to its payload with one line: where
+  `$OPENCODE_CONFIG_DIR/plugins/`). In those directories only what OpenCode loads counts
+  ([opencode.ai/docs/plugins](https://opencode.ai/docs/plugins/) §Discover): a direct `.ts` or
+  `.js` file named for the guard, or a guard package directory with a `package.json` carrying
+  `name` and `exports`, or else a root `server` or `index` (`.ts`, `.tsx`, `.js`); a directory or a
+  file that OpenCode would not load counts as nothing — an empty directory, a
+  `quenching-guard.ts.disabled`, a package with only a `tui` part. It adds `opencodeGuard` to its payload with one line: where
   the plugin is configured or, absent, the guards an OpenCode session then refuses nothing of and
   whether the githooks still judge. `cq deploy` adds a one-line warning in the same case. Nothing
   installs the plugin, and no per-session instruction carries the gap.
