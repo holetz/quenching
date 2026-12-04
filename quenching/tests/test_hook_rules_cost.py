@@ -1,5 +1,6 @@
-"""The hooks stay cheap: a call that matches nothing reads no file and starts no process, and
-`_rules.py` reads `rules.json` once per process, only when a decision asks for a rule."""
+"""The hooks stay cheap: a call that matches nothing reads no file and starts no process — the
+end-of-turn bodies (`pending`, `spec-pointer`, `report-check`) included — and `_rules.py` reads
+`rules.json` once per process, only when a decision asks for a rule."""
 
 import builtins
 import importlib.util
@@ -45,6 +46,68 @@ class NoMatchPath(unittest.TestCase):
                         mock.patch.object(subprocess, "run", side_effect=AssertionError("run")), \
                         mock.patch.object(subprocess, "Popen", side_effect=AssertionError("popen")):
                     self.assertEqual({}, body.decide(raw))
+
+
+PENDING = HOOKS.parents[2] / "scripts" / "hooks" / "pending.py"
+
+
+def load_pending():
+    spec = importlib.util.spec_from_file_location("cost_pending", PENDING)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class QuietBodies(unittest.TestCase):
+    """`pending`, `spec-pointer` and `report-check` swallow every exception into `{}`, so each
+    costly call is recorded rather than raised, and the record must stay empty."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name).resolve()
+        (self.root / ".git").mkdir()
+
+    def assert_quiet(self, decide, raw):
+        calls = []
+
+        def record(name):
+            def call(*args, **kwargs):
+                calls.append((name, args))
+                raise AssertionError(name)
+            return call
+
+        with mock.patch.object(builtins, "open", record("open")), \
+                mock.patch.object(subprocess, "run", record("run")), \
+                mock.patch.object(subprocess, "Popen", record("popen")), \
+                mock.patch.object(os, "makedirs", record("makedirs")), \
+                mock.patch.object(os, "remove", record("remove")):
+            self.assertEqual({}, decide(raw))
+        self.assertEqual([], calls)
+
+    def test_pending_reads_writes_and_starts_nothing_for_a_shell_call_or_a_stop_with_no_marker(self):
+        decide = load_pending().decide
+        cwd = str(self.root)
+        for raw in (json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                "tool_input": {"command": "ls -la"}, "cwd": cwd}),
+                    json.dumps({"hook_event_name": "Stop", "cwd": cwd})):
+            with self.subTest(raw=raw):
+                self.assert_quiet(decide, raw)
+
+    def test_spec_pointer_reads_nothing_outside_a_compaction(self):
+        decide = load("spec-pointer").decide
+        for source in ("startup", "resume", "clear"):
+            with self.subTest(source=source):
+                self.assert_quiet(decide, json.dumps({"source": source, "cwd": str(self.root)}))
+
+    def test_report_check_reads_nothing_for_another_agent_or_its_own_redo(self):
+        decide = load("report-check").decide
+        for raw in (json.dumps({"agent_type": "general-purpose", "last_assistant_message": "x"}),
+                    json.dumps({"agent_type": "spec-runner", "stop_hook_active": True,
+                                "last_assistant_message": "x"}),
+                    json.dumps({"agent_type": "spec-verifier"})):
+            with self.subTest(raw=raw):
+                self.assert_quiet(decide, raw)
 
 
 class RulesReader(unittest.TestCase):
