@@ -47,13 +47,15 @@ def _expression(pattern: re.Pattern, extra: str = "") -> dict:
 # What `guard-edits` refuses by content, for the TypeScript plugin; `guard-edits.py` carries the same
 # values as its own constants (it judges without `rules.json`), and `test_deploy_hook_rules.py`
 # holds the two equal. The leak patterns take the `u` flag: the Unicode tag block is astral.
+_SKILLS = "quenching/skills/"
 EDITS = {
     "specsDir": ".specs/",
     "configs": [".claude/quenching.json", ".agents/quenching.json"],
-    "skillSources": "quenching/skills/",
+    "skillSources": _SKILLS,
     "importMemory": ["quenching/skills/quenching-knowledge/references/import-memory.md",
                      "quenching/skills/quenching-knowledge/references/knowledge-import-memory/"],
-    "forkAllowed": ["quenching/skills/quenching-specs-cycle/SKILL.md"],
+    # The minimal building cycle, the one command whose review lives in the PR.
+    "forkAllowed": [_SKILLS + "quenching-specs-cycle/SKILL.md"],
     "fork": _expression(re.compile(r"""^[ \t]*context:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)),
     "haiku": _expression(re.compile(r"""\bmodel["']?[ \t]*[:=][ \t]*["'`]?(?:claude-)?haiku""", re.I)),
     "leak": {"patterns": {label: _expression(pattern, "u")

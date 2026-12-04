@@ -1114,7 +1114,7 @@
    "event": {
     "tool_name": "Write",
     "tool_input": {
-     "file_path": "$ROOT/quenching/skills/a/SKILL.md",
+     "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
      "content": "---\nname: a\ncontext: fork\n---\nbody\n"
     },
     "cwd": "$ROOT"
@@ -1130,12 +1130,12 @@
    "branch": "plan/7-x",
    "git": {},
    "files": {
-    "quenching/skills/a/SKILL.md": "---\nname: a\ncontext: fork\n---\nbody\n"
+    "quenching/skills/quenching-git/SKILL.md": "---\nname: a\ncontext: fork\n---\nbody\n"
    },
    "event": {
     "tool_name": "Edit",
     "tool_input": {
-     "file_path": "$ROOT/quenching/skills/a/SKILL.md",
+     "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
      "old_string": "body",
      "new_string": "body two"
     },
@@ -1170,7 +1170,7 @@
    "event": {
     "tool_name": "Write",
     "tool_input": {
-     "file_path": "$ROOT/quenching/skills/a/SKILL.md",
+     "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
      "content": "---\nname: a\n---\ncontext: fork\n"
     },
     "cwd": "$ROOT"
@@ -1187,7 +1187,7 @@
    "event": {
     "tool_name": "apply_patch",
     "tool_input": {
-     "patchText": "*** Begin Patch\n*** Add File: $ROOT/quenching/skills/b/SKILL.md\n+---\n+context: fork\n+---\n*** End Patch"
+     "patchText": "*** Begin Patch\n*** Add File: $ROOT/quenching/skills/quenching-specs/SKILL.md\n+---\n+context: fork\n+---\n*** End Patch"
     },
     "cwd": "$ROOT"
    },
@@ -1223,7 +1223,7 @@
    "event": {
     "tool_name": "Edit",
     "tool_input": {
-     "file_path": "$ROOT/quenching/skills/a/SKILL.md",
+     "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
      "old_string": "model: opus",
      "new_string": "model: haiku"
     },

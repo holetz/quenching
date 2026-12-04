@@ -140,7 +140,7 @@ class GuardEdits(unittest.TestCase):
                                              "cwd": str(self.root)})))
 
     def test_an_opencode_patch_under_patch_text_is_judged(self):
-        patch = (f"*** Begin Patch\n*** Add File: {self.root / 'quenching/skills/b/SKILL.md'}\n"
+        patch = (f"*** Begin Patch\n*** Add File: {self.root / 'quenching/skills/quenching-specs/SKILL.md'}\n"
                  "+---\n+context: fork\n+---\n*** End Patch")
         self.assertIn("context: fork", self.reason(self.call("apply_patch", patchText=patch)))
 
