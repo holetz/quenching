@@ -180,10 +180,15 @@ process**. The handler with `"if": "Bash(echo *)"`, the one with none, the exec 
 `mcp_tool` one all ran.
 
 **Measured on `PostToolUse` too** (2026-12-04, CLI 2.1.336, Linux, spec 2321). A throwaway project
-declared `PostToolUse` `Bash` handlers, each appending a marker, and ran `claude -p` with
-`--setting-sources project --debug-file <log>`. The handler with a non-matching `if` left no marker
-and the log reads `Skipping hook due to if condition "…" not matching`; the matching one and the one
-with none ran. With the rules this repository declares for `pending` (`Bash(*cq deploy *)`,
+declared five `PostToolUse` `Bash` handlers, each appending its hook input to a marker file, and
+ran `claude -p` with `--setting-sources project --strict-mcp-config --allowedTools "Bash" --debug-file <log>`.
+On `ls` the handler with `"if": "Bash(nomatch-zzz *)"` left no marker and the log reads
+`Skipping hook due to if condition "Bash(nomatch-zzz *)" not matching`: **a non-matching `if`
+starts no process here either**. On `.agents/quenching/bin/cq deploy --check` the handler with
+`"if": "Bash(*cq deploy *)"` wrote the command to its marker and the log reads
+`Hooks: PostToolUse:Bash [cat >> "$CLAUDE_PROJECT_DIR"/marker-deploy.jsonl; …] finished with status 0`;
+the one with none ran on every call. The full `settings.json`, prompts and log lines are in spec
+2321 `## Validation`. With the rules this repository declares for `pending` (`Bash(*cq deploy *)`,
 `Bash(*scripts.toolchain.test*)`, `Bash(*verify_repo.sh*)`), `cd <repo> && python3
 quenching/assets/bin/cq deploy --target . --write`, `.agents/quenching/bin/cq deploy --check`,
 `QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` and `python3 -m scripts.toolchain.test
