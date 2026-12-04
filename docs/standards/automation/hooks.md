@@ -413,11 +413,17 @@ The generated surface is not recomputed per call: `cq deploy` writes it as the `
 and each generated or bridged skill folder as prefixes, every other generated file by exact path. A
 hand-written skill, agent or rule, the seeds, the bootstrap files and the merged
 `.claude/settings.json` are not listed; with no `rules.json` nothing on the surface is denied.
+Every listed entry lives under a dot directory (`.agents/`, `.claude/`, `.github/`, `.opencode/`),
+so the body reads `rules.json` only for a root-relative path whose first segment starts with a dot;
+`test_deploy_hook_rules.py` holds the deploy to that and `test_hook_rules_cost.py` proves an edit
+elsewhere opens no `rules.json`.
 
 It declares **no `if`**: two of its checks depend on the session, not on the path — the denial of
-an edit that escapes into the primary checkout and the ephemeral-write warning — so a path filter
-would hide them. Cost claim: every edit × one dispatcher process and one read of `rules.json` plus,
-in a worktree, one marker file, zero tokens on no-match. Like any hook, it is not a boundary: a
+an edit that escapes into the primary checkout and the ephemeral-write warning — and the leak,
+`context: fork` and `haiku` checks judge content outside the generated surface, so a path filter
+would hide them. Cost claim: every edit × one dispatcher process, the leak patterns and the edited
+file; `rules.json` only for a dot-directory path; in a worktree, one marker file; zero tokens on
+no-match. Like any hook, it is not a boundary: a
 shell redirect writes the same file unseen.
 
 **The primary-checkout guard.** `adopt-worktree` writes the primary checkout's path into
