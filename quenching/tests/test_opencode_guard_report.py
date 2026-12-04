@@ -43,6 +43,14 @@ class _Repo(unittest.TestCase):
     def report(self, **kwargs):
         return opencode_guard.guard_report(str(self.root), self.env, **kwargs)
 
+    @staticmethod
+    def package(path, name="quenching-guard"):
+        (path / "src").mkdir(parents=True)
+        (path / "package.json").write_text(
+            json.dumps({"name": name, "exports": {".": "./src/index.ts"}}), encoding="utf-8")
+        (path / "src" / "index.ts").write_text("", encoding="utf-8")
+        return path
+
 
 class GuardReport(_Repo):
 
@@ -57,8 +65,9 @@ class GuardReport(_Repo):
 
     def test_the_project_plugins_key_counts_as_installed(self):
         self.manifest(["claude", "opencode"])
+        package = self.package(self.root.parent / "integrations" / "opencode-guard")
         (self.root / "opencode.jsonc").write_text(
-            '{\n  // the guard\n  "plugins": ["/abs/integrations/opencode-guard",],\n}\n',
+            '{\n  // the guard\n  "plugins": [' + json.dumps(str(package)) + ',],\n}\n',
             encoding="utf-8")
         report = self.report()
         self.assertTrue(report["installed"])
@@ -213,6 +222,58 @@ class GuardReport(_Repo):
                        if ".git" not in p.parts)
         self.assertEqual(before, after)
         self.assertFalse(self.config.exists())
+
+
+class ConfigEntry(_Repo):
+    """A `plugins` entry counts by the package it names, never by containing the name (2334)."""
+
+    def installed(self, *entries, where="opencode.json"):
+        path = self.root / where
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"plugins": list(entries)}), encoding="utf-8")
+        return self.report(harnesses=["opencode"])["installed"]
+
+    def test_a_missing_path_does_not_count(self):
+        self.assertFalse(self.installed("/nonexistent/quenching-guard"))
+
+    def test_a_lookalike_package_name_does_not_count(self):
+        self.assertFalse(self.installed("opencode-guardrails"))
+        self.assertFalse(self.installed("quenching-guard-extra"))
+        self.assertFalse(self.installed("opencode-guard"))
+
+    def test_the_exact_package_name_counts_with_or_without_a_version(self):
+        self.assertTrue(self.installed("quenching-guard"))
+        self.assertTrue(self.installed("quenching-guard@0.1.0"))
+
+    def test_an_existing_dir_of_another_package_does_not_count(self):
+        other = self.package(self.root.parent / "quenching-guard", name="something-else")
+        self.assertFalse(self.installed(str(other)))
+
+    def test_an_existing_dir_without_a_package_does_not_count(self):
+        bare = self.root.parent / "quenching-guard"
+        bare.mkdir()
+        self.assertFalse(self.installed(str(bare)))
+
+    def test_the_package_dir_counts_whatever_its_dir_name(self):
+        package = self.package(self.root.parent / "anywhere")
+        self.assertTrue(self.installed(str(package)))
+        self.assertTrue(self.installed("file://" + str(package)))
+
+    def test_a_ts_file_of_the_package_counts(self):
+        package = self.package(self.root.parent / "opencode-guard")
+        self.assertTrue(self.installed(str(package / "src" / "index.ts")))
+
+    def test_a_file_outside_the_package_or_of_another_suffix_does_not_count(self):
+        loose = self.root.parent / "quenching-guard.ts"
+        loose.write_text("", encoding="utf-8")
+        self.assertFalse(self.installed(str(loose)))
+        package = self.package(self.root.parent / "opencode-guard")
+        self.assertFalse(self.installed(str(package / "package.json")))
+
+    def test_a_relative_path_resolves_from_the_declaring_file(self):
+        self.package(self.root / "vendor" / "guard")
+        self.assertTrue(self.installed("../vendor/guard", where=".opencode/opencode.json"))
+        self.assertFalse(self.installed("./vendor/guard", where=".opencode/opencode.json"))
 
 
 class Wiring(_Repo):

@@ -13,6 +13,8 @@ from quenching.common.deploy import read_manifest
 from quenching.common.jsonc import jsonc_loads
 
 NAMES = ("quenching-guard", "opencode-guard")
+PACKAGE = "quenching-guard"
+PATH_PREFIXES = ("./", "../", ".\\", "..\\", "~", "file:")
 KEYS = ("plugins", "plugin")
 PROJECT_FILES = ("opencode.json", "opencode.jsonc",
                  os.path.join(".opencode", "opencode.json"),
@@ -80,15 +82,21 @@ ENTRY_NAMES = ("server", "index")
 ENTRY_SUFFIXES = (".ts", ".tsx", ".js")
 
 
-def _package(path: str) -> bool:
-    """Whether OpenCode loads a server part from the package directory `path`: a `package.json`
-    with `name` and `exports`, else a root `server` or `index` with `.ts`, `.tsx` or `.js`."""
+def _manifest(path: str) -> dict | None:
+    """The `package.json` of the directory `path`, or `None` absent or unreadable."""
     try:
         with open(os.path.join(path, "package.json"), encoding="utf-8") as handle:
             manifest = jsonc_loads(handle.read())
     except (OSError, ValueError):
-        manifest = None
-    if isinstance(manifest, dict) and manifest.get("name") and manifest.get("exports"):
+        return None
+    return manifest if isinstance(manifest, dict) else None
+
+
+def _package(path: str) -> bool:
+    """Whether OpenCode loads a server part from the package directory `path`: a `package.json`
+    with `name` and `exports`, else a root `server` or `index` with `.ts`, `.tsx` or `.js`."""
+    manifest = _manifest(path)
+    if manifest and manifest.get("name") and manifest.get("exports"):
         return True
     return any(os.path.isfile(os.path.join(path, name + suffix))
                for name in ENTRY_NAMES for suffix in ENTRY_SUFFIXES)
@@ -103,6 +111,37 @@ def _loaded(plugin_dir: str, name: str) -> bool:
     if os.path.isfile(path):
         return name.endswith(FILE_SUFFIXES)
     return os.path.isdir(path) and _package(path)
+
+
+def _is_path(entry: str) -> bool:
+    return os.path.isabs(entry) or entry.startswith(PATH_PREFIXES)
+
+
+def _owner(path: str) -> str | None:
+    """The `name` of the nearest `package.json` at or above the directory `path`."""
+    while True:
+        manifest = _manifest(path)
+        if manifest is not None:
+            return manifest.get("name")
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        path = parent
+
+
+def _configured(entry: str, config_dir: str) -> bool:
+    """Whether a `plugins` entry is the guard: a package name only as the exact `quenching-guard`
+    (with or without `@<version>`); a path, resolved from the declaring file's directory, only when
+    it exists and is that package's directory or a `.ts`/`.js` file inside it."""
+    if not _is_path(entry):
+        return entry == PACKAGE or entry.startswith(PACKAGE + "@")
+    if entry.startswith("file:"):
+        entry = entry[len("file://"):] if entry.startswith("file://") else entry[len("file:"):]
+    path = os.path.join(config_dir, os.path.expanduser(entry))
+    if os.path.isdir(path):
+        return (_manifest(path) or {}).get("name") == PACKAGE
+    return (os.path.isfile(path) and path.endswith(FILE_SUFFIXES)
+            and _owner(os.path.dirname(os.path.abspath(path))) == PACKAGE)
 
 
 def guard_report(root: str, env: dict | None = None, *,
@@ -128,7 +167,8 @@ def guard_report(root: str, env: dict | None = None, *,
         except (OSError, ValueError):
             unreadable.append(path)
             continue
-        if source is None and any(n in e for e in _entries(document) for n in NAMES):
+        config_dir = os.path.dirname(path)
+        if source is None and any(_configured(e, config_dir) for e in _entries(document)):
             source = path
     for plugin_dir in _plugin_dirs(root, env):
         try:

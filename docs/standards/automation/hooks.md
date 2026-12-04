@@ -570,7 +570,12 @@ bodies read), never by a copy of the values.
   deployed, `cq doctor` reads the project and the global OpenCode configuration (`plugins` or
   `plugin`) and the plugin directories OpenCode loads (`.opencode/plugins/`,
   `$XDG_CONFIG_HOME/opencode/plugins/` — `~/.config/opencode/plugins/` by default — and
-  `$OPENCODE_CONFIG_DIR/plugins/`). In those directories only what OpenCode loads counts (the
+  `$OPENCODE_CONFIG_DIR/plugins/`). A configuration entry counts by the package it names, never by
+  containing the name: a package name counts only as the exact quenching-guard, with or without
+  `@<version>`; a path (absolute, `./`, `../`, `~` or `file://`, resolved from the declaring file's
+  directory) counts only when it exists and is the directory whose `package.json` `name` is
+  `quenching-guard`, or a `.ts`/`.js` file inside that package — a moved clone or a look-alike such
+  as `opencode-guardrails` counts as nothing. In the plugin directories only what OpenCode loads counts (the
   "Discover" part of [opencode.ai/docs/plugins](https://opencode.ai/docs/plugins/)): a direct
   `.ts` or `.js` file named for the guard, or a guard package directory with a `package.json`
   carrying `name` and `exports`, or else a root `server` or `index` (`.ts`, `.tsx`, `.js`); a
