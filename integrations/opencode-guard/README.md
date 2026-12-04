@@ -12,6 +12,7 @@ those hooks, so this plugin applies the same rules **in process**, through the V
 | `git worktree add` outside a `<repo>-slot-N` slot of the repository, or with `--detach`; a `.env*` copied or linked out of the checkout | `guard-shell.py` | the first is denied with `shared.git.worktreeGuard` and warned without it; the secret copy is only warned |
 | the native `worktree_create` tool (it has no permission step, so the permission hook never sees it) | — | `tool.hook("execute.before")` refuses it with `shared.git.worktreeGuard` (direct and Code Mode calls alike) and warns without it; no permission key refuses it (OpenCode v2.4.4), so without this plugin the worktree is detected and collected (spec 2308), never refused |
 | a path of the generated surface | `guard-edits.py` | an `edit` permission is denied; the message names the source to edit |
+| a write under `.specs/` with `backend: git`; `context: fork` or a `haiku` model introduced in the skill sources; a leak pattern introduced outside tests and fixtures | `guard-edits.py` | `tool.hook("execute.before")` reads the edit tool's `input` and throws with the same reason; the edited file is read only for a path those rules cover or a new text that matches a leak pattern |
 | an edit in the primary checkout from a linked worktree session | `guard-edits.py` + the `quenching-primary` marker | `session.update({permissions})` once per session, and the same check in process |
 | the spec the session is building | `spec-pointer.py` | `session.instructions.entry.put`, rewritten when the session compacts |
 | deploy and gate left pending | `pending.py` | an instruction entry that clears when the command runs |
@@ -32,8 +33,9 @@ that a quiet command touches nothing on disk.
 
 `tests/corpus.test.ts` runs every case of `quenching/tests/fixtures/hooks/cases.json` — the same file
 `quenching/tests/test_hook_conformance.py` runs through the Python bodies — so the two engines cannot
-diverge. The one rule left out is the warning that `HEAD` is already published before an amend or a
-rebase: it needs a `git` process.
+diverge. Two rules are left out: the warning that `HEAD` is already published before an amend or a
+rebase, which needs a `git` process, and the ephemeral-write warning of `guard-edits.py`, which
+judges the session's directory rather than the content.
 
 ## Install
 

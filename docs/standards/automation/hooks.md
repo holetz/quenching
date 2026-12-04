@@ -403,12 +403,18 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 <a id="the-declarative-rules"></a>
 **The declarative rules.** The rules the hook bodies judge by live in one generated file, never in
 a body: `cq deploy` writes `rules.json` beside the dispatcher, in the payload's `assets/hooks/`
-(`version`, `constants`, `git`, `generated`). `constants` holds what the bodies used to carry — the
+(`version`, `constants`, `edits`, `git`, `generated`). `constants` holds what the bodies used to carry — the
 agents whose co-authorship is refused, their `noreply` domains, the opt-out variables, the `plan/`
 branch pattern, the subject length limit, the spec-store branch and the release opt-out variable;
 `git` holds the `shared.git` keys `subjectPatterns`, `branchPattern`, `protectBranches`,
 `integrationBranch`, `releaseBranch` and `worktreeGuard`, resolved from the repository's configuration (the legacy
-`.claude/quenching.json` wins while it exists); `generated` is the surface `guard-edits` protects.
+`.claude/quenching.json` wins while it exists); `generated` is the surface `guard-edits` protects; `edits` carries what `guard-edits` refuses by
+content — the `.specs/` directory and the configuration files that declare the backend, the skill
+sources, the import-memory sources, `FORK_ALLOWED`, the `context: fork` and `haiku` expressions and
+the generic leak patterns of `quenching/common/leak_patterns.py` with their exempt paths, each
+expression as `{source, flags}` in JavaScript's flag letters. `guard-edits.py` keeps the same values
+as its own constants, so it judges without the file, and `test_deploy_hook_rules.py` holds the two
+equal.
 The Python bodies read it through `hooks/_rules.py` and the TypeScript plugin reads the same file, so
 the two engines cannot diverge. Two consequences: a change to `shared.git` takes effect at the next
 `cq deploy --write`, and `cq deploy --check` reports the divergence until then; without `rules.json`
@@ -545,7 +551,18 @@ bodies read), never by a copy of the values.
 
 - **Denial goes through `permission.hook("evaluate")`** (`effect: "deny"` with a `message`), the shell
   and edit rules of `guard-shell` (the pool and secret rules included), `deny-claude-coauthor` and
-  `guard-edits`.
+  the path rules of `guard-edits` (the generated surface, the primary checkout).
+- **The content rules of `guard-edits` run on `tool.hook("execute.before")`**, the only hook that
+  hands over the tool's `input`: a write under `.specs/` with `backend: git`, `context: fork` or a
+  `haiku` model introduced in the skill sources, and a leak pattern introduced outside tests and
+  fixtures. The edit tools are matched with or without a namespace prefix, their arguments read as
+  `guard-edits.py` reads them (`filePath`, `content`, `oldString`/`newString`, `edits`, the
+  `*** Begin Patch` text in `patchText`), and a refusal throws with the Python body's reason. The
+  values come from the `edits` section of `rules.json`. The edited file and the backend
+  configuration are read only for a path under `.specs/` or the skill sources, or when the new text
+  matches a leak pattern, so a match formed only across the edge of a replacement escapes the
+  plugin where the Python body would see it. The ephemeral-write warning stays in the Python body
+  only: it judges the session's directory, not the content.
 - **The native `worktree_create` is refused on `tool.hook("execute.before")`**, because that tool has
   no permission step and the permission hook never sees it: the trigger carries `codemode`, so a
   direct call and `tools.opencode.worktree_create` reach it alike, and a throw fails the call with the
