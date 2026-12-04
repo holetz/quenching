@@ -19,7 +19,7 @@ except ModuleNotFoundError:
 from quenching.common import opencode_guard
 
 
-class GuardReport(unittest.TestCase):
+class _Repo(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -42,6 +42,9 @@ class GuardReport(unittest.TestCase):
 
     def report(self, **kwargs):
         return opencode_guard.guard_report(str(self.root), self.env, **kwargs)
+
+
+class GuardReport(_Repo):
 
     def test_without_the_opencode_harness_nothing_is_reported(self):
         self.manifest(["claude"])
@@ -116,6 +119,48 @@ class GuardReport(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertFalse(self.config.exists())
 
+
+class Wiring(_Repo):
+    """The doctor's payload and the deploy's warnings carry the report."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(os.environ, self.env)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def doctor(self) -> dict:
+        import contextlib
+        import io
+
+        from quenching.common import doctor
+        out = io.StringIO()
+        with mock.patch.object(doctor, "inspect_environment", return_value={
+                "root": str(self.root), "python": {"available": True, "version": "3",
+                                                   "required": "3"},
+                "missing": [], "requirements": [], "profile": {"effective": []},
+                "backend": None}), contextlib.redirect_stdout(out):
+            doctor.run(True, str(self.root))
+        return json.loads(out.getvalue())
+
+    def test_the_doctor_payload_carries_the_report_only_with_the_harness(self):
+        self.manifest(["claude"])
+        self.assertNotIn("opencodeGuard", self.doctor())
+        self.manifest(["claude", "opencode"])
+        payload = self.doctor()
+        self.assertFalse(payload["opencodeGuard"]["installed"])
+
+    def deploy_warnings(self) -> list[str]:
+        from quenching.deploy import cli as deploy_cli
+        refusal, payload = deploy_cli.deploy_plan(self.root)
+        self.assertIsNone(refusal)
+        return [w for w in payload["warnings"] if "quenching-guard" in w]
+
+    def test_the_deploy_warns_only_without_the_plugin(self):
+        self.assertEqual(1, len(self.deploy_warnings()))
+        (self.root / "opencode.json").write_text(json.dumps({"plugins": ["quenching-guard"]}),
+                                                 encoding="utf-8")
+        self.assertEqual([], self.deploy_warnings())
 
 if __name__ == "__main__":
     unittest.main()

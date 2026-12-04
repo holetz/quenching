@@ -13,6 +13,7 @@ from pathlib import Path
 from quenching.common import access
 from quenching.common.deploy import MANIFEST, dumps_hash_manifest, read_manifest
 from quenching.common.modules import hook_rules_refusal
+from quenching.common.opencode_guard import deploy_warning, guard_report
 from quenching.common import workspace as workspace_settings
 from quenching.common.config import repository_document
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
@@ -985,7 +986,8 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         built["manifest"]["opencodeConfig"] = built["mcpMerge"]["opencode"]
     result = plan(target, built, previous, workspace=workspace_declared)
     result["warnings"] = [*result.get("warnings", []), *mcp_warnings, *dispatch_warnings,
-                          *_identity_hooks_warnings(target)]
+                          *_identity_hooks_warnings(target),
+                          *deploy_warning(guard_report(str(target), harnesses=harnesses))]
     regress = None if deploy_tree.self_hosted(target) else regression(
         deploy_tree.source_root(), previous)
     if regress and not regress["known"]:

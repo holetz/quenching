@@ -142,7 +142,9 @@ class Deploy(unittest.TestCase):
             self.assertTrue(path.is_file(), hook)
             if os.name != "nt":  # Windows has no execute bit; git for Windows runs a hook without one
                 self.assertTrue(path.stat().st_mode & 0o111, hook)
-        self.assertEqual([], self.run_deploy("--modules", "core", "--check")[1]["warnings"])
+        # The OpenCode plugin warning (spec 2309) is not this test's subject.
+        self.assertEqual([], [w for w in self.run_deploy("--modules", "core", "--check")[1]["warnings"]
+                              if not w.startswith("opencode:")])
         config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
         config["shared"]["gitIdentity"] = {"allowedEmails": ["dev@example.org"]}
         self.write(".agents/quenching.json", json.dumps(config))
@@ -152,7 +154,8 @@ class Deploy(unittest.TestCase):
         self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "user.name", "Dev")
-        self.assertEqual([], self.run_deploy("--modules", "core", "--check")[1]["warnings"])
+        self.assertEqual([], [w for w in self.run_deploy("--modules", "core", "--check")[1]["warnings"]
+                              if not w.startswith("opencode:")])
         self.git("add", "-A")
         refused = subprocess.run(
             ["git", "-C", str(self.target), "-c", "user.email=someone@corp.example", "commit",
