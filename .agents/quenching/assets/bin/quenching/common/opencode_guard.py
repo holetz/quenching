@@ -21,6 +21,7 @@ PROJECT_FILES = ("opencode.json", "opencode.jsonc",
                  os.path.join(".opencode", "opencode.jsonc"))
 PLUGIN_DIR = os.path.join(".opencode", "plugins")
 GITHOOKS = ".agents/quenching/assets/githooks"
+HOOKS = ("commit-msg", "pre-commit", "pre-push")
 
 # What refuses nothing in an OpenCode session without the plugin.
 MISSING = (
@@ -45,9 +46,18 @@ def _entries(document) -> list[str]:
     return names
 
 
+def _holds_hook(root: str, value: str) -> bool:
+    """Whether `value`, resolved from the working tree root, is a directory holding at least one
+    shipped hook as an executable file."""
+    path = os.path.join(root, os.path.expanduser(value))
+    return any(os.path.isfile(hook) and os.access(hook, os.X_OK)
+               for hook in (os.path.join(path, name) for name in HOOKS))
+
+
 def _hooks_path(root: str) -> tuple[bool | None, str | None]:
-    """`(githooks, hooksPath)`: active whenever `core.hooksPath` is set, the criterion of
-    `warn-hooks-inactive.py` and of the plugin, so a wrapper directory counts; `None` unreadable."""
+    """`(githooks, hooksPath)`: active only when `core.hooksPath` is set and holds a shipped hook
+    as an executable file, so a wrapper directory counts and a missing or empty one does not;
+    `None` unreadable."""
     try:
         done = subprocess.run(["git", "-C", root, "config", "--get", "core.hooksPath"],
                               capture_output=True, text=True, encoding="utf-8",
@@ -57,7 +67,7 @@ def _hooks_path(root: str) -> tuple[bool | None, str | None]:
     if done.returncode not in (0, 1):
         return None, None
     value = done.stdout.strip()
-    return (True, value) if value else (False, None)
+    return (_holds_hook(root, value), value) if value else (False, None)
 
 
 def _shipped(root: str, value: str) -> bool:
@@ -197,6 +207,10 @@ def _hooks_text(report: dict) -> str:
             text += (f", through core.hooksPath {report.get('hooksPath')}, whose hooks must call "
                      f"{GITHOOKS}")
         return text
+    if report.get("hooksPath"):
+        # Set but holding no executable shipped hook: report it, never tell to overwrite it.
+        return (f"the githooks are inactive too: core.hooksPath {report['hooksPath']} holds no "
+                f"executable shipped hook ({', '.join(HOOKS)}); its hooks must call {GITHOOKS}")
     return f"the githooks are inactive too: git config core.hooksPath {GITHOOKS}"
 
 

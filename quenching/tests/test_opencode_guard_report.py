@@ -43,6 +43,20 @@ class _Repo(unittest.TestCase):
     def report(self, **kwargs):
         return opencode_guard.guard_report(str(self.root), self.env, **kwargs)
 
+    def hooks(self, directory, *, executable=True, names=("pre-commit",)):
+        """`directory` (under the repo root unless absolute) holding `names` as hook files."""
+        path = self.root / directory
+        path.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            hook = path / name
+            hook.write_text("#!/bin/sh\n", encoding="utf-8")
+            hook.chmod(0o755 if executable else 0o644)
+        return path
+
+    def hooks_path(self, value):
+        subprocess.run(["git", "-C", str(self.root), "config", "core.hooksPath", value],
+                       check=True)
+
     @staticmethod
     def package(path, name="quenching-guard"):
         (path / "src").mkdir(parents=True)
@@ -168,8 +182,8 @@ class GuardReport(_Repo):
         self.assertEqual(1, len(opencode_guard.deploy_warning(report)))
 
     def test_active_githooks_are_named_as_what_still_judges(self):
-        subprocess.run(["git", "-C", str(self.root), "config", "core.hooksPath",
-                        opencode_guard.GITHOOKS], check=True)
+        self.hooks(opencode_guard.GITHOOKS, names=opencode_guard.HOOKS)
+        self.hooks_path(opencode_guard.GITHOOKS)
         report = self.report(harnesses=["opencode"])
         self.assertIs(True, report["githooks"])
         line = opencode_guard.guard_line(report)
@@ -177,18 +191,16 @@ class GuardReport(_Repo):
         self.assertNotIn("through core.hooksPath", line)
 
     def test_an_absolute_path_to_the_shipped_githooks_is_active(self):
-        shipped = self.root / opencode_guard.GITHOOKS
-        shipped.mkdir(parents=True)
-        subprocess.run(["git", "-C", str(self.root), "config", "core.hooksPath",
-                        str(shipped) + "/"], check=True)
+        shipped = self.hooks(opencode_guard.GITHOOKS)
+        self.hooks_path(str(shipped) + "/")
         report = self.report(harnesses=["opencode"])
         self.assertIs(True, report["githooks"])
         self.assertIs(True, report["shipped"])
         self.assertNotIn("through core.hooksPath", opencode_guard.guard_line(report))
 
     def test_a_wrapper_hooks_path_is_active_and_never_overwritten(self):
-        subprocess.run(["git", "-C", str(self.root), "config", "core.hooksPath",
-                        "scripts/githooks"], check=True)
+        self.hooks("scripts/githooks", names=opencode_guard.HOOKS)
+        self.hooks_path("scripts/githooks")
         report = self.report(harnesses=["opencode"])
         self.assertIs(True, report["githooks"])
         self.assertEqual("scripts/githooks", report["hooksPath"])
@@ -198,6 +210,40 @@ class GuardReport(_Repo):
         self.assertIn(opencode_guard.GITHOOKS, line)
         self.assertNotIn("git config core.hooksPath", line)
         self.assertNotIn("inactive", line)
+
+    def assert_inactive_and_kept(self, value):
+        report = self.report(harnesses=["opencode"])
+        self.assertIs(False, report["githooks"])
+        self.assertEqual(value, report["hooksPath"])
+        line = opencode_guard.guard_line(report)
+        self.assertNotIn("only the githooks", line)
+        self.assertIn(f"core.hooksPath {value} holds no executable shipped hook", line)
+        self.assertIn(opencode_guard.GITHOOKS, line)
+        self.assertNotIn("git config core.hooksPath", line)
+
+    def test_a_missing_hooks_path_is_inactive_and_never_overwritten(self):
+        self.hooks_path("/nonexistent")
+        self.assert_inactive_and_kept("/nonexistent")
+
+    def test_an_empty_hooks_path_is_inactive(self):
+        (self.root / "hooks").mkdir()
+        self.hooks_path("hooks")
+        self.assert_inactive_and_kept("hooks")
+
+    def test_a_hooks_path_with_only_unshipped_hooks_is_inactive(self):
+        self.hooks("hooks", names=("post-checkout",))
+        self.hooks_path("hooks")
+        self.assert_inactive_and_kept("hooks")
+
+    @unittest.skipIf(os.name == "nt", "the executable bit is POSIX")
+    def test_a_non_executable_shipped_hook_is_inactive(self):
+        self.hooks("hooks", executable=False, names=opencode_guard.HOOKS)
+        self.hooks_path("hooks")
+        self.assert_inactive_and_kept("hooks")
+
+    def test_the_hook_names_are_the_shipped_githooks(self):
+        shipped = pathlib.Path(opencode_guard.__file__).resolve().parents[3] / "githooks"
+        self.assertEqual(sorted(opencode_guard.HOOKS), sorted(os.listdir(shipped)))
 
     def test_an_absent_hooks_path_suggests_the_activation(self):
         report = self.report(harnesses=["opencode"])

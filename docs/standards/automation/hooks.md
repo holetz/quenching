@@ -601,11 +601,14 @@ bodies read), never by a copy of the values.
   `quenching-guard.ts.disabled`, a package with only a `tui` part. It adds `opencodeGuard` to its
   payload with one line: where
   the plugin is configured or, absent, the guards an OpenCode session then refuses nothing of and
-  whether the githooks still judge. The githooks count as active whenever `core.hooksPath` is set,
-  the criterion of `warn-hooks-inactive.py` and of the plugin, so a wrapper directory whose hooks
-  call the shipped ones counts; the activation command appears only when the key is absent, and
-  the line never tells to overwrite a core.hooksPath already set — it names the shipped
-  directory that path's hooks must call. `cq deploy` adds a one-line warning in the same case. Nothing
+  whether the githooks still judge. The githooks count as active only when `core.hooksPath`,
+  resolved from the working tree root, exists and holds at least one shipped hook (`commit-msg`,
+  `pre-commit`, `pre-push`) as an executable file, so a wrapper directory whose hooks call the
+  shipped ones counts (this repository's `scripts/githooks`) and a missing or empty path does not;
+  `warn-hooks-inactive.py` and the plugin keep the cheaper criterion of the key being set. The
+  activation command appears only when the key is absent, and the line never tells to overwrite a
+  core.hooksPath already set, active or not — it names the path and the shipped directory that
+  path's hooks must call. `cq deploy` adds a one-line warning in the same case. Nothing
   installs the plugin, and no per-session instruction carries the gap.
 - **The cost rule holds here as in every hook**: no `cq` or `git` process and no large read on a path
   that matches no rule; a quiet command is let through before it is tokenized. The plugin's tests assert it.
