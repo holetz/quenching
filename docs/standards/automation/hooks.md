@@ -380,7 +380,8 @@ no frontmatter hook.
 **`guard-shell`.** `quenching-git` declares a rung-2 `PreToolUse` hook on the shell tools, running
 `assets/hooks/guard-shell.py`. It **denies** a forced push — `git push --force`/`-f`, also beside
 `--force-with-lease` (git lets the force win), `--mirror` (git force-updates every ref it pushes), or
-a refspec starting with `+` — while a branch deletion (`--delete`, a `:x` refspec) and
+a refspec starting with `+`, each also as an abbreviation git may resolve to it (`--for`/`--forc`
+for `--force`, `--m` up to `--mirro` for `--mirror`) — while a branch deletion (`--delete`, a `:x` refspec) and
 `--force-with-lease` alone pass; `gh pr merge --admin`, also as `--admin=<value>` unless the
 value is one gh reads as false; and, in the integration flow, `gh pr create --base <release>` from any branch
 but the integration one. It **warns** on a raw `gh pr merge`, a branch created outside
