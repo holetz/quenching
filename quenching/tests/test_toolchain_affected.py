@@ -269,6 +269,34 @@ class SourceCitations(unittest.TestCase):
         for name in ("test_root.py", "test_other.py", "test_split.py"):
             self.assertNotIn(f"{TESTS}/{name}", got.tests)
 
+    def test_each_test_is_parsed_once_per_call(self):
+        bodies = {
+            "test_reads.py": 'ROOT / "assets" / "bin" / "quenching" / "git"\n',
+            "test_imports.py": "import quenching.git.slots\n",
+            "test_plain.py": "X = 'plain'\n",
+        }
+        root = self._with(bodies)
+        parse = affected.ast.parse
+        seen: list[str] = []
+
+        def counting(source, *args, **kwargs):
+            seen.append(source)
+            return parse(source, *args, **kwargs)
+
+        with mock.patch.object(affected.ast, "parse", side_effect=counting):
+            got = self.select(root, f"{self.PKG}/git/slots.py")
+        self.assertIn(f"{TESTS}/test_reads.py", got.tests)
+        self.assertIn(f"{TESTS}/test_imports.py", got.tests)
+        for name, body in bodies.items():
+            self.assertEqual(1, seen.count(body), name)
+
+    def test_the_text_filter_never_drops_a_real_citation(self):
+        for path in sorted((REPO_ROOT / TESTS).glob("test_*.py")):
+            text = path.read_text(encoding="utf-8")
+            if affected._source_citations(affected.ast.parse(text)):
+                with self.subTest(test=path.name):
+                    self.assertTrue(affected._may_cite_source(text))
+
     def test_a_test_that_does_not_parse_fails_open(self):
         root = self._with({"test_broken.py": "def (:\n"})
         got = self.select(root, f"{self.PKG}/git/slots.py")
