@@ -145,7 +145,7 @@ doc = json.load(sys.stdin)
 site = ("docs/", "quenching/skills/", "quenching/references/", "zensical.toml",
         "quenching/assets/zensical/", "quenching/assets/checks/documentation-site-check.py",
         "quenching/assets/bin/quenching/knowledge/", "scripts/verify_repo.sh")
-plugins = ("integrations/", "scripts/cache_plugin_sync.py", "scripts/verify_repo.sh")
+plugins = ("integrations/", "quenching/tests/fixtures/hooks/", "scripts/cache_plugin_sync.py", "scripts/verify_repo.sh")
 changed = doc["changed"]
 unreadable = doc.get("diffUnreadable", False)
 def hit(prefixes):
@@ -295,7 +295,7 @@ skip_step() {
   printf '\n==> %s\nSKIPPED: %s\n' "$1" "$2"
 }
 SITE_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no docs/, quenching/skills|references, zensical.toml or site tooling; the full gate (CI and /release) runs it."
-INTEGRATIONS_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no integrations/; the full gate (CI and /release) runs it."
+INTEGRATIONS_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no integrations/ nor the hooks corpus; the full gate (CI and /release) runs it."
 # `$BASH` is the shell running this gate: a bare `bash` may be another one (WSL's launcher on Windows).
 run_check "citation checks" \
   "$BASH" quenching/assets/checks/citation-check.sh
@@ -446,6 +446,28 @@ else
       bash -c 'cd integrations/opencode-quota && node --experimental-strip-types tests/usage.check.mjs && node --experimental-strip-types tests/fetch.check.mjs && node tests/surface.check.mjs'
   else
     skip_step "opencode-quota checks" "no \`node\` with --experimental-strip-types (22.6+) on PATH; the quota band was not exercised."
+  fi
+fi
+
+# quenching-guard applies the hook rules inside OpenCode and answers the same conformance corpus as
+# the Python hooks (quenching/tests/fixtures/hooks/cases.json), so a rule that drifts between the two
+# engines fails here. Its typecheck and vitest need the local `npm ci`: the CI, which has no
+# `node_modules`, installs them here, so only a run that reaches this step pays for it; a local
+# checkout without them says so.
+if [ "$RUN_INTEGRATIONS" = 0 ]; then
+  skip_step "opencode-guard typecheck and tests" "$INTEGRATIONS_SKIP_REASON"
+else
+  if [ ! -d integrations/opencode-guard/node_modules ] && [ -n "${CI:-}" ]; then
+    run_check "opencode-guard install" \
+      npm ci --prefix integrations/opencode-guard --no-audit --no-fund
+  fi
+  if [ -d integrations/opencode-guard/node_modules ] && command -v npm >/dev/null 2>&1; then
+    run_check "opencode-guard typecheck" \
+      npm --prefix integrations/opencode-guard run build
+    run_check "opencode-guard tests" \
+      npm --prefix integrations/opencode-guard test
+  else
+    skip_step "opencode-guard typecheck and tests" "integrations/opencode-guard/node_modules is absent (run \`npm ci\` there); the OpenCode guard was not typechecked or tested."
   fi
 fi
 
