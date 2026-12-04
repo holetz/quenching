@@ -4021,6 +4021,45 @@ class PullRequestVerbs(RepoCase):
             self.assertEqual((got, payload.get("reason")), (code, reason))
             self.assertEqual((payload["number"], payload["url"]), (42, self.URL))
 
+    def test_create_with_an_unswept_autonomous_spec_opens_no_pr_until_swept(self):
+        # Spec 2313: the runner skipped conclude's `swept` stamp and only the post-merge archive
+        # refused `sp-unswept`; the PR is where the runner that owes it still hears the refusal.
+        spec, specs = self._store_spec()
+        head = f"plan/{spec}-x"
+
+        def stamp(name, *fields):
+            proc = subprocess.run([*specs, "record", spec, name, "--json",
+                                   *(a for f in fields for a in ("--set", f))],
+                                  cwd=self.repo, capture_output=True, text=True, env=self.env,
+                                  stdin=subprocess.DEVNULL, timeout=60)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+        def create():
+            return _cq(self.repo, "pr", "create", "--base", "main", "--head", head,
+                       "--title", "t", "--body", "Closes #1", "--spec", spec, "--json",
+                       env=self.env)
+        stamp("approved", "by=orchestrator-forced")
+        proc = create()
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["code"], "git-pr-unswept")
+        self.assertIn('name="swept"', payload["message"])
+        self.assertEqual(self._calls(), [])
+        stamp("swept", "captured=none", "declined=0", "date=2026-12-04")
+        proc = create()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(len(self._calls()), 1)
+
+    def test_create_with_a_human_approved_spec_needs_no_swept(self):
+        spec, specs = self._store_spec()
+        made = subprocess.run([*specs, "record", spec, "approved", "--set", "by=human", "--json"],
+                              cwd=self.repo, capture_output=True, text=True, env=self.env,
+                              stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", f"plan/{spec}-x",
+                   "--title", "t", "--body", "Closes #1", "--spec", spec, "--json", env=self.env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
     def _read_pr(self, specs, spec):
         return subprocess.run([*specs, "record", spec, "pr", "--json"], cwd=self.repo,
                               capture_output=True, text=True, env=self.env,
