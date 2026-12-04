@@ -274,7 +274,8 @@ def published(directory) -> bool:
 
 def forces_push(args: list[str]) -> bool:
     """`--force`/`-f`, even beside `--force-with-lease` (git lets it win), `--mirror` (it force
-    updates every ref) or a `+` refspec."""
+    updates every ref) or a `+` refspec; an abbreviation git may resolve to `--force` (`--for`,
+    `--forc`) or `--mirror` (`--m` .. `--mirro`) counts as the option."""
     forced, skip, positional = False, False, False
     for arg in args:
         if skip:
@@ -283,7 +284,8 @@ def forces_push(args: list[str]) -> bool:
             forced = forced or arg.startswith("+")
         elif arg == "--":
             positional = True
-        elif arg in ("--force", "--mirror"):
+        elif ((len(arg) >= 5 and "--force".startswith(arg))
+              or (len(arg) >= 3 and "--mirror".startswith(arg))):
             forced = True
         elif arg in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
             skip = True
