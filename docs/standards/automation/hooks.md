@@ -378,8 +378,10 @@ boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byt
 no frontmatter hook.
 
 **`guard-shell`.** `quenching-git` declares a rung-2 `PreToolUse` hook on the shell tools, running
-`assets/hooks/guard-shell.py`. It **denies** `git push --force`/`-f` without `--force-with-lease`,
-`gh pr merge --admin` and, in the integration flow, `gh pr create --base <release>` from any branch
+`assets/hooks/guard-shell.py`. It **denies** a forced push — `git push --force`/`-f`, also beside
+`--force-with-lease` (git lets the force win), or a refspec starting with `+` — while
+`--force-with-lease` alone passes; `gh pr merge --admin`, also as `--admin=<value>` unless the
+value is one gh reads as false; and, in the integration flow, `gh pr create --base <release>` from any branch
 but the integration one. It **warns** on a raw `gh pr merge`, a branch created outside
 `shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
 `git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
