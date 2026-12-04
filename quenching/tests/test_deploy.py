@@ -1060,7 +1060,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual({p: "allow" for p in access.OPENCODE_BASH},
                          opencode["permission"]["bash"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
-        self.assertEqual({"subagentDepth": 4, "externalDirectory": wanted,
+        self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": wanted,
                           "bash": list(access.OPENCODE_BASH)}, manifest["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
