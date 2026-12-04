@@ -3,6 +3,7 @@ resolved from the repository's configuration, and the generated surface — one 
 engines read."""
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -23,6 +24,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 
 from quenching.deploy import rules  # noqa: E402
+from quenching.deploy.cli import PROJECTIONS  # noqa: E402
 from quenching.deploy.cli import main as deploy_main  # noqa: E402
 
 RULES = ".agents/quenching/assets/hooks/rules.json"
@@ -75,14 +77,35 @@ class DeployRules(unittest.TestCase):
 
     def test_every_generated_entry_lives_under_a_dot_directory(self):
         """`guard-edits` reads `rules.json` only for a path whose first segment starts with a dot."""
-        self.configure({"projections": ["github"]})
+        self.configure({"projections": list(PROJECTIONS)})
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(0, deploy_main(["--target", str(self.target), "--modules", "all",
                                              "--write", "--json"]))
         generated = self.written()["generated"]
         entries = generated["prefixes"] + generated["files"]
         self.assertTrue(any(entry.startswith(".github/") for entry in entries), entries)
-        self.assertEqual([], [entry for entry in entries if not entry.startswith(".")])
+        self.assertEqual([], [entry for entry in entries if not entry.startswith(".")],
+                         "quenching/assets/hooks/guard-edits.py `generated()` skips `rules.json` "
+                         "for any path that does not start with a dot, so these entries would "
+                         "lose the guard's protection without a warning")
+        guard = self.installed_guard()
+        unguarded = ([rel for rel in generated["files"] if not guard.generated(str(self.target), rel)]
+                     + [prefix for prefix in generated["prefixes"]
+                        if not guard.generated(str(self.target), prefix + "x")])
+        self.assertEqual([], unguarded, "the installed guard-edits.py `generated()` does not "
+                                        "recognize these generated entries")
+
+    def installed_guard(self):
+        """The `guard-edits.py` this deploy installed, loaded by path from the target."""
+        modules = mock.patch.dict(sys.modules)
+        modules.start()
+        self.addCleanup(modules.stop)
+        sys.modules.pop("quenching_hook_rules", None)
+        path = self.target / ".agents/quenching/assets/hooks/guard-edits.py"
+        spec = importlib.util.spec_from_file_location("quenching_installed_guard_edits", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
 
     def test_the_legacy_home_wins_and_an_unreadable_file_declares_nothing(self):
         self.configure({"git": {"branchPattern": "agents"}})
