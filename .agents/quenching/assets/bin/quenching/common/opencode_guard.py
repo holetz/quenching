@@ -43,16 +43,25 @@ def _entries(document) -> list[str]:
     return names
 
 
-def _githooks(root: str) -> bool | None:
+def _hooks_path(root: str) -> tuple[bool | None, str | None]:
+    """`(githooks, hooksPath)`: active whenever `core.hooksPath` is set, the criterion of
+    `warn-hooks-inactive.py` and of the plugin, so a wrapper directory counts; `None` unreadable."""
     try:
         done = subprocess.run(["git", "-C", root, "config", "--get", "core.hooksPath"],
                               capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=15)
     except (OSError, subprocess.SubprocessError):
-        return None
+        return None, None
     if done.returncode not in (0, 1):
-        return None
-    return done.stdout.strip().rstrip("/") == GITHOOKS
+        return None, None
+    value = done.stdout.strip()
+    return (True, value) if value else (False, None)
+
+
+def _shipped(root: str, value: str) -> bool:
+    """Whether `value` resolves, from the working tree root, to the shipped githooks directory."""
+    path = os.path.join(root, os.path.expanduser(value))
+    return os.path.realpath(path) == os.path.realpath(os.path.join(root, GITHOOKS))
 
 
 def _plugin_dirs(root: str, env: dict) -> list[str]:
@@ -98,7 +107,7 @@ def _loaded(plugin_dir: str, name: str) -> bool:
 
 def guard_report(root: str, env: dict | None = None, *,
                  harnesses: list[str] | None = None) -> dict | None:
-    """`{installed, source, checked, unreadable, missing, githooks}` when the `opencode` harness is
+    """`{installed, source, checked, unreadable, missing, githooks, hooksPath, shipped}` when the `opencode` harness is
     deployed (`harnesses`, else the deploy manifest); `None` anywhere else."""
     if harnesses is None:
         harnesses = (read_manifest(root) or {}).get("harnesses") or []
@@ -131,16 +140,23 @@ def guard_report(root: str, env: dict | None = None, *,
         if source is None and match is not None:
             source = os.path.join(plugin_dir, match)
     installed = source is not None
+    githooks, hooks_path = _hooks_path(root)
     return {"installed": installed, "source": source, "checked": checked,
             "unreadable": unreadable, "missing": [] if installed else list(MISSING),
-            "githooks": _githooks(root)}
+            "githooks": githooks, "hooksPath": hooks_path,
+            "shipped": None if hooks_path is None else _shipped(root, hooks_path)}
 
 
 def _hooks_text(report: dict) -> str:
     if report["githooks"] is None:
         return "the githooks could not be read"
     if report["githooks"]:
-        return "only the githooks (commit message, identity, protected branch) still judge"
+        text = "only the githooks (commit message, identity, protected branch) still judge"
+        if not report.get("shipped"):
+            # A set core.hooksPath is never overwritten: name what it must reach instead.
+            text += (f", through core.hooksPath {report.get('hooksPath')}, whose hooks must call "
+                     f"{GITHOOKS}")
+        return text
     return f"the githooks are inactive too: git config core.hooksPath {GITHOOKS}"
 
 
