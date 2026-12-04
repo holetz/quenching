@@ -21,7 +21,7 @@ function counting(): { probe: Probe; touches: string[] } {
 describe("o custo do caminho sem casamento", () => {
   const quiet = [
     "ls -la", "npm test", "cat README.md | wc -l", "python3 -m pytest -q", "echo hello world",
-    "cd /tmp && rm -rf build",
+    "cd /tmp && rm -rf build", "cp a.cfg ../b.cfg", "cat .sh_envrc",
   ]
   for (const command of quiet) {
     it(`não toca o disco: ${command}`, () => {

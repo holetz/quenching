@@ -26,6 +26,14 @@ export interface PermissionEvaluation {
   message?: string
 }
 
+/** O que o hook `tool` `execute.before` entrega; a chamada do Code Mode chega com `codemode: true`. */
+export interface ToolCall {
+  readonly tool: string
+  readonly sessionID: string
+  readonly codemode?: boolean
+  input: unknown
+}
+
 export interface ShellCreate {
   command: string
   cwd: string
@@ -47,6 +55,11 @@ export const PRIMARY_MARKER = "quenching-primary"
 const PRIMARY_REASON =
   "quenching: this session works in a linked worktree and this path is in the primary checkout, outside it. " +
   "Edit the same relative path inside the worktree; a deliberate write to the primary goes through `git -C`."
+/** O id da ferramenta nativa, com ou sem o espaço de nomes (`opencode_`, `opencode.`). */
+const WORKTREE_TOOL = /(?:^|[._])worktree_create$/
+const WORKTREE_REFUSAL =
+  "quenching: the native `worktree_create` makes a worktree outside the slot pool, with no lock, no `branch:` record and " +
+  "no `worktreeSetup`. Take a slot with `/quenching-git branch` (`cq git worktree acquire`)."
 const SURFACE = ["quenching/skills/", "quenching/references/", "quenching/assets/"]
 const DEPLOYED = /\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b/
 const TESTED = /scripts\.toolchain\.test|verify_repo\.sh/
@@ -60,6 +73,7 @@ export interface GuardContext {
   readonly session: SessionSurface
   readonly permission: { readonly hook: HookRegistrar<{ evaluate: PermissionEvaluation }> }
   readonly shell: { readonly hook: HookRegistrar<{ "create.before": ShellCreate }> }
+  readonly tool?: { readonly hook: HookRegistrar<{ "execute.before": ToolCall }> }
 }
 
 const SHELL_ACTIONS = new Set(["bash", "shell", "pwsh", "powershell"])
@@ -86,6 +100,8 @@ export interface Guard {
   readonly pending: Map<string, string[]>
   evaluate(event: PermissionEvaluation): Promise<void> | void
   shell(event: ShellCreate): void
+  /** Recusa a ferramenta nativa `worktree_create` com `shared.git.worktreeGuard`; sem ela, só avisa. */
+  tool(event: ToolCall): void
   /** Regrava o ponteiro da spec de uma sessão, como a compactação pede. */
   pointer(sessionID: string): Promise<void>
 }
@@ -222,6 +238,11 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
       if (!host) return
       return begin(event.sessionID).then(() => track(event.sessionID, edited, command))
     },
+    tool(event) {
+      if (!WORKTREE_TOOL.test(event.tool)) return
+      if (env.rules.at(base)?.git.worktreeGuard === true) throw new Error(WORKTREE_REFUSAL)
+      note(event.sessionID, [`${WORKTREE_REFUSAL} (\`shared.git.worktreeGuard\` refuses it)`])
+    },
     shell(event) {
       const shipped = inactiveHooks(event.cwd || base)
       if (shipped) {
@@ -256,6 +277,7 @@ export async function register(ctx: GuardContext, env: Env, limit?: number): Pro
   const wired = guard(env, ctx.location.directory, limit, hostOf(ctx.session))
   await ctx.permission.hook("evaluate", (event) => wired.evaluate(event))
   await ctx.shell.hook("create.before", (event) => wired.shell(event))
+  await ctx.tool?.hook("execute.before", (event) => wired.tool(event))
   await ctx.session.hook("compaction", (event) => wired.pointer(event.sessionID))
   return wired
 }

@@ -97,6 +97,25 @@ def _slot_pattern(primary: str) -> re.Pattern:
     return re.compile(re.escape(os.path.basename(os.path.realpath(primary))) + r"-slot-(\d+)$")
 
 
+def is_slot_path(primary: str, path: str) -> bool:
+    """Whether `path` is a pool slot of `primary`: a sibling named `<primary>-slot-N`. The one rule
+    `survey`, `adopt` and `stale` share; `hooks/guard-shell.py` carries a copy of it that
+    `test_hook_guard_shell.py` ties to this."""
+    real = os.path.realpath(path)
+    return (_slot_pattern(primary).match(os.path.basename(real)) is not None
+            and os.path.dirname(real) == os.path.dirname(os.path.realpath(primary)))
+
+
+def is_outside_pool(primary: str, path: str) -> bool:
+    """Whether the linked worktree at `path` is neither a pool slot of `primary` nor under
+    `<primary>.worktrees/`, the folder VS Code and the Copilot CLI cut theirs into."""
+    if is_slot_path(primary, path):
+        return False
+    harness = os.path.realpath(primary) + ".worktrees"
+    real = os.path.realpath(path)
+    return not (real == harness or real.startswith(harness + os.sep))
+
+
 def parse_reason(reason: str | None) -> dict | None:
     """`{spec, session, host, date}` of a quenching lock reason, or None for any other lock."""
     if not reason or not reason.startswith(REASON_PREFIX):

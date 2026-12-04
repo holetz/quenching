@@ -38,7 +38,9 @@ HANDLERS = {
     "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
                    "Bash(gh pr *)": PULL, "Bash(*cq git *)": DENY,
                    "PowerShell(gh pr *)": PULL, "PowerShell(*cq git *)": DENY,
-                   "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD, **EDITS},
+                   "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD,
+                   "Bash(*worktree add*)": GUARD, "Bash(*.env*)": GUARD,
+                   "PowerShell(*worktree add*)": GUARD, **EDITS},
     "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "spec-pointer"]},
     "SubagentStop": {None: ["report-check"]},
 }

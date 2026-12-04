@@ -143,8 +143,11 @@
               "Bash(*nohup *)",
               "Bash(*sleep *)",
               "Bash(*&)",
+              "Bash(*worktree add*)",
+              "Bash(*.env*)",
               "PowerShell(git *)",
-              "PowerShell(gh pr *)"
+              "PowerShell(gh pr *)",
+              "PowerShell(*worktree add*)"
             ]
           }
         ]

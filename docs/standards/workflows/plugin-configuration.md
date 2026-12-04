@@ -331,6 +331,17 @@ branch created outside it is warned about, never refused. Absent, or a pattern t
 compile, nothing is judged. The same hook reads `shared.git.subjectPatterns` to warn on a
 `git commit -m` before git runs.
 
+## The `shared.git.worktreeGuard` key
+
+`shared.git.worktreeGuard` is a boolean, off by default and a project key like `branchPattern`.
+`true` makes the `guard-shell` hook **deny** a raw `git worktree add` whose destination is not a
+`<repo>-slot-N` slot of the repository and any `--detach`, and makes the OpenCode `quenching-guard`
+plugin refuse the native `worktree_create` tool; absent or `false`, the same cases only warn, so a
+repository without the key already gets the signal without being blocked. A worktree cut that way has
+no slot lock, no `branch:` record and no `worktreeSetup`, which is why the message points at
+`/quenching-git branch`. A `.env*` copied out of the checkout is warned either way. What the hook
+reads and how is owned by [hooks.md](../automation/hooks.md), in its `guard-shell` entry.
+
 ## The `shared.mcp` block
 
 `cq deploy` registers the whole quenching MCP server in the target's harnesses with no

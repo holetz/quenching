@@ -1321,6 +1321,9 @@
   },
   "opencodeConfig": {
     "subagentDepth": null,
+    "denyTools": [
+      "worktree_create"
+    ],
     "externalDirectory": [
       "~/Projetos/quenching-slot-*",
       "~/Projetos/quenching.*"

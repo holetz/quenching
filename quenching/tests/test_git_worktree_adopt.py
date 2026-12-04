@@ -183,3 +183,34 @@ class Adoption(AdoptRepo):
         self.assertEqual(0, code, payload)
         self.assertIsNone(payload["branch"])
         self.assertTrue(payload["adopted"])
+
+
+class OutsidePool(AdoptRepo):
+    def adopted(self, path) -> dict:
+        code, payload, _err = self.adopt(path)
+        self.assertEqual(0, code, payload)
+        return payload
+
+    def test_the_harness_folder_is_not_outside_the_pool(self):
+        self.assertFalse(self.adopted(self.make())["outsidePool"])
+
+    def test_a_worktree_in_a_scratch_directory_is_outside_the_pool(self):
+        self.make()
+        scratch = self.base / "scratch" / "wt"
+        _git(self.main, "worktree", "add", "-q", "--detach", str(scratch))
+        payload = self.adopted(scratch)
+        self.assertTrue(payload["outsidePool"])
+        code, _payload, _err = self.adopt(scratch, "--no-setup")
+        self.assertEqual(0, code)
+
+    def test_the_slot_rule_is_shared_by_survey_adopt_and_stale(self):
+        from quenching.git.slots import is_outside_pool, is_slot_path
+        primary = str(self.main)
+        for name, slot, outside in (("repo-slot-3", True, False), ("repo-slot-x", False, True),
+                                    ("other-slot-3", False, True),
+                                    ("repo.worktrees/a", False, False),
+                                    ("scratch/repo-slot-3", False, True)):
+            with self.subTest(name=name):
+                path = str(self.base / name)
+                self.assertEqual(slot, is_slot_path(primary, path))
+                self.assertEqual(outside, is_outside_pool(primary, path))

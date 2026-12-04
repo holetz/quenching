@@ -198,6 +198,13 @@ _k("shared.git.subjectPatterns", "strings", None, "git", "project", "the commit-
    ("Padrões de assunto de commit", "Regexes das quais o assunto do commit precisa casar ao menos "
     "uma; o hook commit-msg enviado recusa então também um assunto plan/ de outra branch e um "
     "trailer de coautoria de agente. Ausente: nada é julgado."))
+_k("shared.git.worktreeGuard", "boolean", False, "git", "project", "the guard-shell hook",
+   ("Refuse worktrees outside the slot pool", "The guard-shell hook denies a raw `git worktree "
+    "add` whose destination is not a `<repo>-slot-N` of this repository, and any `--detach`, and "
+    "the OpenCode guard refuses the native `worktree_create` tool; without it they only warn."),
+   ("Recusar worktree fora do pool de slots", "O hook guard-shell nega um `git worktree add` cru "
+    "cujo destino não é um `<repo>-slot-N` deste repositório, e todo `--detach`, e o guard do "
+    "OpenCode recusa a ferramenta nativa `worktree_create`; sem ela, só avisam."))
 _k("shared.git.protectBranches", "boolean", False, "git", "project",
    "the pre-commit and pre-push githooks",
    ("Protect long-lived branches", "The shipped hooks refuse a direct commit on the integration, "

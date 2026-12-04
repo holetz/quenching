@@ -60,7 +60,8 @@ class DeployRules(unittest.TestCase):
 
     def test_the_file_carries_the_constants_the_resolved_git_keys_and_the_generated_surface(self):
         git = {"subjectPatterns": ["^plan/\\d+-"], "branchPattern": "^plan/", "protectBranches": True,
-               "integrationBranch": "develop", "releaseBranch": "main", "ignored": 1}
+               "integrationBranch": "develop", "releaseBranch": "main", "worktreeGuard": True,
+               "ignored": 1}
         self.configure({"git": git})
         self.assertEqual(0, self.deploy("--write"))
         document = self.written()

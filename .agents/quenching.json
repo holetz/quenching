@@ -100,6 +100,7 @@
       "releaseBranch": "main",
       "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$",
       "protectBranches": true,
+      "worktreeGuard": true,
       "subjectPatterns": [
         "^plan/[0-9]+(-[a-z0-9-]+)?: [0-9]+(\\.[0-9]+)* \\S",
         "^plan/[0-9]+(-[a-z0-9-]+)?: merge \\([a-z-]+\\)$",

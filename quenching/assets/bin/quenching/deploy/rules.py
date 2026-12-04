@@ -15,7 +15,7 @@ VERSION = 1
 PATH = ".agents/quenching/assets/hooks/rules.json"
 CONFIGS = (".claude/quenching.json", ".agents/quenching.json")
 GIT_KEYS = ("subjectPatterns", "branchPattern", "protectBranches", "integrationBranch",
-            "releaseBranch")
+            "releaseBranch", "worktreeGuard")
 
 # What the hook bodies carried as module constants.
 CONSTANTS = {

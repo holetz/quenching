@@ -17,6 +17,7 @@
     "subagent_depth": 4
   },
   "permission": {
+    "worktree_create": "deny",
     "external_directory": {
       "~/Projetos/quenching-slot-*": "allow",
       "~/Projetos/quenching.*": "allow"
