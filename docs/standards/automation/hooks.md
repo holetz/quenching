@@ -538,6 +538,12 @@ bodies read), never by a copy of the values.
 - **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
   linked-worktree session; `session.instructions.entry.put` carries the spec pointer and the deploy and
   gate pendings; the `compaction` hook writes the pointer again.
+- **The plugin may be missing, and that is reported, never fixed.** With the `opencode` harness
+  deployed, `cq doctor` reads the project and the global OpenCode configuration (`plugins` or
+  `plugin`, and `.opencode/plugins/`) and adds `opencodeGuard` to its payload with one line: where
+  the plugin is configured or, absent, the guards an OpenCode session then refuses nothing of and
+  whether the githooks still judge. `cq deploy` adds a one-line warning in the same case. Nothing
+  installs the plugin, and no per-session instruction carries the gap.
 - **The cost rule holds here as in every hook**: no `cq` or `git` process and no large read on a path
   that matches no rule; a quiet command is let through before it is tokenized. The plugin's tests assert it.
 - **One conformance corpus.** `quenching/tests/fixtures/hooks/cases.json` runs through the Python

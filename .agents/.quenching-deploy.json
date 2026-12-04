@@ -76,6 +76,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/modules.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/opencode_guard.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/output.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/paths.py": "source",
