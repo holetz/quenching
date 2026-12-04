@@ -361,7 +361,7 @@ but the integration one. It **warns** on a raw `gh pr merge`, a branch created o
 with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (also after `cd` or
 `git -C`) whose destination is not a `<repo>-slot-N` sibling of the primary checkout, and any
 `--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
-pointing at `/quenching-git branch`; the primary is read from `.git` and `commondir` without a
+pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
 process, the slot pattern is a copy of `slots._slot_pattern` that a conformance test ties to it, and a
 destination the text does not fix (`$`, a backtick) passes. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place

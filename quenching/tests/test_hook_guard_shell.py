@@ -235,6 +235,14 @@ class WorktreePool(Repository):
             with self.subTest(command=command):
                 self.assertDenied(command, "--detach")
 
+    def test_the_red_proof_worktree_is_exempt_and_nothing_else_under_quenching(self):
+        for command in ("git worktree add --detach .quenching/red origin/develop",
+                        f"git worktree add --detach {self.root}/.quenching/red develop"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        self.assertDenied("git worktree add --detach .quenching/other develop", "--detach")
+        self.assertDenied("git worktree add .quenching/red/x develop", "slot of this repository")
+
     def test_without_the_key_it_only_warns(self):
         self.declare(FLOW)
         self.assertWarned("git worktree add /tmp/x", "shared.git.worktreeGuard")

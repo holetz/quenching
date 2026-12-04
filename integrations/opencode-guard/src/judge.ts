@@ -209,12 +209,15 @@ function worktreeAdd(args: string[]): { destination: string | null; detached: bo
 function judgeWorktree(env: Env, args: string[], directory: string | null, found: Found): void {
   if (args[0] !== "add") return
   const { destination, detached } = worktreeAdd(args.slice(1))
+  const root = repository(env, directory)
+  const target = destination ? moved(directory, destination) : null
+  // The base worktree the RED proof of a regression test is measured in.
+  if (root !== null && target !== null && resolve(target) === resolve(root, RED)) return
   const problems: string[] = []
   if (detached) {
     problems.push("`git worktree add --detach` leaves a worktree with no branch and no `branch:` record")
   }
   const primary = primaryOf(env, directory)
-  const target = destination ? moved(directory, destination) : null
   if (primary && target && !isSlotPath(primary, target)) {
     problems.push(`\`${destination}\` is not a \`${basename(primary)}-slot-N\` slot of this repository`)
   }
@@ -226,6 +229,7 @@ function judgeWorktree(env: Env, args: string[], directory: string | null, found
   )
 }
 
+const RED = join(".quenching", "red")
 const SECRET_PROGRAMS = ["cp", "ln", "rsync", "install", "mv"]
 const SECRET = /^\.env(\..+)?$/
 const SECRET_TEMPLATES = [".example", ".sample", ".template", ".dist"]

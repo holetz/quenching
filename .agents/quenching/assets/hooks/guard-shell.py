@@ -38,6 +38,7 @@ import subprocess
 import sys
 
 FAST = re.compile(r"git|gh|nohup|sleep|&|\.env")  # a raw JSON `\\ngit` has no word boundary
+RED = os.path.join(".quenching", "red")
 SECRET_PROGRAMS = ("cp", "ln", "rsync", "install", "mv")
 SECRET = re.compile(r"^\.env(\..+)?$")
 SECRET_TEMPLATES = (".example", ".sample", ".template", ".dist")
@@ -397,12 +398,15 @@ def judge_worktree(args: list[str], directory, found: dict) -> None:
     if args[:1] != ["add"]:
         return
     destination, detached = worktree_add(args[1:])
+    root = repository(directory)
+    target = moved(directory, destination) if destination else None
+    if root and target and os.path.realpath(target) == os.path.realpath(os.path.join(root, RED)):
+        return  # the base worktree the RED proof of a regression test is measured in
     problems = []
     if detached:
         problems.append("`git worktree add --detach` leaves a worktree with no branch and no "
                         "`branch:` record")
     primary = primary_of(directory)
-    target = moved(directory, destination) if destination else None
     if primary and target and not is_slot_path(primary, target):
         problems.append(f"`{destination}` is not a `{os.path.basename(primary)}-slot-N` slot "
                         "of this repository")
