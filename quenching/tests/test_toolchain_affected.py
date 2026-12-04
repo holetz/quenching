@@ -228,6 +228,54 @@ class IndirectImports(unittest.TestCase):
         self.assertIn("does not parse", got.reasons[0])
 
 
+class SourceCitations(unittest.TestCase):
+    """A test that reads shipped source as text imports nothing, so only its literals reach it."""
+
+    PKG = IndirectImports.PKG
+    _tree = IndirectImports._tree
+    select = IndirectImports.select
+
+    def _with(self, tests: dict[str, str]) -> pathlib.Path:
+        return self._tree({
+            f"{self.PKG}/__init__.py": "",
+            f"{self.PKG}/git/__init__.py": "",
+            f"{self.PKG}/git/slots.py": "X = 1\n",
+            f"{TESTS}/test_base.py": "",
+            **{f"{TESTS}/{name}": body for name, body in tests.items()},
+        })
+
+    def test_the_real_tree_reaches_the_test_that_reads_the_git_package(self):
+        got = affected.select(REPO_ROOT, files=[f"{self.PKG}/git/slots.py"])
+        self.assertFalse(got.complete)
+        self.assertIn(f"{TESTS}/test_deploy_opencode_config.py", got.tests)
+        self.assertIn(f"{TESTS}/test_deploy_opencode_config.py cites a changed source file", got.reasons)
+
+    def test_a_pathlib_chain_naming_the_directory_selects_the_test(self):
+        root = self._with({"test_reads.py": 'ROOT / "assets" / "bin" / "quenching" / "git"\n'})
+        self.assertIn(f"{TESTS}/test_reads.py", self.select(root, f"{self.PKG}/git/slots.py").tests)
+
+    def test_a_string_naming_the_file_selects_the_test(self):
+        root = self._with({"test_reads.py": 'PATH = "quenching/assets/bin/quenching/git/slots.py"\n'})
+        self.assertIn(f"{TESTS}/test_reads.py", self.select(root, f"{self.PKG}/git/slots.py").tests)
+
+    def test_the_package_root_or_another_package_selects_nothing(self):
+        root = self._with({
+            "test_root.py": 'ROOT / "assets" / "bin" / "quenching"\n',
+            "test_other.py": 'ROOT / "assets/bin/quenching/specs"\n',
+            "test_split.py": 'ROOT / "assets" / pkg / "bin" / "quenching" / "git"\n',
+        })
+        got = self.select(root, f"{self.PKG}/git/slots.py")
+        self.assertFalse(got.complete)
+        for name in ("test_root.py", "test_other.py", "test_split.py"):
+            self.assertNotIn(f"{TESTS}/{name}", got.tests)
+
+    def test_a_test_that_does_not_parse_fails_open(self):
+        root = self._with({"test_broken.py": "def (:\n"})
+        got = self.select(root, f"{self.PKG}/git/slots.py")
+        self.assertTrue(got.complete)
+        self.assertIn("test_broken.py is unreadable", got.reasons[0])
+
+
 class GitSide(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
