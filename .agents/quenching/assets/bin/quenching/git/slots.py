@@ -120,7 +120,7 @@ OPENCODE_SEGMENT = "/opencode/worktree/"
 
 
 def harness_kind(path: str) -> str | None:
-    """`"opencode"` for a worktree OpenCode's native `worktree_create` cut — it lives under its data
+    """`"opencode"` for a worktree OpenCode's native worktree tool cut — it lives under its data
     directory, `<data>/opencode/worktree/<hash>/<name>` — else None. A string test on what `git
     worktree list` already returned: no process. Without the `quenching-guard` plugin nothing
     refuses that tool, so `slots` and `stale` name the worktree and how to migrate it instead."""
