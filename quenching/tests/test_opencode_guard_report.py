@@ -1,0 +1,121 @@
+"""`cq doctor` and `cq deploy` say whether the OpenCode `quenching-guard` plugin is configured and
+which guards an OpenCode session lacks without it; nothing is installed (spec 2309)."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.common import opencode_guard
+
+
+class GuardReport(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name, "repo")
+        self.config = pathlib.Path(tmp.name, "xdg")
+        self.root.mkdir()
+        self.env = {"XDG_CONFIG_HOME": str(self.config)}
+        empty = pathlib.Path(tmp.name, "gitconfig")
+        empty.write_text("", encoding="utf-8")
+        patch = mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(empty),
+                                             "GIT_CONFIG_NOSYSTEM": "1"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+
+    def manifest(self, harnesses):
+        path = self.root / ".agents" / ".quenching-deploy.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"harnesses": harnesses}), encoding="utf-8")
+
+    def report(self, **kwargs):
+        return opencode_guard.guard_report(str(self.root), self.env, **kwargs)
+
+    def test_without_the_opencode_harness_nothing_is_reported(self):
+        self.manifest(["claude"])
+        self.assertIsNone(self.report())
+        self.assertIsNone(opencode_guard.guard_line(None))
+        self.assertEqual([], opencode_guard.deploy_warning(None))
+
+    def test_an_undeployed_root_reports_nothing(self):
+        self.assertIsNone(self.report())
+
+    def test_the_project_plugins_key_counts_as_installed(self):
+        self.manifest(["claude", "opencode"])
+        (self.root / "opencode.jsonc").write_text(
+            '{\n  // the guard\n  "plugins": ["/abs/integrations/opencode-guard",],\n}\n',
+            encoding="utf-8")
+        report = self.report()
+        self.assertTrue(report["installed"])
+        self.assertEqual(str(self.root / "opencode.jsonc"), report["source"])
+        self.assertEqual([], report["missing"])
+        self.assertIn("configured", opencode_guard.guard_line(report))
+        self.assertEqual([], opencode_guard.deploy_warning(report))
+
+    def test_the_global_config_and_the_v1_key_count(self):
+        (self.config / "opencode").mkdir(parents=True)
+        (self.config / "opencode" / "opencode.json").write_text(
+            json.dumps({"plugin": [["quenching-guard", {"maxTimeoutMs": 1}]]}), encoding="utf-8")
+        report = self.report(harnesses=["opencode"])
+        self.assertTrue(report["installed"])
+        self.assertTrue(report["source"].startswith(str(self.config)))
+
+    def test_a_plugin_file_in_the_project_plugin_dir_counts(self):
+        plugins = self.root / ".opencode" / "plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "quenching-guard.ts").write_text("", encoding="utf-8")
+        self.assertTrue(self.report(harnesses=["opencode"])["installed"])
+
+    def test_absent_names_the_missing_guards_and_the_githooks(self):
+        self.manifest(["opencode"])
+        (self.root / "opencode.json").write_text(json.dumps({"plugins": ["other"]}),
+                                                 encoding="utf-8")
+        report = self.report()
+        self.assertFalse(report["installed"])
+        self.assertIs(False, report["githooks"])
+        line = opencode_guard.guard_line(report)
+        for guard in ("guard-shell", "guard-edits", "deny-claude-coauthor", "worktree_create"):
+            self.assertIn(guard, line)
+        self.assertIn("core.hooksPath", line)
+        self.assertIn("nothing installed", line)
+        self.assertEqual(1, len(opencode_guard.deploy_warning(report)))
+
+    def test_active_githooks_are_named_as_what_still_judges(self):
+        subprocess.run(["git", "-C", str(self.root), "config", "core.hooksPath",
+                        opencode_guard.GITHOOKS], check=True)
+        report = self.report(harnesses=["opencode"])
+        self.assertIs(True, report["githooks"])
+        self.assertIn("only the githooks", opencode_guard.guard_line(report))
+
+    def test_an_unreadable_config_is_reported_not_raised(self):
+        (self.root / "opencode.json").write_text("{not json", encoding="utf-8")
+        report = self.report(harnesses=["opencode"])
+        self.assertFalse(report["installed"])
+        self.assertEqual([str(self.root / "opencode.json")], report["unreadable"])
+        self.assertIn("1 unreadable", opencode_guard.guard_line(report))
+
+    def test_nothing_is_written(self):
+        self.manifest(["opencode"])
+        before = sorted(p.relative_to(self.root) for p in self.root.rglob("*")
+                        if ".git" not in p.parts)
+        self.report()
+        after = sorted(p.relative_to(self.root) for p in self.root.rglob("*")
+                       if ".git" not in p.parts)
+        self.assertEqual(before, after)
+        self.assertFalse(self.config.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

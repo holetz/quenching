@@ -1,0 +1,121 @@
+"""Whether the OpenCode `quenching-guard` plugin is configured, for `cq doctor` and `cq deploy`.
+
+OpenCode does not run the hooks of `.claude/settings.json`: only the plugin refuses there, and it is
+not always installed. This reads the project and the global OpenCode configuration and names the
+guards a session without it lacks. Report only: nothing here installs the plugin or writes a file.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+
+from quenching.common.deploy import read_manifest
+from quenching.common.jsonc import jsonc_loads
+
+NAMES = ("quenching-guard", "opencode-guard")
+KEYS = ("plugins", "plugin")
+PROJECT_FILES = ("opencode.json", "opencode.jsonc",
+                 os.path.join(".opencode", "opencode.json"),
+                 os.path.join(".opencode", "opencode.jsonc"))
+PLUGIN_DIR = os.path.join(".opencode", "plugins")
+GITHOOKS = ".agents/quenching/assets/githooks"
+
+# What refuses nothing in an OpenCode session without the plugin.
+MISSING = (
+    "guard-shell (forced push, `gh pr merge --admin`, a worktree outside the slots, a `.env` copy)",
+    "guard-edits (the generated surface, the primary checkout from a linked worktree)",
+    "deny-claude-coauthor in a PR text (a commit message is still judged by the commit-msg githook)",
+    "the native worktree_create tool (only detected and collected, never refused)",
+)
+
+
+def _entries(document) -> list[str]:
+    names: list[str] = []
+    if not isinstance(document, dict):
+        return names
+    for key in KEYS:
+        value = document.get(key)
+        for item in value if isinstance(value, list) else []:
+            if isinstance(item, list) and item:
+                item = item[0]
+            if isinstance(item, str):
+                names.append(item)
+    return names
+
+
+def _githooks(root: str) -> bool | None:
+    try:
+        done = subprocess.run(["git", "-C", root, "config", "--get", "core.hooksPath"],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode not in (0, 1):
+        return None
+    return done.stdout.strip().rstrip("/") == GITHOOKS
+
+
+def guard_report(root: str, env: dict | None = None, *,
+                 harnesses: list[str] | None = None) -> dict | None:
+    """`{installed, source, checked, unreadable, missing, githooks}` when the `opencode` harness is
+    deployed (`harnesses`, else the deploy manifest); `None` anywhere else."""
+    if harnesses is None:
+        harnesses = (read_manifest(root) or {}).get("harnesses") or []
+    if "opencode" not in harnesses:
+        return None
+    from quenching.deploy.mcpfiles import global_config_paths
+    paths = [os.path.join(root, rel) for rel in PROJECT_FILES]
+    paths += global_config_paths(os.environ if env is None else env)
+    checked, unreadable, source = [], [], None
+    for path in paths:
+        if not os.path.isfile(path):
+            continue
+        checked.append(path)
+        try:
+            with open(path, encoding="utf-8") as handle:
+                document = jsonc_loads(handle.read())
+        except (OSError, ValueError):
+            unreadable.append(path)
+            continue
+        if source is None and any(n in e for e in _entries(document) for n in NAMES):
+            source = path
+    plugin_dir = os.path.join(root, PLUGIN_DIR)
+    if source is None and os.path.isdir(plugin_dir):
+        for name in sorted(os.listdir(plugin_dir)):
+            if any(n in name for n in NAMES):
+                source = os.path.join(plugin_dir, name)
+                break
+    installed = source is not None
+    return {"installed": installed, "source": source, "checked": checked,
+            "unreadable": unreadable, "missing": [] if installed else list(MISSING),
+            "githooks": _githooks(root)}
+
+
+def _hooks_text(report: dict) -> str:
+    if report["githooks"] is None:
+        return "the githooks could not be read"
+    if report["githooks"]:
+        return "only the githooks (commit message, identity, protected branch) still judge"
+    return f"the githooks are inactive too: git config core.hooksPath {GITHOOKS}"
+
+
+def guard_line(report: dict | None) -> str | None:
+    """One line for `cq doctor`; `None` where the harness is not deployed."""
+    if report is None:
+        return None
+    if report["installed"]:
+        return f"opencode: quenching-guard configured in {report['source']}"
+    where = ", ".join(report["checked"]) or "no OpenCode configuration file"
+    unreadable = (f" ({len(report['unreadable'])} unreadable)" if report["unreadable"] else "")
+    return (f"opencode: quenching-guard not found in {where}{unreadable} — an OpenCode session "
+            f"refuses nothing of: {'; '.join(report['missing'])}; {_hooks_text(report)} "
+            "(nothing installed)")
+
+
+def deploy_warning(report: dict | None) -> list[str]:
+    """The one-line `cq deploy` warning when the plugin is not configured."""
+    if report is None or report["installed"]:
+        return []
+    return ["opencode: the quenching-guard plugin is not in the OpenCode configuration; without it "
+            "an OpenCode session refuses no shell, edit or worktree_create guard — "
+            "`cq doctor` lists them"]
