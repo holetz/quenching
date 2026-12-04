@@ -97,7 +97,7 @@ def _dispatch_refusal(message: str, **extra) -> dict:
             "remedy": "declare `shared.dispatch` as {timeout: <seconds ≥ "
                       f"{DISPATCH_MIN_TIMEOUT}>, bodies: [{{path: <relative .py inside the "
                       "repository>, event: " + "|".join(DISPATCH_EVENTS) + ", matcher: <string>, "
-                      "timeout?: <seconds>, if?: [<permission rule>] (PreToolUse)}]}, or remove "
+                      "timeout?: <seconds>, if?: [<permission rule>] (PreToolUse|PostToolUse)}]}, or remove "
                       "the key"}
 
 

@@ -250,9 +250,13 @@ class TheManifestIf(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.load({**COAUTHOR, "if": value})
 
-    def test_if_outside_pretooluse_is_refused(self):
-        with self.assertRaises(ValueError):
-            self.load({**COAUTHOR, "event": "SessionStart", "if": ["Bash(git *)"]})
+    def test_if_on_posttooluse_is_accepted(self):
+        self.load({**COAUTHOR, "event": "PostToolUse", "if": ["Bash(*cq deploy *)"]})
+
+    def test_if_outside_pretooluse_and_posttooluse_is_refused(self):
+        for event in ("SessionStart", "Stop", "SubagentStop"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                self.load({**COAUTHOR, "event": event, "if": ["Bash(git *)"]})
 
     def test_an_unknown_field_is_still_refused(self):
         with self.assertRaises(ValueError):

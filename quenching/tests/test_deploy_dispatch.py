@@ -143,11 +143,17 @@ class Dispatch(unittest.TestCase):
         (self.target / BODY).parent.mkdir(parents=True)
         (self.target / BODY).write_text("def decide(raw):\n    return {}\n", encoding="utf-8")
         self.configure({"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": "Edit",
-                                    "if": ["Edit(*.py)"]}]})
+                                    "if": ["Edit(*.py)"]},
+                                   {"path": BODY, "event": "PostToolUse", "matcher": "Bash",
+                                    "if": ["Bash(*cq deploy *)", "Bash(*verify_repo.sh*)"]}]})
         code, payload = self.deploy("--write")
         self.assertEqual(0, code, payload)
-        hook = self.entries()[("PreToolUse", "Edit", "Edit(*.py)")]
-        self.assertTrue(hook["command"].endswith(f" {BODY}"), hook["command"])
+        hooks = self.entries()
+        for key in (("PreToolUse", "Edit", "Edit(*.py)"), ("PostToolUse", "Bash", "Bash(*cq deploy *)"),
+                    ("PostToolUse", "Bash", "Bash(*verify_repo.sh*)")):
+            with self.subTest(key=key):
+                self.assertTrue(hooks[key]["command"].endswith(f" {BODY}"), hooks[key]["command"])
+        self.assertNotIn(("PostToolUse", "Bash", None), hooks)
         self.assertEqual([], self.deploy("--check")[1]["changes"])
 
     def test_a_bad_if_is_refused_before_anything_is_written(self):

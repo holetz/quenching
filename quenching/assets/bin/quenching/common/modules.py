@@ -29,9 +29,9 @@ def safe_path(root: Path, value: str) -> Path:
 
 HOOK_FIELDS = {"name", "event", "matcher", "timeout"}
 HOOK_OPTIONAL_FIELDS = {"if"}
-# The events a hook handler's `if` is honored on among the ones the dispatcher declares; on any
-# other the harness never runs a handler that carries it.
-IF_EVENTS = ("PreToolUse",)
+# The events where the harness was measured skipping the process of a handler whose `if` does
+# not match (docs/standards/automation/hooks.md); on any other the field is refused.
+IF_EVENTS = ("PreToolUse", "PostToolUse")
 # One permission rule, `Tool` or `Tool(pattern)`.
 _RULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\(.+\))?")
 _RULE_REFUSED = ("$", "`", "%", "!", '"', "\n", "\r")
