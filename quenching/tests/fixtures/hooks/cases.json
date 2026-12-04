@@ -100,6 +100,155 @@
    }
   },
   {
+   "name": "shell: a forced push by a + refspec is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push origin +feat:feat"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a forced push by +HEAD is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push origin +HEAD:plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a + refspec after -- is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push origin -- +main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: --force beside --force-with-lease is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force-with-lease --force origin plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: -f beside a ref lease is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push -f --force-with-lease=plan/7-x origin plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a push option starting with + is allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push -o +ci.skip origin plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
    "name": "shell: merging as admin is denied",
    "body": "guard-shell",
    "branch": "plan/7-x",
@@ -122,6 +271,81 @@
    "expect": {
     "decision": "deny",
     "contains": "--admin"
+   }
+  },
+  {
+   "name": "shell: merging as admin=true is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr merge 5 --admin=true"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--admin"
+   }
+  },
+  {
+   "name": "shell: merging as admin=1 is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr merge 5 --admin=1"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--admin"
+   }
+  },
+  {
+   "name": "shell: merging as admin=false is only warned",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr merge 5 --admin=false"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "cq git pr merge"
    }
   },
   {
