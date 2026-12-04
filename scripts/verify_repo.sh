@@ -145,7 +145,9 @@ doc = json.load(sys.stdin)
 site = ("docs/", "quenching/skills/", "quenching/references/", "zensical.toml",
         "quenching/assets/zensical/", "quenching/assets/checks/documentation-site-check.py",
         "quenching/assets/bin/quenching/knowledge/", "scripts/verify_repo.sh")
-plugins = ("integrations/", "quenching/tests/fixtures/hooks/", "scripts/cache_plugin_sync.py", "scripts/verify_repo.sh")
+plugins = ("integrations/", "scripts/cache_plugin_sync.py", "scripts/verify_repo.sh")
+# The hooks conformance corpus is also read by the integrations/opencode-guard tests.
+plugins += ("quenching/tests/fixtures/hooks/",)
 changed = doc["changed"]
 unreadable = doc.get("diffUnreadable", False)
 def hit(prefixes):
@@ -295,7 +297,8 @@ skip_step() {
   printf '\n==> %s\nSKIPPED: %s\n' "$1" "$2"
 }
 SITE_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no docs/, quenching/skills|references, zensical.toml or site tooling; the full gate (CI and /release) runs it."
-INTEGRATIONS_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no integrations/ nor the hooks corpus; the full gate (CI and /release) runs it."
+INTEGRATIONS_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no integrations/; the full gate (CI and /release) runs it."
+INTEGRATIONS_SKIP_REASON="$INTEGRATIONS_SKIP_REASON The hooks corpus (quenching/tests/fixtures/hooks/) counts as integrations/ here."
 # `$BASH` is the shell running this gate: a bare `bash` may be another one (WSL's launcher on Windows).
 run_check "citation checks" \
   "$BASH" quenching/assets/checks/citation-check.sh
