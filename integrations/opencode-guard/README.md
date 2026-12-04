@@ -6,7 +6,7 @@ those hooks, so this plugin applies the same rules **in process**, through the V
 
 | Rule | Where it comes from | How the plugin applies it |
 | --- | --- | --- |
-| a forced push, `gh pr merge --admin`, a PR to the release branch from a work branch | `guard-shell.py` | `permission.hook("evaluate")` denies with the rule's message |
+| a forced push (`--force`/`-f`, `--mirror`, a `+` refspec), `gh pr merge --admin`, a PR to the release branch from a work branch | `guard-shell.py` | `permission.hook("evaluate")` denies with the rule's message |
 | a raw `gh pr merge`, a branch or subject outside the declared patterns, a loop left in the background | `guard-shell.py` | the warning is held and delivered as an instruction entry |
 | an agent's `Co-Authored-By:` or `Generated with` in a commit or PR message | `deny-claude-coauthor.py` | denied, with its opt-out (`QUENCHING_ALLOW_AGENT_COAUTHOR=1`) |
 | `git worktree add` outside a `<repo>-slot-N` slot of the repository, or with `--detach`; a `.env*` copied or linked out of the checkout | `guard-shell.py` | the first is denied with `shared.git.worktreeGuard` and warned without it; the secret copy is only warned |
