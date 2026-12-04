@@ -163,7 +163,39 @@ class GuardReport(_Repo):
                         opencode_guard.GITHOOKS], check=True)
         report = self.report(harnesses=["opencode"])
         self.assertIs(True, report["githooks"])
-        self.assertIn("only the githooks", opencode_guard.guard_line(report))
+        line = opencode_guard.guard_line(report)
+        self.assertIn("only the githooks", line)
+        self.assertNotIn("through core.hooksPath", line)
+
+    def test_an_absolute_path_to_the_shipped_githooks_is_active(self):
+        shipped = self.root / opencode_guard.GITHOOKS
+        shipped.mkdir(parents=True)
+        subprocess.run(["git", "-C", str(self.root), "config", "core.hooksPath",
+                        str(shipped) + "/"], check=True)
+        report = self.report(harnesses=["opencode"])
+        self.assertIs(True, report["githooks"])
+        self.assertIs(True, report["shipped"])
+        self.assertNotIn("through core.hooksPath", opencode_guard.guard_line(report))
+
+    def test_a_wrapper_hooks_path_is_active_and_never_overwritten(self):
+        subprocess.run(["git", "-C", str(self.root), "config", "core.hooksPath",
+                        "scripts/githooks"], check=True)
+        report = self.report(harnesses=["opencode"])
+        self.assertIs(True, report["githooks"])
+        self.assertEqual("scripts/githooks", report["hooksPath"])
+        line = opencode_guard.guard_line(report)
+        self.assertIn("only the githooks", line)
+        self.assertIn("through core.hooksPath scripts/githooks", line)
+        self.assertIn(opencode_guard.GITHOOKS, line)
+        self.assertNotIn("git config core.hooksPath", line)
+        self.assertNotIn("inactive", line)
+
+    def test_an_absent_hooks_path_suggests_the_activation(self):
+        report = self.report(harnesses=["opencode"])
+        self.assertIs(False, report["githooks"])
+        self.assertIsNone(report["hooksPath"])
+        self.assertIn(f"git config core.hooksPath {opencode_guard.GITHOOKS}",
+                      opencode_guard.guard_line(report))
 
     def test_an_unreadable_config_is_reported_not_raised(self):
         (self.root / "opencode.json").write_text("{not json", encoding="utf-8")
