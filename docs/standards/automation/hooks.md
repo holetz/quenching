@@ -540,7 +540,9 @@ bodies read), never by a copy of the values.
   gate pendings; the `compaction` hook writes the pointer again.
 - **The plugin may be missing, and that is reported, never fixed.** With the `opencode` harness
   deployed, `cq doctor` reads the project and the global OpenCode configuration (`plugins` or
-  `plugin`, and `.opencode/plugins/`) and adds `opencodeGuard` to its payload with one line: where
+  `plugin`) and the plugin directories OpenCode loads (`.opencode/plugins/`,
+  `$XDG_CONFIG_HOME/opencode/plugins/` — `~/.config/opencode/plugins/` by default — and
+  `$OPENCODE_CONFIG_DIR/plugins/`) and adds `opencodeGuard` to its payload with one line: where
   the plugin is configured or, absent, the guards an OpenCode session then refuses nothing of and
   whether the githooks still judge. `cq deploy` adds a one-line warning in the same case. Nothing
   installs the plugin, and no per-session instruction carries the gap.
