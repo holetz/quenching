@@ -70,6 +70,7 @@ class SweptRecord(unittest.TestCase):
         code, payload, status = self.promote(AUTONOMOUS)
         self.assertEqual(2, code, payload)
         self.assertEqual("sp-unswept", payload["code"])
+        self.assertIn('name="swept"', payload["message"])
         self.assertTrue(status["promote"]["unswept"])
         self.assertFalse(status["promote"]["ok"])
 
