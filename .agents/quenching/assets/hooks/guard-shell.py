@@ -273,14 +273,15 @@ def published(directory) -> bool:
 # --- the rules -----------------------------------------------------------------------------------
 
 def forces_push(args: list[str]) -> bool:
-    forced, skip = False, False
+    """`--force`/`-f`, even beside `--force-with-lease` (git lets it win), or a `+` refspec."""
+    forced, skip, positional = False, False, False
     for arg in args:
         if skip:
             skip = False
+        elif positional or not arg.startswith("-"):
+            forced = forced or arg.startswith("+")
         elif arg == "--":
-            break
-        elif arg == "--force-with-lease" or arg.startswith("--force-with-lease="):
-            return False
+            positional = True
         elif arg == "--force":
             forced = True
         elif arg in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
@@ -459,8 +460,9 @@ def judge_git(call, found: dict) -> None:
     if subcommand == "worktree":
         judge_worktree(args, directory, found)
     if subcommand == "push" and forces_push(args):
-        found["deny"].append("`git push --force` overwrites the remote branch without checking "
-                             "what is there: use `git push --force-with-lease`.")
+        found["deny"].append("`git push --force`, `-f` or a `+` refspec overwrites the remote "
+                             "branch without checking what is there: use `git push "
+                             "--force-with-lease` alone.")
     name = new_branch(subcommand, args)
     if name and "$" not in name:
         pattern = git_settings(directory).get("branchPattern")
@@ -499,9 +501,13 @@ def judge_background(tokens: list[str], found: dict) -> None:
                              "`timeout`): run it in the foreground or bound it with `timeout`.")
 
 
+FALSE_FLAGS = ("0", "f", "F", "false", "FALSE", "False")  # what gh's `strconv.ParseBool` reads as false
+
+
 def judge_gh(args: list[str], directory, found: dict) -> None:
     if args[:2] == ["pr", "merge"]:
-        if "--admin" in args:
+        if any(arg == "--admin" or (arg.startswith("--admin=") and arg[8:] not in FALSE_FLAGS)
+               for arg in args):
             found["deny"].append("`gh pr merge --admin` skips the branch protection and the "
                                  "required checks: merge with `cq git pr merge`.")
         else:
