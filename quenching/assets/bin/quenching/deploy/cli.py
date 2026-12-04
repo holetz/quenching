@@ -18,6 +18,7 @@ from quenching.common.config import repository_document
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
 from quenching.common.version import VERSION
 from quenching.deploy import mcpfiles
+from quenching.deploy import rules as deploy_rules
 from quenching.deploy import settings as claude_settings
 from quenching.deploy import tree as deploy_tree
 
@@ -328,10 +329,14 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
     `recorded` (`--check`) hands back what the last deploy decided instead of deriving it: the
     patterns name that machine's checkout and the depth its global config, so another clone of a
     committed `opencode.json` is not drift."""
+    # The deny follows the repository's own key, never the deploying machine, so it is derived
+    # fresh even when the rest is reused from the record.
+    guarded = deploy_rules.git_settings(target).get("worktreeGuard") is True
+    deny = [mcpfiles.WORKTREE_TOOL] if guarded else []
     if recorded is not None:
         return {"subagentDepth": recorded.get("subagentDepth"),
                 "externalDirectory": list(recorded.get("externalDirectory") or []),
-                "bash": list(recorded.get("bash") or [])}, []
+                "bash": list(recorded.get("bash") or []), "denyTools": deny}, []
     if patterns is None:
         primary = _primary_checkout(target)
         patterns = mcpfiles.external_patterns(primary, os.path.expanduser("~")) if primary else []
@@ -356,7 +361,7 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
                         "written without checking which global keys it hides"
                         for path in unreadable if depth is not None)
     return {"subagentDepth": depth, "externalDirectory": patterns,
-            "bash": list(access.OPENCODE_BASH)}, warnings
+            "bash": list(access.OPENCODE_BASH), "denyTools": deny}, warnings
 
 
 def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None,
@@ -396,17 +401,18 @@ def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None
             written = mcpfiles.written_extras(base, extras)
             opencode = written if new is not None and (
                 written["subagentDepth"] is not None or written["externalDirectory"]
-                or written["bash"]) else None
+                or written["bash"] or written["denyTools"]) else None
             if (opencode is None and recorded is None and not keep_patterns and new is not None
                     and current is not None and mcpfiles.NAME in current
                     and (extras["subagentDepth"] is not None or extras["externalDirectory"]
-                         or extras["bash"])):
+                         or extras["bash"] or extras["denyTools"])):
                 # A merge dropped the record of an `opencode.json` that already carries this
                 # machine's extras: write nothing there, but record them again, so another
                 # machine's `--check` reuses them instead of deriving its own.
                 opencode = {"subagentDepth": extras["subagentDepth"],
                             "externalDirectory": list(extras["externalDirectory"]),
-                            "bash": list(extras["bash"])}
+                            "bash": list(extras["bash"]),
+                            "denyTools": list(extras["denyTools"])}
         elif rel in wanted:
             new = mcpfiles.merged(rel, current, wanted[rel])
         elif current is not None and mcpfiles.NAME in current:

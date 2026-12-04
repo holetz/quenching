@@ -517,6 +517,11 @@ bodies read), never by a copy of the values.
   direct call and `tools.opencode.worktree_create` reach it alike, and a throw fails the call with the
   slot flow's message. With `shared.git.worktreeGuard` it refuses; without, it only warns. The id is
   matched with or without a namespace prefix.
+  Because no live call proves that an inner Code Mode call reaches that trigger, the deploy also
+  writes `permission.worktree_create: "deny"` into `opencode.json` when `shared.git.worktreeGuard` is
+  `true` (a user's own `allow` or `deny` is kept and not recorded, and removal takes out only the
+  recorded deny); the permission layer then refuses the tool whatever path called it. The slot flow
+  never calls that tool: it cuts through `cq git worktree acquire`.
 - **The shell hook** (`shell.hook("create.before")`) exports `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` so
   `core.hooksPath` reaches the shipped githooks in a clone that never activated them, and caps `timeout`.
 - **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a

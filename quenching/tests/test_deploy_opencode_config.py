@@ -24,6 +24,10 @@ def merge(text, extras=EXTRAS):
     return None if out is None else json.loads(out)
 
 
+def merge_text(text, extras=EXTRAS):
+    return mcpfiles.merged(mcpfiles.OPENCODE, text, ARGV, extras)
+
+
 class TheOpencodeExtras(unittest.TestCase):
     def test_an_empty_file_gets_the_depth_and_both_allows(self):
         doc = merge(None)
@@ -86,9 +90,60 @@ class TheOpencodeExtras(unittest.TestCase):
         self.assertEqual({"git status": "allow"}, doc["permission"]["bash"])
 
 
+TOOL = mcpfiles.WORKTREE_TOOL
+GUARDED = {**EXTRAS, "denyTools": [TOOL]}
+
+
+class TheWorktreeToolDeny(unittest.TestCase):
+    """The fallback for a Code Mode call that never reaches the plugin's `execute.before`."""
+
+    def test_the_guarded_deploy_writes_the_deny(self):
+        self.assertEqual("deny", merge(None, GUARDED)["permission"][TOOL])
+
+    def test_without_the_key_nothing_is_denied(self):
+        self.assertNotIn(TOOL, merge(None).get("permission", {}))
+
+    def test_a_user_allow_is_kept_and_not_recorded(self):
+        user = json.dumps({"permission": {TOOL: "allow"}})
+        self.assertEqual("allow", merge(user, GUARDED)["permission"][TOOL])
+        self.assertEqual([], mcpfiles.written_extras(user, GUARDED)["denyTools"])
+
+    def test_removal_takes_out_only_the_recorded_deny(self):
+        written = mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV, GUARDED)
+        self.assertEqual("", mcpfiles.removed(mcpfiles.OPENCODE, written, GUARDED))
+        doc = json.loads(written)
+        doc["permission"][TOOL] = "allow"
+        out = json.loads(mcpfiles.removed(mcpfiles.OPENCODE, json.dumps(doc), GUARDED))
+        self.assertEqual("allow", out["permission"][TOOL])
+
+    def test_a_file_carrying_the_deny_is_not_drift(self):
+        written = mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV, GUARDED)
+        self.assertTrue(mcpfiles.carries(written, mcpfiles.written_extras(None, GUARDED)))
+        self.assertFalse(mcpfiles.carries(merge_text(None), mcpfiles.written_extras(None, GUARDED)))
+
+    def test_the_deploy_derives_the_deny_from_the_repository_key(self):
+        from quenching.deploy import cli
+        for key, expected in ((True, [TOOL]), (False, []), (None, [])):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
+                target = pathlib.Path(tmp)
+                (target / ".agents").mkdir()
+                git = {} if key is None else {"worktreeGuard": key}
+                (target / ".agents" / "quenching.json").write_text(
+                    json.dumps({"shared": {"git": git}}), encoding="utf-8")
+                for recorded in (None, {"subagentDepth": None, "externalDirectory": [], "bash": []}):
+                    extras, _ = cli._opencode_wanted(target, None, {}, patterns=[],
+                                                     recorded=recorded)
+                    self.assertEqual(expected, extras["denyTools"])
+
+    def test_the_slot_flow_never_calls_the_denied_tool(self):
+        root = PLUGIN_ROOT / "assets" / "bin" / "quenching" / "git"
+        for path in root.glob("*.py"):
+            self.assertNotIn(TOOL, path.read_text(encoding="utf-8"), path.name)
+
+
 class TheRecordIsOnlyWhatWasWritten(unittest.TestCase):
     def test_an_empty_file_records_the_depth_and_both_allows(self):
-        self.assertEqual({"subagentDepth": 4, "externalDirectory": PATTERNS, "bash": BASH},
+        self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": PATTERNS, "bash": BASH},
                          mcpfiles.written_extras(None, EXTRAS))
 
     def test_a_user_depth_equal_or_higher_is_not_recorded(self):
