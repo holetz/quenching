@@ -517,10 +517,12 @@ bodies read), never by a copy of the values.
   direct call and `tools.opencode.worktree_create` reach it alike, and a throw fails the call with the
   slot flow's message. With `shared.git.worktreeGuard` it refuses; without, it only warns. The id is
   matched with or without a namespace prefix.
-  Because no live call proves that an inner Code Mode call reaches that trigger, the deploy also
-  writes `permission.worktree_create: "deny"` into `opencode.json` when `shared.git.worktreeGuard` is
-  `true` (a user's own `allow` or `deny` is kept and not recorded, and removal takes out only the
-  recorded deny); the permission layer then refuses the tool whatever path called it. The slot flow
+  Only the plugin refuses it. On OpenCode v2.4.4 (live proof of 2026-12-04, the server restarted
+  after each change) neither `permission.worktree_create: "deny"`, nor `tools.worktree_create:
+  false`, nor a `permissions[]` deny stopped a Code Mode call, so the deploy writes no permission
+  key for it, and the first deploy after that change takes out the deny an earlier deploy recorded
+  (a user's own value, never recorded, stays). Without the plugin nothing refuses the tool: the
+  path is to detect and collect the worktree it cut (spec 2308), never to refuse. The slot flow
   never calls that tool: it cuts through `cq git worktree acquire`.
 - **The shell hook** (`shell.hook("create.before")`) exports `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` so
   `core.hooksPath` reaches the shipped githooks in a clone that never activated them, and caps `timeout`.

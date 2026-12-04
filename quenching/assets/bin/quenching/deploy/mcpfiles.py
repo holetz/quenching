@@ -30,9 +30,9 @@ CANDIDATES = (("python3",), ("python",), ("py", "-3"))
 _PROBE = "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
 # Conductor → orchestrator → runner → child: the chain an orchestrated run needs in OpenCode,
 # whose own default is 1.
-# The native OpenCode tool that cuts a worktree outside the slot pool. With `shared.git.worktreeGuard`
-# the deploy writes `permission.<tool>: deny`, the fallback for a Code Mode call that never reaches
-# the plugin's `execute.before` hook.
+# The native OpenCode tool that cuts a worktree outside the slot pool. No permission key refuses it
+# (OpenCode v2.4.4), only the `quenching-guard` plugin does, so the deploy writes no deny; a
+# `denyTools` an earlier deploy recorded is still stripped.
 WORKTREE_TOOL = "worktree_create"
 SUBAGENT_DEPTH = 4
 _TABLE = re.compile(r"^\s*\[+\s*([^\]]*?)\s*\]+\s*(#.*)?$")

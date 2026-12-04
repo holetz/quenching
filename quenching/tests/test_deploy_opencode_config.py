@@ -91,51 +91,61 @@ class TheOpencodeExtras(unittest.TestCase):
 
 
 TOOL = mcpfiles.WORKTREE_TOOL
-GUARDED = {**EXTRAS, "denyTools": [TOOL]}
+# What a deploy before 2307 recorded: the deny no OpenCode permission key honours.
+LEGACY = {**EXTRAS, "denyTools": [TOOL]}
 
 
-class TheWorktreeToolDeny(unittest.TestCase):
-    """The fallback for a Code Mode call that never reaches the plugin's `execute.before`."""
+def guarded_target(tmp, key):
+    target = pathlib.Path(tmp)
+    (target / ".agents").mkdir()
+    git = {} if key is None else {"worktreeGuard": key}
+    (target / ".agents" / "quenching.json").write_text(
+        json.dumps({"shared": {"git": git}}), encoding="utf-8")
+    return target
 
-    def test_the_guarded_deploy_writes_the_deny(self):
-        self.assertEqual("deny", merge(None, GUARDED)["permission"][TOOL])
 
-    def test_without_the_key_nothing_is_denied(self):
-        self.assertNotIn(TOOL, merge(None).get("permission", {}))
+class TheWorktreeToolIsNeverDenied(unittest.TestCase):
+    """No permission key refuses `worktree_create` (OpenCode v2.4.4); only the plugin does."""
 
-    def test_a_user_allow_is_kept_and_not_recorded(self):
-        user = json.dumps({"permission": {TOOL: "allow"}})
-        self.assertEqual("allow", merge(user, GUARDED)["permission"][TOOL])
-        self.assertEqual([], mcpfiles.written_extras(user, GUARDED)["denyTools"])
-
-    def test_removal_takes_out_only_the_recorded_deny(self):
-        written = mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV, GUARDED)
-        self.assertEqual("", mcpfiles.removed(mcpfiles.OPENCODE, written, GUARDED))
-        doc = json.loads(written)
-        doc["permission"][TOOL] = "allow"
-        out = json.loads(mcpfiles.removed(mcpfiles.OPENCODE, json.dumps(doc), GUARDED))
-        self.assertEqual("allow", out["permission"][TOOL])
-
-    def test_a_file_carrying_the_deny_is_not_drift(self):
-        written = mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV, GUARDED)
-        self.assertTrue(mcpfiles.carries(written, mcpfiles.written_extras(None, GUARDED)))
-        self.assertFalse(mcpfiles.carries(merge_text(None), mcpfiles.written_extras(None, GUARDED)))
-
-    def test_the_deploy_derives_the_deny_from_the_repository_key(self):
+    def test_the_deploy_derives_no_deny_whatever_the_key(self):
         from quenching.deploy import cli
-        for key, expected in ((True, [TOOL]), (False, []), (None, [])):
+        for key in (True, False, None):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
-                target = pathlib.Path(tmp)
-                (target / ".agents").mkdir()
-                git = {} if key is None else {"worktreeGuard": key}
-                (target / ".agents" / "quenching.json").write_text(
-                    json.dumps({"shared": {"git": git}}), encoding="utf-8")
-                for recorded in (None, {"subagentDepth": None, "externalDirectory": [], "bash": []}):
+                target = guarded_target(tmp, key)
+                for recorded in (None, {"subagentDepth": None, "externalDirectory": [], "bash": [],
+                                        "denyTools": [TOOL]}):
                     extras, _ = cli._opencode_wanted(target, None, {}, patterns=[],
                                                      recorded=recorded)
-                    self.assertEqual(expected, extras["denyTools"])
+                    self.assertEqual([], extras["denyTools"])
 
-    def test_the_slot_flow_never_calls_the_denied_tool(self):
+    def test_the_next_deploy_retires_the_recorded_deny(self):
+        from quenching.deploy import cli
+        with tempfile.TemporaryDirectory() as tmp:
+            target = guarded_target(tmp, True)
+            legacy = mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV, LEGACY)
+            (target / mcpfiles.OPENCODE).write_text(legacy, encoding="utf-8")
+            previous = {"mcpFiles": [mcpfiles.OPENCODE],
+                        "opencodeConfig": mcpfiles.written_extras(None, LEGACY)}
+            out = cli._mcp_merge(target, {mcpfiles.OPENCODE: ARGV}, previous, env={})
+            written = {f["rel"]: f["text"] for f in out["files"]}
+            self.assertNotIn(TOOL, json.loads(written[mcpfiles.OPENCODE])["permission"])
+            self.assertEqual([], out["opencode"]["denyTools"])
+
+    def test_a_user_value_the_deploy_never_recorded_survives(self):
+        for value in ("allow", "deny"):
+            with self.subTest(value=value):
+                user = mcpfiles.merged(mcpfiles.OPENCODE, json.dumps({"permission": {TOOL: value}}),
+                                       ARGV, EXTRAS)
+                stripped = json.loads(mcpfiles.opencode_strip(user, EXTRAS))
+                self.assertEqual(value, stripped["permission"][TOOL])
+
+    def test_the_strip_keeps_a_recorded_tool_the_user_turned_to_allow(self):
+        doc = json.loads(mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV, LEGACY))
+        doc["permission"][TOOL] = "allow"
+        out = json.loads(mcpfiles.opencode_strip(json.dumps(doc), LEGACY))
+        self.assertEqual("allow", out["permission"][TOOL])
+
+    def test_the_slot_flow_never_calls_the_native_tool(self):
         root = PLUGIN_ROOT / "assets" / "bin" / "quenching" / "git"
         for path in root.glob("*.py"):
             self.assertNotIn(TOOL, path.read_text(encoding="utf-8"), path.name)
