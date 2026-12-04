@@ -522,7 +522,10 @@ bodies read), never by a copy of the values.
   false`, nor a `permissions[]` deny stopped a Code Mode call, so the deploy writes no permission
   key for it, and the first deploy after that change takes out the deny an earlier deploy recorded
   (a user's own value, never recorded, stays). Without the plugin nothing refuses the tool: the
-  path is to detect and collect the worktree it cut (spec 2308), never to refuse. The slot flow
+  path is to detect and collect the worktree it cut, never to refuse. `cq git worktree slots`
+  names a worktree under `<data>/opencode/worktree/` as `kind: "opencode"` with its `migrate` hint
+  (commit on a branch there, detach, `cq git worktree acquire`), and `cq git stale` marks it
+  `harness: "opencode"`, so the cleanup collects it once clean and merged. The slot flow
   never calls that tool: it cuts through `cq git worktree acquire`.
 - **The shell hook** (`shell.hook("create.before")`) exports `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` so
   `core.hooksPath` reaches the shipped githooks in a clone that never activated them, and caps `timeout`.
