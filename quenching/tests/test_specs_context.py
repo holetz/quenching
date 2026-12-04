@@ -214,6 +214,11 @@ class TheVerb(Fixture):
         self.assertEqual([self.open_ids[1]], [r["id"] for r in obj["demand"]["items"]])
         self.assertEqual(0, self.call(area="nowhere")[1]["demand"]["count"])
 
+    def test_the_activity_window_follows_the_snapshot_day_not_the_clock(self):
+        _, obj = self.call()
+        self.assertEqual((TODAY, fc.add_days(TODAY, -7)),
+                         (obj["day"], obj["activity"]["since"][:10]))
+
     def test_a_small_budget_cuts_with_markers(self):
         _, obj = self.call(budget=500)
         self.assertTrue(obj["budget"]["truncated"])
