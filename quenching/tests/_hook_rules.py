@@ -13,7 +13,7 @@ def install(root, git=None, generated=None, constants=None) -> pathlib.Path:
     """`rules.json` of `root`: the deploy's constants, the given `shared.git` keys and surface."""
     path = pathlib.Path(root) / rules.PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    document = {"version": rules.VERSION, "constants": constants or rules.CONSTANTS,
+    document = {"version": rules.VERSION, "constants": constants or rules.CONSTANTS, "edits": rules.EDITS,
                 "git": git or {}, "generated": generated or {"prefixes": [], "files": []}}
     path.write_text(json.dumps(document), encoding="utf-8")
     return path

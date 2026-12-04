@@ -4,7 +4,8 @@
  */
 import { join } from "node:path"
 import {
-  currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeShell, repository, verdict, type Env, type Found,
+  changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
+  type Env, type Found,
 } from "./judge.ts"
 import { isAbsolute, resolve } from "node:path"
 
@@ -57,6 +58,8 @@ const PRIMARY_REASON =
   "Edit the same relative path inside the worktree; a deliberate write to the primary goes through `git -C`."
 /** O id da ferramenta nativa, com ou sem o espaço de nomes (`opencode_`, `opencode.`). */
 const WORKTREE_TOOL = /(?:^|[._])worktree_create$/
+/** As ferramentas de edição, com ou sem o espaço de nomes: o `input` delas é o que o arquivo recebe. */
+const EDIT_TOOL = /(?:^|[._])(?:edit|write|multiedit|patch|apply_patch)$/i
 const WORKTREE_REFUSAL =
   "quenching: the native `worktree_create` makes a worktree outside the slot pool, with no lock, no `branch:` record and " +
   "no `worktreeSetup`. Take a slot with `/quenching-git branch` (`cq git worktree acquire`)."
@@ -100,7 +103,10 @@ export interface Guard {
   readonly pending: Map<string, string[]>
   evaluate(event: PermissionEvaluation): Promise<void> | void
   shell(event: ShellCreate): void
-  /** Recusa a ferramenta nativa `worktree_create` com `shared.git.worktreeGuard`; sem ela, só avisa. */
+  /**
+   * Recusa a ferramenta nativa `worktree_create` com `shared.git.worktreeGuard` (sem ela, só avisa) e
+   * uma edição cujo conteúdo o `guard-edits` recusa.
+   */
   tool(event: ToolCall): void
   /** Regrava o ponteiro da spec de uma sessão, como a compactação pede. */
   pointer(sessionID: string): Promise<void>
@@ -239,9 +245,16 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
       return begin(event.sessionID).then(() => track(event.sessionID, edited, command))
     },
     tool(event) {
-      if (!WORKTREE_TOOL.test(event.tool)) return
-      if (env.rules.at(base)?.git.worktreeGuard === true) throw new Error(WORKTREE_REFUSAL)
-      note(event.sessionID, [`${WORKTREE_REFUSAL} (\`shared.git.worktreeGuard\` refuses it)`])
+      if (WORKTREE_TOOL.test(event.tool)) {
+        if (env.rules.at(base)?.git.worktreeGuard === true) throw new Error(WORKTREE_REFUSAL)
+        note(event.sessionID, [`${WORKTREE_REFUSAL} (\`shared.git.worktreeGuard\` refuses it)`])
+        return
+      }
+      if (!EDIT_TOOL.test(event.tool)) return
+      const changes = changesOf(event.input)
+      if (!changes.length) return
+      const { decision, text } = verdict(judgeEditContent(env, changes, base))
+      if (decision === "deny") throw new Error(text)
     },
     shell(event) {
       const shipped = inactiveHooks(event.cwd || base)

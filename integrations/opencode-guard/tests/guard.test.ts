@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
@@ -10,6 +10,7 @@ import { disk, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 
 const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
+const shipped = JSON.parse(readFileSync(join(new URL(".", import.meta.url).pathname, "..", "..", "..", RELATIVE), "utf-8"))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 
 function repo(name: string, options: { githooks?: boolean; config?: string; generated?: string[]; git?: Record<string, unknown> } = {}): string {
@@ -20,7 +21,7 @@ function repo(name: string, options: { githooks?: boolean; config?: string; gene
   mkdirSync(join(root, RELATIVE, ".."), { recursive: true })
   writeFileSync(join(root, RELATIVE), JSON.stringify({
     constants: { agents: "claude|copilot", noreply: "anthropic|openai", optOuts: ["QUENCHING_ALLOW_AGENT_COAUTHOR"] },
-    git: options.git ?? {}, generated: { prefixes: [".agents/quenching/"], files: [".claude/rules/x.md"] },
+    edits: shipped.edits, git: options.git ?? {}, generated: { prefixes: [".agents/quenching/"], files: [".claude/rules/x.md"] },
   }))
   if (options.githooks) mkdirSync(join(root, GITHOOKS), { recursive: true })
   return root
@@ -258,6 +259,32 @@ describe("a ferramenta nativa worktree_create", () => {
     const quiet = guard({ probe, rules: new RulesReader(probe), env: {} }, "/w")
     for (const tool of ["read", "worktree_list", "worktree_remove", "bash", "my_worktree_create_x"]) quiet.tool(call(tool))
     expect(touches).toEqual([])
+  })
+})
+
+describe("o conteúdo de uma edição", () => {
+  const call = (tool: string, input: unknown): ToolCall => ({ tool, sessionID: "ses_1", input })
+  const FORKED = "---\nname: a\ncontext: fork\n---\nbody\n"
+
+  it("recusa context: fork e haiku nas ferramentas nativas, com e sem espaço de nomes", () => {
+    const root = repo("edit-content")
+    const wired = guard(environment(), root)
+    const skill = join(root, "quenching", "skills", "a", "SKILL.md")
+    for (const tool of ["write", "opencode.write", "opencode_write"]) {
+      expect(() => wired.tool(call(tool, { filePath: skill, content: FORKED })), tool).toThrow(/context: fork/)
+    }
+    const memory = "quenching/skills/quenching-knowledge/references/import-memory.md"
+    expect(() => wired.tool(call("edit", { filePath: memory, oldString: "model: opus", newString: "model: haiku" })))
+      .toThrow(/haiku/)
+    expect(() => wired.tool(call("multiedit", { filePath: skill, edits: [{ oldString: "a", newString: "b" }] }))).not.toThrow()
+    expect(() => wired.tool(call("read", { filePath: skill, content: FORKED }))).not.toThrow()
+  })
+
+  it("recusa a escrita em .specs/ com backend git", () => {
+    const root = repo("edit-specs")
+    writeFileSync(join(root, ".agents", "quenching.json"), '{"backend": "git"}')
+    const wired = guard(environment(), root)
+    expect(() => wired.tool(call("write", { filePath: ".specs/plans/7.md", content: "x" }))).toThrow(/backend: git/)
   })
 })
 

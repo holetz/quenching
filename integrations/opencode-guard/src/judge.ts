@@ -510,3 +510,206 @@ export function judgeEdit(env: Env, paths: string[], directory: string | null): 
   }
   return found
 }
+
+// --- o conteúdo da edição (`guard-edits`) -------------------------------------------------------
+
+/** O que uma chamada grava num arquivo: o texto inteiro, substituições, ou só os fragmentos. */
+export type Change =
+  | { readonly content: string }
+  | { readonly replace: ReadonlyArray<readonly [string, string, boolean]> }
+  | { readonly fragments: readonly [string, string] }
+
+const PATH_KEYS = ["file_path", "filePath", "path", "notebook_path"]
+const CONTENT_KEYS = ["content", "file_text", "new_source"]
+const OLD_KEYS = ["old_string", "oldString", "old_str"]
+const NEW_KEYS = ["new_string", "newString", "new_str"]
+const FRAGMENT_KEYS = ["code", "newCode", "insert_text", ...NEW_KEYS]
+const PATCH_KEYS = ["input", "patch", "patchText"]
+const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)[ \t\r]*$/
+const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*\r?$/m
+
+type Args = Record<string, unknown>
+const isArgs = (value: unknown): value is Args => !!value && typeof value === "object" && !Array.isArray(value)
+const firstOf = (args: Args, keys: string[]): string | null => {
+  for (const key of keys) if (typeof args[key] === "string") return args[key] as string
+  return null
+}
+
+function patchChanges(patch: string): Array<[string, Change]> {
+  const found: Array<[string, { old: string[]; new: string[] }]> = []
+  for (const line of patch.split(/\r?\n/)) {
+    const header = PATCH_FILE.exec(line)
+    if (header) found.push([header[1], { old: [], new: [] }])
+    else if (found.length && (line.startsWith("+") || line.startsWith("-"))) {
+      found[found.length - 1][1][line[0] === "+" ? "new" : "old"].push(line.slice(1))
+    }
+  }
+  return found.map(([path, c]) => [path, { fragments: [c.old.join("\n"), c.new.join("\n")] }])
+}
+
+function changeOf(args: Args): Change {
+  const old = firstOf(args, OLD_KEYS)
+  const next = firstOf(args, NEW_KEYS)
+  if (old !== null && next !== null) return { replace: [[old, next, Boolean(args.replace_all ?? args.replaceAll)]] }
+  const content = firstOf(args, CONTENT_KEYS)
+  if (content !== null) return { content }
+  return { fragments: ["", firstOf(args, FRAGMENT_KEYS) ?? ""] }
+}
+
+/** `[caminho, mudança]` de cada arquivo que a chamada grava, como o `changes_of` do Python. */
+export function changesOf(input: unknown): Array<[string, Change]> {
+  if (!isArgs(input)) return []
+  const patch = firstOf(input, PATCH_KEYS)
+  if (patch !== null && patch.includes("*** ")) return patchChanges(patch)
+  const path = firstOf(input, PATH_KEYS)
+  const changes: Array<[string, Change]> = []
+  for (const key of ["edits", "replacements"]) {
+    const items = input[key]
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!isArgs(item)) continue
+      const own = firstOf(item, PATH_KEYS) ?? path
+      if (own) changes.push([own, changeOf(item)])
+    }
+  }
+  if (!changes.length && path) changes.push([path, changeOf(input)])
+  const files = input.files
+  for (const item of Array.isArray(files) ? files : []) {
+    if (typeof item === "string") changes.push([item, { fragments: ["", ""] }])
+  }
+  const merged = new Map<string, Change>()
+  for (const [own, change] of changes) {
+    const held = merged.get(own)
+    if (held && "replace" in held && "replace" in change) merged.set(own, { replace: [...held.replace, ...change.replace] })
+    else merged.set(own, change)
+  }
+  return [...merged]
+}
+
+const compiled = new Map<string, RegExp | null>()
+
+/** A expressão `{source, flags}` do `rules.json`, compilada uma vez; null quando não compila. */
+function expression(value: unknown, global = false): RegExp | null {
+  if (!isArgs(value) || typeof value.source !== "string") return null
+  const flags = (typeof value.flags === "string" ? value.flags : "") + (global ? "g" : "")
+  const key = `${flags}/${value.source}`
+  if (!compiled.has(key)) {
+    try {
+      compiled.set(key, new RegExp(value.source, flags))
+    } catch {
+      compiled.set(key, null)
+    }
+  }
+  return compiled.get(key) ?? null
+}
+
+const count = (pattern: RegExp | null, value: string): number => (pattern ? (value.match(pattern) ?? []).length : 0)
+const introduces = (pattern: RegExp | null, before: string, after: string): boolean => count(pattern, after) > count(pattern, before)
+
+function frontmatter(value: string): string {
+  const found = FRONTMATTER.exec(value)
+  return found && found.index === 0 ? found[1] : ""
+}
+
+function leakLabels(edits: Section, value: string): string[] {
+  const patterns = isArgs(edits.leak) && isArgs(edits.leak.patterns) ? edits.leak.patterns : {}
+  return Object.entries(patterns).filter(([, item]) => expression(item)?.test(value)).map(([label]) => label)
+}
+
+/** O texto novo que a chamada carrega, sem ler o arquivo. */
+function written(change: Change): string {
+  if ("content" in change) return change.content
+  if ("fragments" in change) return change.fragments[1]
+  return change.replace.map((item) => item[1]).join("\n")
+}
+
+const crlf = (value: string): string => value.replaceAll("\r\n", "\n")
+
+/** `[antes, depois, inteiro]`, como o `texts_of` do Python: o arquivo lido só aqui. */
+function textsOf(env: Env, path: string, change: Change): [string, string, boolean] {
+  if ("fragments" in change) return [change.fragments[0], change.fragments[1], false]
+  const read = env.probe.read(path)
+  const current = read === null ? null : crlf(read)
+  if ("content" in change) return [current ?? "", crlf(change.content), true]
+  let result = current
+  for (const [oldText, newText, every] of change.replace) {
+    const old = crlf(oldText)
+    if (result === null || !old || !result.includes(old)) {
+      return [change.replace.map((item) => item[0]).join("\n"), change.replace.map((item) => item[1]).join("\n"), false]
+    }
+    result = every ? result.replaceAll(old, crlf(newText)) : result.replace(old, () => crlf(newText))
+  }
+  return [current ?? "", result ?? "", true]
+}
+
+function gitBackend(env: Env, root: string, edits: Section): boolean {
+  for (const name of Array.isArray(edits.configs) ? edits.configs.map(String) : []) {
+    const found = env.probe.read(join(root, name))
+    if (found === null) continue
+    try {
+      const document = JSON.parse(found.charCodeAt(0) === 0xfeff ? found.slice(1) : found)
+      return isArgs(document) && document.backend === "git"
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+function contentReason(env: Env, root: string, full: string, rel: string, change: Change, edits: Section): string | null {
+  const specs = text(edits.specsDir)
+  if (specs && rel.startsWith(specs) && gitBackend(env, root, edits)) {
+    return `quenching: \`${rel}\` is not the spec store: this repository declares \`backend: git\`. ` +
+      "Write specs through `cq specs` or the `quenching` MCP tools."
+  }
+  let texts: [string, string, boolean] | null = null
+  const exempt = isArgs(edits.leak) ? expression(edits.leak.exempt) : null
+  if (!exempt?.test(rel) && leakLabels(edits, written(change)).length) {
+    texts = textsOf(env, full, change)
+    const held = new Set(leakLabels(edits, texts[0]))
+    const labels = leakLabels(edits, texts[1]).filter((label) => !held.has(label))
+    if (labels.length) {
+      return `quenching: the text written to \`${rel}\` matches the leak gate (${labels.join(", ")}). ` +
+        "Remove the secret or identifier and write again; the match is not repeated here."
+    }
+  }
+  const skills = text(edits.skillSources)
+  if (!skills || !rel.startsWith(skills) || !rel.endsWith(".md")) return null
+  let [before, after, whole] = texts ?? textsOf(env, full, change)
+  const memory = Array.isArray(edits.importMemory) ? edits.importMemory.map(String) : []
+  if ((rel === memory[0] || (memory[1] !== undefined && rel.startsWith(memory[1]))) &&
+      introduces(expression(edits.haiku, true), before, after)) {
+    return `quenching: \`${rel}\` must never downgrade classification or executor sub-agents to \`haiku\`.`
+  }
+  if (whole) [before, after] = [frontmatter(before), frontmatter(after)]
+  const allowed = Array.isArray(edits.forkAllowed) ? edits.forkAllowed.map(String) : []
+  if (!allowed.includes(rel) && introduces(expression(edits.fork, true), before, after)) {
+    return `quenching: \`${rel}\` must not add \`context: fork\` beside a mid-flow gate; the ` +
+      "minimal building cycle is the only documented exception."
+  }
+  return null
+}
+
+/**
+ * `guard-edits` pelo conteúdo: `.specs/` com `backend: git`, `context: fork` e `haiku` introduzidos
+ * nas fontes de skill, e um padrão de vazamento introduzido fora de testes e fixtures. O arquivo
+ * editado e a configuração só são lidos para um caminho que uma regra cobre ou um texto novo que
+ * casa um padrão; a primeira recusa encerra, como no Python.
+ */
+export function judgeEditContent(env: Env, changes: Array<[string, Change]>, directory: string | null): Found {
+  const found: Found = { deny: [], warn: [] }
+  for (const [path, change] of changes) {
+    if (!isAbsolute(path) && directory === null) continue
+    const full = isAbsolute(path) ? resolve(path) : resolve(directory as string, path)
+    const root = repository(env, dirname(full))
+    if (root === null) continue
+    const edits = env.rules.at(root)?.edits
+    const rel = inside(root, full)
+    if (!edits || rel === null) continue
+    const reason = contentReason(env, root, full, rel, change, edits)
+    if (reason) {
+      found.deny.push(reason)
+      break
+    }
+  }
+  return found
+}

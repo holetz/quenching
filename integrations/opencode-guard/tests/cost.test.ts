@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { Probe } from "../src/probe.ts"
-import { RulesReader } from "../src/rules.ts"
-import { judgeCoauthor, judgeShell, verdict } from "../src/judge.ts"
+import { RELATIVE, RulesReader } from "../src/rules.ts"
+import { guard } from "../src/guard.ts"
+import { changesOf, judgeCoauthor, judgeEditContent, judgeShell, verdict } from "../src/judge.ts"
 
 /** Um disco que conta cada toque: a regra do dono é que o caminho sem casamento não toca em nada. */
 function counting(): { probe: Probe; touches: string[] } {
@@ -60,5 +63,51 @@ describe("o custo do caminho sem casamento", () => {
       read: () => "{not json", stamp: () => 1, exists: () => true, isFile: () => true,
     }
     expect(new RulesReader(probe).at("/r")).toBeNull()
+  })
+})
+
+describe("o custo de uma edição", () => {
+  const rules = readFileSync(join(new URL(".", import.meta.url).pathname, "..", "..", "..", RELATIVE), "utf-8")
+  const edits = JSON.parse(rules).edits
+
+  /** Um repositório em `/w` com o `rules.json` do deploy, que conta cada toque. */
+  function repository(): { probe: Probe; touches: string[] } {
+    const touches: string[] = []
+    const files = new Map([[join("/w", RELATIVE), rules]])
+    const probe: Probe = {
+      read: (p) => (touches.push(`read ${p}`), files.get(p) ?? null),
+      stamp: (p) => (touches.push(`stamp ${p}`), files.has(p) ? 1 : null),
+      exists: (p) => (touches.push(`exists ${p}`), p === "/w/.git" || files.has(p)),
+      isFile: (p) => (touches.push(`isFile ${p}`), files.has(p)),
+    }
+    return { probe, touches }
+  }
+
+  it("uma ferramenta que não edita não toca o disco", () => {
+    const { probe, touches } = repository()
+    const wired = guard({ probe, rules: new RulesReader(probe), env: {} }, "/w")
+    for (const tool of ["read", "bash", "grep", "glob", "webfetch"]) wired.tool({ tool, sessionID: "s", input: { filePath: "/w/a.md", content: "x" } })
+    expect(touches).toEqual([])
+  })
+
+  it("uma edição quieta não lê o arquivo editado nem a configuração", () => {
+    const { probe, touches } = repository()
+    const env = { probe, rules: new RulesReader(probe), env: {} }
+    const calls = [
+      { filePath: "/w/src/a.ts", content: "export const a = 1\n" },
+      { filePath: "/w/docs/b.md", oldString: "x", newString: "y" },
+      { filePath: "/w/.specs/plans/7.md", content: "x" },
+    ]
+    for (const input of calls.slice(0, 2)) expect(verdict(judgeEditContent(env, changesOf(input), "/w")).decision).toBe("allow")
+    const reads = touches.filter((touch) => touch.startsWith("read "))
+    expect(reads).toEqual([`read ${join("/w", RELATIVE)}`])
+    judgeEditContent(env, changesOf(calls[2]), "/w")
+    expect(touches.some((touch) => touch.endsWith("quenching.json") && touch.startsWith("read "))).toBe(true)
+  })
+
+  it("cada padrão do rules.json compila no JavaScript", () => {
+    const all = [edits.fork, edits.haiku, edits.leak.exempt, ...Object.values(edits.leak.patterns)] as Array<{ source: string; flags: string }>
+    for (const item of all) expect(() => new RegExp(item.source, item.flags), item.source).not.toThrow()
+    expect(Object.keys(edits.leak.patterns).length).toBeGreaterThan(5)
   })
 })

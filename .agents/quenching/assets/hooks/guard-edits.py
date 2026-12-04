@@ -20,7 +20,8 @@ sibling worktrees. Reasons name only the root-relative path.
 It also warns, without blocking, when a `Write` lands outside the session's root, outside any
 repository and outside a scratchpad: the constant message cites `ephemeral-writes.md`.
 
-Reads Claude's `tool_input` and Copilot's `toolArgs` (an object or JSON text). Runs under Claude
+Reads Claude's `tool_input` and Copilot's `toolArgs` (an object or JSON text); a patch comes as the
+whole argument, or under `input`, `patch` or OpenCode's `patchText`. Runs under Claude
 Code and the GitHub Copilot harness; a harness that ignores the matcher reaches the body with every
 tool, so a call to a tool that does not edit is let through. Fails open: unparseable input or any
 crash prints `{}`.
@@ -126,7 +127,7 @@ def _change_of(args: dict) -> dict:
 
 def changes_of(args: dict) -> list[tuple[str, dict]]:
     """`(path, change)` for every file the call writes."""
-    patch = _first(args, ("input", "patch"))
+    patch = _first(args, ("input", "patch", "patchText"))
     if patch is not None and "*** " in patch:
         return _patch_changes(patch)
     path = _first(args, PATH_KEYS)

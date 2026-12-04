@@ -139,6 +139,11 @@ class GuardEdits(unittest.TestCase):
         self.reason(self.run_raw(json.dumps({"toolName": "apply_patch", "toolArgs": patch,
                                              "cwd": str(self.root)})))
 
+    def test_an_opencode_patch_under_patch_text_is_judged(self):
+        patch = (f"*** Begin Patch\n*** Add File: {self.root / 'quenching/skills/quenching-specs/SKILL.md'}\n"
+                 "+---\n+context: fork\n+---\n*** End Patch")
+        self.assertIn("context: fork", self.reason(self.call("apply_patch", patchText=patch)))
+
     def test_a_tool_that_does_not_edit_passes(self):
         generated = str(self.root / ".claude/rules/context-fork.md")
         self.assertEqual({}, self.call("Read", file_path=generated))
