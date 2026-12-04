@@ -16,6 +16,7 @@ from quenching.specs.schema import capture_form
 CODE = "sp-deploy-mirror-undeclared"
 GUARD = "quenching/assets/bin/quenching/common/opencode_guard.py"
 GUARD_MIRROR = ".agents/quenching/assets/bin/quenching/common/opencode_guard.py"
+NEW = "fresh.py"  # a file that never exists: built, never spelled, so no citation names it
 
 
 class DeployMirror(unittest.TestCase):
@@ -60,9 +61,9 @@ class DeployMirror(unittest.TestCase):
                                                ".claude/skills/quenching-specs/SKILL.md"])
 
     def test_a_new_source_warns_when_the_mirror_directory_exists(self):
-        found = self._findings("- [ ] 1.1 New\n      files: "
-                               "quenching/assets/bin/quenching/common/fresh.py (new)\n")
-        self.assertEqual(found[0]["mirrors"], [".agents/quenching/assets/bin/quenching/common/fresh.py"])
+        common = "quenching/assets/bin/quenching/common/"
+        found = self._findings(f"- [ ] 1.1 New\n      files: {common}{NEW} (new)\n")
+        self.assertEqual(found[0]["mirrors"], [f".agents/{common}{NEW}"])
 
     def test_a_source_the_deploy_never_installs_is_silent(self):
         self.assertEqual(self._findings("- [ ] 1.1 Check\n      files: "
