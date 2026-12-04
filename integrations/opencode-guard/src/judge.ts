@@ -85,7 +85,8 @@ function gitSettings(env: Env, directory: string | null): Section {
 // --- as regras de git -------------------------------------------------------------------------
 
 // `--force`/`-f`, mesmo ao lado de `--force-with-lease` (o git deixa vencer), `--mirror` (força
-// todas as refs) ou um refspec `+`.
+// todas as refs) ou um refspec `+`; uma abreviação que o git pode resolver para `--force` (`--for`,
+// `--forc`) ou `--mirror` (`--m` .. `--mirro`) conta como a opção.
 export function forcesPush(args: string[]): boolean {
   let forced = false
   let skip = false
@@ -97,7 +98,7 @@ export function forcesPush(args: string[]): boolean {
       forced = forced || arg.startsWith("+")
     } else if (arg === "--") {
       positional = true
-    } else if (arg === "--force" || arg === "--mirror") {
+    } else if ((arg.length >= 5 && "--force".startsWith(arg)) || (arg.length >= 3 && "--mirror".startsWith(arg))) {
       forced = true
     } else if (["-o", "--push-option", "--repo", "--receive-pack", "--exec"].includes(arg)) {
       skip = true
