@@ -1,8 +1,8 @@
 """Whether the OpenCode `quenching-guard` plugin is configured, for `cq doctor` and `cq deploy`.
 
 OpenCode does not run the hooks of `.claude/settings.json`: only the plugin refuses there, and it is
-not always installed. This reads the project and the global OpenCode configuration and names the
-guards a session without it lacks. Report only: nothing here installs the plugin or writes a file.
+not always installed. This reads the project and the global OpenCode configuration and plugin
+directories and names the guards a session without it lacks. Report only: nothing here installs the plugin or writes a file.
 """
 from __future__ import annotations
 
@@ -55,6 +55,17 @@ def _githooks(root: str) -> bool | None:
     return done.stdout.strip().rstrip("/") == GITHOOKS
 
 
+def _plugin_dirs(root: str, env: dict) -> list[str]:
+    """The directories OpenCode loads plugin files from: the project's `.opencode/plugins/`, the
+    global `$XDG_CONFIG_HOME/opencode/plugins/` (default `~/.config/opencode/plugins/`) and
+    `$OPENCODE_CONFIG_DIR/plugins/`."""
+    home = env.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    dirs = [os.path.join(root, PLUGIN_DIR), os.path.join(home, "opencode", "plugins")]
+    if env.get("OPENCODE_CONFIG_DIR"):
+        dirs.append(os.path.join(env["OPENCODE_CONFIG_DIR"], "plugins"))
+    return dirs
+
+
 def guard_report(root: str, env: dict | None = None, *,
                  harnesses: list[str] | None = None) -> dict | None:
     """`{installed, source, checked, unreadable, missing, githooks}` when the `opencode` harness is
@@ -64,8 +75,9 @@ def guard_report(root: str, env: dict | None = None, *,
     if "opencode" not in harnesses:
         return None
     from quenching.deploy.mcpfiles import global_config_paths
+    env = os.environ if env is None else env
     paths = [os.path.join(root, rel) for rel in PROJECT_FILES]
-    paths += global_config_paths(os.environ if env is None else env)
+    paths += global_config_paths(env)
     checked, unreadable, source = [], [], None
     for path in paths:
         if not os.path.isfile(path):
@@ -79,12 +91,15 @@ def guard_report(root: str, env: dict | None = None, *,
             continue
         if source is None and any(n in e for e in _entries(document) for n in NAMES):
             source = path
-    plugin_dir = os.path.join(root, PLUGIN_DIR)
-    if source is None and os.path.isdir(plugin_dir):
-        for name in sorted(os.listdir(plugin_dir)):
-            if any(n in name for n in NAMES):
-                source = os.path.join(plugin_dir, name)
-                break
+    for plugin_dir in _plugin_dirs(root, env):
+        try:
+            names = sorted(os.listdir(plugin_dir))
+        except OSError:
+            continue
+        checked.append(plugin_dir)
+        match = next((name for name in names if any(n in name for n in NAMES)), None)
+        if source is None and match is not None:
+            source = os.path.join(plugin_dir, match)
     installed = source is not None
     return {"installed": installed, "source": source, "checked": checked,
             "unreadable": unreadable, "missing": [] if installed else list(MISSING),

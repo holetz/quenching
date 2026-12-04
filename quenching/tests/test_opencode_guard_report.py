@@ -81,6 +81,31 @@ class GuardReport(_Repo):
         (plugins / "quenching-guard.ts").write_text("", encoding="utf-8")
         self.assertTrue(self.report(harnesses=["opencode"])["installed"])
 
+    def test_a_plugin_in_the_global_plugin_dir_counts(self):
+        plugins = self.config / "opencode" / "plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "quenching-guard.ts").write_text("", encoding="utf-8")
+        report = self.report(harnesses=["opencode"])
+        self.assertTrue(report["installed"])
+        self.assertEqual(str(plugins / "quenching-guard.ts"), report["source"])
+        self.assertIn(str(plugins), report["checked"])
+
+    def test_a_plugin_package_in_the_opencode_config_dir_counts(self):
+        custom = self.root.parent / "custom-config"
+        (custom / "plugins" / "opencode-guard").mkdir(parents=True)
+        self.env["OPENCODE_CONFIG_DIR"] = str(custom)
+        report = self.report(harnesses=["opencode"])
+        self.assertTrue(report["installed"])
+        self.assertEqual(str(custom / "plugins" / "opencode-guard"), report["source"])
+
+    def test_a_global_plugin_dir_without_the_guard_is_named_where_it_looked(self):
+        plugins = self.config / "opencode" / "plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "other.ts").write_text("", encoding="utf-8")
+        report = self.report(harnesses=["opencode"])
+        self.assertFalse(report["installed"])
+        self.assertIn(str(plugins), opencode_guard.guard_line(report))
+
     def test_absent_names_the_missing_guards_and_the_githooks(self):
         self.manifest(["opencode"])
         (self.root / "opencode.json").write_text(json.dumps({"plugins": ["other"]}),
