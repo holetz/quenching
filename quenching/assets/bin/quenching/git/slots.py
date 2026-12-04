@@ -120,7 +120,7 @@ OPENCODE_SEGMENT = "/opencode/worktree/"
 
 
 def harness_kind(path: str) -> str | None:
-    """`"opencode"` for a worktree OpenCode's native `worktree_create` cut — it lives under its data
+    """`"opencode"` for a worktree OpenCode's native worktree tool cut — it lives under its data
     directory, `<data>/opencode/worktree/<hash>/<name>` — else None. A string test on what `git
     worktree list` already returned: no process. Without the `quenching-guard` plugin nothing
     refuses that tool, so `slots` and `stale` name the worktree and how to migrate it instead."""
@@ -338,6 +338,7 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
         if slot["state"] == "free" and _claim(cwd, slot["path"], slot["locked"], reason):
             if _dirty(slot["path"]) is False:
                 slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
+                slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
             _unlock(cwd, slot["path"])
     failure = None
@@ -378,6 +379,7 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 # The previous spec's handoff goes to the primary checkout, never left for the
                 # next spec and never discarded.
                 slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
+                slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
     return None, False, failure
 
@@ -474,6 +476,7 @@ def acquire(args) -> int:
                "branch": args.branch, "base": args.base, "start": start, "startSha": base_sha,
                "lock": reason, "freed": freed,
                "handoff": slot.get("handoff", []),
+               "bootstrapCleared": slot.get("bootstrap", []),
                "paths": results or [],
                "linkRefusal": link_refusal, "setup": setup, "eolDrift": drift}
     if stamp:
@@ -482,6 +485,7 @@ def acquire(args) -> int:
              f"branch: {args.branch} from {start} ({base_sha[:12]})"]
     human += [f"freed: {f['path']} (merged {f['branch']})" for f in freed]
     human += [f"handoff moved: {h['from']} -> {h['to']}" for h in slot.get("handoff", [])]
+    human += [f"bootstrap cleared: {rel}" for rel in slot.get("bootstrap", [])]
     human += _link_lines(results or [])
     if link_refusal:
         human.append(f"link refused: {link_refusal.get('message')}")
@@ -515,6 +519,25 @@ def _ignored_left(path: str, primary: str) -> list[str] | None:
         return None
     rules = declared_regenerable(load_config(primary))
     return [e for e in undeclared(path, ignored, rules) if not _collected(e)]
+
+
+def _clear_bootstrap(path: str) -> list[str]:
+    """Delete the per-user bootstrap files `cq deploy` generated in the slot's ignored
+    `.quenching/bootstrap/`: a previous branch's copy reads as drift to `cq deploy --check`, while
+    an absent one does not, and `cq deploy --write` regenerates it. Only those regular files, and
+    the folder only once empty."""
+    from quenching.deploy.bootstrap import DIR, FILES
+
+    cleared = []
+    for rel in FILES:
+        target = os.path.join(path, *rel.split("/"))
+        if os.path.isfile(target) and not _is_link(target):
+            os.remove(target)
+            cleared.append(rel)
+    folder = os.path.join(path, *DIR.split("/"))
+    if cleared and os.path.isdir(folder) and not _is_link(folder) and not os.listdir(folder):
+        os.rmdir(folder)
+    return cleared
 
 
 def _move_handoffs(path: str, primary: str) -> list[dict]:

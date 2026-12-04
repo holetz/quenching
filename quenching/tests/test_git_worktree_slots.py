@@ -313,6 +313,57 @@ class TheCeiling(SlotRepo):
         self.assertEqual(target.read_text(encoding="utf-8"), "slot\n")
         self.assertFalse(pathlib.Path(got["path"], ".quenching", "handoff").exists())
 
+    def _leave_bootstrap(self, path):
+        info = _git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip()
+        with open(info, "a", encoding="utf-8") as fh:
+            fh.write(".quenching/\n")
+        folder = pathlib.Path(path, ".quenching", "bootstrap")
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in ("bootstrap.py", "bootstrap.sh", "bootstrap.cmd"):
+            (folder / name).write_text("stale\n", encoding="utf-8")
+        return folder
+
+    def test_a_new_slot_clears_no_bootstrap(self):
+        code, out = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["bootstrapCleared"], [])
+
+    def test_a_reused_free_slot_drops_the_stale_generated_bootstrap(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        folder = self._leave_bootstrap(got["path"])
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["path"], got["path"])
+        self.assertEqual(sorted(out["bootstrapCleared"]),
+                         [".quenching/bootstrap/bootstrap.cmd", ".quenching/bootstrap/bootstrap.py",
+                          ".quenching/bootstrap/bootstrap.sh"])
+        self.assertFalse(folder.exists())
+
+    def test_only_the_generated_bootstrap_files_are_dropped(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        folder = self._leave_bootstrap(got["path"])
+        (folder / "notes.txt").write_text("mine\n", encoding="utf-8")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(out["bootstrapCleared"]), 3)
+        self.assertEqual([p.name for p in folder.iterdir()], ["notes.txt"])
+
+    def test_a_reused_merged_holder_drops_the_stale_generated_bootstrap(self):
+        for n in range(1, 4):
+            _code, got = self.run_verb("acquire", branch=f"plan/{n}-x")
+            if n == 1:
+                first = got["path"]
+                _git(first, "commit", "-q", "--allow-empty", "-m", "work")
+        folder = self._leave_bootstrap(first)
+        _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        code, out = self.run_verb("acquire", branch="plan/9-new")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["path"], first)
+        self.assertEqual(len(out["bootstrapCleared"]), 3)
+        self.assertFalse(folder.exists())
+
     def _fill_with_merged_first(self):
         for n in range(1, 4):
             _code, got = self.run_verb("acquire", branch=f"plan/{n}-x")
