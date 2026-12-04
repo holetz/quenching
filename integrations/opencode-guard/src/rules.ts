@@ -12,6 +12,8 @@ export interface Rules {
   readonly constants: Section
   readonly git: Section
   readonly generated: Section
+  /** O que o `guard-edits` recusa pelo conteúdo: caminhos, expressões e padrões de vazamento. */
+  readonly edits: Section
 }
 
 interface Entry {
@@ -86,6 +88,7 @@ export class RulesReader {
         constants: section(document, "constants"),
         git: section(document, "git"),
         generated: section(document, "generated"),
+        edits: section(document, "edits"),
       }
     } catch {
       return null

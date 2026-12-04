@@ -1,5 +1,5 @@
 """The shared conformance corpus: every case of `fixtures/hooks/cases.json` (an input event and the
-`rules.json` it runs under, then the expected decision) runs through the Python hook body. The
+`rules.json` it runs under, the files it finds already written, then the expected decision) runs through the Python hook body. The
 TypeScript engine runs the same file, so the two cannot diverge."""
 
 import importlib.util
@@ -71,6 +71,9 @@ class Corpus(unittest.TestCase):
                     (root / ".git").mkdir()
                     (root / ".git" / "HEAD").write_text(f"ref: refs/heads/{case['branch']}\n")
                     install(root, git=case.get("git"))
+                    for rel, content in case.get("files", {}).items():
+                        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                        (root / rel).write_text(content, encoding="utf-8")
                     decision, text = run(case, root)
                 expected = case["expect"]
                 self.assertEqual(expected["decision"], decision, text)

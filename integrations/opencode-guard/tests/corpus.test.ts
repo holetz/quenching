@@ -4,7 +4,9 @@ import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import { disk } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
-import { judgeCoauthor, judgeCommitMessage, judgeProtect, judgeShell, verdict } from "../src/judge.ts"
+import {
+  changesOf, judgeCoauthor, judgeCommitMessage, judgeEdit, judgeEditContent, judgeProtect, judgeShell, verdict,
+} from "../src/judge.ts"
 
 const HERE = new URL(".", import.meta.url).pathname
 const REPO = join(HERE, "..", "..", "..")
@@ -18,6 +20,7 @@ interface Case {
   body: string
   branch: string
   git: Record<string, unknown>
+  files?: Record<string, string>
   event: Record<string, any>
   expect: { decision: string; contains?: string }
 }
@@ -28,8 +31,12 @@ function run(item: Case, index: number): { decision: string; text: string } {
   writeFileSync(join(root, ".git", "HEAD"), `ref: refs/heads/${item.branch}\n`)
   mkdirSync(join(root, RELATIVE, ".."), { recursive: true })
   writeFileSync(join(root, RELATIVE), JSON.stringify({
-    version: 1, constants: shipped.constants, git: item.git, generated: { prefixes: [], files: [] },
+    version: 1, constants: shipped.constants, edits: shipped.edits, git: item.git, generated: { prefixes: [], files: [] },
   }))
+  for (const [rel, content] of Object.entries(item.files ?? {})) {
+    mkdirSync(join(root, rel, ".."), { recursive: true })
+    writeFileSync(join(root, rel), content)
+  }
   // Sem nenhuma opt-out herdada do ambiente de quem roda o teste.
   const env = { probe: disk, rules: new RulesReader(disk), env: {} }
   const event = JSON.parse(JSON.stringify(item.event).replaceAll("$ROOT", root.replaceAll("\\", "\\\\")))
@@ -40,6 +47,12 @@ function run(item: Case, index: number): { decision: string; text: string } {
       return verdictOf(judgeProtect(env, root, event.mode, event.lines ?? ""))
     case "deny-claude-coauthor":
       return verdict(judgeCoauthor(env, event.tool_input.command, event.cwd))
+    case "guard-edits": {
+      const changes = changesOf(event.tool_input)
+      const paths = changes.map(([path]) => path)
+      const edit = judgeEdit(env, paths, event.cwd)
+      return verdict(edit.deny.length ? edit : judgeEditContent(env, changes, event.cwd))
+    }
     default:
       return verdict(judgeShell(env, event.tool_input.command, event.cwd))
   }
