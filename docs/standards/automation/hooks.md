@@ -188,11 +188,16 @@ starts no process here either**. On `.agents/quenching/bin/cq deploy --check` th
 `"if": "Bash(*cq deploy *)"` wrote the command to its marker and the log reads
 `Hooks: PostToolUse:Bash [cat >> "$CLAUDE_PROJECT_DIR"/marker-deploy.jsonl; …] finished with status 0`;
 the one with none ran on every call. The full `settings.json`, prompts and log lines are in spec
-2321 `## Validation`. With the rules this repository declares for `pending` (`Bash(*cq deploy *)`,
+2321 `## Validation`. With the rules 2321 declared for `pending` (`Bash(*cq deploy *)`,
 `Bash(*scripts.toolchain.test*)`, `Bash(*verify_repo.sh*)`), `cd <repo> && python3
 quenching/assets/bin/cq deploy --target . --write`, `.agents/quenching/bin/cq deploy --check`,
 `QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` and `python3 -m scripts.toolchain.test
 --affected` each matched its rule, and `ls`, `git status --short` and `echo cq deploy` matched none.
+Spec 2327 replaced the deploy rule with `Bash(*cq*deploy*--write*)`: the literal space missed
+`cq.cmd deploy`, a doubled space and a tab, all of which the body clears, and the `Stop` then
+charged a deploy already done. With no literal space the rule matches every launcher and spacing
+the body's `DEPLOYED` accepts, and `--write` still keeps `cq deploy --check` and `echo cq deploy`
+out (`quenching/tests/test_pending_hook.py`, `fnmatch` standing in for the harness wildcard).
 `PostToolUse` fires only when the command succeeded, so a failed command reaches no handler at all.
 
 **The cost it would save** is one dispatcher run per shell call: **median 70 ms** (min 50, max 91,
@@ -301,7 +306,7 @@ and `gate-pending` (any edit) on `PostToolUse` of Edit/Write, clears them when t
 code is read), and `Stop` blocks **once**: it deletes the markers as it blocks and answers `{}` under
 `stop_hook_active`, so the turn after the reminder is never blocked again. The quiet path costs one
 `os.path.exists` per marker. Its `PostToolUse` is declared twice: Edit/Write and PowerShell with no
-`if`, and Bash with one `if` rule per command form it clears — `Bash(*cq deploy *)`,
+`if`, and Bash with one `if` rule per command form it clears — `Bash(*cq*deploy*--write*)`,
 `Bash(*scripts.toolchain.test*)` and `Bash(*verify_repo.sh*)` — so any other Bash call starts no
 process. The rules only save cost: the body still matches the command itself, so a harness that
 ignores `if` gets the same result, and the PowerShell tool, never measured, keeps the unfiltered

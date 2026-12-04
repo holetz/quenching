@@ -66,7 +66,7 @@
           "event": "PostToolUse",
           "matcher": "Bash",
           "if": [
-            "Bash(*cq deploy *)",
+            "Bash(*cq*deploy*--write*)",
             "Bash(*scripts.toolchain.test*)",
             "Bash(*verify_repo.sh*)"
           ]
