@@ -82,8 +82,8 @@ teach nothing, and that is the correct result.
 
 ## Closing the step
 
-The step's last action, every run, zero candidates included — each declined candidate already has
-its `specs_write(verb="discover", text="declined: <candidate> — <reason>")` line:
+Each declined candidate gets one `specs_write(verb="discover", text="declined: <candidate> —
+<reason>")` line; then the step's last action, every run, zero candidates included:
 
 ```text
 specs_write(verb="record", spec=<id>, name="swept", fields={"captured": "<ids, comma-separated, or none>", "declined": "<count>", "date": "<today>"})
