@@ -430,6 +430,32 @@ class CallRoot(unittest.TestCase):
                                    capture_output=True, text=True).stdout
         self.assertIn("quenching-specs: 7", described)
 
+    def test_the_commit_leak_gate_judges_the_index_of_each_call(self):
+        # Spec 2306: the staged scan never repeats a finding the index no longer holds, across two
+        # calls of the same server process on a linked worktree. The BOM is built at run time.
+        hooks = pathlib.Path(self._tmp.name, "hooks")
+        hooks.mkdir()
+        hook = hooks / "pre-commit"
+        hook.write_text('#!/usr/bin/env bash\nset -e\nROOT="$(git rev-parse --show-toplevel)"\n'
+                        f'"{sys.executable}" "{CQ}" security leak --staged --generic-only '
+                        '--root "$ROOT"\n', encoding="utf-8")
+        hook.chmod(0o755)
+        subprocess.run(["git", "-C", self.root, "config", "core.hooksPath", str(hooks)], check=True)
+        tree = os.path.join(self._tmp.name, "wt")
+        subprocess.run(["git", "-C", self.root, "worktree", "add", "-q", "-b", "work", tree],
+                       check=True)
+        source = pathlib.Path(tree, "rules.ts")
+        source.write_text("const a = 1\nconst b = \"x\ufeffy\"\n", encoding="utf-8")
+        subprocess.run(["git", "-C", tree, "add", "rules.ts"], check=True)
+        payload, failed = catalog.call("git_commit", {"subject": "first", "root": tree}, self.root)
+        self.assertTrue(failed, payload)
+        self.assertIn("rules.ts:2: [hidden-unicode]", payload["message"])
+        source.write_text("const a = 1\nconst b = \"xy\"\n", encoding="utf-8")
+        subprocess.run(["git", "-C", tree, "add", "rules.ts"], check=True)
+        payload, failed = catalog.call("git_commit", {"subject": "second", "root": tree}, self.root)
+        self.assertFalse(failed, payload)
+        self.assertEqual(payload["subject"], "second")
+
     def test_a_root_that_names_no_directory_is_refused_before_the_verb_runs(self):
         held = os.getcwd()
         for bad in ("missing", "-x", "a\nb", "", 3):
