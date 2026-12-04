@@ -18,7 +18,6 @@ from quenching.common.config import repository_document
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
 from quenching.common.version import VERSION
 from quenching.deploy import mcpfiles
-from quenching.deploy import rules as deploy_rules
 from quenching.deploy import settings as claude_settings
 from quenching.deploy import tree as deploy_tree
 
@@ -329,10 +328,9 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
     `recorded` (`--check`) hands back what the last deploy decided instead of deriving it: the
     patterns name that machine's checkout and the depth its global config, so another clone of a
     committed `opencode.json` is not drift."""
-    # The deny follows the repository's own key, never the deploying machine, so it is derived
-    # fresh even when the rest is reused from the record.
-    guarded = deploy_rules.git_settings(target).get("worktreeGuard") is True
-    deny = [mcpfiles.WORKTREE_TOOL] if guarded else []
+    # No permission key refuses `worktree_create` (OpenCode v2.4.4), so nothing is denied; a
+    # recorded deny of an earlier deploy is stripped before this merge and not written again.
+    deny: list[str] = []
     if recorded is not None:
         return {"subagentDepth": recorded.get("subagentDepth"),
                 "externalDirectory": list(recorded.get("externalDirectory") or []),
