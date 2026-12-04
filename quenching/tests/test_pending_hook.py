@@ -55,7 +55,7 @@ class Pending(unittest.TestCase):
         self.shell("python3 -m scripts.toolchain.test --affected")
         self.assertFalse(self.marker("gate-pending"))
 
-    def test_the_declared_bash_rules_cover_every_command_the_body_clears(self):
+    def declared_rules(self):
         bodies = json.loads((REPO / ".agents/quenching.json").read_text(encoding="utf-8"))
         declared = [b for b in bodies["shared"]["dispatch"]["bodies"]
                     if b["path"] == "scripts/hooks/pending.py" and b["event"] == "PostToolUse"]
@@ -63,10 +63,45 @@ class Pending(unittest.TestCase):
         self.assertEqual(["Bash"], [b["matcher"] for b in shell], declared)
         # `fnmatch` stands in for the harness's `*` wildcard over the whole (sub)command.
         patterns = [rule[len("Bash("):-1] for rule in shell[0]["if"]]
+        return lambda command: any(fnmatch.fnmatchcase(command, p) for p in patterns)
 
-        def matches(command):
-            return any(fnmatch.fnmatchcase(command, pattern) for pattern in patterns)
+    def test_the_deploy_rule_covers_every_launcher_and_spacing_the_body_clears(self):
+        matches = self.declared_rules()
+        launchers = ("cq", "cq.cmd", ".agents/quenching/bin/cq", ".agents/quenching/bin/cq.cmd",
+                     "python3 quenching/assets/bin/cq", "py -3 .agents/quenching/bin/cq")
+        gaps = (" ", "  ", "\t", " --root . ")
+        tails = (" --write", " --target . --write", "\t--write")
+        for launcher in launchers:
+            for gap in gaps:
+                for tail in tails:
+                    command = f"{launcher}{gap}deploy{tail}"
+                    with self.subTest(command=command):
+                        self.assertTrue(pending.DEPLOYED.search(command))
+                        self.assertTrue(matches(command))
+        for command in ("cq deploy --check", "cq.cmd deploy --target . --check"):
+            with self.subTest(command=command):
+                self.assertFalse(pending.DEPLOYED.search(command))
+                self.assertFalse(matches(command))
 
+    def test_stop_no_longer_charges_a_deploy_done_through_any_launcher(self):
+        matches = self.declared_rules()
+
+        def harness(command):  # the body runs only when a declared rule matches
+            if matches(command):
+                self.shell(command)
+
+        for command in (".agents/quenching/bin/cq.cmd deploy --target . --write",
+                        "cq.cmd deploy --write",
+                        "python3 quenching/assets/bin/cq  deploy --target . --write",
+                        "cq deploy\t--write"):
+            with self.subTest(command=command):
+                self.edit("quenching", "skills", "x", "SKILL.md")
+                harness(command)
+                harness("python3 -m scripts.toolchain.test --affected")
+                self.assertEqual({}, self.call("Stop"))
+
+    def test_the_declared_bash_rules_cover_every_command_the_body_clears(self):
+        matches = self.declared_rules()
         for command in ("python3 quenching/assets/bin/cq deploy --target . --write",
                         ".agents/quenching/bin/cq deploy --write",
                         "cd /x && cq deploy --target . --write",
