@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-03
+timestamp: 2026-12-04
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); lineage in ADR 0004
@@ -179,6 +179,17 @@ The handler with `"if": "Bash(git *)"` left no marker and the log reads
 process**. The handler with `"if": "Bash(echo *)"`, the one with none, the exec form and the
 `mcp_tool` one all ran.
 
+**Measured on `PostToolUse` too** (2026-12-04, CLI 2.1.336, Linux, spec 2321). A throwaway project
+declared `PostToolUse` `Bash` handlers, each appending a marker, and ran `claude -p` with
+`--setting-sources project --debug-file <log>`. The handler with a non-matching `if` left no marker
+and the log reads `Skipping hook due to if condition "…" not matching`; the matching one and the one
+with none ran. With the rules this repository declares for `pending` (`Bash(*cq deploy *)`,
+`Bash(*scripts.toolchain.test*)`, `Bash(*verify_repo.sh*)`), `cd <repo> && python3
+quenching/assets/bin/cq deploy --target . --write`, `.agents/quenching/bin/cq deploy --check`,
+`QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` and `python3 -m scripts.toolchain.test
+--affected` each matched its rule, and `ls`, `git status --short` and `echo cq deploy` matched none.
+`PostToolUse` fires only when the command succeeded, so a failed command reaches no handler at all.
+
 **The cost it would save** is one dispatcher run per shell call: **median 70 ms** (min 50, max 91,
 30 runs, Linux, Python 3.12.3) for an event neither body acts on. Reproduce from the repository
 root; the key is `median_ms`:
@@ -244,8 +255,8 @@ answer.
 as `Bash(git *)`). Claude Code takes exactly one rule per handler and starts no process for a
 handler whose rule does not match, so a body declares the calls it has something to say about and
 every other call pays nothing. A rule holding `$`, a backtick, `%`, `!`, a double quote or a line
-break is refused, and so is `if` outside `PreToolUse`: on `SessionStart` a handler carrying it never
-runs. The filter is best-effort and saves cost, it is not a boundary: Claude Code matches each
+break is refused, and so is `if` on any event but `PreToolUse` and `PostToolUse`, the two where the
+skip was measured (below): on `SessionStart` a handler carrying it never runs. The filter is best-effort and saves cost, it is not a boundary: Claude Code matches each
 subcommand and runs the handler anyway on a command it cannot split, but a program invoked in a
 form no rule names (`/usr/bin/git commit`, `bash -c "git commit …"`) reaches no body. A command that
 matches two rules starts two processes, whose identical denies the harness combines. A body whose
@@ -284,7 +295,12 @@ and `gate-pending` (any edit) on `PostToolUse` of Edit/Write, clears them when t
 `cq deploy … --write` or a test lane (`PostToolUse` of the shell fires only on success, so no exit
 code is read), and `Stop` blocks **once**: it deletes the markers as it blocks and answers `{}` under
 `stop_hook_active`, so the turn after the reminder is never blocked again. The quiet path costs one
-`os.path.exists` per marker. Shipped with `quenching-specs`: `spec-pointer` shares the
+`os.path.exists` per marker. Its `PostToolUse` is declared twice: Edit/Write and PowerShell with no
+`if`, and Bash with one `if` rule per command form it clears — `Bash(*cq deploy *)`,
+`Bash(*scripts.toolchain.test*)` and `Bash(*verify_repo.sh*)` — so any other Bash call starts no
+process. The rules only save cost: the body still matches the command itself, so a harness that
+ignores `if` gets the same result, and the PowerShell tool, never measured, keeps the unfiltered
+handler. Shipped with `quenching-specs`: `spec-pointer` shares the
 `SessionStart` pair of `adopt-worktree` and, on `source: compact` only, reads `.git/HEAD` and answers
 a constant pointer to `cq specs status <id>` for a `plan/<id>-…` branch (`{}` elsewhere);
 `report-check` runs on `SubagentStop` of the spec runner and verifier and, when the event carries
