@@ -244,6 +244,25 @@ class TheCeiling(SlotRepo):
         self.assertEqual(len(view["slots"]), 1)
         self.assertEqual(len(view["others"]), 3)
 
+    def test_an_opencode_worktree_is_named_with_how_to_migrate_it(self):
+        native = os.path.join(self.base, "opencode", "worktree", "abc123", "brave-fox")
+        os.makedirs(os.path.dirname(native))
+        _git(self.main, "worktree", "add", "-q", "--detach", native)
+        _git(self.main, "worktree", "add", "-q", "-b", "legacy-x",
+             os.path.join(self.base, "repo-legacy-x"))
+        code, out = self.run_verb("slots")
+        self.assertEqual(code, 0, out)
+        by_kind = {o["kind"]: o for o in out["others"]}
+        self.assertEqual(set(by_kind), {"opencode", "legacy"})
+        self.assertIsNone(by_kind["opencode"]["branch"])
+        self.assertIn("cq git worktree acquire --branch", by_kind["opencode"]["migrate"])
+        self.assertIn(by_kind["opencode"]["path"], by_kind["opencode"]["migrate"])
+        self.assertNotIn("migrate", by_kind["legacy"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            slots.slots(_args(json=False))
+        self.assertIn("migrate: commit the work on a branch there", buf.getvalue())
+
     def test_at_the_ceiling_a_merged_clean_holder_is_freed(self):
         for n in range(1, 4):
             _code, got = self.run_verb("acquire", branch=f"plan/{n}-x")

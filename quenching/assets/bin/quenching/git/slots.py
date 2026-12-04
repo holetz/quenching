@@ -116,6 +116,25 @@ def is_outside_pool(primary: str, path: str) -> bool:
     return not (real == harness or real.startswith(harness + os.sep))
 
 
+OPENCODE_SEGMENT = "/opencode/worktree/"
+
+
+def harness_kind(path: str) -> str | None:
+    """`"opencode"` for a worktree OpenCode's native `worktree_create` cut — it lives under its data
+    directory, `<data>/opencode/worktree/<hash>/<name>` — else None. A string test on what `git
+    worktree list` already returned: no process. Without the `quenching-guard` plugin nothing
+    refuses that tool, so `slots` and `stale` name the worktree and how to migrate it instead."""
+    return "opencode" if OPENCODE_SEGMENT in path.replace(os.sep, "/") else None
+
+
+def migrate_hint(path: str) -> str:
+    """How to move the work of an OpenCode worktree into a slot; `<branch>` and `<base>` are the
+    caller's to fill, so the hint resolves nothing."""
+    return (f"commit the work on a branch there, `git -C {path} switch --detach`, then "
+            "`cq git worktree acquire --branch <branch> --base <base>`; cleanup collects it "
+            "once clean and merged")
+
+
 def parse_reason(reason: str | None) -> dict | None:
     """`{spec, session, host, date}` of a quenching lock reason, or None for any other lock."""
     if not reason or not reason.startswith(REASON_PREFIX):
@@ -152,9 +171,7 @@ def survey(cwd: str) -> dict:
                           "state": "free" if free else "held",
                           "holder": None if free else parse_reason(tree["locked"])})
         else:
-            kind = ("opencode" if "/opencode/worktree/" in tree["path"].replace(os.sep, "/")
-                    else "legacy")
-            others.append({**tree, "kind": kind})
+            others.append({**tree, "kind": harness_kind(tree["path"]) or "legacy"})
     slots.sort(key=lambda s: s["n"])
     return {"primary": primary, "parent": parent, "slots": slots, "others": others,
             "name": os.path.basename(os.path.realpath(primary))}
@@ -728,7 +745,9 @@ def slots(args) -> int:
                "slots": [{"slot": s["n"], "path": s["path"], "state": s["state"],
                           "branch": s["branch"], "holder": s["holder"], "lock": s["locked"]}
                          for s in view["slots"]],
-               "others": [{"path": o["path"], "branch": o["branch"], "kind": o["kind"]}
+               "others": [{"path": o["path"], "branch": o["branch"], "kind": o["kind"],
+                           **({"migrate": migrate_hint(o["path"])}
+                              if o["kind"] == "opencode" else {})}
                           for o in view["others"]]}
     human = [f"slots: {payload['count']} of {cap['max']} ({len(held)} held, "
              f"{payload['free']} free; floor {cap['min']})"]
@@ -737,7 +756,9 @@ def slots(args) -> int:
         human.append(f"  slot {s['n']:<3} {s['state']:<5} {s['branch'] or '(detached)'}"
                      + (f"  — {who.get('spec')} · {who.get('session')} · {who.get('date')}"
                         if who else ""))
-    for o in view["others"]:
+    for o in payload["others"]:
         human.append(f"  {o['kind']:<9} {o['path']}  {o['branch'] or '(detached)'}  (not counted)")
+        if "migrate" in o:
+            human.append(f"    migrate: {o['migrate']}")
     emit(args.json, payload, "\n".join(human))
     return 0
