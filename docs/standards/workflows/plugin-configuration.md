@@ -337,7 +337,10 @@ compile, nothing is judged. The same hook reads `shared.git.subjectPatterns` to 
 `true` makes the `guard-shell` hook **deny** a raw `git worktree add` whose destination is not a
 `<repo>-slot-N` slot of the repository and any `--detach`, and makes the OpenCode `quenching-guard`
 plugin refuse the native `worktree_create` tool; absent or `false`, the same cases only warn, so a
-repository without the key already gets the signal without being blocked. A worktree cut that way has
+repository without the key already gets the signal without being blocked. For the native tool only
+the plugin refuses: no OpenCode permission key does (OpenCode v2.4.4), so the deploy writes none,
+and in a target without the plugin the path is to detect and collect that worktree (spec 2308),
+never to refuse it. A worktree cut that way has
 no slot lock, no `branch:` record and no `worktreeSetup`, which is why the message points at
 `/quenching-git branch`. A `.env*` copied out of the checkout is warned either way. What the hook
 reads and how is owned by [hooks.md](../automation/hooks.md), in its `guard-shell` entry.
