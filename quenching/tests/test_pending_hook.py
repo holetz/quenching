@@ -1,5 +1,6 @@
 """`scripts/hooks/pending.py` — deploy and gate markers, and the single `Stop` block."""
 
+import fnmatch
 import importlib.util
 import json
 import pathlib
@@ -53,6 +54,30 @@ class Pending(unittest.TestCase):
         self.assertTrue(self.marker("gate-pending"))
         self.shell("python3 -m scripts.toolchain.test --affected")
         self.assertFalse(self.marker("gate-pending"))
+
+    def test_the_declared_bash_rules_cover_every_command_the_body_clears(self):
+        bodies = json.loads((REPO / ".agents/quenching.json").read_text(encoding="utf-8"))
+        declared = [b for b in bodies["shared"]["dispatch"]["bodies"]
+                    if b["path"] == "scripts/hooks/pending.py" and b["event"] == "PostToolUse"]
+        shell = [b for b in declared if "Bash" in b["matcher"].split("|")]
+        self.assertEqual(["Bash"], [b["matcher"] for b in shell], declared)
+        # `fnmatch` stands in for the harness's `*` wildcard over the whole (sub)command.
+        patterns = [rule[len("Bash("):-1] for rule in shell[0]["if"]]
+
+        def matches(command):
+            return any(fnmatch.fnmatchcase(command, pattern) for pattern in patterns)
+
+        for command in ("python3 quenching/assets/bin/cq deploy --target . --write",
+                        ".agents/quenching/bin/cq deploy --write",
+                        "cd /x && cq deploy --target . --write",
+                        "python3 -m scripts.toolchain.test --affected",
+                        "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh"):
+            with self.subTest(command=command):
+                self.assertTrue(pending.DEPLOYED.search(command) or pending.TESTED.search(command))
+                self.assertTrue(matches(command))
+        for command in ("ls -la", "git status --short", "echo cq deploy", "python3 -m pytest"):
+            with self.subTest(command=command):
+                self.assertFalse(matches(command))
 
     def test_stop_blocks_once_and_with_stop_hook_active_answers_nothing(self):
         self.assertEqual({}, self.call("Stop"))

@@ -1,7 +1,9 @@
 """Pending-work reminders of this repository: the deploy and the gate left for the end of the turn.
 
-One body, declared in `shared.dispatch.bodies` for `PostToolUse` (Edit/Write and the shell) and
-`Stop`; it branches on `hook_event_name`. The state is two empty files under `.quenching/hooks/`,
+One body, declared in `shared.dispatch.bodies` for `PostToolUse` and `Stop`; it branches on
+`hook_event_name`. `PostToolUse` is declared twice: Edit/Write and PowerShell with no `if`, and Bash
+with an `if` per command form `DEPLOYED` and `TESTED` clear, so any other shell call starts no
+process. The `if` only saves cost: this body still checks the command itself. The state is two empty files under `.quenching/hooks/`,
 in the working tree the session edits:
 
 - `deploy-pending`: a source of the deployed surface (`quenching/skills|references|assets`) was

@@ -59,7 +59,17 @@
         {
           "path": "scripts/hooks/pending.py",
           "event": "PostToolUse",
-          "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell"
+          "matcher": "Edit|Write|MultiEdit|NotebookEdit|PowerShell"
+        },
+        {
+          "path": "scripts/hooks/pending.py",
+          "event": "PostToolUse",
+          "matcher": "Bash",
+          "if": [
+            "Bash(*cq deploy *)",
+            "Bash(*scripts.toolchain.test*)",
+            "Bash(*verify_repo.sh*)"
+          ]
         },
         {
           "path": "scripts/hooks/pending.py",
