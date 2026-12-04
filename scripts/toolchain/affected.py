@@ -6,7 +6,8 @@ break. It follows SAFRA's `scripts/toolchain/afetados.py`: a table maps each sou
 tests that cover it, each test's direct imports are read from the AST to catch cross-module use, and
 the diff is the merge base plus the working tree plus untracked files.
 The import graph inside the shipped package is also followed transitively: a test that reaches a
-changed module through another one is selected too.
+changed module through another one is selected too, and so is a test whose literals name a changed
+shipped `.py` (or a directory above it), because it reads the source as text and imports nothing.
 
 **Any doubt runs the whole suite.** That is a decision, never an error: a global file, a path no
 rule covers, a rule pointing at a test that no longer exists, an unresolvable base, a source change
@@ -29,6 +30,7 @@ import ast
 import dataclasses
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -356,6 +358,64 @@ def _tests_citing(root: pathlib.Path, needles: set[str]) -> set[str]:
     return found
 
 
+SOURCE_ANCHOR = "assets/bin/"
+_PATH_TOKEN = re.compile(r"[A-Za-z0-9_./-]+")
+
+
+def _source_targets(path: str) -> tuple[str, ...]:
+    """What a test may cite to read a shipped `.py` as text: the file, or a directory above it.
+
+    Relative to `assets/bin/`; the package root alone is left out, because a test reading the
+    whole tree is a sweep (`SWEEPS`), not a citation of this file.
+    """
+    if not path.endswith(".py") or not path.startswith(BIN_DIR + "/"):
+        return ()
+    parts = path[len(BIN_DIR) + 1:].split("/")
+    return ("/".join(parts), *("/".join(parts[:end]) for end in range(2, len(parts))))
+
+
+def _literal_chain(node: ast.AST) -> list[str | None]:
+    """The segments of a `/` chain or one string; a non-literal operand is None."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return [*_literal_chain(node.left), *_literal_chain(node.right)]
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    return [None]
+
+
+def _source_citations(text: str) -> set[str]:
+    """Every path under `assets/bin/` a test's literals name, as strings or `pathlib` chains."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, (ast.BinOp, ast.Constant)):
+            continue
+        chain = _literal_chain(node)
+        joined = "/".join(segment.strip("/") if segment is not None else "\0" for segment in chain)
+        for run in joined.split("\0"):
+            start = run.find(SOURCE_ANCHOR)
+            while start >= 0:
+                match = _PATH_TOKEN.match(run, start + len(SOURCE_ANCHOR))
+                if match:
+                    found.add(match.group(0).rstrip("/."))
+                start = run.find(SOURCE_ANCHOR, start + 1)
+    return found
+
+
+def _tests_citing_source(root: pathlib.Path, targets: set[str]) -> set[str]:
+    """Every test whose literals name one of `targets` — a test that reads source as text."""
+    if not targets:
+        return set()
+    found: set[str] = set()
+    for path in sorted((root / TESTS_DIR).glob("test_*.py")):
+        try:
+            cited = _source_citations(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
+            raise _TestUnreadable(f"{path.name} is unreadable: {exc}") from exc
+        if cited & targets:
+            found.add(str(path.relative_to(root)).replace("\\", "/"))
+    return found
+
+
 def _rule_for(path: str) -> Rule | None:
     for rule in RULES:
         if any(_covers(path, prefix) for prefix in rule.prefixes):
@@ -413,6 +473,7 @@ def select(root: pathlib.Path, base: str | None = None,
     reasons: list[str] = []
     covered = 0
     needles: set[str] = set()
+    targets: set[str] = set()
     for path in changed:
         if any(_covers(path, prefix) for prefix in GLOBAL):
             return Selection(base, changed, (), (f"fail-open: {path} is global",), True)
@@ -446,6 +507,7 @@ def select(root: pathlib.Path, base: str | None = None,
         if module:
             modules.add(module)
         needles.update(_prose_needles(path))
+        targets.update(_source_targets(path))
         covered += 1
 
     if not covered:
@@ -457,10 +519,12 @@ def select(root: pathlib.Path, base: str | None = None,
     selected.update(_tests_importing(root, modules))
     try:
         cited = _tests_citing(root, needles)
+        reading = _tests_citing_source(root, targets)
     except _TestUnreadable as exc:
         return Selection(base, changed, (), (f"fail-open: {exc}",), True)
-    selected.update(cited)
+    selected.update(cited, reading)
     reasons.extend(f"{test} cites a changed prose file" for test in sorted(cited))
+    reasons.extend(f"{test} cites a changed source file" for test in sorted(reading))
     if not selected:
         return Selection(base, changed, (), (f"fail-open: {changed[0]} selected no test",), True)
     return Selection(base, changed, _reduce(list(selected)), tuple(dict.fromkeys(reasons)), False)
