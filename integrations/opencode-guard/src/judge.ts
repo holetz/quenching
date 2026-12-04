@@ -84,7 +84,8 @@ function gitSettings(env: Env, directory: string | null): Section {
 
 // --- as regras de git -------------------------------------------------------------------------
 
-// `--force`/`-f`, mesmo ao lado de `--force-with-lease` (o git deixa vencer), ou um refspec `+`.
+// `--force`/`-f`, mesmo ao lado de `--force-with-lease` (o git deixa vencer), `--mirror` (força
+// todas as refs) ou um refspec `+`.
 export function forcesPush(args: string[]): boolean {
   let forced = false
   let skip = false
@@ -96,7 +97,7 @@ export function forcesPush(args: string[]): boolean {
       forced = forced || arg.startsWith("+")
     } else if (arg === "--") {
       positional = true
-    } else if (arg === "--force") {
+    } else if (arg === "--force" || arg === "--mirror") {
       forced = true
     } else if (["-o", "--push-option", "--repo", "--receive-pack", "--exec"].includes(arg)) {
       skip = true
@@ -272,7 +273,7 @@ function judgeGit(env: Env, call: GitCall, found: Found): void {
   const { subcommand, args, directory } = call
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
-    found.deny.push("`git push --force`, `-f` or a `+` refspec overwrites the remote branch without checking what is there: use `git push --force-with-lease` alone.")
+    found.deny.push("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the remote branch without checking what is there: use `git push --force-with-lease` alone.")
   }
   const name = newBranch(subcommand, args)
   if (name && !name.includes("$")) {

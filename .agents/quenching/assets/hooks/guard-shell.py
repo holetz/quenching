@@ -273,7 +273,8 @@ def published(directory) -> bool:
 # --- the rules -----------------------------------------------------------------------------------
 
 def forces_push(args: list[str]) -> bool:
-    """`--force`/`-f`, even beside `--force-with-lease` (git lets it win), or a `+` refspec."""
+    """`--force`/`-f`, even beside `--force-with-lease` (git lets it win), `--mirror` (it force
+    updates every ref) or a `+` refspec."""
     forced, skip, positional = False, False, False
     for arg in args:
         if skip:
@@ -282,7 +283,7 @@ def forces_push(args: list[str]) -> bool:
             forced = forced or arg.startswith("+")
         elif arg == "--":
             positional = True
-        elif arg == "--force":
+        elif arg in ("--force", "--mirror"):
             forced = True
         elif arg in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
             skip = True
@@ -460,8 +461,8 @@ def judge_git(call, found: dict) -> None:
     if subcommand == "worktree":
         judge_worktree(args, directory, found)
     if subcommand == "push" and forces_push(args):
-        found["deny"].append("`git push --force`, `-f` or a `+` refspec overwrites the remote "
-                             "branch without checking what is there: use `git push "
+        found["deny"].append("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites "
+                             "the remote branch without checking what is there: use `git push "
                              "--force-with-lease` alone.")
     name = new_branch(subcommand, args)
     if name and "$" not in name:
