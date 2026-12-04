@@ -66,6 +66,36 @@ def _plugin_dirs(root: str, env: dict) -> list[str]:
     return dirs
 
 
+FILE_SUFFIXES = (".ts", ".js")
+ENTRY_NAMES = ("server", "index")
+ENTRY_SUFFIXES = (".ts", ".tsx", ".js")
+
+
+def _package(path: str) -> bool:
+    """Whether OpenCode loads a server part from the package directory `path`: a `package.json`
+    with `name` and `exports`, else a root `server` or `index` with `.ts`, `.tsx` or `.js`."""
+    try:
+        with open(os.path.join(path, "package.json"), encoding="utf-8") as handle:
+            manifest = jsonc_loads(handle.read())
+    except (OSError, ValueError):
+        manifest = None
+    if isinstance(manifest, dict) and manifest.get("name") and manifest.get("exports"):
+        return True
+    return any(os.path.isfile(os.path.join(path, name + suffix))
+               for name in ENTRY_NAMES for suffix in ENTRY_SUFFIXES)
+
+
+def _loaded(plugin_dir: str, name: str) -> bool:
+    """Whether OpenCode loads `name` from a plugin directory: a direct `.ts`/`.js` file, or an
+    immediate plugin package directory (opencode.ai/docs/plugins §Discover)."""
+    if not any(n in name for n in NAMES):
+        return False
+    path = os.path.join(plugin_dir, name)
+    if os.path.isfile(path):
+        return name.endswith(FILE_SUFFIXES)
+    return os.path.isdir(path) and _package(path)
+
+
 def guard_report(root: str, env: dict | None = None, *,
                  harnesses: list[str] | None = None) -> dict | None:
     """`{installed, source, checked, unreadable, missing, githooks}` when the `opencode` harness is
@@ -97,7 +127,7 @@ def guard_report(root: str, env: dict | None = None, *,
         except OSError:
             continue
         checked.append(plugin_dir)
-        match = next((name for name in names if any(n in name for n in NAMES)), None)
+        match = next((name for name in names if _loaded(plugin_dir, name)), None)
         if source is None and match is not None:
             source = os.path.join(plugin_dir, match)
     installed = source is not None

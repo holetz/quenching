@@ -90,13 +90,51 @@ class GuardReport(_Repo):
         self.assertEqual(str(plugins / "quenching-guard.ts"), report["source"])
         self.assertIn(str(plugins), report["checked"])
 
-    def test_a_plugin_package_in_the_opencode_config_dir_counts(self):
+    def test_an_empty_package_dir_in_the_opencode_config_dir_does_not_count(self):
         custom = self.root.parent / "custom-config"
         (custom / "plugins" / "opencode-guard").mkdir(parents=True)
         self.env["OPENCODE_CONFIG_DIR"] = str(custom)
         report = self.report(harnesses=["opencode"])
+        self.assertFalse(report["installed"])
+        self.assertIn(str(custom / "plugins"), report["checked"])
+
+    def test_a_disabled_plugin_file_does_not_count(self):
+        custom = self.root.parent / "custom-config"
+        (custom / "plugins").mkdir(parents=True)
+        (custom / "plugins" / "quenching-guard.ts.disabled").write_text("", encoding="utf-8")
+        self.env["OPENCODE_CONFIG_DIR"] = str(custom)
+        self.assertFalse(self.report(harnesses=["opencode"])["installed"])
+
+    def test_a_package_dir_with_only_a_tui_part_does_not_count(self):
+        plugins = self.root / ".opencode" / "plugins" / "quenching-guard"
+        plugins.mkdir(parents=True)
+        (plugins / "tui.tsx").write_text("", encoding="utf-8")
+        (plugins / "package.json").write_text("{not json", encoding="utf-8")
+        self.assertFalse(self.report(harnesses=["opencode"])["installed"])
+
+    def test_a_plugin_package_with_name_and_exports_counts(self):
+        custom = self.root.parent / "custom-config"
+        package = custom / "plugins" / "opencode-guard"
+        package.mkdir(parents=True)
+        (package / "package.json").write_text(
+            json.dumps({"name": "quenching-guard", "exports": {".": "./src/index.ts"}}),
+            encoding="utf-8")
+        self.env["OPENCODE_CONFIG_DIR"] = str(custom)
+        report = self.report(harnesses=["opencode"])
         self.assertTrue(report["installed"])
-        self.assertEqual(str(custom / "plugins" / "opencode-guard"), report["source"])
+        self.assertEqual(str(package), report["source"])
+
+    def test_a_plugin_package_with_a_root_index_counts(self):
+        package = self.config / "opencode" / "plugins" / "quenching-guard"
+        package.mkdir(parents=True)
+        (package / "index.ts").write_text("", encoding="utf-8")
+        self.assertTrue(self.report(harnesses=["opencode"])["installed"])
+
+    def test_a_direct_js_plugin_file_counts(self):
+        plugins = self.root / ".opencode" / "plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "quenching-guard.js").write_text("", encoding="utf-8")
+        self.assertTrue(self.report(harnesses=["opencode"])["installed"])
 
     def test_a_global_plugin_dir_without_the_guard_is_named_where_it_looked(self):
         plugins = self.config / "opencode" / "plugins"
