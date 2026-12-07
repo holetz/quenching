@@ -146,41 +146,6 @@ recommendations and detail, to answer them all at once in text. The sheet is tha
 the default. The grant stays because the lints read it as proof of the gate, not as a promise of
 the tool's form.
 
-#### The residual sheet
-
-<!-- rules -->
-**At the end of a specs flow, every residual item that asks the human for an action or a decision
-reaches them on a decision sheet, never as a prose list.** The end of a flow is any terminal report
-of `/quenching-specs execute` (finished or paused), `/quenching-specs conclude`, `orchestrate`,
-`autopilot` and the router's §Declared autonomy. The residuals are:
-
-- an open `tension:` in `## Discoveries`, a `decision:` that changed scope or a contract and asks to
-  be ratified, a `declined:` that leaves a cost behind;
-- a blocked task, a residual `## Open Decisions` entry, a `## Outcome` still missing;
-- a PR waiting for its merge, a post-merge step still owed (`/quenching-git cleanup`, a `needs-human`
-  row of the reconcile), a target acceptance `not performed`;
-- a spec the sweep captured that waits for a go.
-
-Each one is a `D<n>` of the §1 sheet: the context in one or two lines, the options with the
-recommended one as **option A** and its reasoning in A's own text, and **the exact next command**
-of each option, runnable as printed (the real id substituted, never `<id>`). The block's literal
-shape is `report-mold.md` §The residual sheet. An item that asks nothing of the human — a
-`decision:` the evidence already closed, a stage that passed — stays in the block that already
-reports it and never pads the sheet.
-
-**Who cannot ask returns the sheet already shaped.** A sub-agent without the `AskUserQuestion`
-grant returns each item as one compact line —
-`NOTE: needs-human: D1 <question> | A (recommended): <option> — <why> | B: <option> | next: <exact command>`
-— labels following the conversation language, and the conductor presents those lines as one sheet.
-**Under `autonomous`**, with no human in the run, the final report carries the sheet ready, asks
-nothing and stops nothing on its account; the human answers it when they read the report.
-
-<!-- rationale -->
-The develop pass arrives with an opinion; the end of a spec used to hand the human a bare list of
-discoveries, blocked tasks and pending steps, and leave them to work out how to continue — the very
-"moved the work rather than done it" this section refuses for questions. Asked on 2026-12-07 (spec
-2345): residuals follow the same rite as development, with the recommendation of how to continue.
-
 ### 2. Accumulate; apply in ONE edit per pass
 
 <!-- rules -->
@@ -228,6 +193,41 @@ An answer with no destination is conversation, and conversation is what gets sum
 each answer arrives, record which canonical section it belongs to — that mapping IS the
 consolidated edit, and an answer that maps to nothing is either out of scope (route it, per the
 body's guardrails) or was not worth asking.
+
+## The residual sheet
+
+<!-- rules -->
+**At the end of a specs flow, every residual item that asks the human for an action or a decision
+reaches them on the §1 decision sheet, never as a prose list.** The end of a flow is any terminal report
+of `/quenching-specs execute` (finished or paused), `/quenching-specs conclude`, `orchestrate`,
+`autopilot` and the router's §Declared autonomy. The residuals are:
+
+- an open `tension:` in `## Discoveries`, a `decision:` that changed scope or a contract and asks to
+  be ratified, a `declined:` that leaves a cost behind;
+- a blocked task, a residual `## Open Decisions` entry, a `## Outcome` still missing;
+- a PR waiting for its merge, a post-merge step still owed (`/quenching-git cleanup`, a `needs-human`
+  row of the reconcile), a target acceptance `not performed`;
+- a spec the sweep captured that waits for a go.
+
+Each one is a `D<n>` of the §1 sheet: the context in one or two lines, the options with the
+recommended one as **option A** and its reasoning in A's own text, and **the exact next command**
+of each option, runnable as printed (the real id substituted, never `<id>`). The block's literal
+shape is `report-mold.md` §The residual sheet. An item that asks nothing of the human — a
+`decision:` the evidence already closed, a stage that passed — stays in the block that already
+reports it and never pads the sheet.
+
+**Who cannot ask returns the sheet already shaped.** A sub-agent without the `AskUserQuestion`
+grant returns each item as one compact line —
+`NOTE: needs-human: D1 <question> | A (recommended): <option> — <why> | B: <option> | next: <exact command>`
+— labels following the conversation language, and the conductor presents those lines as one sheet.
+**Under `autonomous`**, with no human in the run, the final report carries the sheet ready, asks
+nothing and stops nothing on its account; the human answers it when they read the report.
+
+<!-- rationale -->
+The develop pass arrives with an opinion; the end of a spec used to hand the human a bare list of
+discoveries, blocked tasks and pending steps, and leave them to work out how to continue — the very
+"moved the work rather than done it" this section refuses for questions. Asked on 2026-12-07 (spec
+2345): residuals follow the same rite as development, with the recommendation of how to continue.
 
 ## Who answers, and who is argued with — the calculated pass
 

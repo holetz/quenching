@@ -31,7 +31,7 @@ def section(body, heading):
 
 class OwnerTests(unittest.TestCase):
     def test_questions_owns_the_rule(self):
-        rule = section(text(QUESTIONS), "#### The residual sheet")
+        rule = section(text(QUESTIONS), "## The residual sheet")
         for phrase in (
             "every residual item that asks the human for an action or a decision",
             "option A",
@@ -50,21 +50,26 @@ class OwnerTests(unittest.TestCase):
 class MoldTests(unittest.TestCase):
     def test_mold_carries_the_literal_block(self):
         mold = text(MOLD)
-        block = mold[
-            mold.index("### The residual sheet") : mold.index(
-                "### The session-size line"
-            )
-        ]
+        block = mold[mold.index("## The residual sheet") :]
         self.assertIn("A (recomendada)", block)
         self.assertIn("próximo:", block)
         self.assertIn("`→` line of the next-step block is D1's option A command", block)
 
-    def test_the_sheet_precedes_the_session_size_line(self):
-        mold = text(MOLD)
-        self.assertLess(
-            mold.index("### The residual sheet"),
-            mold.index("### The session-size line"),
-        )
+    def test_the_block_stays_out_of_the_report_mold_every_flow_loads(self):
+        mold = flow_text(MOLD)
+        self.assertIn("\n## The residual sheet\n", mold)
+        self.assertNotIn("\n### The residual sheet\n", mold)
+
+    def test_the_reports_that_print_it_read_it(self):
+        for name in (
+            "specs-conclude/step-9-report.md",
+            "specs-execute/step-7-report-and-hand-off.md",
+        ):
+            with self.subTest(step=name):
+                self.assertIn(
+                    'sections=["§The report mold", "§The residual sheet"]',
+                    text(SPECS / "references" / name),
+                )
 
 
 class FlowEndTests(unittest.TestCase):

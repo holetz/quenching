@@ -5,7 +5,7 @@ Loaded only when this step runs; the flow index is [execute.md](.agents/skills/q
 **When this run's input carried `autonomous`, skip the read below and the mold with it** — a conductor presents the report, not this run; return the content in the fixed shape the caller specified. Otherwise:
 
 ```text
-components_read(verb="read", path=".agents/quenching/references/specs-develop/report-mold.md", sections=["§The report mold"], rules_only=true)
+components_read(verb="read", path=".agents/quenching/references/specs-develop/report-mold.md", sections=["§The report mold", "§The residual sheet"], rules_only=true)
 ```
 
 Emit §The report mold. The single-spec header line carries overall progress; three body blocks:
