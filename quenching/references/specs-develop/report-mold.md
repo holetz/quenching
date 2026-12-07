@@ -197,6 +197,46 @@ Which of the two tables a row belongs to is decided by the code, never by the co
 finding carrying an `sp-` code goes to §The findings table, and anything the sweep merely noticed
 comes here.
 
+### The residual sheet
+
+<!-- rules -->
+
+**The last block of the body of every end-of-flow report** — `/quenching-specs execute`,
+`/quenching-specs conclude`, `orchestrate`, `autopilot` and the router's §Declared autonomy — and
+the only place a residual reaches the human. What counts as a residual, and who cannot ask, are
+owned by [questions.md](.agents/quenching/references/specs-develop/questions.md) §The residual
+sheet; this is the block's literal shape, printed in the conversation language (pt-BR below):
+
+```
+Pendências para você — responda `D1 A · D2 A …`; correções livres podem vir depois.
+
+### D1 — PR #851 aguardando merge
+O gate passou e o CI está verde; nada mais muda o branch.
+- **A (recomendada):** mergear agora — a spec só arquiva depois do merge. próximo: `/quenching-git merge 2345`
+- **B:** revisar o diff antes. próximo: `git diff origin/develop...plan/2345-end-of-spec-decision-sheet`
+
+### D2 — tension: o lint aceita a seção vazia
+…
+```
+
+- **One `### D<n>` per residual**, each with its context, `A (recomendada)` first with the reasoning
+  in its own text, and a `próximo:` carrying the exact command of each option — runnable as printed,
+  the real id substituted. An option no command closes reads `próximo: nenhum — <what the human
+  decides>`.
+- **Independent items travel together**; an item whose question depends on another's answer is named
+  as waiting for it, as §1 of `questions.md` says.
+- **The `→` line of the next-step block is D1's option A command**, so the two never disagree; with
+  no residual, the block is omitted whole and the next-step block stands alone.
+- **The sheet ends the turn** in an interactive run. Under `autonomous` it is printed in the final
+  report and stops nothing; a sub-agent returns its items as the compact `NOTE: needs-human: D1 …`
+  lines and the conductor prints them here.
+
+<!-- rationale -->
+
+Before this block the end-of-spec reports listed discoveries, blocked tasks, an open PR and the
+post-merge steps in prose, each in its own wording, and left the human to work out what each one
+asked and which command answered it (spec 2345).
+
 ### The session-size line
 
 <!-- rules -->
@@ -263,6 +303,8 @@ Next step
   in its own body) — develop it now, with or without questions, or stop here. `/quenching-specs status`
   prints the block and stops — no plan, no "shall I". The form is identical across the three;
   only what follows it differs.
+- **A report carrying §The residual sheet** prints that sheet above this block and ends the turn
+  after it; the `→` line is the sheet's D1 option A, never a second recommendation.
 
 <!-- rationale -->
 
