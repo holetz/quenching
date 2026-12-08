@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build": "tsc && vite build",
-    "test": "node --experimental-strip-types tests/track.check.mjs && node --experimental-strip-types tests/handoff.check.mjs",
+    "test": "node --experimental-strip-types tests/track.check.mjs && node --experimental-strip-types tests/handoff.check.mjs && node --experimental-strip-types tests/autocompact.check.mjs",
     "bench": "node --experimental-strip-types bench/load.ts"
   },
   "dependencies": {
