@@ -13,6 +13,14 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 8.2.1
+
+**Slots presos pela semente do VS Code** (#2347): o `/quenching-git cleanup`, o `worktree release` e o
+`reconcile` contam como regeneráveis o `.vscode/settings.json` e o `.vscode/tasks.json` da raiz
+quando são, byte a byte (CRLF lido como LF), a semente que o `cq deploy` grava. Antes, esses dois
+arquivos prendiam todo slot reaproveitado com `ignored-content-unrecognized`. Um arquivo editado,
+de outro nome ou fora da raiz continua protegido.
+
 ## 8.2.0
 
 **Guardas de sessão em três harnesses** — as regras que os hooks aplicam passam a morar num arquivo
