@@ -226,3 +226,34 @@ class UndeclaredTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkspaceSeedTests(unittest.TestCase):
+    """The `.vscode/settings.json` and `.vscode/tasks.json` the deploy seeds are regenerable only
+    while byte-identical to the seed (spec 2347); an edited copy is the human's and stays."""
+
+    def classify(self, contents: dict[str, bytes | None]):
+        def read(path):
+            return contents.get(path.replace("\\", "/").split("/root/", 1)[-1])
+        with mock.patch.object(ignored, "_read_bytes", side_effect=read):
+            return ignored.classify("/root", list(contents), ignored.declared_regenerable({}))
+
+    def test_an_intact_seed_is_regenerable(self):
+        from quenching.common import workspace
+        regenerable, unrecognized = self.classify({
+            ".vscode/settings.json": workspace.snippet().encode("utf-8"),
+            ".vscode/tasks.json": workspace.tasks_snippet().replace("\n", "\r\n").encode("utf-8"),
+        })
+        self.assertEqual([".vscode/settings.json", ".vscode/tasks.json"], regenerable)
+        self.assertEqual([], unrecognized)
+
+    def test_an_edited_seed_or_another_name_stays_unrecognized(self):
+        from quenching.common import workspace
+        regenerable, unrecognized = self.classify({
+            ".vscode/settings.json": workspace.snippet().encode("utf-8") + b"// mine\n",
+            ".vscode/launch.json": workspace.snippet().encode("utf-8"),
+            "pkg/.vscode/tasks.json": workspace.tasks_snippet().encode("utf-8"),
+            ".vscode/tasks.json": None,
+        })
+        self.assertEqual([], regenerable)
+        self.assertEqual(4, len(unrecognized))
