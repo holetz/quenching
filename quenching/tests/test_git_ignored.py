@@ -19,7 +19,7 @@ class RegenerableRulesTests(unittest.TestCase):
             "*.egg-info", ".eggs", "pip-wheel-metadata", ".cache", ".ipynb_checkpoints",
             ".hypothesis", "node_modules",
             ".quenching/git-base-cache.json", ".quenching/git-ci-cache.json",
-            ".quenching/gate/record.json",
+            ".quenching/gate/",
             ".quenching/bootstrap",
         ))
         rules = ignored.declared_regenerable({})
@@ -40,7 +40,9 @@ class RegenerableRulesTests(unittest.TestCase):
                 self.assertTrue(ignored.is_regenerable(entry, rules))
         self.assertFalse(ignored.is_regenerable("pkg/.quenching/bootstrap/bootstrap.py", rules))
         self.assertFalse(ignored.is_regenerable(".quenching/notes.json", rules))
-        self.assertFalse(ignored.is_regenerable(".quenching/gate/notes.json", rules))
+        # The whole gate directory is the gate's output (spec 2348), only at the root.
+        self.assertTrue(ignored.is_regenerable(".quenching/gate/notes.json", rules))
+        self.assertFalse(ignored.is_regenerable("pkg/.quenching/gate/notes.json", rules))
 
     def test_a_hand_written_coverage_config_is_not_a_cache(self):
         rules = ignored.declared_regenerable({})
@@ -257,3 +259,36 @@ class WorkspaceSeedTests(unittest.TestCase):
         })
         self.assertEqual([], regenerable)
         self.assertEqual(4, len(unrecognized))
+
+
+class GateLogTests(unittest.TestCase):
+    """The gate's own output under the root `.quenching/` — its logs and `.quenching/gate/` — is
+    regenerable; the same names elsewhere stay unrecognized (spec 2348)."""
+
+    @mock.patch.object(ignored.os, "walk")
+    def test_gate_logs_and_the_gate_directory_are_regenerable(self, walk):
+        walk.return_value = [
+            (os.path.join("repo", ".quenching"), ["gate"], ["gate.log", "gate-504.log", "notes.md"]),
+            (os.path.join("repo", ".quenching", "gate"), [], ["repro.sh", "full-2301.log"]),
+        ]
+        regenerable, unrecognized = ignored.classify("repo", [".quenching/"],
+                                                     ignored.declared_regenerable({}))
+        self.assertEqual(sorted(regenerable), sorted([
+            os.path.join(".quenching", "gate.log"), os.path.join(".quenching", "gate-504.log"),
+            os.path.join(".quenching", "gate", "repro.sh"),
+            os.path.join(".quenching", "gate", "full-2301.log")]))
+        self.assertEqual(unrecognized, [os.path.join(".quenching", "notes.md")])
+
+    def test_gate_logs_only_at_the_root(self):
+        rules = ignored.declared_regenerable({})
+        for entry in ("pkg/.quenching/gate.log", "gate.log", ".quenching/gate-1.txt",
+                      ".quenching/logs/gate-1.log", ".quenching/gatekeeper.md"):
+            with self.subTest(entry=entry):
+                self.assertEqual(ignored.classify("repo", [entry], rules), ([], [entry]))
+        self.assertEqual(ignored.classify("repo", [".quenching/gate.log"], rules),
+                         ([".quenching/gate.log"], []))
+
+    @mock.patch.object(ignored.os, "walk", return_value=[])
+    def test_an_empty_directory_does_not_break_the_next_entry(self, walk):
+        self.assertEqual(ignored.classify("repo", ["empty/", "private.txt"], []),
+                         ([], ["empty/", "private.txt"]))
