@@ -15,6 +15,7 @@ import stat
 from quenching.common.config import namespace
 from quenching.common.git import _git_run
 from quenching.git.audit import SAFE
+from quenching.common.links import _is_link  # noqa: F401  — re-exported: its readers import it from here
 
 DEFAULT_REGENERABLE = (
     ".venv", "venv", "__pycache__", "*.py[cod]", ".pytest_cache", ".ruff_cache",
@@ -28,20 +29,6 @@ DEFAULT_REGENERABLE = (
     # `cq deploy --write` regenerates the per-user bootstrap here on every run (deploy/bootstrap.py).
     ".quenching/bootstrap",
 )
-
-
-def _is_link(path: str) -> bool:
-    """A symlink, or on Windows a directory junction (a reparse point `islink` misses before 3.12)."""
-    if os.path.islink(path):
-        return True
-    isjunction = getattr(os.path, "isjunction", None)
-    if isjunction is not None:
-        return isjunction(path)
-    try:
-        attrs = getattr(os.lstat(path), "st_file_attributes", 0)
-    except OSError:
-        return False
-    return bool(attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
 def _declared_rule(value: str) -> str | None:

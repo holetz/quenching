@@ -418,8 +418,8 @@ else
     printf 'SKIPPED: integrations/opencode-cache/node_modules is absent (run `npm ci` there); the port was not typechecked.\n'
   fi
   if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
-    run_check "opencode-cache tracker and handoff checks" \
-      bash -c 'cd integrations/opencode-cache && node --experimental-strip-types tests/track.check.mjs && node --experimental-strip-types tests/handoff.check.mjs'
+    run_check "opencode-cache tracker, handoff and auto-compaction checks" \
+      bash -c 'cd integrations/opencode-cache && node --experimental-strip-types tests/track.check.mjs && node --experimental-strip-types tests/handoff.check.mjs && node --experimental-strip-types tests/autocompact.check.mjs'
     if [ -d integrations/opencode-cache/node_modules ]; then
       run_check "opencode-cache load bench" \
         bash -c 'cd integrations/opencode-cache && node --experimental-strip-types bench/load.ts'

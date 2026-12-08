@@ -14,11 +14,32 @@ repository declares. Derived from [cache-maxxing](https://github.com/5m0k3/cache
 
 | Surface | What it shows |
 | --- | --- |
-| OpenCode Desktop | a `ComposerPill` above the composer: light, a compact label (`42 min · $0.12 · 208K/1M`, because the host truncates a pill's label at a fixed width), the full line heading its menu, and menu rows for **handoff**, **stats** and **hide**; sending on a 🔴 chat warns once |
+| OpenCode Desktop | a `ComposerPill` above the composer: light, a compact label (`42 min · $0.12 · 208K/1M`, because the host truncates a pill's label at a fixed width), the full line heading its menu, and menu rows for **handoff**, **stats** and **hide** (plus **cancel compaction** while an auto-compaction is pending); sending on a 🔴 chat warns once |
 | OpenCode TUI | the same band in the composer's top slot |
 
 Provider with **implicit** caching (OpenAI, Gemini, gateways with no breakpoints): a reduced band,
 size and next-message cost only, with no countdown and no expiry light.
+
+## Auto-compaction (opt-in)
+
+Off by default. With `shared.cache.autoCompactMinutes` above 0 (a machine key: set it in the local
+layer, `cq config set shared.cache.autoCompactMinutes 5 --layer local`), the plugin compacts a chat
+that many minutes before its 1-hour cache runs out, so the summary is written while the history
+still reads at the cache price and the next message rewrites a small prefix instead of the whole one.
+It only fires when every condition holds:
+
+- the reply wrote the 1-hour cache (never the 5-minute one) and the lead is at least 2 minutes and
+  shorter than the hour;
+- the chat holds at least `shared.cache.autoCompactMinTokens` tokens (default 100000);
+- the model caches explicitly (Claude), the band is not hidden and the chat is idle;
+- nothing replied since the timer was armed: every reply re-arms it.
+
+A toast announces it a minute ahead; **Cancel compaction** in the pill's menu, or
+`/quenching-cache nocompact`, skips it until the next reply. After it runs, the band reads
+"cache reset (chat compacted)" and the toast says it was automatic; the "cache reset" warning does
+not pop on the next prompt. The compaction is lossy and spends one summary request even if you
+never come back, which is why it stays opt-in. The timers live in the OpenCode service: with it
+closed, nothing compacts.
 
 ## What it reaches
 

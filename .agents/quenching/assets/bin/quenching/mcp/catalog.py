@@ -74,7 +74,7 @@ CATALOG: dict[str, Row] = {
             "history diff", "audit", "stale", "pr probe", "pr view", "pr checks"),
     # `--probe-claims` writes a ref to the remote: a read grant never reaches it.
     "git_preflight": Row("git", ("preflight",), "read", False, frozenset({"probe_claims"})),
-    **_rows("git", "write", "commit", "worktree link", "worktree add", "specs"),
+    **_rows("git", "write", "commit", "worktree link", "worktree add", "specs", "workarea"),
     **_rows("git", "external", "push", "pr create", "pr record"),
     # `spec` stamps the `merge` record once the PR merged, as the CLI's `--spec` does: the
     # record is not a gated decision (the approval already covers the close-out).

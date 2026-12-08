@@ -83,6 +83,12 @@ _k("shared.worktreeSetup", "string", None, "worktrees", "project", "cq git workt
 _k("shared.sharedPaths", "paths", [], "worktrees", "project", "cq git worktree link",
    ("Shared paths", "Repo-relative paths linked into every worktree from one store."),
    ("Caminhos compartilhados", "Caminhos ligados em todo worktree a partir de um só lugar."))
+_k("shared.workArea", "string", None, "worktrees", "project",
+   "cq git workarea, cq git worktree link, cq specs handoff write",
+   ("Work area", "Repo-relative folder for agents' temporary files, by subject; shared by every "
+                 "worktree."),
+   ("Área de trabalho", "Pasta dos arquivos temporários dos agentes, por assunto; compartilhada "
+                        "por todo worktree."))
 _k("shared.regenerablePaths", "paths", [], "worktrees", "project",
    "cq git worktree retire / release, cq git stale",
    ("Regenerable paths", "Ignored paths that may be discarded with a worktree (caches)."),
@@ -243,6 +249,16 @@ _k("shared.cache.costStyle", "enum", CACHE_BAR["costStyle"], "cache", "either",
    ("Show cost as", "dollars at list price, or times more than a normal message."),
    ("Mostrar custo como", "dólares a preço de tabela, ou quantas vezes mais que uma mensagem normal."),
    choices=list(COST_STYLES))
+_k("shared.cache.autoCompactMinutes", "integer", CACHE_BAR["autoCompactMinutes"], "cache", "machine",
+   "quenching-cache plugin (OpenCode)",
+   ("Auto-compact lead (minutes)", "How early before a 1-hour cache expires an idle chat is compacted; 0 turns it off."),
+   ("Compactação automática (minutos)", "Quanto antes de expirar o cache de 1 hora um chat ocioso é compactado; 0 desliga."),
+   minimum=0)
+_k("shared.cache.autoCompactMinTokens", "integer", CACHE_BAR["autoCompactMinTokens"], "cache", "either",
+   "quenching-cache plugin (OpenCode)",
+   ("Auto-compact minimum (tokens)", "A chat smaller than this is never compacted automatically."),
+   ("Mínimo para compactar (tokens)", "Um chat menor que isto nunca é compactado automaticamente."),
+   minimum=0)
 # — Subscription quota (the quenching-quota band) —
 _k("shared.quota.warnPercent", "integer", QUOTA_BAR["warnPercent"], "quota", "either",
    "quenching-quota plugin",
