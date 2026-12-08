@@ -13,6 +13,16 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 8.2.2
+
+**Slots presos por log de gate** (#2348): o `/quenching-git cleanup`, o `worktree release` e o
+`reconcile` contam como regeneráveis o diretório `.quenching/gate/` inteiro (antes, só o
+`record.json`) e os logs `.quenching/gate.log` e `.quenching/gate-<id>.log` da raiz. O mesmo nome
+fora da raiz continua protegido, e as regras de `shared.regenerablePaths` não mudam. O bench de carga
+do opencode-cache grava o handoff num diretório temporário e deixa de largar
+`integrations/opencode-cache/.quenching/handoff/draft-*.md` na árvore a cada gate. Também se corrige
+o `classify`, que quebrava com `TypeError` na entrada seguinte a um diretório ignorado sem arquivo.
+
 ## 8.2.1
 
 **Slots presos pela semente do VS Code** (#2347): o `/quenching-git cleanup`, o `worktree release` e o
