@@ -13,6 +13,40 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 8.2.0
+
+**Guardas de sessão em três harnesses** — as regras que os hooks aplicam passam a morar num arquivo
+declarativo (`rules.json`) com um corpus de conformidade compartilhado (#2299), e o plugin OpenCode
+`quenching-guard` as aplica em processo (#2300, #2332):
+  - **Git hooks enviados.** `commit-msg` valida o subject contra `shared.git.subjectPatterns`
+    (#2292); `pre-commit` e `pre-push` recusam commit e push direto nas branches protegidas (#2293)
+    e checam a identidade; num repositório sem `.agents/quenching/bin/cq` — um `core.hooksPath`
+    injetado pelo ambiente do guard alcança repositórios temporários — saem 0 sem julgar (#2346).
+  - **Guardas de shell e de edição.** Push forçado (inclusive `+refspec`, `--mirror` e opções longas
+    abreviadas), base de PR, merge cru, nome de branch e comandos caros (#2295, #2331, #2337, #2342);
+    edição bloqueada na superfície gerada, no `.specs/` e nas regras de segurança (#2294, #2312);
+    padrões genéricos de vazamento na escrita (#2297, #2306).
+  - **Worktrees.** A sessão numa worktree não edita o checkout primário (#2296), worktrees fora do
+    pool de slots são recusadas (#2305), e as criadas pelo `worktree_create` nativo do OpenCode são
+    vistas e recolhidas (#2307, #2308); slot reutilizada não guarda bootstrap obsoleto (#2303).
+  - **Diagnóstico.** O relatório e o `doctor` dizem se o `quenching-guard` está instalado e se os
+    githooks estão ativos de verdade (#2309, #2324, #2328, #2333, #2334, #2338).
+  - **Custo.** Hooks de shell só sobem o Python quando o comando casa com o `if` (#2291, #2321,
+    #2327, #2311); o Copilot foi medido quanto a `if`, `args` e `mcp_tool` (#2301).
+
+**Fluxo de specs:**
+  - **Folha de residuais.** O fim de `execute`, `conclude`, `orchestrate`, `autopilot` e da autonomia
+    declarada entrega as pendências numa folha de decisão, com a opção A recomendada, o porquê e o
+    próximo comando exato (#2345).
+  - Lembrete de deploy e gate pendentes no fim do turno, ponteiro da spec após compactação e
+    relatório dos subagentes conferido (#2298); runners autônomos registram `swept` (#2313); o
+    espelho gerado de uma tarefa que edita a fonte do deploy é aviso, não tarefa extra (#2336).
+  - Bootstrap reconhece o Copilot Chat embutido no VS Code (#2288).
+
+**Gate e testes:** a seleção afetada escolhe os testes que leem a fonte como texto, sem reparsear a
+AST a cada chamada (#2322, #2329); o gate e o CI compilam e testam `integrations/opencode-guard`
+(#2310, #2341); correções de testes (#2320, #2323).
+
 ## 8.1.2
 
 **Hooks e MCP no Windows sob antivírus** (#2286), a partir do relato de um alvo em que o WMI e o
