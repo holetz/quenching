@@ -6,6 +6,9 @@
  *
  *   npm run bench
  */
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { monitorEventLoopDelay } from "node:perf_hooks"
 import plugin from "../src/index.ts"
 import * as cq from "../src/cq.ts"
@@ -42,7 +45,9 @@ const store = new Map<string, unknown>()
 const queue: unknown[] = []
 let wake: (() => void) | undefined
 const opened: string[] = []
-const directory = process.cwd()
+// O handoff grava um rascunho de verdade em `<directory>/.quenching/handoff/`: um diretório
+// temporário o mantém fora da árvore, onde prenderia o slot do gate (spec 2348).
+const directory = mkdtempSync(join(tmpdir(), "opencode-cache-bench-"))
 
 const events = {
   subscribe: (options?: { signal?: AbortSignal }) => ({
@@ -122,6 +127,7 @@ check(calls.filter((c) => c.startsWith("config show")).length <= 2, "as configur
 // ── 5. o fim ─────────────────────────────────────────────────────────────────
 
 if (typeof cleanup === "function") await cleanup()
+rmSync(directory, { recursive: true, force: true })
 console.log(`bench: ${SESSIONS.length} sessões × 25 passos em ${Date.now() - started} ms; p99 do laço ${(monitor.percentile(99) / 1e6).toFixed(1)} ms; pico de cq ${cq.cqStats.peak}; ${calls.length} chamadas ao cq`)
 if (failures.length > 0) {
   for (const failure of failures) console.error(`FALHOU: ${failure}`)
