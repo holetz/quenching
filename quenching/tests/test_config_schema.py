@@ -142,6 +142,18 @@ class Validation(unittest.TestCase):
         self.assertEqual((True, None), validate("shared.git.protectBranches", True))
         self.assertIsNotNone(validate("shared.git.protectBranches", "yes")[1])
 
+    def test_the_auto_compact_keys(self):
+        self.assertEqual(("integer", "machine", 0),
+                         tuple(REGISTRY["shared.cache.autoCompactMinutes"][k] for k in ("type", "scope", "default")))
+        self.assertEqual(("integer", "either", 100_000),
+                         tuple(REGISTRY["shared.cache.autoCompactMinTokens"][k] for k in ("type", "scope", "default")))
+        self.assertEqual(validate("shared.cache.autoCompactMinutes", 0), (0, None))
+        self.assertIsNotNone(validate("shared.cache.autoCompactMinutes", -1)[1])
+        self.assertIsNotNone(validate("shared.cache.autoCompactMinTokens", "big")[1])
+        self.assertIn(("shared", "cache"), DEFAULT_BLOCKS)
+        self.assertEqual((0, 100_000), (DEFAULT_BLOCKS[("shared", "cache")]["autoCompactMinutes"],
+                                        DEFAULT_BLOCKS[("shared", "cache")]["autoCompactMinTokens"]))
+
     def test_the_quota_band_keys(self):
         self.assertEqual(validate("shared.quota.intervalSeconds", 60), (60, None))
         self.assertIsNotNone(validate("shared.quota.intervalSeconds", 59)[1])

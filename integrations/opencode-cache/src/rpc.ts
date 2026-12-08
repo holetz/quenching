@@ -10,8 +10,10 @@ const view = {
     hidden: { type: "boolean" },
     implicit: { type: "boolean" },
     shouldPopup: { type: "boolean" },
+    compactPending: { type: "boolean" },
+    cancelLabel: { type: "string" },
   },
-  required: ["light", "text", "short", "tone", "hidden", "implicit", "shouldPopup"],
+  required: ["light", "text", "short", "tone", "hidden", "implicit", "shouldPopup", "compactPending", "cancelLabel"],
   additionalProperties: false,
 } as const
 
@@ -43,7 +45,7 @@ const expired = {
   additionalProperties: false,
 } as const
 
-export type BandView = { light: string; text: string; short: string; tone: string; hidden: boolean; implicit: boolean; shouldPopup: boolean }
+export type BandView = { light: string; text: string; short: string; tone: string; hidden: boolean; implicit: boolean; shouldPopup: boolean; compactPending: boolean; cancelLabel: string }
 export type Reply = { ok: boolean; text: string; line: string }
 
 /** The contract between the plugin's server and the Desktop window. */
@@ -62,6 +64,7 @@ export const Cache = Rpc.define({
       },
       output: message,
     },
+    cancelCompact: { input: ref, output: message },
   },
-  events: { changed: { schema: changed }, expired: { schema: expired } },
+  events: { changed: { schema: changed }, expired: { schema: expired }, compacting: { schema: expired }, compacted: { schema: expired } },
 })
