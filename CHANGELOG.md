@@ -13,6 +13,24 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 8.3.0
+
+**Área de trabalho declarada** (#2351): a chave `shared.workArea` (escopo de projeto) declara uma
+pasta ignorada no checkout principal, compartilhada por todo worktree e organizada por assunto:
+`specs/<id>/`, `handoffs/`, `improve/<AAAA-MM-DD>/`, `etc/<AAAAMMDD_HHMMSS>_<descrição>/` e qualquer
+outro assunto em kebab-case. O verbo novo `cq git workarea [assunto] [--spec] [--slug]` (MCP
+`git_write(verb="workarea")`) resolve e cria a pasta e o link na primeira gravação; a área declarada
+conta como caminho compartilhado do `worktree link`. O fallback local do handoff grava em
+`<área>/handoffs/`, o `improve` e o `spec-runner` usam a área, e o padrão `ephemeral-writes.md`
+ganha §The work area. O `components doctor` avisa (`sk-harness-workarea-line`) quando a área está
+declarada e o `AGENTS.md` raiz não tem a linha `Ephemeral writes:`. Sem a chave, nada muda: o
+handoff segue em `.quenching/handoff/`.
+
+**Compactação automática no opencode-cache** (#2349): opcional e desligada por padrão. Com
+`shared.cache.autoCompactMinutes` (escopo `machine`) e `shared.cache.autoCompactMinTokens`, o plugin
+avisa antes de o cache de 1h expirar e compacta a sessão ociosa 60 s depois, com cancelamento pelo
+pill ou por `/quenching-cache nocompact`.
+
 ## 8.2.2
 
 **Slots presos por log de gate** (#2348): o `/quenching-git cleanup`, o `worktree release` e o
