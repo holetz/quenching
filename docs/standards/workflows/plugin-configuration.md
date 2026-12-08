@@ -239,7 +239,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
 | root | `backend` | legacy/provider metadata only; provider selection comes from `origin` |
-| `shared` | `worktreeSetup`, `sharedPaths`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
+| `shared` | `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `chat`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
@@ -447,6 +447,7 @@ explicit flag wins over the key.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
+| `shared.workArea` | one repo-relative path (`.tmp`) | absent — the legacy `.quenching/` of the current checkout | `cq git workarea` resolves it in the primary checkout and creates one subject folder (`specs/<id>/`, `handoffs/`, `improve/<date>/`, `etc/<YYYYMMDD_HHMMSS>_<slug>/`); `cq git worktree link` links it beside `sharedPaths`; `cq specs handoff write` falls back to its `handoffs/`; `cq components doctor` warns (`sk-harness-workarea-line`) when the root `AGENTS.md` does not name it — see [ephemeral-writes.md](../agents/ephemeral-writes.md#the-work-area) |
 | `shared.okfValidate` | `{warnAsError: boolean, ignoreGlobs: list of strings}` | `false`, `[]` | `cq knowledge validate`; wins key by key over `.claude/hooks/hooks-config.local.json` and `hooks-config.json` |
 | `shared.contextBudgets` | `{main, worker, conductor}`, positive integers | `200000` / `200000` / `150000` | `cq components session context` per role: the worker number is a **size estimate**, measured and never a stop, the conductor's is a stop checked between waves, and the main number is an offer; `cq specs estimate --worker-budget` uses `worker` |
 | `shared.components` | `{usageWindowDays}`, a positive integer | `60` | `cq components status`: a skill no session invoked in that many days and no other body cites is listed as `sk-unused` (info) — a candidate to retire, never deleted; it is emitted by `status` alone, never by the doctor, because it reads the machine's transcripts |

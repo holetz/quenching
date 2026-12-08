@@ -48,9 +48,10 @@ class TheBodySendsTheHandoffThroughTheVerb(unittest.TestCase):
         self.assertNotIn("mktemp", self.text)
         self.assertNotIn("/tmp", self.text)
 
-    def test_the_draft_lands_where_the_fallback_lives(self):
-        self.assertIn(".quenching/handoff/<name>", self.text)
-        self.assertIn("--from .quenching/handoff/<name>", self.text)
+    def test_the_draft_lands_in_the_work_area_handoffs(self):
+        self.assertIn('git_write(verb="workarea", subject="handoffs")', self.text)
+        self.assertIn("--from <path>/<name>", self.text)
+        self.assertIn(".quenching/handoff/", self.text)   # the undeclared fallback stays named
 
     def test_it_reads_the_facts_and_stores_through_one_verb(self):
         self.assertIn("specs_read(verb=\"handoff_facts\")", self.text)
