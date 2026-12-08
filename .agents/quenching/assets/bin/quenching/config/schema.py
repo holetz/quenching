@@ -83,6 +83,12 @@ _k("shared.worktreeSetup", "string", None, "worktrees", "project", "cq git workt
 _k("shared.sharedPaths", "paths", [], "worktrees", "project", "cq git worktree link",
    ("Shared paths", "Repo-relative paths linked into every worktree from one store."),
    ("Caminhos compartilhados", "Caminhos ligados em todo worktree a partir de um só lugar."))
+_k("shared.workArea", "string", None, "worktrees", "project",
+   "cq git workarea, cq git worktree link, cq specs handoff write",
+   ("Work area", "Repo-relative folder for agents' temporary files, by subject; shared by every "
+                 "worktree."),
+   ("Área de trabalho", "Pasta dos arquivos temporários dos agentes, por assunto; compartilhada "
+                        "por todo worktree."))
 _k("shared.regenerablePaths", "paths", [], "worktrees", "project",
    "cq git worktree retire / release, cq git stale",
    ("Regenerable paths", "Ignored paths that may be discarded with a worktree (caches)."),
