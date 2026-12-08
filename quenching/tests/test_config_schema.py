@@ -127,6 +127,21 @@ class Validation(unittest.TestCase):
             "git": {"integrationBranch": "develop", "releaseBranch": "main"},
             "ci": {"enforce": "required", "integrationEnforce": "off"}}}))
 
+    def test_the_commit_subject_patterns_key_is_an_opt_in_project_list(self):
+        entry = REGISTRY["shared.git.subjectPatterns"]
+        self.assertEqual(("strings", "project", None),
+                         (entry["type"], entry["scope"], entry["default"]))
+        self.assertEqual((["^release: "], None),
+                         validate("shared.git.subjectPatterns", ["^release: "]))
+        self.assertIsNotNone(validate("shared.git.subjectPatterns", "^release: ")[1])
+
+    def test_the_protect_branches_key_is_an_opt_in_project_boolean(self):
+        entry = REGISTRY["shared.git.protectBranches"]
+        self.assertEqual(("boolean", "project", False),
+                         (entry["type"], entry["scope"], entry["default"]))
+        self.assertEqual((True, None), validate("shared.git.protectBranches", True))
+        self.assertIsNotNone(validate("shared.git.protectBranches", "yes")[1])
+
     def test_the_quota_band_keys(self):
         self.assertEqual(validate("shared.quota.intervalSeconds", 60), (60, None))
         self.assertIsNotNone(validate("shared.quota.intervalSeconds", 59)[1])

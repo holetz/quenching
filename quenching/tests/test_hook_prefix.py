@@ -25,8 +25,9 @@ from quenching.deploy import settings  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import _paths  # noqa: E402,F401
+from _hook_rules import install  # noqa: E402
 
-BODIES = ("deny-claude-coauthor", "warn-git-add-all")
+BODIES = ("deny-claude-coauthor", "warn-git-add-all", "guard-edits")
 HOOKS = PLUGIN_ROOT / "assets" / "hooks"
 MATCHING = {
     "coauthor": json.dumps({"tool_name": "Bash", "tool_input": {
@@ -35,6 +36,8 @@ MATCHING = {
     "bypass": json.dumps({"tool_name": "Bash", "tool_input": {"command": "git commit --no-verify -m wip"}}),
     "both": json.dumps({"tool_name": "Bash", "tool_input": {
         "command": "git add . && git commit --no-verify -m wip"}}),
+    "generated": json.dumps({"tool_name": "Edit", "tool_input": {
+        "file_path": ".claude/rules/x.md", "old_string": "a", "new_string": "b"}}),
 }
 QUIET = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}})
 # The volatile shapes a hook answer must never carry: a clock reading, an absolute path of this
@@ -51,8 +54,9 @@ class HookPrefix(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.target = self.tmp / "project"
         (self.target / ".agents" / "quenching" / "assets" / "hooks").mkdir(parents=True)
-        for name in ("dispatch", *BODIES):
+        for name in ("dispatch", "_rules", *BODIES):
             shutil.copy(HOOKS / f"{name}.py", self.target / ".agents" / "quenching" / "assets" / "hooks")
+        install(self.target, generated={"files": [".claude/rules/x.md"], "prefixes": []})
         subprocess.run(["git", "-C", str(self.target), "init", "-q"], check=True,
                        capture_output=True)
         self.command = settings.dispatch_command(list(BODIES), prefix=[sys.executable])

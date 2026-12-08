@@ -1,5 +1,6 @@
 """O piso agnóstico: os artefatos que qualquer cliente lê, e que nenhum membro do épico 453 pode
-quebrar. Só afirma o que já é verdade — uma entrada por evento e matcher, uma ponte byte a byte,
+quebrar. Só afirma o que já é verdade — um grupo por evento e matcher, um handler por regra `if`,
+uma ponte byte a byte,
 uma recusa — e nada que dependa de um cliente em particular."""
 
 import contextlib
@@ -27,8 +28,22 @@ from quenching.components.commands import bridge  # noqa: E402
 from quenching.deploy.cli import main as deploy_main  # noqa: E402
 from quenching.deploy.settings import MARKER  # noqa: E402
 
-BODIES = ("deny-claude-coauthor", "warn-git-add-all")
-SESSION_BODIES = ("adopt-worktree",)
+DENY = ["deny-claude-coauthor"]
+GUARD = ["guard-shell"]
+BOTH = [*DENY, "warn-git-add-all", *GUARD]
+PULL = [*DENY, *GUARD]
+EDITS = {None: ["guard-edits"]}
+# The handlers of each event: the `if` rule (None for a handler without one) and its bodies.
+HANDLERS = {
+    "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
+                   "Bash(gh pr *)": PULL, "Bash(*cq git *)": DENY,
+                   "PowerShell(gh pr *)": PULL, "PowerShell(*cq git *)": DENY,
+                   "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD,
+                   "Bash(*worktree add*)": GUARD, "Bash(*.env*)": GUARD,
+                   "PowerShell(*worktree add*)": GUARD, **EDITS},
+    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "spec-pointer"]},
+    "SubagentStop": {None: ["report-check"]},
+}
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.
 EXPANSIVE = re.compile(r'[$`"]')
 
@@ -81,25 +96,47 @@ class ClientContract(unittest.TestCase):
         self.assertIn("quenching", settings["enabledMcpjsonServers"])
         self.assertNotIn("quenching", settings.get("disabledMcpjsonServers") or [])
 
-    def test_one_hook_entry_per_event_and_matcher_runs_the_marker_without_an_expansive_character(self):
+    def test_one_hook_group_per_event_and_matcher_runs_the_marker_without_an_expansive_character(self):
         hooks = self.read(".claude/settings.json")["hooks"]
         pairs = [(event, group.get("matcher", "")) for event, groups in hooks.items()
                  for group in groups]
         self.assertEqual(len(pairs), len(set(pairs)), pairs)
-        expected = {"PreToolUse": BODIES, "SessionStart": SESSION_BODIES}
-        self.assertEqual(sorted(expected), sorted(hooks))
-        for event, bodies in expected.items():
-            ours = [hook["command"] for group in hooks[event] for hook in group["hooks"]
+        self.assertEqual(sorted(HANDLERS), sorted(hooks))
+        for event, expected in HANDLERS.items():
+            ours = [hook for group in hooks[event] for hook in group["hooks"]
                     if hook.get("type") == "command" and MARKER in hook["command"]]
-            self.assertEqual(1, len(ours), ours)
-            code, _, tail = ours[0].partition(' -I -c "')[2].partition('"')
-            self.assertIsNone(EXPANSIVE.search(code), code)
-            self.assertIsNone(EXPANSIVE.search(tail), tail)
-            timeout = hooks[event][0]["hooks"][0]["timeout"]
-            self.assertEqual([f"--deadline={timeout - 5}", *bodies], tail.split(), event)
+            self.assertEqual(sorted(map(str, expected)),
+                             sorted(str(hook.get("if")) for hook in ours), event)
+            for hook in ours:
+                code, _, tail = hook["command"].partition(' -I -c "')[2].partition('"')
+                self.assertIsNone(EXPANSIVE.search(code), code)
+                self.assertIsNone(EXPANSIVE.search(tail), tail)
+                self.assertEqual([f"--deadline={hook['timeout'] - 5}", *expected[hook.get("if")]],
+                                 tail.split(), event)
         self.assertEqual("startup|resume|clear|compact",
                          hooks["SessionStart"][0].get("matcher"))
         self.assertEqual(300, hooks["SessionStart"][0]["hooks"][0]["timeout"])
+
+    def test_the_guard_s_sidecar_lists_what_the_deploy_generates_and_nothing_of_the_target_s(self):
+        listed = self.read(".agents/quenching/assets/hooks/rules.json")["generated"]
+        for prefix in (".agents/quenching/", ".agents/skills/quenching-specs/",
+                       ".claude/skills/quenching-specs/", ".claude/skills/target-own/"):
+            self.assertIn(prefix, listed["prefixes"])
+        self.assertNotIn(".agents/skills/target-own/", listed["prefixes"])
+        self.assertIn(".claude/agents/quenching-spec-runner.md", listed["files"])
+        for rel in ("AGENTS.md", ".agents/quenching.json", ".claude/settings.json", ".mcp.json"):
+            self.assertNotIn(rel, listed["files"])
+
+        def answer(rel):
+            event = {"tool_name": "Write", "tool_input": {"file_path": rel, "content": "x"},
+                     "cwd": str(self.target)}
+            body = self.target / ".agents/quenching/assets/hooks/guard-edits.py"
+            done = subprocess.run([sys.executable, "-I", str(body)], input=json.dumps(event),
+                                  capture_output=True, text=True, check=True)
+            return json.loads(done.stdout)
+
+        self.assertIn("hookSpecificOutput", answer(".claude/skills/target-own/SKILL.md"))
+        self.assertEqual({}, answer(".agents/skills/target-own/SKILL.md"))
 
     def test_the_bridge_owns_the_targets_skills_and_not_the_deploys(self):
         expected = bridge.expected_tree(self.target)

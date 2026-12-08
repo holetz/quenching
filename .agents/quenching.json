@@ -5,7 +5,7 @@
       "enforce": "when-present"
     },
     "gitConventions": {
-      "commitSubject": "Spec work: `plan/<id>-<handle>: <task-id> <task title>`, with the same `<id>-<handle>` as the branch, so the commit log reads like the spec's `## Tasks`. Outside a spec: a short imperative, no trailing period and no type prefix — `Regenerate the skill descriptions`.",
+      "commitSubject": "Spec work: `plan/<id>-<handle>: <task-id> <task title>`, with the same `<id>-<handle>` as the branch, so the commit log reads like the spec's `## Tasks`; the spec's other commits are `plan/<id>-<handle>: merge (<strategy>)`, `…: record <what>` and `…: conclude <kind>: <what>`. Outside a spec: a short imperative, no trailing period and no type prefix — `Regenerate the skill descriptions` (a release and git's own `Merge ` and `Revert \"` subjects aside). The `commit-msg` hook enforces `shared.git.subjectPatterns`.",
       "branchName": "`plan/<id>-<handle>`, with the spec id leading; the handle is the kebab-case title and is never parsed back.",
       "prTitle": "The spec title verbatim, as `cq specs status` returns it — never a commit subject and never a rewritten summary.",
       "prBody": "The spec's `Problem`, `Proposal`, `Impact` and `Validation` sections under headings of those names, the `Tasks` summary with counts, and `Closes #<n>` at the end. Nothing beyond what the spec carries.",
@@ -19,6 +19,21 @@
         "holetz@gmail.com",
         "noreply@github.com",
         "*@users.noreply.github.com"
+      ]
+    },
+    "dispatch": {
+      "bodies": [
+        {
+          "path": "scripts/hooks/guard-test-scope.py",
+          "event": "PreToolUse",
+          "matcher": "Bash|PowerShell|bash|powershell",
+          "if": [
+            "Bash(*verify_repo.sh*)",
+            "Bash(*pytest*)",
+            "PowerShell(*verify_repo.sh*)",
+            "PowerShell(*pytest*)"
+          ]
+        }
       ]
     },
     "mcp": {
@@ -36,6 +51,30 @@
           "command": "/security-review",
           "optional": true,
           "condition": "Run only when the task touches sensitive surface: workflows, release, approval stamps, hooks or scripts."
+        }
+      ]
+    },
+    "dispatch": {
+      "bodies": [
+        {
+          "path": "scripts/hooks/pending.py",
+          "event": "PostToolUse",
+          "matcher": "Edit|Write|MultiEdit|NotebookEdit|PowerShell"
+        },
+        {
+          "path": "scripts/hooks/pending.py",
+          "event": "PostToolUse",
+          "matcher": "Bash",
+          "if": [
+            "Bash(*cq*deploy*--write*)",
+            "Bash(*scripts.toolchain.test*)",
+            "Bash(*verify_repo.sh*)"
+          ]
+        },
+        {
+          "path": "scripts/hooks/pending.py",
+          "event": "Stop",
+          "matcher": ".*"
         }
       ]
     },
@@ -68,7 +107,20 @@
     },
     "git": {
       "integrationBranch": "develop",
-      "releaseBranch": "main"
+      "releaseBranch": "main",
+      "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$",
+      "protectBranches": true,
+      "worktreeGuard": true,
+      "subjectPatterns": [
+        "^plan/[0-9]+(-[a-z0-9-]+)?: [0-9]+(\\.[0-9]+)* \\S",
+        "^plan/[0-9]+(-[a-z0-9-]+)?: merge \\([a-z-]+\\)$",
+        "^plan/[0-9]+(-[a-z0-9-]+)?: record \\S",
+        "^plan/[0-9]+(-[a-z0-9-]+)?: conclude [a-z]+: \\S",
+        "^release: \\S",
+        "^Merge ",
+        "^Revert \"",
+        "^(?!plan/)(?![A-Za-z]+(\\([^)]*\\))?!?: )[A-ZÀ-Þ].*[^.\\s]$"
+      ]
     }
   },
   "proof": {

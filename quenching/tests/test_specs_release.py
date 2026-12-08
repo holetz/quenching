@@ -311,6 +311,15 @@ class CmdReleaseCommit(Lockstep):
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual(self.git("rev-list", "-n1", "9.10.0"), self.git("rev-parse", "HEAD"))
 
+    def test_the_release_commit_declares_itself_to_the_branch_protection(self):
+        hook = os.path.join(self.tmp, ".git", "hooks", "pre-commit")
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        write_text(hook, '#!/bin/sh\n[ "${QUENCHING_RELEASE:-}" = 1 ]\n')
+        os.chmod(hook, 0o755)
+        self.git("config", "core.hooksPath", os.path.dirname(hook))
+        self.assertEqual(0, self.release())
+        self.assertNotIn("QUENCHING_RELEASE", os.environ)
+
     def install_deploy_stub(self, *, manifest, body=None):
         """A bundled `cq` that records its argv (or runs `body`); the deploy manifest only when asked for."""
         write_text(os.path.join(self.tmp, "quenching/assets/bin/cq"),

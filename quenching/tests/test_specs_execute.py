@@ -119,6 +119,43 @@ class TaskExecutionContractTests(unittest.TestCase):
                         git(root, "worktree", "remove", str(red))
                         self.assertFalse(red.exists())
 
+    def test_red_links_js_dependencies_and_unlinks_before_removal(self):
+        link = ".quenching/red/<pkg>/node_modules"
+        for carrier in (REFERENCE, RUNNER):
+            flat = " ".join(carrier.read_text(encoding="utf-8").split())
+            with self.subTest(carrier=carrier.name):
+                self.assertIn(f'`ln -s "$PWD/<pkg>/node_modules" {link}`', flat)
+                self.assertIn("`npm --prefix .quenching/red/<pkg> test`", flat)
+                self.assertIn(f"`rm {link}`", flat)
+                self.assertIn("no `-r`, no trailing slash", flat)
+                self.assertLess(flat.index(f"`rm {link}`"),
+                                flat.index("git worktree remove .quenching/red"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git(root, "init", "-q", "-b", "main")
+            git(root, "config", "maintenance.auto", "false")
+            git(root, "config", "gc.auto", "0")
+            git(root, "config", "user.email", "red-check@example.invalid")
+            git(root, "config", "user.name", "RED cleanup check")
+            (root / "pkg").mkdir()
+            (root / "pkg/package.json").write_text("{}\n")
+            (root / ".gitignore").write_text("node_modules/\n")
+            git(root, "add", ".")
+            git(root, "commit", "-qm", "base package")
+            installed = root / "pkg/node_modules"
+            installed.mkdir()
+            (installed / "marker").write_text("installed\n")
+            red = root / ".quenching/red"
+            git(root, "worktree", "add", "--detach", str(red), "HEAD")
+            (red / "pkg/node_modules").symlink_to(installed)
+            refused = subprocess.run(["git", "worktree", "remove", str(red)], cwd=root,
+                                     capture_output=True, text=True)
+            self.assertNotEqual(refused.returncode, 0)
+            (red / "pkg/node_modules").unlink()
+            git(root, "worktree", "remove", str(red))
+            self.assertFalse(red.exists())
+            self.assertEqual((installed / "marker").read_text(), "installed\n")
+
     def test_external_backend_records_task_after_the_commit(self):
         command = flow_text(COMMAND)
         reference = REFERENCE.read_text(encoding="utf-8")

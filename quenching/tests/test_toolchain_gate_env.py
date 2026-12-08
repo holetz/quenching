@@ -79,6 +79,10 @@ class TheAffectedScopeSkipsStepsTheDiffDoesNotTouch(unittest.TestCase):
         self.assertEqual(self._flags(["integrations/claude-cache/x.json"]), {"SITE": "0", "PLUGINS": "1"})
         self.assertEqual(self._flags(["scripts/verify_repo.sh"]), {"SITE": "1", "PLUGINS": "1"})
 
+    def test_the_hooks_corpus_runs_the_plugins_because_the_opencode_guard_reads_it(self):
+        flags = self._flags(["quenching/tests/fixtures/hooks/cases.json"])
+        self.assertEqual(flags, {"SITE": "0", "PLUGINS": "1"})
+
     def test_the_skip_is_reachable_only_from_the_affected_scope(self):
         self.assertIn("RUN_SITE=1\nRUN_INTEGRATIONS=1\n", self.TEXT)
         self.assertLess(self.TEXT.index("RUN_SITE=1"), self.TEXT.index("if [ \"$TEST_SCOPE\" = affected ]; then"))
@@ -124,6 +128,35 @@ class TheGateTestsTheHud(unittest.TestCase):
         ci_branch = block[block.index('elif [ -n "${CI:-}" ]; then'):block.index("\nelse\n")]
         self.assertIn('run_check "quenching-hud tests (node)"', ci_branch)
         self.assertIn("exit 1", ci_branch)
+
+
+class TheGateTestsTheOpencodeGuard(unittest.TestCase):
+    """quenching-guard is typechecked and runs the shared hooks corpus in the gate, and the CI installs it."""
+
+    TEXT = SCRIPT.read_text(encoding="utf-8")
+
+    def _block(self):
+        start = self.TEXT.index("# quenching-guard applies the hook rules inside OpenCode")
+        return self.TEXT[start:self.TEXT.index("\nfi\n", start)]
+
+    def test_the_block_typechecks_and_tests_the_package(self):
+        block = self._block()
+        self.assertIn('run_check "opencode-guard typecheck"', block)
+        self.assertIn("npm --prefix integrations/opencode-guard run build", block)
+        self.assertIn('run_check "opencode-guard tests"', block)
+        self.assertIn("npm --prefix integrations/opencode-guard test", block)
+
+    def test_the_affected_scope_may_skip_it_and_a_local_checkout_says_why(self):
+        block = self._block()
+        self.assertIn('if [ "$RUN_INTEGRATIONS" = 0 ]; then', block)
+        self.assertIn('skip_step "opencode-guard typecheck and tests"', block)
+
+    def test_the_ci_installs_the_package_instead_of_skipping_it(self):
+        block = self._block()
+        install = block[block.index('[ -n "${CI:-}" ]'):block.index("\n  fi\n")]
+        self.assertIn('run_check "opencode-guard install"', install)
+        self.assertIn("npm ci --prefix integrations/opencode-guard", install)
+        self.assertLess(block.index("npm ci"), block.index("run build"))
 
 
 if __name__ == "__main__":

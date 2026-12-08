@@ -24,6 +24,10 @@ def merge(text, extras=EXTRAS):
     return None if out is None else json.loads(out)
 
 
+def merge_text(text, extras=EXTRAS):
+    return mcpfiles.merged(mcpfiles.OPENCODE, text, ARGV, extras)
+
+
 class TheOpencodeExtras(unittest.TestCase):
     def test_an_empty_file_gets_the_depth_and_both_allows(self):
         doc = merge(None)
@@ -86,9 +90,70 @@ class TheOpencodeExtras(unittest.TestCase):
         self.assertEqual({"git status": "allow"}, doc["permission"]["bash"])
 
 
+TOOL = mcpfiles.WORKTREE_TOOL
+# What a deploy before 2307 recorded: the deny no OpenCode permission key honours.
+LEGACY = {**EXTRAS, "denyTools": [TOOL]}
+
+
+def guarded_target(tmp, key):
+    target = pathlib.Path(tmp)
+    (target / ".agents").mkdir()
+    git = {} if key is None else {"worktreeGuard": key}
+    (target / ".agents" / "quenching.json").write_text(
+        json.dumps({"shared": {"git": git}}), encoding="utf-8")
+    return target
+
+
+class TheWorktreeToolIsNeverDenied(unittest.TestCase):
+    """No permission key refuses `worktree_create` (OpenCode v2.4.4); only the plugin does."""
+
+    def test_the_deploy_derives_no_deny_whatever_the_key(self):
+        from quenching.deploy import cli
+        for key in (True, False, None):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
+                target = guarded_target(tmp, key)
+                for recorded in (None, {"subagentDepth": None, "externalDirectory": [], "bash": [],
+                                        "denyTools": [TOOL]}):
+                    extras, _ = cli._opencode_wanted(target, None, {}, patterns=[],
+                                                     recorded=recorded)
+                    self.assertEqual([], extras["denyTools"])
+
+    def test_the_next_deploy_retires_the_recorded_deny(self):
+        from quenching.deploy import cli
+        with tempfile.TemporaryDirectory() as tmp:
+            target = guarded_target(tmp, True)
+            legacy = mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV, LEGACY)
+            (target / mcpfiles.OPENCODE).write_text(legacy, encoding="utf-8")
+            previous = {"mcpFiles": [mcpfiles.OPENCODE],
+                        "opencodeConfig": mcpfiles.written_extras(None, LEGACY)}
+            out = cli._mcp_merge(target, {mcpfiles.OPENCODE: ARGV}, previous, env={})
+            written = {f["rel"]: f["text"] for f in out["files"]}
+            self.assertNotIn(TOOL, json.loads(written[mcpfiles.OPENCODE])["permission"])
+            self.assertEqual([], out["opencode"]["denyTools"])
+
+    def test_a_user_value_the_deploy_never_recorded_survives(self):
+        for value in ("allow", "deny"):
+            with self.subTest(value=value):
+                user = mcpfiles.merged(mcpfiles.OPENCODE, json.dumps({"permission": {TOOL: value}}),
+                                       ARGV, EXTRAS)
+                stripped = json.loads(mcpfiles.opencode_strip(user, EXTRAS))
+                self.assertEqual(value, stripped["permission"][TOOL])
+
+    def test_the_strip_keeps_a_recorded_tool_the_user_turned_to_allow(self):
+        doc = json.loads(mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV, LEGACY))
+        doc["permission"][TOOL] = "allow"
+        out = json.loads(mcpfiles.opencode_strip(json.dumps(doc), LEGACY))
+        self.assertEqual("allow", out["permission"][TOOL])
+
+    def test_the_slot_flow_never_calls_the_native_tool(self):
+        root = PLUGIN_ROOT / "assets" / "bin" / "quenching" / "git"
+        for path in root.glob("*.py"):
+            self.assertNotIn(TOOL, path.read_text(encoding="utf-8"), path.name)
+
+
 class TheRecordIsOnlyWhatWasWritten(unittest.TestCase):
     def test_an_empty_file_records_the_depth_and_both_allows(self):
-        self.assertEqual({"subagentDepth": 4, "externalDirectory": PATTERNS, "bash": BASH},
+        self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": PATTERNS, "bash": BASH},
                          mcpfiles.written_extras(None, EXTRAS))
 
     def test_a_user_depth_equal_or_higher_is_not_recorded(self):

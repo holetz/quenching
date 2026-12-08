@@ -1,0 +1,313 @@
+"""`guard-shell.py` — the PreToolUse guard of the git flow rules a shell call can break."""
+
+import importlib.util
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from _hook_rules import install, rules  # noqa: E402,F401
+import _paths  # noqa: F401  (temp root and git isolation)
+
+PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
+HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "guard-shell.py"
+FLOW = {"integrationBranch": "develop", "releaseBranch": "main"}
+
+
+def run(command, cwd, key="tool_input"):
+    payload = json.dumps({"tool_name": "Bash", key: {"command": command}, "cwd": str(cwd)})
+    done = subprocess.run([sys.executable, "-I", str(HANDLER)], input=payload,
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                   cwd=cwd, check=True, capture_output=True)
+
+
+class Repository(unittest.TestCase):
+    settings = FLOW
+    branch = "plan/7-x"
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.root = pathlib.Path(holder.name, "repo")
+        self.root.mkdir()
+        git(self.root, "init", "-q", "-b", self.branch)
+        self.declare(self.settings)
+
+    def declare(self, settings):
+        install(self.root, git=settings)
+
+    def assertDenied(self, command, text, cwd=None):
+        out = run(command, cwd or self.root)
+        inner = out.get("hookSpecificOutput", {})
+        self.assertEqual("deny", inner.get("permissionDecision"), (command, out))
+        self.assertIn(text, inner["permissionDecisionReason"])
+
+    def assertWarned(self, command, text, cwd=None):
+        out = run(command, cwd or self.root)
+        self.assertIn(text, out.get("systemMessage", ""), command)
+        self.assertNotIn("permissionDecision", out["hookSpecificOutput"], command)
+
+    def assertSilent(self, command, cwd=None):
+        self.assertEqual({}, run(command, cwd or self.root), command)
+
+
+class ForcedPush(Repository):
+    def test_a_forced_push_without_lease_is_denied(self):
+        for command in ("git push --force", "git push -f origin x", "git push -uf origin x",
+                        "cd . && git push --force", "git -C . push origin x --force",
+                        "GIT_SSH=x git push -f", "echo a # note\ngit push -f"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "--force-with-lease")
+
+    def test_a_lease_or_a_mention_passes(self):
+        for command in ("git push --force-with-lease", "git push --force-with-lease=x origin x",
+                        "git push origin x", "git push -o ci.skip origin x",
+                        "git push --force-if-includes", 'echo "git push --force"',
+                        "git commit -m 'never git push -f'", "ls # git push --force",
+                        "cat <<'EOF'\ngit push --force\nEOF",
+                        'git commit -m "$(cat <<\'EOF\'\nsay "no\ngit push -f\nEOF\n)"',
+                        "git commit -F - <<EOF\ngit push -f\nEOF\ngit push"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_copilot_shape_and_an_unparseable_command(self):
+        out = run("git push -f", self.root, key="toolArgs")
+        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+        self.assertSilent('git push -f "unterminated')
+
+
+class PullRequests(Repository):
+    def test_admin_merge_is_denied_and_a_raw_merge_warned(self):
+        self.assertDenied("gh pr merge 3 --admin --squash", "--admin")
+        self.assertDenied("gh -R o/r pr merge --admin", "--admin")
+        self.assertWarned("gh pr merge 3 --merge", "cq git pr merge")
+        self.assertSilent("gh pr view 3")
+        self.assertSilent('echo "gh pr merge --admin"')
+
+    def test_a_spec_branch_may_not_target_the_release_branch(self):
+        for command in ("gh pr create --base main", "gh pr create --base=main --fill",
+                        "gh pr create -B main", "gh pr create -Bmain"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "targets `develop`")
+        for command in ("gh pr create --base develop", "gh pr create --fill",
+                        'gh pr create --base develop --title "--base main"'):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_the_integration_branch_promotes(self):
+        git(self.root, "symbolic-ref", "HEAD", "refs/heads/develop")
+        self.assertSilent("gh pr create --base main")
+
+    def test_the_branch_follows_a_cd(self):
+        other = self.root.parent
+        self.assertDenied(f"cd {self.root} && gh pr create --base main", "develop", cwd=other)
+        self.assertSilent("cd $WHERE && gh pr create --base main")
+
+    def test_the_trunk_flow_has_no_base_rule(self):
+        self.declare({"releaseBranch": "main"})
+        self.assertSilent("gh pr create --base main")
+
+
+class BranchNames(Repository):
+    settings = {**FLOW, "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$"}
+
+    def test_a_branch_outside_the_pattern_is_warned(self):
+        for command in ("git checkout -b fix/x", "git switch -c fix/x", "git switch --create=fix/x",
+                        "git branch fix/x origin/develop", "git worktree add -b fix/x ../x",
+                        "git checkout -qb fix/x"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "branchPattern")
+
+    def test_a_matching_branch_or_no_creation_is_silent(self):
+        for command in ("git checkout -b plan/8-y", "git switch develop", "git branch -d fix/x",
+                        "git branch --list 'fix/*'", "git branch 2>/dev/null", "git branch",
+                        "git checkout -b $NAME", 'echo "git checkout -b fix/x"'):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_it_is_opt_in(self):
+        self.declare(FLOW)
+        self.assertSilent("git checkout -b fix/x")
+
+
+class PublishedHistory(Repository):
+    def publish(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+        git(self.root, "branch", "published")
+        git(self.root, "branch", "-q", "--set-upstream-to=published")
+
+    def test_rewriting_a_published_head_is_warned(self):
+        self.publish()
+        for command in ("git commit --amend --no-edit", "git rebase -i HEAD~1"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "already published")
+        self.assertSilent("git rebase --abort")
+
+    def test_an_unpublished_head_or_no_upstream_is_silent(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+        self.assertSilent("git commit --amend --no-edit")
+        self.publish()
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "two")
+        self.assertSilent("git commit --amend --no-edit")
+
+
+class Subjects(Repository):
+    settings = {**FLOW, "subjectPatterns": ["^plan/[0-9]+: ", "^[A-Z][^.]*$"]}
+
+    def test_a_subject_outside_the_patterns_is_warned(self):
+        for command in ("git commit -m 'feat: x'", "git commit -am 'feat: x'",
+                        "git commit --message='feat: x'", "git commit -mwip"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "subjectPatterns")
+
+    def test_a_matching_or_unreadable_subject_is_silent(self):
+        for command in ("git commit -m 'Add the thing' -m 'feat: body'", "git commit",
+                        "git commit -F message.txt", 'git commit -m "$(cat <<EOF\nfeat: x\nEOF\n)"',
+                        "git log -m", "echo \"git commit -m 'feat: x'\""):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+
+class Background(Repository):
+    def test_what_outlives_the_command_is_warned(self):
+        for command in ("nohup python3 serve.py", "python3 serve.py &", "FOO=1 nohup x > log 2>&1",
+                        "while true; do sleep 5; done", "until test -f x\ndo\n sleep 1\ndone"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "outlive the command")
+
+    def test_a_bounded_or_foreground_command_is_silent(self):
+        for command in ("make && echo ok", "x 2>&1 | tail", "x &> log", "sleep 1",
+                        "timeout 60 bash loop.sh", "timeout 9 sh -c 'while :; do sleep 1; done'",
+                        "while read line; do echo $line; done < f", "echo 'nohup x &'",
+                        "git commit -m 'Run a & b'", "a & wait"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+
+class WorktreePool(Repository):
+    settings = {**FLOW, "worktreeGuard": True}
+
+    def slot(self, n=3):
+        return self.root.parent / f"{self.root.name}-slot-{n}"
+
+    def test_outside_the_pool_is_denied_with_the_guard(self):
+        for command in ("git worktree add /tmp/x", "git worktree add ../outro-nome",
+                        f"git worktree add -b plan/x {self.root.parent}/scratch/wt origin/develop",
+                        "git worktree add ../repo-slot-3x", "git worktree add ../repo-slot-",
+                        "git worktree add ~/wt", "git worktree add ../other-slot-3",
+                        f"git worktree add {self.root}-slot-3/nested"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "/quenching-git branch")
+
+    def test_a_slot_passes_from_every_directory_form(self):
+        slot = self.slot()
+        for command in (f"git worktree add {slot} -b plan/x origin/develop",
+                        "git worktree add ../repo-slot-3 -b plan/x origin/develop",
+                        f"git -C {self.root} worktree add {slot}",
+                        f"cd {self.root} && git worktree add ../repo-slot-12",
+                        "git worktree list", "git worktree remove ../x",
+                        'echo "git worktree add /tmp/x"',
+                        "git worktree add $WHERE", "git worktree add `pwd`/x"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_a_slot_is_resolved_from_inside_another_slot(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+        git(self.root, "worktree", "add", "-q", "-b", "plan/y", str(self.slot(1)))
+        install(self.slot(1), git=self.settings)
+        self.assertSilent("git worktree add ../repo-slot-2", cwd=self.slot(1))
+        self.assertDenied("git worktree add ../elsewhere", "slot of this repository",
+                          cwd=self.slot(1))
+
+    def test_detach_is_denied_even_in_a_slot(self):
+        for command in (f"git worktree add --detach {self.slot()}",
+                        f"git worktree add -d {self.slot()}",
+                        "git worktree add ../repo-slot-3 --detach origin/develop"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "--detach")
+
+    def test_the_red_proof_worktree_is_exempt_and_nothing_else_under_quenching(self):
+        for command in ("git worktree add --detach .quenching/red origin/develop",
+                        f"git worktree add --detach {self.root}/.quenching/red develop"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        self.assertDenied("git worktree add --detach .quenching/other develop", "--detach")
+        self.assertDenied("git worktree add .quenching/red/x develop", "slot of this repository")
+
+    def test_without_the_key_it_only_warns(self):
+        self.declare(FLOW)
+        self.assertWarned("git worktree add /tmp/x", "shared.git.worktreeGuard")
+        self.assertWarned(f"git worktree add --detach {self.slot()}", "--detach")
+        self.assertSilent(f"git worktree add {self.slot()}")
+
+
+class SecretCopies(Repository):
+    def test_a_secret_leaving_the_checkout_is_warned(self):
+        for command in ("cp .env ../outro/.env", "ln -s $PWD/.env /tmp/wt/.env",
+                        "rsync .env.local /tmp/out/", "cp -p .env /tmp", "mv .env ~/x",
+                        "install -m 600 .env /tmp/wt/.env", "cp -t /tmp .env",
+                        "rsync .env host:/srv/app/", f"cd {self.root}/.. && cd repo && cp .env /tmp"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "shared.sharedPaths")
+
+    def test_what_stays_or_only_mentions_it_is_silent(self):
+        for command in ("cp .env.example .env", "cp .env.sample /tmp/x", "cp .env .env.bak",
+                        "cp .env sub/dir/.env", f"cp .env {self.root}/other", "cp config.json /tmp",
+                        'echo "cp .env /tmp"', "git commit -m 'cp .env /tmp'",
+                        "cat <<'EOF'\ncp .env /tmp\nEOF", "cp .env $DEST", "cat .env",
+                        "git add .env.example"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+
+def load_body(name):
+    spec = importlib.util.spec_from_file_location(name, HANDLER)
+    body = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(body)
+    return body
+
+
+class SlotRuleConformance(unittest.TestCase):
+    """The copy in the hook body must answer as `slots._slot_pattern` and `survey` do."""
+
+    def test_the_copy_answers_as_the_quenching_rule(self):
+        sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+        from quenching.git import slots
+        body = load_body("guard_shell_body")
+        with tempfile.TemporaryDirectory() as holder:
+            primary = str(pathlib.Path(holder, "repo"))
+            parent = pathlib.Path(primary).resolve().parent
+            for name in ("repo-slot-1", "repo-slot-12", "repo-slot-", "repo-slot-1x", "repo-slotx-1",
+                         "other-slot-1", "repo", "repo.worktrees/x", "repo/repo-slot-1",
+                         "x/../repo-slot-2"):
+                path = str(pathlib.Path(holder, name))
+                real = pathlib.Path(path).resolve()
+                expected = (slots._slot_pattern(primary).match(real.name) is not None
+                            and real.parent == parent)
+                with self.subTest(name=name):
+                    self.assertEqual(expected, body.is_slot_path(primary, path))
+
+
+class NoMatchCost(unittest.TestCase):
+    def test_a_command_outside_the_prefilter_opens_nothing(self):
+        body = load_body("guard_shell_cost")
+        for command in ("ls -la src; cat README.md", "cp a.cfg ../b.cfg", "cat .sh_envrc"):
+            raw = json.dumps({"tool_input": {"command": command}, "cwd": "/"})
+            with mock.patch("subprocess.run") as run, mock.patch("subprocess.Popen") as popen, \
+                    mock.patch("builtins.open") as opened, mock.patch("os.stat") as stat:
+                self.assertEqual({}, body.decide(raw))
+            for spy in (run, popen, opened, stat):
+                spy.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,6 +11,8 @@ import tempfile
 import time
 import unittest
 
+from _hook_rules import rules
+
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOOKS = PLUGIN_ROOT / "assets" / "hooks"
 BODIES = ("deny-claude-coauthor", "warn-git-add-all")
@@ -24,8 +26,9 @@ class TheDispatcher(unittest.TestCase):
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
-        for name in ("dispatch", *BODIES):
+        for name in ("dispatch", "_rules", *BODIES):
             shutil.copy(HOOKS / f"{name}.py", self.dir)
+        (self.dir / "rules.json").write_text(json.dumps({"constants": rules.CONSTANTS}))
 
     def run_it(self, raw, *names):
         done = subprocess.run([sys.executable, "-I", str(self.dir / "dispatch.py"), *names],
@@ -187,6 +190,17 @@ class TheRepositoryBodies(unittest.TestCase):
         out = self.run_it(payload("git add -A && rm -rf x"), "tools/hooks/deny-rm.py", *BODIES)
         self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
         self.assertIn("/quenching-git commit", out["systemMessage"])
+
+    def test_a_blocking_body_blocks_the_end_of_turn_and_the_reasons_join(self):
+        for name, reason in (("block-a", "a"), ("block-b", "b")):
+            (self.root / "tools" / "hooks" / f"{name}.py").write_text(
+                "def decide(raw):\n"
+                f"    return {{'decision': 'block', 'reason': '{reason}'}}\n")
+        (self.root / "tools" / "hooks" / "quiet.py").write_text("def decide(raw):\n    return {}\n")
+        out = self.run_it("{}", "tools/hooks/block-a.py", "tools/hooks/quiet.py",
+                          "tools/hooks/block-b.py")
+        self.assertEqual({"decision": "block", "reason": "a b"}, out)
+        self.assertEqual({}, self.run_it("{}", "tools/hooks/quiet.py"))
 
     def test_a_path_outside_the_root_is_skipped(self):
         outside = self.root.parent / f"{self.root.name}-outside.py"

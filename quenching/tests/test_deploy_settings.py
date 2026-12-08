@@ -12,9 +12,11 @@ import unittest
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
+from quenching.common import modules  # noqa: E402
 from quenching.deploy import mcpfiles, settings  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _hook_rules import install  # noqa: E402
 from _tools import bash  # noqa: E402
 
 # The shells a hook command may land in, resolved once. `bash` is `_tools.bash()`: on Windows the
@@ -111,6 +113,45 @@ class TheSettingsMerge(unittest.TestCase):
                          [h["command"] for h in group["hooks"]])
         self.assertEqual(first.text, settings.merge(first.text, want(COAUTHOR, WARN)).text)
 
+    def test_each_if_rule_gets_a_handler_running_exactly_the_bodies_that_declare_it(self):
+        git, pr = "Bash(git *)", "Bash(gh pr *)"
+        plain = {**COAUTHOR, "name": "plain"}
+        doc = load(settings.merge(None, want({**COAUTHOR, "if": [git, pr, git]},
+                                             {**WARN, "if": [git], "timeout": 40}, plain)))
+        group, = doc["hooks"]["PreToolUse"]
+        got = [(h.get("if"), h["command"].split('" ', 1)[1], h["timeout"]) for h in group["hooks"]]
+        self.assertEqual([
+            (None, "--deadline=25 plain", 30),
+            (git, "--deadline=35 deny-claude-coauthor warn-git-add-all", 40),
+            (pr, "--deadline=25 deny-claude-coauthor", 30)], got)
+        self.assertNotIn("if", group["hooks"][0])
+
+    def test_the_entry_without_if_is_rewritten_in_place_by_the_filtered_handlers(self):
+        old = settings.merge(json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [USER_HOOK]}]}}), want(COAUTHOR, WARN))
+        doc = load(old)
+        doc["hooks"]["PreToolUse"][1]["hooks"][0]["statusMessage"] = "mine"
+        doc["hooks"]["PreToolUse"].append({"matcher": "Edit", "hooks": [USER_HOOK]})
+        filtered = want({**COAUTHOR, "if": ["Bash(git *)", "Bash(gh pr *)"]},
+                        {**WARN, "if": ["Bash(git *)"]})
+        first = settings.merge(json.dumps(doc), filtered)
+        groups = load(first)["hooks"]["PreToolUse"]
+        self.assertEqual(["Bash", "Bash", "Edit"], [g["matcher"] for g in groups])
+        self.assertEqual([USER_HOOK], groups[0]["hooks"])
+        self.assertEqual(["Bash(git *)", "Bash(gh pr *)"], [h["if"] for h in groups[1]["hooks"]])
+        self.assertEqual("mine", groups[1]["hooks"][0]["statusMessage"])
+        self.assertEqual(first.text, settings.merge(first.text, filtered).text)
+
+    def test_a_rule_that_left_and_a_dropped_if_leave_no_stale_handler(self):
+        first = settings.merge(None, want({**COAUTHOR, "if": ["Bash(git *)", "Bash(gh pr *)"]}))
+        narrowed = load(settings.merge(first.text, want({**COAUTHOR, "if": ["Bash(gh pr *)"]})))
+        self.assertEqual(["Bash(gh pr *)"],
+                         [h["if"] for h in narrowed["hooks"]["PreToolUse"][0]["hooks"]])
+        plain = load(settings.merge(first.text, want(COAUTHOR)))
+        hook, = plain["hooks"]["PreToolUse"][0]["hooks"]
+        self.assertNotIn("if", hook)
+        self.assertEqual({}, load(settings.merge(first.text, [])))
+
     def test_a_name_a_shell_could_expand_is_refused(self):
         for name in ("a b", "x;rm", "$x", "dispatch"):
             with self.subTest(name=name), self.assertRaises(ValueError):
@@ -182,6 +223,46 @@ class TheSettingsMerge(unittest.TestCase):
         self.assertEqual(["Bash|PowerShell"], [g["matcher"] for g in widened["hooks"]["PreToolUse"]])
 
 
+class TheManifestIf(unittest.TestCase):
+    """`owned.hooks[].if`, validated when the deploy manifest is loaded."""
+
+    def load(self, hook):
+        root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        manifest = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text(encoding="utf-8"))
+        manifest["modules"] = [{"name": "m", "owned": {"hooks": [hook], "packages": [],
+                                                       "agents": False, "skills": []},
+                                "generatedSupport": {"packages": [], "references": []}}]
+        path = root / modules.MANIFEST
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        (path.parent / "hooks").mkdir()
+        (path.parent / "hooks" / f"{hook['name']}.py").write_text("", encoding="utf-8")
+        return modules.load_manifest(root)
+
+    def test_a_list_of_rules_is_accepted(self):
+        self.load({**COAUTHOR, "event": "PreToolUse",
+                   "if": ["Bash(git *)", "Bash(*cq git *)", "PowerShell(gh pr *)", "Bash"]})
+
+    def test_a_shell_expandable_rule_or_a_bad_shape_is_refused(self):
+        for value in ([], "Bash(git *)", ["Bash(git $X)"], ["Bash(`id`)"], ["Bash(%X%)"],
+                      ["Bash(!x)"], ['Bash("x")'], ["Bash("]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.load({**COAUTHOR, "if": value})
+
+    def test_if_on_posttooluse_is_accepted(self):
+        self.load({**COAUTHOR, "event": "PostToolUse", "if": ["Bash(*cq deploy *)"]})
+
+    def test_if_outside_pretooluse_and_posttooluse_is_refused(self):
+        for event in ("SessionStart", "Stop", "SubagentStop"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                self.load({**COAUTHOR, "event": event, "if": ["Bash(git *)"]})
+
+    def test_an_unknown_field_is_still_refused(self):
+        with self.assertRaises(ValueError):
+            self.load({**COAUTHOR, "when": ["Bash(git *)"]})
+
+
 class TheHooksPrefix(unittest.TestCase):
     """A hook runs on every shell call, so its prefix never goes through uv."""
 
@@ -211,8 +292,9 @@ class ThePolyglotCommand(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         hooks = self.root / settings.MARKER
         hooks.mkdir(parents=True)
-        for name in ("dispatch", "deny-claude-coauthor", "warn-git-add-all"):
+        for name in ("dispatch", "_rules", "deny-claude-coauthor", "warn-git-add-all"):
             shutil.copy(PLUGIN_ROOT / "assets" / "hooks" / f"{name}.py", hooks)
+        install(self.root)
 
     def run_in(self, shell, command, payload, **env):
         argv = {"bash": [SHELLS["bash"], "-c", command], "sh": [SHELLS["sh"], "-c", command],

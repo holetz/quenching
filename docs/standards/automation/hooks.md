@@ -2,9 +2,9 @@
 type: standard
 title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
-resource: .claude/settings.json, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
+resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-11-25
+timestamp: 2026-12-04
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); lineage in ADR 0004
@@ -92,10 +92,132 @@ under two hash seeds, two timezones and repetition, refuses the volatile shapes 
 before the root walk existed. `/quenching-components hook-new` mints under this rule; a new
 volatile shape is added to that check before any hook may emit it.
 
+## The `commit-msg` githook
+
+<!-- rules -->
+
+**The subject is judged where every commit passes.** A harness guard reads a command's text, so
+`git commit -F <file>` and a commit written in the editor slip past it; git's own `commit-msg` hook
+reads the message itself. `cq deploy` ships it as `.agents/quenching/assets/githooks/commit-msg`,
+with its body `assets/hooks/commit-msg.py` and the co-authorship guard the body borrows from, for
+every harness, inert until a clone points `core.hooksPath` at the githooks. This repository points
+it at `scripts/githooks/`, whose `commit-msg` runs the source body.
+
+It judges only where `shared.git.subjectPatterns` is declared
+([plugin-configuration.md](../workflows/plugin-configuration.md)); absent, nothing is judged,
+co-authorship included. Declared, it:
+
+- refuses a subject (first non-blank, non-comment line) matching none of the patterns;
+- refuses a `plan/` subject whose prefix is not the checked-out `plan/<id>-<handle>` branch, read
+  from `HEAD` without a process; another branch or a detached `HEAD` is not judged;
+- refuses an AI coding agent's co-authorship anywhere in the message, with the one identity list
+  and the opt-outs of `deny-claude-coauthor`;
+- only warns on a subject above 72 characters.
+
+Comment lines and everything past the scissors line are not the message, so the diff of
+`git commit --verbose` is never judged. The body runs under `python3 -I` and imports nothing of
+`cq`. It fails open: an invalid pattern or value skips the pattern check with a warning, and an
+unreadable configuration or an interpreter that cannot run it lets the commit through.
+
+## The branch protection githooks
+
+<!-- rules -->
+
+**A long-lived branch is guarded where every client writes it.** `/quenching-git push` refuses one,
+but a plain `git push` or a local commit never passes through it. `cq deploy` ships the guard as
+`assets/hooks/protect-branches.py`, run by the shipped `pre-commit` and `pre-push` after the
+identity check. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
+the leak scan and then the shipped ones.
+
+It judges only where `shared.git.protectBranches` is `true`
+([plugin-configuration.md](../workflows/plugin-configuration.md)). Then:
+
+- `pre-commit` refuses a commit while `HEAD` is the integration branch, the release branch or the
+  spec store branch `quenching`; a detached `HEAD` is not judged;
+- `pre-push` refuses a ref line that updates or deletes `refs/heads/<integration>` or
+  `refs/heads/<release>`; tags and every other ref pass;
+- `QUENCHING_RELEASE=1` lets the release branch through, and no other. `cq specs release` exports it
+  to its commit and tag, and the `release` skill declares it on the push of the primary;
+- `cq`'s own store writes use `commit-tree` and `push --no-verify`, so they reach no hook and need
+  no exemption.
+
+The release branch is `shared.git.releaseBranch`, else `origin/HEAD`, else `main`. It and `HEAD` are
+read from the git directory's files and the configuration from the repository file, with no process
+and no import of `cq`. It fails open: a value that is not a boolean, an unreadable configuration or
+an interpreter that cannot run it lets the operation through. It is a local boundary, not the
+host's branch protection: `--no-verify` and a clone without `core.hooksPath` pass it.
+
+## `if`, `args` and `mcp_tool` on the two harnesses
+
+Surveyed on 2026-12-03. Claude Code was measured on CLI 2.1.334 (Linux); Copilot is documentary
+only — no usable Copilot CLI or VS Code was on the machine, and its pages were read as search
+excerpts, so a field they do not mention is **inconclusive**, never "ignored".
+
+| Field | Claude Code | GitHub Copilot (CLI and VS Code) |
+| --- | --- | --- |
+| `if` | **honoured** — [hooks reference](https://code.claude.com/docs/en/hooks): a permission rule on one handler, for tool events; measured below | **inconclusive** — no excerpt of the [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference) or the [VS Code page](https://code.visualstudio.com/docs/agent-customization/hooks) names it |
+| `args` (exec form) | **honoured** — measured: `a b` and `$HOME;x` arrived as literal argv | **honoured in Copilot's own format** (`exec` plus `args`, per its hooks reference); `command` plus `args` inside `.claude/settings.json` is **inconclusive** |
+| `type: mcp_tool` | **honoured** — measured: the tool was called with `${tool_input.command}` substituted | **inconclusive** — the reference excerpts document `command` and `http` handlers and say nothing about `mcp_tool` |
+
+**What a wrong guess costs on Copilot.** Its reference makes a `preToolUse` command hook
+**fail-closed**: a crash or any non-zero exit other than a timeout denies the tool call, and
+[copilot-cli#4001](https://github.com/github/copilot-cli/issues/4001) reports exactly that for a
+`.claude/settings.json` command its shell could not parse. Whether an unknown field or handler type
+counts as such an error is **inconclusive**. VS Code also reads `.claude/settings.json`, and its
+Local harness gates the Claude files behind `chat.useClaudeHooks`. So neither `args` nor `mcp_tool`
+enters the deployed entry on the strength of this survey: each needs a run on a real Copilot first.
+**`if` is the exception, by the owner's decision (2026-12-03, spec 2291):** it is published in
+`.claude/settings.json` and the Claude-family settings before a Copilot run is measured, risk
+accepted. A Copilot that ignored it would run every handler on every shell call; what one that
+rejected it would do stays **inconclusive**.
+
+**Measured on Claude Code.** A throwaway project outside the repository declared five `PreToolUse`
+`Bash` handlers, each appending a marker, and ran
+`claude -p "Run exactly this bash command once and then reply DONE: echo probe" --setting-sources project --mcp-config <probe.json> --strict-mcp-config --allowedTools "Bash(echo:*)" --debug-file <log>`.
+The handler with `"if": "Bash(git *)"` left no marker and the log reads
+`Skipping hook due to if condition "Bash(git *)" not matching`: **a non-matching `if` starts no
+process**. The handler with `"if": "Bash(echo *)"`, the one with none, the exec form and the
+`mcp_tool` one all ran.
+
+**Measured on `PostToolUse` too** (2026-12-04, CLI 2.1.336, Linux, spec 2321). A throwaway project
+declared five `PostToolUse` `Bash` handlers, each appending its hook input to a marker file, and
+ran `claude -p` with `--setting-sources project --strict-mcp-config --allowedTools "Bash" --debug-file <log>`.
+On `ls` the handler with `"if": "Bash(nomatch-zzz *)"` left no marker and the log reads
+`Skipping hook due to if condition "Bash(nomatch-zzz *)" not matching`: **a non-matching `if`
+starts no process here either**. On `.agents/quenching/bin/cq deploy --check` the handler with
+`"if": "Bash(*cq deploy *)"` wrote the command to its marker and the log reads
+`Hooks: PostToolUse:Bash [cat >> "$CLAUDE_PROJECT_DIR"/marker-deploy.jsonl; …] finished with status 0`;
+the one with none ran on every call. The full `settings.json`, prompts and log lines are in spec
+2321 `## Validation`. With the rules 2321 declared for `pending` (`Bash(*cq deploy *)`,
+`Bash(*scripts.toolchain.test*)`, `Bash(*verify_repo.sh*)`), `cd <repo> && python3
+quenching/assets/bin/cq deploy --target . --write`, `.agents/quenching/bin/cq deploy --check`,
+`QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` and `python3 -m scripts.toolchain.test
+--affected` each matched its rule, and `ls`, `git status --short` and `echo cq deploy` matched none.
+Spec 2327 replaced the deploy rule with `Bash(*cq*deploy*--write*)`: the literal space missed
+`cq.cmd deploy`, a doubled space and a tab, all of which the body clears, and the `Stop` then
+charged a deploy already done. With no literal space the rule matches every launcher and spacing
+the body's `DEPLOYED` accepts, and `--write` still keeps `cq deploy --check` and `echo cq deploy`
+out (`quenching/tests/test_pending_hook.py`, `fnmatch` standing in for the harness wildcard).
+`PostToolUse` fires only when the command succeeded, so a failed command reaches no handler at all.
+
+**The cost it would save** is one dispatcher run per shell call: **median 70 ms** (min 50, max 91,
+30 runs, Linux, Python 3.12.3) for an event neither body acts on. Reproduce from the repository
+root; the key is `median_ms`:
+
+```bash
+python3 -I -c "import json,os,subprocess,time,statistics
+c=json.load(open('.claude/settings.json'))['hooks']['PreToolUse'][0]['hooks'][0]['command']
+e=json.dumps({'hook_event_name':'PreToolUse','tool_name':'Bash','tool_input':{'command':'ls -la'}})
+v=dict(os.environ,CLAUDE_PROJECT_DIR=os.getcwd());t=[]
+for _ in range(30):
+    s=time.perf_counter();subprocess.run(['bash','-c',c],input=e,capture_output=True,text=True,env=v);t.append((time.perf_counter()-s)*1000)
+print('median_ms=%.0f'%statistics.median(t))"
+```
+
 ## What this repo's own surface does under it
 
 **The source declares its hooks in `modules.json`; deploy installs them.** A module lists its hooks
-in `owned.hooks` (`name`, `event`, `matcher`, `timeout`; the body is the Python file
+in `owned.hooks` (`name`, `event`, `matcher`, `timeout`, optional `if`; the body is the Python file
 `assets/hooks/<name>.py`), and `cq deploy` merges them into the target's `.claude/settings.json`.
 The owner of a hook is the module that declares it.
 
@@ -121,18 +243,35 @@ dispatcher is not installed — the absence guard, inside Python — and otherwi
 the cwd the walk has nowhere to go, so the guard answers `{}` rather than a `.agents` outside the
 project.
 
-**One process per `(event, matcher)`, never one per hook.** Claude Code starts every matching hook
-entry in parallel, so N entries cost N interpreter starts on every shell call. The deploy writes
-**one** entry per `(event, matcher)` pair declared in `owned.hooks`, its `timeout` the widest of the
-group, and `dispatch.py` reads stdin once and calls each body's `decide(raw) -> dict` in
+**One process per `(event, matcher)` and `if` rule, never one per hook.** Claude Code starts every
+matching hook handler in parallel, so one handler per body costs one interpreter start per body.
+The deploy writes **one** group per `(event, matcher)` pair declared in `owned.hooks`: the bodies
+with no `if` share one handler, and each distinct `if` rule gets a handler of its own running the
+same polyglot line over only the bodies whose list holds that rule, its `timeout` the widest of
+those bodies. `dispatch.py` reads stdin once and calls each body's `decide(raw) -> dict` in
 declaration order. The answers combine: the first `permissionDecision: deny` wins and every deny
-reason is kept; `systemMessage` joins with `"; "`, `additionalContext` with `" "`. A body that is not
+reason is kept; `systemMessage` joins with `"; "`, `additionalContext` with `" "`; a body that answers
+`{"decision": "block", "reason": …}` (`Stop`, `SubagentStop`, `PostToolUse`) blocks the event and the
+reasons join with `" "`. A body that is not
 installed, has no `decide` or raises is skipped; an error of the dispatcher itself prints `{}`; it
 always exits 0. A body stays runnable alone as `__main__`. An entry of the older one-per-body
-layout is still recognised as quenching's by its marker path, so `cq deploy --check` reports it as
-`settings` drift and one `--write` replaces it, in place, by the single entry. A body's `SystemExit`
+layout, or an entry without the `if` a body now declares, is still recognised as quenching's by its
+marker path, so `cq deploy --check` reports it as `settings` drift and one `--write` replaces it, in
+place, by the pair's handlers; a key the user added to a handler of the same rule stays. A body's `SystemExit`
 — at import or inside `decide` — skips that body like an exception does, and the others still
 answer.
+
+**The `if` filter.** `if` is a nonempty list of permission rules (`Tool` or `Tool(pattern)`, such
+as `Bash(git *)`). Claude Code takes exactly one rule per handler and starts no process for a
+handler whose rule does not match, so a body declares the calls it has something to say about and
+every other call pays nothing. A rule holding `$`, a backtick, `%`, `!`, a double quote or a line
+break is refused, and so is `if` on any event but `PreToolUse` and `PostToolUse`, the two where the
+skip was measured (below): on `SessionStart` a handler carrying it never runs. The filter is best-effort and saves cost, it is not a boundary: Claude Code matches each
+subcommand and runs the handler anyway on a command it cannot split, but a program invoked in a
+form no rule names (`/usr/bin/git commit`, `bash -c "git commit …"`) reaches no body. A command that
+matches two rules starts two processes, whose identical denies the harness combines. A body whose
+check cannot be written as such rules declares no `if`. A harness that ignored the field would run
+every handler on every call.
 
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
@@ -145,18 +284,38 @@ under an on-access antivirus where the chain takes 10–30 s; the repository cha
 `shared.dispatch.timeout` (integer ≥ 6), and `SessionStart` keeps its own 300 s.
 
 **Repository bodies.** A target that keeps hook bodies of its own declares them in
-`shared.dispatch.bodies` — `[{path, event, matcher, timeout?}]`, read from the repository document
-only — and pays one interpreter start per tool call instead of one chain per hook. `path` is a
+`shared.dispatch.bodies` — `[{path, event, matcher, timeout?, if?}]`, read from the repository
+document only — and shares the interpreter start of its handler instead of paying one chain per hook. `path` is a
 `.py` relative to the repository root in letters, digits, `_`, `.`, `-` and `/`, with no `..`
-segment; `event` is `PreToolUse` or `SessionStart`; anything else refuses the deploy
+segment; `event` is `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop` or `SubagentStop`; anything else refuses the deploy
 (`ct-deploy-dispatch`) before a file is written, and a missing file only warns. The body exposes
-the same `decide(raw) -> dict`, joins the dispatcher entry of its `(event, matcher)` after
-quenching's bodies — a pair quenching does not declare gets an entry of its own — and the
+the same `decide(raw) -> dict`, joins the handlers of its `(event, matcher)` by the same `if` rule,
+after quenching's bodies — the handler without `if` when it declares none, and a pair quenching does
+not declare gets a group of its own — and the
 dispatcher resolves it against the root four levels above `.agents/quenching/assets/hooks/`,
 skipping a path that resolves outside it (a symlink included). It runs with the same trust as a
 hook the repository writes into its own `.claude/settings.json`: the declaration is versioned and
 reviewed like that file, so no new grant is involved. The repository's own older entries stay
 its own; removing them is its change.
+
+**End-of-turn reminders.** `PostToolUse`, `Stop` and `SubagentStop` carry three bodies. In this
+repository `scripts/hooks/pending.py` (declared in `shared.dispatch.bodies`) writes the empty markers
+`.quenching/hooks/deploy-pending` (a source under `quenching/skills|references|assets` was edited)
+and `gate-pending` (any edit) on `PostToolUse` of Edit/Write, clears them when the shell finishes a
+`cq deploy … --write` or a test lane (`PostToolUse` of the shell fires only on success, so no exit
+code is read), and `Stop` blocks **once**: it deletes the markers as it blocks and answers `{}` under
+`stop_hook_active`, so the turn after the reminder is never blocked again. The quiet path costs one
+`os.path.exists` per marker. Its `PostToolUse` is declared twice: Edit/Write and PowerShell with no
+`if`, and Bash with one `if` rule per command form it clears — `Bash(*cq*deploy*--write*)`,
+`Bash(*scripts.toolchain.test*)` and `Bash(*verify_repo.sh*)` — so any other Bash call starts no
+process. The rules only save cost: the body still matches the command itself, so a harness that
+ignores `if` gets the same result, and the PowerShell tool, never measured, keeps the unfiltered
+handler. Shipped with `quenching-specs`: `spec-pointer` shares the
+`SessionStart` pair of `adopt-worktree` and, on `source: compact` only, reads `.git/HEAD` and answers
+a constant pointer to `cq specs status <id>` for a `plan/<id>-…` branch (`{}` elsewhere);
+`report-check` runs on `SubagentStop` of the spec runner and verifier and, when the event carries
+`last_assistant_message`, blocks once asking to redo a report that lacks lines of the fixed format
+— without the field it answers `{}` and the check is not delivered.
 
 **The prefix is a direct interpreter, never `uv`.** It is the one that starts the MCP server — the
 repository's `shared.mcp.command` when declared, else the one the last deploy recorded, else the
@@ -198,8 +357,9 @@ names. The identities are one constant (`AGENTS`), never a branch per client: a 
 one entry and one test case. A `Co-Authored-By:` naming a person passes. The body's name is
 historical — the declaration, the matcher and the settings entry stay stable while the scope widens.
 Rung 1 does not suffice: a skill-scoped hook misses every commit made outside
-`/quenching-git commit`. Cost claim: every shell call × one regex over the raw input inside the
-shared dispatcher process, zero tokens on no-match; the JSON is parsed only when that regex names a co-author. It denies rather than
+`/quenching-git commit`. Its `if` names `git *`, `gh pr *` and `*cq git *` for `Bash` and
+`PowerShell`. Cost claim: every shell call matching one of those rules × one regex over the raw input
+inside the shared dispatcher process, zero tokens on no-match; any other call starts no process; the JSON is parsed only when that regex names a co-author. It denies rather than
 rewrites, because `updatedInput` applies only paired with `allow`, which would auto-approve the
 whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 `QUENCHING_ALLOW_CLAUDE_COAUTHOR=1` stays accepted.
@@ -209,12 +369,115 @@ whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 command that skips the git hooks — `--no-verify`, `git commit -n`, `git -c core.hooksPath=` — since
 the leak and identity gates only exist while those hooks run. Both rules share one body, so a shell
 call runs them in one body; the file keeps its first rule's name because the dispatcher is handed
-it by name. Cost claim: every shell call × two regexes over the raw input inside the shared
-dispatcher process, zero tokens on no-match; a regex hit is confirmed on the tokenized
+it by name. Its `if` names `git *` for `Bash` and `PowerShell`. Cost claim: every `git` shell call × two
+regexes over the raw input inside the shared dispatcher process, zero tokens on no-match, and no
+process on any other call; a regex hit is confirmed on the tokenized
 command, so a quoted commit message or an `echo` that only mentions a flag stays silent. It reads the command text only — a hook path
 set by `git config` beforehand, a variable or an alias goes unseen — so it is a reminder, not a
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
 no frontmatter hook.
+
+**`guard-shell`.** `quenching-git` declares a rung-2 `PreToolUse` hook on the shell tools, running
+`assets/hooks/guard-shell.py`. It **denies** a forced push — `git push --force`/`-f`, also beside
+`--force-with-lease` (git lets the force win), `--mirror` (git force-updates every ref it pushes), or
+a refspec starting with `+`, each also as an abbreviation git may resolve to it (`--for`/`--forc`
+for `--force`, `--m` up to `--mirro` for `--mirror`) — while a branch deletion (`--delete`, a `:x` refspec) and
+`--force-with-lease` alone pass; `gh pr merge --admin`, also as `--admin=<value>` unless the
+value is one gh reads as false; and, in the integration flow, `gh pr create --base <release>` from any branch
+but the integration one. It **warns** on a raw `gh pr merge`, a branch created outside
+`shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
+`git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
+`shared.git.subjectPatterns`, and a loop left in the background (`nohup`, a final `&`, `while`/`until`
+with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (also after `cd` or
+`git -C`) whose destination is not a `<repo>-slot-N` sibling of the primary checkout, and any
+`--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
+pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
+process, the slot pattern is a copy of `slots._slot_pattern` that a conformance test ties to it, and a
+destination the text does not fix (`$`, a backtick) passes. **The secret rule**: `cp`, `ln`, `rsync`,
+`install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
+outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
+copy by variable, alias or script goes unseen. Its `if` names `git *` and `gh pr *` for both shells,
+plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*` and `*.env*` for `Bash` and `*worktree add*` for
+`PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
+inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
+reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
+
+<a id="the-declarative-rules"></a>
+**The declarative rules.** The rules the hook bodies judge by live in one generated file, never in
+a body: `cq deploy` writes `rules.json` beside the dispatcher, in the payload's `assets/hooks/`
+(`version`, `constants`, `edits`, `git`, `generated`). `constants` holds what the bodies used to carry — the
+agents whose co-authorship is refused, their `noreply` domains, the opt-out variables, the `plan/`
+branch pattern, the subject length limit, the spec-store branch and the release opt-out variable;
+`git` holds the `shared.git` keys `subjectPatterns`, `branchPattern`, `protectBranches`,
+`integrationBranch`, `releaseBranch` and `worktreeGuard`, resolved from the repository's configuration (the legacy
+`.claude/quenching.json` wins while it exists); `generated` is the surface `guard-edits` protects; `edits` carries what `guard-edits` refuses by
+content — the `.specs/` directory and the configuration files that declare the backend, the skill
+sources, the import-memory sources, `FORK_ALLOWED`, the `context: fork` and `haiku` expressions and
+the generic leak patterns of `quenching/common/leak_patterns.py` with their exempt paths, each
+expression as `{source, flags}` in JavaScript's flag letters. `guard-edits.py` keeps the same values
+as its own constants, so it judges without the file, and `test_deploy_hook_rules.py` holds the two
+equal.
+The Python bodies read it through `hooks/_rules.py` and the TypeScript plugin reads the same file, so
+the two engines cannot diverge. Two consequences: a change to `shared.git` takes effect at the next
+`cq deploy --write`, and `cq deploy --check` reports the divergence until then; without `rules.json`
+(or with one that does not parse) a body fails open and prints `{}`, and the git hooks judge nothing.
+
+The conformance corpus is `quenching/tests/fixtures/hooks/cases.json`: each case names a body, an
+input event, the `rules.json` it runs under and the expected decision (`allow`, `warn` or `deny`,
+with a fragment of the message). The Python tests run every case through the body's `decide`; the
+TypeScript engine runs the same file. **Cost.** The reader loads the file at most once per process and
+only when a decision needs a rule, so a call that matches nothing reads no file and starts no process;
+`test_hook_rules_cost.py` asserts it.
+
+**`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
+(`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
+(30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
+and `cq deploy --write`; a path under `.specs/` when the repository declares `backend: git`;
+`context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
+result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
+introduced in the import-memory sources; and content that introduces a match of a generic leak
+pattern (`quenching/common/leak_patterns.py`, the same set `cq security leak` scans), outside test
+and fixture paths (`tests/`, `fixtures/`, `testdata/`). The hook loads that module by path, never
+importing the `cq` package, and the reason names the pattern label and never the matched text.
+"Introduced" is more occurrences in the resulting text than
+in the current one. The root judged is the **edited file's** (first ancestor carrying `.git`), so a
+session in the primary checkout that edits a sibling slot is judged by that slot, and the reason
+cites only the root-relative path.
+
+The generated surface is not recomputed per call: `cq deploy` writes it as the `generated` key of
+[`rules.json`](#the-declarative-rules) beside the hook body, from the tree it generates — the payload
+and each generated or bridged skill folder as prefixes, every other generated file by exact path. A
+hand-written skill, agent or rule, the seeds, the bootstrap files and the merged
+`.claude/settings.json` are not listed; with no `rules.json` nothing on the surface is denied.
+Every listed entry lives under a dot directory (`.agents/`, `.claude/`, `.github/`, `.opencode/`),
+so the body reads `rules.json` only for a root-relative path whose first segment starts with a dot;
+`test_deploy_hook_rules.py` holds the deploy to that and `test_hook_rules_cost.py` proves an edit
+elsewhere opens no `rules.json`.
+
+It declares **no `if`**: two of its checks depend on the session, not on the path — the denial of
+an edit that escapes into the primary checkout and the ephemeral-write warning — and the leak,
+`context: fork` and `haiku` checks judge content outside the generated surface, so a path filter
+would hide them. Cost claim: every edit × one dispatcher process, the leak patterns and the edited
+file; `rules.json` only for a dot-directory path; in a worktree, one marker file; zero tokens on
+no-match. Like any hook, it is not a boundary: a
+shell redirect writes the same file unseen.
+
+**The primary-checkout guard.** `adopt-worktree` writes the primary checkout's path into
+the file `quenching-primary` in the git dir of a linked worktree. When that marker exists, `guard-edits` denies an
+Edit/Write whose resolved path is inside the primary and outside the session's worktree; without the
+marker nothing changes. The reason cites no absolute path. A deliberate write to the primary uses
+`git -C`, which the guard does not read.
+
+**The ephemeral-write warning.** A `Write` outside the session's root, outside any repository and
+outside a `scratchpad` directory is **warned, never blocked**, with a constant message citing
+[ephemeral-writes.md](../agents/ephemeral-writes.md).
+
+**`warn-hooks-inactive`.** A second `SessionStart` body of `quenching-specs`, same sources and timeout.
+It reads `core.hooksPath` from the text of the common `.git/config` (no process) and, when the
+repository ships `.agents/quenching/assets/githooks` and the key is absent, returns a constant
+`additionalContext` with the activation command (`git config core.hooksPath
+.agents/quenching/assets/githooks`); otherwise `{}`. It reads only the local config, so a key set
+globally still warns. It forces nothing: the key is a per-machine choice.
 
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second
@@ -225,10 +488,24 @@ the verb refuses and the body prints `{}`, so a session that was never isolated 
 start and one `git rev-parse` (about 30 ms) and zero tokens. Inside a linked worktree it links the
 declared `sharedPaths`, symlinks the declared `shared.regenerablePaths` directories the primary
 holds, runs the declared `worktreeSetup` once per worktree (marker in the worktree's git dir) and
-returns the context that says the session is already isolated. **The side effects are the
+returns the context that says the session is already isolated, with a warning naming the path and
+`/quenching-git branch` when the worktree is **outside the pool** — a linked worktree that is neither
+a `<repo>-slot-N` slot nor under `<repo>.worktrees/` (`/tmp`, a harness scratchpad, OpenCode's data
+directory); adoption still happens and nothing is blocked, and the warning reuses the payload's
+`outsidePool`, so no new process starts. `cq git stale` marks the same worktrees `outside-pool`
+without changing their eligibility. **The side effects are the
 contract**: the VS Code agent host runs a `SessionStart` command for its effects and discards the
 answer, and the runner and the orchestrator detect the worktree from git, so adoption never depends
 on the message.
+
+**`guard-test-scope`.** This repository's own body, `scripts/hooks/guard-test-scope.py`, declared in
+`shared.dispatch.bodies` and never shipped: a rung-2 `PreToolUse` warn (never a block) on
+`scripts/verify_repo.sh` without a `QUENCHING_TEST_SCOPE` assignment and on `pytest` with no target,
+the narrowest test range `AGENTS.md` asks for. Its `if` names `*verify_repo.sh*` and `*pytest*` for
+`Bash` and `PowerShell`. It reads the command through the tokenizer of
+`quenching/assets/hooks/guard-shell.py`, so a quoted mention stays silent. Cost claim: every shell
+call matching one of those rules × one regex and, on a hit, one tokenize inside the dispatcher
+process; zero tokens on no-match and no process on any other call.
 
 **Before it, this repo wired no hook of its own.** It once wired the OKF checker itself, at rungs 2 and
 3, via a `hooks.json` shipped under this plugin's own `hooks/` — a `PostToolUse` hook matched to `Write|Edit` and a
@@ -266,3 +543,76 @@ The full pricing doctrine lives once, in
 `quenching/references/components-command-new/capabilities.md` §Hooks;
 this standard is the repo-side projection of it. An unparseable `settings*.json` is
 `sk-hook-unparseable` — every hook wired in it is dead.
+
+## OpenCode: the `quenching-guard` plugin
+
+OpenCode does not run the hooks of `.claude/settings.json`, so `integrations/opencode-guard/`
+applies the same rules in process through the V2 plugin API, and nothing in a target's hook wiring
+changes. It judges by the `rules.json` the deploy writes beside the bodies (the same file the Python
+bodies read), never by a copy of the values.
+
+- **Denial goes through `permission.hook("evaluate")`** (`effect: "deny"` with a `message`), the shell
+  and edit rules of `guard-shell` (the pool and secret rules included), `deny-claude-coauthor` and
+  the path rules of `guard-edits` (the generated surface, the primary checkout).
+- **The content rules of `guard-edits` run on `tool.hook("execute.before")`**, the only hook that
+  hands over the tool's `input`: a write under `.specs/` with `backend: git`, `context: fork` or a
+  `haiku` model introduced in the skill sources, and a leak pattern introduced outside tests and
+  fixtures. The edit tools are matched with or without a namespace prefix, their arguments read as
+  `guard-edits.py` reads them (`filePath`, `content`, `oldString`/`newString`, `edits`, the
+  `*** Begin Patch` text in `patchText`), and a refusal throws with the Python body's reason. The
+  values come from the `edits` section of `rules.json`. The edited file and the backend
+  configuration are read only for a path under `.specs/` or the skill sources, or when the new text
+  matches a leak pattern, so a match formed only across the edge of a replacement escapes the
+  plugin where the Python body would see it. The ephemeral-write warning stays in the Python body
+  only: it judges the session's directory, not the content.
+- **The native `worktree_create` is refused on `tool.hook("execute.before")`**, because that tool has
+  no permission step and the permission hook never sees it: the trigger carries `codemode`, so a
+  direct call and `tools.opencode.worktree_create` reach it alike, and a throw fails the call with the
+  slot flow's message. With `shared.git.worktreeGuard` it refuses; without, it only warns. The id is
+  matched with or without a namespace prefix.
+  Only the plugin refuses it. On OpenCode v2.4.4 (live proof of 2026-12-04, the server restarted
+  after each change) neither `permission.worktree_create: "deny"`, nor `tools.worktree_create:
+  false`, nor a `permissions[]` deny stopped a Code Mode call, so the deploy writes no permission
+  key for it, and the first deploy after that change takes out the deny an earlier deploy recorded
+  (a user's own value, never recorded, stays). Without the plugin nothing refuses the tool: the
+  path is to detect and collect the worktree it cut, never to refuse. `cq git worktree slots`
+  names a worktree under `<data>/opencode/worktree/` as `kind: "opencode"` with its `migrate` hint
+  (commit on a branch there, detach, `cq git worktree acquire`), and `cq git stale` marks it
+  `harness: "opencode"`, so the cleanup collects it once clean and merged. The slot flow
+  never calls that tool: it cuts through `cq git worktree acquire`.
+- **The shell hook** (`shell.hook("create.before")`) exports `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` so
+  `core.hooksPath` reaches the shipped githooks in a clone that never activated them, and caps `timeout`.
+- **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
+  linked-worktree session; `session.instructions.entry.put` carries the spec pointer and the deploy and
+  gate pendings; the `compaction` hook writes the pointer again.
+- **The plugin may be missing, and that is reported, never fixed.** With the `opencode` harness
+  deployed, `cq doctor` reads the project and the global OpenCode configuration (`plugins` or
+  `plugin`) and the plugin directories OpenCode loads (`.opencode/plugins/`,
+  `$XDG_CONFIG_HOME/opencode/plugins/` — `~/.config/opencode/plugins/` by default — and
+  `$OPENCODE_CONFIG_DIR/plugins/`). A configuration entry counts by the package it names, never by
+  containing the name: a package name counts only as the exact quenching-guard, with or without
+  `@<version>`; a path (absolute, `./`, `../`, `~` or `file://`, resolved from the declaring file's
+  directory) counts only when it exists and is the directory whose `package.json` `name` is
+  `quenching-guard`, or a `.ts`/`.js` file inside that package — a moved clone or a look-alike such
+  as `opencode-guardrails` counts as nothing. In the plugin directories only what OpenCode loads counts (the
+  "Discover" part of [opencode.ai/docs/plugins](https://opencode.ai/docs/plugins/)): a direct
+  `.ts` or `.js` file named for the guard, or a guard package directory with a `package.json`
+  carrying `name` and `exports`, or else a root `server` or `index` (`.ts`, `.tsx`, `.js`); a
+  directory or a file that OpenCode would not load counts as nothing — an empty directory, a
+  `quenching-guard.ts.disabled`, a package with only a `tui` part. It adds `opencodeGuard` to its
+  payload with one line: where
+  the plugin is configured or, absent, the guards an OpenCode session then refuses nothing of and
+  whether the githooks still judge. The githooks count as active only when `core.hooksPath`,
+  resolved from the working tree root, exists and holds at least one shipped hook (`commit-msg`,
+  `pre-commit`, `pre-push`) as an executable file, so a wrapper directory whose hooks call the
+  shipped ones counts (this repository's `scripts/githooks`) and a missing or empty path does not;
+  `warn-hooks-inactive.py` and the plugin keep the cheaper criterion of the key being set. The
+  activation command appears only when the key is absent, and the line never tells to overwrite a
+  core.hooksPath already set, active or not — it names the path and the shipped directory that
+  path's hooks must call. `cq deploy` adds a one-line warning in the same case. Nothing
+  installs the plugin, and no per-session instruction carries the gap.
+- **The cost rule holds here as in every hook**: no `cq` or `git` process and no large read on a path
+  that matches no rule; a quiet command is let through before it is tokenized. The plugin's tests assert it.
+- **One conformance corpus.** `quenching/tests/fixtures/hooks/cases.json` runs through the Python
+  bodies (`test_hook_conformance.py`) and through the plugin's engine (`npm test` under vitest), so the
+  two cannot diverge.

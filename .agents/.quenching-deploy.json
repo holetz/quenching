@@ -70,9 +70,13 @@
 
     ".agents/quenching/assets/bin/quenching/common/leak.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/leak_patterns.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/lent.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/modules.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/opencode_guard.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/output.py": "source",
 
@@ -163,6 +167,8 @@
     ".agents/quenching/assets/bin/quenching/deploy/cli.py": "source",
 
     ".agents/quenching/assets/bin/quenching/deploy/mcpfiles.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/deploy/rules.py": "source",
 
     ".agents/quenching/assets/bin/quenching/deploy/settings.py": "source",
 
@@ -538,17 +544,37 @@
 
     ".agents/quenching/assets/bootstrap/bootstrap.py": "source",
 
+    ".agents/quenching/assets/githooks/commit-msg": "source",
+
     ".agents/quenching/assets/githooks/pre-commit": "source",
 
     ".agents/quenching/assets/githooks/pre-push": "source",
 
+    ".agents/quenching/assets/hooks/_rules.py": "source",
+
     ".agents/quenching/assets/hooks/adopt-worktree.py": "source",
+
+    ".agents/quenching/assets/hooks/commit-msg.py": "source",
 
     ".agents/quenching/assets/hooks/deny-claude-coauthor.py": "source",
 
     ".agents/quenching/assets/hooks/dispatch.py": "source",
 
+    ".agents/quenching/assets/hooks/guard-edits.py": "source",
+
+    ".agents/quenching/assets/hooks/guard-shell.py": "source",
+
+    ".agents/quenching/assets/hooks/protect-branches.py": "source",
+
+    ".agents/quenching/assets/hooks/report-check.py": "source",
+
+    ".agents/quenching/assets/hooks/rules.json": "source",
+
+    ".agents/quenching/assets/hooks/spec-pointer.py": "source",
+
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
+
+    ".agents/quenching/assets/hooks/warn-hooks-inactive.py": "source",
 
     ".agents/quenching/assets/knowledge/assets/glossary-abbreviations.txt": "source",
 
@@ -1273,8 +1299,16 @@
   "claudeSettings": {
     "hooks": [
       "deny-claude-coauthor",
+      "guard-edits",
       "adopt-worktree",
-      "warn-git-add-all"
+      "warn-hooks-inactive",
+      "spec-pointer",
+      "report-check",
+      "warn-git-add-all",
+      "guard-shell",
+      "scripts/hooks/pending.py",
+      "scripts/hooks/pending.py",
+      "scripts/hooks/pending.py"
     ],
     "attribution": [],
     "command": [
@@ -1290,6 +1324,7 @@
   },
   "opencodeConfig": {
     "subagentDepth": null,
+    "denyTools": [],
     "externalDirectory": [
       "~/Projetos/quenching-slot-*",
       "~/Projetos/quenching.*"

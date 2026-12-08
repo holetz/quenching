@@ -1,0 +1,65 @@
+# quenching-guard
+
+The guards `.claude/settings.json` hooks give Claude Code, for OpenCode. OpenCode does not run
+those hooks, so this plugin applies the same rules **in process**, through the V2 plugin API
+(`Plugin.define`, no subprocess).
+
+| Rule | Where it comes from | How the plugin applies it |
+| --- | --- | --- |
+| a forced push (`--force`/`-f`, `--mirror`, a `+` refspec), `gh pr merge --admin`, a PR to the release branch from a work branch | `guard-shell.py` | `permission.hook("evaluate")` denies with the rule's message |
+| a raw `gh pr merge`, a branch or subject outside the declared patterns, a loop left in the background | `guard-shell.py` | the warning is held and delivered as an instruction entry |
+| an agent's `Co-Authored-By:` or `Generated with` in a commit or PR message | `deny-claude-coauthor.py` | denied, with its opt-out (`QUENCHING_ALLOW_AGENT_COAUTHOR=1`) |
+| `git worktree add` outside a `<repo>-slot-N` slot of the repository, or with `--detach`; a `.env*` copied or linked out of the checkout | `guard-shell.py` | the first is denied with `shared.git.worktreeGuard` and warned without it; the secret copy is only warned |
+| the native `worktree_create` tool (it has no permission step, so the permission hook never sees it) | — | `tool.hook("execute.before")` refuses it with `shared.git.worktreeGuard` (direct and Code Mode calls alike) and warns without it; no permission key refuses it (OpenCode v2.4.4), so without this plugin the worktree is detected and collected (spec 2308), never refused |
+| a path of the generated surface | `guard-edits.py` | an `edit` permission is denied; the message names the source to edit |
+| a write under `.specs/` with `backend: git`; `context: fork` or a `haiku` model introduced in the skill sources; a leak pattern introduced outside tests and fixtures | `guard-edits.py` | `tool.hook("execute.before")` reads the edit tool's `input` and throws with the same reason; the edited file is read only for a path those rules cover or a new text that matches a leak pattern |
+| an edit in the primary checkout from a linked worktree session | `guard-edits.py` + the `quenching-primary` marker | `session.update({permissions})` once per session, and the same check in process |
+| the spec the session is building | `spec-pointer.py` | `session.instructions.entry.put`, rewritten when the session compacts |
+| deploy and gate left pending | `pending.py` | an instruction entry that clears when the command runs |
+| the shipped githooks not activated in this clone | `warn-hooks-inactive.py` | `shell.hook("create.before")` sets `GIT_CONFIG_*` so `core.hooksPath` points at them |
+| a shell with no timeout | — | `shell.hook("create.before")` caps `timeout` (10 minutes; the `maxTimeoutMs` option changes it) |
+
+The values (patterns, branches, the agent list, the generated surface) are never copied here: the
+plugin reads the `rules.json` that `cq deploy` writes beside the Python hook bodies, once, and again when its modification time changes. Absent or malformed, nothing is judged.
+
+## Cost
+
+A guard runs on every tool call, so the quiet path is free: a command with no `git`, `gh`, `nohup`,
+`sleep`, `&` or `.env` is let through before it is tokenized, with no file read and no process; the rules and
+the githooks answer are cached for a few seconds. `tests/cost.test.ts` and `tests/guard.test.ts` assert
+that a quiet command touches nothing on disk.
+
+## Conformance
+
+`tests/corpus.test.ts` runs every case of `quenching/tests/fixtures/hooks/cases.json` — the same file
+`quenching/tests/test_hook_conformance.py` runs through the Python bodies — so the two engines cannot
+diverge. Two rules are left out: the warning that `HEAD` is already published before an amend or a
+rebase, which needs a `git` process, and the ephemeral-write warning of `guard-edits.py`, which
+judges the session's directory rather than the content.
+
+## Install
+
+Add the package directory to the `plugins` array of the OpenCode configuration:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["/absolute/path/to/integrations/opencode-guard"]
+}
+```
+
+Restart the session after adding or removing the entry; removing it is the uninstall.
+
+```bash
+cd integrations/opencode-guard
+npm install
+npm test        # the corpus and the cost checks, under vitest
+npm run build   # tsc
+```
+
+## Limits
+
+The plugin is not a security boundary: it reads the command text, so an alias or a variable goes
+unseen. The permission hook is the denial path because the blocking contract of `tool.hook("execute.before")`
+is not documented. The shape of a shell permission's `metadata` is read defensively (`command`, then the
+resources; `cwd`, `workdir` or `directory`).

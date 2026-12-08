@@ -69,7 +69,13 @@ of these, stop and return `STATE: blocked` with the reason.
 To prove a regression test fails without the fix, never stash: copy the test into a worktree of the
 base, run it there, and report one `RED: <test> fails without <fix> (copied test, base worktree)`
 line (execution.md §The validation loop). Create it at the fixed path `.quenching/red` with
-`git worktree add --detach .quenching/red <base>`. Run the copied test with `PYTHONDONTWRITEBYTECODE=1` (and `-p no:cacheprovider` under pytest) so no ignored cache blocks the removal. Before you return, make the tree match the base again: delete the copied test if it is new, but when it
+`git worktree add --detach .quenching/red <base>`. Run the copied test with `PYTHONDONTWRITEBYTECODE=1` (and `-p no:cacheprovider` under pytest) so no ignored cache blocks the removal.
+A JS package's test (the OpenCode plugin) needs its installed dependencies, which the base worktree
+lacks: install them in your worktree when absent (`npm --prefix <pkg> ci`), link them from your
+worktree root with an absolute target, `ln -s "$PWD/<pkg>/node_modules" .quenching/red/<pkg>/node_modules`
+(a relative target points at itself), and run `npm --prefix .quenching/red/<pkg> test`. Delete the
+link with `rm .quenching/red/<pkg>/node_modules` (no `-r`, no trailing slash) before the remove: the
+ignore rule `node_modules/` matches only a directory, so the link is untracked and the remove refuses it. Before you return, make the tree match the base again: delete the copied test if it is new, but when it
 overwrote a file that already exists in the base, rewrite that file with
 `git -C .quenching/red cat-file --filters HEAD:<file> > .quenching/red/<file>` (never checkout or restore). This restores
 checkout bytes, including EOL and configured smudge conversions. Then run `git worktree remove .quenching/red` (never `--force`, never another path), then `rmdir .quenching`
@@ -105,6 +111,10 @@ HOOKS: <event> <command> ran|failed|unresolved|skipped: worktree — one line pe
 GIT AUDIT: stash list <empty|n entries>; status <clean|dirty>; branch <name>
 NOTE: <one line, only if state is not done>
 ```
+
+A `needs-human:` NOTE is already a decision sheet item, never a bare question:
+`NOTE: needs-human: D1 <question> | A (recomendada): <option> — <why> | B: <option> | próximo: <exact command>`,
+one `D<n>` per item separated by ` ;; `, per `questions.md` §The residual sheet; the conductor prints it.
 
 `GATE:` carries the verdict and the command; `GATE_EXIT:` carries the code in its own field, so
 no reader parses prose to find a number. `GATE:` and `GATE_EXIT:` are present in EVERY STATE,

@@ -111,6 +111,30 @@ class Deploy(unittest.TestCase):
                     ".claude/settings.json"):
             self.assertNotIn(b"\r\n", (self.target / rel).read_bytes(), rel)
 
+    def test_the_commit_msg_hook_ships_with_every_harness_and_refuses_when_active(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        hook = self.target / ".agents/quenching/assets/githooks/commit-msg"
+        self.assertTrue(hook.is_file())
+        if os.name != "nt":
+            self.assertTrue(hook.stat().st_mode & 0o111)
+        for name in ("commit-msg", "deny-claude-coauthor"):
+            self.assertTrue((self.target / f".agents/quenching/assets/hooks/{name}.py").is_file(), name)
+        config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
+        config["shared"]["git"] = {"subjectPatterns": ["^release: "]}
+        self.write(".agents/quenching.json", json.dumps(config))
+        # The declaration reaches the hooks through `rules.json`, written by the next deploy.
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "user.name", "Dev")
+        self.git("config", "user.email", "dev@example.org")
+        self.git("add", "-A")
+        refused = subprocess.run(["git", "-C", str(self.target), "commit", "-q", "-m", "outside"],
+                                 capture_output=True, text=True)
+        self.assertNotEqual(0, refused.returncode)
+        self.assertIn("matches none", refused.stderr)
+        self.git("commit", "-q", "-m", "release: 1")
+
     def test_the_identity_hooks_ship_warn_until_active_and_refuse_an_outside_email(self):
         self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
         for hook in ("pre-commit", "pre-push"):
@@ -118,7 +142,9 @@ class Deploy(unittest.TestCase):
             self.assertTrue(path.is_file(), hook)
             if os.name != "nt":  # Windows has no execute bit; git for Windows runs a hook without one
                 self.assertTrue(path.stat().st_mode & 0o111, hook)
-        self.assertEqual([], self.run_deploy("--modules", "core", "--check")[1]["warnings"])
+        # The OpenCode plugin warning (spec 2309) is not this test's subject.
+        self.assertEqual([], [w for w in self.run_deploy("--modules", "core", "--check")[1]["warnings"]
+                              if not w.startswith("opencode:")])
         config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
         config["shared"]["gitIdentity"] = {"allowedEmails": ["dev@example.org"]}
         self.write(".agents/quenching.json", json.dumps(config))
@@ -128,7 +154,8 @@ class Deploy(unittest.TestCase):
         self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "user.name", "Dev")
-        self.assertEqual([], self.run_deploy("--modules", "core", "--check")[1]["warnings"])
+        self.assertEqual([], [w for w in self.run_deploy("--modules", "core", "--check")[1]["warnings"]
+                              if not w.startswith("opencode:")])
         self.git("add", "-A")
         refused = subprocess.run(
             ["git", "-C", str(self.target), "-c", "user.email=someone@corp.example", "commit",
@@ -137,6 +164,42 @@ class Deploy(unittest.TestCase):
         self.assertIn("someone@corp.example", refused.stdout + refused.stderr)
         self.git("-c", "user.email=dev@example.org", "commit", "-q", "-m", "inside")
         self.assertEqual("dev@example.org", self.git("log", "-1", "--format=%ae").strip())
+
+    def test_the_branch_protection_hooks_ship_and_refuse_when_the_key_is_on(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        self.assertTrue((self.target / ".agents/quenching/assets/hooks/protect-branches.py").is_file())
+        config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
+        config["shared"]["git"] = {"protectBranches": True, "integrationBranch": "develop",
+                                   "releaseBranch": "main"}
+        self.write(".agents/quenching.json", json.dumps(config))
+        # The declaration reaches the hooks through `rules.json`, written by the next deploy.
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "user.name", "Dev")
+        self.git("config", "user.email", "dev@example.org")
+        self.git("symbolic-ref", "HEAD", "refs/heads/develop")
+        self.git("add", "-A")
+
+        def attempt(*args, **env):
+            return subprocess.run(["git", "-C", str(self.target), *args], capture_output=True,
+                                  text=True, env={**os.environ, **env})
+
+        refused = attempt("commit", "-q", "-m", "on develop")
+        self.assertNotEqual(0, refused.returncode)
+        self.assertIn("integration branch", refused.stderr)
+        self.git("symbolic-ref", "HEAD", "refs/heads/plan/1-a")
+        self.git("commit", "-q", "-m", "on a work branch")
+        remote = self.target.parent / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+        refused = attempt("push", "-q", str(remote), "HEAD:refs/heads/develop")
+        self.assertNotEqual(0, refused.returncode)
+        self.assertIn("integration branch", refused.stderr)
+        released = attempt("push", "-q", str(remote), "HEAD:refs/heads/main", QUENCHING_RELEASE="1")
+        self.assertEqual(0, released.returncode, released.stderr)
+        self.git("tag", "v1")
+        tagged = attempt("push", "-q", str(remote), "refs/tags/v1")
+        self.assertEqual(0, tagged.returncode, tagged.stderr)
 
     def test_build_tree_writes_the_copilot_projection_only_when_asked(self):
         names = ("spec-orchestrator", "spec-reviewer", "spec-runner", "spec-scout",
@@ -793,9 +856,11 @@ class Deploy(unittest.TestCase):
         self.assertNotIn(server["command"], ("uv", "uvx"))
         self.assertNotIn("run", server["args"])
         own = [c for c in self.hook_commands() if ".agents/quenching/assets/hooks/" in c]
-        self.assertEqual(1, len(own))
-        self.assertFalse(own[0].startswith("uv"), own[0])
-        self.assertIn(" -I -c ", own[0])
+        self.assertTrue(own)
+        for command in own:
+            self.assertFalse(command.startswith("uv"), command)
+            self.assertIn(" -I -c ", command)
+        self.assertEqual(1, len({command.split(" -I -c ")[0] for command in own}), own)
         warning = [w for w in payload["warnings"] if "runs through uv" in w]
         self.assertTrue(warning, payload["warnings"])
         self.assertIn("the hooks and the MCP server run", warning[0])
@@ -998,7 +1063,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual({p: "allow" for p in access.OPENCODE_BASH},
                          opencode["permission"]["bash"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
-        self.assertEqual({"subagentDepth": 4, "externalDirectory": wanted,
+        self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": wanted,
                           "bash": list(access.OPENCODE_BASH)}, manifest["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
@@ -1199,18 +1264,33 @@ class Deploy(unittest.TestCase):
         commands = self.hook_commands()
         self.assertEqual("guard.sh", commands[0])
         own = [c for c in commands if ".agents/quenching/assets/hooks/" in c]
-        self.assertEqual(1, len(own))  # one process runs every body of the matcher
-        self.assertTrue(own[0].endswith('" --deadline=25 deny-claude-coauthor warn-git-add-all'), own[0])
+        # One handler per distinct `if` rule, each running exactly the bodies that declare it.
+        handlers = {h["if"]: h["command"].split('" --deadline=25 ', 1)[1]
+                    for g in self.settings()["hooks"]["PreToolUse"] for h in g["hooks"] if "if" in h}
+        self.assertEqual(len(own), len(handlers) + 1)  # + the `guard-edits` handler with no `if`
+        every = "deny-claude-coauthor warn-git-add-all guard-shell"
+        pull, deny, guard = "deny-claude-coauthor guard-shell", "deny-claude-coauthor", "guard-shell"
+        self.assertEqual({"Bash(git *)": every, "PowerShell(git *)": every,
+                          "Bash(gh pr *)": pull, "PowerShell(gh pr *)": pull,
+                          "Bash(*cq git *)": deny, "PowerShell(*cq git *)": deny,
+                          "Bash(*nohup *)": guard, "Bash(*sleep *)": guard,
+                          "Bash(*&)": guard, "Bash(*worktree add*)": guard,
+                          "Bash(*.env*)": guard, "PowerShell(*worktree add*)": guard}, handlers)
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
-        for name in ("dispatch", "adopt-worktree", "deny-claude-coauthor", "warn-git-add-all"):
+        for name in ("dispatch", "adopt-worktree", "warn-hooks-inactive", "deny-claude-coauthor",
+                     "warn-git-add-all", "guard-shell", "guard-edits", "spec-pointer",
+                     "report-check"):
             self.assertTrue((self.target / f".agents/quenching/assets/hooks/{name}.py").is_file(), name)
         session = self.session_hooks()
         self.assertEqual(1, len(session))
         self.assertIn("adopt-worktree", session[0]["command"])
+        self.assertIn("warn-hooks-inactive", session[0]["command"])
         self.assertEqual(300, session[0]["timeout"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
-        self.assertEqual(["adopt-worktree", "deny-claude-coauthor", "warn-git-add-all"],
+        self.assertEqual(["adopt-worktree", "deny-claude-coauthor", "guard-edits", "guard-shell",
+                          "report-check", "spec-pointer", "warn-git-add-all",
+                          "warn-hooks-inactive"],
                          sorted(manifest["claudeSettings"]["hooks"]))
         self.assertNotIn(".claude/settings.json", manifest["files"])
         before = (self.target / ".claude/settings.json").read_text()
@@ -1232,12 +1312,16 @@ class Deploy(unittest.TestCase):
     def test_a_narrower_module_set_or_harness_removes_only_the_own_hooks(self):
         self.write(".claude/settings.json", json.dumps({"model": "x"}))
         self.run_deploy("--modules", "specs,git", "--write")
-        self.assertEqual(1, len(self.hook_commands()))
-        self.assertIn("warn-git-add-all", self.hook_commands()[0])
+        # 9 shell rules (6 + 3 of guard-shell), the 3 worktree and secret rules of guard-shell
+        # and one editing handler
+        self.assertEqual(13, len(self.hook_commands()))
+        self.assertEqual(2, sum("warn-git-add-all" in c for c in self.hook_commands()))
         self.run_deploy("--modules", "specs", "--write")
-        self.assertEqual(1, len(self.hook_commands()))
-        self.assertTrue(self.hook_commands()[0].endswith('" --deadline=25 deny-claude-coauthor'))
+        self.assertEqual(7, len(self.hook_commands()))
+        for command in [c for c in self.hook_commands() if "guard-edits" not in c]:
+            self.assertTrue(command.endswith('" --deadline=25 deny-claude-coauthor'), command)
         self.assertFalse((self.target / ".agents/quenching/assets/hooks/warn-git-add-all.py").exists())
+        self.assertFalse((self.target / ".agents/quenching/assets/hooks/guard-shell.py").exists())
         code, _ = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
         self.assertEqual(0, code)
         self.assertEqual({"model": "x"}, self.settings())

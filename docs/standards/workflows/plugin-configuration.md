@@ -4,7 +4,7 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-11-29
+timestamp: 2026-12-04
 audience: both
 authority: current
 source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; spec 656
@@ -304,6 +304,47 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
 `shared.ci` is read raw from the repository document, never the merged envelope: no user or local
 layer can widen what merges. `cq config seed` emits neither block.
 
+## The `shared.git.protectBranches` key
+
+`shared.git.protectBranches` is a boolean, off by default. `true` makes the shipped `pre-commit`
+and `pre-push` githooks refuse direct work on the branches the repository only moves by pull
+request. It is a project key, read by the hook from the repository file only, like
+`subjectPatterns`; a value that is not a boolean is warned about and protects nothing. What the
+hooks refuse, and the `QUENCHING_RELEASE=1` exemption, is owned by
+[hooks.md](../automation/hooks.md) §The branch protection githooks.
+
+## The `shared.git.subjectPatterns` key
+
+`shared.git.subjectPatterns` is a non-empty list of Python regexes; a commit subject must match at
+least one of them (`re.search`). It is opt-in: absent, the shipped `commit-msg` githook judges
+nothing. It is a project key, read by the hook from the repository file only
+(`.agents/quenching.json`, else the legacy `.claude/quenching.json`), never from a user or local
+layer. A pattern that does not compile, or a value that is not a non-empty list of strings, is
+warned about on stderr and the subject is let through, so a typo never locks every local commit.
+What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commit-msg` githook.
+
+## The `shared.git.branchPattern` key
+
+`shared.git.branchPattern` is one Python regex a new branch name must match (`re.search`, so anchor
+it). It is opt-in and a project key, read by the `guard-shell` hook from the repository file only: a
+branch created outside it is warned about, never refused. Absent, or a pattern that does not
+compile, nothing is judged. The same hook reads `shared.git.subjectPatterns` to warn on a
+`git commit -m` before git runs.
+
+## The `shared.git.worktreeGuard` key
+
+`shared.git.worktreeGuard` is a boolean, off by default and a project key like `branchPattern`.
+`true` makes the `guard-shell` hook **deny** a raw `git worktree add` whose destination is not a
+`<repo>-slot-N` slot of the repository and any `--detach`, and makes the OpenCode `quenching-guard`
+plugin refuse the native `worktree_create` tool; absent or `false`, the same cases only warn, so a
+repository without the key already gets the signal without being blocked. For the native tool only
+the plugin refuses: no OpenCode permission key does (OpenCode v2.4.4), so the deploy writes none,
+and in a target without the plugin the path is to detect and collect that worktree (spec 2308),
+never to refuse it. A worktree cut that way has
+no slot lock, no `branch:` record and no `worktreeSetup`, which is why the message points at
+`/quenching-git branch`. A `.env*` copied out of the checkout is warned either way. What the hook
+reads and how is owned by [hooks.md](../automation/hooks.md), in its `guard-shell` entry.
+
 ## The `shared.mcp` block
 
 `cq deploy` registers the whole quenching MCP server in the target's harnesses with no
@@ -413,7 +454,7 @@ explicit flag wins over the key.
 | `shared.autonomy.maxLaunches` | integer ≥ 1 | `40` | `/quenching-specs autopilot` (see the autonomy block); the launch ceiling lives only there |
 | `shared.workHost` | `{target, dockerContext, runner, remoteRoot, syncFlags, syncExclude, pullBack, protectedPaths, minFreeGb}` | disabled | `cq config host --plan`; see [work-host.md](work-host.md) |
 | `shared.mcp` | `{mount: "all"\|"specs"\|"core"\|<pillars>, command: [strings], cliFallback: boolean}` | absent; the whole MCP server (`all`) is registered with a resolved direct Python prefix, and the grants keep only the `cq` verbs no MCP tool replaces (`cliFallback: false`) | `cq deploy`; read from the repository document only, never the merged envelope |
-| `shared.dispatch` | `{timeout: integer ≥ 6, bodies: [{path, event: PreToolUse \| SessionStart, matcher, timeout?}]}` | absent; `PreToolUse` waits 30 s with the dispatcher's deadline 5 s under it, and no repository body | `cq deploy`; read from the repository document only; a `path` outside the repository refuses `ct-deploy-dispatch` — see [hooks.md](../automation/hooks.md) |
+| `shared.dispatch` | `{timeout: integer ≥ 6, bodies: [{path, event: PreToolUse \| PostToolUse \| SessionStart \| Stop \| SubagentStop, matcher, timeout?, if?}]}` — `if`, on `PreToolUse` and `PostToolUse` only | absent; `PreToolUse` waits 30 s with the dispatcher's deadline 5 s under it, and no repository body | `cq deploy`; read from the repository document only; a `path` outside the repository refuses `ct-deploy-dispatch` — see [hooks.md](../automation/hooks.md) |
 | `shared.projections` | a list of client families; `github` today | `[]` — no client projection is written | `cq deploy`; read from the repository document only, `github` writes `.github/agents/` from the same agent source |
 | `shared.workspace.vscode` | boolean | `false` | `cq deploy` seeds `.vscode/settings.json` (`files.exclude` for the four generated trees, `chat.agent.maxRequests: 100`) and `.vscode/tasks.json` (the zero-token tasks of `common/workspace.py`) when true, and `cq doctor` reports both; read from the repository document only |
 | `specs.chat` | `{model: string, budgetUsd: number > 0, timeoutSeconds: number > 0}` | `sonnet`, `0.50`, `300` | the portal's `--chat`; `--chat-budget-usd` wins over `budgetUsd` |

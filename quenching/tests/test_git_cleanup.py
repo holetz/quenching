@@ -134,6 +134,47 @@ class Assessment(RepoCase):
         self.assertIn("unmerged-head", self._row(report, ahead)["blockers"])
         self.assertFalse(any(w["eligible"] for w in report["worktrees"]))
 
+    def test_a_worktree_outside_the_pool_is_marked_without_changing_its_eligibility(self):
+        path = self._worktree()
+        slot = os.path.realpath(os.path.join(self.tmp, "repo-slot-1"))
+        _run(self.repo, "worktree", "add", "-q", "-b", "slot-b", slot)
+        harness = os.path.realpath(os.path.join(self.repo + ".worktrees", "h"))
+        _run(self.repo, "worktree", "add", "-q", "-b", "h-b", harness)
+        report = self._report()
+        self.assertTrue(self._row(report, path)["outsidePool"])
+        self.assertTrue(self._row(report, path)["eligible"])
+        self.assertFalse(self._row(report, slot)["outsidePool"])
+        self.assertFalse(self._row(report, harness)["outsidePool"])
+        entry = next(e for e in report["manifest"] if e["ref"] == path)
+        self.assertTrue(entry["outsidePool"])
+        self.assertEqual(["merged-clean"], entry["reasons"])
+
+    def test_an_opencode_worktree_is_named_collected_when_clean_and_migrated_when_kept(self):
+        from quenching.git.stale import cmd_stale
+        clean = os.path.join(self.tmp, "opencode", "worktree", "h1", "brave-fox")
+        dirty = os.path.join(self.tmp, "opencode", "worktree", "h1", "calm-owl")
+        for path in (clean, dirty):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            _run(self.repo, "worktree", "add", "-q", "--detach", path)
+        clean, dirty = os.path.realpath(clean), os.path.realpath(dirty)
+        pathlib.Path(dirty, "x.txt").write_text("x\n", encoding="utf-8")
+        plain = self._worktree()
+        report = self._report()
+        row = self._row(report, clean)
+        self.assertEqual(row["harness"], "opencode")
+        self.assertTrue(row["outsidePool"] and row["eligible"], row["blockers"])
+        entry = next(e for e in report["manifest"] if e["ref"] == clean)
+        self.assertEqual((entry["harness"], entry["reasons"]), ("opencode", ["merged-clean"]))
+        self.assertIsNone(self._row(report, plain)["harness"])
+        os.chdir(self.repo)
+        out = io.StringIO()
+        with NO_PRS, contextlib.redirect_stdout(out):
+            cmd_stale(SimpleNamespace(json=False, remote=None, full=False))
+        text = out.getvalue()
+        self.assertIn(f"{clean} (detached, candidate, outside-pool: opencode)", text)
+        self.assertIn(f"migrate: commit the work on a branch there, `git -C {dirty} switch", text)
+        self.assertNotIn(f"git -C {clean} switch", text)
+
     def test_a_tracked_change_blocks_with_its_own_reason(self):
         path = self._worktree()
         pathlib.Path(path, "a.txt").write_text("changed\n", encoding="utf-8")

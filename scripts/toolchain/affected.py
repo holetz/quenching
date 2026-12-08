@@ -6,7 +6,8 @@ break. It follows SAFRA's `scripts/toolchain/afetados.py`: a table maps each sou
 tests that cover it, each test's direct imports are read from the AST to catch cross-module use, and
 the diff is the merge base plus the working tree plus untracked files.
 The import graph inside the shipped package is also followed transitively: a test that reaches a
-changed module through another one is selected too.
+changed module through another one is selected too, and so is a test whose literals name a changed
+shipped `.py` (or a directory above it), because it reads the source as text and imports nothing.
 
 **Any doubt runs the whole suite.** That is a decision, never an error: a global file, a path no
 rule covers, a rule pointing at a test that no longer exists, an unresolvable base, a source change
@@ -29,8 +30,10 @@ import ast
 import dataclasses
 import json
 import pathlib
+import re
 import subprocess
 import sys
+from collections.abc import Iterator
 
 TESTS_DIR = "quenching/tests"
 BIN_DIR = "quenching/assets/bin"
@@ -225,13 +228,63 @@ def _module_of(path: str) -> str | None:
     return ".".join(parts) or None
 
 
-def _imports_of(path: pathlib.Path) -> frozenset[str]:
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError, UnicodeDecodeError):
-        return frozenset()
+class _TestUnreadable(Exception):
+    """A test file cannot be read, so which prose it cites is unknown."""
+
+
+class _Tests:
+    """Every test module of one `select` call, each read once and parsed at most once."""
+
+    def __init__(self, root: pathlib.Path) -> None:
+        self.root = root
+        self.paths = sorted((root / TESTS_DIR).glob("test_*.py"))
+        self._texts: dict[pathlib.Path, str | Exception] = {}
+        self._trees: dict[pathlib.Path, ast.AST | Exception] = {}
+
+    def name(self, path: pathlib.Path) -> str:
+        return str(path.relative_to(self.root)).replace("\\", "/")
+
+    def text(self, path: pathlib.Path) -> str:
+        if path not in self._texts:
+            try:
+                self._texts[path] = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                self._texts[path] = exc
+        text = self._texts[path]
+        if isinstance(text, Exception):
+            raise _TestUnreadable(f"{path.name} is unreadable: {text}") from text
+        return text
+
+    def tree(self, path: pathlib.Path) -> ast.AST:
+        if path not in self._trees:
+            try:
+                self._trees[path] = ast.parse(self.text(path))
+            except (_TestUnreadable, SyntaxError, ValueError) as exc:
+                self._trees[path] = exc
+        tree = self._trees[path]
+        if isinstance(tree, _TestUnreadable):
+            raise tree
+        if isinstance(tree, Exception):
+            raise _TestUnreadable(f"{path.name} is unreadable: {tree}") from tree
+        return tree
+
+
+_STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
+
+
+def _statements(nodes: list[ast.AST]) -> Iterator[ast.AST]:
+    """Every statement under `nodes`, nested bodies included; an import is never an expression."""
+    pending = list(nodes)
+    while pending:
+        node = pending.pop()
+        yield node
+        for field in _STATEMENT_BODIES:
+            pending.extend(getattr(node, field, ()))
+
+
+def _imports_of(tree: ast.AST) -> frozenset[str]:
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in _statements(getattr(tree, "body", [])):
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
@@ -308,16 +361,18 @@ def _dependents(root: pathlib.Path, modules: set[str]) -> set[str]:
     return closure
 
 
-def _tests_importing(root: pathlib.Path, modules: set[str]) -> set[str]:
-    """Every test module whose direct imports reach one of `modules`."""
+def _tests_importing(tests: _Tests, modules: set[str]) -> set[str]:
+    """Every test module whose direct imports reach one of `modules`; one that does not parse imports nothing."""
     if not modules:
         return set()
     found: set[str] = set()
-    for path in sorted((root / TESTS_DIR).glob("test_*.py")):
-        for imported in _imports_of(path):
-            if any(_imports_module(imported, module) for module in modules):
-                found.add(str(path.relative_to(root)).replace("\\", "/"))
-                break
+    for path in tests.paths:
+        try:
+            imports = _imports_of(tests.tree(path))
+        except _TestUnreadable:
+            continue
+        if any(_imports_module(imported, module) for imported in imports for module in modules):
+            found.add(tests.name(path))
     return found
 
 
@@ -337,22 +392,79 @@ def _prose_needles(path: str) -> tuple[str, ...]:
     return tuple(needles)
 
 
-class _TestUnreadable(Exception):
-    """A test file cannot be read, so which prose it cites is unknown."""
-
-
-def _tests_citing(root: pathlib.Path, needles: set[str]) -> set[str]:
+def _tests_citing(tests: _Tests, needles: set[str]) -> set[str]:
     """Every test whose source text contains one of `needles`."""
     if not needles:
         return set()
     found: set[str] = set()
-    for path in sorted((root / TESTS_DIR).glob("test_*.py")):
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            raise _TestUnreadable(f"{path.name} is unreadable: {exc}") from exc
+    for path in tests.paths:
+        text = tests.text(path)
         if any(needle in text for needle in needles):
-            found.add(str(path.relative_to(root)).replace("\\", "/"))
+            found.add(tests.name(path))
+    return found
+
+
+SOURCE_ANCHOR = "assets/bin/"
+_PATH_TOKEN = re.compile(r"[A-Za-z0-9_./-]+")
+
+
+def _source_targets(path: str) -> tuple[str, ...]:
+    """What a test may cite to read a shipped `.py` as text: the file, or a directory above it.
+
+    Relative to `assets/bin/`; the package root alone is left out, because a test reading the
+    whole tree is a sweep (`SWEEPS`), not a citation of this file.
+    """
+    if not path.endswith(".py") or not path.startswith(BIN_DIR + "/"):
+        return ()
+    parts = path[len(BIN_DIR) + 1:].split("/")
+    return ("/".join(parts), *("/".join(parts[:end]) for end in range(2, len(parts))))
+
+
+def _literal_chain(node: ast.AST) -> list[str | None]:
+    """The segments of a `/` chain or one string; a non-literal operand is None."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return [*_literal_chain(node.left), *_literal_chain(node.right)]
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    return [None]
+
+
+def _may_cite_source(text: str) -> bool:
+    """False only for a text no literal of which can join into `assets/bin/`."""
+    return "assets" in text and "bin" in text
+
+
+def _source_citations(tree: ast.AST) -> set[str]:
+    """Every path under `assets/bin/` a test's literals name, as strings or `pathlib` chains."""
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.BinOp, ast.Constant)):
+            continue
+        chain = _literal_chain(node)
+        joined = "/".join(segment.strip("/") if segment is not None else "\0" for segment in chain)
+        for run in joined.split("\0"):
+            start = run.find(SOURCE_ANCHOR)
+            while start >= 0:
+                match = _PATH_TOKEN.match(run, start + len(SOURCE_ANCHOR))
+                if match:
+                    found.add(match.group(0).rstrip("/."))
+                start = run.find(SOURCE_ANCHOR, start + 1)
+    return found
+
+
+def _tests_citing_source(tests: _Tests, targets: set[str]) -> set[str]:
+    """Every test whose literals name one of `targets` — a test that reads source as text.
+
+    Every test is parsed, so one that does not parse still fails open; only the walk is skipped
+    for a text that cannot cite.
+    """
+    if not targets:
+        return set()
+    found: set[str] = set()
+    for path in tests.paths:
+        tree = tests.tree(path)
+        if _may_cite_source(tests.text(path)) and _source_citations(tree) & targets:
+            found.add(tests.name(path))
     return found
 
 
@@ -413,6 +525,7 @@ def select(root: pathlib.Path, base: str | None = None,
     reasons: list[str] = []
     covered = 0
     needles: set[str] = set()
+    targets: set[str] = set()
     for path in changed:
         if any(_covers(path, prefix) for prefix in GLOBAL):
             return Selection(base, changed, (), (f"fail-open: {path} is global",), True)
@@ -446,6 +559,7 @@ def select(root: pathlib.Path, base: str | None = None,
         if module:
             modules.add(module)
         needles.update(_prose_needles(path))
+        targets.update(_source_targets(path))
         covered += 1
 
     if not covered:
@@ -454,13 +568,16 @@ def select(root: pathlib.Path, base: str | None = None,
         modules = _dependents(root, modules)
     except _GraphUndecided as exc:
         return Selection(base, changed, (), (f"fail-open: {exc}",), True)
-    selected.update(_tests_importing(root, modules))
+    tests = _Tests(root)
+    selected.update(_tests_importing(tests, modules))
     try:
-        cited = _tests_citing(root, needles)
+        cited = _tests_citing(tests, needles)
+        reading = _tests_citing_source(tests, targets)
     except _TestUnreadable as exc:
         return Selection(base, changed, (), (f"fail-open: {exc}",), True)
-    selected.update(cited)
+    selected.update(cited, reading)
     reasons.extend(f"{test} cites a changed prose file" for test in sorted(cited))
+    reasons.extend(f"{test} cites a changed source file" for test in sorted(reading))
     if not selected:
         return Selection(base, changed, (), (f"fail-open: {changed[0]} selected no test",), True)
     return Selection(base, changed, _reduce(list(selected)), tuple(dict.fromkeys(reasons)), False)
