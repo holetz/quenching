@@ -31,10 +31,13 @@ export default Plugin.define({
     }
 
     // The expiry toast: once per reply, from the server's timer or from sending on a gone cache.
-    rpc().events.on("expired", (event) => {
-      const { text } = event.data as { text: string }
-      ctx.toast.show({ title: "quenching-cache", description: text, variant: "default" })
-    })
+    // The auto-compaction's notice and its result use the same toast.
+    for (const name of ["expired", "compacting", "compacted"] as const) {
+      rpc().events.on(name, (event) => {
+        const { text } = event.data as { text: string }
+        ctx.toast.show({ title: "quenching-cache", description: text, variant: "default" })
+      })
+    }
 
     const say = (reply: Reply, title: string) =>
       ctx.toast.show({ title, description: reply.text, variant: reply.ok ? "success" : "error" })
@@ -46,6 +49,12 @@ export default Plugin.define({
       },
       stats: (sessionID: string, directory: string) => {
         void rpc().stats({ sessionID, directory }).then((r) => say(r as Reply, "stats")).catch((cause) => say({ ok: false, text: String(cause), line: "" }, "stats"))
+      },
+      nocompact: (sessionID: string, directory: string) => {
+        void rpc().cancelCompact({ sessionID, directory }).then((r) => {
+          if ((r as Reply).ok) say(r as Reply, "quenching-cache")
+          refresh(sessionID, directory)
+        }).catch(() => undefined)
       },
       toggle: (sessionID: string, directory: string) => {
         void rpc().toggle({ sessionID, directory }).then((band) => {
@@ -65,6 +74,7 @@ export default Plugin.define({
         const band = bands()[sessionID]
         if (!band || band.hidden) return undefined
         const rows: ComposerPillRow[] = [
+          ...(band.compactPending ? [{ id: "nocompact", label: band.cancelLabel, icon: "circle-x", run: () => act.nocompact(sessionID, directory) } satisfies ComposerPillRow] : []),
           { id: "handoff", label: "Handoff", icon: "new-session", run: () => act.handoff(sessionID, directory) },
           { id: "stats", label: "Stats", icon: "window-analytics", run: () => act.stats(sessionID, directory) },
           { id: "hide", label: "Hide", icon: "outline-eye-slash", run: () => act.toggle(sessionID, directory) },
@@ -84,7 +94,7 @@ export default Plugin.define({
     ctx.add(Command, () => ({
       id: "cache",
       title: "quenching-cache",
-      description: "Esconder ou mostrar a faixa do cache; handoff e stats",
+      description: "Esconder ou mostrar a faixa do cache; handoff, stats e nocompact",
       keywords: "cache handoff stats quenching prompt cache",
       slash: { name: "quenching-cache", arguments: true as const },
       run: (input?: string) => {
@@ -93,6 +103,7 @@ export default Plugin.define({
         const [verb = "", ...rest] = (input ?? "").trim().split(/\s+/)
         if (verb === "handoff") act.handoff(session.id, session.directory, rest.join(" "))
         else if (verb === "stats") act.stats(session.id, session.directory)
+        else if (verb === "nocompact") act.nocompact(session.id, session.directory)
         else act.toggle(session.id, session.directory)
       },
     }))

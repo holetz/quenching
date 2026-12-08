@@ -6,7 +6,7 @@ import { cqJson, cqRun } from "./cq.ts"
 import { DEFAULTS, hostPrice, priceOf, settingsFromConfig, statsText } from "./core/logic.ts"
 import type { HostCost, PriceSource, Settings } from "./core/logic.ts"
 import { WORDS, langOf } from "./core/i18n.ts"
-import type { Words } from "./core/i18n.ts"
+import type { Lang, Words } from "./core/i18n.ts"
 import type { Rec } from "./core/types.ts"
 import { runHandoff } from "./handoff.ts"
 import { fileURLToPath } from "node:url"
@@ -14,9 +14,12 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import { applyStep, clearReset, expiresIn, explicitCache, normModel, reset, view } from "./track.ts"
 import type { ModelRef } from "./track.ts"
+import { AUTO_DEFAULTS, autoSettingsFrom, autoWords, planAutoCompact } from "./autocompact.ts"
+import type { AutoCompact } from "./autocompact.ts"
 
-type Session = { rec: Rec | null; hidden: boolean; model?: ModelRef }
-type Checkout = { settings: Settings; words: Words; at: number }
+// `busy`, `auto` and `cancelledAt` live in memory only: a restart forgets a pending compaction.
+type Session = { rec: Rec | null; hidden: boolean; model?: ModelRef; busy?: boolean; auto?: "pending" | "compacting"; cancelledAt?: number }
+type Checkout = { settings: Settings; words: Words; lang: Lang; auto: AutoCompact; at: number }
 
 const KEEP = "quenching-cache"
 const HAIKU = { id: "claude-haiku-5-5", providerID: "anthropic" }
@@ -30,6 +33,7 @@ export default Plugin.define({
     const checkouts = new Map<string, Checkout>()
     const loading = new Map<string, Promise<Checkout>>()
     const timers = new Map<string, ReturnType<typeof setTimeout>>()
+    const autoTimers = new Map<string, ReturnType<typeof setTimeout>[]>()
     const hostCosts = new Map<string, HostCost[]>()
     const stop = new AbortController()
 
@@ -81,6 +85,19 @@ export default Plugin.define({
           numbers: { tokens: session.rec?.prefix, window: session.rec?.window, model: session.rec?.model, bar: band.text },
         })
       },
+      cancelCompact: async (input) => {
+        const { sessionID, directory } = input as { sessionID: string; directory: string }
+        const session = await sessionOf(sessionID)
+        const { lang } = await checkoutOf(directory)
+        const pending = session.auto === "pending"
+        if (pending) {
+          session.cancelledAt = session.rec?.at
+          session.auto = undefined
+          disarmAuto(sessionID)
+          announce(sessionID)
+        }
+        return { ok: pending, text: pending ? autoWords(lang).cancelled : "", line: "" }
+      },
     })
 
     function remember(sessionID: string, session: Session): void {
@@ -105,13 +122,16 @@ export default Plugin.define({
       // One read in flight per directory: a burst of events asks once, and everyone gets the same answer.
       const running = loading.get(directory)
       if (running) return running
-      const fallback: Checkout = hit ?? { settings: DEFAULTS, words: WORDS.en, at: Date.now() }
+      const fallback: Checkout = hit ?? { settings: DEFAULTS, words: WORDS.en, lang: "en", auto: AUTO_DEFAULTS, at: Date.now() }
       const work = (async () => {
         const harness = await readFile(join(directory, "AGENTS.md"), "utf8").catch(() => readFile(join(directory, "CLAUDE.md"), "utf8")).catch(() => undefined)
         const shown = await cqRun(directory, ["config", "show", "--effective", "--json"], 20_000).catch(() => undefined)
+        const lang = langOf(harness)
         const fresh: Checkout = {
           settings: shown && shown.code === 0 ? settingsFromConfig(shown.stdout) : fallback.settings,
-          words: WORDS[langOf(harness)],
+          words: WORDS[lang],
+          lang,
+          auto: shown && shown.code === 0 ? autoSettingsFrom(shown.stdout) : fallback.auto,
           at: Date.now(),
         }
         checkouts.set(directory, fresh)
@@ -130,9 +150,12 @@ export default Plugin.define({
 
     async function bandOf(sessionID: string, directory: string): Promise<BandView> {
       const session = await sessionOf(sessionID)
-      const { settings, words } = await checkoutOf(directory)
+      const { settings, words, lang } = await checkoutOf(directory)
       const v = view(session.rec, Date.now(), settings, words, priceFor(session), !explicitCache(session.model))
-      return { light: v.light, text: v.text, short: v.short, tone: v.tone ?? "", hidden: session.hidden, implicit: v.implicit, shouldPopup: v.shouldPopup }
+      return {
+        light: v.light, text: v.text, short: v.short, tone: v.tone ?? "", hidden: session.hidden, implicit: v.implicit, shouldPopup: v.shouldPopup,
+        compactPending: session.auto === "pending", cancelLabel: autoWords(lang).cancel,
+      }
     }
 
     function announce(sessionID: string): void {
@@ -144,7 +167,9 @@ export default Plugin.define({
       const old = timers.get(sessionID)
       if (old) clearTimeout(old)
       timers.delete(sessionID)
+      disarmAuto(sessionID)
       const session = sessions.get(sessionID)
+      if (session?.auto === "pending") session.auto = undefined
       const left = expiresIn(session?.rec ?? null, Date.now())
       if (!session || left === null || !explicitCache(session.model)) return
       const timer = setTimeout(() => {
@@ -161,6 +186,49 @@ export default Plugin.define({
       }, Math.min(left + 250, 2 ** 31 - 1))
       timer.unref?.()
       timers.set(sessionID, timer)
+      armAuto(sessionID, session)
+    }
+
+    function disarmAuto(sessionID: string): void {
+      for (const timer of autoTimers.get(sessionID) ?? []) clearTimeout(timer)
+      autoTimers.delete(sessionID)
+    }
+
+    /**
+     * The opt-in auto-compaction: a notice `autoCompactMinutes` before the 1-hour cache runs out, and
+     * the compaction a minute later unless the person cancelled, a reply moved the record, or the
+     * chat is busy. `arm` disarms it first, so it is re-armed with every reply, like the expiry timer.
+     */
+    function armAuto(sessionID: string, session: Session): void {
+      const directory = directories.get(sessionID)
+      const checkout = directory ? checkouts.get(directory) : undefined
+      const rec = session.rec
+      if (!checkout || !rec || session.hidden || session.cancelledAt === rec.at) return
+      const plan = planAutoCompact(rec, session.model, checkout.auto, Date.now())
+      if (!plan) return
+      const notice = setTimeout(() => {
+        if (session.busy || session.rec?.at !== rec.at) return
+        session.auto = "pending"
+        announce(sessionID)
+        void Promise.resolve(rpc.events.emit("compacting", { sessionID, text: autoWords(checkout.lang).notice(checkout.auto.minutes) })).catch(() => undefined)
+      }, plan.noticeIn)
+      const compact = setTimeout(() => {
+        autoTimers.delete(sessionID)
+        if (session.auto !== "pending") return
+        if (session.busy || session.rec?.at !== rec.at) {
+          session.auto = undefined
+          announce(sessionID)
+          return
+        }
+        session.auto = "compacting"
+        void Promise.resolve(ctx.session.compact({ sessionID } as never)).catch(() => {
+          session.auto = undefined
+          announce(sessionID)
+        })
+      }, Math.min(plan.compactIn, 2 ** 31 - 1))
+      notice.unref?.()
+      compact.unref?.()
+      autoTimers.set(sessionID, [notice, compact])
     }
 
     /** Fora do caminho do serviço: o evento devolve na hora, o trabalho segue em segundo plano. */
@@ -191,7 +259,26 @@ export default Plugin.define({
         if (changedModel && session.rec) session.rec = reset(session.rec, "model")
         detach(() => learnCost(next))
       } else if (event.type === "session.compaction.ended") {
-        if (session.rec) session.rec = reset(session.rec, "compact")
+        const auto = session.auto === "compacting"
+        session.auto = undefined
+        // An auto-compaction already said so in its own toast: the next prompt does not pop "cache reset".
+        if (session.rec) session.rec = { ...reset(session.rec, "compact"), warned: auto }
+        if (auto) {
+          const directory = directories.get(sessionID)
+          const lang = directory ? checkouts.get(directory)?.lang ?? "en" : "en"
+          void Promise.resolve(rpc.events.emit("compacted", { sessionID, text: autoWords(lang).done })).catch(() => undefined)
+        }
+      } else if (event.type === "session.compaction.failed") {
+        if (session.auto !== "compacting") return
+        session.auto = undefined
+        announce(sessionID)
+        return
+      } else if (event.type === "session.execution.started") {
+        session.busy = true
+        return
+      } else if (event.type === "session.execution.succeeded" || event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
+        session.busy = false
+        return
       } else if (event.type === "session.step.ended") {
         const directory = directories.get(sessionID) ?? ""
         const settings = directory ? (await checkoutOf(directory)).settings : DEFAULTS
@@ -206,7 +293,10 @@ export default Plugin.define({
 
     // The loop never blocks the service: a failed subscription ends quietly and the band stays at its last state.
     detach(async () => {
-      const types = ["session.step.ended", "session.compaction.ended", "session.model.selected"] as const
+      const types = [
+        "session.step.ended", "session.compaction.ended", "session.compaction.failed", "session.model.selected",
+        "session.execution.started", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted",
+      ] as const
       for await (const event of ctx.event.subscribe({ types: [...types], signal: stop.signal })) {
         const next = event as unknown as { type: string; data: Record<string, unknown> }
         detach(() => onEvent(next))
@@ -232,6 +322,7 @@ export default Plugin.define({
       stop.abort()
       for (const timer of timers.values()) clearTimeout(timer)
       timers.clear()
+      for (const sessionID of [...autoTimers.keys()]) disarmAuto(sessionID)
     }
   },
 })
