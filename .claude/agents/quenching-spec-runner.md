@@ -69,6 +69,13 @@ To prove a regression test fails without the fix, never stash: copy the test int
 base, run it there, and report one `RED: <test> fails without <fix> (copied test, base worktree)`
 line (execution.md §The validation loop). Create it at the fixed path `.quenching/red` with
 `git worktree add --detach .quenching/red <base>`. Run the copied test with `PYTHONDONTWRITEBYTECODE=1` (and `-p no:cacheprovider` under pytest) so no ignored cache blocks the removal.
+A Python test runs against the base tree's source with your worktree's interpreter: from
+`.quenching/red`, `PYTHONPATH="$PWD/<src>" PYTHONDONTWRITEBYTECODE=1 "$WORKTREE/.venv/bin/python" -m pytest -p no:cacheprovider <test>`
+(or the runner the task's `verify:` names; `<src>` is the base tree's import root, `$WORKTREE` your
+worktree). Never `uv run` there (a fresh `.venv` without the dev dependencies), and never your venv
+alone (its editable install imports the FIXED source and the copy passes falsely). Before trusting
+the result, `PYTHONPATH="$PWD/<src>" "$WORKTREE/.venv/bin/python" -c 'import <module>; print(<module>.__file__)'`
+must print a path under `.quenching/red`; any other path voids the proof.
 A JS package's test (the OpenCode plugin) needs its installed dependencies, which the base worktree
 lacks: install them in your worktree when absent (`npm --prefix <pkg> ci`), link them from your
 worktree root with an absolute target, `ln -s "$PWD/<pkg>/node_modules" .quenching/red/<pkg>/node_modules`
