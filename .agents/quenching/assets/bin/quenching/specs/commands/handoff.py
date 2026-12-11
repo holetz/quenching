@@ -377,6 +377,7 @@ def add_parser(sub, add_json) -> None:
     wp.add_argument("--from", dest="from_path", metavar="PATH", required=True,
                     help="the handoff draft (in the work area's handoffs/)")
     wp.add_argument("--focus", default="next session", help="the next session's focus; names the file")
+    wp.add_argument("spec_id", nargs="?", metavar="ID", help="the spec id (same as --spec)")
     wp.add_argument("--spec", help="the owning spec (default: the spec whose branch is checked out)")
     wp.add_argument("--push", action="store_true", help="send it with the store's pending writes")
     wp.add_argument("--lang", choices=sorted(WORDS), help="the block's words (default: AGENTS.md Language)")
