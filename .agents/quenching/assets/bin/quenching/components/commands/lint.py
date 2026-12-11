@@ -81,7 +81,7 @@ RETIRED_ROUTES: dict[str, str] = {
     # Spec 678: the handoff is a flow of the specs router.
     f"/quenching-{'handoff'}": "/quenching-specs handoff",
 }
-# The hyphenated spelling of a retired route (`/quenching-design-genre-new`) is the same dead route.
+# The hyphenated spelling of a retired router flow (router, hyphen, flow) is the same dead route.
 RETIRED_HYPHENATED: dict[str, str] = {
     old.replace(" ", "-"): new for old, new in RETIRED_ROUTES.items() if " " in old}
 # Slash commands of the host that are no skill of any surface.
