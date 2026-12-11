@@ -42,6 +42,11 @@ class StageEndContractTests(unittest.TestCase):
         self.assertNotIn("cq specs record", rules)
         self.assertIn("An `autonomous` run prints no line", rules)
 
+    def test_mcp_refusal_falls_back_to_the_shell_once(self):
+        rules = section(text(MOLD), "### The session-size line").split("<!-- rationale -->")[0]
+        self.assertIn("`se-no-live-session` (exit 2)", rules)
+        self.assertIn("run the payload's `cli` once in the shell", rules)
+
     def test_the_line_precedes_the_next_step_block(self):
         mold = text(MOLD)
         self.assertLess(mold.index("### The session-size line"), mold.index("### The next-step block"))
