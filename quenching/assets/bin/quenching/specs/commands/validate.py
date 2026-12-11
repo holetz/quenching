@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 
@@ -100,6 +102,89 @@ def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: st
                                 spec=spec_id, path=where, task=ident, mirrors=missing,
                                 remedy="declare " + ", ".join(f"`{m}`" for m in missing) +
                                        " in the task's `files:`"))
+    return out
+
+
+# The pytest options that consume the next token, so that token is a value, never a path.
+_PYTEST_VALUE_OPTS = frozenset({"-k", "-m", "-p", "-c", "-o", "-n", "-W", "--rootdir", "--deselect",
+                                "--ignore", "--ignore-glob", "--tb", "--maxfail", "--durations",
+                                "--junitxml", "--junit-xml", "--cov", "--cov-report", "--basetemp",
+                                "--confcutdir", "--log-level", "--import-mode"})
+_SEGMENT_RE = re.compile(r"&&|\|\||[;|]")
+_UNDECIDABLE = set("$*?[{")
+
+
+def _verify_test_paths(verify: str) -> list[tuple[str, str]]:
+    """`(base, path)` for each repository-relative path `verify:` hands a known test runner.
+
+    `base` is the directory a preceding `cd <dir> &&` moved to ('' for none). Only pytest (in
+    any invocation) and `unittest discover -s/-t` are read: their path arguments are paths by
+    construction, so a missing one is the exit-4 the spec 304 build met only at execute."""
+    out: list[tuple[str, str]] = []
+    base = ""
+    for segment in _SEGMENT_RE.split(verify):
+        try:
+            toks = shlex.split(segment)
+        except ValueError:
+            continue
+        if not toks:
+            continue
+        if toks[0] == "cd":
+            if len(toks) != 2 or posixpath.isabs(toks[1]) or _UNDECIDABLE & set(toks[1]):
+                return out        # a base no static reading resolves: judge nothing after it
+            base = posixpath.normpath(posixpath.join(base, toks[1]))
+            continue
+        cands: list[str] = []
+        # `pytest`, `uv run pytest` and `python3 -m pytest` all name the runner as one token.
+        runner = next((i for i, t in enumerate(toks) if t in ("pytest", "py.test")), None)
+        if runner is not None:
+            skip = False
+            for t in toks[runner + 1:]:
+                if skip:
+                    skip = False
+                elif t.startswith("-"):
+                    skip = t in _PYTEST_VALUE_OPTS
+                elif "/" in t or t.endswith(".py") or "::" in t:
+                    cands.append(t.split("::", 1)[0])
+        elif "unittest" in toks and "discover" in toks:
+            for i, t in enumerate(toks[:-1]):
+                if t in ("-s", "--start-directory", "-t", "--top-level-directory"):
+                    cands.append(toks[i + 1])
+        out.extend((base, c) for c in cands
+                   if c and not posixpath.isabs(c) and not (_UNDECIDABLE & set(c)))
+    return out
+
+
+def verify_path_findings(tasks: list[dict], repo: str, where: str, spec_id: str) -> list[dict]:
+    """`sp-verify-path-missing`: an open task's `verify:` hands a test runner a missing path.
+
+    Resolved from the task's `cwd:` and any `cd` before it; a path some task of the spec
+    declares in `files:` (or a directory above one) is the spec's to create. A warning: the
+    file may come from a task that left it undeclared."""
+    declared = {posixpath.normpath(repo_path(f)) for t in tasks for f in t["files"]}
+    above: set[str] = set()       # every directory holding a declared path
+    for d in declared:
+        while (d := posixpath.dirname(d)) not in ("", "."):
+            above.add(d)
+    out: list[dict] = []
+    for t in tasks:
+        if t["checked"] or not t["verify"]:
+            continue
+        missing: list[str] = []
+        for base, path in _verify_test_paths(t["verify"]):
+            rel = posixpath.normpath(posixpath.join(t.get("cwd") or "", base, path))
+            if rel in declared or rel in above or rel in missing or rel.startswith(".."):
+                continue
+            if not os.path.exists(os.path.join(repo, rel)):
+                missing.append(rel)
+        if missing:
+            ident = t["id"] or t["index"]
+            out.append(_finding("sp-verify-path-missing", "warn",
+                                f"{where}: task {ident} has a `verify:` that hands the test "
+                                f"runner a path absent from the work tree: {', '.join(missing)}",
+                                spec=spec_id, path=where, task=ident, paths=missing,
+                                remedy="correct the path in the task's `verify:`, or declare it "
+                                       "in `files:` with `(new)` when a task creates it"))
     return out
 
 
@@ -339,6 +424,7 @@ def validate_spec(backend: SpecBackend, s: dict,
 
     if repo:
         out.extend(deploy_mirror_findings(tasks, repo, where, spec_id))
+        out.extend(verify_path_findings(tasks, repo, where, spec_id))
 
     # `next` opens a task only once every `after:` label is done, so a label nothing carries or
     # a loop between tasks leaves the spec waiting forever with no line named.
