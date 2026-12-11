@@ -4087,6 +4087,24 @@ class PullRequestVerbs(RepoCase):
         self.assertEqual(json.loads(proc.stdout)["code"], "git-pr-body-empty")
         self.assertEqual(self._calls(), [])
 
+    def test_create_with_a_json_body_refuses_and_opens_no_pr(self):
+        section_payload = json.dumps({"ok": True, "id": 7, "sections": [
+            {"heading": "Problem", "state": "filled", "body": "Um problema real."}]})
+        for body in (section_payload, '  ["Problem", "Proposal"]\n'):
+            proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
+                       "--title", "t", "--body", body, "--json", env=self.env)
+            self.assertEqual(proc.returncode, 2, (body, proc.stdout + proc.stderr))
+            self.assertEqual(json.loads(proc.stdout)["code"], "git-pr-body-json")
+        self.assertEqual(self._calls(), [])
+
+    def test_create_with_a_markdown_body_carrying_a_json_block_opens_the_pr(self):
+        body = '## Problem\n\n```json\n{"a": 1}\n```\n'
+        proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
+                   "--title", "t", "--body", body, "--json", env=self.env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        (call,) = self._calls()
+        self.assertEqual(call["stdin"], body)
+
     def test_create_with_spec_and_no_body_builds_it_from_the_spec(self):
         spec, specs = self._store_spec()
         wrote = subprocess.run([*specs, "section", spec, "Problem", "--write"], cwd=self.repo,
