@@ -211,6 +211,17 @@ class DescopeReplacedBy(Workspace):
         self.assertEqual(old["dropped"], "1.2")
         self.assertTrue(ops["operational"])
 
+    def test_a_descope_without_replacement_shows_descoped_and_no_drop_target(self):
+        ident = self.write(self.TWO)
+        code, payload = self.descope(ident, replaced_by=None)
+        self.assertEqual(code, 0, payload)
+        _, shown = self.dispatch("show", granular_module, spec=str(ident), task=["1.1", "1.2"],
+                                 full=False, section=None, line=None, grep=None)
+        old, live = shown["tasks"]
+        self.assertTrue(old["descoped"])
+        self.assertIsNone(old["dropped"])
+        self.assertFalse(live["descoped"])
+
     def test_replaced_by_without_descope_is_refused(self):
         ident = self.write(self.TWO)
         code, payload = self.dispatch("task", task_module, spec=str(ident), check="1.1",
@@ -268,6 +279,13 @@ class VerifierBody(unittest.TestCase):
         self.assertIn('or is itself `"operational": true`', verifier)
         doctrine = (root / "references" / "specs-develop" / "artifacts.md").read_text()
         self.assertIn("is checked and\n`(operational)`", doctrine)
+
+    def test_a_descoped_task_with_no_replacement_owes_no_sha(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        verifier = (root / "agents" / "spec-verifier.md").read_text()
+        self.assertIn('`"descoped": true` with `"dropped": null`', verifier)
+        doctrine = (root / "references" / "specs-develop" / "artifacts.md").read_text()
+        self.assertIn('`"descoped": true`', doctrine)
 
 
 if __name__ == "__main__":
