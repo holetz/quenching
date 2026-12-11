@@ -129,6 +129,15 @@ class Schema(unittest.TestCase):
 
 
 class Argv(unittest.TestCase):
+    def test_an_integer_handed_over_as_decimal_text_is_the_same_call(self):
+        row = catalog.CATALOG["git_history_log"]
+        base = {"revs": ["HEAD"]}
+        as_int, _ = catalog.argv(row, {**base, "max_count": 5}, "/repo")
+        self.assertEqual(as_int, catalog.argv(row, {**base, "max_count": "5"}, "/repo")[0])
+        for bad in ("x", "5.5", "", True, 5.5):
+            with self.assertRaises(server.ToolArgs, msg=repr(bad)):
+                catalog.argv(row, {**base, "max_count": bad}, "/repo")
+
     def test_options_go_as_flag_equals_value_and_the_server_adds_json(self):
         cmd, as_json = catalog.argv(catalog.CATALOG["components_read"],
                                     {"path": "x.md", "sections": ["A", "B"], "rules_only": True},
@@ -238,7 +247,7 @@ class Argv(unittest.TestCase):
 
     def test_a_wrong_type_or_a_dash_positional_is_refused(self):
         with self.assertRaises(server.ToolArgs):
-            catalog.argv(catalog.CATALOG["git_pr_view"], {"number": "1"}, "/r")
+            catalog.argv(catalog.CATALOG["git_pr_view"], {"number": "one"}, "/r")
         with self.assertRaises(server.ToolArgs):
             catalog.argv(catalog.CATALOG["git_specs"], {"branch": "--add=x"}, "/r")
         with self.assertRaises(server.ToolArgs):
