@@ -101,3 +101,51 @@ class RootOption(unittest.TestCase):
             subprocess.run(["git", "init", "-q", other], check=True)
             self.assertEqual(code(cwd=other), "sp-provider-unknown")
             self.assertNotEqual(code("--root", repo, cwd=other), "sp-provider-unknown")
+
+
+def folded(*argv):
+    """What `main` parses: `--spec` folded into the positional of the verbs that take it so."""
+    from quenching.common.output import fold_option
+    from quenching.specs.commands.cli import _id_first
+    parser, sub = build_parser()
+    return parser.parse_args(fold_option(list(argv), parser, _id_first(sub), "--spec"))
+
+
+class OneShapeForTheId(unittest.TestCase):
+    """bricksmith #460: every verb that takes the spec id takes it positionally and as `--spec`."""
+
+    def test_the_spec_flag_reaches_the_verbs_that_take_the_id_positionally(self):
+        args = folded("record", "--spec", "440", "refined", "--set", "mode=compose")
+        self.assertEqual((args.spec, args.name, args.set), ("440", "refined", ["mode=compose"]))
+        args = folded("section", "--spec=440", "Problem")
+        self.assertEqual((args.spec, args.heading), ("440", "Problem"))
+        args = folded("--root", "/r", "discover", "--spec", "440", "a finding")
+        self.assertEqual((args.spec, args.text), ("440", "a finding"))
+        self.assertEqual(folded("promote", "--spec", "440", "--to", "plans").spec, "440")
+
+    def test_the_same_id_both_ways_counts_once(self):
+        args = folded("record", "440", "run", "--spec", "440")
+        self.assertEqual((args.spec, args.name), ("440", "run"))
+        args = folded("section", "440", "--spec", "440")
+        self.assertEqual((args.spec, args.heading), ("440", None))
+
+    def test_two_different_ids_refuse_as_a_usage_error(self):
+        import contextlib
+        import io
+        for argv in (("record", "441", "run", "--spec", "440"), ("promote", "441", "--spec", "440")):
+            with contextlib.redirect_stderr(io.StringIO()) as err, \
+                    self.assertRaises(SystemExit) as stop:
+                folded(*argv)
+            self.assertEqual(stop.exception.code, 3)
+            self.assertIn("differs", err.getvalue())
+
+    def test_the_flag_only_verbs_take_the_id_positionally(self):
+        self.assertEqual(folded("validate", "440").spec_id, "440")
+        args = folded("task", "440", "--check", "1.1")
+        self.assertEqual((args.spec_id, args.check), ("440", "1.1"))
+        self.assertEqual(folded("artifact", "read", "440", "--name", "n").spec_id, "440")
+        self.assertEqual(folded("handoff", "write", "440", "--from", "h.md").spec_id, "440")
+
+    def test_a_verb_without_the_id_is_left_as_given(self):
+        self.assertEqual(folded("list", "--phase", "plans").phase, "plans")
+        self.assertEqual(folded("link", "add", "1", "2").spec, "2")

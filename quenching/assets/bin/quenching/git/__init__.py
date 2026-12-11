@@ -15,7 +15,7 @@ import os
 import sys
 
 from quenching.common.config import GitFlowRefusal
-from quenching.common.output import REFUSAL, NoAbbrevParser, emit_err
+from quenching.common.output import REFUSAL, NoAbbrevParser, emit_err, fold_option
 from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
 from quenching.git.base import cmd_base
@@ -304,7 +304,10 @@ def main(argv: list[str]) -> int:
         print(f"cq git {VERSION}")
         return 0
     parser = build_parser()
-    args = parser.parse_args(argv)
+    # `specs` takes the branch positionally; `--branch <b>` is folded into it, so both forms work.
+    sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    verbs = {"specs": sub.choices["specs"]}
+    args = parser.parse_args(fold_option(argv, parser, verbs, "--branch"))
     if not args.cmd:
         parser.print_usage(sys.stderr)
         return REFUSAL

@@ -264,6 +264,19 @@ class Specs(RepoCase):
         payload = _cq_json(self.repo, "specs", "feature-a")
         self.assertEqual(payload["specs"], ["41"])
 
+    def test_cq_git_specs_takes_the_branch_as_an_option_too(self):
+        _cq_json(self.repo, "specs", "--branch", "feature-a", "--add", "41")
+        _cq_json(self.repo, "specs", "--branch=feature-a", "--add", "42")
+        payload = _cq_json(self.repo, "specs", "feature-a", "--branch", "feature-a")
+        self.assertEqual(payload["specs"], ["41", "42"])
+
+    def test_cq_git_specs_refuses_two_different_branches(self):
+        proc = subprocess.run([sys.executable, CQ, "git", "specs", "feature-a", "--branch",
+                               "feature-b", "--json"], cwd=self.repo, capture_output=True,
+                              text=True, encoding="utf-8")
+        self.assertEqual(proc.returncode, 3, proc.stderr)  # argparse usage error
+        self.assertIn("differs", proc.stderr)
+
 
 class Stale(RepoCase):
     def _origin_with_merged_branch(self, remote="origin"):
