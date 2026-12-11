@@ -307,7 +307,7 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 ## The new interface
 
 The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
-(`assets/portal/ui/`: `index.html`, `ui.css`, `icons.js`, `vlist.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`). It is the only interface: `/`, `/index.html`, `/ui` and `/ui/` all
+(`assets/portal/ui/`: `index.html`, `ui.css`, `icons.js`, `vlist.js`, `markdown.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`). It is the only interface: `/`, `/index.html`, `/ui` and `/ui/` all
 answer with `ui/index.html` (the page itself needs the cookie; the nonce redirect keeps `?p=<project>`), and the old page (`app.js`, `app.css`, `index.html` and the settings, modules and docs tabs of the portal root) was retired in epic 732, member M12. Its security and token-parity tests live in `test_portal_ui_next.py`. It needs no server code: `_static` serves any file under the
 assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
 data routes keep their token, so a page opened without the cookie reads a 401 and says so.
@@ -370,6 +370,9 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   Gantt, Capturar, Reordenar, Enviar, Sessões, Chat, Módulos, Guia) with the project and the connection state; routes are hash routes (`#/board`, `#/list`,
   `#/spec/<id>`, `#/human`, `#/epics`, `#/gantt`, `#/capture`, `#/reorder`, `#/push`, `#/sessions`, `#/chat`, `#/modules`, `#/guide`). The project is `?p=<name>`, else the latest
   used, else the first of `/api/projects`; with no such route (a one-project portal) the base is empty.
+- **Spec detail markdown.** `#/spec/<id>` renders each filled section through `markdown.js`
+  (`QMarkdown.render(src, h)`): the safe subset of the design system's `Markdown` component, built
+  node by node with the shell's `h()`, links only `http(s)`, an underscore inside a word literal.
 - **Virtual lists.** `vlist.js` exposes the pure `range({count, rowHeight, scrollTop, viewport,
   overscan})` and `mount(el, {count, rowHeight, render})`: a scroll container, a spacer of
   `count × rowHeight` and a window moved by `transform`, so only the visible rows plus the overscan
