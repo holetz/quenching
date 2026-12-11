@@ -561,6 +561,11 @@ class Deploy(unittest.TestCase):
         manifest = json.loads(path.read_text())
         del manifest["files"][rel]
         path.write_text(json.dumps(manifest, indent=2) + "\n")
+        # The bridge's own manifest owns the copy too (spec 693): unowned means neither lists it.
+        bridge_path = self.target / ".claude/skills/.generated-files.json"
+        bridge = json.loads(bridge_path.read_text())
+        bridge["files"].pop(rel.removeprefix(".claude/skills/"), None)
+        bridge_path.write_text(json.dumps(bridge, indent=2) + "\n")
 
     def test_an_unowned_bridge_copy_with_the_generated_bytes_is_adopted(self):
         self.write(".agents/skills/my-skill/SKILL.md", "---\ndescription: Mine.\n---\n\nBody.\n")
