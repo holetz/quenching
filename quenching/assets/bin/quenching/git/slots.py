@@ -359,7 +359,8 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
                 slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
-            _unlock(cwd, slot["path"])
+            # Dirty: give it back to the pool still locked, so no cleanup can remove it.
+            _claim(cwd, slot["path"], reason, FREE_REASON)
     failure = None
     try:
         with _creation_lock(cwd):

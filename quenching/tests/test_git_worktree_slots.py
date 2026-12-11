@@ -125,6 +125,19 @@ class AcquireAndRelease(SlotRepo):
         self.assertEqual(slot["state"], "held")
         self.assertEqual(slot["holder"]["spec"], "plan/2-b")
 
+    def test_a_dirty_free_slot_is_skipped_and_keeps_the_pool_lock(self):
+        _code, first = self.run_verb("acquire", branch="plan/1-a")
+        self.assertEqual(self.run_verb("release", path=first["path"])[0], 0)
+        with open(os.path.join(first["path"], "stray.txt"), "w") as fh:
+            fh.write("left behind")
+        base_sha = _git(self.main, "rev-parse", "refs/heads/main").strip()
+        reason = slots.lock_reason("plan/2-b", "s1")
+        slot, _created, _failure = slots._take(self.main, slots.survey(self.main), 1, reason,
+                                               base_sha, [])
+        self.assertIsNone(slot)
+        kept = slots.survey(self.main)["slots"][0]
+        self.assertEqual(kept["locked"], slots.FREE_REASON)
+
     def test_a_dirty_slot_is_never_released(self):
         _code, got = self.run_verb("acquire", branch="plan/1-a")
         with open(os.path.join(got["path"], "work.txt"), "w") as fh:
