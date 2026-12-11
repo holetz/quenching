@@ -22,9 +22,8 @@ e. **Then verify, stage, commit and confirm the spec task as ONE chained operati
    The subject is the one the declared-directive layer's table and
    [commit.md](.agents/quenching/references/git/commit.md) §Commit messages
    §The subject is the anchor name, resolved from what 5d already loaded — never reload
-   `/quenching-git commit` per task. Execute stages only the task's declared files, commits that
-   index with `git_write(verb="commit", root=<worktree>)`, which never stages, amends or skips hooks, only after
-   the shell half exited 0, then sends the subject and sha it reports to `specs_write(verb="task")`:
+   `/quenching-git commit` per task. Execute stages only the task's declared files and commits that
+   index only after the shell half exited 0:
 
    ```bash
    cd <worktree> \
@@ -40,8 +39,7 @@ e. **Then verify, stage, commit and confirm the spec task as ONE chained operati
    **The `verify:` runs with no pipe, or under `set -o pipefail`:** the exit that gates the chain is
    the command's own, never a `tail` or `head` stage's; shorten the output when reading it.
 
-   **The ordering remains explicit:** verify precedes staging, staging precedes the
-   commit, and the spec tick follows the commit. Any failure stops the operation. A commit that
+   Any failure stops the operation. A commit that
    already succeeded is preserved when the spec write fails; report its sha and retry
    `specs_write(verb="task", action="check")` without rebuilding or amending it. Run `verify:` only
    when the spec's declared policy says this task is a gate ([execution.md](.agents/quenching/references/specs-execute/execution.md)
@@ -50,15 +48,7 @@ e. **Then verify, stage, commit and confirm the spec task as ONE chained operati
    chain *ends* at the tick, run without `subject` or `commit`, and with neither `git add` nor
    the commit. **A task that runs generators writes files, so it declares their outputs in `files:`**; with `files: []` the spec-verifier fails the scope of whatever it wrote. A `branch:` record also gets the branch marked, per the rule loaded in 5d.
 
-   **A `verify:` that regenerates the files the task commits, when they must be inspected first**
-   (evidence images, a live proof's output), splits the chain at the inspection: rerunning the
-   `verify:` at staging would regenerate them and void it. Run the `verify:` (exit 0), inspect what
-   that run wrote, then `git add` the declared files without rerunning it, and record
-   `specs_write(verb="discover", spec=<id>, text="decision: <task> staged from the passing verify run without re-running it — <what was inspected>")`.
-   That line is what tells the verifier this case from a skipped `verify:`; an inspection that
-   rejects the output stops the chain like any failure.
-
-   **After every tick, renew the reservation:** `specs_external(verb="claim_renew", claim_id=<id>)`. Exit 0 or
-   `reason: absent` (no reservation was taken in step 2) → go on; exit 2 → report it and go on.
-   `reason: not-holder` → another machine took the lease: **stop** with `held-by: <holder>`, the
-   commit already made kept.
+   **A `verify:` that regenerates files to inspect before the commit** (evidence images): run it
+   once, inspect its output, `git add` without rerunning it, and record
+   `decision: <task> staged from the passing verify run without re-running it — <what was inspected>`;
+   that line tells the verifier this from a skipped `verify:`.
