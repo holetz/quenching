@@ -609,11 +609,33 @@ COVERS: dict[str, tuple[str, ...]] = {
 }
 
 
+REPAIR = ("reload the MCP server (a deploy made after it started leaves its loaded modules older "
+          "than the files on disk); if it persists, redeploy with `cq deploy --target <repo> "
+          "--write` from the quenching checkout. Meanwhile the same verb answers through "
+          "`.agents/quenching/bin/cq specs … --json`")
+
+
+def core_failure(exc: Exception) -> dict:
+    """The payload of a runtime that raised: the class and the message, and on an import the
+    step that repairs it."""
+    payload = {"ok": False, "code": "mcp-core-failure",
+               "message": f"{type(exc).__name__}: {exc}"}
+    if isinstance(exc, ImportError):
+        payload["repair"] = REPAIR
+    return payload
+
+
 def run_core(argv: list[str], root: str,
              stdin: str | None = None) -> tuple[int, dict | None, str]:
-    """The CLI verb, in this process, with its output captured: `(exit code, payload, stderr)`."""
-    from quenching.specs.commands import cli       # lazy: cli mounts this module's `cmd_mcp`
-    code, out, err = server.dispatch(cli.main, ["--root", root, *argv, "--json"], stdin)
+    """The CLI verb, in this process, with its output captured: `(exit code, payload, stderr)`.
+
+    A runtime that raises (a module that does not import) is this call's refusal, never the
+    protocol's `internal error`."""
+    try:
+        from quenching.specs.commands import cli   # lazy: cli mounts this module's `cmd_mcp`
+        code, out, err = server.dispatch(cli.main, ["--root", root, *argv, "--json"], stdin)
+    except Exception as exc:  # named in the payload, never swallowed
+        return 2, core_failure(exc), ""
     try:
         payload = json.loads(out)
     except ValueError:

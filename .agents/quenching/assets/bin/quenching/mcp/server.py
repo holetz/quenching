@@ -272,7 +272,9 @@ def serve(root: str, surface, stdin=None, stdout=None) -> int:
             reply = handle(message, root, session, surface)
         except Exception as exc:  # one request never takes the whole stdio session down
             request_id = message.get("id") if isinstance(message, dict) else None
-            reply = _error(request_id, -32603, f"internal error: {type(exc).__name__}")
+            detail = " ".join(str(exc).split())
+            reply = _error(request_id, -32603, f"internal error: {type(exc).__name__}"
+                                               + (f": {detail}" if detail else ""))
         if reply is not None:
             _emit(stdout, reply)
     return OK
