@@ -658,6 +658,8 @@
 
     ".agents/quenching/assets/portal/ui/index.html": "source",
 
+    ".agents/quenching/assets/portal/ui/markdown.js": "source",
+
     ".agents/quenching/assets/portal/ui/sessions.js": "source",
 
     ".agents/quenching/assets/portal/ui/settings.css": "source",
