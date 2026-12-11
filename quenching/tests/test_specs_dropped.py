@@ -198,6 +198,19 @@ class DescopeReplacedBy(Workspace):
             self.assertFalse(payload["ok"])
         self.assertEqual(self.backend.docs[ident][1], before)
 
+    def test_an_operational_replacement_is_a_valid_target_the_readers_mark(self):
+        ident = self.write("### 1. A\n\n"
+                           "- [x] 1.1 Old\n      verify: true\n"
+                           "- [x] 1.2 Ops\n      files: (operational)\n      verify: true\n")
+        code, payload = self.descope(ident, replaced_by="1.2")
+        self.assertEqual(code, 0, payload)
+        self.assertNotIn("sp-dropped-target", self.codes(ident))
+        _, shown = self.dispatch("show", granular_module, spec=str(ident), task=["1.1", "1.2"],
+                                 full=False, section=None, line=None, grep=None)
+        old, ops = shown["tasks"]
+        self.assertEqual(old["dropped"], "1.2")
+        self.assertTrue(ops["operational"])
+
     def test_replaced_by_without_descope_is_refused(self):
         ident = self.write(self.TWO)
         code, payload = self.dispatch("task", task_module, spec=str(ident), check="1.1",
@@ -223,6 +236,13 @@ class VerifierBody(unittest.TestCase):
         text = (pathlib.Path(__file__).resolve().parents[1] / "agents" / "spec-verifier.md").read_text()
         self.assertIn("(dropped →", text)
         self.assertIn('"dropped"', text)
+
+    def test_an_operational_replacement_anchors_the_dropped_task(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        verifier = (root / "agents" / "spec-verifier.md").read_text()
+        self.assertIn('or is itself `"operational": true`', verifier)
+        doctrine = (root / "references" / "specs-develop" / "artifacts.md").read_text()
+        self.assertIn("is checked and\n`(operational)`", doctrine)
 
 
 if __name__ == "__main__":
