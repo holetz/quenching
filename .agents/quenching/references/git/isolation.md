@@ -151,6 +151,9 @@ after the merge — detached at the remote base and re-locked as free under `que
 - A slot is released only clean: a dirty tree, or ignored content no `shared.regenerablePaths`
   entry covers, keeps it held — nothing of one spec leaks into the next, and nothing is committed or
   discarded to free it.
+- A release names what it gives back: `branch` and `spec` are what the slot must still hold, and
+  the check and the detach run under the same pool mutex `acquire` claims under. A slot another
+  session took meanwhile is refused `git-worktree-release-holder-changed` and left as it is.
 - Only slots count. A worktree under any other name — cut before slots, or by the harness — is
   listed and never counted, never taken; a merged one is removed with `retire`.
 

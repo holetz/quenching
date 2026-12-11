@@ -125,6 +125,19 @@ class AcquireAndRelease(SlotRepo):
         self.assertEqual(slot["state"], "held")
         self.assertEqual(slot["holder"]["spec"], "plan/2-b")
 
+    def test_a_dirty_free_slot_is_skipped_and_keeps_the_pool_lock(self):
+        _code, first = self.run_verb("acquire", branch="plan/1-a")
+        self.assertEqual(self.run_verb("release", path=first["path"])[0], 0)
+        with open(os.path.join(first["path"], "stray.txt"), "w") as fh:
+            fh.write("left behind")
+        base_sha = _git(self.main, "rev-parse", "refs/heads/main").strip()
+        reason = slots.lock_reason("plan/2-b", "s1")
+        slot, _created, _failure = slots._take(self.main, slots.survey(self.main), 1, reason,
+                                               base_sha, [])
+        self.assertIsNone(slot)
+        kept = slots.survey(self.main)["slots"][0]
+        self.assertEqual(kept["locked"], slots.FREE_REASON)
+
     def test_a_dirty_slot_is_never_released(self):
         _code, got = self.run_verb("acquire", branch="plan/1-a")
         with open(os.path.join(got["path"], "work.txt"), "w") as fh:
@@ -168,6 +181,45 @@ class AcquireAndRelease(SlotRepo):
         self.assertEqual(code, 0)
         self.assertEqual(again["path"], first["path"])
         self.assertEqual(len(slots.survey(self.main)["slots"]), 1)
+
+    def _taken_over(self):
+        """Slot 1 released by plan/1-a's holder, then acquired by plan/2-b."""
+        _code, first = self.run_verb("acquire", branch="plan/1-a")
+        self.assertEqual(self.run_verb("release", path=first["path"])[0], 0)
+        _code, second = self.run_verb("acquire", branch="plan/2-b")
+        self.assertEqual(second["path"], first["path"])
+        return second
+
+    def test_release_refuses_a_slot_now_on_another_branch(self):
+        second = self._taken_over()
+        code, out = self.run_verb("release", path=second["path"], branch="plan/1-a")
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out["code"], "git-worktree-release-holder-changed")
+        self.assertEqual(_git(second["path"], "branch", "--show-current").strip(), "plan/2-b")
+        self.assertEqual(slots.survey(self.main)["slots"][0]["locked"], second["lock"])
+
+    def test_release_refuses_a_slot_whose_lock_names_another_holder(self):
+        second = self._taken_over()
+        code, out = self.run_verb("release", path=second["path"], spec="plan/1-a")
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out["code"], "git-worktree-release-holder-changed")
+        self.assertEqual(_git(second["path"], "branch", "--show-current").strip(), "plan/2-b")
+
+    def test_release_with_a_stale_view_never_detaches_the_new_holder(self):
+        _code, first = self.run_verb("acquire", branch="plan/1-a")
+        stale = slots.survey(self.main)
+        self.assertEqual(self.run_verb("release", path=first["path"])[0], 0)
+        _code, second = self.run_verb("acquire", branch="plan/2-b")
+        changed = slots._holder_changed(self.main, stale["slots"][0], _args(path=first["path"]))
+        self.assertIsNotNone(changed)
+        self.assertEqual(_git(second["path"], "branch", "--show-current").strip(), "plan/2-b")
+
+    def test_release_with_the_expected_holder_still_releases(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-a")
+        code, out = self.run_verb("release", path=got["path"], branch="plan/1-a",
+                                  spec="plan/1-a")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out["released"])
 
     def test_release_refuses_a_worktree_that_is_not_a_slot(self):
         other = os.path.join(self.base, "repo-1")
