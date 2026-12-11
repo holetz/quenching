@@ -132,6 +132,19 @@ Prose — not an entry.
             _, findings = projection_findings(root)
             self.assertEqual({f["code"] for f in findings}, {"glossary-snippet-stale"})
 
+    def test_code_spans_keep_their_glob_and_underscores(self):
+        body = """## Terms
+
+- **Client projection** — built from `quenching/agents/*.md` and `test_x.py`, in **bold**.
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "glossary.md"
+            source.write_text(body, encoding="utf-8")
+            text = render_abbreviations(source, parse_glossary(body))
+        self.assertIn("quenching/agents/*.md", text)
+        self.assertIn("test_x.py", text)
+        self.assertIn("in bold.", text)
+
     def test_an_absent_glossary_is_not_a_finding(self):
         # A bundle may legitimately carry no vocabulary yet; inventing one is not this module's
         # business, and reporting its absence would make every young bundle red.
