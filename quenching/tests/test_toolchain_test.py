@@ -13,6 +13,7 @@ import io
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -67,6 +68,58 @@ class Build(unittest.TestCase):
         argv = runner.build(["quenching/tests/test_git.py", "quenching/tests/test_deploy.py"], True, ["-k", "x"])
         self.assertEqual(["quenching/tests/test_git.py", "quenching/tests/test_deploy.py", "-k", "x"],
                          argv[-4:])
+
+
+class Interpreter(unittest.TestCase):
+    """Without xdist in the current python, the worktree's `.venv` runs pytest, or the run says it is serial."""
+
+    def venv(self, root: pathlib.Path) -> pathlib.Path:
+        python = root / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text("")
+        return python
+
+    def test_a_current_python_with_xdist_is_kept(self):
+        with mock.patch.object(runner, "HAS_XDIST", True):
+            self.assertEqual((sys.executable, True, None), runner.interpreter(REPO_ROOT))
+
+    def test_the_venv_with_xdist_runs_the_suite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            python = self.venv(pathlib.Path(tmp))
+            with mock.patch.object(runner, "HAS_XDIST", False), \
+                    mock.patch.object(runner.subprocess, "run",
+                                      return_value=subprocess.CompletedProcess([], 0)) as probe:
+                chosen, xdist, note = runner.interpreter(pathlib.Path(tmp))
+        self.assertEqual((str(python), True), (chosen, xdist))
+        self.assertIn("import pytest, xdist", probe.call_args.args[0])
+        self.assertIn("has no xdist", note)
+        argv = runner.build(["a"], True, [], chosen, xdist)
+        self.assertEqual(str(python), argv[0])
+        self.assertIn("-n", argv)
+
+    def test_without_a_usable_venv_the_run_says_it_is_serial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.venv(pathlib.Path(tmp))
+            with mock.patch.object(runner, "HAS_XDIST", False), \
+                    mock.patch.object(runner.subprocess, "run",
+                                      return_value=subprocess.CompletedProcess([], 1)):
+                chosen, xdist, note = runner.interpreter(pathlib.Path(tmp))
+            with mock.patch.object(runner, "HAS_XDIST", False):
+                bare = runner.interpreter(pathlib.Path(tmp) / "none")
+        self.assertEqual((sys.executable, False), (chosen, xdist))
+        self.assertTrue(note.startswith("serial:"), note)
+        self.assertEqual((sys.executable, False), bare[:2])
+        self.assertNotIn("-n", runner.build(["a"], True, [], chosen, xdist))
+
+    def test_main_prints_the_note_and_runs_the_chosen_python(self):
+        with mock.patch.object(runner, "interpreter", return_value=("/v/python", True, "interpreter: /v/python")), \
+                mock.patch.object(runner.subprocess, "call", return_value=0) as call, \
+                mock.patch.object(runner, "count_integration", return_value=0) as count, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            runner.main(["quenching/tests/test_git.py"])
+        self.assertIn("[test] interpreter: /v/python", err.getvalue())
+        self.assertEqual("/v/python", call.call_args.args[0][0])
+        self.assertEqual("/v/python", count.call_args.args[2])
 
 
 class Plan(unittest.TestCase):
