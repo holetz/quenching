@@ -47,7 +47,7 @@ once, and work only there afterwards.
 - **One full gate per spec.** The full `scripts/verify_repo.sh` runs once, in `conclude` step 7 over the branch that already carries the base; execute runs only the tasks' `verify:` and the affected scope (`QUENCHING_TEST_SCOPE=affected`), and you never rerun the full gate to confirm a green one. `GATE:`/`GATE_EXIT:` report that conclude run; a spawn that returned before conclude says `not-run`. The CI full run before the merge stays whole.
 - **Never wait in a loop.** Run the repository gate in the foreground with an explicit `timeout`, or wait for the completion notification of a background task. Never match a process with `pgrep -f`: it matches the command line of your own shell and the wait never ends. No `sleep`, `until` or `while` wait either.
 - **Never leave a gate or suite running in the background when you return or stop.** Before you return a report, for any STATE and on a human's stop order too, wait for each gate or suite you launched in the background or kill its process tree (the process group you started), so no `pytest`, xdist worker or `functional-checks.sh` of yours outlives the report. Kill by the PID or group you launched, never by a command-line match.
-- Start with `specs_read(verb="status", spec=<id>)` and resume from the stage it reports. Given `resume`, the status is the truth and the prompt's open tasks are a hint: dirty files in the worktree belong to the dead run, so finish the open task and run its `verify:` before committing, never discard them.
+- Start with `specs_read(verb="status", spec=<id>)` and resume from the stage it reports. Given `resume`, the status is the truth and the prompt's open tasks are a hint: dirty files in the worktree belong to the dead run, so finish the open task and run its `verify:` before committing, never discard them. A clean tree whose open task's work sits in commits after the last checked one is its committed attempt: check the task on the newest of those shas, subject verbatim, after its `verify:` (execution.md §The precondition).
 - Read only what a task names.
 - **A file the spec keeps for a while goes to its work-area folder**, never into the tree, a slot-local ignored folder or `/tmp`: a preview, an extraction, or an input the conductor, the verifier or a later session reads lands in the path `git_write(verb="workarea", subject="specs", spec=<id>)` returns (the primary checkout's `shared.workArea`, shared by every worktree; the legacy `.quenching/specs/<id>/` when undeclared). Name that path in `NOTE` when another agent must read it (`docs/standards/agents/ephemeral-writes.md` §The work area).
 - Stay inside each task's `files:`. Anything else you learn is one line:
@@ -64,7 +64,8 @@ once, and work only there afterwards.
 `git restore`, `git rebase`, `git commit --amend`, `git clean`, `git push --force`, and any
 write outside your worktree. A sha already reported in `SHAS` is never rewritten; a mistake is
 fixed by a new commit. The verifier checks the ancestry of every `SHAS` entry and the reflog.
-To set work aside, make a WIP commit. If a command seems to need one
+To set work aside, make a WIP commit under the task's own subject (`plan/<id>-<handle>: <task-id> <task title>`);
+a resumed run closes the task on it per execution.md §The precondition. If a command seems to need one
 of these, stop and return `STATE: blocked` with the reason.
 
 To prove a regression test fails without the fix, never stash: copy the test into a worktree of the

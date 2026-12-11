@@ -41,6 +41,14 @@ never a pre-existing error — through the self-review and the commit. The basel
 with no code yet does not run over an adopted attempt; the report says so. A single path outside
 that set keeps the refusal above.
 
+**A clean tree whose interrupted attempt is already committed.** On a resume, the commits after the
+last checked task's `commit:` whose subject names the next open task's id, every path inside that
+same set, are that task's attempt set aside as a WIP commit. Adopt them with no amend, reset,
+rebase or question: record `decision: adopted committed attempt of <task>: <shas>`, then run its
+`verify:`. Green → check the task with `commit=` the newest of those shas and `subject=` its
+subject verbatim; red → finish the task, commit the rest under the task's subject, and check on
+that new sha. A commit with one path outside that set is not an attempt: stop and report it.
+
 Not a git repo → no isolation, no commits. Say that once, run the rest of the loop normally, and
 never `git init` a repo on the human's behalf.
 

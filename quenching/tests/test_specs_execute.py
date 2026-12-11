@@ -168,6 +168,20 @@ class TaskExecutionContractTests(unittest.TestCase):
                               "'import <module>; print(<module>.__file__)'`", flat)
                 self.assertIn("must print a path under `.quenching/red`", flat)
 
+    def test_resume_closes_a_task_on_its_committed_attempt(self):
+        reference = " ".join(REFERENCE.read_text(encoding="utf-8").split())
+        self.assertIn("**A clean tree whose interrupted attempt is already committed.**", reference)
+        self.assertIn("`decision: adopted committed attempt of <task>: <shas>`", reference)
+        self.assertIn("`commit=` the newest of those shas and `subject=` its subject verbatim",
+                      reference)
+        step = " ".join((COMMAND.parent / "specs-execute/step-2-tree-isolation-state.md")
+                        .read_text(encoding="utf-8").split())
+        self.assertIn("are its committed attempt: close it per", step)
+        runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
+        self.assertIn("make a WIP commit under the task's own subject", runner)
+        self.assertIn("is its committed attempt: check the task on the newest of those shas",
+                      runner)
+
     def test_external_backend_records_task_after_the_commit(self):
         command = flow_text(COMMAND)
         reference = REFERENCE.read_text(encoding="utf-8")
