@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 
 from quenching.common.frontmatter import frontmatter_anomalies
 from quenching.common.output import exit_for
@@ -42,6 +44,24 @@ _DEPLOY_MIRRORS = (
     ("quenching/references/", (".agents/quenching/references/",)),
     ("quenching/skills/", (".agents/skills/", ".claude/skills/")),
 )
+
+
+def verify_parse_error(verify: str) -> str | None:
+    """The bash syntax error of a `verify:` command, or None when it parses (or no bash exists).
+
+    The execute loop runs `verify:` in bash, so `bash -n` is the parser that matters: a backtick
+    left open inside double quotes passes every other check and only fails at the baseline."""
+    bash = shutil.which("bash")
+    if not bash:
+        return None
+    try:
+        r = subprocess.run([bash, "-n", "-c", verify], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode == 0:
+        return None
+    return (r.stderr or "").strip().splitlines()[-1] if (r.stderr or "").strip() else f"exit {r.returncode}"
 
 
 def _finding(code: str, severity: str, message: str, **extra) -> dict:
@@ -297,6 +317,18 @@ def validate_spec(backend: SpecBackend, s: dict,
                                 f"it writes", spec=spec_id, path=where,
                                 task=t["id"] or t["index"],
                                 remedy="declare the generator's outputs in the task's `files:`"))
+
+    for t in tasks:
+        if t["checked"] or not t["verify"]:
+            continue
+        err = verify_parse_error(t["verify"])
+        if err:
+            out.append(_finding("sp-verify-unparseable", "error",
+                                f"{where}: task {t['id'] or t['index']} has a `verify:` bash "
+                                f"cannot parse: {err}", spec=spec_id, path=where,
+                                task=t["id"] or t["index"],
+                                remedy="fix the quoting of the task's `verify:` (an open "
+                                       "backtick inside double quotes is the usual cause)"))
 
     if repo:
         out.extend(deploy_mirror_findings(tasks, repo, where, spec_id))
