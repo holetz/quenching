@@ -14,7 +14,8 @@ from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.commands.task import _find_task
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold_stray_heading,
-                                        mojibake_words, resolve_heading_name, split_section_stream,
+                                        mojibake_words, new_mojibake_words,
+                                        resolve_heading_name, split_section_stream,
                                         unclosed_fence, upsert_section, whole_body,
                                         write_handoff_block)
 from quenching.specs.parse.handoff import current_handoff_section, parse_handoff
@@ -372,7 +373,7 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         return _refuse_scope(args, out, headings)
 
     content = sys.stdin.read() if not sys.stdin.isatty() else ""
-    if len(garbled := mojibake_words(content)) >= MOJIBAKE_THRESHOLD:
+    if len(garbled := new_mojibake_words(content, info["text"])) >= MOJIBAKE_THRESHOLD:
         return refuse_mojibake(args, out, garbled)
     if scope or (len(headings) == 1
                  and not split_section_stream(content, canonical_headings())):
