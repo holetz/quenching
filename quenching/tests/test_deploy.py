@@ -484,13 +484,18 @@ class Deploy(unittest.TestCase):
 
     def test_a_write_precompiles_the_payload_so_a_first_call_writes_no_bytecode(self):
         self.precompile.stop()
-        code, payload = self.run_deploy("--modules", "core", "--write")
+        with mock.patch.object(deploy_cli, "_precompile", wraps=REAL_PRECOMPILE) as spy:
+            code, payload = self.run_deploy("--modules", "core", "--write")
         self.assertEqual(0, code)
         self.assertEqual([], [w for w in payload["warnings"] if "bytecode" in w])
         compiled = self.pycs()
         self.assertTrue(any(p.startswith("assets/bin/quenching/common/__pycache__/") for p in compiled))
         self.assertTrue(any(p.startswith("assets/hooks/") for p in compiled), compiled)
-        status = self.target_cq("components", "status", "--json")
+        # The `.pyc` tag is the compiling interpreter's: the first call runs under the prefix the
+        # deploy compiled with (the hooks'), never this suite's `sys.executable`.
+        python = spy.call_args.args[1]
+        status = subprocess.run([*python, ".agents/quenching/bin/cq", "components", "status", "--json"],
+                                cwd=self.target, capture_output=True, text=True)
         self.assertEqual(0, status.returncode, status.stderr)
         self.assertEqual(compiled, self.pycs())
         manifest = (self.target / ".agents/.quenching-deploy.json").read_text(encoding="utf-8")

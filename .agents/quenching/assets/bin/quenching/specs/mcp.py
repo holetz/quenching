@@ -166,9 +166,22 @@ def _show(args: dict) -> list[str]:
     return argv + (["--full"] if full else [])
 
 
+def _headings(args: dict) -> str | None:
+    """`headings` as the CLI's one comma-separated argument, given a string or a list of headings."""
+    value = args.get("headings")
+    if not isinstance(value, list):
+        return _text(args, "headings")
+    if len(value) > MAX_SECTIONS:
+        raise ToolArgs(f"`headings` takes at most {MAX_SECTIONS} headings")
+    items = [_text({"headings": item}, "headings", True) for item in value]
+    if any("," in item for item in items):
+        raise ToolArgs("a heading in the `headings` list cannot carry a comma")
+    return ",".join(items) or None
+
+
 def _section(args: dict) -> list[str]:
     argv = ["section", _id(args, "spec", True)]
-    headings, moment = _text(args, "headings"), _choice(args, "moment", MOMENTS)
+    headings, moment = _headings(args), _choice(args, "moment", MOMENTS)
     if bool(headings) == bool(moment):
         raise ToolArgs("give exactly one of `headings` or `moment`")
     if headings:
@@ -254,10 +267,12 @@ TOOLS: dict[str, tuple] = {
                                           "maxItems": 20},
                  "full": {"type": "boolean"}}, ["spec"]), _show, None),
     "specs_section": (
-        "Read spec sections: `headings` (comma-separated canonical headings) or `moment` "
-        "(decision, build, close); `scope` narrows ## Handoff. An answer above the ceiling is cut "
-        "and flagged `truncated`.",
-        _schema({"spec": SPEC, "headings": {"type": "string"},
+        "Read spec sections: `headings` (a list of canonical headings, or one comma-separated "
+        "string) or `moment` (decision, build, close); `scope` narrows ## Handoff. An answer "
+        "above the ceiling is cut and flagged `truncated`.",
+        _schema({"spec": SPEC, "headings": {"type": ["string", "array"],
+                                            "items": {"type": "string"},
+                                            "maxItems": MAX_SECTIONS},
                  "moment": {"type": "string", "enum": list(MOMENTS)},
                  "scope": {"type": "string", "enum": list(SCOPES)}}, ["spec"]), _section, None),
     "specs_next": (
