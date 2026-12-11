@@ -61,22 +61,44 @@ def _asks_for_workers(extra: list[str]) -> bool:
                for arg in extra)
 
 
-def build(targets: list[str], with_integration: bool, extra: list[str]) -> list[str]:
+VENV_PYTHONS = (".venv/bin/python", ".venv/Scripts/python.exe")
+
+
+def interpreter(root: pathlib.Path) -> tuple[str, bool, str | None]:
+    """The python that runs pytest, whether it has xdist, and the `[test]` note to print.
+
+    The current one when it has xdist; else the worktree's `.venv` when it answers
+    `import pytest, xdist`; else the current one, serial, saying so."""
+    if HAS_XDIST:
+        return sys.executable, True, None
+    for rel in VENV_PYTHONS:
+        candidate = root / rel
+        if not candidate.is_file():
+            continue
+        probe = subprocess.run([str(candidate), "-c", "import pytest, xdist"], capture_output=True)
+        if probe.returncode == 0:
+            return str(candidate), True, f"interpreter: {candidate} ({sys.executable} has no xdist)"
+    return sys.executable, False, f"serial: {sys.executable} has no xdist"
+
+
+def build(targets: list[str], with_integration: bool, extra: list[str],
+          python: str | None = None, xdist: bool | None = None) -> list[str]:
     """The pytest argv for one run; `targets` is already the scoped set or the whole suite."""
-    argv = [sys.executable, "-m", "pytest", "-p", "scripts.toolchain.layers",
+    argv = [python or sys.executable, "-m", "pytest", "-p", "scripts.toolchain.layers",
             "-p", "scripts.toolchain.slots"]
     workers = os.environ.get(WORKERS_ENV, "auto")
-    if HAS_XDIST and workers not in ("", "0") and not _asks_for_workers(extra):
+    has_xdist = HAS_XDIST if xdist is None else xdist
+    if has_xdist and workers not in ("", "0") and not _asks_for_workers(extra):
         argv += ["-n", workers]
     if not with_integration:
         argv += ["-m", "not integration"]
     return [*argv, *targets, *extra]
 
 
-def count_integration(root: pathlib.Path, targets: list[str]) -> int:
+def count_integration(root: pathlib.Path, targets: list[str], python: str | None = None) -> int:
     """How many collected tests the run is deferring to the close."""
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "scripts.toolchain.layers", "-q", "--collect-only",
+        [python or sys.executable, "-m", "pytest", "-p", "scripts.toolchain.layers", "-q", "--collect-only",
          "-m", "integration", *targets],
         cwd=root, capture_output=True, text=True)
     return sum(1 for line in proc.stdout.splitlines() if "::" in line)
@@ -130,11 +152,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[test] {len(targets)} target(s) given", file=sys.stderr)
     else:
         print(f"[test] {len(targets)} target(s) from the diff against {base}", file=sys.stderr)
+    python, xdist, note = interpreter(root)
+    if note:
+        print(f"[test] {note}", file=sys.stderr)
     if not args.with_integration:
-        deferred = count_integration(root, targets)
+        deferred = count_integration(root, targets, python)
         print(f"[test] integration: {deferred} test(s) deferred to the close", file=sys.stderr)
-    print("[test] " + " ".join(build(targets, args.with_integration, extra)), file=sys.stderr)
-    return subprocess.call(build(targets, args.with_integration, extra), cwd=root)
+    argv = build(targets, args.with_integration, extra, python, xdist)
+    print("[test] " + " ".join(argv), file=sys.stderr)
+    return subprocess.call(argv, cwd=root)
 
 
 if __name__ == "__main__":
