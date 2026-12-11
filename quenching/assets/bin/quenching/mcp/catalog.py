@@ -432,6 +432,30 @@ def _check(action: argparse.Action, value):
             raise ToolArgs(f"`{action.dest}` cannot start with `-`")
 
 
+_INTEGER_TEXT = re.compile(r"-?[0-9]+")
+_NUMBER_TEXT = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+
+
+def _coerce(action: argparse.Action, value):
+    """A client that hands a numeric argument over as decimal text (`"5"`) is read as the number
+    the schema declares; anything else is left for `_check` to refuse."""
+    prop = _property(action)
+    item = prop.get("items", prop)
+
+    def one(text):
+        if not isinstance(text, str):
+            return text
+        if item["type"] == "integer" and _INTEGER_TEXT.fullmatch(text):
+            return int(text)
+        if item["type"] == "number" and _NUMBER_TEXT.fullmatch(text):
+            return float(text) if "." in text else int(text)
+        return text
+
+    if prop["type"] == "array" and isinstance(value, list):
+        return [one(v) for v in value]
+    return one(value)
+
+
 def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
     """`(cq argv, answers in JSON)` for one call. Raises `ToolArgs` on any argument the schema
     does not admit; nothing in `args` is passed through unchecked."""
@@ -455,7 +479,7 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
             elif _required(action):
                 raise ToolArgs(f"`{dest}` is required")
             continue
-        value = args[dest]
+        value = _coerce(action, args[dest])
         _check(action, value)
         if action.dest in SPEC_ID_DESTS and isinstance(value, int):
             value = str(value)
