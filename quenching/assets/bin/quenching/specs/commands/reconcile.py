@@ -34,14 +34,18 @@ def _release_slot(root: str, branch: dict, remote: str) -> dict | None:
     held = [s for s in slots.survey(root)["slots"] if s["branch"] == branch.get("work")]
     if not held:
         return None
-    return _release_path(root, held[0]["path"], branch.get("base"), remote)
+    return _release_path(root, held[0]["path"], branch.get("base"), remote,
+                         branch=branch.get("work"))
 
 
-def _release_path(root: str, path: str, base: str | None, remote: str) -> dict:
-    """`slots.release` on one slot path, run from `root`, its JSON read back."""
+def _release_path(root: str, path: str, base: str | None, remote: str,
+                  branch: str | None = None, spec: str | None = None) -> dict:
+    """`slots.release` on one slot path, run from `root`, its JSON read back. `branch` and `spec`
+    are what the slot must still hold: a slot another session took meanwhile is refused."""
     from quenching.git import slots
 
-    ns = argparse.Namespace(json=True, path=path, branch=None, base=base, remote=remote)
+    ns = argparse.Namespace(json=True, path=path, branch=branch, base=base, remote=remote,
+                            spec=spec)
     buf, cwd = io.StringIO(), os.getcwd()
     try:
         os.chdir(root)
@@ -95,7 +99,8 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
         if evidence["blockers"]:
             row["action"] = "kept"
         elif write:
-            got = _release_path(root, slot["path"], base, remote)
+            got = _release_path(root, slot["path"], base, remote, branch=slot["branch"],
+                                spec=slot["holder"]["spec"])
             row["action"] = "released" if got["released"] else "kept"
             if not got["released"]:
                 row["blockers"] = [got["message"] or "release refused"]
