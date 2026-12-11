@@ -463,15 +463,13 @@ class GuidePage(unittest.TestCase):
                 with self.subTest(section=key):
                     self.assertTrue(f'section(h, "{key}"' in self.JS)
 
-    def test_the_project_switcher_shortcut_is_in_the_list_and_in_the_help_of_the_project_screens(self):
+    def test_the_project_switcher_shortcut_is_in_the_list_once_and_not_repeated_on_each_screen(self):
         shortcuts = re.search(r"const SHORTCUTS = \[(.*?)\n  \];", self.JS, re.S).group(1)
         self.assertIn("Ctrl+K / ⌘K", shortcuts)
         self.assertIn("seletor de projetos", shortcuts)
         screens = re.search(r"const SCREENS = \[(.*?)\n  \];", self.JS, re.S).group(1)
-        for view in ("board", "list", "human", "epics", "gantt"):
-            with self.subTest(view=view):
-                self.assertRegex(screens, rf'\["{view}",[^\n]*SWITCH\]')
-        self.assertRegex(self.JS, r'const SWITCH = "[^"]*Ctrl\+K')
+        self.assertNotIn("Ctrl+K", screens)
+        self.assertNotIn("SWITCH", self.JS)
 
     @unittest.skipUnless(NODE, "node is not installed")
     def test_the_search_matches_name_flows_and_description(self):
