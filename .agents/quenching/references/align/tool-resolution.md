@@ -99,6 +99,10 @@ The hand-written specs tools name their arguments apart from the CLI:
 | `specs_write(verb="link_add", epic=E, spec=X, after=A)`, `specs_read(verb="epic_progress", epic=E)` | `cq specs link add E X --after A`, `cq specs status --spec E` |
 | `specs_external(verb="push")` | `cq specs push` |
 
+Both shapes of the id work on every `cq specs` verb that takes one: `X` as the first positional or
+`--spec X` (`--spec=X`), the same value given twice counting once and two different values a usage
+error; `cq git specs` likewise takes `<branch>` or `--branch <branch>`.
+
 ### Deploy mode: the target-local payload
 
 quenching reaches a repository only through `cq deploy`. The target carries the tool at
