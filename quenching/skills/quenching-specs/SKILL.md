@@ -61,8 +61,9 @@ returns `STATE: blocked` with `NOTE: needs-human:` carrying it.
 **Done when:** exactly one flow is chosen, with its input.
 
 ### 2. Load the flow and follow it
-Run `components_read(verb="read")` on the chosen flow's reference from the table above, with its
-`.agents/skills/quenching-specs/references/` path. Read the flow whole, once, and follow it from its own `## Workflow` with the input from step 1:
+Read the chosen flow's reference from the table above whole, once, with the client's file reader (`Read`)
+on its `.agents/skills/quenching-specs/references/` path — `components_read(verb="read")` without `sections` returns only
+the heading index — and follow it from its own `## Workflow` with the input from step 1:
 its steps, `Done when:` lines and invariants bind this run exactly as they bound the standalone
 command. A `/quenching-specs <flow>` the flow names as the next step is this router called with that flow, and a conductor reaches the same flow by calling this skill with the flow and the id.
 **Done when:** the flow ran to its own `Done when:`, or stopped on its own stop condition.
