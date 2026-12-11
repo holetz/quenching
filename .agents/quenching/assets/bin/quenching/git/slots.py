@@ -359,7 +359,8 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
                 slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
-            _unlock(cwd, slot["path"])
+            # Dirty: give it back to the pool still locked, so no cleanup can remove it.
+            _claim(cwd, slot["path"], reason, FREE_REASON)
     failure = None
     try:
         with _creation_lock(cwd):
@@ -667,6 +668,25 @@ def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[s
             "ignored": ignored, "processes": processes}
 
 
+def _holder_changed(cwd: str, seen: dict, args) -> str | None:
+    """Why the slot no longer is the one this release was asked to give back, read fresh under
+    the pool mutex: its lock or branch moved since `seen`, or it does not match the `--branch` /
+    `--spec` the caller expects. None when it still is."""
+    want = os.path.realpath(seen["path"])
+    now = next((s for s in survey(cwd)["slots"] if os.path.realpath(s["path"]) == want), None)
+    if now is None:
+        return "the slot is no longer registered"
+    if (now["locked"], now["branch"]) != (seen["locked"], seen["branch"]):
+        return f"its lock or branch changed since it was read (now {now['branch'] or 'detached'})"
+    if args.path and args.branch and now["branch"] != args.branch:
+        return f"it holds {now['branch'] or 'no branch'}, not the expected {args.branch}"
+    expected = getattr(args, "spec", None)
+    holder = now["holder"]
+    if expected and holder and holder["spec"] != str(expected):
+        return f"its lock names {holder['spec']}, not the expected {expected}"
+    return None
+
+
 def release(args) -> int:
     """Detach a clean slot at the remote base and re-lock it as free; `branch -d` its branch
     when merged.
@@ -715,14 +735,24 @@ def release(args) -> int:
     if refusal or base_sha is None:
         return refuse(refusal or {"code": "git-worktree-ref-invalid",
                                   "message": f"the base does not resolve: {base}"}, args.json)
-    payload["handoff"] = _move_handoffs(path, view["primary"])
-    code, _out, err = _git_run(path, *SAFE, "switch", "--detach", base_sha)
-    if code != 0:
-        payload["message"] = f"git switch --detach failed in {path}: {err.strip()}"
-        emit(args.json, payload, payload["message"])
-        return FINDINGS
-    _unlock(cwd, path)
-    payload["freeLock"] = _lock(cwd, path, FREE_REASON)
+    try:
+        with _creation_lock(cwd):
+            changed = _holder_changed(cwd, slot, args)
+            if changed:
+                return refuse({"code": "git-worktree-release-holder-changed", "path": path,
+                               "slot": slot["n"], "message": f"{path}: {changed}; the slot "
+                               "belongs to another holder now and is left as it is"}, args.json)
+            payload["handoff"] = _move_handoffs(path, view["primary"])
+            code, _out, err = _git_run(path, *SAFE, "switch", "--detach", base_sha)
+            if code != 0:
+                payload["message"] = f"git switch --detach failed in {path}: {err.strip()}"
+                emit(args.json, payload, payload["message"])
+                return FINDINGS
+            _unlock(cwd, path)
+            payload["freeLock"] = _lock(cwd, path, FREE_REASON)
+    except TimeoutError as exc:
+        return refuse({"code": "git-worktree-slots-lock-timeout", "path": path,
+                       "message": f"{exc} — retry the release"}, args.json)
     payload.update(ok=True, released=True, base=start)
     tip = _commit(cwd, f"refs/heads/{branch}") if branch else None
     if tip and _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0:

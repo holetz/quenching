@@ -6,7 +6,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Bash(git:*), Bash, Read, Grep, Glob, 
 
 **Input**: `$ARGUMENTS` — no flag runs **ONE round** (steps 1–8) and stops. `--until-dry` repeats
 rounds until the queue runs dry; `--until <date-time with offset>` (e.g. `2026-10-09T07:00-03:00`)
-repeats them until the deadline (and still stops at a dry queue). `--max-workers <n>` sets the worker ceiling; without it the ceiling is `shared.autonomy.maxWorkers` (default **3**), and the flag wins over the key. `--max-launches <n>` sets the
+repeats them until the deadline (and still stops at a dry queue). `--max-workers <n>` sets the worker ceiling, within 1–8, the range the key takes; without it the ceiling is `shared.autonomy.maxWorkers` (default **3**), and a valid flag wins over the key. A value outside 1–8 is ignored, the key's ceiling applies, and the final report names it. `--max-launches <n>` sets the
 launch ceiling; without it the ceiling is `shared.autonomy.maxLaunches` from `config_read(verb="show", effective=true)`
 (default **40**, provisional: it is fixed only after the human reads the measurement of the last three runs), and the flag wins over the key. `--max-tree-tokens <n>` sets an opt-in ceiling on the tokens measured per
 model across the tree, with **no default**: without it nothing is read or compared. Optionally focus areas as in `/quenching-specs improve`.
@@ -45,7 +45,7 @@ non-`cq`, non-`git` command is run.
   Each brief forbids `git stash`, `checkout`, `switch`, `reset`, `restore`, `rebase`, `clean`,
   `commit --amend` and force-push. After every agent returns, audit `git status --short`,
   `git stash list` and `git worktree list`; any change is reported, never silently reverted.
-- **Cost.** At most `maxWorkers` workers at a time (`--max-workers <n>`, else `shared.autonomy.maxWorkers`, default 3; the flag wins over the key); each brief ≤ 1,500 characters, each return ≤ 800 words.
+- **Cost.** At most `maxWorkers` workers at a time (`--max-workers <n>` within 1–8, else `shared.autonomy.maxWorkers`, default 3; a valid flag wins over the key, one outside 1–8 is ignored and named in the report); each brief ≤ 1,500 characters, each return ≤ 800 words.
   Wait for completion notifications instead of polling. One correctness review per epic, never per
   spec. The conductor reads summaries, never diffs or file dumps.
 - **The launch ceiling binds the whole tree.** Every `Agent`/`Task` launched in the run counts —
