@@ -223,6 +223,9 @@ The exit code decides the tone, never the line's presence:
 - **The stage end triggers the read; the number decides only the tone.** Nothing stops, nothing is
   asked that the command did not already ask, and nothing is recorded: the resumption trail stays
   `## Handoff`, `git log` and the recorded subjects.
+- **Over MCP, `se-no-live-session` (exit 2) is the server missing the harness's session variable,
+  not an unmeasured session:** run the payload's `cli` once in the shell, which exports it, and
+  its exit decides the line.
 - **An `autonomous` run prints no line** — it skips this mold whole, and a conductor's budget is
   its own.
 
