@@ -152,6 +152,11 @@ class Composite:
     def resource_templates(self) -> list[dict]:
         return [tpl for part in self.parts for tpl in part.resource_templates()]
 
+    def health(self) -> list[dict]:
+        """The startup failures of every part that reports them."""
+        return [failure for part in self.parts if hasattr(part, "health")
+                for failure in part.health()]
+
     def read_resource(self, uri, root):
         for part in self.parts[:-1]:
             try:
@@ -168,6 +173,18 @@ def _result(request_id, result: dict) -> dict:
 
 def _error(request_id, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+
+
+def instructions(surface) -> str:
+    """`INSTRUCTIONS`, plus one sentence naming each module the surface's `health` hook reports
+    broken and its repair; exactly `INSTRUCTIONS` when nothing is."""
+    check = getattr(surface, "health", None)
+    failures = check() if check is not None else []
+    if not failures:
+        return INSTRUCTIONS
+    named = "; ".join(f"{f['module']} ({f['error']})" for f in failures)
+    repairs = " ".join(dict.fromkeys(f["repair"] for f in failures if f.get("repair")))
+    return f"{INSTRUCTIONS} These modules failed to import at startup: {named}. {repairs}".rstrip()
 
 
 def handle(message, root: str, session: Session | None, surface):
@@ -202,7 +219,7 @@ def handle(message, root: str, session: Session | None, surface):
             "capabilities": {"tools": {"listChanged": False},
                              "resources": {"subscribe": False, "listChanged": False}},
             "serverInfo": {"name": surface.name, "version": VERSION},
-            "instructions": INSTRUCTIONS})
+            "instructions": instructions(surface)})
     if method == "ping":
         return _result(request_id, {})
     if method == "tools/list":
