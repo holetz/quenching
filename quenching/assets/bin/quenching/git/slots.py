@@ -6,8 +6,9 @@ re-locks it as free, keeping `.venv` and every other regenerable cache. A fresh 
 every file an on-access antivirus sees (tens of thousands with a venv); a branch switch rewrites
 only what differs.
 
-`git worktree lock` is the mutex: it fails on a tree already locked, so two sessions racing for
-the same free slot cannot both win. Releasing a slot leaves it locked under the pool's own
+`git worktree lock` is the mutex: it fails on a tree already locked, and swapping a free slot's
+pool lock for a holder's runs under the pool's file mutex with the lock re-read first, so two
+sessions racing for the same free slot cannot both win. Releasing a slot leaves it locked under the pool's own
 `quenching: available` reason, so a client's worktree cleanup never deletes the warm caches. Only slots count toward `shared.worktreeSlots.max`; any other
 worktree is listed and never counted, never taken.
 """
@@ -274,12 +275,30 @@ def _unlock(cwd: str, path: str) -> bool:
     return _git_run(cwd, *SAFE, "worktree", "unlock", "--", path)[0] == 0
 
 
+def _lock_of(cwd: str, path: str) -> tuple[bool, str | None]:
+    """`(registered, reason)` of the worktree at `path` as git holds it now."""
+    want = os.path.realpath(path)
+    tree = next((t for t in _worktrees(cwd) if os.path.realpath(t["path"]) == want), None)
+    return tree is not None, tree["locked"] if tree else None
+
+
 def _claim(cwd: str, path: str, locked: str | None, reason: str) -> bool:
-    """Take a free slot's lock for `reason`: re-lock an available one, lock a legacy unlocked
-    one. `git worktree lock` fails on an already locked tree, so only one taker wins."""
-    if locked is not None:
-        _unlock(cwd, path)
-    return _lock(cwd, path, reason)
+    """Swap the lock `locked` the caller saw on `path` for `reason`, or lock a legacy unlocked
+    slot. The unlock-then-lock pair is not atomic in git, so it runs under the pool's file mutex
+    and only while the lock is still the one seen: a taker with a stale view never unlocks the
+    lock another taker just put there. The reason is read back after the lock."""
+    try:
+        with _creation_lock(cwd):
+            registered, current = _lock_of(cwd, path)
+            if not registered or current != locked:
+                return False
+            if current is not None and not _unlock(cwd, path):
+                return False
+            if not _lock(cwd, path, reason):
+                return False
+            return _lock_of(cwd, path)[1] == reason
+    except TimeoutError:
+        return False
 
 
 def free_slot(cwd: str, path: str) -> dict | None:
@@ -370,10 +389,9 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 and _dirty(slot["path"]) is False \
                 and _ignored_left(slot["path"], view["primary"]) == [] \
                 and not processes_in(slot["path"]):
-            # Re-lock under the caller's reason only after the merged holder's lock is gone; a
-            # second session racing here loses at `lock`, never both win.
-            _unlock(cwd, slot["path"])
-            if _lock(cwd, slot["path"], reason):
+            # Swap the merged holder's lock for the caller's only while it is still the one seen;
+            # a second session racing here loses at `_claim`, never both win.
+            if _claim(cwd, slot["path"], slot["locked"], reason):
                 freed.append({"path": slot["path"], "branch": slot["branch"],
                               "spec": slot["holder"].get("spec")})
                 # The previous spec's handoff goes to the primary checkout, never left for the
