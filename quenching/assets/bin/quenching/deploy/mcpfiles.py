@@ -462,7 +462,9 @@ def merged(rel: str, text: str | None, argv: list[str], extras: dict | None = No
     if rel == CODEX:
         return toml_merge(text, argv)
     if rel == OPENCODE:
-        entry = {"type": "local", "command": list(argv), "enabled": True}
+        # `legacy` opens on `initialize`, which `cq mcp` serves: under `auto` OpenCode 2.2 probes
+        # the 2026-07-28 revision first, and a late answer fails the connection outright.
+        entry = {"type": "local", "command": list(argv), "enabled": True, "protocol": "legacy"}
         return _json_merge(text, "mcp", entry, schema=True, extras=extras)
     return _json_merge(text, "mcpServers", {"type": "stdio", "command": claude_command(argv),
                                             "args": list(argv[1:])}, False)

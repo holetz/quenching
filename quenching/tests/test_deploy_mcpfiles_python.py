@@ -53,6 +53,7 @@ class TheOtherHarnessesKeepTheLiteralPrefix(unittest.TestCase):
     def test_opencode_and_codex(self):
         opencode = json.loads(mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV))
         self.assertEqual(ARGV, opencode["mcp"]["quenching"]["command"])
+        self.assertEqual("legacy", opencode["mcp"]["quenching"]["protocol"])
         codex = mcpfiles.merged(mcpfiles.CODEX, None, ARGV)
         self.assertIn('command = "python3"', codex)
         self.assertNotIn("QUENCHING_PYTHON", codex)
