@@ -99,7 +99,8 @@ def fold_option(argv: list[str], parser: argparse.ArgumentParser, verbs, flag: s
     given = _positionals(rest, verb)
     slots = sum(1 for a in verb._actions if not a.option_strings)
     if len(set(values)) > 1 or (given and given[0] != values[0] and len(given) >= slots):
-        verb.error(f"the id was given twice and differs ({', '.join([*given[:1], *values])})")
+        verb.error(f"the {flag.lstrip('-')} was given twice and differs "
+                   f"({', '.join([*given[:1], *values])})")
     head = argv[:index + 1]
     return head + rest if given and given[0] == values[0] else head + [values[0], *rest]
 
