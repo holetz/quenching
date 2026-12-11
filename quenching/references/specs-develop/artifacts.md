@@ -304,7 +304,9 @@ missing sha only when the replacement is checked and carries its own, or is chec
 `(operational)`: that is how a checked task that wrote no file, and can no longer take the marker
 under the append-only rule, is anchored — append an operational task and descope the old one with
 `replaced_by=<id>`. Never point the abandoned task at the replacement's commit, nor at the
-conclude's.
+conclude's. A task descoped with no replacement here (`show` reports `"descoped": true`, `dropped`
+null; a target in another spec stays in the reason) owes no sha: its reason in `## Outcome` is the
+record.
 
 **Declare the source, not the mirror.** A task lists in `files:` what it edits. What the deploy
 regenerates from it (the mirrors under `.agents/`, `.claude/`, `.opencode/` and the deploy manifest)
