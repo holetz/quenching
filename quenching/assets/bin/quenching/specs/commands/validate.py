@@ -306,6 +306,13 @@ def validate_spec(backend: SpecBackend, s: dict,
                             remedy="point `(dropped → <id>)` at the live task that "
                                    "delivered the work"))
 
+    ids = [t["id"] for t in tasks if t["id"]]
+    for dup in sorted({i for i in ids if ids.count(i) > 1}):
+        out.append(_finding("sp-task-duplicate-id", "error",
+                            f"{where}: task id {dup} appears {ids.count(dup)} times",
+                            spec=spec_id, path=where, task=dup,
+                            remedy="renumber one of the tasks so every id is unique"))
+
     for t in tasks:
         # `files: []` is parsed as the single entry `[]`: the explicit empty declaration.
         if any(f.strip() != "[]" for f in t["files"]) or t["checked"]:
