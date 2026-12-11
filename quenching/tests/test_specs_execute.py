@@ -156,6 +156,18 @@ class TaskExecutionContractTests(unittest.TestCase):
             self.assertFalse(red.exists())
             self.assertEqual((installed / "marker").read_text(), "installed\n")
 
+    def test_red_runs_python_against_the_base_tree_source(self):
+        for carrier in (REFERENCE, RUNNER):
+            flat = " ".join(carrier.read_text(encoding="utf-8").split())
+            with self.subTest(carrier=carrier.name):
+                self.assertIn('`PYTHONPATH="$PWD/<src>" PYTHONDONTWRITEBYTECODE=1 '
+                              '"$WORKTREE/.venv/bin/python" -m pytest -p no:cacheprovider <test>`',
+                              flat)
+                self.assertIn("Never `uv run` there", flat)
+                self.assertIn("`PYTHONPATH=\"$PWD/<src>\" \"$WORKTREE/.venv/bin/python\" -c "
+                              "'import <module>; print(<module>.__file__)'`", flat)
+                self.assertIn("must print a path under `.quenching/red`", flat)
+
     def test_external_backend_records_task_after_the_commit(self):
         command = flow_text(COMMAND)
         reference = REFERENCE.read_text(encoding="utf-8")

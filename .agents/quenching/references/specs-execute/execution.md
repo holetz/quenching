@@ -157,23 +157,26 @@ Two rules bound the loop:
 
 **`--block` requires `--reason`** (the tool refuses without one).
 
-**A regression test's RED is measured in a base worktree, never with `git stash`.** To prove a
-test fails without the fix, add a worktree of the base (`git worktree add --detach .quenching/red <base>`; `--detach` because the base is checked out in the primary), copy the
-test in and run it there: the base does not contain the fix, so the test fails with no patch to
-apply (a reverse patch of the production diff cannot apply to a tree that lacks it). The stash,
-checkout or reset this replaces would erase other agents' work in the shared checkout. Record the
-result as one evidence line in the task's report: `RED: <test> fails without <fix> (copied test, base worktree)`.
+**A regression test's RED is measured in a base worktree, never with `git stash`.** Add a worktree
+of the base (`git worktree add --detach .quenching/red <base>`; `--detach` because the primary holds
+the base), copy the test in and run it there: the base lacks the fix, so the test fails with no patch
+to apply. A stash, checkout or reset would erase other agents' work. Record one evidence line:
+`RED: <test> fails without <fix> (copied test, base worktree)`.
 
-**Run the copied test with `PYTHONDONTWRITEBYTECODE=1`** (and `-p no:cacheprovider` under pytest), so no ignored `__pycache__` or `.pytest_cache` is written and the removal below needs no `--force`.
+**Run the copied test with `PYTHONDONTWRITEBYTECODE=1`** (and `-p no:cacheprovider` under pytest), so
+no ignored cache blocks the removal. A Python test runs from `.quenching/red` on the base source with
+the worktree's interpreter: `PYTHONPATH="$PWD/<src>" PYTHONDONTWRITEBYTECODE=1 "$WORKTREE/.venv/bin/python" -m pytest -p no:cacheprovider <test>`
+(`<src>` the base's import root). Never `uv run` there (a fresh `.venv` without dev dependencies),
+nor the venv alone (its editable install imports the fixed source: a false pass).
+`PYTHONPATH="$PWD/<src>" "$WORKTREE/.venv/bin/python" -c 'import <module>; print(<module>.__file__)'`
+must print a path under `.quenching/red`, or the proof is void.
 
-**A JS package's copied test needs its installed dependencies**, which the base worktree lacks:
-`node_modules/` is ignored, never checked out. Install them in the spec's worktree when absent
-(`npm --prefix <pkg> ci`), then link them in from the spec's worktree root with an absolute target —
-`ln -s "$PWD/<pkg>/node_modules" .quenching/red/<pkg>/node_modules`; a relative target resolves
-against the link's own directory and points at itself — and run `npm --prefix .quenching/red/<pkg> test`.
-**Delete the link before the removal** with `rm .quenching/red/<pkg>/node_modules` (no `-r`, no
-trailing slash, so nothing follows it into the installed tree): the ignore rule `node_modules/`
-matches only a directory, so the link is an untracked file and `git worktree remove` refuses it.
+**A JS package's copied test needs its installed dependencies** (`node_modules/` is ignored):
+install them in the spec's worktree when absent (`npm --prefix <pkg> ci`), link them from its root
+with an absolute target, `ln -s "$PWD/<pkg>/node_modules" .quenching/red/<pkg>/node_modules`, and run
+`npm --prefix .quenching/red/<pkg> test`. **Delete the link before the removal** with
+`rm .quenching/red/<pkg>/node_modules` (no `-r`, no trailing slash): `git worktree remove` refuses
+the untracked link.
 
 **Remove the RED worktree before returning**, never with `--force` and only at the fixed path you created: make the tree match the base again (delete the copied test if it is new; when it overwrote a file that already exists in the base, rewrite that file with `git -C .quenching/red cat-file --filters HEAD:<file> > .quenching/red/<file>`, never checkout or restore; the filters restore checkout bytes, including EOL and configured smudge conversions), run `git worktree remove .quenching/red`, then `rmdir .quenching` if empty. A leftover worktree or empty `.quenching/` under the spec's worktree keeps `retire` from retiring it.
 
