@@ -946,6 +946,23 @@ class UnresolvedRoutes(unittest.TestCase):
         self.assertEqual(route_hint(f"/{Q}-specs-create", "quenching", routers),
                          "/quenching-specs create")
 
+    def test_a_slash_after_a_closing_backtick_is_prose_not_a_route(self):
+        routers = {"quenching-specs": {"create"}}
+        inv = {"/quenching-specs"}
+        body = "Use `nbformat`/metadata, `NO`/expirado and `target`/se é; but `/alheia` opens one."
+        self.assertEqual(unresolved_route_citations(
+            body, inv, routers, "quenching", False, None), ["/alheia"])
+        self.assertEqual(unresolved_route_citations(
+            "x `a` `/outra` and `b`/c", inv, routers, "quenching", False, None), ["/outra"])
+
+    def test_the_hyphenated_retired_route_names_the_replacement(self):
+        routers = {"quenching-specs": {"create"}}
+        inv = {"/quenching-specs"}
+        cite = f"/{Q}-design-genre-new"
+        self.assertEqual(unresolved_route_citations(
+            f"run `{cite}` now", inv, routers, "quenching", False, None), [cite])
+        self.assertEqual(route_hint(cite, "quenching", routers), "/quenching-components genre-new")
+
     def test_a_retired_front_route_names_the_align_that_replaced_it(self):
         # Spec 676: a front is an argument of `/quenching-align`, not a skill of its own.
         for old, new in {
@@ -1008,3 +1025,40 @@ class GenericSurface(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DanglingTargetProse(unittest.TestCase):
+    """Spec 2278: a target's `AGENTS.md` and `docs/**/*.md` cite routes too; the retired and the
+    nonexistent quenching routes are warned there, and nothing else in that prose is judged."""
+
+    ROUTER = ("| Flow | Reference |\n| --- | --- |\n"
+              "| `create` | [references/create.md](references/create.md) |\n")
+
+    def test_docs_and_agents_md(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name, body in {"quenching-specs": self.ROUTER}.items():
+                path = pathlib.Path(root, ".agents", "skills", name, "SKILL.md")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"---\nname: {name}\ndescription: d\n---\n{body}\n",
+                                encoding="utf-8")
+            pathlib.Path(root, "AGENTS.md").write_text(
+                f"Run `/{Q}-design genre-new` and `/alheia` and `nbformat`/metadata.\n",
+                encoding="utf-8")
+            doc = pathlib.Path(root, "docs", "standards", "x.md")
+            doc.parent.mkdir(parents=True)
+            doc.write_text(f"See `/{Q}-design-genre-new` and `/{Q}-specs create`.\n",
+                           encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cmd_lint(SimpleNamespace(path=os.path.join(root, ".agents"), json=True), root)
+            found = [f for f in json.loads(out.getvalue())["findings"]
+                     if f["code"] == "sk-dangling-citation"]
+        by_path = {f["path"]: f for f in found}
+        self.assertEqual(set(by_path), {"AGENTS.md", os.path.join("docs", "standards", "x.md")})
+        for f in by_path.values():
+            self.assertEqual(f["severity"], "warn")
+        self.assertEqual(by_path["AGENTS.md"]["citations"], [f"/{Q}-design genre-new"])
+        self.assertEqual(by_path[os.path.join("docs", "standards", "x.md")]["citations"],
+                         [f"/{Q}-design-genre-new"])
+        self.assertIn("use `/quenching-components genre-new`",
+                      by_path["AGENTS.md"]["message"])
