@@ -191,6 +191,30 @@ class AcquireRenewRelease(ClaimFixture):
         self.assertEqual((2, "sp-claim-id"), (code, got["code"]))
 
 
+class WindowsPipe(ClaimFixture):
+    """A text-mode pipe on Windows writes `\\n` as `\\r\\n`; `git mktree` then named the entry
+    `lease.json\\r` and nothing could read the lease back (bricksmith #227)."""
+
+    def test_a_lease_written_through_a_windows_text_pipe_reads_back(self):
+        real = subprocess.run
+
+        def windows_run(*args, **kwargs):
+            text = kwargs.get("text") or kwargs.get("universal_newlines") or kwargs.get("encoding")
+            if text and isinstance(kwargs.get("input"), str):
+                kwargs["input"] = kwargs["input"].replace("\n", "\r\n")
+            return real(*args, **kwargs)
+
+        a = self.clone("a")
+        with mock.patch("subprocess.run", side_effect=windows_run):
+            self.claim(a, "acquire", "7", "--session", "s1")
+            code, got = self.claim(a, "renew", "7", "--session", "s1")
+            _, listed = self.claim(a, "list")
+        self.assertEqual(0, code, got)
+        self.assertEqual("lease.json\n", _sh(self.remote, "ls-tree", "--name-only",
+                                             "refs/quenching/claims/7"))
+        self.assertTrue(listed["claims"][0]["holder"].endswith(":s1"))
+
+
 class ExpiredRace(ClaimFixture):
     def test_two_takers_of_the_same_expired_lease_one_wins(self):
         a, b, c = self.clone("a"), self.clone("b"), self.clone("c")
