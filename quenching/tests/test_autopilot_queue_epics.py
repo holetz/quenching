@@ -31,6 +31,17 @@ class AutopilotQueueEpicsTests(unittest.TestCase):
         self.assertNotIn("At most 3 workers", text)
         self.assertNotIn("never more than 3 workers", text)
 
+    def test_worker_flag_takes_the_key_range_and_falls_back(self):
+        text = body()
+        self.assertNotIn("the flag wins over the key. `--max-launches", text)
+        for anchor in ("`--max-workers <n>` sets the worker ceiling",
+                       "At most `maxWorkers` workers at a time"):
+            start = text.index(anchor)
+            clause = text[start:start + 400]
+            self.assertIn("1–8", clause)
+            self.assertIn("ignored", clause)
+            self.assertIn("report", clause)
+
 
 if __name__ == "__main__":
     unittest.main()
