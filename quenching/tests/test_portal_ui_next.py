@@ -61,6 +61,54 @@ class VirtualList(unittest.TestCase):
             self.assertLess(r[key]["end"] - r[key]["start"], 80)
 
 
+class SpecMarkdown(unittest.TestCase):
+    """The detail renders each section through `markdown.js`, node by node, instead of a `<pre>`."""
+    JS = read("markdown.js")
+
+    def test_the_detail_renders_sections_through_the_script_loaded_before_the_shell(self):
+        html = read("index.html")
+        self.assertLess(html.index("/ui/markdown.js"), html.index("/ui/ui.js"))
+        self.assertIn("root.QMarkdown = api", self.JS)
+        shell = read("ui.js")
+        self.assertIn("window.QMarkdown.render(sec.body, h)", shell)
+        self.assertNotIn('h("pre", {}, sec.body)', shell)
+        portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
+        status, _, body = portal.handle("GET", "/ui/markdown.js", HOST)
+        self.assertEqual((status, body), (200, (UI / "markdown.js").read_bytes()))
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_safe_subset_is_built_node_by_node(self):
+        src = "\n".join([
+            "# Título", "", "Texto com **negrito**, `código`, ~~velho~~, _ênfase_ e foo_bar_baz.", "",
+            "- [x] feita", "- [ ] aberta", "1. um", "", "```", "<b>cru</b>", "```", "",
+            "| a | b |", "| --- | --- |", "| 1 | 2 |", "", "> citação", "", "---", "",
+            "[ok](https://example.org) e [mau](javascript:alert)",
+        ])
+        script = (
+            "const {render}=require(process.argv[1]);"
+            "const h=(tag,attrs,...kids)=>{const n={tag,attrs:attrs||{},kids:[]};"
+            "n.append=(...k)=>{n.kids.push(...k.flat().filter((x)=>x!=null&&x!==false));};"
+            "n.append(...kids);return n;};"
+            "const strip=(n)=>typeof n==='string'?n:{tag:n.tag,attrs:n.attrs,kids:n.kids.map(strip)};"
+            "console.log(JSON.stringify(strip(render(process.argv[2],h))));"
+        )
+        out = subprocess.run([NODE, "-e", script, str(UI / "markdown.js"), src], capture_output=True,
+                             text=True, check=True, timeout=30).stdout
+        root = json.loads(out)
+        self.assertEqual((root["tag"], root["attrs"]), ("div", {"class": "md"}))
+        self.assertEqual([k["tag"] for k in root["kids"]],
+                         ["h2", "p", "ul", "ol", "pre", "table", "blockquote", "hr", "p"])
+        para = root["kids"][1]["kids"]
+        self.assertEqual([k["tag"] for k in para if isinstance(k, dict)], ["strong", "code", "del", "em"])
+        self.assertTrue(para[-1].endswith(" e foo_bar_baz."))
+        boxes = [li["kids"][0]["attrs"] for li in root["kids"][2]["kids"]]
+        self.assertEqual([(b["type"], b["checked"]) for b in boxes], [("checkbox", True), ("checkbox", False)])
+        self.assertEqual(root["kids"][4]["kids"][0]["kids"], ["<b>cru</b>"])
+        links = root["kids"][8]["kids"]
+        self.assertEqual(links[0]["attrs"]["href"], "https://example.org")
+        self.assertEqual(links[1:], [" e ", "mau"])
+
+
 class Shell(unittest.TestCase):
     def test_the_page_is_served_under_ui_with_the_strict_csp(self):
         portal = portal_mod.Portal(str(ASSETS), "t0ken", True, "127.0.0.1", 4321)
