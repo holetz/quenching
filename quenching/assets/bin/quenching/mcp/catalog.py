@@ -245,11 +245,14 @@ def _declares(parser: argparse.ArgumentParser, flag: str) -> bool:
 
 
 def _arguments(verb: Verb) -> list[argparse.Action]:
+    # The positional `spec_id` is the CLI's alias of `--spec` (one id, two shapes); the tool
+    # publishes `spec` alone, so a schema never carries the same argument twice.
+    alias = {"spec_id"} if _declares(verb.parser, "--spec") else set()
     return [a for a in verb.parser._actions
             if not isinstance(a, (argparse._HelpAction, argparse._VersionAction,
                                   argparse._SubParsersAction))
             and a.dest not in SERVER_OWNED and a.dest not in verb.fixed
-            and a.dest not in verb.hidden and _serves(a, verb.fixed)]
+            and a.dest not in verb.hidden and a.dest not in alias and _serves(a, verb.fixed)]
 
 
 def _scalar(action: argparse.Action) -> dict:
