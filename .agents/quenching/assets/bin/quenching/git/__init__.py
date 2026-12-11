@@ -113,9 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                     "directory; retire/release: the worktree to "
                                                     "give back")
     sp.add_argument("--branch", metavar="BRANCH", help="acquire/add: the branch to switch to or "
-                                                        "create; retire/release: the branch it holds "
-                                                        "(release with --path: refused when the slot "
-                                                        "holds another)")
+                                                        "create; retire/release: the branch it holds")
     sp.add_argument("--base", metavar="BASE", help="acquire/add: the base branch to cut from; "
                                                     "retire/release: the base it must be merged into "
                                                     "(release: default the remote's HEAD)")
@@ -124,9 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "that does not exist falls back to the local base")
     sp.add_argument("--spec", metavar="ID",
                     help="acquire/add: stamp this spec's `branch` record (base, work) once the "
-                         "worktree is taken; refused before any write when the spec does not own "
-                         "--branch; release: the holder the slot's lock must name, refused when "
-                         "another session holds it")
+                         "worktree is taken; refused before any write when the spec does not own --branch")
     sp.add_argument("--wait", action="store_true",
                     help="acquire: at the limit, retry every shared.worktreeSlots.pollSeconds "
                          "until a slot frees or the wait times out (then needs-human)")
