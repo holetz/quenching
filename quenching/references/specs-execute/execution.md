@@ -166,6 +166,16 @@ result as one evidence line in the task's report: `RED: <test> fails without <fi
 
 **Run the copied test with `PYTHONDONTWRITEBYTECODE=1`** (and `-p no:cacheprovider` under pytest), so no ignored `__pycache__` or `.pytest_cache` is written and the removal below needs no `--force`.
 
+**A Python copied test runs against the base tree's source, with the spec worktree's interpreter.**
+From `.quenching/red`, run `PYTHONPATH="$PWD/<src>" PYTHONDONTWRITEBYTECODE=1 "$WORKTREE/.venv/bin/python" -m pytest -p no:cacheprovider <test>`
+(or the runner the task's `verify:` names), where `<src>` is the base tree's import root (`src` in a
+src layout, `.` otherwise) and `$WORKTREE` the spec's worktree. Never `uv run` there: it builds a
+fresh `.venv` in the base worktree without the dev dependencies and leaves it blocking the removal.
+Never the worktree's venv alone either: its editable install imports the FIXED source, and the
+copied test passes falsely. Prove the import before trusting the result:
+`PYTHONPATH="$PWD/<src>" "$WORKTREE/.venv/bin/python" -c 'import <module>; print(<module>.__file__)'`
+must print a path under `.quenching/red`; any other path voids the proof.
+
 **A JS package's copied test needs its installed dependencies**, which the base worktree lacks:
 `node_modules/` is ignored, never checked out. Install them in the spec's worktree when absent
 (`npm --prefix <pkg> ci`), then link them in from the spec's worktree root with an absolute target —
