@@ -196,6 +196,36 @@ class TheCeiling(SlotRepo):
         self.assertEqual(len(lost[0]["holders"]), 3)
         self.assertTrue(all("release" in h for h in lost[0]["holders"]))
 
+    def test_a_stale_view_of_a_free_slot_never_takes_it_from_its_new_holder(self):
+        _code, first = self.run_verb("acquire", branch="plan/1-a")
+        self.assertEqual(self.run_verb("release", path=first["path"])[0], 0)
+        stale = slots.survey(self.main)
+        _code, holder = self.run_verb("acquire", branch="plan/2-b")
+        self.assertEqual(holder["path"], first["path"])
+        base_sha = _git(self.main, "rev-parse", "refs/heads/main").strip()
+        reason = slots.lock_reason("plan/3-c", "s2")
+        slot, _created, _failure = slots._take(self.main, stale, 1, reason, base_sha, [])
+        self.assertIsNone(slot)
+        self.assertEqual(slots.survey(self.main)["slots"][0]["locked"], holder["lock"])
+
+    def test_concurrent_takers_of_released_slots_get_distinct_slots(self):
+        taken = [self.run_verb("acquire", branch=f"plan/{n}-a")[1] for n in range(1, 4)]
+        for got in taken:
+            self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        procs = [subprocess.Popen([sys.executable, CQ, "git", "worktree", "acquire", "--branch",
+                                   f"plan/{n}-y", "--base", "main", "--no-setup", "--json"],
+                                  cwd=self.main, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True)
+                 for n in range(4, 7)]
+        results = [(p.wait(), json.loads(p.stdout.read())) for p in procs]
+        for p in procs:
+            p.stdout.close()
+        won = [out["path"] for code, out in results if code == 0]
+        self.assertEqual(len(won), 3, results)
+        self.assertEqual(len(set(won)), 3, results)
+        locks = {s["path"]: s["holder"]["spec"] for s in slots.survey(self.main)["slots"]}
+        self.assertEqual(sorted(locks.values()), ["plan/4-y", "plan/5-y", "plan/6-y"])
+
     def test_a_fresh_branch_with_no_work_is_never_taken_as_merged(self):
         for n in range(1, 4):
             self.run_verb("acquire", branch=f"plan/{n}-x")
