@@ -141,6 +141,11 @@ class Dropped(Workspace):
                                    full=False, section=None, line=None, grep=None)
         self.assertEqual([t["dropped"] for t in payload["tasks"]], ["1.6", None])
 
+    def test_duplicate_task_id_is_an_error(self):
+        ident = self.write("### 1. A\n\n- [ ] 1.1 One\n      verify: true\n"
+                           "- [ ] 1.1 Two\n      verify: true\n")
+        self.assertIn("sp-task-duplicate-id", self.codes(ident))
+
     def test_missing_target_is_refused(self):
         ident = self.write(self.PLAIN.format(m="(dropped → 9.9)"))
         self.assertIn("sp-dropped-target", self.codes(ident))

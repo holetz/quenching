@@ -296,9 +296,23 @@ def _task_contract(t: dict) -> tuple:
 
 def _frozen_task_changes(old: list[dict], new: list[dict]) -> list[str]:
     """Ids of approved tasks the new `## Tasks` dropped or rewrote; appending is not one."""
-    now = {t["id"]: t for t in new if t["id"]}
-    return [t["id"] for t in old if t["id"]
-            and (t["id"] not in now or _task_contract(t) != _task_contract(now[t["id"]]))]
+    # Grouped per id and paired by occurrence, so two tasks sharing an id are each compared with
+    # their own homonym instead of the last one collapsing the rest.
+    now: dict[str, list[dict]] = {}
+    for t in new:
+        if t["id"]:
+            now.setdefault(t["id"], []).append(t)
+    seen: dict[str, int] = {}
+    changed: list[str] = []
+    for t in old:
+        if not t["id"]:
+            continue
+        nth = seen[t["id"]] = seen.get(t["id"], 0) + 1
+        peers = now.get(t["id"], [])
+        if nth > len(peers) or _task_contract(t) != _task_contract(peers[nth - 1]):
+            if t["id"] not in changed:
+                changed.append(t["id"])
+    return changed
 
 
 def _refuse_frozen_tasks(args, out: Emitter, ids: list[str]) -> int:
