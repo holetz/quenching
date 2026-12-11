@@ -2676,6 +2676,21 @@ class CommitVerb(RepoCase):
         self.assertEqual(self._commit("--subject", "s").returncode, 1)
         self.assertEqual(self._head(), before)
 
+    def test_a_stale_index_lock_is_a_named_refusal(self):
+        self._stage()
+        lock = os.path.join(self.repo, ".git", "index.lock")
+        open(lock, "w", encoding="utf-8").close()
+        before = self._head()
+        proc = self._commit("--subject", "s")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        out = json.loads(proc.stdout or proc.stderr)
+        self.assertEqual(out["code"], "git-index-lock")
+        self.assertEqual(os.path.realpath(out["lock"]), os.path.realpath(lock))
+        self.assertIn(out["lock"], out["remove"])
+        self.assertIn("ageSeconds", out)
+        self.assertTrue(os.path.exists(lock))
+        self.assertEqual(self._head(), before)
+
 
 class CommitSubjectContract(unittest.TestCase):
     def test_omitted_subject_derives_or_refuses_without_a_question(self):
