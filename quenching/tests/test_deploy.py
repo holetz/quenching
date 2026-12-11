@@ -54,6 +54,12 @@ class Deploy(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.xdg), "OPENCODE_CONFIG": ""})
         env.start()
         self.addCleanup(env.stop)
+        # The process identity (`GIT_AUTHOR_*`/`GIT_COMMITTER_*`) outranks `-c user.email`; keep it out.
+        identity = mock.patch.dict(os.environ)
+        identity.start()
+        self.addCleanup(identity.stop)
+        for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+            os.environ.pop(key, None)
         # A real `compileall` costs a subprocess per write; the tests that prove it stop this stub.
         self.precompile = mock.patch("quenching.deploy.cli._precompile", return_value=None)
         self.precompile.start()
