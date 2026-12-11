@@ -48,7 +48,11 @@ e. **Then verify, stage, commit and confirm the spec task as ONE chained operati
    chain *ends* at the tick, run without `subject` or `commit`, and with neither `git add` nor
    the commit. **A task that runs generators writes files, so it declares their outputs in `files:`**; with `files: []` the spec-verifier fails the scope of whatever it wrote. A `branch:` record also gets the branch marked, per the rule loaded in 5d.
 
-   **A `verify:` that regenerates files to inspect before the commit** (evidence images): run it
-   once, inspect its output, `git add` without rerunning it, and record
-   `decision: <task> staged from the passing verify run without re-running it — <what was inspected>`;
-   that line tells the verifier this from a skipped `verify:`.
+   **After every tick, renew the reservation:** `specs_external(verb="claim_renew", claim_id=<id>)`. Exit 0 or
+   `reason: absent` (no reservation was taken in step 2) → go on; exit 2 → report it and go on.
+   `reason: not-holder` → another machine took the lease: **stop** with `held-by: <holder>`, the
+   commit already made kept.
+
+   **A `verify:` that regenerates files to inspect** (evidence images): run it once, inspect,
+   `git add` without rerunning, record `decision: <task> staged from the passing verify run —
+   <what was inspected>`; it tells the verifier this from a skipped `verify:`.
