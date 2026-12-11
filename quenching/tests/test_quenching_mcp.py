@@ -584,12 +584,13 @@ class Malformed(unittest.TestCase):
     def test_an_exception_escaping_handle_is_an_internal_error_for_that_request(self):
         class Broken(server.Composite):
             def list_tools(self):
-                raise RuntimeError("boom")
+                raise RuntimeError("boom\n  on two lines")
 
         (reply,) = self.serve([rpc(9, "tools/list")], Broken("broken", []))
         self.assertEqual(reply["id"], 9)
         self.assertEqual(reply["error"]["code"], -32603)
-        self.assertNotIn("boom", reply["error"]["message"])
+        self.assertEqual(reply["error"]["message"], "internal error: RuntimeError: boom on two lines")
+        self.assertNotIn("Traceback", reply["error"]["message"])
 
 
 class EntryPoint(unittest.TestCase):
