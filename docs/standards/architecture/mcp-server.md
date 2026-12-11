@@ -4,10 +4,10 @@ title: The quenching MCP server
 description: A closed parser-derived tool catalog over the cq core, three tool classes, bounded reference resources and a stdio launcher packaged with the plugin layout intact
 resource: quenching/assets/bin/quenching/mcp/**, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/components/mcp_citations.py, quenching/pyproject.toml, quenching/.mcp.json
 tags: [architecture, mcp, distribution, tooling]
-timestamp: 2026-11-24
+timestamp: 2026-12-11
 audience: both
 authority: current
-source: specs 2110, 1020213, 309, 417 and 429; protocol, catalog, resources and installed-launcher tests
+source: specs 2110, 1020213, 309, 417, 429 and 2366; protocol, catalog, resources and installed-launcher tests
 maintainer: quenching
 ---
 
@@ -35,6 +35,15 @@ workspace; the call runs with it as the verb's `--root` and as its cwd, and anyt
 `mcp-bad-arguments` refusal.
 Each call isolates stdin and captures stdout/stderr, restores cwd and stdin in `finally`, and turns
 `SystemExit` into an exit code. A verb without JSON output returns `{ok, exit, text}`.
+
+**A runtime that does not import is named, never opaque.** A specs tool whose core raises (the
+lazily imported specs CLI or one of its verbs) returns the tool error `mcp-core-failure` with
+`<Class>: <message>`, plus a `repair` on an `ImportError` (reload the server, redeploy if it
+persists, the CLI meanwhile), as catalog calls already did. Both mounts probe at startup the specs
+CLI and the module of every verb `COVERS` names: each failure goes to stderr and is named, with the
+repair, in the `initialize` `instructions`, which stay exactly the default text when nothing
+failed. An exception that still escapes to the stdio loop answers `-32603` as
+`internal error: <Class>: <message>`, on one line and never with a traceback.
 
 ## Closed catalog, parser-derived arguments
 
