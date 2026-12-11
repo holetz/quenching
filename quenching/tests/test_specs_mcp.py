@@ -129,6 +129,16 @@ class Arguments(unittest.TestCase):
         for args in ({"spec": 1}, {"spec": 1, "headings": "Problem", "moment": "build"}):
             self.assertTrue(mcp.call_tool("specs_section", args, "/x")[1])
 
+    def test_section_headings_list_becomes_the_cli_comma_argument(self):
+        self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": ["Problem", "Tasks"]}),
+                         ["section", "1", "Problem,Tasks"])
+
+    def test_section_headings_list_refuses_a_bad_item(self):
+        for headings in (["Problem", "--write"], ["Problem", ""], ["A,B"], [1.5], ["x"] * 14, []):
+            payload, failed = mcp.call_tool("specs_section", {"spec": 1, "headings": headings}, "/x")
+            self.assertTrue(failed, headings)
+            self.assertEqual(payload["code"], "mcp-bad-arguments", headings)
+
 
 class Tools(unittest.TestCase):
     def setUp(self):
@@ -180,6 +190,11 @@ class Tools(unittest.TestCase):
 
     def test_section_reads_the_named_headings(self):
         payload, failed = self.call("specs_section", {"spec": 1, "headings": "Problem,Tasks"})
+        self.assertFalse(failed)
+        self.assertEqual([s["heading"] for s in payload["sections"]], ["Problem", "Tasks"])
+
+    def test_section_reads_a_headings_list_like_the_comma_string(self):
+        payload, failed = self.call("specs_section", {"spec": 1, "headings": ["Problem", "Tasks"]})
         self.assertFalse(failed)
         self.assertEqual([s["heading"] for s in payload["sections"]], ["Problem", "Tasks"])
 
