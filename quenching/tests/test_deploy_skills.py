@@ -244,6 +244,58 @@ class Upgrade(unittest.TestCase):
         self.assertTrue((self.target / AGENTS_SKILLS / "quenching-specs/SKILL.md").is_file())
         self.assertEqual((0, []), (lambda r: (r[0], r[1]["changes"]))(self.deploy("--check")))
 
+    def plant_bridge(self) -> list[str]:
+        """The copy `cq components bridge` left under `.claude/skills`, with its own manifest."""
+        import hashlib
+        files = {"old-router/SKILL.md": b"a retired router\n",
+                 "old-router/references/a.md": b"its reference\n"}
+        for rel, data in files.items():
+            (self.target / CLAUDE_SKILLS / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.target / CLAUDE_SKILLS / rel).write_bytes(data)
+        document = {"generator": bridge.GENERATOR, "source": AGENTS_SKILLS,
+                    "files": {rel: hashlib.sha256(data).hexdigest()
+                              for rel, data in files.items()}}
+        (self.target / CLAUDE_SKILLS / ".generated-files.json").write_text(json.dumps(document))
+        return [f"{CLAUDE_SKILLS}/{rel}" for rel in files] + [f"{CLAUDE_SKILLS}/.generated-files.json"]
+
+    def test_a_bridge_copy_is_deleted_when_claude_is_not_declared(self):
+        self.assertEqual(0, self.deploy("--modules", "specs", "--harness", "opencode",
+                                        "--write")[0])
+        planted = self.plant_bridge()
+        code, payload = self.deploy("--check")
+        self.assertEqual(1, code)
+        for rel in planted:
+            self.assertIn({"path": rel, "change": "delete"}, payload["changes"])
+        self.assertEqual(0, self.deploy("--write")[0])
+        self.assertFalse((self.target / CLAUDE_SKILLS).exists())
+        self.assertEqual((0, []), (lambda r: (r[0], r[1]["changes"]))(self.deploy("--check")))
+
+    def test_gaining_claude_adopts_the_bridge_copy_instead_of_refusing_it(self):
+        self.assertEqual(0, self.deploy("--modules", "specs", "--harness", "opencode",
+                                        "--write")[0])
+        import hashlib
+        data = (self.target / AGENTS_SKILLS / "quenching-specs/SKILL.md").read_bytes()
+        marked = bridge.with_marker(data.decode("utf-8"), "quenching-specs").encode("utf-8")
+        copy = self.target / CLAUDE_SKILLS / "quenching-specs/SKILL.md"
+        copy.parent.mkdir(parents=True)
+        copy.write_bytes(b"an older bridge copy\n")
+        (self.target / CLAUDE_SKILLS / ".generated-files.json").write_text(json.dumps({
+            "generator": bridge.GENERATOR, "source": AGENTS_SKILLS,
+            "files": {"quenching-specs/SKILL.md": hashlib.sha256(b"an older bridge copy\n")
+                      .hexdigest()}}))
+        code, payload = self.deploy("--harness", "claude,opencode", "--check")
+        self.assertEqual([], payload.get("conflicts", []))
+        self.assertEqual(0, self.deploy("--harness", "claude,opencode", "--write")[0])
+        self.assertEqual(marked, copy.read_bytes())
+
+    def test_an_edited_bridge_file_is_kept(self):
+        self.assertEqual(0, self.deploy("--modules", "specs", "--harness", "opencode",
+                                        "--write")[0])
+        planted = self.plant_bridge()
+        (self.target / planted[0]).write_text("edited by hand\n")
+        self.assertEqual(2, self.deploy("--write")[0])
+        self.assertTrue((self.target / planted[0]).is_file())
+
 
 class Strays(unittest.TestCase):
     """A file no manifest owns inside a folder the deploy writes whole: the case of spec 649,
