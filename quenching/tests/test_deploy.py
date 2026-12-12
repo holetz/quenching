@@ -183,11 +183,40 @@ class Deploy(unittest.TestCase):
                     if "gitIdentity" in w]
 
         self.write("own/hooks/pre-commit", "#!/bin/sh\nexec \"$ROOT/.agents/quenching/assets/githooks/pre-commit\"\n")
+        (self.target / "own/hooks/pre-commit").chmod(0o755)
         self.assertEqual(1, len(identity_warnings()))  # no pre-push yet
         self.write("own/hooks/pre-push", "#!/bin/sh\necho nothing\n")
+        (self.target / "own/hooks/pre-push").chmod(0o755)
         self.assertEqual(1, len(identity_warnings()))  # pre-push does not delegate
         self.write("own/hooks/pre-push", "#!/bin/sh\ncq git identity --pre-push --remote \"$1\"\n")
         self.assertEqual([], identity_warnings())
+
+    def test_a_hook_that_only_mentions_the_identity_check_in_a_comment_still_warns(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
+        config["shared"]["gitIdentity"] = {"allowedEmails": ["dev@example.org"]}
+        self.write(".agents/quenching.json", json.dumps(config))
+        self.git("config", "core.hooksPath", "own/hooks")
+
+        def identity_warnings():
+            return [w for w in self.run_deploy("--modules", "core", "--check")[1]["warnings"]
+                    if "gitIdentity" in w]
+
+        self.write("own/hooks/pre-commit", "#!/bin/sh\n# TODO: wire cq git identity here\nexit 0\n")
+        self.write("own/hooks/pre-push",
+                   "#!/bin/sh\n  # exec .agents/quenching/assets/githooks/pre-push\nexit 0  # git identity\n")
+        for name in ("pre-commit", "pre-push"):
+            (self.target / "own/hooks" / name).chmod(0o755)
+        self.assertEqual(1, len(identity_warnings()))  # only comments mention it
+        # Another hook's shipped body is not this hook's chain.
+        self.write("own/hooks/pre-commit", "#!/bin/sh\nexec \"$ROOT/.agents/quenching/assets/githooks/commit-msg\"\n")
+        self.write("own/hooks/pre-push", "#!/bin/sh\ncq git identity --pre-push --remote \"$1\"\n")
+        self.assertEqual(1, len(identity_warnings()))
+        self.write("own/hooks/pre-commit", "#!/bin/sh\ncq git identity --staged\n")
+        self.assertEqual([], identity_warnings())
+        if os.name != "nt":  # git does not run a hook without the execute bit on POSIX
+            (self.target / "own/hooks/pre-push").chmod(0o644)
+            self.assertEqual(1, len(identity_warnings()))
 
     def test_the_branch_protection_hooks_ship_and_refuse_when_the_key_is_on(self):
         self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])

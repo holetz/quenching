@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -172,17 +173,24 @@ def _dispatch_option(target: Path) -> tuple[dict | None, list[str], dict | None]
 
 
 def _hooks_delegate_identity(target: Path, hooks_path: str) -> bool:
-    """True when the clone's own hooks directory has a `pre-commit` and a `pre-push` that call
-    `cq git identity` or exec the shipped hooks (a textual check; the hooks are never run)."""
+    """True when the clone's own hooks directory has an executable `pre-commit` and `pre-push`
+    whose code (comments ignored) calls `cq git identity` or runs the shipped hook of the same
+    name (a textual check; the hooks are never run)."""
     directory = Path(hooks_path)
     if not directory.is_absolute():
         directory = target / directory
     for name in ("pre-commit", "pre-push"):
+        hook = directory / name
         try:
-            text = (directory / name).read_text(encoding="utf-8", errors="replace")
+            text = hook.read_text(encoding="utf-8", errors="replace")
         except OSError:
             return False
-        if "git identity" not in text and "assets/githooks/" not in text:
+        if os.name != "nt" and not os.access(hook, os.X_OK):
+            return False
+        code = (re.sub(r"\s#.*", "", line).strip() for line in text.splitlines())
+        if not any(line and not line.startswith("#")
+                   and ("git identity" in line or f"assets/githooks/{name}" in line)
+                   for line in code):
             return False
     return True
 
