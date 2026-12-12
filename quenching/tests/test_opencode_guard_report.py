@@ -251,6 +251,7 @@ class GuardReport(_Repo):
         self.assertIsNone(report["hooksPath"])
         self.assertIn(f"git config core.hooksPath {opencode_guard.GITHOOKS}",
                       opencode_guard.guard_line(report))
+        self.assertIn("cq git hooks --write", opencode_guard.guard_line(report))
 
     def test_an_unreadable_config_is_reported_not_raised(self):
         (self.root / "opencode.json").write_text("{not json", encoding="utf-8")

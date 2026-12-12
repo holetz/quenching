@@ -22,6 +22,7 @@ from quenching.git.base import cmd_base
 from quenching.git.commit import cmd_commit
 from quenching.git.conventions import cmd_conventions
 from quenching.git.history import cmd_history
+from quenching.git.hooks import cmd_hooks
 from quenching.git.identity import cmd_identity
 from quenching.git.preflight import cmd_preflight
 from quenching.git.prune import cmd_prune
@@ -39,7 +40,7 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "commit": cmd_commit, "audit": cmd_audit, "state": cmd_state,
             "push": cmd_push, "prune": cmd_prune, "pr": cmd_pr,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
-            "refresh": cmd_refresh, "workarea": cmd_workarea}
+            "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
@@ -293,6 +294,11 @@ def build_parser() -> argparse.ArgumentParser:
                       help="every commit named on stdin by the pre-push hook")
     sp.add_argument("--remote", metavar="NAME",
                     help="--pre-push: the destination remote (the hook's first argument)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("hooks", help="point this clone's core.hooksPath at the shipped githooks "
+                                       "(preview by default; never overwrites another hooksPath)")
+    sp.add_argument("--write", action="store_true", help="write core.hooksPath (default: preview)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     for verb in READ_VERBS:

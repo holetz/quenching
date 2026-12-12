@@ -608,5 +608,10 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
     if guard is not None:
         report = {**report, "opencodeGuard": guard}
         human += f"\n  {guard_line(guard)}"
-    emit(as_json, {"ok": True, **report}, human)
-    return OK
+    from quenching.common import governance
+    inert = governance.report(resolved_root)
+    report = {**report, "governance": inert}
+    for line in governance.lines(inert):
+        human += f"\n  {line}"
+    emit(as_json, {"ok": not inert["findings"], **report}, human)
+    return 1 if inert["findings"] else OK
