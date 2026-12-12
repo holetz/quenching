@@ -1043,7 +1043,9 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     result = plan(target, built, previous, workspace=workspace_declared)
     result["warnings"] = [*result.get("warnings", []), *mcp_warnings, *dispatch_warnings,
                           *_identity_hooks_warnings(target),
-                          *deploy_warning(guard_report(str(target), harnesses=harnesses))]
+                          # The plugin this very deploy writes is no absence to warn about.
+                          *([] if f"{deploy_tree.OPENCODE_PLUGIN}/package.json" in built["tree"]
+                            else deploy_warning(guard_report(str(target), harnesses=harnesses)))]
     regress = None if deploy_tree.self_hosted(target) else regression(
         deploy_tree.source_root(), previous)
     if regress and not regress["known"]:

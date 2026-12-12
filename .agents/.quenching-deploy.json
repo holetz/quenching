@@ -644,6 +644,22 @@
 
     ".agents/quenching/assets/modules.json": "source",
 
+    ".agents/quenching/assets/opencode-guard/README.md": "source",
+
+    ".agents/quenching/assets/opencode-guard/package.json": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/guard.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/index.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/judge.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/probe.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/rules.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/shell.ts": "source",
+
     ".agents/quenching/assets/portal/ui/deploy.css": "source",
 
     ".agents/quenching/assets/portal/ui/deploy.js": "source",
@@ -1278,7 +1294,23 @@
 
     ".opencode/agents/quenching-spec-scout.md": "source",
 
-    ".opencode/agents/quenching-spec-verifier.md": "source"
+    ".opencode/agents/quenching-spec-verifier.md": "source",
+
+    ".opencode/plugins/quenching-guard/README.md": "source",
+
+    ".opencode/plugins/quenching-guard/package.json": "source",
+
+    ".opencode/plugins/quenching-guard/src/guard.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/index.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/judge.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/probe.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/rules.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/shell.ts": "source"
   },
   "bootstrap": [
     ".quenching/bootstrap/bootstrap.cmd",
