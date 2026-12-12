@@ -629,12 +629,16 @@ def plan(target: Path, built: dict, previous: dict | None,
     for rel in _strays(target, built, owned):
         changes.append(_change("edited" if _uncommitted(target, rel) else "delete", rel))
     # The generated per-user bootstraps live in `.quenching/`, which git ignores: a clone that lacks
-    # them is not drift (the CI checkout never has them), a present copy that differs is stale.
+    # them is not drift (the CI checkout never has them), and a present copy that differs is stale but
+    # local and regenerable: a warning, never a change, so a release leaves the gate green.
+    stale_bootstrap = []
     for rel, (data, _mode_) in sorted((built.get("bootstrap") or {}).items()):
         path = target / rel
         if _contained(target, path) and path.is_file() and not _same(path, data):
-            changes.append(_change("update", rel))
+            stale_bootstrap.append(f"{rel} is older than this deploy (a local, git-ignored copy); "
+                                   "`cq deploy --write` refreshes it")
     seed_changes, warnings = _seed_plan(target, seeds)
+    warnings = [*warnings, *stale_bootstrap]
     changes.extend(seed_changes)
     merged = built.get("merged")
     if merged:
