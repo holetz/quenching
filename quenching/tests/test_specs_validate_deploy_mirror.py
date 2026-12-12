@@ -5,9 +5,12 @@ execute chain stages only the declared `files:`, and `## Tasks` freezes at `appr
 left out costs an extra task. The rule fires only where the mirror exists on disk, so it is a
 warning, never an error, and silent in a repository with no deploy source."""
 import os
+import pathlib
+import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # run by path from the root too
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.validate import validate_spec
