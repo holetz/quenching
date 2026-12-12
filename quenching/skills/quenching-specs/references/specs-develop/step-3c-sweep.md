@@ -1,7 +1,10 @@
 ### 3c. Run the dependency sweep — once, at the pass's open
 Skip whole where `### Mapa de dependências` already sits under `## Design`: a spec is swept at most
-once. **This step opens nothing** — step 3b's two calls already carry both the `## Design` it reads
-and the §Gathering the evidence that governs it.
+once. Its one read is the rule that governs the sub-agent; the `## Design` it reads came with step 3b:
+
+```text
+components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§Gathering the evidence"])
+```
 
 Otherwise dispatch one read-only `Task` sub-agent under the **wider** profile of §Gathering the
 evidence, briefed with whichever of `## Problem` / `## Proposal` is filled, asked for the one table

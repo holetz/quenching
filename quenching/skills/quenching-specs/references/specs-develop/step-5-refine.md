@@ -3,6 +3,9 @@ Runs when a concrete signal fired and the pass is not `autonomous`, or when the 
 Skip whole otherwise, and say so in the report — the close recommends refine where a signal fired
 and refine has not run.
 
+Where this stage delegates its reading and step 4 did not load it, load it first:
+`components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§Gathering the evidence"])`.
+
 Follow §Refine over what step 4 just drafted: the signals select the lenses (alternatives for an
 open decision of shape, critique for a contradiction or a gap of evidence, premortem only for the
 irreversible or wide blast radius), and a criticism once answered rewrites the next one, so this
