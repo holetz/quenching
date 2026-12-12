@@ -143,6 +143,9 @@ def _add_read(sub) -> None:
     sp.add_argument("--iteration", help="only the specs committed to this iteration id "
                                         "(@current: any iteration current today)")
     sp.add_argument("--milestone", help="only the specs that deliver this milestone id")
+    sp.add_argument("--no-fetch", action="store_true",
+                    help="read the local remote-tracking ref already present and skip the claims "
+                         "fetch (`claim` is null); git store only — other backends refuse")
     _add_contract(sp)
 
     sp = add_json(sub.add_parser("status", help="one spec's sections, stage, tasks, gates — "
