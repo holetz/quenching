@@ -426,8 +426,9 @@ them. The user runs the script by hand:
 
 Nothing calls the script: no hook, no CI step, no grant and no `allowed-tools` entry. The three
 files are not in the manifest's `files`, because `.quenching/` is not versioned and a clone would
-read their absence as drift; the manifest's `bootstrap` list names them, `--check` reports only a
-present copy that differs (`update`), and `--remove` deletes them and keeps the backups. The
+read their absence as drift; the manifest's `bootstrap` list names them, `--check` reports a
+present copy that differs only as a warning, never as a change (the copy is local and
+regenerable, so a release never turns the gate red; `--write` refreshes it), and `--remove` deletes them and keeps the backups. The
 Claude Code approval of the `quenching` MCP server needs no item: the settings merge already writes it.
 
 ## What deploy does not do
