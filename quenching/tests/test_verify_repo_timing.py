@@ -19,17 +19,21 @@ TEXT = SCRIPT.read_text(encoding="utf-8")
 BASH = bash()
 
 
-def _run_check_function() -> str:
-    match = re.search(r"^run_check\(\) \{\n.*?^\}\n", TEXT, re.S | re.M)
-    assert match, "run_check moved in verify_repo.sh"
+def _function(name: str) -> str:
+    match = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", TEXT, re.S | re.M)
+    assert match, f"{name} moved in verify_repo.sh"
     return match.group(0)
+
+
+def _run_check_function() -> str:
+    return "FAILED_STEPS=()\n" + _function("record_failure") + _function("run_check")
 
 
 class RunCheckTiming(unittest.TestCase):
     def run_step(self, *step):
         script = "GATE_STEP_TIMES=()\n" + _run_check_function() + (
             'run_check "my step" ' + " ".join(step) + '\nrc=$?\n'
-            'printf "rc=%s times=%s\\n" "$rc" "${GATE_STEP_TIMES[*]}"\n'
+            'printf "rc=%s times=%s failed=%s\\n" "$rc" "${GATE_STEP_TIMES[*]}" "${FAILED_STEPS[*]}"\n'
         )
         return subprocess.run([BASH, "-c", script], capture_output=True, text=True, check=False)
 
@@ -41,7 +45,9 @@ class RunCheckTiming(unittest.TestCase):
     def test_failing_step_still_prints_seconds_and_keeps_the_failure(self):
         out = self.run_step("false")
         self.assertRegex(out.stdout, r"<== my step: \d+s")
-        self.assertIn("rc=1", out.stdout)
+        # The gate runs every step: a failure is recorded, not returned, so the next step still runs.
+        self.assertIn("rc=0", out.stdout)
+        self.assertIn("failed=my step", out.stdout)
         self.assertIn("FAILED: my step", out.stderr)
 
 
