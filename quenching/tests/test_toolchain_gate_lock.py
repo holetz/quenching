@@ -73,7 +73,7 @@ class TheWiring(unittest.TestCase):
                 os.environ, {gate_lock.ROOT_ENV: tmp}):
             os.environ.pop(gate_lock.HELD_ENV, None)
             root = pathlib.Path(tmp)
-            self.assertIsNone(toolchain_test.take_gate_lock(root, ["quenching/tests/test_x.py"]))
+            self.assertIsNone(toolchain_test.take_gate_lock(root, ["pkg/other_test.py"]))
             entry = toolchain_test.take_gate_lock(root, [toolchain_test.TESTS])
             self.assertIsNotNone(entry)
             self.assertEqual(gate_lock.count(pathlib.Path(tmp)), 1)

@@ -39,7 +39,7 @@ OWNER = "owner.json"
 
 
 def lock_root(cwd: pathlib.Path | None = None) -> pathlib.Path:
-    """`<git common dir>/quenching-gate-locks`, so every worktree of the clone shares one count."""
+    """`<git common dir>/gate-locks`, so every worktree of the clone shares one count."""
     override = os.environ.get(ROOT_ENV)
     if override:
         return pathlib.Path(override)
@@ -50,7 +50,7 @@ def lock_root(cwd: pathlib.Path | None = None) -> pathlib.Path:
     except OSError:
         common = ""
     base = pathlib.Path(common) if common else pathlib.Path(os.environ.get("TMPDIR", "/tmp"))
-    return base / "quenching-gate-locks"
+    return base / "gate-locks"
 
 
 def _alive(pid: int) -> bool:
