@@ -4,7 +4,7 @@ title: Branch flow — trunk or integration, PR onto the base, deliberate releas
 description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with no cadence, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
 resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-12-03
+timestamp: 2026-12-12
 audience: both
 authority: current
 source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); lineage in ADR 0004
@@ -43,6 +43,11 @@ nothing changes for any repository.
 
 A spec is `done` when it enters `develop`: the archive gate reads its own `branch.base`, unchanged.
 Nothing records a spec's later arrival on `main`.
+
+The primary (`releaseBranch`) is never a work ref. A checkout standing on it counts as standing on
+the base: `/quenching-specs execute` and `/quenching-git branch` cut a worktree from `origin/develop`
+instead of adopting it, and `cq specs record <id> branch` refuses it as `work`
+(`sp-record-branch-release`, exit 2).
 
 ## The PR is the entry route
 
