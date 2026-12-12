@@ -609,6 +609,21 @@ class Elicitation(unittest.TestCase):
         replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
         self.assertEqual([r.get("id") for r in replies], [1, "elicit-1", 2, 3, 4])
 
+    def test_a_malformed_line_while_asking_gets_its_parse_error_in_arrival_order(self):
+        lines = [json.dumps(rpc(1, "initialize", {"protocolVersion": "2025-06-18",
+                                                  "capabilities": {"elicitation": {}}})),
+                 json.dumps(rpc(2, "tools/call", {"name": "gated", "arguments": {}})),
+                 "{not json",
+                 json.dumps({"jsonrpc": "2.0", "id": "elicit-1",
+                             "result": {"action": "accept", "content": {"confirm": True}}}),
+                 "{not json"]
+        stdin = io.StringIO("\n".join(lines) + "\n")
+        stdout = io.StringIO()
+        server.serve("/x", _GatedSurface(), stdin, stdout)
+        replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual([r.get("id") for r in replies], [1, "elicit-1", 2, None, None])
+        self.assertEqual([r["error"]["code"] for r in replies[3:]], [-32700, -32700])
+
     def test_a_request_queued_while_asking_is_answered_when_stdin_closes_mid_ask(self):
         lines = [rpc(1, "initialize", {"protocolVersion": "2025-06-18",
                                        "capabilities": {"elicitation": {}}}),
