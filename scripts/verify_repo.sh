@@ -34,9 +34,19 @@ export -f python3  # the bash checks this gate starts (citation-check) call `pyt
 # a gate that never finishes leaves none, and a caller's claim of a green gate proves nothing.
 python3 -m scripts.toolchain.gate_record clear || true
 GATE_TMP=""
+# One entry in the machine-wide gate semaphore (`scripts/toolchain/gate_lock.py`) for as long as this
+# gate runs: `python3 -m scripts.toolchain.gate_lock count` is the number of gates and full suites
+# running, whatever wrapper started them. A nested run (the env var) adds none, and a failure to
+# take one never fails the gate: the count is information, not a correctness condition.
+GATE_LOCK_ENTRY=""
+if [ -z "${QUENCHING_GATE_LOCK_HELD:-}" ]; then
+  GATE_LOCK_ENTRY="$(python3 -m scripts.toolchain.gate_lock acquire --pid $$ --kind gate 2>/dev/null || true)"
+  if [ -n "$GATE_LOCK_ENTRY" ]; then export QUENCHING_GATE_LOCK_HELD="$GATE_LOCK_ENTRY"; fi
+fi
 finish_gate() {
   local rc=$?
   trap - EXIT
+  if [ -n "$GATE_LOCK_ENTRY" ]; then python3 -m scripts.toolchain.gate_lock release "$GATE_LOCK_ENTRY" || true; fi
   python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "${TEST_SCOPE:-unknown}" || true
   if [ -n "$GATE_TMP" ]; then rm -rf "$GATE_TMP"; fi
   exit "$rc"
