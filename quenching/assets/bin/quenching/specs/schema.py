@@ -378,9 +378,7 @@ verification: <VERIFICATION>
                its proof is the `verify:`, and the verifier accepts it with no commit sha.
                Anything else is refused as `sp-files-annotation`; the marker beside a path
                is refused as `sp-files-operational`, and the marker with no `verify:` is
-               warned as `sp-operational-no-verify`. The list form `[a, b]` and quotes
-               wrapping a path are read; an entry still unreadable after that (an unpaired
-               `[` or `]`, a stray quote) is refused as `sp-files-unreadable`.
+               warned as `sp-operational-no-verify`.
      pattern:  an existing file to imitate — the cheapest context an executor can be given.
      verify:   the command that proves the task done. WHEN it runs is the `verification`
                frontmatter policy, not this section's business. With no `verify:` line the
