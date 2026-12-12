@@ -215,7 +215,8 @@ def _identity_hooks_warnings(target: Path) -> list[str]:
                 "call `.agents/quenching/bin/cq git identity --staged` (pre-commit) and "
                 "`--pre-push --remote \"$1\"` (pre-push) from those hooks"]
     return ["shared.gitIdentity.allowedEmails is declared but the identity hooks are not active "
-            f"in this clone: git config core.hooksPath {HOOKS_PATH}"]
+            f"in this clone: git config core.hooksPath {HOOKS_PATH} "
+            "(or `.agents/quenching/bin/cq git hooks --write`)"]
 
 
 def _mcp_option(target: Path) -> tuple[dict | None, dict | None]:
