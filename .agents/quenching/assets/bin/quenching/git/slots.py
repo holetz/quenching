@@ -197,8 +197,11 @@ def eol_drift(path: str, sample: int = EOL_SAMPLE) -> dict | None:
     code, out, _err = _git_run(path, *SAFE, "ls-files", "--eol")
     if code != 0:
         return None
-    rows = [line.split(None, 2) for line in out.splitlines()[:sample]]
-    drifted = [r for r in rows if len(r) >= 2 and r[0] == "i/lf" and r[1] == "w/crlf"]
+    # the attribute column is everything before the tab that precedes the path; a file the
+    # `.gitattributes` declares `eol=crlf` is `i/lf w/crlf` in a correct copy, so it is no drift
+    rows = [line.split("\t", 1)[0].split() for line in out.splitlines()[:sample]]
+    drifted = [r for r in rows if len(r) >= 2 and r[0] == "i/lf" and r[1] == "w/crlf"
+               and "eol=crlf" not in r[2:]]
     if not drifted:
         return None
     return {"sampled": len(rows), "drifted": len(drifted), "fix": EOL_FIX,

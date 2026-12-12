@@ -96,7 +96,7 @@ printf '\ntemp root: %s\nworkers: %s\n' "$GATE_TMP" "$TEST_WORKERS"
 # line-endings notice: a checkout whose working copy is CRLF while the index holds LF (a reused slot
 # after a `.gitattributes` change) fails every byte-exact test. A sample of the index is read, the fix
 # command is named, and nothing is rewritten: the fix discards edits, so a human runs it on a clean tree.
-eol_drift="$(git ls-files --eol 2>/dev/null | head -n 200 | awk '$1 == "i/lf" && $2 == "w/crlf"' | wc -l)" || true
+eol_drift="$(git ls-files --eol 2>/dev/null | head -n 200 | awk '{ split($0, p, "\t") } $1 == "i/lf" && $2 == "w/crlf" && p[1] !~ /eol=crlf/' | wc -l)" || true
 if [ "${eol_drift//[[:space:]]/}" -gt 0 ] 2>/dev/null; then
   printf 'NOTICE: %s of the first 200 tracked files are CRLF in the working copy and LF in the index; byte-exact tests will fail here. On a CLEAN tree run: git rm --cached -r -q . && git reset --hard -q\n' "${eol_drift//[[:space:]]/}"
 fi
