@@ -34,9 +34,16 @@ export -f python3  # the bash checks this gate starts (citation-check) call `pyt
 # a gate that never finishes leaves none, and a caller's claim of a green gate proves nothing.
 python3 -m scripts.toolchain.gate_record clear || true
 GATE_TMP=""
+# Every `run_check` step appends `name<TAB>seconds` here; the EXIT trap prints the slowest ones so a
+# gate that takes minutes says where the time went (a step that never reaches `run_check` is absent).
+GATE_STEP_TIMES=()
 finish_gate() {
   local rc=$?
   trap - EXIT
+  if [ "${#GATE_STEP_TIMES[@]}" -gt 0 ]; then
+    printf '\nslowest steps (total %ss):\n' "$SECONDS"
+    printf '%s\n' "${GATE_STEP_TIMES[@]}" | sort -t$'\t' -k2 -nr | head -n 5 | awk -F'\t' '{printf "  %5ss  %s\n", $2, $1}' || true
+  fi
   python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "${TEST_SCOPE:-unknown}" || true
   if [ -n "$GATE_TMP" ]; then rm -rf "$GATE_TMP"; fi
   exit "$rc"
@@ -50,10 +57,17 @@ run_check() {
   printf '+ '
   printf '%q ' "$@"
   printf '\n'
+  local started=$SECONDS elapsed
   if ! "$@"; then
+    elapsed=$((SECONDS - started))
+    GATE_STEP_TIMES+=("$name"$'\t'"$elapsed")
+    printf '<== %s: %ss\n' "$name" "$elapsed"
     printf 'FAILED: %s\n' "$name" >&2
     return 1
   fi
+  elapsed=$((SECONDS - started))
+  GATE_STEP_TIMES+=("$name"$'\t'"$elapsed")
+  printf '<== %s: %ss\n' "$name" "$elapsed"
 }
 
 # The suite runs ONCE per gate. `pytest-randomly` supplies the order evidence the proof contract
@@ -197,7 +211,7 @@ for test in doc["tests"]:
   fi
 fi
 
-pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -n "$TEST_WORKERS")
+pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -n "$TEST_WORKERS" --durations=15)
 if [ "$WITH_COVERAGE" = 1 ]; then
   # Python >= 3.12 measures through `sys.monitoring` (`COVERAGE_CORE=sysmon`), cheaper than the C
   # tracer older interpreters default to; the totals are identical, so the floor is unchanged. An
