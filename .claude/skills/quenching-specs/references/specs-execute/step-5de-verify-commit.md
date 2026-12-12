@@ -38,9 +38,8 @@ e. **Then verify, stage, commit and confirm the spec task as ONE chained operati
    ```
 
    **The `verify:` runs with no pipe, or under `set -o pipefail`:** the exit that gates the chain is
-   the command's own, never a `tail` or `head` stage's; shorten the output when reading it. The
-   chain's `set -o pipefail` covers a pipe the run adds, and a declared `verify:` behind a pipe
-   without `pipefail` is `sp-verify-pipe-masked`: `validate` reports it and `task --check` refuses it.
+   the command's own, never a `tail` or `head` stage's; shorten the output when reading it. A
+   declared pipe without `pipefail` is `sp-verify-pipe-masked`.
 
    Any failure stops the operation. A commit that
    already succeeded is preserved when the spec write fails; report its sha and retry
