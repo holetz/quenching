@@ -68,7 +68,7 @@ class TestRequired(unittest.TestCase):
         self.assertIn("tests/**", done.stderr)
 
     def test_a_commit_of_only_docs_or_only_tests_is_not_judged(self):
-        self.stage("docs/a.md", "tests/test_a.py")
+        self.stage("notes/a.md", "tests/test_a.py")
         self.assertEqual("", self.run_hook().stderr)
 
     def test_conclude_record_and_merge_subjects_are_not_judged(self):
