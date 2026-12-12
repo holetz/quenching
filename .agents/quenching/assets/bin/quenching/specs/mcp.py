@@ -169,6 +169,10 @@ def _show(args: dict) -> list[str]:
 
 def _headings(args: dict) -> str | None:
     """`headings` as the CLI's one comma-separated argument, given a string or a list of headings."""
+    if args.get("heading") is not None:
+        if args.get("headings") is not None:
+            raise ToolArgs("give `headings` or `heading`, not both")
+        return _text(args, "heading")
     value = args.get("headings")
     if not isinstance(value, list):
         return _text(args, "headings")
@@ -274,6 +278,7 @@ TOOLS: dict[str, tuple] = {
         _schema({"spec": SPEC, "headings": {"type": ["string", "array"],
                                             "items": {"type": "string"},
                                             "maxItems": MAX_SECTIONS},
+                 "heading": {"type": "string", "description": "one heading, as `headings`"},
                  "moment": {"type": "string", "enum": list(MOMENTS)},
                  "scope": {"type": "string", "enum": list(SCOPES)}}, ["spec"]), _section, None),
     "specs_next": (
