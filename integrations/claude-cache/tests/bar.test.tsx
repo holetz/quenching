@@ -1,7 +1,8 @@
 // End-to-end tests through the real hooks: a reply, a model switch, a compact, an
 // older chat, /clear, an app restart. Each draws the bar on every surface and expects
 // the SAME text, so a change made for VS Code or the terminal can't silently break desktop.
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
+import { test } from './kit'
 
 const SURFACES = ['desktop', 'vscode', 'terminal'] as const
 const MIN = 60_000
@@ -314,9 +315,7 @@ const handoff = ($: Dollar, focus = '') => run($, `handoff ${focus}`.trim())
 const w8 = () => new Promise(r => (globalThis as unknown as { setTimeout: (f: (v: unknown) => void, ms: number) => void }).setTimeout(r, 20))
 // drains fire-and-forget promise chains on microtasks only, so no real timer (and no host load) is involved
 const flush = async () => { for (let i = 0; i < 100; i++) await Promise.resolve() }
-// The kit's 5 s test timeout is wall-clock; `settle` no longer waits on real timers, but the tests
-// that call it keep this ceiling so a host loaded by parallel gates cannot trip the 5 s default.
-const SETTLE_TIMEOUT = 60_000
+// `settle` runs on the test clock and microtasks only; the suite's one 60 s limit (tests/kit.ts) covers a loaded host.
 // runs out the clear retries (0, 0.5, 1.5, 3 s) on the test clock
 async function settle(h: { clock: { advance: (ms: number) => Promise<unknown> } }) {
   for (const ms of [1, 500, 1_500, 3_000, 1]) {
@@ -361,7 +360,7 @@ test('handoff: it clears to a fresh chat and puts cq\'s prompt in its box, unsen
   await expectBar($, WAITING)
 })
 
-test('handoff: /clear refused at first is retried; refused every time, the line goes to the clipboard', { timeoutMs: SETTLE_TIMEOUT }, async ($, on) => {
+test('handoff: /clear refused at first is retried; refused every time, the line goes to the clipboard', async ($, on) => {
   const h = handoffEngine(on, { clearRefusals: 99 })
   await start($, 'terminal')
   await handoff($)
@@ -389,7 +388,7 @@ test('handoff: a reply without the required sections is not used as a brief', as
   expect(h.calls.notices[0]).toContain("Facts only: Haiku's reply had none of the required sections.")
 })
 
-test('handoff: a refused write is reported with its code, and nothing is cleared', { timeoutMs: SETTLE_TIMEOUT }, async ($, on) => {
+test('handoff: a refused write is reported with its code, and nothing is cleared', async ($, on) => {
   const h = handoffEngine(on, { writeExit: 2 })
   await start($, 'terminal')
   const r = await handoff($)
@@ -422,7 +421,7 @@ test('handoff: a refused notice falls back to the command output, so the line is
   expect(String(r.text)).toMatch(/^Handoff saved to /)
 })
 
-test('handoff on desktop: no /clear; the command output and a pop-up carry the line, copied', { timeoutMs: SETTLE_TIMEOUT }, async ($, on) => {
+test('handoff on desktop: no /clear; the command output and a pop-up carry the line, copied', async ($, on) => {
   const h = handoffEngine(on, { surface: 'desktop' })
   await start($, 'desktop')
   const r = await handoff($)
