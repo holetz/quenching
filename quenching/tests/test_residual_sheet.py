@@ -47,6 +47,26 @@ class OwnerTests(unittest.TestCase):
         )
 
 
+class DeliveryTests(unittest.TestCase):
+    def test_the_question_tool_is_the_delivery_and_prose_the_fallback(self):
+        rule = text(QUESTIONS)
+        for phrase in (
+            "delivered as a sequence of questions",
+            "`AskUserQuestion` in Claude Code, `question` in OpenCode",
+            "one line of impact",
+            "The fallback is the same sheet in prose",
+            "what is only information stays in the report",
+        ):
+            self.assertIn(phrase, rule)
+        self.assertNotIn("used only when the human asks for one", rule)
+
+    def test_the_mold_asks_the_next_step_and_cites_the_delivery(self):
+        mold = text(MOLD)
+        self.assertIn("A next step that waits on the human is also asked", mold)
+        block = mold[mold.index("## The residual sheet") :]
+        self.assertIn("§The four shared mechanics §1", block)
+
+
 class MoldTests(unittest.TestCase):
     def test_mold_carries_the_literal_block(self):
         mold = text(MOLD)

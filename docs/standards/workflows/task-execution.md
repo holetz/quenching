@@ -4,10 +4,10 @@ title: Task execution contract
 description: How a spec's task is executed — the verification policies, `verify:` scoped at authoring, the three causes of a check that can never pass (one of them invisible to the falsification run), `files:` naming the derived artifacts an edit invalidates, the failure budget, one commit per task retained across section boundaries, the two-level review split, the four-event Handoff refresh cadence, the decision-and-real-block contract after approval, and the delegation and [P] disjunction rules
 resource: quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/references/specs-execute/execution.md, quenching/references/specs-develop/artifacts.md, quenching/references/git/commit.md, quenching/assets/bin/quenching/specs/**, quenching/assets/specs/templates/spec.md
 tags: [workflows, specs, execution, verification, commits, delegation, handoff]
-timestamp: 2026-12-07
+timestamp: 2026-12-12
 audience: both
 authority: current
-source: refine-and-execute-specs-flow, cut-specs-execute-turns; history in ADR 0002; spec 2160 (install only by deploy); spec 2345 (the residual sheet)
+source: refine-and-execute-specs-flow, cut-specs-execute-turns; history in ADR 0002; spec 2160 (install only by deploy); spec 2345 (the residual sheet); spec 2421 (delivery through the question tool)
 maintainer: quenching
 ---
 
@@ -551,13 +551,15 @@ question; it never improvises the answer. Autonomy is recognised only when decla
 `autonomous`, or the human's own words asking to run to the end without asking — never inferred, and its
 reach is what the declaration names: "up to the PR" does not authorise a merge.
 
-### What reaches the human at the end is a decision sheet
+### What reaches the human at the end is a sequence of questions
 
 Whatever a finished or stopped run leaves for the human — an open `tension:`, a scope-changing
 `decision:` to ratify, a blocked task, a residual `## Open Decisions` entry, a missing `## Outcome`, a PR
 waiting for its merge, an owed post-merge step, a swept spec waiting for a go — reaches them on the
 **residual sheet**, never as a prose list: one `D<n>` per item, option A recommended with its reasoning,
-and the exact next command of each option. The rule is owned by
+one line of impact per option and the exact next command of each. The sheet is asked through the client's
+question tool where it exists, the context in prose first, and in prose alone where it does not (spec
+2421, 2026-12-12); information that asks nothing stays in the report. The rule is owned by
 `quenching/references/specs-develop/questions.md` §The residual sheet and the literal block by
 `report-mold.md` §The residual sheet. A sub-agent returns the items already in that shape
 (`NOTE: needs-human: D1 …`); under `autonomous` the final report carries the sheet ready and asks
