@@ -412,7 +412,8 @@ def validate_spec(backend: SpecBackend, s: dict,
                             remedy="renumber one of the tasks so every id is unique"))
 
     for t in tasks:
-        # `files: []` is parsed as the single entry `[]`: the explicit empty declaration.
+        # `files: []` parses to no entries; a quoted `"[]"` or `` `[]` `` still parses as the
+        # single entry `[]`, and that too is the explicit empty declaration.
         if any(f.strip() != "[]" for f in t["files"]) or t["checked"]:
             continue
         if _GENERATOR_RE.search(f"{t['text']} {t['verify'] or ''}"):
