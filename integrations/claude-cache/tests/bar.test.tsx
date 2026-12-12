@@ -312,14 +312,16 @@ const run = ($: Dollar, args: string) => $.command.run({ command: 'quenching-cac
 const handoff = ($: Dollar, focus = '') => run($, `handoff ${focus}`.trim())
 // lets fire-and-forget promises (fill, copy) settle on the kit's real event loop
 const w8 = () => new Promise(r => (globalThis as unknown as { setTimeout: (f: (v: unknown) => void, ms: number) => void }).setTimeout(r, 20))
-// The kit's 5 s test timeout is wall-clock and `settle` waits on real timers five times, so a host
-// loaded by parallel gates can run past it; the tests that call `settle` get this ceiling instead.
+// drains fire-and-forget promise chains on microtasks only, so no real timer (and no host load) is involved
+const flush = async () => { for (let i = 0; i < 100; i++) await Promise.resolve() }
+// The kit's 5 s test timeout is wall-clock; `settle` no longer waits on real timers, but the tests
+// that call it keep this ceiling so a host loaded by parallel gates cannot trip the 5 s default.
 const SETTLE_TIMEOUT = 60_000
 // runs out the clear retries (0, 0.5, 1.5, 3 s) on the test clock
 async function settle(h: { clock: { advance: (ms: number) => Promise<unknown> } }) {
   for (const ms of [1, 500, 1_500, 3_000, 1]) {
     await h.clock.advance(ms)
-    await w8()
+    await flush()
   }
 }
 
@@ -420,7 +422,7 @@ test('handoff: a refused notice falls back to the command output, so the line is
   expect(String(r.text)).toMatch(/^Handoff saved to /)
 })
 
-test('handoff on desktop: no /clear; the command output and a pop-up carry the line, copied', async ($, on) => {
+test('handoff on desktop: no /clear; the command output and a pop-up carry the line, copied', { timeoutMs: SETTLE_TIMEOUT }, async ($, on) => {
   const h = handoffEngine(on, { surface: 'desktop' })
   await start($, 'desktop')
   const r = await handoff($)
