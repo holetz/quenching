@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: d7d3e595ce534830d994517305624720bc373397708bb013cd328188633f2a4a -->
+<!-- source_sha256: 4803097e50325ca4b092c2ac816aeae157163dd3cdd7ae66a3ea27b423703420 -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -50,8 +50,8 @@
 *[Coverage ratchet]: a per-source-root floor that a verification gate may raise after a successful run but may never lower, preserving progress without forcing tests toward a fixed percentage target.
 *[coverage ratchet]: a per-source-root floor that a verification gate may raise after a successful run but may never lower, preserving progress without forcing tests toward a fixed percentage target.
 *[cq]: the plugin's one entry point, .agents/quenching/assets/bin/cq, replacing the self-contained scripts each pillar used to ship separately.
-*[Decision sheet]: the default form of every question put to the human: a reply-format line (D1 A · D2 B …), one ### D per independent decision with options A (recommended) / B / C, each with its consequence, and a closing block of fixes made unless vetoed. It ends the turn.
-*[decision sheet]: the default form of every question put to the human: a reply-format line (D1 A · D2 B …), one ### D per independent decision with options A (recommended) / B / C, each with its consequence, and a closing block of fixes made unless vetoed. It ends the turn.
+*[Decision sheet]: the form of every question put to the human: one D per independent decision, each option with its impact and option A recommended, asked through the client's question tool after the context, or in prose (D1 A · D2 B …) where there is none.
+*[decision sheet]: the form of every question put to the human: one D per independent decision, each option with its impact and option A recommended, asked through the client's question tool after the context, or in prose (D1 A · D2 B …) where there is none.
 *[Declared root / resolved root]: the pair the shared layer of cq specs must never confuse.
 *[declared root / resolved root]: the pair the shared layer of cq specs must never confuse.
 *[Declared-reading estimate]: the section-level UTF-8 byte heuristic compared with the worker budget, with unresolved inputs and exclusions, never measured usage or proof that a build fits.

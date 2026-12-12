@@ -413,6 +413,31 @@ def _holders(view: dict) -> list[dict]:
             for s in view["slots"] if s["state"] == "held"]
 
 
+PRIMARY_MARKER = "quenching-primary"
+
+
+def mark_primary(path: str) -> str | None:
+    """Record the primary checkout's path in the slot's git dir, the one file `guard-edits` and the
+    OpenCode guard read to deny an edit that escapes into the primary. `adopt-worktree` writes it
+    only when a session starts inside the worktree; a runner that starts in the primary and moves
+    to its slot never hits that hook, so the slot's taker writes it. Returns None on success, else
+    the reason the marker was not written (the slot stays valid)."""
+    code, out, err = _git_run(path, *SAFE, "rev-parse", "--path-format=absolute", "--git-dir",
+                              "--git-common-dir")
+    lines = out.splitlines()
+    if code != 0 or len(lines) != 2:
+        return err.strip() or "git rev-parse did not name the git dirs"
+    git_dir, common = (os.path.realpath(line.strip()) for line in lines)
+    if git_dir == common or os.path.basename(common) != ".git":
+        return None
+    try:
+        with open(os.path.join(git_dir, PRIMARY_MARKER), "w", encoding="utf-8", newline="") as fh:
+            fh.write(os.path.dirname(common))
+    except OSError as exc:
+        return str(exc)
+    return None
+
+
 def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
     from quenching.git.worktree import _link, _link_lines, _setup, _stamp_branch
@@ -441,6 +466,7 @@ def acquire(args) -> int:
                        "message": f"{args.branch} is already checked out at {tree['path']}"}
             if not mine:
                 return refuse({**payload, "code": "git-worktree-branch-held"}, args.json)
+            payload["markerRefusal"] = mark_primary(tree["path"])
             emit(args.json, payload, f"slot: {tree['path']} (already holds {args.branch})")
             return 0
     base_sha, start, refusal = _fetch_base(cwd, args.remote, args.base)
@@ -492,6 +518,7 @@ def acquire(args) -> int:
     stamp = _stamp_branch(args.spec, args.base, args.branch) if args.spec else None
     setup = None if link_refusal or args.no_setup else _setup(path)
     drift = eol_drift(path)
+    marker_refusal = mark_primary(path)
     payload = {"ok": link_refusal is None and (stamp is None or stamp["ok"])
                      and (setup is None or setup["ok"]),
                "path": path, "slot": slot["n"], "created": created, "reused": not created,
@@ -500,7 +527,8 @@ def acquire(args) -> int:
                "handoff": slot.get("handoff", []),
                "bootstrapCleared": slot.get("bootstrap", []),
                "paths": results or [],
-               "linkRefusal": link_refusal, "setup": setup, "eolDrift": drift}
+               "linkRefusal": link_refusal, "setup": setup, "eolDrift": drift,
+               "markerRefusal": marker_refusal}
     if stamp:
         payload["branchRecord"] = stamp
     human = [f"slot {slot['n']}: {path} ({'new' if created else 'reused'})",
@@ -509,6 +537,8 @@ def acquire(args) -> int:
     human += [f"handoff moved: {h['from']} -> {h['to']}" for h in slot.get("handoff", [])]
     human += [f"bootstrap cleared: {rel}" for rel in slot.get("bootstrap", [])]
     human += _link_lines(results or [])
+    if marker_refusal:
+        human.append(f"primary marker not written: {marker_refusal}")
     if link_refusal:
         human.append(f"link refused: {link_refusal.get('message')}")
     if stamp:

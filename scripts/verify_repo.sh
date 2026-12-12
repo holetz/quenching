@@ -34,12 +34,22 @@ export -f python3  # the bash checks this gate starts (citation-check) call `pyt
 # a gate that never finishes leaves none, and a caller's claim of a green gate proves nothing.
 python3 -m scripts.toolchain.gate_record clear || true
 GATE_TMP=""
+# One entry in the machine-wide gate semaphore (`scripts/toolchain/gate_lock.py`) for as long as this
+# gate runs: `python3 -m scripts.toolchain.gate_lock count` is the number of gates and full suites
+# running, whatever wrapper started them. A nested run (the env var) adds none, and a failure to
+# take one never fails the gate: the count is information, not a correctness condition.
+GATE_LOCK_ENTRY=""
+if [ -z "${QUENCHING_GATE_LOCK_HELD:-}" ]; then
+  GATE_LOCK_ENTRY="$(python3 -m scripts.toolchain.gate_lock acquire --pid $$ --kind gate 2>/dev/null || true)"
+  if [ -n "$GATE_LOCK_ENTRY" ]; then export QUENCHING_GATE_LOCK_HELD="$GATE_LOCK_ENTRY"; fi
+fi
 # Every `run_check` step appends `name<TAB>seconds` here; the EXIT trap prints the slowest ones so a
 # gate that takes minutes says where the time went (a step that never reaches `run_check` is absent).
 GATE_STEP_TIMES=()
 finish_gate() {
   local rc=$?
   trap - EXIT
+  if [ -n "$GATE_LOCK_ENTRY" ]; then python3 -m scripts.toolchain.gate_lock release "$GATE_LOCK_ENTRY" || true; fi
   if [ "${#GATE_STEP_TIMES[@]}" -gt 0 ]; then
     printf '\nslowest steps (total %ss):\n' "$SECONDS"
     printf '%s\n' "${GATE_STEP_TIMES[@]}" | sort -t$'\t' -k2 -nr | head -n 5 | awk -F'\t' '{printf "  %5ss  %s\n", $2, $1}' || true
@@ -211,7 +221,8 @@ for test in doc["tests"]:
   fi
 fi
 
-pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -n "$TEST_WORKERS" --durations=15)
+pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -n "$TEST_WORKERS")
+pytest_args+=(--durations=15)
 if [ "$WITH_COVERAGE" = 1 ]; then
   # Python >= 3.12 measures through `sys.monitoring` (`COVERAGE_CORE=sysmon`), cheaper than the C
   # tracer older interpreters default to; the totals are identical, so the floor is unchanged. An
@@ -297,6 +308,8 @@ run_check "docs bundle" \
   python3 quenching/assets/bin/cq knowledge validate docs
 run_check "docs doctor" \
   python3 quenching/assets/bin/cq knowledge doctor docs
+run_check "knowledge projection" \
+  python3 quenching/assets/bin/cq knowledge project docs --check
 # A checkout that installed the surface with `cq deploy` keeps it in lockstep with this source;
 # `--check` with no flags reuses the manifest's recorded selection. A checkout that never adopted
 # deploy mode has nothing to compare, and says so instead of reporting a green it did not measure.
