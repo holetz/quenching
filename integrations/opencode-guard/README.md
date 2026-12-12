@@ -39,16 +39,14 @@ judges the session's directory rather than the content.
 
 ## Install
 
-Add the package directory to the `plugins` array of the OpenCode configuration:
-
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugins": ["/absolute/path/to/integrations/opencode-guard"]
-}
-```
-
-Restart the session after adding or removing the entry; removing it is the uninstall.
+`cq deploy` with the `opencode` harness copies the package into the target's
+`.opencode/plugins/quenching-guard/` (manifest, README and `src/`), the folder OpenCode loads plugin
+packages from on its own, so there is no path to write and no `plugins` entry in `opencode.json`.
+The copy is rewritten on every deploy and listed in the deploy manifest, so `cq deploy --check`
+reports a changed or removed copy; `cq doctor` reports the plugin absent only when no
+configuration or plugin folder carries it. Restart the session after a deploy; removing the
+harness (`cq deploy --remove`) is the uninstall. A manual install stays possible: add the package
+directory to the `plugins` array of the OpenCode configuration.
 
 ```bash
 cd integrations/opencode-guard
