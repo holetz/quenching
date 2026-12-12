@@ -4,7 +4,7 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py, integrations/opencode-vitrine/**
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-11-29
+timestamp: 2026-12-12
 audience: both
 authority: current
 source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
@@ -132,6 +132,12 @@ like a selected module's. A stale copy is an `update` (never `ct-deploy-unowned`
 reports it (exit 1) and `--write` refreshes it. The manifest lists those folders under `mirrors`,
 so the next run still treats them as mirrors; a folder the manifest owns without a `mirrors` entry
 is a deselected module and leaves with the write. A module the target never carried adds nothing.
+
+A selected module's skill is built from the source's `skills/<name>/`, or re-asserted from the copy
+the target already holds (a vendored payload carries no skill source). When neither copy provides
+its `SKILL.md`, the plan, `--check` and `--write` all refuse `ct-deploy-source` (exit 2), name the
+missing skills and point at the plugin's checkout or wheel, and write nothing: the manifest never
+lists a skill the deploy did not provide, and a surface without one is never conformant.
 
 A generated path is written only when it **resolves inside the target**: a symlinked directory that
 carries it elsewhere is a conflict in the plan, never a write through the link.

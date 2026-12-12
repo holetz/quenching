@@ -187,6 +187,31 @@ class Upgrade(unittest.TestCase):
             code = deploy_main(["--target", str(self.target), *argv, "--json"])
         return code, json.loads(out.getvalue() or "{}")
 
+    def test_a_source_without_skills_is_refused_on_an_empty_target(self):
+        # The vendored payload: modules, agents and references, but no `skills/`.
+        self.assertEqual(0, self.deploy("--modules", "specs", "--write")[0])
+        payload_root = self.target / ".agents/quenching"
+        self.assertFalse((payload_root / "skills").exists())
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        bare = pathlib.Path(other.name)
+        with mock.patch("quenching.deploy.tree.source_root", return_value=payload_root):
+            for argv in (("--write",), ("--check",), ()):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    code = deploy_main(["--target", str(bare), "--modules", "specs", *argv,
+                                        "--json"])
+                payload = json.loads(out.getvalue())
+                self.assertEqual((2, "ct-deploy-source"), (code, payload["code"]), argv)
+                self.assertIn("quenching-specs", payload["message"])
+                self.assertEqual([], list(bare.iterdir()), argv)
+            # The installed copy still regenerates from itself; a deleted skill is not conformant.
+            self.assertEqual(0, self.deploy("--check")[0])
+            (self.target / AGENTS_SKILLS / "quenching-specs/SKILL.md").unlink()
+            (self.target / CLAUDE_SKILLS / "quenching-specs/SKILL.md").unlink(missing_ok=True)
+            code, payload = self.deploy("--check")
+            self.assertEqual((2, "ct-deploy-source"), (code, payload["code"]))
+
     def test_dropping_claude_deletes_only_the_projection(self):
         self.assertEqual(0, self.deploy("--modules", "specs", "--harness", "claude",
                                         "--write")[0])
