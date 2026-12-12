@@ -482,6 +482,16 @@ repository ships `.agents/quenching/assets/githooks` and the key is absent, retu
 .agents/quenching/assets/githooks`); otherwise `{}`. It reads only the local config, so a key set
 globally still warns. It forces nothing: the key is a per-machine choice.
 
+**`warn-surface-version`.** A `SessionStart` body of `quenching-specs`, same sources, 30-second timeout.
+A worktree cut before an upgrade keeps the old hooks, commands and `cq` until it is rebased, so the
+body compares `.agents/quenching/VERSION` of the checkout with the same file of the remote base ref
+(`origin/<shared.git.integrationBranch>`, else the `origin/HEAD` branch, else `origin/main`), read with
+`git show` from the local object database: no `fetch`, each git process capped at 5 seconds. Different
+versions → a constant `additionalContext` with both and `git merge <ref>` / `git rebase <ref>`; equal,
+absent, unreadable, or a source repository whose `quenching/VERSION` equals the deployed one → `{}`.
+`cq doctor` prints the same comparison in one `surface:` line and never changes its exit code for it.
+It updates nothing: the worktree is the human's to rebase.
+
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second
 timeout. Rung 4 because the condition is the session's own cwd — a linked worktree the harness cut —

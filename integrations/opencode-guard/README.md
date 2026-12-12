@@ -17,6 +17,7 @@ those hooks, so this plugin applies the same rules **in process**, through the V
 | the spec the session is building | `spec-pointer.py` | `session.instructions.entry.put`, rewritten when the session compacts |
 | deploy and gate left pending | `pending.py` | an instruction entry that clears when the command runs |
 | the shipped githooks not activated in this clone | `warn-hooks-inactive.py` | nothing: the plugin never sets `core.hooksPath` (the hooks run the open repository's launcher); only a `core.hooksPath` the clone declared activates them |
+| the deployed surface of the worktree being of another version than the remote base's | `warn-surface-version.py` | nothing — a parity gap: `event` only observes in OpenCode and the plugin has no per-session warning channel beyond its instruction entries, so only `cq doctor` (the `surface:` line) reports it there |
 | a shell with no timeout | — | `shell.hook("create.before")` caps `timeout` (10 minutes; the `maxTimeoutMs` option changes it) |
 
 The values (patterns, branches, the agent list, the generated surface) are never copied here: the
