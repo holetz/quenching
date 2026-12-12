@@ -135,7 +135,7 @@ the regression belongs to the task that caused it, not to the conclude gate, and
 here. Then, on a clean tree, commits after that task's `commit:` naming the next open task are its
 committed attempt: close it per
 [execution.md](.agents/quenching/references/specs-execute/execution.md) §The precondition, never
-by amend or reset. Nothing checked yet → run the baseline once, before any code, scoped: only the first task's `files:` tests, or `python3 -m scripts.toolchain.test --affected`, never its whole `verify:` (the post-code `verify:` runs it whole), skipping a command that spends billed sessions and saying so in the report. A red there is the base's by construction (clean tree, setup already run): route **5i** directly, no `.quenching/red` worktree — unless it only names code this task itself will create, which is the task's own RED.
+by amend or reset. Nothing checked yet → run the baseline once, before any code, scoped: only the first task's `files:` tests, else the narrowest `## Validation` command; never `--affected` (an empty diff runs the whole suite) and never its whole `verify:` (the post-code `verify:` runs it whole), skipping a command that spends billed sessions and saying so in the report. A red there is the base's by construction (clean tree, setup already run): route **5i** directly, no `.quenching/red` worktree — unless it only names code this task itself will create, which is the task's own RED.
 
 **Done when:** the tree is clean or its diff was adopted as the next task's interrupted attempt, the build is reserved (or stopped `held-by:`, or reported
 unreserved on exit 2), the worktree (or the requested branch) has been taken or found
