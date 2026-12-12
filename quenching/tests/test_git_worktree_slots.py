@@ -68,6 +68,20 @@ class SlotRepo(unittest.TestCase):
 
 
 class AcquireAndRelease(SlotRepo):
+    def test_acquire_marks_the_primary_so_the_guards_can_deny_an_escape(self):
+        code, out = self.run_verb("acquire", branch="plan/1-a", spec=None)
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(out["markerRefusal"])
+        git_dir = _git(out["path"], "rev-parse", "--absolute-git-dir").strip()
+        with open(os.path.join(git_dir, slots.PRIMARY_MARKER), encoding="utf-8") as fh:
+            self.assertEqual(os.path.realpath(fh.read()), self.main)
+        guard = pathlib.Path(__file__).resolve().parent.parent / "assets" / "hooks" / "guard-edits.py"
+        import runpy
+        mod = runpy.run_path(str(guard))
+        self.assertEqual(os.path.realpath(mod["primary_of"](out["path"])), self.main)
+        self.assertTrue(mod["escapes_to_primary"](out["path"], os.path.join(self.main, "x.txt")))
+        self.assertFalse(mod["escapes_to_primary"](out["path"], os.path.join(out["path"], "x.txt")))
+
     def test_acquire_cuts_a_locked_slot_on_the_branch(self):
         code, out = self.run_verb("acquire", branch="plan/1-a", spec=None)
         self.assertEqual(code, 0, out)
