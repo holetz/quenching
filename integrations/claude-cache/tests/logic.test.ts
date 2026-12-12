@@ -1,6 +1,7 @@
 // Pure-logic tests: every bar state's exact text, cost math, TTL learning.
 // These are surface-independent; tests/bar.test.tsx checks the same text on each surface.
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
+import { test } from './kit'
 
 import type { Rec } from '../types'
 import { DEFAULTS, HAIKU_ESTIMATE, clock, hostPrice, costs, decide, fromSessionStart, handoffSaving, haikuUsd, money, priceOf, sendWarning, setFreshStart, settingsFromConfig, statsText, tokens, ttlFor, ttlFromUsage } from '../hooks/logic'
