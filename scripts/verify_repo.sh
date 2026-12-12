@@ -43,6 +43,14 @@ finish_gate() {
 }
 trap finish_gate EXIT
 
+# The gate runs every step even after one fails, so a flake never hides the steps behind it and one
+# run reports every red. A failed step is recorded here and the gate exits non-zero at the end;
+# `set -e` stays on for anything that is not a step, so a broken script still stops.
+FAILED_STEPS=()
+record_failure() {
+  FAILED_STEPS+=("$1")
+}
+
 run_check() {
   local name="$1"
   shift
@@ -52,8 +60,9 @@ run_check() {
   printf '\n'
   if ! "$@"; then
     printf 'FAILED: %s\n' "$name" >&2
-    return 1
+    record_failure "$name"
   fi
+  return 0
 }
 
 # The suite runs ONCE per gate. `pytest-randomly` supplies the order evidence the proof contract
@@ -267,7 +276,7 @@ if [ "$ops_rc" -eq 2 ] && [[ "$ops_out" == *"opsRoot"* ]]; then
   printf 'INCONCLUSIVE: ops front not adopted in this repository (op-config-missing is expected).\n'
 elif [ "$ops_rc" -ne 0 ]; then
   printf '%s\nFAILED: ops doctor\n' "$ops_out" >&2
-  exit 1
+  record_failure "ops doctor"
 else
   printf '%s\n' "$ops_out"
 fi
@@ -513,15 +522,20 @@ if [ "${QUENCHING_FUNCTIONAL:-}" != "1" ]; then
   printf 'SKIPPED: set QUENCHING_FUNCTIONAL=1 to measure that the command surface loads (the release runs it).\n'
 elif ! command -v claude >/dev/null 2>&1; then
   printf 'FAILED: surface-load checks — QUENCHING_FUNCTIONAL=1 but `claude` is not on PATH.\n' >&2
-  exit 1
+  record_failure "surface-load checks"
 else
   printf '+ bash quenching/assets/checks/functional-checks.sh\n'
   functional_rc=0
   bash quenching/assets/checks/functional-checks.sh || functional_rc=$?
   if [ "$functional_rc" -ne 0 ]; then
     printf 'FAILED: surface-load checks (exit %s; 2 is inconclusive and does not pass when the measurement was requested)\n' "$functional_rc" >&2
-    exit 1
+    record_failure "surface-load checks"
   fi
 fi
 
+if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
+  printf '\nRepository verification FAILED: %d step(s) failed:\n' "${#FAILED_STEPS[@]}" >&2
+  printf '  - %s\n' "${FAILED_STEPS[@]}" >&2
+  exit 1
+fi
 printf '\nRepository verification passed.\n'

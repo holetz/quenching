@@ -119,6 +119,38 @@ class TheGateScript(unittest.TestCase):
         body = self.text[self.text.index("finish_gate() {"):]
         self.assertTrue(body.split("\n")[1].strip() == "local rc=$?")
 
+    def test_a_failed_step_does_not_stop_the_gate_and_is_listed_at_the_end(self):
+        start = self.text.index("FAILED_STEPS=()")
+        helpers = self.text[start:self.text.index("# The suite runs ONCE per gate.")]
+        closing = self.text[self.text.index('if [ "${#FAILED_STEPS[@]}" -gt 0 ]'):]
+        script = "\n".join(["set -Eeuo pipefail", helpers,
+                            'run_check "first step" false',
+                            'run_check "second step" true',
+                            'run_check "third step" false',
+                            closing])
+        run = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+        self.assertEqual(1, run.returncode)
+        self.assertIn("==> second step", run.stdout)  # ran after the first failure
+        self.assertIn("2 step(s) failed", run.stderr)
+        self.assertIn("  - first step", run.stderr)
+        self.assertIn("  - third step", run.stderr)
+        self.assertNotIn("second step\n", run.stderr.split("failed:")[-1])
+        self.assertNotIn("Repository verification passed", run.stdout)
+
+    def test_an_all_green_run_exits_zero(self):
+        start = self.text.index("FAILED_STEPS=()")
+        helpers = self.text[start:self.text.index("# The suite runs ONCE per gate.")]
+        closing = self.text[self.text.index('if [ "${#FAILED_STEPS[@]}" -gt 0 ]'):]
+        run = subprocess.run(["bash", "-c", "\n".join(["set -Eeuo pipefail", helpers,
+                                                        'run_check "only step" true', closing])],
+                             capture_output=True, text=True)
+        self.assertEqual(0, run.returncode)
+        self.assertIn("Repository verification passed.", run.stdout)
+
+    def test_the_inline_steps_record_their_failure_instead_of_exiting(self):
+        self.assertIn('record_failure "ops doctor"', self.text)
+        self.assertIn('record_failure "surface-load checks"', self.text)
+
 
 if __name__ == "__main__":
     unittest.main()
