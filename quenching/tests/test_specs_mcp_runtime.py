@@ -72,6 +72,11 @@ class PerCall(unittest.TestCase):
 
 class Startup(unittest.TestCase):
     def setUp(self):
+        # Any `initialize` on the real surface elsewhere in the process memoizes the probe;
+        # each test here starts from "nothing probed" and leaves it that way.
+        health = mock.patch.object(mcp, "_HEALTH", None)
+        health.start()
+        self.addCleanup(health.stop)
         self.addCleanup(setattr, mcp, "_HEALTH", None)
         # Both entry points call `remember_merged()`, which turns the module-global memo on for
         # the rest of the process; the patch restores it so the PR-state tests that read the memo
