@@ -64,6 +64,12 @@ class Parallel(Workspace):
         self.assertEqual(code, 1)
         self.assertEqual(payload["groups"][0]["clashes"][0]["file"], "../x.py")
 
+    def test_an_empty_bracket_list_is_undeclared(self):
+        code, payload = self.parallel(self.write(group("[]", "src/a.py")))
+        self.assertEqual(code, 1)
+        self.assertFalse(payload["groups"][0]["eligible"])
+        self.assertEqual(payload["groups"][0]["undeclared"], ["1.1"])
+
 
 def chained(after: str) -> str:
     return ("### 1. One\n\n"

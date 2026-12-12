@@ -7,7 +7,9 @@ import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.task import _no_files_warning
 from quenching.specs.commands.validate import validate_spec
+from quenching.specs.parse.tasks import _split_files
 from quenching.specs.schema import capture_form
 
 CODE = "sp-generator-no-files"
@@ -33,6 +35,18 @@ class GeneratorWithoutFiles(unittest.TestCase):
         found = _findings("- [ ] 1.1 Atualizar\n      files: []\n"
                           "      verify: python3 scripts/generate_plugin_modules.py\n")
         self.assertEqual(len(found), 1)
+
+    def test_a_quoted_empty_list_is_still_an_empty_declaration(self):
+        for files in ('"[]"', "`[]`"):
+            with self.subTest(files=files):
+                self.assertEqual(_split_files(files), ["[]"])
+                found = _findings(f"- [ ] 1.1 Atualizar\n      files: {files}\n"
+                                  "      verify: python3 scripts/generate_plugin_modules.py\n")
+                self.assertEqual(len(found), 1)
+                self.assertEqual(
+                    [w["code"] for w in _no_files_warning(
+                        {"files": _split_files(files), "operational": False}, "1.1")],
+                    ["sp-task-no-files"])
 
     def test_declared_files_clear_the_warning(self):
         found = _findings("- [ ] 1.1 Regenerar os espelhos\n      files: plugins/a.md\n")
