@@ -201,7 +201,9 @@ class ReconcileReleasesTheSlot(Reconcile):
 
         self.slot()
         self.archived(merged=False)
-        row = self.run_reconcile(write=True)["slots"]["released"][0]
+        slots_out = self.run_reconcile(write=True)["slots"]
+        self.assertEqual([], slots_out["released"])
+        row = slots_out["kept"][0]
         self.assertEqual("kept", row["action"])
         self.assertIn("unmerged-head", row["blockers"])
         self.assertEqual("held", slots.survey(self.root)["slots"][0]["state"])
