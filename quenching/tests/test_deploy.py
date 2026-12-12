@@ -157,6 +157,7 @@ class Deploy(unittest.TestCase):
         warnings = self.run_deploy("--modules", "core", "--check")[1]["warnings"]
         self.assertTrue(any("git config core.hooksPath .agents/quenching/assets/githooks" in w
                             for w in warnings), warnings)
+        self.assertTrue(any("cq git hooks --write" in w for w in warnings), warnings)
         self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "user.name", "Dev")

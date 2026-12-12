@@ -211,7 +211,8 @@ def _hooks_text(report: dict) -> str:
         # Set but holding no executable shipped hook: report it, never tell to overwrite it.
         return (f"the githooks are inactive too: core.hooksPath {report['hooksPath']} holds no "
                 f"executable shipped hook ({', '.join(HOOKS)}); its hooks must call {GITHOOKS}")
-    return f"the githooks are inactive too: git config core.hooksPath {GITHOOKS}"
+    return (f"the githooks are inactive too: git config core.hooksPath {GITHOOKS} "
+            "(or `.agents/quenching/bin/cq git hooks --write`)")
 
 
 def guard_line(report: dict | None) -> str | None:
