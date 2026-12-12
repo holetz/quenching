@@ -88,6 +88,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/surface_version.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/text.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/tools.py": "source",
