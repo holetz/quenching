@@ -210,6 +210,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/history.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/hooks.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/identity.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/ignored.py": "source",

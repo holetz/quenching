@@ -103,7 +103,7 @@ class Coverage(unittest.TestCase):
         self.assertNotIn(("specs", "status"), specs)
         self.assertEqual(coverage.cli_residue(("git",)),
                          [("git", "worktree", "workspace"), ("git", "worktree", "adopt"),
-                          ("git", "identity")])
+                          ("git", "identity"), ("git", "hooks")])
         self.assertEqual(coverage.cli_residue(("deploy",)), [("deploy",)])
 
     def test_a_pillar_with_no_tool_below_collapses_to_one_path(self):
