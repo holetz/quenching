@@ -26,7 +26,9 @@ FUNCTIONAL = REPO_ROOT / "quenching" / "assets" / "checks" / "functional-checks.
 def _block() -> str:
     text = SCRIPT.read_text(encoding="utf-8")
     assert START in text and END in text, "surface-load markers moved in verify_repo.sh"
-    return text[text.index(START) : text.index(END)]
+    helpers = text[text.index("FAILED_STEPS=()") : text.index("run_check() {")]
+    closing = text[text.index('if [ "${#FAILED_STEPS[@]}" -gt 0 ]') : text.index(END)]
+    return "set -Eeuo pipefail\n" + helpers + text[text.index(START) : text.index('if [ "${#FAILED_STEPS[@]}" -gt 0 ]')] + closing
 
 
 class SurfaceLoadBlock(unittest.TestCase):
