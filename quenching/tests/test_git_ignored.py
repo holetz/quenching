@@ -288,6 +288,17 @@ class GateLogTests(unittest.TestCase):
         self.assertEqual(ignored.classify("repo", [".quenching/gate.log"], rules),
                          ([".quenching/gate.log"], []))
 
+    def test_the_detached_gate_exit_file_is_regenerable_only_at_the_root(self):
+        """The exit a detached gate writes beside its log no longer holds the slot (spec 2412)."""
+        rules = ignored.declared_regenerable({})
+        for entry in (".quenching/gate-2407.exit", ".quenching/gate.exit"):
+            with self.subTest(entry=entry):
+                self.assertEqual(ignored.classify("repo", [entry], rules), ([entry], []))
+        for entry in ("pkg/.quenching/gate.exit", ".quenching/logs/gate-1.exit",
+                      ".quenching/gatekeeper.exit.md", "gate-1.exit"):
+            with self.subTest(entry=entry):
+                self.assertEqual(ignored.classify("repo", [entry], rules), ([], [entry]))
+
     @mock.patch.object(ignored.os, "walk", return_value=[])
     def test_an_empty_directory_does_not_break_the_next_entry(self, walk):
         self.assertEqual(ignored.classify("repo", ["empty/", "private.txt"], []),
