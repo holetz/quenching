@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import {
@@ -183,6 +183,57 @@ describe("a sessão", () => {
       { action: "edit", resource: join(primary, "**"), effect: "deny" },
       { action: "edit", resource: join(worktree, "**"), effect: "allow" },
     ])
+  })
+
+  describe("a sessão dona de uma vaga", () => {
+    const lock = (primary: string, session: string, host: string = hostname(), name = "slot-1") => {
+      const dir = join(primary, ".git", "worktrees", name)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, "locked"), `quenching: 2425 · ${session} · ${host} · 2026-12-12T00:00:00Z`)
+    }
+
+    it("é negada no principal, sem marcador, e passa na própria vaga", async () => {
+      const primary = repo("holder-primary")
+      const slot = repo("holder-slot")
+      lock(primary, "ses_1")
+      const wired = guard(environment(), primary)
+      const outside = evaluation("edit", { resources: [join(primary, "src/a.ts")] })
+      await wired.evaluate(outside)
+      expect(outside.effect).toBe("deny")
+      expect(outside.message).toContain("primary checkout")
+      const own = evaluation("edit", { resources: [join(slot, "src/a.ts")] })
+      await wired.evaluate(own)
+      expect(own.effect).toBe("allow")
+    })
+
+    it("decide por sessionID: outra sessão, travas de outro host e pool livre continuam editando", async () => {
+      const primary = repo("holder-others")
+      lock(primary, "ses_1", "elsewhere", "slot-1")
+      lock(primary, "ses_2", hostname(), "slot-2")
+      mkdirSync(join(primary, ".git", "worktrees", "slot-3"), { recursive: true })
+      writeFileSync(join(primary, ".git", "worktrees", "slot-3", "locked"), "quenching: available")
+      const wired = guard(environment(), primary)
+      const event = evaluation("edit", { resources: [join(primary, "a.ts")] })
+      await wired.evaluate(event)
+      expect(event.effect).toBe("allow")
+    })
+
+    it("um subagent que pega a vaga depois do início passa a ser barrado, na mesma instância", async () => {
+      const primary = repo("holder-late")
+      let clock = 0
+      const wired = guard(environment(), primary, undefined, undefined, () => clock)
+      const before = evaluation("edit", { resources: [join(primary, "a.ts")] })
+      await wired.evaluate(before)
+      expect(before.effect).toBe("allow")
+      lock(primary, "ses_1")
+      clock = 10_000
+      const after = evaluation("edit", { resources: [join(primary, "a.ts")] })
+      await wired.evaluate(after)
+      expect(after.effect).toBe("deny")
+      const other = evaluation("edit", { sessionID: "ses_9", resources: [join(primary, "a.ts")] })
+      await wired.evaluate(other)
+      expect(other.effect).toBe("allow")
+    })
   })
 
   it("sem o marcador não há regra de checkout primário", async () => {
