@@ -70,4 +70,7 @@ It coexists with `quenching-hud`, which draws the spec band.
 python3 scripts/cache_plugin_sync.py --check
 claude plugin validate integrations/claude-cache
 claude plugin test integrations/claude-cache
+node --experimental-strip-types integrations/claude-cache/tests/cache.check.mjs
 ```
+
+The last one runs the pure tests (`logic`, `handoff`) with node 22.6+ and no `claude`: it is what tests them in the CI. `bar.test.tsx` renders through the host and runs only under `claude plugin test`.
