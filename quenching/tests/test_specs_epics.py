@@ -341,6 +341,15 @@ class Scenarios:
                          [f["code"] for f in got["findings"]
                           if f["code"].startswith("sp-epic")])
 
+    def test_an_archived_member_is_not_reported_for_the_retired_key(self):
+        b = self.diamond()
+        info, _ = b.read_spec(4)
+        b.write_spec(info, set_frontmatter_key(info["text"], "epic", "1234"))
+        archive(b, 4)
+        _, got = run(validate_cmd.cmd_validate, b, spec=None, phase=None, by_code=False)
+        self.assertEqual([], [f for f in got["findings"]
+                              if f["code"] == "sp-epic-key-deprecated"])
+
     def test_an_epic_archives_as_done_only_when_every_member_is(self):
         b = self.diamond()
         epic_body = ("## Proposal\n\nx\n\n## Out of Scope\n\n- none — x\n"

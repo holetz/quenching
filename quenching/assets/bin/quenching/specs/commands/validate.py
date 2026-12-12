@@ -411,7 +411,9 @@ def validate_spec(backend: SpecBackend, s: dict,
                                 remedy="declare the generator's outputs in the task's `files:`"))
 
     for t in tasks:
-        if t["checked"] or not t["verify"]:
+        # An archived spec is never rewritten (see `merge_record_finding`), so a finding whose
+        # remedy is an edit to it can never clear: the archive is not judged for this.
+        if t["checked"] or not t["verify"] or s["phase"] == "archive":
             continue
         err = verify_parse_error(t["verify"])
         if err:
