@@ -221,6 +221,15 @@ _k("shared.git.protectBranches", "boolean", False, "git", "project",
    ("Proteger branches longas", "Os hooks enviados recusam commit direto nas branches de "
     "integração, release e do store de specs, e push que atualize a integração ou a release; "
     "QUENCHING_RELEASE=1 libera o release na branch de release."))
+_k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg githook",
+   ("Require a test beside the code", "Object with `code` and `tests` (glob lists) and `mode` "
+    "(`warn`, the default, or `block`). On a plan/ branch, the shipped commit-msg hook judges a "
+    "task commit whose staged files touch a `code` glob and no `tests` glob: `warn` prints the "
+    "remediation, `block` refuses. Unset: nothing is judged."),
+   ("Exigir teste junto do código", "Objeto com `code` e `tests` (listas de globs) e `mode` "
+    "(`warn`, o padrão, ou `block`). Num ramo plan/, o hook commit-msg enviado julga o commit de "
+    "task cujo staged toca um glob de `code` e nenhum de `tests`: `warn` imprime a remediação, "
+    "`block` recusa. Ausente: nada é julgado."))
 # — Skills and components —
 _k("shared.components.usageWindowDays", "integer", 60, "components", "either",
    "cq components status",

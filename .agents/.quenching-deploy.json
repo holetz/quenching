@@ -578,6 +578,8 @@
 
     ".agents/quenching/assets/hooks/spec-pointer.py": "source",
 
+    ".agents/quenching/assets/hooks/test-required.py": "source",
+
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
     ".agents/quenching/assets/hooks/warn-hooks-inactive.py": "source",
