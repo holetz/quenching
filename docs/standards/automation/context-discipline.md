@@ -153,6 +153,26 @@ The alternative of a dedicated `cq specs handoff` verb was rejected for the reas
 it returns step 4 to two calls, trading tokens for a turn, which is the trade this whole section is
 about.
 
+### A flow's ceiling is held by where a section loads
+
+<!-- rules -->
+
+`cq components bench` measures each specs-flow stage as the router, the flow index, the stage's
+step file and every `§` section that step cites, and a flow's ceiling is its dearest stage. A
+section used only by a rare branch (a regression test's RED proof, the sub-agent evidence rules)
+costs every stage that cites it, so **the ceiling is held by loading a conditional section at the
+step that fires it**, never by cutting a rule or by raising the limit.
+
+- **Relocate the load, not the text.** Move the conditional section to its own heading and cite it
+  from the sub-step that needs it; leave a one-line pointer where it used to be so older
+  citations still resolve. A citation placed in a step body is charged to every sub-step of that
+  step, so it goes in the sub-step file that runs it.
+- **Raising a `DEFAULT_BUDGET` limit is a ruler change**, decided by a human with the measurement
+  beside it, never the first recourse and never taken to fit one rule. Specs 2356 and 2363 cut
+  rules to fit and spec 2381 had to restore one; spec 2386 moved loads and brought the execute
+  peak from 15012 to 14476 and the develop peak from 14891 to 13587 tokens, reproduced by
+  `cq components bench --json` (`superficie.flows.<flow>.tokens`).
+
 ## The rules/rationale marker convention
 
 <!-- rules -->

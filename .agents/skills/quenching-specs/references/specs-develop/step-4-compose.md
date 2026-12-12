@@ -2,7 +2,7 @@
 Load the mechanics every stage shares, once, before the first question:
 
 ```text
-components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§The four shared mechanics"])
+components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§The four shared mechanics", "§Gathering the evidence"])
 ```
 
 **A recommendation rides inside the question, never in a turn before it.** Where a choice is

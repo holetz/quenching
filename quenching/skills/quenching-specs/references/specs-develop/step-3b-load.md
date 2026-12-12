@@ -19,7 +19,7 @@ commands together, every stage at once:
 
 ```text
 components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§Compose", "§Approval"])   # + "§Refine" where refine runs,
-                                                    # + "§Who answers", + "§Gathering the evidence"
+                                                    # + "§Who answers"
 specs_read(verb="section", spec=<id>, headings=["Problem", "Design", …])   # the union of every heading this pass reads or writes, once
 ```
 
@@ -36,7 +36,7 @@ exit 1 — a result, not a refusal, and it is the same gap map `ready` already r
 **Compose and refine also read `/docs/`** (Doctrine): the `/docs/standards/` this spec's
 `## Impact` declares — the declared files, never the folders they sit in — and
 `/docs/glossary.md`. Either **may** delegate that reading to a read-only sub-agent under
-§Gathering the evidence, which returns one compact table. It is an option, not a step: for a
+the evidence rules that step 3c, 4 or 5 loads when it delegates, which return one compact table. It is an option, not a step: for a
 two-file spec, keep the reading.
 **Done when:** every stage's section and the union of spec sections are in hand, in one call, and
 nothing else was opened.
