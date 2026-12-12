@@ -172,6 +172,7 @@ An integration resolves `cq` from machine-owned places only, by fixed argv and n
 | --- | --- |
 | Claude Code (`claude-hud`, `claude-vitrine`, `claude-cache`) | `cq` on `PATH`, installed with `uv tool install` |
 | OpenCode (`opencode-vitrine`, `opencode-cache`, `opencode-quota`) | `QUENCHING_CQ`, the plugin's own checkout, then `PATH` |
+| OpenCode (`opencode-guard`) | runs no `cq`; it never points `core.hooksPath` at the open repository's githooks (they run its launcher), so those hooks run only when the clone itself declared `core.hooksPath` |
 
 With no reachable `cq` an integration says so (the HUD strip reads `spec <id> · cq fora do PATH`)
 instead of vanishing silently, and never falls back to the repository's launcher.
