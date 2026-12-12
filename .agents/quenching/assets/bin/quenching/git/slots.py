@@ -654,6 +654,14 @@ def spec_phases(cwd: str, ids: list[str]) -> dict[str, str | None]:
     return {i: (infos.get(i) or {}).get("phase") for i in ids}
 
 
+def _has_own_commit(path: str, spec: str) -> bool:
+    """Whether the slot's HEAD is a commit of its holder spec: task commits carry the subject
+    `plan/<spec>-<handle>: …`. A slot cut and never worked sits on the base tip, which carries
+    none, so a parked holder gives its slot back. A subject that cannot be read counts as own."""
+    code, subject = _run(path, "log", "-1", "--format=%s", "HEAD")
+    return code != 0 or subject.strip().startswith(f"plan/{spec}-")
+
+
 def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[str],
                      phase: str | None) -> dict:
     """Whether a held slot may be released for its spec is done: `eligible` only with every
@@ -670,9 +678,11 @@ def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[s
         blockers.append("holder-not-a-spec")
     elif phase is None:
         blockers.append("holder-unknown")
-    elif phase != "archive":
-        blockers.append("holder-not-archived")
+    elif phase is None:
+        blockers.append("holder-unknown")
     head = _commit(path, "HEAD")
+    if not blockers and phase != "archive" and _has_own_commit(path, spec):
+        blockers.append("holder-not-archived")
     remote_base = _commit(cwd, f"refs/remotes/{remote}/{base}")
     if remote_base is None:
         blockers.append("base-unresolved")
