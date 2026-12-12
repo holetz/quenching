@@ -429,7 +429,7 @@ lists each leaf with its value and layer.
 | --- | --- | --- | --- |
 | `runAloneUpTo` | `none` · `low` · `medium` · `high` · `xhigh` | `low` | `/quenching-specs orchestrate` and the `orchestrator`: the highest `complexity` (the depth the session computed) that runs without `approved`; it caps depth, it grants nothing and never replaces declared autonomy |
 | `merge` | `policy` · `never` · `dependencies` · `all` | `policy` | the `orchestrator`: `policy` defers to the composite's dated text, `never` merges nothing, `dependencies` only specs with a dependent, `all` every leaf |
-| `maxWorkers` | integer 1-8 | `3` | the `orchestrator`'s parallelism |
+| `maxWorkers` | integer 1-8 | `3` | the `orchestrator`'s and `/quenching-specs autopilot`'s parallelism |
 | `maxLaunches` | integer ≥ 1 | `40` | `/quenching-specs autopilot`, when `--max-launches` is absent |
 | `livenessMinutes` | integer ≥ 1 | `20` | `/quenching-specs autopilot`'s liveness stop |
 | `claimMinutes` | integer ≥ 1 | `45` | `cq specs claim`: how long a build's reservation lives after its last renewal (`spec-claims.md`) |
