@@ -10,11 +10,8 @@ import sys
 import tempfile
 import unittest
 
-try:
-    import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-except ModuleNotFoundError:  # invoked by file path from the repository root
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-    import _paths  # noqa: F401
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # run by path from the root too
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.validate import validate_spec
 from quenching.specs.schema import capture_form
