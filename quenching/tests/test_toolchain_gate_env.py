@@ -130,6 +130,41 @@ class TheGateTestsTheHud(unittest.TestCase):
         self.assertIn("exit 1", ci_branch)
 
 
+class TheGateTestsThePureCacheAndVitrineTests(unittest.TestCase):
+    """The cache's and the vitrine's pure tests run under node in the gate and in the CI, which has no `claude`."""
+
+    TEXT = SCRIPT.read_text(encoding="utf-8")
+    BANDS = {
+        "cache": "# The pure tests of the cache",
+        "vitrine": "# The pure tests of the vitrine",
+    }
+
+    def _block(self, band):
+        start = self.TEXT.index(self.BANDS[band])
+        return self.TEXT[start:self.TEXT.index("\nfi\n", start)]
+
+    def test_node_runs_each_runner_outside_the_claude_probe(self):
+        for band in self.BANDS:
+            with self.subTest(band=band):
+                command = f"node --experimental-strip-types integrations/claude-{band}/tests/{band}.check.mjs"
+                block = self._block(band)
+                self.assertIn(command, block)
+                self.assertNotIn("command -v claude", block)
+
+    def test_ci_fails_each_step_instead_of_skipping_it(self):
+        for band in self.BANDS:
+            with self.subTest(band=band):
+                block = self._block(band)
+                ci_branch = block[block.index('elif [ -n "${CI:-}" ]; then'):block.index("\nelse\n")]
+                self.assertIn(f'run_check "quenching-{band} tests (node)"', ci_branch)
+                self.assertIn("exit 1", ci_branch)
+
+    def test_the_affected_scope_may_skip_each_step(self):
+        for band in self.BANDS:
+            with self.subTest(band=band):
+                self.assertIn(f'skip_step "quenching-{band} tests (node)" "$INTEGRATIONS_SKIP_REASON"', self._block(band))
+
+
 class TheGateTestsTheOpencodeGuard(unittest.TestCase):
     """quenching-guard is typechecked and runs the shared hooks corpus in the gate, and the CI installs it."""
 

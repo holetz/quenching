@@ -165,6 +165,16 @@ Two rules bound the loop:
 
 **`--block` requires `--reason`** (the tool refuses without one).
 
+**A regression test's RED is proved in a base worktree, never with `git stash`:** §The RED proof.
+
+A human resumes a blocked task by fixing the cause and un-blocking it —
+`specs_write(verb="task", spec=<id>, action="uncheck", task=<id>)` returns it to `- [ ]` — after changing something,
+never merely to try the same approach again.
+
+## The RED proof — measured in a base worktree
+
+<!-- rules -->
+
 **A regression test's RED is measured in a base worktree, never with `git stash`.** Add a worktree
 of the base (`git worktree add --detach .quenching/red <base>`; `--detach` because the primary holds
 the base), copy the test in and run it there: the base lacks the fix, so the test fails with no patch
@@ -187,10 +197,6 @@ with an absolute target, `ln -s "$PWD/<pkg>/node_modules" .quenching/red/<pkg>/n
 the untracked link.
 
 **Remove the RED worktree before returning**, never with `--force` and only at the fixed path you created: make the tree match the base again (delete the copied test if it is new; when it overwrote a file that already exists in the base, rewrite that file with `git -C .quenching/red cat-file --filters HEAD:<file> > .quenching/red/<file>`, never checkout or restore; the filters restore checkout bytes, including EOL and configured smudge conversions), run `git worktree remove .quenching/red`, then `rmdir .quenching` if empty. A leftover worktree or empty `.quenching/` under the spec's worktree keeps `retire` from retiring it.
-
-A human resumes a blocked task by fixing the cause and un-blocking it —
-`specs_write(verb="task", spec=<id>, action="uncheck", task=<id>)` returns it to `- [ ]` — after changing something,
-never merely to try the same approach again.
 
 ## The diff self-review — four items, before every commit
 

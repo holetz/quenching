@@ -4,7 +4,7 @@ title: Agent-choice catalogues
 description: The one shape `subjects`, `tagCatalog` and `workItemTypes` all share — an abstract key mapping to a human-facing description an agent reads to PROPOSE and a human CONFIRMS — why the three converged on it independently, the one invariant that shape enforces on every consumer, and why a fourth catalogue should reuse it rather than invent its own review mechanism
 resource: quenching/assets/bin/quenching/specs/**, quenching/skills/quenching-specs/references/create.md
 tags: [workflows, specs, configuration, agent-choice]
-timestamp: 2026-10-16
+timestamp: 2026-12-12
 audience: both
 authority: current
 source: specs suportar-tipo-workitem-azure-por-tags, 1754 — lineage in decision 0004
@@ -95,7 +95,7 @@ REQUIRES an answer and has nowhere else to fall.
 
 A future key that maps an abstract choice to a description an agent proposes from should reuse
 this shape rather than invent a fourth review mechanism: one abstract key, a `description` an
-agent reads, a human confirmation — a decision sheet by default, the `AskUserQuestion` menu when
-the human asks for one — and a closed set at whichever boundary that
+agent reads, a human confirmation — a decision sheet, asked through the question tool where the
+client has one — and a closed set at whichever boundary that
 catalogue's own consumer needs one. What varies is only the extra fields the catalogue's own job
 needs beside `description` — never the confirmation contract around it.

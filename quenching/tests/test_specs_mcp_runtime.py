@@ -86,11 +86,10 @@ class Startup(unittest.TestCase):
         self.addCleanup(patched.stop)
         self.root = tempfile.mkdtemp()
 
-    def broken_verb(self):
-        """`cli.DISPATCH["status"]` pointing at a module that does not import, restored after."""
-        verb = "status"
+    def broken_verb(self, verb="status"):
+        """`cli.DISPATCH[verb]` pointing at a module that does not import, restored after."""
         saved = dict.__getitem__(cli.DISPATCH, verb)
-        dict.__setitem__(cli.DISPATCH, verb, "quenching.specs.commands.gone:cmd_status")
+        dict.__setitem__(cli.DISPATCH, verb, f"quenching.specs.commands.gone:cmd_{verb}")
         self.addCleanup(dict.__setitem__, cli.DISPATCH, verb, saved)
 
     def initialize(self, surface) -> str:
@@ -109,6 +108,14 @@ class Startup(unittest.TestCase):
         self.assertIn("ModuleNotFoundError", failure["error"])
         self.assertIn("quenching.specs.commands.gone", err.getvalue())
         self.assertIn(mcp.REPAIR, err.getvalue())
+
+    def test_a_verb_outside_covers_is_probed_at_startup_too(self):
+        """`reconcile` is reached only through the catalog; its module is pinned at startup."""
+        self.assertNotIn("reconcile", {path[0] for path in mcp.COVERS.values()})
+        self.broken_verb("reconcile")
+        (failure,) = mcp.probe()
+        self.assertEqual(failure["module"], "quenching.specs.commands.gone")
+        self.assertIn("ModuleNotFoundError", failure["error"])
 
     def test_the_initialize_names_the_module_and_the_repair(self):
         self.broken_verb()

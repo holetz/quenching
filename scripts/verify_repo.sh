@@ -96,7 +96,7 @@ printf '\ntemp root: %s\nworkers: %s\n' "$GATE_TMP" "$TEST_WORKERS"
 # line-endings notice: a checkout whose working copy is CRLF while the index holds LF (a reused slot
 # after a `.gitattributes` change) fails every byte-exact test. A sample of the index is read, the fix
 # command is named, and nothing is rewritten: the fix discards edits, so a human runs it on a clean tree.
-eol_drift="$(git ls-files --eol 2>/dev/null | head -n 200 | awk '$1 == "i/lf" && $2 == "w/crlf"' | wc -l)" || true
+eol_drift="$(git ls-files --eol 2>/dev/null | head -n 200 | awk '{ split($0, p, "\t") } $1 == "i/lf" && $2 == "w/crlf" && p[1] !~ /eol=crlf/' | wc -l)" || true
 if [ "${eol_drift//[[:space:]]/}" -gt 0 ] 2>/dev/null; then
   printf 'NOTICE: %s of the first 200 tracked files are CRLF in the working copy and LF in the index; byte-exact tests will fail here. On a CLEAN tree run: git rm --cached -r -q . && git reset --hard -q\n' "${eol_drift//[[:space:]]/}"
 fi
@@ -368,6 +368,21 @@ else
   printf 'SKIPPED: `claude` is not on PATH; integrations/claude-cache was not validated or tested.\n'
 fi
 
+# The pure tests of the cache (logic and handoff) also run under plain `node`, so the CI, which has
+# node but no `claude`, tests them too; `bar.test.tsx` renders through the host and stays with
+# `claude plugin test`. Same CI rule as the HUD: a missing node fails the step instead of skipping it.
+if [ "$RUN_INTEGRATIONS" = 0 ]; then
+  skip_step "quenching-cache tests (node)" "$INTEGRATIONS_SKIP_REASON"
+elif command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
+  run_check "quenching-cache tests (node)" \
+    node --experimental-strip-types integrations/claude-cache/tests/cache.check.mjs
+elif [ -n "${CI:-}" ]; then
+  run_check "quenching-cache tests (node)" \
+    "$BASH" -c 'echo "no node with --experimental-strip-types (22.6+) on PATH; CI must test the cache" >&2; exit 1'
+else
+  skip_step "quenching-cache tests (node)" "no \`node\` with --experimental-strip-types (22.6+) on PATH; integrations/claude-cache was not tested."
+fi
+
 # The quenching-vitrine mod (the Claude Desktop Specs pane) is validated and tested the same way:
 # the engine type-checks its hooks and runs its UI tests on the terminal and the desktop surface.
 if [ "$RUN_INTEGRATIONS" = 0 ]; then
@@ -380,6 +395,20 @@ elif command -v claude >/dev/null 2>&1; then
 else
   printf '\n==> quenching-vitrine plugin\n'
   printf 'SKIPPED: `claude` is not on PATH; integrations/claude-vitrine was not validated or tested.\n'
+fi
+
+# The pure tests of the vitrine (cq, ledger, specs) run under plain `node` the same way; the `.tsx`
+# tests render through the host and stay with `claude plugin test`.
+if [ "$RUN_INTEGRATIONS" = 0 ]; then
+  skip_step "quenching-vitrine tests (node)" "$INTEGRATIONS_SKIP_REASON"
+elif command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
+  run_check "quenching-vitrine tests (node)" \
+    node --experimental-strip-types integrations/claude-vitrine/tests/vitrine.check.mjs
+elif [ -n "${CI:-}" ]; then
+  run_check "quenching-vitrine tests (node)" \
+    "$BASH" -c 'echo "no node with --experimental-strip-types (22.6+) on PATH; CI must test the vitrine" >&2; exit 1'
+else
+  skip_step "quenching-vitrine tests (node)" "no \`node\` with --experimental-strip-types (22.6+) on PATH; integrations/claude-vitrine was not tested."
 fi
 
 # The OpenCode vitrine is TypeScript against the GUI SDK it pins; a type error there ships a page

@@ -86,6 +86,41 @@ def files_unreadable(entry: str) -> str | None:
     return None
 
 
+def verify_pipe_masked(verify: str | None) -> str | None:
+    """Why a task's `verify:` hides its own exit behind a pipe, or None.
+
+    A pipeline returns the last stage's exit, so `make test | tail -1` is green over a red
+    suite (spec 750's commit 397b23e). A single `|` outside quotes and outside `||` is a
+    pipe; `pipefail` or `PIPESTATUS` anywhere in the command is the declared way to read the
+    exit that matters, and quoted alternations (`grep -E 'a|b'`) are not pipes. Static and
+    conservative on purpose: heredocs and `$(…)` are not parsed."""
+    if not verify:
+        return None
+    if "pipefail" in verify or "PIPESTATUS" in verify:
+        return None
+    quote = None
+    i = 0
+    while i < len(verify):
+        ch = verify[i]
+        if quote:
+            if ch == "\\" and quote == '"':
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "\\":
+            i += 1
+        elif ch == "|":
+            if verify[i + 1:i + 2] == "|":
+                i += 1
+            else:
+                return ("a pipe returns the last stage's exit, so the `verify:` can be green "
+                        "over a red command")
+        i += 1
+    return None
+
+
 def _split_files(val: str) -> list[str]:
     """Comma-split that respects parentheses: a comma inside `(…)` belongs to the same
     entry, so a comment like `a.md (descartável, revertido ao fim)` reads as ONE path

@@ -112,6 +112,29 @@ export function forcesPush(args: string[]): boolean {
   return forced
 }
 
+// Se a chamada faz de um remoto um espelho de push, e todo `git push` a ele força todas as refs:
+// `remote add --mirror[=push]` (uma abreviação conta) ou `config remote.<x>.mirror <verdadeiro>`.
+export function mirrorsRemote(subcommand: string, args: string[]): boolean {
+  if (subcommand === "remote") {
+    if (args[0] !== "add") return false
+    return args.slice(1).some((arg) => {
+      const at = arg.indexOf("=")
+      const name = at < 0 ? arg : arg.slice(0, at)
+      const value = at < 0 ? "" : arg.slice(at + 1)
+      return name.length >= 5 && "--mirror".startsWith(name) && (value === "" || value === "push")
+    })
+  }
+  if (subcommand === "config") {
+    if (args.some((arg) => ["--unset", "--unset-all", "--get", "--get-all"].includes(arg))) return false
+    let positional = args.filter((arg) => !arg.startsWith("-"))
+    if (positional[0] === "set") positional = positional.slice(1)
+    const key = (positional[0] ?? "").toLowerCase()
+    const value = (positional[1] ?? "").toLowerCase()
+    return key.startsWith("remote.") && key.endsWith(".mirror") && ["true", "yes", "on", "1"].includes(value)
+  }
+  return false
+}
+
 export function newBranch(subcommandIn: string, argsIn: string[]): string | null {
   let subcommand = subcommandIn
   let args = argsIn
@@ -275,6 +298,9 @@ function judgeGit(env: Env, call: GitCall, found: Found): void {
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
     found.deny.push("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the remote branch without checking what is there: use `git push --force-with-lease` alone.")
+  }
+  if (mirrorsRemote(subcommand, args)) {
+    found.deny.push("a push-mirrored remote makes every `git push` to it force-update every ref, which `git push --mirror` is denied for: add the remote without `--mirror` (or `--mirror=fetch`) and push with `--force-with-lease`.")
   }
   const name = newBranch(subcommand, args)
   if (name && !name.includes("$")) {

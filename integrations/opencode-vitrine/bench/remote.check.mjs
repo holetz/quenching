@@ -6,8 +6,8 @@
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { latestTag, remoteEnabled, remoteLaunch, remoteRepo, sourceCq, toolCq } from "../src/cq.ts"
+import { dirname, join } from "node:path"
+import { latestTag, pluginCq, remoteEnabled, remoteLaunch, remoteRepo, sourceCq, toolCq } from "../src/cq.ts"
 
 const ok = (condition, message) => {
   if (!condition) {
@@ -47,11 +47,18 @@ const source = mkdtempSync(join(tmpdir(), "vitrine-source-"))
 mkdirSync(join(source, "quenching/assets/bin"), { recursive: true })
 mkdirSync(join(source, "quenching/skills"), { recursive: true })
 writeFileSync(join(source, "quenching/assets/bin/cq"), "#!/usr/bin/env python3\n")
-ok(sourceCq(source) === join(source, "quenching/assets/bin/cq"), "a árvore do quenching é reconhecida como fonte")
+ok(sourceCq(source) === undefined, "um repositório que só imita o layout não é a fonte")
 ok(sourceCq(tmpdir()) === undefined, "um projeto comum não é a fonte")
 delete process.env.QUENCHING_CQ
-const chosen = await toolCq(source)
-ok(chosen.source === "source" && chosen.file === join(source, "quenching/assets/bin/cq"), "no repositório-fonte o deploy usa a própria árvore, nunca a release")
+const imitated = await toolCq(source)
+ok(imitated.source !== "source" && imitated.file !== join(source, "quenching/assets/bin/cq"), "o deploy nunca executa o cq de um repositório que imita o layout")
+
+// O checkout do próprio plugin é a fonte verdadeira: o deploy usa a própria árvore, nunca a release.
+const own = pluginCq()
+const ownRoot = join(dirname(own), "../../..")
+ok(sourceCq(ownRoot) === join(ownRoot, "quenching/assets/bin/cq"), "a árvore do checkout do plugin é reconhecida como fonte")
+const chosen = await toolCq(ownRoot)
+ok(chosen.source === "source" && chosen.file === join(ownRoot, "quenching/assets/bin/cq"), "no repositório-fonte o deploy usa a própria árvore, nunca a release")
 
 // Desligado, o deploy de um projeto comum volta ao checkout do plugin ou ao PATH.
 process.env.QUENCHING_REMOTE = "0"

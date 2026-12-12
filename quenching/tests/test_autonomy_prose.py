@@ -26,6 +26,14 @@ class AutonomyProseTests(unittest.TestCase):
             self.assertIn(key, body)
         self.assertIn(CANONICAL, body)
 
+    def test_orchestrator_counts_the_slot_per_spec_across_every_launch(self):
+        body = text("quenching/agents/spec-orchestrator.md")
+        self.assertIn("The slot belongs to the spec, never to the runner", body)
+        self.assertIn("the re-spawn after a FAIL", body)
+        self.assertIn("the spec-verifier's window", body)
+        self.assertIn("the merge all happen inside that one slot", body)
+        self.assertIn("slots occupied < maxWorkers", body)
+
     def test_autopilot_reads_its_keys_and_the_flag_wins(self):
         body = text("quenching/skills/quenching-specs/references/autopilot.md")
         self.assertIn("shared.autonomy.maxLaunches", body)

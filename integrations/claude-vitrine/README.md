@@ -50,6 +50,9 @@ unreleased work. For one exact version, replace `main` with a release tag (`#7.0
 ```bash
 claude plugin validate integrations/claude-vitrine
 claude plugin test integrations/claude-vitrine
+node --experimental-strip-types integrations/claude-vitrine/tests/vitrine.check.mjs
 ```
+
+The last one runs the pure tests (`cq`, `ledger`, `specs`) with node 22.6+ and no `claude`: it is what tests them in the CI. The `.tsx` tests render through the host and run only under `claude plugin test`.
 
 Tested on Claude Code 2.1.328 (mod API of build 2.1.325). The mod API is young: a Claude release can change it.

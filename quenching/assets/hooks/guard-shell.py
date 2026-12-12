@@ -297,6 +297,30 @@ def forces_push(args: list[str]) -> bool:
     return forced
 
 
+def mirrors_remote(subcommand: str, args: list[str]) -> bool:
+    """Whether the call makes a remote push-mirrored, so a plain `git push` to it forces every ref:
+    `remote add --mirror[=push]` (an abbreviation counts) or `config remote.<x>.mirror <true>`."""
+    if subcommand == "remote":
+        if args[:1] != ["add"]:
+            return False
+        for arg in args[1:]:
+            name, _, value = arg.partition("=")
+            if len(name) >= 5 and "--mirror".startswith(name) and value in ("", "push"):
+                return True
+        return False
+    if subcommand == "config":
+        positional = [arg for arg in args if not arg.startswith("-")]
+        if positional[:1] == ["set"]:
+            positional = positional[1:]
+        if any(arg in ("--unset", "--unset-all", "--get", "--get-all") for arg in args):
+            return False
+        key = positional[0].lower() if positional else ""
+        value = positional[1].lower() if len(positional) > 1 else ""
+        return (key.startswith("remote.") and key.endswith(".mirror")
+                and value in ("true", "yes", "on", "1"))
+    return False
+
+
 def new_branch(subcommand: str, args: list[str]) -> str | None:
     """The name of the branch this call creates, else None."""
     if subcommand == "worktree":
@@ -466,6 +490,11 @@ def judge_git(call, found: dict) -> None:
         found["deny"].append("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites "
                              "the remote branch without checking what is there: use `git push "
                              "--force-with-lease` alone.")
+    if mirrors_remote(subcommand, args):
+        found["deny"].append("a push-mirrored remote makes every `git push` to it force-update "
+                             "every ref, which `git push --mirror` is denied for: add the remote "
+                             "without `--mirror` (or `--mirror=fetch`) and push with "
+                             "`--force-with-lease`.")
     name = new_branch(subcommand, args)
     if name and "$" not in name:
         pattern = git_settings(directory).get("branchPattern")

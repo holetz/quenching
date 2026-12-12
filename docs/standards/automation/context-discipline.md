@@ -4,10 +4,10 @@ title: Context discipline — open less, run for less time, and emit fewer turns
 description: The two halves of a run's integral `tokens × turns remaining` and the three ways to cut it — open less (the declared files rather than the folder, the cited sections rather than the file, N sections in ONE call, the block rather than the section where a section has blocks, and the rules/rationale marker convention), run for less time (the section boundary as a legitimate stopping point, with measured role budgets checked only at existing boundaries), and emit fewer turns per unit of work (the batching contract, and the ban on a turn that exists only to announce the next tool call); plus the two things measured and refused, segmenting the bundle into more files and deleting rationale to compact it
 resource: quenching/skills/**, quenching/references/**, quenching/assets/bin/quenching/components/**, quenching/assets/bin/quenching/specs/**, quenching/agents/**, scripts/measure_context_distribution.py
 tags: [automation, context, reading, cost, commands, references]
-timestamp: 2026-11-25
+timestamp: 2026-12-12
 audience: both
 authority: background
-source: read-by-section-not-by-file, narrow-the-execute-preamble, extensible-surface-and-budget-retirement, 2026-08-06, 2026-08-04, scope-the-handoff-rewrite; specs 1629 (2026-10-13), 1631, 1633 (2026-10-14), 1754 (2026-10-16), 1632, 1875 (2026-10-17); cross-harness cache measurement (2026-11-02); spec 2163 (2026-11-03), 2175 (2026-11-04), 461 (2026-11-25); lineage in ADR 0004
+source: read-by-section-not-by-file, narrow-the-execute-preamble, extensible-surface-and-budget-retirement, 2026-08-06, 2026-08-04, scope-the-handoff-rewrite; specs 1629 (2026-10-13), 1631, 1633 (2026-10-14), 1754 (2026-10-16), 1632, 1875 (2026-10-17); cross-harness cache measurement (2026-11-02); spec 2163 (2026-11-03), 2175 (2026-11-04), 461 (2026-11-25), 2421 (2026-12-12); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -152,6 +152,26 @@ adopting repo, plus one measured run.
 The alternative of a dedicated `cq specs handoff` verb was rejected for the reason rule 3 exists —
 it returns step 4 to two calls, trading tokens for a turn, which is the trade this whole section is
 about.
+
+### A flow's ceiling is held by where a section loads
+
+<!-- rules -->
+
+`cq components bench` measures each specs-flow stage as the router, the flow index, the stage's
+step file and every `§` section that step cites, and a flow's ceiling is its dearest stage. A
+section used only by a rare branch (a regression test's RED proof, the sub-agent evidence rules)
+costs every stage that cites it, so **the ceiling is held by loading a conditional section at the
+step that fires it**, never by cutting a rule or by raising the limit.
+
+- **Relocate the load, not the text.** Move the conditional section to its own heading and cite it
+  from the sub-step that needs it; leave a one-line pointer where it used to be so older
+  citations still resolve. A citation placed in a step body is charged to every sub-step of that
+  step, so it goes in the sub-step file that runs it.
+- **Raising a `DEFAULT_BUDGET` limit is a ruler change**, decided by a human with the measurement
+  beside it, never the first recourse and never taken to fit one rule. Specs 2356 and 2363 cut
+  rules to fit and spec 2381 had to restore one; spec 2386 moved loads and brought the execute
+  peak from 15012 to 14476 and the develop peak from 14891 to 13587 tokens, reproduced by
+  `cq components bench --json` (`superficie.flows.<flow>.tokens`).
 
 ## The rules/rationale marker convention
 
@@ -438,9 +458,9 @@ rules, both about turns rather than tokens:
   carries content — a plan, a report, a stop condition — is not this.
 
 Where a turn must carry a recommendation, the recommendation lives **inside the question itself**
-— option A of each `D<n>` on the decision sheet, its reasoning in A's own text, or the option
-marked "(Recommended)" on a menu the human asked for — never in a turn of prose set in front of the
-question. The decision sheet, which ends the turn, is that question; its shape is owned by
+— option A of each `D<n>` of the decision sheet, first and marked recommended, its reasoning in A's
+own text — never in a turn that only announces it. The context a question tool cannot hold is content
+and precedes the call in the same turn; the sheet's delivery is owned by
 `specs-develop/questions.md` §The four shared mechanics.
 
 **Neither rule reaches how questions are grouped.** Two questions whose answers can change each

@@ -10,8 +10,9 @@ rather than in `/quenching-git cleanup`; framed per
 **Resuming.** The gate has no record — it is a verdict on the tree as it stands *now*: always re-run
 it; a green run from before the last commit proves nothing.
 **Under `autonomous`.** Branch behind its base: the base merged in (`git merge --no-edit
-origin/<base>`, never a rebase), then the gate; a conflict only in the deployed surface or inside a
-generated zone is resolved by regenerating; any other conflict → `git merge --abort` and
+origin/<base>`, never a rebase), then the gate; a conflict only in the deployed surface, inside a
+generated zone or union-only in an OKF `index.md` listing is resolved mechanically (regenerated, or
+unioned); any other conflict → `git merge --abort` and
 `needs-human` with the paths. An inconclusive check → `needs-human`, the check named. The abandoned
 branch-delete offer → keep, recorded in the report. A red gate is `STATE: failed`, never a question
 — unless the red is a pre-existing error (below). For a `done` outcome this step opens the PR
@@ -95,6 +96,20 @@ zone's owner verb in the worktree (`proof_write(verb="readme", write=true, root=
 the README, and `git add` what they rewrote. Then the owner's `--check` and `cq deploy --target .
 --check` exit 0. Any marker outside a zone, or a zone with no owner verb → `git merge --abort`
 and `needs-human` naming the paths.
+
+A union-only conflict in an OKF `index.md` listing is mechanical too: the hand-written listing that
+the insert procedure maintains (`knowledge-add/homes.md` §Updating `index.md`), which no owner verb
+regenerates, so two sibling specs that each added one line to the same run conflict on a hunk that
+needs no content choice. It holds only where every conflict hunk of the file is a run of listing
+lines (`* [<title>](<path>.md) — <description>` or `- [...](...)`), and each side, diffed against
+the base stage `:1:`, only added lines (`git diff --no-index --numstat`: zero deletions on both).
+Write the stages to scratch files as above, run `git merge-file --union <ours> <base> <theirs>`
+and copy the result over `<path>`; where the base run was sorted, keep it sorted by placing the
+added lines in order, never moving a line the merge did not touch. Then check that every relative
+link of the merged run resolves to an existing file in the merged tree, `git add <path>`, and
+conclude the merge. A changed or removed base line, a marker outside the listing run or a link that
+does not resolve → `git merge --abort` and `needs-human` naming the paths. A generated zone of
+`standards/index.md` keeps its owner-verb route above.
 
 **An inconclusive result is not a green one.** A check that cannot tell "this failed" from "this
 could not be measured" has returned no verdict — say which it was, and ask (`autonomous`:
