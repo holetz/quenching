@@ -60,7 +60,9 @@ map from a sub-agent's. No agent grant widens to avoid this case.
 
 ## The deliverable
 
-A cross-file dependency map, not a reading trail: the sub-agent returns a table and touches nothing.
+A cross-file dependency map, not a reading trail: the sub-agent returns a table and touches nothing. For each behavior the proposal changes or inverts, the table also lists the tests
+that assert it (found by a `grep` of the tests for the assertion), so the task that changes the
+contract declares them in its `files:` before `approved` freezes `## Tasks`.
 
 ## Persistence of the map
 
