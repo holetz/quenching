@@ -45,7 +45,7 @@ once, and work only there afterwards.
   declared paths linked, `worktreeSetup` once, `branch: {base, work}` stamped with the `base` it
   reports); exit 2 `git-worktree-slot` means the checkout is a prepared slot — use it as it stands;
   any other refusal is reported and the run stops. An adopted worktree standing on the release
-  branch of an integration flow (`cq git base`) is not a work ref: cut as below. In both other
+  branch of an integration flow (`git_read(verb="base")`) is not a work ref: cut as below. In both other
   cases, never cut a second worktree.
   Otherwise run `/quenching-git branch "<id>"` from the checkout you were started in: it cuts the
   worktree from `origin/<base>`, runs the declared `worktreeSetup` and stamps the `branch:` record.
