@@ -438,6 +438,27 @@ def mark_primary(path: str) -> str | None:
     return None
 
 
+def open_dependencies(cwd: str, spec: str) -> list[dict]:
+    """`[{id, phase}]` for each `dependsOn` of `spec` that is not in `archive` (`phase` None when
+    the id does not resolve). A backend that does not open, or a spec that does not read, gives
+    `[]`: an unreadable store never blocks a cut."""
+    from quenching.specs.backends import open_backend
+    from quenching.specs.config import find_repo_root
+    from quenching.specs.parse.deps import deps_of
+
+    backend, err = open_backend(find_repo_root(cwd))
+    if err:
+        return []
+    try:
+        own = backend.read_specs([str(spec)]).get(str(spec))
+        deps = deps_of((own or {}).get("frontmatter") or {})
+        infos = backend.read_specs(deps) if deps else {}
+    except Exception:  # any backend failure leaves the dependencies unknown, never open
+        return []
+    return [{"id": d, "phase": (infos.get(d) or {}).get("phase")}
+            for d in deps if (infos.get(d) or {}).get("phase") != "archive"]
+
+
 def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
     from quenching.git.worktree import _link, _link_lines, _setup, _stamp_branch
@@ -458,6 +479,18 @@ def acquire(args) -> int:
         if bad:
             return refuse({**bad, "code": bad["code"].replace("git-pr-", "git-worktree-")},
                           args.json)
+    allow_open = getattr(args, "allow_open_deps", False)
+    reason_text = (getattr(args, "reason", None) or "").strip()
+    if allow_open and not reason_text:
+        return refuse({"code": "git-worktree-acquire-args",
+                       "message": "`--allow-open-deps` needs a non-empty `--reason`"}, args.json)
+    open_deps = open_dependencies(cwd, args.spec) if args.spec else []
+    if open_deps and not allow_open:
+        listed = ", ".join(f"#{d['id']} ({d['phase'] or 'unknown'})" for d in open_deps)
+        return refuse({"code": "git-worktree-open-dependencies", "dependencies": open_deps,
+                       "message": f"spec {args.spec} depends on {listed}, not yet in archive — "
+                                  "wait for the merge, or pass `--allow-open-deps --reason <text>`"},
+                      args.json)
     view = survey(cwd)
     for tree in view["slots"] + view["others"]:
         if tree.get("branch") == args.branch:
@@ -531,6 +564,9 @@ def acquire(args) -> int:
                "markerRefusal": marker_refusal}
     if stamp:
         payload["branchRecord"] = stamp
+    if open_deps:
+        payload["openDependencies"] = {"allowed": True, "reason": reason_text,
+                                       "dependencies": open_deps}
     human = [f"slot {slot['n']}: {path} ({'new' if created else 'reused'})",
              f"branch: {args.branch} from {start} ({base_sha[:12]})"]
     human += [f"freed: {f['path']} (merged {f['branch']})" for f in freed]
