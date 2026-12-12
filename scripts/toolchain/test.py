@@ -32,7 +32,7 @@ import pathlib
 import subprocess
 import sys
 
-from scripts.toolchain import affected
+from scripts.toolchain import affected, gate_lock
 
 TESTS = "quenching/tests"
 FALLBACK_BASE = "origin/main"
@@ -119,6 +119,16 @@ def plan(root: pathlib.Path, base: str | None, use_affected: bool,
     return list(selection.tests), None
 
 
+def take_gate_lock(root: pathlib.Path, targets: list[str]) -> str | None:
+    """An entry in the gate semaphore for a whole-suite run; a scoped run or a nested one takes none."""
+    if targets != [TESTS] or os.environ.get(gate_lock.HELD_ENV):
+        return None
+    try:
+        return gate_lock.acquire(gate_lock.lock_root(root), os.getpid(), "suite")
+    except OSError:
+        return None  # the count is information, never a reason to refuse the run
+
+
 def split_forwarded(argv: list[str]) -> tuple[list[str], list[str]]:
     """The runner's own arguments, and the pytest ones after `--`."""
     if "--" not in argv:
@@ -160,7 +170,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[test] integration: {deferred} test(s) deferred to the close", file=sys.stderr)
     argv = build(targets, args.with_integration, extra, python, xdist)
     print("[test] " + " ".join(argv), file=sys.stderr)
-    return subprocess.call(argv, cwd=root)
+    entry = take_gate_lock(root, targets)
+    try:
+        env = {**os.environ, gate_lock.HELD_ENV: entry} if entry else None
+        return subprocess.call(argv, cwd=root, env=env)
+    finally:
+        if entry:
+            gate_lock.release(gate_lock.lock_root(root), entry)
 
 
 if __name__ == "__main__":
