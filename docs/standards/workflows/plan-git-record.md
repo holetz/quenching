@@ -469,7 +469,8 @@ execution.
 A worktree slot held under a quenching lock is reported apart, as `kind: slot` in the `manifest`
 and with its evidence in `heldSlots`, never as `kind: worktree`. It is a `candidate` with reason
 `archived-holder` only with every piece of evidence in favour: the spec its lock names is in
-`archive`, its HEAD is contained in the already fetched `<remote>/<base>`, its porcelain is clean,
+`archive` — or is not archived but its HEAD is no commit of that spec (subject `plan/<id>-…`), so
+a parked spec with no work of its own gives the slot back — its HEAD is contained in the already fetched `<remote>/<base>`, its porcelain is clean,
 no ignored content sits outside the regenerable class (`.quenching/handoff/`
 excepted, because the release carries it to the main checkout), and `/proc` shows no process with
 its cwd inside it. Any missing or contrary fact keeps it `preserved` with a named blocker

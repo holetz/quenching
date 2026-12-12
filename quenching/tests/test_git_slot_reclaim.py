@@ -33,15 +33,16 @@ class ReclaimRepo(SlotRepo):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def held(self, spec="7", merged=True):
+    def held(self, spec="7", merged=True, own=True):
         """A slot held under a quenching lock naming `spec`, with one commit merged (pushed to
-        origin/main) or not."""
+        origin/main) or not; `own=False` leaves the slot on the base tip with no commit."""
         got = self.run_verb("acquire", branch=f"plan/{spec}-x")[1]
         path = got["path"]
-        pathlib.Path(path, f"f-{spec}.txt").write_text("f\n", encoding="utf-8")
-        _git(path, "add", f"f-{spec}.txt")
-        _git(path, "commit", "-q", "-m", "work")
-        if merged:
+        if own:
+            pathlib.Path(path, f"f-{spec}.txt").write_text("f\n", encoding="utf-8")
+            _git(path, "add", f"f-{spec}.txt")
+            _git(path, "commit", "-q", "-m", f"plan/{spec}-x: 1.1 work")
+        if merged and own:
             _git(path, "push", "-q", "origin", "HEAD:main")
             _git(self.main, "fetch", "-q", "origin")
         _git(self.main, "worktree", "unlock", path)
@@ -113,6 +114,21 @@ class Evidence(ReclaimRepo):
         self.assertEqual(got["ignored"]["unrecognized"], [os.path.join(".tmp", "w.txt")])
         pathlib.Path(path, "f-7.txt").write_text("changed\n", encoding="utf-8")
         self.assertIn("dirty", self.evidence(path, processes=[])["blockers"])
+
+    def test_a_parked_holder_with_no_commit_of_its_own_gives_the_slot_back(self):
+        path = self.held(own=False)
+        got = self.evidence(path, phase="plans", processes=[])
+        self.assertTrue(got["eligible"], got)
+        self.assertEqual(got["blockers"], [])
+
+    def test_a_parked_holder_keeps_a_slot_that_is_dirty_unmerged_or_unknown(self):
+        path = self.held("8", own=False)
+        pathlib.Path(path, "scratch.txt").write_text("w\n", encoding="utf-8")
+        self.assertIn("dirty", self.evidence(path, phase="plans", processes=[])["blockers"])
+        self.assertIn("holder-unknown", self.evidence(path, phase=None, processes=[])["blockers"])
+        unmerged = self.held("9", merged=False)
+        self.assertEqual(self.evidence(unmerged, phase="plans", processes=[])["blockers"],
+                         ["holder-not-archived", "unmerged-head"])
 
     def test_a_head_outside_the_remote_base_is_unmerged(self):
         path = self.held(merged=False)
