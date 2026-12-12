@@ -169,6 +169,10 @@ def _show(args: dict) -> list[str]:
 
 def _headings(args: dict) -> str | None:
     """`headings` as the CLI's one comma-separated argument, given a string or a list of headings."""
+    if args.get("heading") is not None:
+        if args.get("headings") is not None:
+            raise ToolArgs("give `headings` or `heading`, not both")
+        return _text(args, "heading")
     value = args.get("headings")
     if not isinstance(value, list):
         return _text(args, "headings")
@@ -274,6 +278,7 @@ TOOLS: dict[str, tuple] = {
         _schema({"spec": SPEC, "headings": {"type": ["string", "array"],
                                             "items": {"type": "string"},
                                             "maxItems": MAX_SECTIONS},
+                 "heading": {"type": "string", "description": "one heading, as `headings`"},
                  "moment": {"type": "string", "enum": list(MOMENTS)},
                  "scope": {"type": "string", "enum": list(SCOPES)}}, ["spec"]), _section, None),
     "specs_next": (
@@ -630,7 +635,7 @@ _HEALTH: list[dict] | None = None
 
 
 def probe(stderr=None) -> list[dict]:
-    """Import what the specs tools reach — the specs CLI and each `COVERS` verb's module — and
+    """Import what the specs tools reach — the specs CLI and every verb's module — and
     keep the failures, one `{module, error, repair}` each; every failure goes to `stderr` when
     given. Resolving the verbs pins their modules in this process."""
     global _HEALTH
@@ -640,7 +645,10 @@ def probe(stderr=None) -> list[dict]:
     except Exception as exc:  # named, never swallowed
         failures.append(("quenching.specs.commands.cli", exc))
     else:
-        for verb in dict.fromkeys(path[0] for path in COVERS.values()):
+        # Every verb the CLI mounts, not only the `COVERS` ones: a verb reached only through the
+        # catalog (`reconcile`) would otherwise import on its first call, after a deploy may have
+        # rewritten the disk under modules this process loaded earlier (a mixed runtime).
+        for verb in dict.fromkeys([*(path[0] for path in COVERS.values()), *cli.DISPATCH]):
             try:
                 cli.DISPATCH[verb]
             except Exception as exc:  # one broken verb never hides another
