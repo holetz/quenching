@@ -176,6 +176,11 @@ An integration resolves `cq` from machine-owned places only, by fixed argv and n
 With no reachable `cq` an integration says so (the HUD strip reads `spec <id> · cq fora do PATH`)
 instead of vanishing silently, and never falls back to the repository's launcher.
 
+The one narrow exception is the plugin's own checkout: `opencode-vitrine` uses the open repository's
+`quenching/assets/bin/cq` only when that file is the same file (by `realpath`) as the `cq` of the
+checkout the plugin runs from. A repository that merely imitates the source layout
+(`quenching/assets/bin/cq` plus `quenching/skills/`) is never trusted.
+
 <!-- rationale -->
 
 The repository's own hooks and commands keep using its launcher: a human opened that folder and
