@@ -594,6 +594,32 @@ class Elicitation(unittest.TestCase):
         body = json.loads(replies[2]["result"]["content"][0]["text"])
         self.assertEqual(body["answer"], False)
 
+    def test_a_request_made_while_asking_is_answered_after_the_reply(self):
+        lines = [rpc(1, "initialize", {"protocolVersion": "2025-06-18",
+                                       "capabilities": {"elicitation": {}}}),
+                 rpc(2, "tools/call", {"name": "gated", "arguments": {}}),
+                 rpc(3, "ping"),
+                 {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                 {"jsonrpc": "2.0", "id": "elicit-1", "result": {"action": "accept",
+                                                                  "content": {"confirm": True}}},
+                 rpc(4, "ping")]
+        stdin = io.StringIO("\n".join(json.dumps(m) for m in lines) + "\n")
+        stdout = io.StringIO()
+        server.serve("/x", _GatedSurface(), stdin, stdout)
+        replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual([r.get("id") for r in replies], [1, "elicit-1", 2, 3, 4])
+
+    def test_a_request_queued_while_asking_is_answered_when_stdin_closes_mid_ask(self):
+        lines = [rpc(1, "initialize", {"protocolVersion": "2025-06-18",
+                                       "capabilities": {"elicitation": {}}}),
+                 rpc(2, "tools/call", {"name": "gated", "arguments": {}}),
+                 rpc(3, "ping")]
+        stdin = io.StringIO("\n".join(json.dumps(m) for m in lines) + "\n")
+        stdout = io.StringIO()
+        server.serve("/x", _GatedSurface(), stdin, stdout)
+        replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual([r.get("id") for r in replies], [1, "elicit-1", 2, 3])
+
     def test_a_client_without_the_capability_is_never_asked(self):
         replies = self.run_session(None, capability=False)
         self.assertEqual([r.get("id") for r in replies], [1, 2])
