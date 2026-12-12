@@ -292,18 +292,48 @@ class Snapshot(ClaimFixture):
         self.assertFalse(claims.reading(snap, "7", terminal=True)["live"])
         late = {**snap, "at": snap["at"] + datetime.timedelta(minutes=48)}
         self.assertFalse(claims.reading(late, "7")["live"])
-        self.claim(self.a, "release", "7")
+        self.release_elsewhere("7")
         self.assertIs(snap, claims.snapshot(self.b))
+
+    def release_elsewhere(self, spec_id: str) -> None:
+        """Another process's release: the ref leaves the remote and this process's cache stays."""
+        _sh(self.remote, "update-ref", "-d", f"refs/quenching/claims/{spec_id}")
 
     def test_the_cache_expires_so_a_long_lived_process_sees_fresh_leases(self):
         self.claim(self.a, "acquire", "7", "--session", "s1")
         snap = claims.snapshot(self.b)
         self.assertIs(snap, claims.snapshot(self.b))
-        self.claim(self.a, "release", "7")
+        self.release_elsewhere("7")
         with mock.patch.object(claims.time, "monotonic", return_value=claims._TAKEN[(os.path.abspath(self.b), "origin")] + claims.SNAPSHOT_TTL + 1):
             fresh = claims.snapshot(self.b)
         self.assertIsNot(snap, fresh)
         self.assertIsNone(claims.reading(fresh, "7"))
+
+    def test_every_claim_write_of_this_process_invalidates_the_cached_snapshot(self):
+        before = claims.snapshot(self.a)
+        self.assertIsNone(claims.reading(before, "7"))
+        self.assertEqual(0, self.claim(self.a, "acquire", "7", "--session", "s1")[0])
+        after = claims.snapshot(self.a)
+        self.assertIsNot(before, after)
+        self.assertTrue(claims.reading(after, "7")["live"])
+        other = claims.snapshot(self.b)           # every root reads the same remote
+        self.assertTrue(claims.reading(other, "7")["live"])
+        self.assertEqual(0, self.claim(self.a, "renew", "7", "--session", "s1")[0])
+        self.assertIsNot(after, claims.snapshot(self.a))
+        self.assertIsNot(other, claims.snapshot(self.b))
+        self.assertEqual(0, self.claim(self.b, "take", "7", "--session", "s2")[0])
+        taken = claims.snapshot(self.a)
+        self.assertFalse(claims.reading(taken, "7")["mine"])
+        self.assertEqual(0, self.claim(self.b, "release", "7", "--session", "s2")[0])
+        self.assertIsNone(claims.reading(claims.snapshot(self.a), "7"))
+
+    def test_a_lost_swap_invalidates_too(self):
+        self.claim(self.a, "acquire", "7", "--session", "s1")
+        snap = claims.snapshot(self.a)
+        store = claims.Store(self.a)
+        lease = store.make(claims.new_lease("7", "x:y", None, 45, claims.now()))
+        self.assertFalse(store.swap("7", lease, None))
+        self.assertIsNot(snap, claims.snapshot(self.a))
 
     def test_a_released_lease_leaves_the_mirror_on_the_next_read(self):
         self.claim(self.a, "acquire", "7", "--session", "s1")
