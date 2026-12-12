@@ -171,6 +171,22 @@ def _dispatch_option(target: Path) -> tuple[dict | None, list[str], dict | None]
     return {"timeout": timeout, "bodies": bodies}, warnings, None
 
 
+def _hooks_delegate_identity(target: Path, hooks_path: str) -> bool:
+    """True when the clone's own hooks directory has a `pre-commit` and a `pre-push` that call
+    `cq git identity` or exec the shipped hooks (a textual check; the hooks are never run)."""
+    directory = Path(hooks_path)
+    if not directory.is_absolute():
+        directory = target / directory
+    for name in ("pre-commit", "pre-push"):
+        try:
+            text = (directory / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+        if "git identity" not in text and "assets/githooks/" not in text:
+            return False
+    return True
+
+
 def _identity_hooks_warnings(target: Path) -> list[str]:
     """A declared email allowlist with the shipped hooks inactive in this clone. Deploy writes no
     git configuration: activating the hooks stays a per-machine choice."""
@@ -183,6 +199,8 @@ def _identity_hooks_warnings(target: Path) -> list[str]:
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     current = done.stdout.strip().rstrip("/")
     if done.returncode not in (0, 1) or current == HOOKS_PATH:
+        return []
+    if current and _hooks_delegate_identity(target, current):
         return []
     if current:
         return [f"shared.gitIdentity.allowedEmails is declared and core.hooksPath is {current}: "
