@@ -43,8 +43,11 @@ def load_git_conventions(root: str) -> dict:
                 conventions[key.strip()] = value.strip()
             else:
                 bad.append(key.strip())
+    git = namespace(envelope, "shared").get("git")
+    required = git.get("testRequired") if isinstance(git, dict) else None
     return {"config": conventions, "configUnknown": sorted(unknown),
-            "configBad": sorted(bad), "migrationRefusal": envelope.get("migrationRefusal")}
+            "configBad": sorted(bad), "migrationRefusal": envelope.get("migrationRefusal"),
+            "testRequired": required if isinstance(required, dict) else None}
 
 
 def _declared_docs(cwd: str) -> list[dict]:
@@ -76,12 +79,20 @@ def cmd_conventions(args) -> int:
         lines.append("declared in .agents/quenching.json:")
         lines += [f"  gitConventions.{key}: {value}"
                   for key, value in sorted(cfg["config"].items())]
+    required = cfg["testRequired"]
+    if required:
+        mode = required.get("mode", "warn")
+        lines.append(f"shared.git.testRequired ({mode}): code {required.get('code')}, "
+                     f"tests {required.get('tests')}")
     if docs:
         lines.append("governs: the target's own conventions")
         lines += [f"  {d['path']} (authority: {d['authority'] or 'unstated'})" for d in docs]
     else:
         lines.append("governs: the plugin's defaults — nothing declared under " + STANDARDS_DIR)
-    emit(args.json, {"ok": True, "governs": governs, "declared": docs,
-                     "config": cfg["config"], "configUnknown": cfg["configUnknown"],
-                     "configBad": cfg["configBad"]}, "\n".join(lines))
+    payload = {"ok": True, "governs": governs, "declared": docs,
+               "config": cfg["config"], "configUnknown": cfg["configUnknown"],
+               "configBad": cfg["configBad"]}
+    if required:
+        payload["testRequired"] = required
+    emit(args.json, payload, "\n".join(lines))
     return 0
