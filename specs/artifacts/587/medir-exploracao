@@ -1,0 +1,143 @@
+"""Spec 587: quanto o spec-runner lê para se orientar no código.
+
+Uso: python3 -I medir-exploracao.py [--until 2026-11-29T00:00:00Z] [--root ~/.claude/projects]
+Lê as transcrições de sub-agente do Claude Code cujo agentType termina em
+`spec-runner` e que começaram antes de --until. Imprime um JSON por linha.
+
+Cada resultado de ferramenta (deduplicado por tool_use_id) cai numa classe:
+- search: Grep, Glob, ou Bash cujo primeiro comando é grep/rg/find/ls/tree/fd;
+  structure é a parte que só lista a árvore (Glob, find, ls, tree, fd).
+- code_read: Read, ou Bash cat/sed/head/tail/nl/awk/wc, sobre um arquivo do
+  repositório fora da superfície instalada (.agents/, .claude/).
+- procedure_read: a mesma leitura sobre a superfície instalada ou fora do
+  repositório (caminho absoluto que não é do worktree).
+- other: o resto (cq, git, testes, Edit, Skill...).
+Um code_read é `explore` quando o arquivo lido não é editado em nenhum momento
+da mesma transcrição: Edit/Write/MultiEdit/NotebookEdit, ou Bash com `sed -i`,
+redirecionamento `>`/`>>`/`tee` ou um heredoc Python que escreve (os literais
+de caminho do comando), resolvidos contra um `cd` inicial. O teto do que
+um mapa por diretório evitaria é explore_chars + search_chars.
+dirs: diretórios distintos dos arquivos em code_read por transcrição.
+"""
+import argparse, glob, json, os, re, shlex, statistics
+from collections import defaultdict
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--until", default="2026-11-29T00:00:00Z")
+ap.add_argument("--root", default="~/.claude/projects")
+a = ap.parse_args()
+root = os.path.expanduser(a.root)
+PROC = (".agents/", ".claude/")
+SEARCH = {"grep", "rg", "find", "ls", "tree", "fd"}
+STRUCT = {"find", "ls", "tree", "fd"}
+READ = {"cat", "sed", "head", "tail", "nl", "awk", "wc", "less", "bat"}
+EDIT = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+WT = re.compile(r"^(?:.*?/Projetos/[^/]+-worktrees/[^/]+|.*?/\.claude/worktrees/[^/]+|.*?/Projetos/[^/]+)/")
+
+def text_of(cc):
+    if isinstance(cc, str): return cc
+    return "\n".join(b.get("text", "") for b in cc or [] if isinstance(b, dict) and b.get("type") == "text")
+def rel(p, cwd):
+    p = p.strip("'\"")
+    if cwd and p.startswith(cwd.rstrip("/") + "/"): p = p[len(cwd.rstrip("/")) + 1:]
+    p = WT.sub("", p)
+    return p[2:] if p.startswith("./") else p
+def lead_cd(cmd):
+    m = re.match(r"\s*cd\s+(\S+)\s*(?:&&|;|\n)", cmd)
+    return m.group(1).strip("'\"") if m else ""
+def join(d, p):
+    p = p.strip("'\"")
+    return p if not d or p.startswith(("/", "~")) else d.rstrip("/") + "/" + p
+def first_cmd(cmd):
+    for s in re.split(r"&&|\|\||;|\n", cmd):
+        w = s.strip().split()
+        if w and w[0] != "cd": return s.strip()  # `cd <worktree>` is never the read
+    return ""
+def bash_writes(cmd):
+    d = lead_cd(cmd); out = set()
+    for m in re.finditer(r"sed\s+-i\S*\s+(?:-E\s+)?(?:'[^']*'|\"[^\"]*\"|\S+)(?:\s+(?:-e\s+)?'[^']*')*((?:\s+[\w./-]+)+)", cmd):
+        out.update(join(d, t) for t in m.group(1).split())
+    for m in re.finditer(r"(?:[^<>2&]>{1,2}|\btee(?:\s+-a)?)\s*([\w./-]+\.\w+)", cmd):
+        out.add(join(d, m.group(1)))
+    if re.search(r"write_text|\.write\(|open\([^)]*['\"][wa]", cmd):
+        out.update(join(d, t) for t in re.findall(r"['\"]([\w./-]+\.\w{1,5})['\"]", cmd))
+    return out
+def bash_kind(cmd):
+    s = first_cmd(cmd)
+    try: w = shlex.split(s)
+    except ValueError: w = s.split()
+    if not w: return "other", []
+    head = os.path.basename(w[0]); d = lead_cd(cmd)
+    if head == "sed" and any(t.startswith("-i") for t in w[1:]): return "other", []
+    paths = [join(d, t) for t in w[1:] if not t.startswith("-") and re.search(r"[/.]\w", t) and not re.match(r"^\d", t)]
+    if head in SEARCH: return "search", paths
+    if head in READ and paths: return "read", paths
+    return "other", []
+
+tot = defaultdict(int); proj = defaultdict(lambda: defaultdict(int)); dirs_per = []; per_run = []; all_run = []
+first_ts = []; n = 0
+for m in sorted(glob.glob(f"{root}/*/*/subagents/*.meta.json")):
+    if not re.search(r'"agentType":"[a-z:-]*spec-runner"', open(m).read()): continue
+    j = m[:-len(".meta.json")] + ".jsonl"
+    if not os.path.exists(j): continue
+    lines = [json.loads(l) for l in open(j)]
+    ts = next((o["timestamp"] for o in lines if o.get("timestamp")), None)
+    if not ts or ts >= a.until: continue
+    cwd = next((o["cwd"] for o in lines if o.get("cwd")), "")
+    uses, done, edited, reads = {}, set(), set(), []
+    r = defaultdict(int)
+    for o in lines:
+        c = (o.get("message") or {}).get("content")
+        if not isinstance(c, list): continue
+        for b in c:
+            if b.get("type") == "tool_use" and b["id"] not in uses:
+                uses[b["id"]] = b
+                if b["name"] in EDIT:
+                    p = b["input"].get("file_path") or b["input"].get("notebook_path") or ""
+                    edited.add(rel(p, cwd))
+                elif b["name"].lower() == "bash":
+                    edited.update(rel(p, cwd) for p in bash_writes(b["input"].get("command", "")))
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") not in done:
+                done.add(b.get("tool_use_id")); u = uses.get(b.get("tool_use_id"))
+                s = text_of(b.get("content")); L = len(s); r["all_result_chars"] += L
+                if not u: continue
+                name, inp = u["name"], u.get("input") or {}
+                if name in ("Grep", "Glob"):
+                    r["search_calls"] += 1; r["search_chars"] += L
+                    if name == "Glob": r["structure_calls"] += 1; r["structure_chars"] += L
+                    continue
+                if name == "Read":
+                    reads.append(([rel(inp.get("file_path", ""), cwd)], L)); continue
+                if name.lower() == "bash":
+                    k, ps = bash_kind(inp.get("command", ""))
+                    if k == "search":
+                        r["search_calls"] += 1; r["search_chars"] += L
+                        if os.path.basename(first_cmd(inp.get("command", "")).split()[0]) in STRUCT:
+                            r["structure_calls"] += 1; r["structure_chars"] += L
+                    elif k == "read": reads.append(([rel(p, cwd) for p in ps], L))
+    ds = set()
+    for ps, L in reads:
+        if all(p.startswith(PROC) or p.startswith("/") or p.startswith("~") for p in ps):
+            r["procedure_reads"] += 1; r["procedure_chars"] += L; continue
+        r["code_reads"] += 1; r["code_chars"] += L
+        for p in ps: ds.add(os.path.dirname(p) or ".")
+        if not any(p in edited for p in ps):
+            r["explore_reads"] += 1; r["explore_chars"] += L
+    if not r["all_result_chars"]: continue
+    n += 1; first_ts.append(ts); dirs_per.append(len(ds))
+    per_run.append(r["explore_chars"] + r["search_chars"]); all_run.append(r["all_result_chars"])
+    key = "quenching" if re.search(r"/Projetos/(claude-)?quenching|quenching-slot", cwd) else "target"
+    r["transcripts"] = 1
+    for k, v in r.items():
+        tot[k] += v; proj[key][k] += v
+cap = tot["explore_chars"] + tot["search_chars"]
+print(json.dumps({"transcripts": n, "from": min(first_ts)[:10], "to": max(first_ts)[:10], "until": a.until}))
+print(json.dumps({"totals": dict(sorted(tot.items())), "ceiling_chars": cap,
+                  "loose_ceiling_chars": tot["code_chars"] + tot["search_chars"],
+                  "ceiling_share": round(cap / tot["all_result_chars"], 4)}))
+print(json.dumps({"per_run": {"all_result_median": statistics.median(all_run),
+                  "ceiling_median": statistics.median(per_run),
+                  "ceiling_max": max(per_run), "dirs_median": statistics.median(dirs_per),
+                  "dirs_max": max(dirs_per), "breakeven_codemap_chars_median":
+                  round(statistics.median([c / d for c, d in zip(per_run, dirs_per) if d]))}}))
+for k in sorted(proj): print(json.dumps({"project": k, **dict(sorted(proj[k].items()))}))
