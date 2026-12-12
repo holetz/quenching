@@ -19,6 +19,7 @@ except ModuleNotFoundError:
 from quenching.mcp import server
 from quenching.specs import mcp
 from quenching.specs.commands import cli
+from quenching.specs.commands import epic as epic_cmd
 
 BROKEN = ImportError("cannot import name 'gone' from 'quenching.specs.parse'")
 
@@ -72,6 +73,12 @@ class PerCall(unittest.TestCase):
 class Startup(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, mcp, "_HEALTH", None)
+        # Both entry points call `remember_merged()`, which turns the module-global memo on for
+        # the rest of the process; the patch restores it so the PR-state tests that read the memo
+        # never see this class's lookups.
+        patched = mock.patch.object(epic_cmd, "_MERGED", None)
+        patched.start()
+        self.addCleanup(patched.stop)
         self.root = tempfile.mkdtemp()
 
     def broken_verb(self):
