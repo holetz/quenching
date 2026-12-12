@@ -62,6 +62,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/gitcache.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/governance.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/identity.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/io.py": "source",
