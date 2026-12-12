@@ -586,6 +586,8 @@
 
     ".agents/quenching/assets/hooks/warn-hooks-inactive.py": "source",
 
+    ".agents/quenching/assets/hooks/warn-surface-version.py": "source",
+
     ".agents/quenching/assets/knowledge/assets/glossary-abbreviations.txt": "source",
 
     ".agents/quenching/assets/knowledge/catalog/index.md": "source",
@@ -1346,6 +1348,7 @@
       "guard-edits",
       "adopt-worktree",
       "warn-hooks-inactive",
+      "warn-surface-version",
       "spec-pointer",
       "report-check",
       "warn-git-add-all",
