@@ -13,6 +13,47 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 8.4.0
+
+**Autopilot lê a fila de épicos e respeita o teto de workers** (#2368, #2372): épicos abertos de
+rodadas anteriores entram na fila através do próprio épico (ondas reaproveitadas), os épicos com todos
+os membros terminais são fechados, e o número de workers vem de `shared.autonomy.maxWorkers`.
+`--max-workers` só vale dentro de 1–8.
+
+**Slots e retomada de runner** (#2357, #2360, #2382, #2365, #2355): `worktree_acquire` não entrega o
+mesmo slot a dois chamadores ao mesmo tempo, `worktree release` não reseta um slot recém-adquirido
+por outra sessão, e o `reconcile` deixa de publicar um slot mantido sob `slots.released`. O runner
+retomado tem regra para fechar a tarefa que ficou num commit WIP e para um `index.lock` antigo.
+
+**Execute, develop e verifier** (#2353, #2356, #2359, #2361, #2362, #2377, #2378, #2380, #697): o
+`verify:` de tarefa que o bash não parseia ou que cita um teste inexistente é recusado antes do
+`approved`. O execute ganha um passo de inspeção entre um `verify` que regenera evidência e o stage.
+A prova RED no worktree da base não importa mais o código corrigido. O baseline deixa de rodar o
+`verify:` inteiro antes do código. A varredura do develop procura os testes que afirmam o contrato que
+o Design inverte. Uma tarefa descartada passa no check de commits do verifier, e o passo 5e volta a
+nomear o verbo que grava a linha `decision:`.
+
+**MCP e CLI** (#2366, #2363, #2350, #2287, #767, #2326, #2358): as tools de specs do MCP não levantam
+mais ImportError numa sessão de runner. Os verbos aceitam o id da spec no mesmo formato, posicional
+ou `--spec`. `session_context` acha a sessão viva do OpenCode. `specs_read section` aceita headings em
+lista, `session_digest` aceita o cap inteiro, e o roteador lê a reference com o leitor de arquivos.
+`cq git pr create` grava a seção do PR como texto, e não como JSON cru.
+
+**Deploy, Windows e superfície** (#2290, #693, #2354, #692, #2379): o servidor quenching é registrado
+no OpenCode com o protocolo atual. O deploy adota a cópia órfã do bridge em `.claude/skills`. O lease
+de claim volta a ser legível no Windows (sem CRLF no `mktree`). O cli da recusa `se-no-live-session`
+põe `--self`/`--agent` entre aspas.
+
+**Spec store, lint e glossário** (#689, #771, #2383, #2278, #736): a seção `## Tasks` com mojibake
+antigo volta a aceitar escritas, e um id duplicado é recusado na entrada em vez de congelar a seção.
+O registro `reviewed` é invalidado quando o branch é reconstruído. `sk-dangling-citation` deixa de
+ler barra depois de crase como rota e passa a varrer `docs/` e `AGENTS.md`. A projeção do glossário
+mantém o asterisco dos caminhos.
+
+**Testes e desktop** (#776, #2279, #2374, #2375, #2280): testes que dependiam do ambiente (e-mail do
+git exportado, `python3` do PATH, `gh` real, carga do host) ficam herméticos. O quenching-desktop
+renderiza o markdown no detalhe da spec.
+
 ## 8.3.0
 
 **Área de trabalho declarada** (#2351): a chave `shared.workArea` (escopo de projeto) declara uma
