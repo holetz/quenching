@@ -116,7 +116,15 @@
       ".opencode/agents/quenching-spec-reviewer.md",
       ".opencode/agents/quenching-spec-runner.md",
       ".opencode/agents/quenching-spec-scout.md",
-      ".opencode/agents/quenching-spec-verifier.md"
+      ".opencode/agents/quenching-spec-verifier.md",
+      ".opencode/plugins/quenching-guard/README.md",
+      ".opencode/plugins/quenching-guard/package.json",
+      ".opencode/plugins/quenching-guard/src/guard.ts",
+      ".opencode/plugins/quenching-guard/src/index.ts",
+      ".opencode/plugins/quenching-guard/src/judge.ts",
+      ".opencode/plugins/quenching-guard/src/probe.ts",
+      ".opencode/plugins/quenching-guard/src/rules.ts",
+      ".opencode/plugins/quenching-guard/src/shell.ts"
     ],
     "prefixes": [
       ".agents/quenching/",

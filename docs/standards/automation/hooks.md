@@ -589,6 +589,13 @@ bodies read), never by a copy of the values.
 - **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
   linked-worktree session; `session.instructions.entry.put` carries the spec pointer and the deploy and
   gate pendings; the `compaction` hook writes the pointer again.
+- **The deploy installs the plugin.** With the `opencode` harness, `cq deploy` copies the package
+  (`package.json`, `README.md`, `src/`; never `node_modules` or tests) into the target's
+  `.opencode/plugins/quenching-guard/`, the folder OpenCode loads on its own, so the user's
+  `opencode.json` gets no `plugins` entry; the copy is rewritten on every deploy, listed in the
+  manifest (`--check` reports drift, `--remove` takes it out), and the deploy warns of the absence
+  only when its own source carries no plugin. The package is read from the copy the payload
+  carries for a target-local deploy, else from `integrations/opencode-guard/`.
 - **The plugin may be missing, and that is reported, never fixed.** With the `opencode` harness
   deployed, `cq doctor` reads the project and the global OpenCode configuration (`plugins` or
   `plugin`) and the plugin directories OpenCode loads (`.opencode/plugins/`,

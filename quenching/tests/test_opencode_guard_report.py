@@ -359,7 +359,10 @@ class Wiring(_Repo):
         return [w for w in payload["warnings"] if "quenching-guard" in w]
 
     def test_the_deploy_warns_only_without_the_plugin(self):
-        self.assertEqual(1, len(self.deploy_warnings()))
+        # The deploy installs the plugin itself; it warns only where its source carries none.
+        self.assertEqual([], self.deploy_warnings())
+        with mock.patch("quenching.deploy.tree.guard_plugin_files", return_value={}):
+            self.assertEqual(1, len(self.deploy_warnings()))
         (self.root / "opencode.json").write_text(json.dumps({"plugins": ["quenching-guard"]}),
                                                  encoding="utf-8")
         self.assertEqual([], self.deploy_warnings())

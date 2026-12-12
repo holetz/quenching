@@ -31,6 +31,13 @@ GITHUB_INSTRUCTIONS = ".github/instructions"
 CLAUDE_SKILLS = ".claude/skills"
 CLAUDE_AGENTS = ".claude/agents"
 OPENCODE_AGENTS = ".opencode/agents"
+# The `quenching-guard` plugin: OpenCode loads a package directory under `.opencode/plugins/` on
+# its own, so the deploy needs no `plugins` entry in the user's `opencode.json`. The payload copy
+# is what a target-local deploy (whose source is `.agents/quenching`) re-reads.
+OPENCODE_PLUGIN = ".opencode/plugins/quenching-guard"
+GUARD_PAYLOAD = "assets/opencode-guard"
+GUARD_SOURCES = (GUARD_PAYLOAD, "../integrations/opencode-guard")
+GUARD_FILES = ("package.json", "README.md", "src")
 GITHUB_AGENTS = ".github/agents"
 # What the manifest records for a file in the plugin's own source repository instead of its sha256.
 # There every generated file is a function of a tracked source, so a per-file hash only makes two
@@ -153,6 +160,26 @@ def _add_tree(tree: dict, source: Path, rel: str, transform=None, exclude=IGNORE
         if transform is not None and path.suffix == ".md":
             data = transform(data.decode("utf-8")).encode("utf-8")
         _add(tree, PAYLOAD + "/" + relative, data, _mode(path))
+
+
+def guard_plugin_files(source: Path) -> dict[str, tuple[bytes, int]]:
+    """The `quenching-guard` package as `{path inside the package: (bytes, mode)}`: its manifest,
+    README and `src/`, never its `node_modules` or tests. Read from the payload copy, else from the
+    source repository's `integrations/`; `{}` where neither exists (a source without the plugin)."""
+    for candidate in GUARD_SOURCES:
+        root = (source / candidate).resolve()
+        if (root / "package.json").is_file():
+            break
+    else:
+        return {}
+    files: dict[str, tuple[bytes, int]] = {}
+    for name in GUARD_FILES:
+        path = root / name
+        paths = [path] if path.is_file() else sorted(path.rglob("*")) if path.is_dir() else []
+        for item in paths:
+            if item.is_file() and not _is_build(item) and "node_modules" not in item.parts:
+                files[item.relative_to(root).as_posix()] = (_read(item), _mode(item))
+    return files
 
 
 def load_modules(source: Path) -> dict:
@@ -717,6 +744,14 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
                  translate.opencode_agent_document(path.read_text(encoding="utf-8"), name,
                                                    narrow, mount).encode(),
                  0o644)
+        # The plugin is the only thing that refuses in an OpenCode session (the hooks of
+        # `.claude/settings.json` do not run there), so it travels with the harness. Rewritten on
+        # every deploy, it keeps the version of the rest of the surface and is checked for drift.
+        for rel, (data, mode) in guard_plugin_files(source).items():
+            _add(tree, f"{OPENCODE_PLUGIN}/{rel}", data, mode)
+            _add(tree, f"{PAYLOAD}/{GUARD_PAYLOAD}/{rel}", data, mode)
+        if any(rel.startswith(OPENCODE_PLUGIN + "/") for rel in tree):
+            sweep += [OPENCODE_PLUGIN, PAYLOAD + "/" + GUARD_PAYLOAD]
 
     # Path-scoped rules: the target's source in the generic layer, one generated copy per client
     # directory a declared client reads.
