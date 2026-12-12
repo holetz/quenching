@@ -11,9 +11,6 @@ import { isAbsolute, resolve } from "node:path"
 
 /** O teto de uma shell sem limite declarado: 10 minutos, em ms. */
 export const MAX_TIMEOUT_MS = 600_000
-/** Dentro deste prazo a resposta sobre os git hooks de um repositório vale sem tocar o disco. */
-export const HOOKS_TTL_MS = 60_000
-export const GITHOOKS = join(".agents", "quenching", "assets", "githooks")
 
 type Callback<T> = (input: T) => Promise<void> | void
 type HookRegistrar<Spec> = <Name extends keyof Spec>(name: Name, callback: Callback<Spec[Name]>) => Promise<unknown>
@@ -115,33 +112,12 @@ export interface Guard {
 /** O núcleo dos hooks de permissão e de shell, sem registrar nada. */
 export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, host?: Host): Guard {
   const pending = new Map<string, string[]>()
-  const hooks = new Map<string, { at: number; value: string | null }>()
-  const now = Date.now
 
   const note = (sessionID: string, warns: string[]): void => {
     if (!warns.length) return
     const held = pending.get(sessionID) ?? []
     for (const text of warns) if (!held.includes(text)) held.push(text)
     pending.set(sessionID, held)
-  }
-
-  /** O diretório de git hooks que o repositório envia e o clone não ativou, ou null. */
-  const inactiveHooks = (cwd: string): string | null => {
-    const root = repository(env, cwd)
-    if (root === null) return null
-    const cached = hooks.get(root)
-    if (cached && now() - cached.at < HOOKS_TTL_MS) return cached.value
-    let value: string | null = null
-    const shipped = join(root, GITHOOKS)
-    if (env.probe.exists(shipped)) {
-      let common = gitDir(env, root)
-      const shared = (env.probe.read(join(common, "commondir")) ?? "").split("\n")[0].trim()
-      if (shared) common = join(common, shared)
-      const config = env.probe.read(join(common, "config")) ?? ""
-      if (!/^[ \t]*hookspath[ \t]*=/im.test(config)) value = shipped
-    }
-    hooks.set(root, { at: now(), value })
-    return value
   }
 
   // --- por sessão: o que se grava uma vez e o que muda com o trabalho ---------------------------
@@ -257,14 +233,8 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
       if (decision === "deny") throw new Error(text)
     },
     shell(event) {
-      const shipped = inactiveHooks(event.cwd || base)
-      if (shipped) {
-        const count = Number.parseInt(event.env.GIT_CONFIG_COUNT ?? "0", 10)
-        const index = Number.isFinite(count) && count >= 0 ? count : 0
-        event.env.GIT_CONFIG_COUNT = String(index + 1)
-        event.env[`GIT_CONFIG_KEY_${index}`] = "core.hooksPath"
-        event.env[`GIT_CONFIG_VALUE_${index}`] = shipped
-      }
+      // Nenhum `core.hooksPath` é injetado: os githooks do repositório aberto rodam o launcher que ele
+      // fornece, então só o `hookspath` que o próprio clone declarou (opt-in humano) os ativa.
       if (!Number.isFinite(event.timeout) || event.timeout <= 0 || event.timeout > limit) event.timeout = limit
     },
   }

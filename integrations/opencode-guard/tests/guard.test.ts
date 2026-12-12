@@ -3,12 +3,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import {
-  GITHOOKS, MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
+  MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
 import { disk, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 
+const GITHOOKS = join(".agents", "quenching", "assets", "githooks")
 const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
 const shipped = JSON.parse(readFileSync(join(new URL(".", import.meta.url).pathname, "..", "..", "..", RELATIVE), "utf-8"))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
@@ -97,24 +98,21 @@ describe("a shell", () => {
   const shell = (cwd: string, extra: Partial<ShellCreate> = {}): ShellCreate =>
     ({ command: "git status", cwd, timeout: 1000, env: {}, ...extra })
 
-  it("injeta core.hooksPath quando o repositório envia git hooks e o clone não os ativou", () => {
+  it("não injeta core.hooksPath quando o repositório envia git hooks e o clone não os ativou", () => {
     const root = repo("hooks-off", { githooks: true })
     const event = shell(root)
     guard(environment(), root).shell(event)
-    expect(event.env.GIT_CONFIG_COUNT).toBe("1")
-    expect(event.env.GIT_CONFIG_KEY_0).toBe("core.hooksPath")
-    expect(event.env.GIT_CONFIG_VALUE_0).toBe(join(root, GITHOOKS))
+    expect(event.env).toEqual({})
   })
 
-  it("acrescenta depois das variáveis que já existem", () => {
+  it("deixa intactas as variáveis GIT_CONFIG que já existem", () => {
     const root = repo("hooks-append", { githooks: true })
     const event = shell(root, { env: { GIT_CONFIG_COUNT: "2" } })
     guard(environment(), root).shell(event)
-    expect(event.env.GIT_CONFIG_COUNT).toBe("3")
-    expect(event.env.GIT_CONFIG_KEY_2).toBe("core.hooksPath")
+    expect(event.env).toEqual({ GIT_CONFIG_COUNT: "2" })
   })
 
-  it("não injeta com o hooksPath ativado, sem git hooks enviados ou fora de um repositório", () => {
+  it("não injeta com o hooksPath ativado pelo clone, sem git hooks enviados ou fora de um repositório", () => {
     const active = repo("hooks-on", { githooks: true, config: "[core]\n\thooksPath = .agents/quenching/assets/githooks\n" })
     const none = repo("hooks-none")
     for (const dir of [active, none, join(scratch, "nowhere")]) {
@@ -140,7 +138,7 @@ describe("a shell", () => {
     expect(standard.timeout).toBe(MAX_TIMEOUT_MS)
   })
 
-  it("responde sobre os git hooks de um repositório sem reler o disco dentro do prazo", () => {
+  it("a shell não toca o disco para decidir sobre git hooks", () => {
     const root = repo("hooks-cache", { githooks: true })
     const touches: string[] = []
     const probe: Probe = {
@@ -149,11 +147,8 @@ describe("a shell", () => {
     }
     const wired = guard(environment(probe), root)
     wired.shell(shell(root))
-    const first = touches.length
     wired.shell(shell(root))
-    // a segunda chamada só procura o `.git` do diretório; a configuração não é relida
-    expect(touches.filter((p) => p.endsWith("config")).length).toBe(1)
-    expect(touches.length - first).toBeLessThanOrEqual(1)
+    expect(touches).toEqual([])
   })
 })
 
