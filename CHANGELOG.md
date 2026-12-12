@@ -13,6 +13,40 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 8.5.0
+
+**Pendências viram perguntas** (#2421): o que pede uma decisão ou um próximo passo chega ao humano
+como sequência de perguntas na ferramenta de perguntas do cliente, com opções concretas, a
+recomendada primeiro e uma linha de impacto por opção; sem ferramenta, a folha sai em prosa. Isso
+inverte o padrão da 1754, que só mostrava o menu a pedido. O que é só informativo continua no
+relatório.
+
+**Fluxo de integração e deploy** (#2422, #2420, #2396, #2401): o `execute` e o `branch` nunca adotam a
+`main` como branch de trabalho, e `record branch` recusa gravar o branch de release
+(`sp-record-branch-release`). O `cq deploy` a partir de uma cópia vendorizada, sem `skills/`, não
+entrega mais uma superfície sem as skills em silêncio. O aviso de hooks de identidade some onde eles
+já rodam, e um hook que só menciona os nomes num comentário não conta como ativo.
+
+**MCP e claims** (#2392, #2400, #2406, #2413): o servidor MCP relê os claims em vez de congelá-los
+pela vida do processo, e o snapshot é invalidado depois de acquire/renew/release. Durante uma
+confirmação (elicitation), os outros pedidos e as linhas malformadas recebem resposta em vez de serem
+descartados.
+
+**Release, slots e gate** (#2405, #2391, #2412): `cq specs release` não sai com 2 depois de já ter
+gravado o bump ou o commit. O bootstrap local acompanha o bump e o gate não fica vermelho depois de
+uma release. `.quenching/gate-<id>.exit` é regenerável, e o slot não fica preso depois do merge.
+
+**Spec store e CLI** (#2381, #2390, #2393, #2395, #2407, #2415, #2417, #2403, #2404): a regra de dois
+ids diferentes volta à reference e é aplicada também em `section` e `discover`. `cq specs list`
+aceita `--no-fetch`. `specs show --full` não devolve o comentário-guia do template. `validate` deixa
+de sair com 1 por causa de specs arquivadas. `files:` entre colchetes é lido como lista, sem o `]` no
+último caminho. Os standards deixam de situar o spec store em `/.specs/`, e a reference de
+`shared.autonomy` lista `claimMinutes`.
+
+**Glossário e testes** (#2419, #2385, #2387, #2388, #2394): `glossary-order` ordena letras acentuadas
+pela letra base (`épico` como `epico`). O teste intermitente de `PrStatesTarget`, o fallback do
+baseline escopado e os limites de 5 s das suítes do desktop e do claude-cache foram corrigidos.
+
 ## 8.4.0
 
 **Autopilot lê a fila de épicos e respeita o teto de workers** (#2368, #2372): épicos abertos de
