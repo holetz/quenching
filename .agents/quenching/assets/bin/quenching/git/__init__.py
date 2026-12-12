@@ -124,10 +124,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire/add: stamp this spec's `branch` record (base, work) once the "
                          "worktree is taken; refused before any write when the spec does not own --branch")
     sp.add_argument("--allow-open-deps", action="store_true", dest="allow_open_deps",
-                    help="acquire --spec: proceed although a `dependsOn` spec is not yet in "
-                         "archive; needs --reason, which lands in the payload")
+                    help="acquire: go on past an open `dependsOn`; needs --reason")
     sp.add_argument("--reason", metavar="TEXT",
-                    help="acquire --allow-open-deps: why the open dependency is accepted")
+                    help="acquire: why the open dependency is taken")
     sp.add_argument("--wait", action="store_true",
                     help="acquire: at the limit, retry every shared.worktreeSlots.pollSeconds "
                          "until a slot frees or the wait times out (then needs-human)")
