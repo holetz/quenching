@@ -577,6 +577,17 @@ def _open_azure(args) -> tuple[int, str, dict] | str:
     return number, pr["webUrl"], extra
 
 
+def _is_json(body: str) -> bool:
+    """True when the whole body is a JSON object or array — a pasted tool payload, never markdown."""
+    text = body.strip()
+    if text[:1] not in ("{", "["):
+        return False
+    try:
+        return isinstance(json.loads(text), (dict, list))
+    except ValueError:
+        return False
+
+
 def _create(args) -> int:
     cwd = os.getcwd()
     for label, value in (("base", args.base), ("head", args.head)):
@@ -608,6 +619,12 @@ def _create(args) -> int:
                        "message": "the PR body is empty: pass --body, or --spec of a spec "
                                   "that carries a Problem, Proposal, Impact or Validation "
                                   "section; a PR is never opened without a description"},
+                      args.json)
+    if _is_json(args.body):
+        return refuse({"code": "git-pr-body-json",
+                       "message": "the PR body is a JSON value, not markdown: build it from "
+                                  "the `body` field of each section (`## <heading>` then its "
+                                  "text), or pass --spec without --body for the default body"},
                       args.json)
     if provider == "azure-boards":
         at = next((flag for flag, value in (("--title", args.title), ("--description", args.body),

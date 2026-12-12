@@ -665,8 +665,12 @@ Two uses delegate that reading to a sub-agent, and they do not share one tool pr
 and before refine does where compose did not run. It is the only mandatory reading of the two: a
 cross-file dependency map gathered before anything is asked, never in place of asking. It is asked
 for **one table** — every file the proposal's own area touches or is touched by, and what breaks or
-goes orphaned if it changes — which lands **dated** in `### Mapa de dependências` under `## Design`.
-A spec is swept **at most once**, and never for having crossed a `complexity` level: a spec looks
+goes orphaned if it changes — which lands **dated** in `### Mapa de dependências` under `## Design`. For each behavior the
+proposal changes or inverts (an output, an error message, a default, a refusal), the request also
+demands a `grep` of the tests for the assertions on that behavior — the old literal, the
+`assertNotIn`/`assertEqual` that pins it — and every test found is a row of the table: it is a
+`files:` entry of the task that changes the contract, because `## Tasks` is append-only after
+`approved`. A spec is swept **at most once**, and never for having crossed a `complexity` level: a spec looks
 small exactly while nobody has read its dependencies. Its sub-agent runs the **wider** profile —
 read-only in full, everything but `Edit`, `Write`, `NotebookEdit` and `Agent`, `Bash` included —
 because a dependency map is exactly the aggregate a `grep`/`gh`/`cq` call produces, and the narrower

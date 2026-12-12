@@ -54,6 +54,12 @@ class Deploy(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.xdg), "OPENCODE_CONFIG": ""})
         env.start()
         self.addCleanup(env.stop)
+        # The process identity (`GIT_AUTHOR_*`/`GIT_COMMITTER_*`) outranks `-c user.email`; keep it out.
+        identity = mock.patch.dict(os.environ)
+        identity.start()
+        self.addCleanup(identity.stop)
+        for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+            os.environ.pop(key, None)
         # A real `compileall` costs a subprocess per write; the tests that prove it stop this stub.
         self.precompile = mock.patch("quenching.deploy.cli._precompile", return_value=None)
         self.precompile.start()
@@ -478,13 +484,18 @@ class Deploy(unittest.TestCase):
 
     def test_a_write_precompiles_the_payload_so_a_first_call_writes_no_bytecode(self):
         self.precompile.stop()
-        code, payload = self.run_deploy("--modules", "core", "--write")
+        with mock.patch.object(deploy_cli, "_precompile", wraps=REAL_PRECOMPILE) as spy:
+            code, payload = self.run_deploy("--modules", "core", "--write")
         self.assertEqual(0, code)
         self.assertEqual([], [w for w in payload["warnings"] if "bytecode" in w])
         compiled = self.pycs()
         self.assertTrue(any(p.startswith("assets/bin/quenching/common/__pycache__/") for p in compiled))
         self.assertTrue(any(p.startswith("assets/hooks/") for p in compiled), compiled)
-        status = self.target_cq("components", "status", "--json")
+        # The `.pyc` tag is the compiling interpreter's: the first call runs under the prefix the
+        # deploy compiled with (the hooks'), never this suite's `sys.executable`.
+        python = spy.call_args.args[1]
+        status = subprocess.run([*python, ".agents/quenching/bin/cq", "components", "status", "--json"],
+                                cwd=self.target, capture_output=True, text=True)
         self.assertEqual(0, status.returncode, status.stderr)
         self.assertEqual(compiled, self.pycs())
         manifest = (self.target / ".agents/.quenching-deploy.json").read_text(encoding="utf-8")
@@ -555,6 +566,11 @@ class Deploy(unittest.TestCase):
         manifest = json.loads(path.read_text())
         del manifest["files"][rel]
         path.write_text(json.dumps(manifest, indent=2) + "\n")
+        # The bridge's own manifest owns the copy too (spec 693): unowned means neither lists it.
+        bridge_path = self.target / ".claude/skills/.generated-files.json"
+        bridge = json.loads(bridge_path.read_text())
+        bridge["files"].pop(rel.removeprefix(".claude/skills/"), None)
+        bridge_path.write_text(json.dumps(bridge, indent=2) + "\n")
 
     def test_an_unowned_bridge_copy_with_the_generated_bytes_is_adopted(self):
         self.write(".agents/skills/my-skill/SKILL.md", "---\ndescription: Mine.\n---\n\nBody.\n")

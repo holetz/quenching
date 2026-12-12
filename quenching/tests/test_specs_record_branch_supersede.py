@@ -57,6 +57,17 @@ class TheBranchSupersede(_Workspace):
                                          "supersedes": self.old,
                                          "reason": "rebuilt clean after a local amend"})
 
+    def test_supersede_drops_the_old_heads_review_signature(self):
+        self.stamp_branch()
+        code, obj = self.record("reviewed", "date=2026-11-29")
+        self.assertEqual(code, 0, obj)
+        self.assertEqual(self.read_back(self.spec)["frontmatter"].get("reviewed"),
+                         {"date": "2026-11-29"})
+        code, obj = self.record("branch", f"work={self.new}", supersede="rebuilt on develop")
+        self.assertEqual(code, 0, obj)
+        self.assertNotIn("reviewed", self.read_back(self.spec)["frontmatter"])
+        self.assertEqual(self.branch()["work"], self.new)
+
     def test_a_plain_set_over_a_present_branch_is_still_write_once(self):
         self.stamp_branch()
         code, obj = self.record("branch", f"work={self.new}")

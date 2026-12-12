@@ -194,6 +194,24 @@ class ContextTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(run()[1]["code"], "se-no-live-session")
 
+    def test_no_selector_refusal_names_the_shell_command(self):
+        """The MCP server lacks the harness's session variable; the refusal names the shell line."""
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(run()[1]["cli"], "cq components session context --json")
+            self.assertEqual(run("--self", "orchestrator-9")[1]["cli"],
+                             "cq components session context --json --self orchestrator-9")
+            self.assertEqual(run("--agent", "a1")[1]["cli"],
+                             "cq components session context --json --agent a1")
+
+    def test_no_selector_refusal_quotes_hostile_marker_and_agent(self):
+        """A marker or agent id is one shell word, never a second argument or command."""
+        import shlex
+        with mock.patch.dict(os.environ, {}, clear=True):
+            for hostile in ("a b", "x; touch /tmp/pwn", "$(id)"):
+                for flag in ("--self", "--agent"):
+                    words = shlex.split(run(flag, hostile)[1]["cli"])
+                    self.assertEqual(words[-2:], [flag, hostile])
+
     def test_environment_and_explicit_precedence(self):
         self.write(request("a", usage(1, [1])))
         other = self.write(request("b", usage(2, [2])), path=self.base / "other.jsonl")

@@ -29,7 +29,10 @@ report says so**. The one dirty tree that is not contamination is the **interrup
 next open task: every dirty path inside that task's `files:` plus the deploy's mirrors and manifest.
 The run adopts it as that task's attempt, records the adoption as a `decision:` line, and continues
 from the task's `verify:`, with no WIP commit and no question; one path outside that set keeps the
-refusal. Not a git repo → no isolation and no commits, stated once; never `git init` on
+refusal. On a clean tree, an attempt already committed (commits after the last checked task's
+`commit:` naming the next open task, inside the same set) is adopted the same way: the task is
+checked on the newest of those shas with its subject verbatim once its `verify:` passes, never by
+amend or reset. Not a git repo → no isolation and no commits, stated once; never `git init` on
 the human's behalf.
 
 ### Dispatching a stage mid-flow costs the run its attribution

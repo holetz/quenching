@@ -300,8 +300,13 @@ no `files:` line parses to the same `[]`, and only the flag tells the two apart.
 the live task that delivered the work (`- [x] 1.3 Root por chamada (dropped → 1.6)`). `validate`
 refuses a target that is missing, the task itself or another dropped task (`sp-dropped-target`), and
 the readers that hand a task on carry `dropped: "<id>"`. The verifier excuses the abandoned task's
-missing sha only when the replacement is checked and carries its own; never point the abandoned task
-at the replacement's commit.
+missing sha only when the replacement is checked and carries its own, or is checked and
+`(operational)`: that is how a checked task that wrote no file, and can no longer take the marker
+under the append-only rule, is anchored — append an operational task and descope the old one with
+`replaced_by=<id>`. Never point the abandoned task at the replacement's commit, nor at the
+conclude's. A task descoped with no replacement here (`show` reports `"descoped": true`, `dropped`
+null; a target in another spec stays in the reason) owes no sha: its reason in `## Outcome` is the
+record.
 
 **Declare the source, not the mirror.** A task lists in `files:` what it edits. What the deploy
 regenerates from it (the mirrors under `.agents/`, `.claude/`, `.opencode/` and the deploy manifest)

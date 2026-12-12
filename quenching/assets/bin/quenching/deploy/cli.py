@@ -18,6 +18,7 @@ from quenching.common import workspace as workspace_settings
 from quenching.common.config import repository_document
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
 from quenching.common.version import VERSION
+from quenching.components.commands import bridge as bridge_cmd
 from quenching.deploy import mcpfiles
 from quenching.deploy import settings as claude_settings
 from quenching.deploy import tree as deploy_tree
@@ -287,6 +288,31 @@ def _recorded_hashes(previous: dict | None) -> dict[str, str]:
     return {rel: digest for rel, digest in files.items()
             if isinstance(digest, str) and rel not in mcpfiles.FILES} \
         if isinstance(files, dict) else {}
+
+
+def _bridge_hashes(target: Path) -> dict[str, str]:
+    """What `cq components bridge` recorded under `.claude/skills`: files the bridge wrote and
+    hashed, never the user's. A deploy that does not (or no longer) publish that projection still
+    owns them, so it adopts them, or deletes them, instead of refusing them as unowned."""
+    manifest = target / bridge_cmd.MANIFEST
+    if not manifest.is_file() or manifest.is_symlink() or not _contained(target, manifest):
+        return {}
+    try:
+        files = json.loads(manifest.read_text(encoding="utf-8")).get("files")
+    except (ValueError, AttributeError):
+        return {}
+    if not isinstance(files, dict):
+        return {}
+    home = bridge_cmd.DESTINATION.as_posix()
+    owned = {f"{home}/{rel}": digest for rel, digest in files.items()
+             if isinstance(rel, str) and isinstance(digest, str) and _safe_relative(rel)}
+    owned[bridge_cmd.MANIFEST.as_posix()] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    return owned
+
+
+def _owned_hashes(target: Path, previous: dict | None) -> dict[str, str]:
+    """The files this deploy owns: its own manifest's, plus the bridge's (the deploy's wins)."""
+    return {**_bridge_hashes(target), **_recorded_hashes(previous)}
 
 
 def _mcp_recorded(previous: dict | None) -> list[str]:
@@ -559,7 +585,7 @@ def _workspace_suggestions(target: Path, declared: bool) -> list[str]:
 def plan(target: Path, built: dict, previous: dict | None,
          workspace: bool = False) -> dict:
     tree, seeds = built["tree"], built["seeds"]
-    hashes = _recorded_hashes(previous)
+    hashes = _owned_hashes(target, previous)
     owned = set(hashes)
     mirrored = set(built.get("mirrored", ()))
     changes: list[dict] = []
@@ -769,7 +795,7 @@ def _write_mcp(target: Path, merge: dict | None) -> None:
 def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
     tree, seeds = built["tree"], built["seeds"]
     previous = read_manifest(str(target)) or {}
-    owned = _owned(previous)
+    owned = set(_owned_hashes(target, previous))
     for rel in sorted(owned - set(tree)):
         _unlink_owned(target, rel)
     for rel in _strays(target, built, owned):
@@ -1108,7 +1134,7 @@ def remove_plan(target: Path, previous: dict) -> dict:
     removing the surface never discards work done in the target. Seeds (`AGENTS.md`,
     `.agents/quenching.json`) and every target-owned file are never owned, so never listed.
     """
-    hashes = _recorded_hashes(previous)
+    hashes = _owned_hashes(target, previous)
     changes: list[dict] = []
     for rel in sorted(hashes):
         path = target / rel

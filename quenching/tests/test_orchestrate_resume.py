@@ -38,6 +38,11 @@ class FlowTextTests(unittest.TestCase):
         self.assertIn("Given `resume`", body)
         self.assertIn("never discard", body)
 
+    def test_runner_clears_the_dead_runs_index_lock(self):
+        body = flat(RUNNER)
+        self.assertIn("`git-index-lock`", body)
+        self.assertIn("belongs to the dead run", body)
+
     def test_orchestrate_relay_separates_dead_spawn_from_blocked(self):
         body = flat(ORCHESTRATE)
         self.assertIn("resume", body)

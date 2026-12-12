@@ -264,6 +264,19 @@ class Specs(RepoCase):
         payload = _cq_json(self.repo, "specs", "feature-a")
         self.assertEqual(payload["specs"], ["41"])
 
+    def test_cq_git_specs_takes_the_branch_as_an_option_too(self):
+        _cq_json(self.repo, "specs", "--branch", "feature-a", "--add", "41")
+        _cq_json(self.repo, "specs", "--branch=feature-a", "--add", "42")
+        payload = _cq_json(self.repo, "specs", "feature-a", "--branch", "feature-a")
+        self.assertEqual(payload["specs"], ["41", "42"])
+
+    def test_cq_git_specs_refuses_two_different_branches(self):
+        proc = subprocess.run([sys.executable, CQ, "git", "specs", "feature-a", "--branch",
+                               "feature-b", "--json"], cwd=self.repo, capture_output=True,
+                              text=True, encoding="utf-8")
+        self.assertEqual(proc.returncode, 3, proc.stderr)  # argparse usage error
+        self.assertIn("differs", proc.stderr)
+
 
 class Stale(RepoCase):
     def _origin_with_merged_branch(self, remote="origin"):
@@ -2676,6 +2689,21 @@ class CommitVerb(RepoCase):
         self.assertEqual(self._commit("--subject", "s").returncode, 1)
         self.assertEqual(self._head(), before)
 
+    def test_a_stale_index_lock_is_a_named_refusal(self):
+        self._stage()
+        lock = os.path.join(self.repo, ".git", "index.lock")
+        open(lock, "w", encoding="utf-8").close()
+        before = self._head()
+        proc = self._commit("--subject", "s")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        out = json.loads(proc.stdout or proc.stderr)
+        self.assertEqual(out["code"], "git-index-lock")
+        self.assertEqual(os.path.realpath(out["lock"]), os.path.realpath(lock))
+        self.assertIn(out["lock"], out["remove"])
+        self.assertIn("ageSeconds", out)
+        self.assertTrue(os.path.exists(lock))
+        self.assertEqual(self._head(), before)
+
 
 class CommitSubjectContract(unittest.TestCase):
     def test_omitted_subject_derives_or_refuses_without_a_question(self):
@@ -4071,6 +4099,24 @@ class PullRequestVerbs(RepoCase):
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["code"], "git-pr-body-empty")
         self.assertEqual(self._calls(), [])
+
+    def test_create_with_a_json_body_refuses_and_opens_no_pr(self):
+        section_payload = json.dumps({"ok": True, "id": 7, "sections": [
+            {"heading": "Problem", "state": "filled", "body": "Um problema real."}]})
+        for body in (section_payload, '  ["Problem", "Proposal"]\n'):
+            proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
+                       "--title", "t", "--body", body, "--json", env=self.env)
+            self.assertEqual(proc.returncode, 2, (body, proc.stdout + proc.stderr))
+            self.assertEqual(json.loads(proc.stdout)["code"], "git-pr-body-json")
+        self.assertEqual(self._calls(), [])
+
+    def test_create_with_a_markdown_body_carrying_a_json_block_opens_the_pr(self):
+        body = '## Problem\n\n```json\n{"a": 1}\n```\n'
+        proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
+                   "--title", "t", "--body", body, "--json", env=self.env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        (call,) = self._calls()
+        self.assertEqual(call["stdin"], body)
 
     def test_create_with_spec_and_no_body_builds_it_from_the_spec(self):
         spec, specs = self._store_spec()

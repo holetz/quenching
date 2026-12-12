@@ -141,6 +141,11 @@ class Dropped(Workspace):
                                    full=False, section=None, line=None, grep=None)
         self.assertEqual([t["dropped"] for t in payload["tasks"]], ["1.6", None])
 
+    def test_duplicate_task_id_is_an_error(self):
+        ident = self.write("### 1. A\n\n- [ ] 1.1 One\n      verify: true\n"
+                           "- [ ] 1.1 Two\n      verify: true\n")
+        self.assertIn("sp-task-duplicate-id", self.codes(ident))
+
     def test_missing_target_is_refused(self):
         ident = self.write(self.PLAIN.format(m="(dropped → 9.9)"))
         self.assertIn("sp-dropped-target", self.codes(ident))
@@ -193,6 +198,30 @@ class DescopeReplacedBy(Workspace):
             self.assertFalse(payload["ok"])
         self.assertEqual(self.backend.docs[ident][1], before)
 
+    def test_an_operational_replacement_is_a_valid_target_the_readers_mark(self):
+        ident = self.write("### 1. A\n\n"
+                           "- [x] 1.1 Old\n      verify: true\n"
+                           "- [x] 1.2 Ops\n      files: (operational)\n      verify: true\n")
+        code, payload = self.descope(ident, replaced_by="1.2")
+        self.assertEqual(code, 0, payload)
+        self.assertNotIn("sp-dropped-target", self.codes(ident))
+        _, shown = self.dispatch("show", granular_module, spec=str(ident), task=["1.1", "1.2"],
+                                 full=False, section=None, line=None, grep=None)
+        old, ops = shown["tasks"]
+        self.assertEqual(old["dropped"], "1.2")
+        self.assertTrue(ops["operational"])
+
+    def test_a_descope_without_replacement_shows_descoped_and_no_drop_target(self):
+        ident = self.write(self.TWO)
+        code, payload = self.descope(ident, replaced_by=None)
+        self.assertEqual(code, 0, payload)
+        _, shown = self.dispatch("show", granular_module, spec=str(ident), task=["1.1", "1.2"],
+                                 full=False, section=None, line=None, grep=None)
+        old, live = shown["tasks"]
+        self.assertTrue(old["descoped"])
+        self.assertIsNone(old["dropped"])
+        self.assertFalse(live["descoped"])
+
     def test_replaced_by_without_descope_is_refused(self):
         ident = self.write(self.TWO)
         code, payload = self.dispatch("task", task_module, spec=str(ident), check="1.1",
@@ -213,11 +242,50 @@ class DescopeReplacedBy(Workspace):
         self.assertIn("sp-files-annotation", self.codes(live))
 
 
+class CheckWithoutFiles(Workspace):
+    def check(self, ident: int, task: str):
+        return self.dispatch("task", task_module, spec=str(ident), check=task, uncheck=None,
+                             block=None, descope=None, reason=None, subject=None, commit=None,
+                             replaced_by=None)
+
+    def test_a_task_with_no_files_is_ticked_and_warned(self):
+        ident = self.write("### 1. A\n\n- [ ] 1.1 Bare\n      verify: true\n"
+                           "- [ ] 1.2 Empty\n      files: []\n      verify: true\n")
+        for task in ("1.1", "1.2"):
+            code, payload = self.check(ident, task)
+            self.assertEqual(code, 0, payload)
+            self.assertEqual([w["code"] for w in payload["warnings"]], ["sp-task-no-files"])
+            self.assertIn("--replaced-by", payload["warnings"][0]["remedy"])
+        self.assertIn("- [x] 1.1 Bare", self.backend.docs[ident][1])
+
+    def test_declared_or_operational_files_carry_no_warning(self):
+        ident = self.write("### 1. A\n\n- [ ] 1.1 Code\n      files: a.py\n      verify: true\n"
+                           "- [ ] 1.2 Ops\n      files: (operational)\n      verify: true\n")
+        for task in ("1.1", "1.2"):
+            code, payload = self.check(ident, task)
+            self.assertEqual(code, 0, payload)
+            self.assertEqual(payload["warnings"], [])
+
+
 class VerifierBody(unittest.TestCase):
     def test_check_two_carries_the_dropped_rule(self):
         text = (pathlib.Path(__file__).resolve().parents[1] / "agents" / "spec-verifier.md").read_text()
         self.assertIn("(dropped →", text)
         self.assertIn('"dropped"', text)
+
+    def test_an_operational_replacement_anchors_the_dropped_task(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        verifier = (root / "agents" / "spec-verifier.md").read_text()
+        self.assertIn('or is itself `"operational": true`', verifier)
+        doctrine = (root / "references" / "specs-develop" / "artifacts.md").read_text()
+        self.assertIn("is checked and\n`(operational)`", doctrine)
+
+    def test_a_descoped_task_with_no_replacement_owes_no_sha(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        verifier = (root / "agents" / "spec-verifier.md").read_text()
+        self.assertIn('`"descoped": true` with `"dropped": null`', verifier)
+        doctrine = (root / "references" / "specs-develop" / "artifacts.md").read_text()
+        self.assertIn('`"descoped": true`', doctrine)
 
 
 if __name__ == "__main__":

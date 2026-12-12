@@ -598,6 +598,29 @@ class TasksAreAppendOnlyAfterApproval(_Workspace):
                 code, obj = self.rewrite(new)
                 self.assertEqual((code, obj["code"]), (2, "sp-tasks-frozen"))
 
+    def test_a_task_with_a_lost_accent_already_stored_does_not_block_an_append(self):
+        """689 — the garbled task is carried back byte for byte; only the new line is read."""
+        garbled = APPROVED_SPEC.replace("2.1 Aberta", "2.1 corre??o do su?te")
+        self.write_spec(garbled)
+        tasks = self.run_section(heading="Tasks")[1]["body"]
+        code, obj = self.run_section(heading="Tasks", write=True,
+                                     stdin=tasks + "\n- [ ] 2.2 Nova\n")
+        self.assertEqual(code, 0, obj)
+        code, obj = self.run_section(heading="Tasks", write=True,
+                                     stdin=tasks + "\n- [ ] 2.3 descri??o do n?o\n")
+        self.assertEqual((code, obj["code"]), (2, "sp-write-mojibake"), obj)
+
+    def test_duplicate_ids_are_compared_by_occurrence(self):
+        dup = APPROVED_SPEC.replace("- [x] 1.1 Feita\n", "- [x] 1.1 Feita\n- [x] 1.1 Outra\n")
+        self.write_spec(dup)
+        tasks = self.run_section(heading="Tasks")[1]["body"]
+        code, obj = self.run_section(heading="Tasks", write=True, stdin=tasks + "\n- [ ] 2.2 Nova\n")
+        self.assertEqual(code, 0, obj)
+        tasks = self.run_section(heading="Tasks")[1]["body"]
+        code, obj = self.run_section(heading="Tasks", write=True,
+                                     stdin=tasks.replace("1.1 Outra", "1.1 Mudada"))
+        self.assertEqual((code, obj["code"], obj["tasks"]), (2, "sp-tasks-frozen", ["1.1"]))
+
     def test_a_refusal_writes_nothing(self):
         self.rewrite(self.BASE.replace("- [x] 1.1 Feita\n\n", ""))
         self.assertIn("1.1 Feita", self.run_section(heading="Tasks")[1]["body"])

@@ -10,7 +10,8 @@
         "--only",
         "specs,git,components"
       ],
-      "enabled": true
+      "enabled": true,
+      "protocol": "legacy"
     }
   },
   "experimental": {

@@ -28,6 +28,20 @@ def merge_text(text, extras=EXTRAS):
     return mcpfiles.merged(mcpfiles.OPENCODE, text, ARGV, extras)
 
 
+class TheOpencodeEntry(unittest.TestCase):
+    """OpenCode 2.2 under `protocol: auto` probes the 2026-07-28 revision and refuses the legacy
+    `initialize` after a late answer; the entry pins `legacy`, the handshake `cq mcp` serves."""
+
+    def test_the_entry_pins_the_legacy_protocol(self):
+        self.assertEqual({"type": "local", "command": ARGV, "enabled": True, "protocol": "legacy"},
+                         merge(None)["mcp"]["quenching"])
+
+    def test_an_entry_without_the_key_gets_it_on_the_next_merge(self):
+        old = json.dumps({"mcp": {"quenching": {"type": "local", "command": ARGV,
+                                                "enabled": True}}})
+        self.assertEqual("legacy", merge(old)["mcp"]["quenching"]["protocol"])
+
+
 class TheOpencodeExtras(unittest.TestCase):
     def test_an_empty_file_gets_the_depth_and_both_allows(self):
         doc = merge(None)
