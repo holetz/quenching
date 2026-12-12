@@ -217,7 +217,7 @@ The exit code decides the tone, never the line's presence:
 | Exit | The line | The next-step block |
 | --- | --- | --- |
 | `0` | `<peak> / <budget> (<role>) — <remaining> left` | unchanged — the next stage is an offer |
-| `1` | `<peak> / <budget> (<role>) — <over> over budget` | the `→` line recommends the next stage **in a new session**, with the exact command — `→ /quenching-specs execute 41   — in a new session: this one is over its budget`; a question the command already asks carries that recommendation as option A of its decision sheet, first and marked recommended |
+| `1` | `<peak> / <budget> (<role>) — <over> over budget` | the `→` line recommends the next stage **in a new session**, with the exact command — `→ /quenching-specs execute 41   — in a new session: this one is over its budget`; a question the command already asks carries that recommendation as option A of its decision sheet, first and marked "(Recommended)" |
 | `2` | `Session: unmeasured — <code>` | unchanged — an offer, never a recommendation without a number |
 
 - **The stage end triggers the read; the number decides only the tone.** Nothing stops, nothing is
