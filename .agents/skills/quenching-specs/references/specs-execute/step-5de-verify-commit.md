@@ -54,5 +54,4 @@ e. **Then verify, stage, commit and confirm the spec task as ONE chained operati
    commit already made kept.
 
    **A `verify:` that regenerates files to inspect** (evidence images): run it once, inspect,
-   `git add` without rerunning, record `decision: <task> staged from the passing verify run —
-   <what was inspected>`; it tells the verifier this from a skipped `verify:`.
+   `git add` without rerunning, then `specs_write(verb="discover", spec=<id>, text="decision: <task> staged from the passing verify run — <what was inspected>")`.
