@@ -16,7 +16,7 @@ from quenching.specs.parse.epics import parse_items
 from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, scalar_break
 from quenching.specs.parse.text import split_lines
 from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, CHECKBOX_RE, COMMIT_SHA_RE,
-                                         SUBJECT_RE)
+                                         SUBJECT_RE, verify_pipe_masked)
 
 
 def _find_task(tasks: list[dict], ident: str) -> dict | None:
@@ -222,6 +222,16 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     if not t:
         return _refuse(args, out, "sp-unknown-task", f"no task '{ident}' in {info['id']}",
                        f"error: no task '{ident}' in {info['id']}", task=ident)
+
+    # A `verify:` behind a pipe returns the last stage's exit, so a green tick would rest on a
+    # command whose own exit nobody read (spec 750, commit 397b23e). The tick is refused until
+    # the declaration runs without the pipe or under `pipefail`.
+    masked = verify_pipe_masked(t.get("verify")) if args.check else None
+    if masked:
+        return _refuse(args, out, "sp-verify-pipe-masked",
+                       f"task '{ident}' declares `verify: {t['verify']}` — {masked}",
+                       f"error: task '{ident}' verify: is behind a pipe — {masked}; run it with "
+                       "no pipe or under `set -o pipefail`", task=ident)
 
     replaced_by = (getattr(args, "replaced_by", None) or "").strip()
     if replaced_by:

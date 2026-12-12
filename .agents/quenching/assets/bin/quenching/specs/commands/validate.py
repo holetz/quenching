@@ -26,7 +26,7 @@ from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import (duplicate_headings, gate_report, parse_impact_standards, ready_report,
                                             section_spans, section_state, stray_headings)
 from quenching.specs.parse.tasks import (_annotation, _files_bad_annotation, files_unreadable,
-                                         operational_entries)
+                                         operational_entries, verify_pipe_masked)
 from quenching.specs.schema import (MERGE_ANCHORLESS_STRATEGIES, MERGE_NO_PR_STRATEGIES,
                                     MERGE_STRATEGIES, RECORD_NONE_RE, VERIFICATION_POLICIES,
                                     canonical_headings, load_schema)
@@ -357,6 +357,22 @@ def validate_spec(backend: SpecBackend, s: dict,
                                     entry=entry,
                                     remedy="write `files:` as comma-separated paths, or as one "
                                            "list wrapped whole in `[` `]`"))
+
+    # A `verify:` behind a pipe returns the last stage's exit: the task would be committed
+    # green over a red command (spec 750, commit 397b23e). Open tasks only — a closed task's
+    # verify already ran — and never the archive, which is not rewritten (as in spec 2407).
+    if s["phase"] != "archive":
+        for t in tasks:
+            if t["checked"]:
+                continue
+            why = verify_pipe_masked(t["verify"])
+            if why:
+                out.append(_finding("sp-verify-pipe-masked", "error",
+                                    f"{where}: task {t['id'] or t['index']} declares "
+                                    f"`verify: {t['verify']}` — {why}", spec=spec_id,
+                                    path=where, task=t["id"] or t["index"],
+                                    remedy="run it with no pipe, or start the command with "
+                                           "`set -o pipefail;`"))
 
     # `(operational)` is EXCLUSIVE. The parser hands an operational task on as `files: []`,
     # so a path beside the marker survives here as a mixed declaration: the marker would
