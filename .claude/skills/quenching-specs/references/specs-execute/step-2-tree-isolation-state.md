@@ -70,9 +70,13 @@ else the `base` that `git_read(verb="base")` returned above — the declared
 (`git-flow-collision`, `git-flow-branch-missing`) stops the build before any cut, with the
 payload's `remedy`.
 
-**Not on the base → adopt the current branch, and skip the cut.** `git branch --show-current`
-disagreeing with the resolved base means the human already answered the isolation question at
-checkout. Show the inference on the same line as the confirmation, before stamping —
+**Under the integration flow (`flow: integration`), `releaseBranch` counts as the base** for
+isolation: a checkout standing on it is never adopted and takes the two routes below, cut from the
+resolved base. `record branch` refuses it as `work` (`sp-record-branch-release`).
+
+**Not on the base nor the release branch → adopt the current branch, and skip the cut.**
+`git branch --show-current` disagreeing with both means the human already answered the isolation
+question at checkout. Show the inference on the same line as the confirmation, before stamping —
 `base: main — inferred; this branch was not cut by this command` — and stamp:
 
 ```text
@@ -82,7 +86,7 @@ specs_write(verb="record", spec=<id>, name="branch", fields={"base": "<resolved 
 Never derive `base` from `git merge-base` or `--fork-point`; they answer a commit, not a branch
 name.
 
-**On the base with the work ref alive and unclaimed → take a slot over it, unasked, never a
+**On the base (or release branch) with the work ref alive and unclaimed → take a slot over it, unasked, never a
 second branch.** `git_write(verb="worktree_acquire", branch=<work ref>, base=<base>)`
 switches a free slot (or a new one under `shared.worktreeSlots.max`) to the work ref, links the
 declared shared paths and runs the declared `worktreeSetup` — displayed verbatim, as every cut does —
@@ -92,7 +96,7 @@ inside it. A ref already checked out in a slot returns that slot. **Nothing is s
 `git-worktree-slots-timeout` stop and tell the human the limit was reached — never cut a worktree
 outside the slots.
 
-**On the base branch, with nothing to check out → hand off to `/quenching-git branch`**, which
+**On the base (or release) branch, with nothing to check out → hand off to `/quenching-git branch`**, which
 cuts the worktree from the remote base (its cost stated, `worktreeSetup`, the `branch:` record and
 the branch's `quenching-specs:` marking). It is a worktree by default and asks nothing about the
 form; a plain branch happens only when this run's input asked for one in the human's own words.

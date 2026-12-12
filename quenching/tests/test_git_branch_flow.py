@@ -6,6 +6,7 @@ throwaway repository and a bare `origin`.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import pathlib
@@ -13,10 +14,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from types import SimpleNamespace
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.config import (GitFlowRefusal, declared_flow, infer_base_branch,
                                      infer_release_branch, resolve_flow)
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import fields
+from quenching.specs.commands.output import Emitter
 
 
 def _cfg(**git) -> dict:
@@ -138,6 +145,29 @@ class GitBaseCommand(unittest.TestCase):
         code, out = self._base()
         self.assertEqual(code, 2)
         self.assertEqual(out["code"], "git-flow-collision")
+
+    def _record_work(self, work: str) -> tuple[int, dict]:
+        backend = MemoryBackend()
+        backend.create_spec("plans", "---\ntitle: t\n---\n\n## Problem\n\nP.\n")
+        args = SimpleNamespace(json=True, spec=str(max(backend.docs)), name="branch",
+                               set=["base=develop", f"work={work}"], supersede=None)
+        buf = io.StringIO()
+        with mock.patch.object(fields, "open_backend", lambda _root: (backend, {})), \
+                redirect_stdout(buf):
+            code = fields.cmd_record(args, self.repo, Emitter())
+        return code, json.loads(buf.getvalue())
+
+    def test_record_branch_refuses_the_release_branch_as_work(self):
+        _git(self.repo, "push", "-q", "origin", "main:develop")
+        _git(self.repo, "fetch", "-q", "origin")
+        self._declare(integrationBranch="develop", releaseBranch="main")
+        code, out = self._record_work("main")
+        self.assertEqual((code, out["code"], out["base"]),
+                         (2, "sp-record-branch-release", "develop"))
+        self.assertEqual(self._record_work("plan/1-x")[0], 0)
+
+    def test_record_branch_on_the_trunk_accepts_main(self):
+        self.assertEqual(self._record_work("main")[0], 0)
 
 
 if __name__ == "__main__":
