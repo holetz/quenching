@@ -16,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import time
 
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
@@ -26,6 +27,9 @@ CLAIMS = CLAIM_REFS
 REMOTE_CLAIMS = "refs/quenching/remote-claims/"
 LEASE_FILE = "lease.json"
 SKEW = datetime.timedelta(minutes=2)
+# How long a snapshot is reused: one command reads several times in milliseconds, while a
+# long-lived process (the MCP server) must not freeze the leases and their `at` for its lifetime.
+SNAPSHOT_TTL = 5.0
 # The lease travels to the remote: its commit never carries the user's identity. The allowlist
 # exempts this one address on the claims namespace (`common/identity.py`).
 IDENTITY = {"GIT_AUTHOR_NAME": "quenching", "GIT_AUTHOR_EMAIL": LEASE_EMAIL,
@@ -214,6 +218,7 @@ def new_lease(spec_id: str, holder: str, label: str | None, minutes: int,
 
 
 _SNAPSHOTS: dict[tuple[str, str], dict] = {}
+_TAKEN: dict[tuple[str, str], float] = {}  # monotonic instant each snapshot was stored
 
 
 def existing_machine(root: str) -> str:
@@ -223,13 +228,14 @@ def existing_machine(root: str) -> str:
 
 
 def snapshot(root: str, remote: str = "origin") -> dict:
-    """Every lease, read once per process: `{available, scope, me, at, leases}`.
+    """Every lease, read once per `SNAPSHOT_TTL`: `{available, scope, me, at, leases}`.
 
     One fetch (`--prune`) mirrors `refs/quenching/claims/*` into `refs/quenching/remote-claims/*`
     and the rest is local. A repository that git cannot read answers `available: False` with no
     leases: reading the reservations never fails the caller."""
     key = (os.path.abspath(root), remote)
-    if key in _SNAPSHOTS:
+    taken = _TAKEN.get(key)
+    if key in _SNAPSHOTS and taken is not None and time.monotonic() - taken < SNAPSHOT_TTL:
         return _SNAPSHOTS[key]
     me = existing_machine(root)
     snap = {"available": False, "scope": None, "me": me, "at": now(), "leases": {}}
@@ -251,6 +257,7 @@ def snapshot(root: str, remote: str = "origin") -> dict:
     except ClaimError:
         pass
     _SNAPSHOTS[key] = snap
+    _TAKEN[key] = time.monotonic()
     return snap
 
 

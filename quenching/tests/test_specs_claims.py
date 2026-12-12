@@ -295,6 +295,16 @@ class Snapshot(ClaimFixture):
         self.claim(self.a, "release", "7")
         self.assertIs(snap, claims.snapshot(self.b))
 
+    def test_the_cache_expires_so_a_long_lived_process_sees_fresh_leases(self):
+        self.claim(self.a, "acquire", "7", "--session", "s1")
+        snap = claims.snapshot(self.b)
+        self.assertIs(snap, claims.snapshot(self.b))
+        self.claim(self.a, "release", "7")
+        with mock.patch.object(claims.time, "monotonic", return_value=claims._TAKEN[(os.path.abspath(self.b), "origin")] + claims.SNAPSHOT_TTL + 1):
+            fresh = claims.snapshot(self.b)
+        self.assertIsNot(snap, fresh)
+        self.assertIsNone(claims.reading(fresh, "7"))
+
     def test_a_released_lease_leaves_the_mirror_on_the_next_read(self):
         self.claim(self.a, "acquire", "7", "--session", "s1")
         claims.snapshot(self.b)
