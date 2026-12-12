@@ -172,6 +172,12 @@ class Store:
     def swap(self, spec_id: str, new: str | None, expected: str | None) -> bool:
         """Compare-and-swap the claim ref: True when it moved, False when another writer got
         there first. `new=None` deletes; `expected=None` demands the ref be absent."""
+        try:
+            return self._swap(spec_id, new, expected)
+        finally:
+            invalidate()  # won or lost, the claim refs moved: no cached snapshot is current
+
+    def _swap(self, spec_id: str, new: str | None, expected: str | None) -> bool:
         ref = CLAIMS + str(spec_id)
         if self.scope == "local":
             if new is None:
@@ -219,6 +225,14 @@ def new_lease(spec_id: str, holder: str, label: str | None, minutes: int,
 
 _SNAPSHOTS: dict[tuple[str, str], dict] = {}
 _TAKEN: dict[tuple[str, str], float] = {}  # monotonic instant each snapshot was stored
+
+
+def invalidate() -> None:
+    """Drop every cached snapshot. `Store.swap` calls it on each claim write of this process
+    (acquire, renew, release, take): every root of a repository reads the same remote, so one write
+    makes any key stale. Writes of other processes stay bounded by `SNAPSHOT_TTL`."""
+    _SNAPSHOTS.clear()
+    _TAKEN.clear()
 
 
 def existing_machine(root: str) -> str:
