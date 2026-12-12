@@ -563,6 +563,19 @@ class EolDrift(SlotRepo):
         self.assertEqual(got["fix"], "git rm --cached -r -q . && git reset --hard -q")
         self.assertIn(got["fix"], got["message"])
 
+    def test_a_file_declared_eol_crlf_is_not_drift(self):
+        with open(os.path.join(self.main, ".gitattributes"), "w", encoding="utf-8") as fh:
+            fh.write("*.cmd text eol=crlf\n")
+        _git(self.main, "add", ".gitattributes")
+        _git(self.main, "commit", "-q", "-m", "attributes")
+        self._tracked("a.cmd")
+        self._crlf("a.cmd")
+        self.assertIn("eol=crlf", _git(self.main, "ls-files", "--eol", "a.cmd"))
+        self.assertIsNone(slots.eol_drift(self.main))
+        self._tracked("b.txt")
+        self._crlf("b.txt")
+        self.assertEqual(slots.eol_drift(self.main)["drifted"], 1)
+
     def test_a_matching_working_copy_reports_nothing_and_nothing_is_rewritten(self):
         self._tracked("a.txt")
         self.assertIsNone(slots.eol_drift(self.main))

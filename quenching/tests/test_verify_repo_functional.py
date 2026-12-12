@@ -108,6 +108,23 @@ class LineEndingsNotice(unittest.TestCase):
         self.assertIn("git rm --cached -r -q . && git reset --hard -q", run.stdout)
         self.assertEqual(after, b"one\r\ntwo\r\n")
 
+    def test_a_file_declared_eol_crlf_prints_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for argv in (["init", "-q"], ["config", "core.autocrlf", "false"]):
+                subprocess.run(["git", "-C", str(root), *argv], check=True)
+            (root / ".gitattributes").write_bytes(b"*.cmd text eol=crlf\n")
+            (root / "a.cmd").write_bytes(b"one\ntwo\n")
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+            (root / "a.cmd").write_bytes(b"one\r\ntwo\r\n")
+            listing = subprocess.run(["git", "-C", str(root), "ls-files", "--eol", "a.cmd"],
+                                     capture_output=True, text=True, check=True).stdout
+            self.assertIn("eol=crlf", listing)
+            run = subprocess.run([BASH, "-c", "set -Eeuo pipefail\n" + self.block()], cwd=root,
+                                 capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertNotIn("NOTICE", run.stdout)
+
     def test_a_matching_checkout_prints_nothing(self):
         run, _after = self.run_in_repo(b"one\ntwo\n")
         self.assertEqual(run.returncode, 0, run.stderr)
