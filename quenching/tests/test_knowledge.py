@@ -658,6 +658,19 @@ class SourceAndGlossaryLint(unittest.TestCase):
                 self.assertIn("glossary-order", codes)
                 self.assertIn("glossary-duplicate", codes)
 
+    def test_glossary_order_compares_accented_letters_by_their_base_letter(self):
+        head = ("---\ntype: concept\ntitle: G\ndescription: D\nresource: x\ntimestamp: 2026-01-01\n---\n"
+                "# G\n\n## Terms\n\n")
+        terms = ("acao", "ação", "acaso"), ("epico", "épico", "ffmpeg"), ("indice", "índice", "job")
+        for _plain, accented, following in terms:
+            with self.subTest(term=accented):
+                gl = head + f"- **{accented}** — a.\n- **{following}** — b.\n"
+                self.assertNotIn("glossary-order", self._codes({"glossary.md": gl}))
+        for plain, accented, _following in terms:
+            with self.subTest(duplicate=accented):
+                gl = head + f"- **{plain}** — a.\n- **{accented}** — b.\n"
+                self.assertIn("glossary-duplicate", self._codes({"glossary.md": gl}))
+
     def test_a_long_star_entry_warns(self):
         gl = ("---\ntype: concept\ntitle: G\ndescription: D\nresource: x\ntimestamp: 2026-01-01\n---\n"
               "# G\n\n## Terms\n\n* **Alpha** — " + " ".join(["w"] * 80) + "\n")
