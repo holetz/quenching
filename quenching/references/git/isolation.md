@@ -139,6 +139,12 @@ after the merge — detached at the remote base and re-locked as free under `que
   machine-local `.code-workspace` projects the primary checkout and the active slots for the
   editor.
 
+- With `--spec`, `acquire` reads the spec's `dependsOn` and refuses (exit 2,
+  `git-worktree-open-dependencies`, each dependency listed with its phase) while any is not in
+  `archive`: the worker would start on a base without what the dependency delivers. A human who
+  accepts that passes `--allow-open-deps --reason <text>`; the payload's `openDependencies` carries
+  the reason, `--allow-open-deps` without a reason is refused, and the orchestrator never passes
+  it. Without `--spec`, or with no `dependsOn`, nothing changes.
 - `shared.worktreeSlots.max` (default 12) is a **ceiling**: at it, `acquire` refuses, or with
   `--wait` waits, and a timed-out wait is reported to the human. No worktree is cut past it.
 - At the ceiling, `acquire` takes a held slot only when its branch has a commit of its own in its

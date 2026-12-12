@@ -280,7 +280,8 @@ class Surface(unittest.TestCase):
         flags = {name.removeprefix("git_worktree_"): set(t["inputSchema"]["properties"]) - {"root"}
                  for name, t in tools.items()}
         self.assertEqual(flags["acquire"], {"branch", "base", "wait", "timeout_minutes",
-                                            "session", "no_setup", "spec"})
+                                            "session", "no_setup", "spec",
+                                            "allow_open_deps", "reason"})
         self.assertEqual(flags["add"], {"path", "branch", "base", "remote", "spec", "no_setup"})
         self.assertEqual(flags["retire"], {"path", "branch", "base", "remote", "discard_ignored"})
         self.assertEqual(flags["release"], {"path", "branch", "base"})
