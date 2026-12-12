@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -272,11 +272,20 @@ async function remoteCq(): Promise<Launch | undefined> {
 /**
  * O `cq` da própria árvore quando o alvo é o repositório-fonte do quenching: ali a superfície
  * instalada é gerada da árvore de trabalho (o gate recusa uma instalação vinda de uma release).
+ * Só vale quando esse `cq` é o do checkout do plugin (mesmo arquivo por `realpath`): o layout
+ * sozinho um repositório hostil imita, mas não controla onde o plugin foi instalado.
  */
 export function sourceCq(root: string | undefined): string | undefined {
   if (!root) return undefined
   const file = join(root, "quenching/assets/bin/cq")
-  return existsSync(file) && existsSync(join(root, "quenching/skills")) ? file : undefined
+  if (!existsSync(file) || !existsSync(join(root, "quenching/skills"))) return undefined
+  const own = pluginCq()
+  if (!own) return undefined
+  try {
+    return realpathSync(file) === realpathSync(own) ? file : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** O `cq` local: `QUENCHING_CQ`, o do checkout do plugin, o do PATH. */
