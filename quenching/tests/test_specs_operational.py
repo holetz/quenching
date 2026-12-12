@@ -236,6 +236,18 @@ class Show(Workspace):
         self.assertFalse(row["operational"])
 
 
+    def test_full_returns_the_document_without_html_comments(self):
+        """The template's guidance comment is ~680 tokens of no data; `section` already
+        strips it and `show --full` must not hand it back to every reader."""
+        ident = self.write("### 1. One\n\n- [ ] 1.1 Gate\n      verify: make check\n")
+        code, payload = self.dispatch("show", granular_module, spec=str(ident),
+                                      task=[], full=True)
+        self.assertEqual(code, 0)
+        self.assertNotIn("<!--", payload["document"])
+        self.assertIn("1.1 Gate", payload["document"])
+        self.assertEqual(payload["lines"], len(payload["document"].splitlines()))
+
+
 class Estimate(Workspace):
     def test_an_operational_task_is_out_of_the_unresolved_inputs(self):
         ident = self.write("### 1. One\n\n- [ ] 1.1 Gate\n      files: (operational)\n"

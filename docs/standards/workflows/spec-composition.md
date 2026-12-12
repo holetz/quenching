@@ -117,7 +117,8 @@ The composite's `## Tasks` is the single place an edge lives. The member writes 
   accepted as a no-op: with no single parent there is nothing to move out of, and a spec may belong
   to several composites at once.
 - A member's `epic: <id>` key is **deprecated and ignored**. Derivation never reads it; `validate`
-  reports it once per document as `sp-epic-key-deprecated` (warn) with the remedy "remove the key".
+  reports it once per document as `sp-epic-key-deprecated` (warn) with the remedy "remove the key"; an archived
+  member is never reported, because an archived spec is never rewritten.
   The composite is found from its own items, never from the member.
 
 ## Members in another repository

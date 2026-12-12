@@ -1,7 +1,7 @@
 ---
 type: standard
 title: Spec document contract
-description: The one spec document, its thirteen canonical sections, the phase-scoped explicit-none rule, the parsed Impact sub-heading, the duplicated template and the three-copy record vocabulary, and how to read a v1 plan in /.specs/archive/
+description: The one spec document, its thirteen canonical sections, the phase-scoped explicit-none rule, the parsed Impact sub-heading, the duplicated template and the three-copy record vocabulary, and how to read a v1 plan in the spec store archive
 resource: quenching/assets/specs/templates/spec.md, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/specs/schema.py, quenching/skills/quenching-specs/**
 tags: [workflows, specs, sections, gates, validation]
 timestamp: 2026-08-22
@@ -28,8 +28,9 @@ are superseded by those two and now stand here only as pointers.
 
 **This also supersedes the v1 plan-artifact contract** that this file previously held — three
 artifacts (`proposal.md`, `design.md`, `tasks.md`) plus a `.specs.json` sidecar, gated by
-`applyRequires`. Plans written under that contract still sit in `/.specs/archive/`; §Reading a v1
-plan below is what a reader of those needs.
+`applyRequires`. Plans written under that contract, where a repository still holds them, sit in the `archive/`
+folder of its spec store, read with `cq specs show`; §Reading a v1 plan below is what a reader of
+those needs.
 
 ## One spec is one document
 
@@ -277,9 +278,9 @@ Scaffold content must stay invisible to `has_real_content()`: only headings and 
 any example inside a comment or written as a `<placeholder>`. A literal alphanumeric line in the
 template makes every fresh capture read as authored.
 
-## Reading a v1 plan in `/.specs/archive/`
+## Reading a v1 plan in the spec store archive
 
-`/.specs/archive/**` is **deliberately not migrated** — it is historical and read-only, and churning
+The spec store's `archive/` folder is **deliberately not migrated** — it is historical and read-only, and churning
 it would break every link into it for no gain. So archived work predating v2 still has the old
 shape, and a reader needs its contract:
 

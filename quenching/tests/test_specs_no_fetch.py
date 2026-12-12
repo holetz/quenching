@@ -37,6 +37,11 @@ class NoFetch(unittest.TestCase):
                              capture_output=True, text=True, env=self.env)
         return run.returncode, json.loads(run.stdout or run.stderr)
 
+    def listing(self):
+        run = subprocess.run([sys.executable, str(CQ), "--root", self.repo, "specs", "list",
+                              "--no-fetch", "--json"], capture_output=True, text=True, env=self.env)
+        return run.returncode, json.loads(run.stdout or run.stderr)
+
     def declare_git(self):
         os.makedirs(os.path.join(self.repo, ".claude"))
         with open(os.path.join(self.repo, ".claude", "quenching.json"), "w") as handle:
@@ -76,6 +81,55 @@ class NoFetch(unittest.TestCase):
         code, payload = self.status()
         self.assertEqual(0, code, payload)
         self.assertEqual("Pending only", payload["title"])
+
+    def test_list_refuses_like_status_without_a_local_copy(self):
+        code, payload = self.listing()
+        self.assertEqual(2, code)
+        self.assertEqual("sp-no-local-read", payload["code"])
+        self.assertFalse(os.path.exists(self.log), "gh was called")
+
+    def test_list_names_a_missing_local_ref(self):
+        self.declare_git()
+        code, payload = self.listing()
+        self.assertEqual(2, code)
+        self.assertEqual("sp-no-local-ref", payload["code"])
+
+
+class ListSkipsTheClaimsFetch(unittest.TestCase):
+    def _list(self, *argv):
+        import contextlib
+        import io
+        from unittest import mock
+
+        import _paths  # noqa: F401
+        from quenching.specs import claims
+        from quenching.specs.backends.memory import MemoryBackend
+        from quenching.specs.commands import read as read_module
+        from quenching.specs.commands.cli import DISPATCH, build_parser
+        from quenching.specs.commands.output import Emitter
+
+        backend = MemoryBackend()
+        backend.create_spec("plans", "---\ntitle: A\ndate: 2026-01-01\n---\n\n# A\n\n"
+                            "## Problem\n\nx\n")
+        backend.has_local_ref = lambda: True
+        args = build_parser()[0].parse_args(["list", *argv])
+        buf = io.StringIO()
+        snap = {"available": True, "scope": "remote", "me": "m", "at": claims.now(),
+                "leases": {}}
+        with mock.patch.object(read_module, "open_backend", lambda _root: (backend, {})), \
+                mock.patch.object(claims, "snapshot", return_value=snap) as taken, \
+                contextlib.redirect_stdout(buf):
+            DISPATCH["list"](args, "/nowhere", Emitter())
+        return taken, json.loads(buf.getvalue())
+
+    def test_no_fetch_reads_no_claims(self):
+        taken, payload = self._list("--json", "--no-fetch")
+        taken.assert_not_called()
+        self.assertIsNone(payload["specs"][0]["claim"])
+
+    def test_without_the_flag_the_claims_are_read(self):
+        taken, _ = self._list("--json")
+        taken.assert_called_once()
 
 
 if __name__ == "__main__":

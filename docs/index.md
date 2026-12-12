@@ -114,7 +114,7 @@ destinations by [standards/agents/ephemeral-writes.md](standards/agents/ephemera
 - `external/` = "facts about what **WE CONSUME** (external, background)".
 - `catalog/` = "our **data** / domain".
 - `tutorials/` `how-to/` `documentation/` `project/` = the **reader-facing** quadrants; a published page belongs here, internal team understanding in `concepts/`, a current contract in `standards/`.
-- The **task inbox** lives at `/.specs/backlog/`, **outside** this bundle (quenching-managed).
+- The **task inbox** lives in the spec store (the `quenching` branch, `cq specs list`), **outside** this bundle (quenching-managed).
 - `patterns` **is not a silo** — it dissolves into `standards/architecture/`.
 
 **Resolving a term.** Unfamiliar repo word, acronym, or codename? Look it up in the glossary

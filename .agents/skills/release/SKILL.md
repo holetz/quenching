@@ -143,10 +143,14 @@ githooks refuse any other direct write to the primary.
 QUENCHING_RELEASE=1 git -C <primary checkout from step 1> push origin <primary-branch> <version>
 ```
 Exit **0** on `cq specs release` → the artifacts moved, the bump commit landed on the primary
-branch, the tag points at it. Exit **2** → nothing was bumped; report the refusal's `message`
+branch, the tag points at it. Exit **2** → the verb undoes what it wrote before returning (artifacts restored, a release commit
+not yet published reset with `--soft`), so with `partial: false` nothing was bumped and the tree is back to its entry state; report the refusal's `message`
 plainly — this is recoverable (fix what it names, typically a lockstep already drifted or a checkout
 on the wrong branch, then re-run this same `cq specs release <version>` command by hand from the
-primary branch's checkout) but it is **never retried automatically**. **Done when:** `cq specs
+primary branch's checkout) but it is **never retried automatically**. With `partial: true` the
+undo could not finish (the payload's `rollbackFailures`, or a release `commit` already published or
+no longer HEAD): do **not** say nothing changed and do **not** re-run — report exactly what the
+payload names and stop for the human, since the tree or the primary branch holds a half release. **Done when:** `cq specs
 release` exited 0 and the push succeeded — or the run has stopped naming exactly which step failed.
 
 ### 5. Back-merge, self-check and report

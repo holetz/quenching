@@ -1,6 +1,7 @@
 // /quenching-cache handoff's pure parts: the facts cq printed, the abbreviated conversation,
 // the brief check against quenching's template, and the file `cq specs handoff write` stores.
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
+import { test } from './kit'
 import type { SessionMessage } from 'claude-code'
 
 import { REQUIRED_SECTIONS, assemble, briefPrompt, briefSystem, draftPath, factsSection, fenced, isValidBrief, lastRequest, parseFacts, renderTranscript, userText } from '../hooks/handoff'

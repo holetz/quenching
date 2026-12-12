@@ -218,8 +218,8 @@ A built-in list of unambiguous Python caches applies before the key and cannot b
 `pip-wheel-metadata`, `.cache`, `.ipynb_checkpoints`, `.hypothesis` and `node_modules`, plus the two
 root caches `cq` writes itself, `.quenching/git-base-cache.json` and `.quenching/git-ci-cache.json`, the
 gate's own output at the root — `.quenching/gate/`, where `scripts/verify_repo.sh` rewrites the gate
-record `record.json` on every run, and the logs `.quenching/gate.log` and `.quenching/gate-<id>.log`
-(`.quenching/gate*.log`) — and the per-user bootstrap `cq deploy --write` regenerates, `.quenching/bootstrap/`, so a slot that only
+record `record.json` on every run, the logs `.quenching/gate.log` and `.quenching/gate-<id>.log`
+(`.quenching/gate*.log`) and the exit file a detached gate writes beside them (`.quenching/gate*.exit`) — and the per-user bootstrap `cq deploy --write` regenerates, `.quenching/bootstrap/`, so a slot that only
 holds them is released clean. `build/` and
 `dist/` are deliberately absent because they can hold a file written by hand; a target that
 regenerates them declares them. The key adds to the defaults and never replaces them, so an absent
@@ -429,7 +429,7 @@ lists each leaf with its value and layer.
 | --- | --- | --- | --- |
 | `runAloneUpTo` | `none` · `low` · `medium` · `high` · `xhigh` | `low` | `/quenching-specs orchestrate` and the `orchestrator`: the highest `complexity` (the depth the session computed) that runs without `approved`; it caps depth, it grants nothing and never replaces declared autonomy |
 | `merge` | `policy` · `never` · `dependencies` · `all` | `policy` | the `orchestrator`: `policy` defers to the composite's dated text, `never` merges nothing, `dependencies` only specs with a dependent, `all` every leaf |
-| `maxWorkers` | integer 1-8 | `3` | the `orchestrator`'s parallelism |
+| `maxWorkers` | integer 1-8 | `3` | the `orchestrator`'s and `/quenching-specs autopilot`'s parallelism |
 | `maxLaunches` | integer ≥ 1 | `40` | `/quenching-specs autopilot`, when `--max-launches` is absent |
 | `livenessMinutes` | integer ≥ 1 | `20` | `/quenching-specs autopilot`'s liveness stop |
 | `claimMinutes` | integer ≥ 1 | `45` | `cq specs claim`: how long a build's reservation lives after its last renewal (`spec-claims.md`) |

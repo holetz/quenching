@@ -69,7 +69,7 @@ class Generated(unittest.TestCase):
         self.assertEqual(sorted(bootstrap.FILES), manifest["bootstrap"])
         self.assertFalse([rel for rel in manifest["files"] if rel.startswith(".quenching/")])
 
-    def test_a_clone_without_them_is_not_drift_and_a_stale_copy_is(self):
+    def test_a_clone_without_them_is_not_drift_and_a_stale_copy_only_warns(self):
         self.deploy("--write", "--harness", "claude")
         for rel in bootstrap.FILES:
             (self.target / rel).unlink()
@@ -78,10 +78,13 @@ class Generated(unittest.TestCase):
         self.deploy("--write")
         (self.target / bootstrap.SCRIPT).write_text("# stale\n", encoding="utf-8")
         code, payload = self.deploy("--check")
-        self.assertEqual(1, code)
-        self.assertEqual([{"path": bootstrap.SCRIPT, "change": "update"}], payload["changes"])
+        self.assertEqual(0, code, payload["changes"])
+        self.assertEqual([], payload["changes"])
+        self.assertTrue(any(bootstrap.SCRIPT in line for line in payload["warnings"]), payload["warnings"])
         self.assertEqual(0, self.deploy("--write")[0])
-        self.assertEqual(0, self.deploy("--check")[0])
+        code, payload = self.deploy("--check")
+        self.assertEqual(0, code)
+        self.assertFalse(any(bootstrap.SCRIPT in line for line in payload["warnings"]))
 
     def test_the_vscode_flag_follows_the_declared_projection(self):
         config = self.target / ".agents/quenching.json"

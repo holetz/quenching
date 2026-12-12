@@ -145,9 +145,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   point, `.agents/quenching/assets/bin/cq`, replacing the self-contained scripts each pillar
   used to ship separately.
 - [**Decision sheet**](/quenching/references/specs-develop/questions.md) — the
-  default form of every question put to the human: a reply-format line (`D1 A · D2 B …`), one
-  `### D<n>` per independent decision with options `A (recommended)` / `B` / `C`, each with its
-  consequence, and a closing block of fixes made unless vetoed. It ends the turn.
+  form of every question put to the human: one `D<n>` per independent decision, each option with its
+  impact and option A recommended, asked through the client's question tool after the context, or in
+  prose (`D1 A · D2 B …`) where there is none.
 - [**Declared root / resolved root**](standards/architecture/spec-backend.md) — the pair the shared
   layer of `cq specs` must never confuse.
 - [**Declared-reading estimate**](standards/automation/context-discipline.md) — the section-level UTF-8 byte heuristic compared with the worker budget, with unresolved inputs and exclusions, never measured usage or proof that a build fits.

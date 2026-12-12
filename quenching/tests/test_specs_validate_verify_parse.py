@@ -39,6 +39,16 @@ class VerifyParse(unittest.TestCase):
         self.assertEqual(_findings('- [x] 1.1 Prova\n      files: []\n'
                                    '      verify: echo "`"\n'), [])
 
+    def test_an_archived_spec_is_not_judged(self):
+        doc = (capture_form().replace("<SLUG>", "alpha").replace("<TITLE>", "Alpha")
+               .replace("<DATE>", "2026-01-01").replace("<VERIFICATION>", "per-task"))
+        doc += ("\n## Tasks\n\n### 1. Build\n\n- [ ] 1.1 Prova\n      files: []\n"
+                '      verify: echo "`"\n')
+        b = MemoryBackend()
+        b.create_spec("archive", doc)
+        found = [f for f in validate_spec(b, b.list_specs()[0]) if f["code"] == CODE]
+        self.assertEqual(found, [])
+
 
 if __name__ == "__main__":
     unittest.main()
