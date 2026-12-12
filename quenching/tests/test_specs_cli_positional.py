@@ -149,3 +149,20 @@ class OneShapeForTheId(unittest.TestCase):
     def test_a_verb_without_the_id_is_left_as_given(self):
         self.assertEqual(folded("list", "--phase", "plans").phase, "plans")
         self.assertEqual(folded("link", "add", "1", "2").spec, "2")
+
+
+class IdWithSeveralPositionals(unittest.TestCase):
+    """`discover` has two positionals (id, text): a conflicting id still refuses, and a lone
+    positional beside `--spec` is the text, never a second id."""
+
+    def test_two_different_ids_refuse_when_every_slot_is_given(self):
+        with self.assertRaises(SystemExit):
+            folded("discover", "5", "finding", "--spec", "6")
+
+    def test_equal_ids_count_once(self):
+        args = folded("discover", "5", "finding", "--spec", "5")
+        self.assertEqual((args.spec, args.text), ("5", "finding"))
+
+    def test_a_lone_positional_beside_the_flag_is_the_text(self):
+        args = folded("discover", "finding", "--spec", "6")
+        self.assertEqual((args.spec, args.text), ("6", "finding"))
