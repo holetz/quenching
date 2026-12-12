@@ -382,7 +382,10 @@ no frontmatter hook.
 `--force-with-lease` (git lets the force win), `--mirror` (git force-updates every ref it pushes), or
 a refspec starting with `+`, each also as an abbreviation git may resolve to it (`--for`/`--forc`
 for `--force`, `--m` up to `--mirro` for `--mirror`) — while a branch deletion (`--delete`, a `:x` refspec) and
-`--force-with-lease` alone pass; `gh pr merge --admin`, also as `--admin=<value>` unless the
+`--force-with-lease` alone pass; the creation of a push-mirrored remote, which makes a plain `git push` force every
+ref (`git remote add --mirror` or `--mirror=push`, `git config remote.<x>.mirror true`; `--mirror=fetch`,
+`git clone --mirror` and `mirror false` pass), without reading any configuration at `git push` — a mirrored
+remote that already exists in `.git/config` goes unseen; `gh pr merge --admin`, also as `--admin=<value>` unless the
 value is one gh reads as false; and, in the integration flow, `gh pr create --base <release>` from any branch
 but the integration one. It **warns** on a raw `gh pr merge`, a branch created outside
 `shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
