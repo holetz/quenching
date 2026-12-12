@@ -312,6 +312,9 @@ const run = ($: Dollar, args: string) => $.command.run({ command: 'quenching-cac
 const handoff = ($: Dollar, focus = '') => run($, `handoff ${focus}`.trim())
 // lets fire-and-forget promises (fill, copy) settle on the kit's real event loop
 const w8 = () => new Promise(r => (globalThis as unknown as { setTimeout: (f: (v: unknown) => void, ms: number) => void }).setTimeout(r, 20))
+// The kit's 5 s test timeout is wall-clock and `settle` waits on real timers five times, so a host
+// loaded by parallel gates can run past it; the tests that call `settle` get this ceiling instead.
+const SETTLE_TIMEOUT = 60_000
 // runs out the clear retries (0, 0.5, 1.5, 3 s) on the test clock
 async function settle(h: { clock: { advance: (ms: number) => Promise<unknown> } }) {
   for (const ms of [1, 500, 1_500, 3_000, 1]) {
@@ -356,7 +359,7 @@ test('handoff: it clears to a fresh chat and puts cq\'s prompt in its box, unsen
   await expectBar($, WAITING)
 })
 
-test('handoff: /clear refused at first is retried; refused every time, the line goes to the clipboard', async ($, on) => {
+test('handoff: /clear refused at first is retried; refused every time, the line goes to the clipboard', { timeoutMs: SETTLE_TIMEOUT }, async ($, on) => {
   const h = handoffEngine(on, { clearRefusals: 99 })
   await start($, 'terminal')
   await handoff($)
@@ -384,7 +387,7 @@ test('handoff: a reply without the required sections is not used as a brief', as
   expect(h.calls.notices[0]).toContain("Facts only: Haiku's reply had none of the required sections.")
 })
 
-test('handoff: a refused write is reported with its code, and nothing is cleared', async ($, on) => {
+test('handoff: a refused write is reported with its code, and nothing is cleared', { timeoutMs: SETTLE_TIMEOUT }, async ($, on) => {
   const h = handoffEngine(on, { writeExit: 2 })
   await start($, 'terminal')
   const r = await handoff($)
