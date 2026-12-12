@@ -583,8 +583,9 @@ bodies read), never by a copy of the values.
   (commit on a branch there, detach, `cq git worktree acquire`), and `cq git stale` marks it
   `harness: "opencode"`, so the cleanup collects it once clean and merged. The slot flow
   never calls that tool: it cuts through `cq git worktree acquire`.
-- **The shell hook** (`shell.hook("create.before")`) exports `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` so
-  `core.hooksPath` reaches the shipped githooks in a clone that never activated them, and caps `timeout`.
+- **The shell hook** (`shell.hook("create.before")`) caps `timeout`. It sets no `GIT_CONFIG_*`: the
+  shipped githooks run the open repository's launcher, so only a `core.hooksPath` the clone itself
+  declared activates them.
 - **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
   linked-worktree session; `session.instructions.entry.put` carries the spec pointer and the deploy and
   gate pendings; the `compaction` hook writes the pointer again.

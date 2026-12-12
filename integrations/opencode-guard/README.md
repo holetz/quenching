@@ -16,7 +16,7 @@ those hooks, so this plugin applies the same rules **in process**, through the V
 | an edit in the primary checkout from a linked worktree session | `guard-edits.py` + the `quenching-primary` marker | `session.update({permissions})` once per session, and the same check in process |
 | the spec the session is building | `spec-pointer.py` | `session.instructions.entry.put`, rewritten when the session compacts |
 | deploy and gate left pending | `pending.py` | an instruction entry that clears when the command runs |
-| the shipped githooks not activated in this clone | `warn-hooks-inactive.py` | `shell.hook("create.before")` sets `GIT_CONFIG_*` so `core.hooksPath` points at them |
+| the shipped githooks not activated in this clone | `warn-hooks-inactive.py` | nothing: the plugin never sets `core.hooksPath` (the hooks run the open repository's launcher); only a `core.hooksPath` the clone declared activates them |
 | a shell with no timeout | — | `shell.hook("create.before")` caps `timeout` (10 minutes; the `maxTimeoutMs` option changes it) |
 
 The values (patterns, branches, the agent list, the generated surface) are never copied here: the
