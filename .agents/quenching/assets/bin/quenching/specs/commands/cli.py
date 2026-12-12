@@ -759,7 +759,7 @@ def _force_utf8_output() -> None:
 def main(argv: list[str]) -> int:
     _force_utf8_output()
     parser, sub = build_parser()
-    args = parser.parse_args(fold_option(argv, parser, _id_first(sub), "--spec"))
+    args = parser.parse_args(fold_option(argv, parser, _id_first(sub), "--spec", r"\d+"))
     if args.version:
         print(f"cq specs {VERSION}")
         return OK
