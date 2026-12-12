@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -380,6 +381,13 @@ class Recents(CentralCase):
         patch.start()
         self.addCleanup(patch.stop)
         serve_mod.registry.save({"schemaVersion": 1, "projects": self.projects})
+        # A warming thread that outlives the cleanup must never fall through to the real `gh`:
+        # the table is this test's own and `_BACKEND_CACHE.clear()` does not empty it.
+        held = dict(backends_mod._BACKEND_CACHE)
+        patch = mock.patch.object(portal_mod, "open_backend",
+                                  lambda root: (held.get(root), {}))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def central_of(self, warm=0):
         self.central = serve_mod.Central(portal_mod, worktrees_mod.list_worktrees, self.projects,
@@ -466,12 +474,14 @@ class Recents(CentralCase):
         central = self.central_of(warm=1)
         stop = central.start_warming(refresh=0.01)
         try:
-            for _ in range(200):
-                if central.portals["alpha"]._cache:
-                    break
+            deadline = time.monotonic() + 10
+            while not central.portals["alpha"]._cache and time.monotonic() < deadline:
                 threading.Event().wait(0.01)
         finally:
             stop.set()
+            for thread in threading.enumerate():
+                if thread.name == "portal-warm":
+                    thread.join(5)
         self.assertIsNotNone(central.portals["alpha"]._cache)
         self.assertIsNone(central.portals["beta b"]._cache)
 
