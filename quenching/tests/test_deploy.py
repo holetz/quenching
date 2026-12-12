@@ -171,6 +171,24 @@ class Deploy(unittest.TestCase):
         self.git("-c", "user.email=dev@example.org", "commit", "-q", "-m", "inside")
         self.assertEqual("dev@example.org", self.git("log", "-1", "--format=%ae").strip())
 
+    def test_a_custom_hooks_path_that_delegates_to_the_identity_hooks_does_not_warn(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
+        config["shared"]["gitIdentity"] = {"allowedEmails": ["dev@example.org"]}
+        self.write(".agents/quenching.json", json.dumps(config))
+        self.git("config", "core.hooksPath", "own/hooks")
+
+        def identity_warnings():
+            return [w for w in self.run_deploy("--modules", "core", "--check")[1]["warnings"]
+                    if "gitIdentity" in w]
+
+        self.write("own/hooks/pre-commit", "#!/bin/sh\nexec \"$ROOT/.agents/quenching/assets/githooks/pre-commit\"\n")
+        self.assertEqual(1, len(identity_warnings()))  # no pre-push yet
+        self.write("own/hooks/pre-push", "#!/bin/sh\necho nothing\n")
+        self.assertEqual(1, len(identity_warnings()))  # pre-push does not delegate
+        self.write("own/hooks/pre-push", "#!/bin/sh\ncq git identity --pre-push --remote \"$1\"\n")
+        self.assertEqual([], identity_warnings())
+
     def test_the_branch_protection_hooks_ship_and_refuse_when_the_key_is_on(self):
         self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
         self.assertTrue((self.target / ".agents/quenching/assets/hooks/protect-branches.py").is_file())
