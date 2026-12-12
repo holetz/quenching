@@ -436,7 +436,7 @@ it: it reads the machine's transcripts, and the doctor and the gate stay determi
 ## The verifier
 
 `cq components` is this front's verifier, the peer of `cq knowledge` for `/docs/` and `cq specs` for
-`/.specs/`. Same contract: `--json` on every subcommand, exit **0** ok · **1** findings · **2**
+the spec store. Same contract: `--json` on every subcommand, exit **0** ok · **1** findings · **2**
 refusal, errors setting the exit code and warnings never doing so.
 
 | Subcommand | Decides |

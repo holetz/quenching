@@ -367,6 +367,64 @@ class CmdReleaseCommit(Lockstep):
         self.assertEqual(self.git("rev-parse", "HEAD"), head)
         self.assertEqual(self.git("tag"), "")
 
+    def _release_payload(self):
+        from quenching.specs.commands.output import Emitter
+        from quenching.specs.commands.release import cmd_release
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                code = cmd_release(argparse.Namespace(new_version="9.10.0", json=True),
+                                   self.tmp, Emitter())
+        finally:
+            os.chdir(cwd)
+        return code, json.loads(buf.getvalue())
+
+    def test_a_refused_generator_restores_the_entry_state(self):
+        self.install_deploy_stub(manifest=True, body="raise SystemExit(3)\n")
+        changelog = read_text(os.path.join(self.tmp, "CHANGELOG.md"))
+        before = self.git("status", "--porcelain")
+        code, payload = self._release_payload()
+        self.assertEqual((code, payload["code"], payload["partial"]),
+                         (2, "sp-release-regenerate-failed", False), payload)
+        self.assertEqual(self.git("status", "--porcelain"), before)
+        self.assertEqual(read_text(os.path.join(self.tmp, "CHANGELOG.md")), changelog)
+        self.assertEqual(read_text(os.path.join(self.tmp, "quenching/VERSION")).strip(), "9.9.9")
+        # the documented recovery works: a second run is not refused as dirty or "already at"
+        self.assertEqual(self.release_stubbed_ok(), 0)
+
+    def release_stubbed_ok(self):
+        write_text(os.path.join(self.tmp, "quenching/assets/bin/cq"), "pass\n")
+        self.git("add", "quenching/assets/bin/cq")
+        self.git("commit", "-q", "-m", "fix stub")
+        return self.release()
+
+    def test_a_failing_tag_undoes_the_unpublished_release_commit(self):
+        self.install_deploy_stub(manifest=False)
+        self.git("tag", "-a", "9.10.0", "-m", "preexisting")  # makes `git tag` refuse
+        changelog = read_text(os.path.join(self.tmp, "CHANGELOG.md"))
+        head = self.git("rev-parse", "HEAD")
+        code, payload = self._release_payload()
+        self.assertEqual((code, payload["code"], payload["step"], payload["partial"]),
+                         (2, "sp-release-git-failed", "tag", False), payload)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(read_text(os.path.join(self.tmp, "CHANGELOG.md")), changelog)
+        self.assertEqual(self.git("status", "--porcelain"), " M CHANGELOG.md\n")
+        self.assertEqual(read_text(os.path.join(self.tmp, "quenching/VERSION")).strip(), "9.9.9")
+
+    def test_a_failing_tag_on_a_published_commit_reports_partial(self):
+        self.install_deploy_stub(manifest=False)
+        self.git("tag", "-a", "9.10.0", "-m", "preexisting")
+        # a pre-push stand-in: any remote branch containing the new commit marks it published
+        hook = os.path.join(self.tmp, ".git", "hooks", "post-commit")
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        write_text(hook, "#!/bin/sh\ngit update-ref refs/remotes/origin/main HEAD\n")
+        os.chmod(hook, 0o755)
+        code, payload = self._release_payload()
+        self.assertEqual((code, payload["partial"]), (2, True), payload)
+        self.assertEqual(self.git("rev-parse", "HEAD").strip(), payload["commit"])
+
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
