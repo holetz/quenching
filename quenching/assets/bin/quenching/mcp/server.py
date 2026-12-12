@@ -272,6 +272,7 @@ def serve(root: str, surface, stdin=None, stdout=None) -> int:
             try:
                 reply = json.loads(line)
             except ValueError:
+                pending.append(line)  # the loop answers it with a parse error, in its turn
                 continue
             if isinstance(reply, dict) and reply.get("id") == request_id:
                 result = reply.get("result")
