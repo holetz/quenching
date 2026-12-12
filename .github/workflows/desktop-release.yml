@@ -170,7 +170,7 @@ jobs:
           $installer = (Get-ChildItem out/*-setup.exe).FullName
           $portable = (Get-ChildItem out/*-portable.zip).FullName
           ./integrations/quenching-desktop/scripts/prove-no-admin.ps1 -Installer $installer -Portable $portable
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.platform }}
           path: out/
@@ -196,7 +196,7 @@ jobs:
             --version "$VERSION" --repo "$GITHUB_REPOSITORY" \
             --notes "quenching $VERSION — see CHANGELOG.md."
           ls -la dist
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ needs.plan.outputs.version }}
           path: dist/
