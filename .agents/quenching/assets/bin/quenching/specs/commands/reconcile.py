@@ -62,10 +62,11 @@ def _release_path(root: str, path: str, base: str | None, remote: str,
 
 
 def _release_archived_holders(backend, root: str, remote: str, write: bool) -> dict:
-    """`{released}`: one row per held slot whose holder spec is already in `archive` — the spec
+    """`{released, kept}`: one row per held slot whose holder spec is already in `archive` — the spec
     archived before this run, so no row of the archive loop gave its slot back. Only a slot that
     `slots.reclaim_evidence` (the evidence `cq git stale` uses) finds eligible is released;
-    `would-release` without `--write`, `kept` with the blockers otherwise."""
+    `would-release` without `--write`, `released` once given back. A slot that stays held lands
+    under `kept` with its blockers, never under `released`."""
     from quenching.common.config import load_config
     from quenching.git import slots
     from quenching.git.ignored import declared_regenerable
@@ -74,11 +75,11 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
             if s["state"] == "held" and os.path.isdir(s["path"])]
     ids = sorted({h["spec"] for s in held if (h := s["holder"]) and h["spec"].isdigit()})
     if not ids:
-        return {"released": []}
+        return {"released": [], "kept": []}
     try:
         infos = backend.read_specs(ids)
     except Exception:  # an unreadable holder is never taken for archived
-        return {"released": []}
+        return {"released": [], "kept": []}
     rules = declared_regenerable(load_config(root))
     rows = []
     for slot in held:
@@ -105,7 +106,8 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
             if not got["released"]:
                 row["blockers"] = [got["message"] or "release refused"]
         rows.append(row)
-    return {"released": rows}
+    return {"released": [r for r in rows if r["action"] != "kept"],
+            "kept": [r for r in rows if r["action"] == "kept"]}
 
 
 def _terminal(info: dict | None) -> bool:
@@ -193,7 +195,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     for lease in leases["released"]:
         human += f"\n  {lease['action']:<13} claim {lease['spec']}" + \
             (f"  ({lease['why']})" if lease["why"] else "")
-    for slot in archived_slots["released"]:
+    for slot in archived_slots["released"] + archived_slots["kept"]:
         human += f"\n  {slot['action']:<13} slot {slot['slot']} of {slot['spec']}" + \
             (f"  ({', '.join(slot['blockers'])})" if slot["blockers"] else "")
     out.emit(args.json, payload, human)
