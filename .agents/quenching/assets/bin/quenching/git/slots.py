@@ -28,7 +28,7 @@ from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
 from quenching.common.output import FINDINGS, emit, refuse
 from quenching.common.paths import native_path
-from quenching.common.sessionid import NONE, current_session
+from quenching.common.identity import NONE, current_session
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)

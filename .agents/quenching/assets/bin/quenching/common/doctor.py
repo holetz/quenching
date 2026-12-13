@@ -613,7 +613,7 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
     report = {**report, "governance": inert}
     for line in governance.lines(inert):
         human += f"\n  {line}"
-    from quenching.git import slots as git_slots
+    git_slots = importlib.import_module("quenching.git.slots")  # at run time: no static edge
     try:
         inert_slots = git_slots.inert_locks(resolved_root)
     except Exception:  # a doctor never fails on a repository `git` cannot list

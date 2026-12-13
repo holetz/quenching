@@ -5,9 +5,6 @@ writes the lock, and `guard-edits.py` reads it as the deployment does (a process
 The unit tests wrote the lock by hand and so missed a lock that named `-`."""
 from __future__ import annotations
 
-import argparse
-import contextlib
-import io
 import json
 import os
 import pathlib
@@ -18,7 +15,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import
-from quenching.common import sessionid
+from quenching.common import identity as sessionid
 from quenching.git import slots
 from quenching.mcp import cli as mcp_cli, server
 from quenching.specs import claims
