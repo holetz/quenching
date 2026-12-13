@@ -401,6 +401,8 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 # The previous spec's handoff goes to the primary checkout, never left for the
                 # next spec and never discarded.
                 slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
+                slot["workarea"] = _move_workarea(slot["path"], view["primary"],
+                                                  slot["holder"].get("spec"))
                 slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
     return None, False, failure
@@ -592,21 +594,77 @@ def acquire(args) -> int:
 COLLECTED = (".quenching/handoff",)
 
 
-def _collected(entry: str) -> bool:
-    """An ignored entry `release` carries to the primary checkout instead of refusing on."""
+def _area_names(root: str) -> tuple[str, ...]:
+    """The work-area folders a slot may carry, repo-relative with `/`: the legacy `.quenching` and
+    the declared `shared.workArea`. A declared area that is a link is never listed by
+    `ignored_entries`, so only a real directory in the slot ever matches."""
+    from quenching.common import workarea
+
+    declared = workarea.declared(namespace(load_config(root), "shared"))
+    names = [workarea.LEGACY]
+    if declared and declared.replace(os.sep, "/") not in names:
+        names.append(declared.replace(os.sep, "/"))
+    return tuple(names)
+
+
+def _collected(entry: str, areas: tuple[str, ...] = ()) -> bool:
+    """An ignored entry `release` carries to the primary checkout instead of refusing on: the
+    handoffs, and — given `areas` — the slot's work-area content."""
     entry = entry.replace(os.sep, "/")
-    return any(entry == c or entry.startswith(c + "/") for c in COLLECTED)
+    return any(entry == c or entry.startswith(c + "/")
+               for c in COLLECTED + tuple(areas))
 
 
 def _ignored_left(path: str, primary: str) -> list[str] | None:
     """The ignored entries in `path` that neither the built-in caches nor
-    `shared.regenerablePaths` cover and that `release` does not carry over; `None` when the
-    inspection fails."""
+    `shared.regenerablePaths` cover and that `release` does not carry over (the handoffs and the
+    work area, `_move_workarea`); `None` when the inspection fails."""
     ignored = ignored_entries(path)
     if ignored is None:
         return None
     rules = declared_regenerable(load_config(primary))
-    return [e for e in undeclared(path, ignored, rules) if not _collected(e)]
+    areas = _area_names(primary)
+    return [e for e in undeclared(path, ignored, rules) if not _collected(e, areas)]
+
+
+def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
+    """Move the slot's unrecognized work-area files to
+    `<primary area>/slots/slot-<n>-<spec>-<stamp>/<path inside the area>`; nothing is deleted and
+    nothing already there is overwritten. Regenerable content stays where it is. The primary's
+    area is the declared one (in the primary checkout) or the legacy `.quenching/`."""
+    from quenching.common import workarea
+
+    ignored = ignored_entries(path)
+    if ignored is None:
+        return []
+    config = load_config(primary)
+    rules = declared_regenerable(config)
+    areas = _area_names(primary)
+    unrecognized = [e for e in undeclared(path, ignored, rules)
+                    if not _collected(e) and _collected(e, areas)]
+    if not unrecognized:
+        return []
+    root, _rel, _decl = workarea.area_root(primary, namespace(config, "shared"))
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder = os.path.join(root, "slots", f"{os.path.basename(path)}-{spec or 'nospec'}-{stamp}")
+    moved = []
+    for entry in unrecognized:
+        norm = entry.replace(os.sep, "/").rstrip("/")
+        area = next(a for a in areas if norm == a or norm.startswith(a + "/"))
+        inside = norm[len(area):].lstrip("/") or "."
+        source = os.path.join(path, *norm.split("/"))
+        if os.path.isdir(source) and not _is_link(source) and not os.listdir(source):
+            continue  # an empty directory carries nothing worth keeping
+        target = os.path.join(folder, *inside.split("/"))
+        stem, ext = os.path.splitext(target)
+        n = 1
+        while os.path.lexists(target):
+            target = f"{stem}-{n}{ext}"
+            n += 1
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.move(source, target)
+        moved.append({"from": source, "to": target})
+    return moved
 
 
 def _clear_bootstrap(path: str) -> list[str]:
@@ -726,15 +784,18 @@ def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[s
         blockers.append("unmerged-head")
     dirty = _dirty(path)
     entries = ignored_entries(path)
-    ignored = {"regenerable": [], "unrecognized": []}
+    ignored = {"regenerable": [], "unrecognized": [], "workarea": []}
     if dirty is None or entries is None:
         blockers.append("inspection-failed")
     else:
         if dirty:
             blockers.append("dirty")
         regenerable, unrecognized = classify(path, entries, rules)
+        areas = _area_names(cwd)
         ignored = {"regenerable": regenerable,
-                   "unrecognized": [e for e in unrecognized if not _collected(e)]}
+                   "unrecognized": [e for e in unrecognized if not _collected(e, areas)],
+                   "workarea": [e for e in unrecognized
+                                if _collected(e, areas) and not _collected(e)]}
         if ignored["unrecognized"]:
             blockers.append("ignored-content-unrecognized")
     processes = processes_in(path)
@@ -822,6 +883,8 @@ def release(args) -> int:
                                "slot": slot["n"], "message": f"{path}: {changed}; the slot "
                                "belongs to another holder now and is left as it is"}, args.json)
             payload["handoff"] = _move_handoffs(path, view["primary"])
+            payload["workarea"] = _move_workarea(path, view["primary"],
+                                                 (slot.get("holder") or {}).get("spec"))
             code, _out, err = _git_run(path, *SAFE, "switch", "--detach", base_sha)
             if code != 0:
                 payload["message"] = f"git switch --detach failed in {path}: {err.strip()}"
@@ -836,9 +899,11 @@ def release(args) -> int:
     tip = _commit(cwd, f"refs/heads/{branch}") if branch else None
     if tip and _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0:
         payload["branchDeleted"] = _git_run(cwd, *SAFE, "branch", "-d", "--", branch)[0] == 0
+    moved = payload.get("workarea") or []
     emit(args.json, payload, f"released slot {slot['n']}: {path} detached at {start}"
          + (f"; branch {branch} deleted" if payload["branchDeleted"] else
-            (f"; branch {branch} kept (not merged)" if branch else "")))
+            (f"; branch {branch} kept (not merged)" if branch else ""))
+         + (f"; work area moved to {os.path.dirname(moved[0]['to'])}" if moved else ""))
     return 0
 
 
