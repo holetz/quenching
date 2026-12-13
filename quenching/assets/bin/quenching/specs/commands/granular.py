@@ -20,7 +20,7 @@ from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold
                                         write_handoff_block)
 from quenching.specs.parse.handoff import current_handoff_section, parse_handoff
 from quenching.specs.parse.sections import section_state, stray_headings
-from quenching.specs.parse.tasks import TAIL_RE
+from quenching.specs.parse.tasks import TAIL_RE, parse_tasks, spec_label_tasks
 from quenching.specs.parse.text import body_after_frontmatter, strip_comments
 from quenching.specs.schema import canonical_headings, headings_for_moment, section_guidance
 
@@ -221,6 +221,16 @@ def _refuse_empty_body(args, out: Emitter, empty: list[str]) -> int:
     return 2
 
 
+def _refuse_label_shape(args, out: Emitter, bad: list[dict]) -> int:
+    labels = ", ".join(t["text"].split()[0] for t in bad)
+    msg = (f"## Tasks writes {labels} as a spec-item label in a spec with no member — the item "
+           "gets no id and `next` / `task --check` cannot address it; write each task as "
+           "`<section>.<n> <title>` (1.1, 1.2), or add `— spec: #<id>` to name a member")
+    out.emit(args.json, {"ok": False, "code": "sp-task-label-shape",
+                         "tasks": [t["text"] for t in bad], "message": msg}, f"error: {msg}")
+    return 2
+
+
 def _splice_stream(args, out: Emitter, info: dict, headings: list[str],
                    content: str) -> tuple[str, list[dict]] | int:
     """The text with every streamed section spliced in, or the exit code of a refusal."""
@@ -394,6 +404,8 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         if isinstance(spliced, int):
             return spliced
         new_text, results = spliced
+        if "Tasks" in headings and (bad := spec_label_tasks(parse_tasks(new_text))):
+            return _refuse_label_shape(args, out, bad)
     backend.write_spec(info, new_text)
     # ONE heading answers in the shape it always answered — `heading` and `action`, flat —
     # so no caller written against the singular write has to learn a second reading of it.
