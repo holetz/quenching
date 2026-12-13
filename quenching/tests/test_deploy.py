@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -814,6 +815,32 @@ class Deploy(unittest.TestCase):
                       '    "quenching-spec-verifier": allow\n'
                       '    "quenching-spec-scout": allow\n', text)
         self.assertNotIn("tools:\n  task: false", text)
+
+    def test_no_opencode_agent_may_launch_a_subagent_its_source_does_not_name(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        sources = sorted((REPO_ROOT / "quenching" / "agents").glob("*.md"))
+        self.assertTrue(sources)
+        for source in sources:
+            raw = source.read_text(encoding="utf-8")
+            tools = re.search(r"^tools:\s*(.*)$", raw, re.MULTILINE).group(1)
+            named = re.search(r"\bAgent\(([^)]*)\)", tools)
+            granted = {item.strip() for item in named.group(1).split(",")} if named else set()
+            text = (self.target / ".opencode/agents" / f"quenching-{source.name}").read_text(
+                encoding="utf-8")
+            front = text.split("---", 2)[1]
+            block = re.search(r"^  task:\n((?:    .*\n)+)", front, re.MULTILINE)
+            if named:
+                self.assertIsNotNone(block, source.name)
+                rules = re.findall(r'^    "([^"]+)": (\w+)$', block.group(1), re.MULTILINE)
+                self.assertEqual(("*", "deny"), rules[0], source.name)
+                self.assertEqual(granted, {n for n, mode in rules[1:] if mode == "allow"},
+                                 source.name)
+                self.assertTrue(all(mode == "allow" for _, mode in rules[1:]), source.name)
+            elif re.search(r"\bAgent\b", tools):
+                self.assertIsNone(block, source.name)
+            else:
+                self.assertIsNone(block, source.name)
+                self.assertIn("tools:\n  task: false", front, source.name)
 
     def test_a_harness_that_is_not_selected_writes_no_agents(self):
         self.assertEqual(0, self.run_deploy("--modules", "core", "--harness", "claude",
