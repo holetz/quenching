@@ -139,7 +139,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "shared.worktreeSlots.waitMinutes, 30)")
     sp.add_argument("--session", metavar="ID",
                     help="acquire: the session named in the lock reason (default "
-                         "$OPENCODE_SESSION_ID or $CLAUDE_SESSION_ID)")
+                         "$OPENCODE_SESSION_ID, $CLAUDE_CODE_SESSION_ID or $CLAUDE_SESSION_ID; "
+                         "an MCP tool call must pass it, the server does not inherit it)")
     sp.add_argument("--no-setup", action="store_true",
                     help="acquire/adopt/add: do not run the declared `worktreeSetup` in the "
                          "worktree (it runs by default, once, after the link)")

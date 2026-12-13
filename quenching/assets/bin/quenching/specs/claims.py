@@ -21,6 +21,7 @@ import time
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
 from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL
+from quenching.common.sessionid import NONE, current_session
 from quenching.config.autonomy import coerce as coerce_autonomy
 
 CLAIMS = CLAIM_REFS
@@ -80,8 +81,7 @@ def machine_id(root: str) -> str:
 
 
 def session_id(explicit: str | None = None) -> str:
-    return explicit or os.environ.get("OPENCODE_SESSION_ID") \
-        or os.environ.get("CLAUDE_SESSION_ID") or "-"
+    return current_session(explicit) or NONE
 
 
 def holder_of(machine: str, session: str) -> str:

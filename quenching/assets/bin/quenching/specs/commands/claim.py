@@ -132,7 +132,7 @@ def add_parser(sub, add_json) -> None:
         if action != "list":
             cp.add_argument("claim_id", metavar="ID", help="the spec id")
         cp.add_argument("--remote", default="origin")
-        cp.add_argument("--session", help="the session id (default: OPENCODE_SESSION_ID or "
-                                          "CLAUDE_SESSION_ID)")
+        cp.add_argument("--session", help="the session id (default: OPENCODE_SESSION_ID, "
+                                          "CLAUDE_CODE_SESSION_ID or CLAUDE_SESSION_ID)")
         if action in ("acquire", "take", "renew"):
             cp.add_argument("--label", help="an optional label the user declares; never inferred")

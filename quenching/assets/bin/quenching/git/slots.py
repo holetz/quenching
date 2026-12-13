@@ -28,6 +28,7 @@ from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
 from quenching.common.output import FINDINGS, emit, refuse
 from quenching.common.paths import native_path
+from quenching.common.sessionid import NONE, current_session
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)
@@ -151,10 +152,27 @@ def is_free_lock(reason: str | None) -> bool:
 
 
 def lock_reason(holder: str, session: str | None) -> str:
-    session = session or os.environ.get("OPENCODE_SESSION_ID") \
-        or os.environ.get("CLAUDE_SESSION_ID") or "-"
+    session = current_session(session) or NONE
     date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return REASON_PREFIX + SEP.join((holder, session, socket.gethostname(), date))
+
+
+INERT = ("the lock names no session (`-`), so the guard that denies the primary checkout to the "
+         "session holding a slot is inert for it; pass the session id (`--session <id>`, or the "
+         "`session` argument of the MCP tool) or run where $OPENCODE_SESSION_ID or "
+         "$CLAUDE_CODE_SESSION_ID is set")
+
+
+def inert_locks(cwd: str) -> list[dict]:
+    """The held slots of this host whose lock names no session: the primary-checkout protection
+    has nothing to match there. `{path, spec, date}` each; empty when every holder is named."""
+    host = socket.gethostname()
+    found = []
+    for tree in survey(cwd)["slots"]:
+        who = tree["holder"]
+        if who and who.get("session") == NONE and who.get("host") == host:
+            found.append({"path": tree["path"], "spec": who.get("spec"), "date": who.get("date")})
+    return found
 
 
 def survey(cwd: str) -> dict:
@@ -566,6 +584,8 @@ def acquire(args) -> int:
                "markerRefusal": marker_refusal}
     if stamp:
         payload["branchRecord"] = stamp
+    if (parse_reason(reason) or {}).get("session") == NONE:
+        payload["sessionWarning"] = INERT
     if open_deps:
         payload["openDependencies"] = {"allowed": True, "reason": reason_text,
                                        "dependencies": open_deps}
@@ -587,6 +607,9 @@ def acquire(args) -> int:
                      else f"setup failed (exit {setup['exit']}): {setup['command']}")
     if drift:
         human.append(f"NOTICE line endings: {drift['message']}")
+    if payload.get("sessionWarning"):
+        human.append(f"WARNING {INERT}")
+        print(f"cq: WARNING {INERT}", file=sys.stderr)
     emit(args.json, payload, "\n".join(human))
     return 0 if payload["ok"] else FINDINGS
 
