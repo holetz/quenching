@@ -292,6 +292,8 @@ once in the report, rather than inventing a placeholder.
 
 **A task declares in `files:` only what it edits, never what the deploy regenerates**: the spec-verifier's scope check takes the deploy's mirrors and manifest as implicit when a path under `quenching/` changed, and fails any other path written outside the declared `files:` (including under `files: []`), such as a hand-edited generated file.
 
+**Declare before you commit: every path you change is declared in some task's `files:`.** The verifier compares the branch's changed paths with the union of the tasks' `files:`, so a changelog fragment, an extra test or any file the work touched beyond the plan fails scope and costs a re-spawn. Before the commit, run `git status --porcelain`; a path no task declares is added to the current task's `files:` (or a declaring task is appended) first, never after the verifier — a declaration against an existing commit adds no value but its own cost.
+
 **A task with no `files:` declared** — the line absent, or written `files: []` — is the same rule one
 level down: it produces no diff of its own, so there is no commit to anchor to and no subject or
 commit sha to record. Its chain ends at the spec tick:
