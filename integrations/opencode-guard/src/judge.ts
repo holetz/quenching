@@ -417,13 +417,23 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
 /** `guard-shell`: os vereditos de um comando rodado em `directory`. Sem casamento, nada é lido. */
 export function judgeShell(env: Env, command: string, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }
-  if (!FAST.test(command.replace(CONTINUATION, ""))) return found
-  let tokens: string[]
-  try {
-    tokens = tokensOf(command)
-  } catch {
-    return found
+  if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command)) return found
+  // `\`+CRLF fora de aspas tem duas leituras e o guarda julga as duas: unido (`igncr`) e separado
+  // (bash do Linux: o LF termina o comando). O veredito é o mais restritivo das duas.
+  const readings = command.includes("\\\r\n") ? [false, true] : [false]
+  for (const split of readings) {
+    let tokens: string[]
+    try {
+      tokens = tokensOf(command, split)
+    } catch {
+      continue // uma leitura que não tokeniza deixa a outra de pé
+    }
+    judgeReading(env, tokens, directory, found)
   }
+  return found
+}
+
+function judgeReading(env: Env, tokens: string[], directory: string | null, found: Found): void {
   judgeBackground(tokens, found)
   let where = directory
   for (const raw of segments(tokens)) {
@@ -440,7 +450,6 @@ export function judgeShell(env: Env, command: string, directory: string | null):
     const az = azCall(words)
     if (az) judgeAz(env, az, where, found)
   }
-  return found
 }
 
 // --- co-autoria -------------------------------------------------------------------------------

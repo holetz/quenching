@@ -15,8 +15,12 @@ const PUNCTUATION = new Set(SEPARATORS + "<>")
 const GLOBAL_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
   "--config-env"]
 
-/** O comando sem comentários, corpos de heredoc e continuações de linha. */
-export function stripNoise(command: string): string {
+/**
+ * O comando sem comentários, corpos de heredoc e continuações de linha. `\`+CRLF fora de aspas é
+ * unido por padrão (shell com `igncr`); com `split` é lido como o bash do Linux: o `\` escapa o CR
+ * (espaço) e o LF termina o comando.
+ */
+export function stripNoise(command: string, split = false): string {
   const out: string[] = []
   let quote: string | null = null
   let pending: string[] = []
@@ -28,7 +32,7 @@ export function stripNoise(command: string): string {
       if (command.slice(index + 1, index + 2) === "\n") {
         index += 2
       } else if (command.slice(index + 1, index + 3) === "\r\n") {
-        index += 3
+        index += split && quote === null ? 1 : 3
       } else {
         out.push(command.slice(index, index + 2))
         index += 2
@@ -78,8 +82,8 @@ export function stripNoise(command: string): string {
 }
 
 /** Tokeniza como `shlex` posix com pontuação; lança em aspas abertas (o chamador abre). */
-export function tokensOf(command: string): string[] {
-  const text = stripNoise(command)
+export function tokensOf(command: string, split = false): string[] {
+  const text = stripNoise(command, split)
   const tokens: string[] = []
   let index = 0
   while (index < text.length) {
