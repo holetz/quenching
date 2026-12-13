@@ -197,6 +197,15 @@ class StaleReportsHeldSlots(ReclaimRepo):
                 mock.patch.object(slots, "processes_in", return_value=[]):
             return stale_report(self.main)
 
+    def test_a_parked_holder_without_own_commit_is_labelled_parked_not_archived(self):
+        parked = os.path.realpath(self.held("5", own=False))
+        done = os.path.realpath(self.held("6"))
+        report = self.report({"5": "plans", "6": "archive"})
+        rows = {e["ref"]: e for e in report["manifest"] if e["kind"] == "slot"}
+        self.assertEqual(rows[parked]["status"], "candidate")
+        self.assertEqual(rows[parked]["reasons"], ["parked-holder"])
+        self.assertEqual(rows[done]["reasons"], ["archived-holder"])
+
     def test_an_archived_holder_is_a_slot_candidate_and_a_live_one_is_preserved(self):
         done = os.path.realpath(self.held("7"))
         live = os.path.realpath(self.held("8"))
