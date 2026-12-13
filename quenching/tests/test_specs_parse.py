@@ -339,6 +339,26 @@ class FilesParsing(unittest.TestCase):
                 self.assertEqual(got[0]["verify"], "make t")
                 self.assertEqual(got[0]["files"], ["a.ts"])
 
+    def test_inline_files_and_verify_on_the_checkbox_line_are_read(self):
+        got = parse_tasks("## Tasks\n\n### 1. X\n\n- [ ] 1.1 t — files: a.py, b.py — verify: make t\n")
+        self.assertEqual(got[0]["files"], ["a.py", "b.py"])
+        self.assertEqual(got[0]["verify"], "make t")
+        self.assertIn("— files:", got[0]["text"])
+
+    def test_inline_stops_at_a_reserved_tail(self):
+        got = parse_tasks("## Tasks\n\n### 1. X\n\n- [ ] 1.1 t — verify: make t — after: 1.0\n")
+        self.assertEqual(got[0]["verify"], "make t")
+        self.assertEqual(got[0]["files"], [])
+
+    def test_the_indented_line_wins_over_the_inline_one(self):
+        got = parse_tasks("## Tasks\n\n### 1. X\n\n- [ ] 1.1 t — files: a.py — verify: old\n  - verify: new\n")
+        self.assertEqual(got[0]["verify"], "new")
+        self.assertEqual(got[0]["files"], ["a.py"])
+
+    def test_a_task_without_inline_metadata_is_unchanged(self):
+        got = parse_tasks("## Tasks\n\n### 1. X\n\n- [ ] 1.1 plain task\n")
+        self.assertEqual((got[0]["files"], got[0]["verify"]), ([], None))
+
     def test_a_lowercase_bullet_does_not_override_a_bare_line(self):
         got = parse_tasks("## Tasks\n\n### 1. X\n\n- [ ] 1.1 t\n      verify: make t\n  - verify: other\n")
         self.assertEqual(got[0]["verify"], "make t")

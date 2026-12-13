@@ -23,6 +23,9 @@ AFTER_RE = re.compile(r"(?:^|\s)—\s*after\s*:\s*([^—]*?)\s*(?=—|$)", re.IG
 # Everything from the first reserved tail (`— spec:`, `— after:`, `— blocked:`,
 # `— descoped:`) on, which is metadata rather than the item's title.
 TAIL_RE = re.compile(r"\s—\s*(?:spec|after|blocked|descoped)\s*:.*$", re.IGNORECASE)
+# `— files: a, b — verify: cmd` written on the checkbox line itself. A value runs to the next
+# reserved tail marker or the end of the line; an indented line of the same key wins.
+INLINE_META_RE = re.compile(r"\s—\s*(files|verify|spec|after|blocked|descoped)\s*:\s*", re.IGNORECASE)
 CHECKBOX_LOOSE_RE = re.compile(r"^\s*-\s*\[.*?\]")   # looks like a checkbox (malformed detection)
 TASK_ID_RE = re.compile(r"^(\d+(?:\.\d+)*)\b")
 TASK_META_KEYS = ("files", "pattern", "cwd", "verify", "constraint", "subject", "commit")
@@ -200,6 +203,20 @@ def is_operational(files: list[str]) -> bool:
     return len(files) == 1 and bool(operational_entries(files))
 
 
+def _inline_meta(body: str) -> dict[str, str]:
+    marks = list(INLINE_META_RE.finditer(body))
+    found: dict[str, str] = {}
+    for n, m in enumerate(marks):
+        key = m.group(1).lower()
+        if key not in ("files", "verify") or key in found:
+            continue
+        end = marks[n + 1].start() if n + 1 < len(marks) else len(body)
+        val = body[m.end():end].strip()
+        if val:
+            found[key] = val
+    return found
+
+
 def parse_tasks(text: str) -> list[dict]:
     """Every checkbox under `## Tasks`, in order: index, explicit id, state, text, line
     number, the `[P]` marker, the optional indented metadata (`files`/`pattern`/`verify`),
@@ -288,6 +305,12 @@ def parse_tasks(text: str) -> list[dict]:
             # This arm is why the dispatch is exhaustive rather than an `else: verify = val`:
             # under the open form, a `constraint:` line following `verify:` overwrote it, and
             # the loop would have run that prose as the task's shell command.
+        if kind == "task":
+            inline = _inline_meta(body)
+            if "files" in inline and not files:
+                files = _split_files(inline["files"])
+            if "verify" in inline and verify is None:
+                verify = inline["verify"]
         operational = is_operational(files)
         dropped_m = DROPPED_RE.search(body)
         out.append({
