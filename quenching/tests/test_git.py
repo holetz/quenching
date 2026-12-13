@@ -1801,6 +1801,43 @@ class AuditConcluded(RepoCase):
         self.assertEqual(self._concluded(), [])
 
 
+class AuditConcludedSiblingPrefix(RepoCase):
+    """A conclude commit prefixed with another branch of the same spec still counts as concluded."""
+
+    BRANCH = "plan/610-fields-stale"
+
+    def setUp(self):
+        super().setUp()
+        self.wt = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", "-b", self.BRANCH, self.wt)
+        _run(self.wt, "config", "user.email", "test@example.com")
+        _run(self.wt, "config", "user.name", "Test")
+
+    def _commit(self, rel: str, msg: str):
+        pathlib.Path(self.wt, rel).write_text("x\n", encoding="utf-8")
+        _run(self.wt, "add", rel)
+        _run(self.wt, "commit", "-q", "-m", msg)
+
+    def _concluded(self) -> list[str]:
+        payload = _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main",
+                           "--branch", self.BRANCH)
+        self.assertTrue(payload["complete"], payload["errors"])
+        return payload["concluded"]
+
+    def test_a_sibling_branch_of_the_same_spec_counts(self):
+        self._commit("task.txt", "plan/610-spec: 1.1 the task")
+        self._commit("log.md", "plan/610-spec: conclude release: changelog entry")
+        self.assertEqual(self._concluded(), ["log.md"])
+
+    def test_another_specs_prefix_does_not_count(self):
+        self._commit("log.md", "plan/611-spec: conclude release: changelog entry")
+        self.assertEqual(self._concluded(), [])
+
+    def test_a_prefix_without_the_branch_form_does_not_count(self):
+        self._commit("log.md", "spec/610: conclude release: changelog entry")
+        self.assertEqual(self._concluded(), [])
+
+
 class AuditRelocation(RepoCase):
     """`grants` and `lowered` accept a relocation only on proof: a byte-for-byte copy of its source, or
     the namespace rewrite the BASE manifest assigns. A grant added, a source-less surface and a head the
