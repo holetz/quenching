@@ -486,15 +486,23 @@ It declares **no `if`**: two of its checks depend on the session, not on the pat
 an edit that escapes into the primary checkout and the ephemeral-write warning — and the leak,
 `context: fork` and `haiku` checks judge content outside the generated surface, so a path filter
 would hide them. Cost claim: every edit × one dispatcher process, the leak patterns and the edited
-file; `rules.json` only for a dot-directory path; in a worktree, one marker file; zero tokens on
-no-match. Like any hook, it is not a boundary: a
+file; `rules.json` only for a dot-directory path; in a worktree, one marker file; for a path inside
+a primary checkout and an event that carries a session id, one listing of `worktrees/` and one read
+per locked slot; zero tokens on no-match. Like any hook, it is not a boundary: a
 shell redirect writes the same file unseen.
 
 **The primary-checkout guard.** `adopt-worktree` writes the primary checkout's path into
 the file `quenching-primary` in the git dir of a linked worktree. When that marker exists, `guard-edits` denies an
 Edit/Write whose resolved path is inside the primary and outside the session's worktree; without the
-marker nothing changes. The reason cites no absolute path. A deliberate write to the primary uses
-`git -C`, which the guard does not read.
+marker nothing changes. The same denial covers a **session that holds a slot** even when it started
+in the primary and never left it: the lock of a slot (`quenching: <holder> · <session> · <host> ·
+<date>`, written by `cq git worktree acquire`) names the session, and an edit inside the primary by
+the session whose id (the hook payload's `session_id`; the `sessionID` of the call in the OpenCode
+plugin, decided per session, never once per plugin instance) is in a lock of this host is denied
+with the same reason. A session that holds no slot (the human's own, `/release`, the knowledge and
+tighten skills, the no-worktree mode) edits the primary as before. A lock that names no session
+(`-`, when the `cq` that took the slot received no session id) covers nothing. The reason cites no
+absolute path. A deliberate write to the primary uses `git -C`, which the guard does not read.
 
 **The ephemeral-write warning.** A `Write` outside the session's root, outside any repository and
 outside a `scratchpad` directory is **warned, never blocked**, with a constant message citing

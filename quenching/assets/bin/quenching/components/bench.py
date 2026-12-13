@@ -62,6 +62,11 @@ DEFAULT_BUDGET: dict[str, dict[str, int]] = {
     # execute is 15_050: the two-ids rule returned to tool-resolution.md (2381), from which 2363
     # cut it only to fit 15_000.
     "flow": {"create": 15_000, "develop": 15_000, "execute": 15_050, "conclude": 15_000},
+    # `agent` is the whole projected definition of each agent (what a spawn pays as system prompt),
+    # keyed by the agent name without the `quenching-` prefix; the ceiling covers the largest
+    # projection across harnesses, measured at 8.5.0 plus a ~2% margin (2434).
+    "agent": {"spec-orchestrator": 6_650, "spec-runner": 4_600, "spec-verifier": 4_400,
+              "spec-reviewer": 1_150, "spec-scout": 500},
 }
 
 
@@ -177,6 +182,19 @@ def mcp_catalog_chars(only: str | None) -> int:
     return len(json.dumps(tools, ensure_ascii=False))
 
 
+def _agent_name(entry: Entry) -> str:
+    return entry.name.removeprefix("quenching-")
+
+
+def measure_agents(agents: list[Entry]) -> dict[str, int]:
+    """Tokens of each visible agent definition, the whole projected file (the spawn's system prompt)."""
+    out: dict[str, int] = {}
+    for entry in agents:
+        if entry.path is not None:
+            out[_agent_name(entry)] = tokens(len(entry.path.read_text(encoding="utf-8", errors="replace")))
+    return out
+
+
 def measure_harness(root: Path, harness: str) -> dict:
     rules = HARNESS_RULES[harness]
     instr, files = _read(root, rules["instructions"])
@@ -195,7 +213,8 @@ def measure_harness(root: Path, harness: str) -> dict:
              "mcp": tokens(mcp)}
     return {"harness": harness, "instructionFiles": files, "skillCount": len(skills_seen),
             "agentCount": len(agents_seen), "mcpRegistered": registered, "tokens": parts,
-            "total": sum(parts.values()), "duplicateSkills": skill_dupes}
+            "total": sum(parts.values()), "duplicateSkills": skill_dupes,
+            "agentTokens": measure_agents(agents_seen)}
 
 
 def _router_dir(root: Path) -> Path | None:
@@ -293,6 +312,14 @@ def measure(root: Path, harnesses: tuple[str, ...], budget: dict | None = None) 
                 f"{harness}: fixed prefix is {row['total']} tokens, budget {limit}",
                 harness=harness, tokens=row["total"], budget=limit,
                 remedy="cut the instructions, skills, agents or MCP catalog, or raise the budget with the reason"))
+        for name, size in row["agentTokens"].items():
+            ceiling = (budget.get("agent") or {}).get(name)
+            if ceiling is not None and size > ceiling:
+                findings.append(finding(
+                    "ct-bench-agent-over", "error",
+                    f"{harness}: agent {name} is {size} tokens, budget {ceiling}",
+                    harness=harness, agent=name, tokens=size, budget=ceiling,
+                    remedy="cut the agent definition (/commands-tighten), or raise the budget with the reason"))
         for name, folders in row["duplicateSkills"].items():
             findings.append(finding(
                 "ct-bench-skill-duplicate", "warning",
