@@ -443,6 +443,7 @@ lists each leaf with its value and layer.
 | `maxLaunches` | integer ≥ 1 | `40` | `/quenching-specs autopilot`, when `--max-launches` is absent |
 | `livenessMinutes` | integer ≥ 1 | `20` | `/quenching-specs autopilot`'s liveness stop |
 | `claimMinutes` | integer ≥ 1 | `45` | `cq specs claim`: how long a build's reservation lives after its last renewal (`spec-claims.md`) |
+| `executeVia` | `session` · `runner` | `session` | `/quenching-specs execute`: `session` builds a single spec in the main session; `runner` launches the `spec-runner` with the pointer brief and relays its fixed report, the decision dialogue staying with the human in the main session |
 
 A value of the wrong shape falls back to the leaf default and is named in the `warnings` of the
 effective view; it is never applied silently. An explicit flag wins over the key. No value grants a
