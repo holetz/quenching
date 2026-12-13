@@ -6,6 +6,8 @@ It denies, with the reason:
 * a path under `.specs/` while the repository declares `backend: git`;
 * in a linked worktree that carries the primary-checkout marker `adopt-worktree` writes in its git
   dir, a path inside the primary checkout and outside the session's worktree;
+* in the primary checkout, a path edited by a session whose `session_id` is named by the lock of a
+  slot of this host (the session holds a slot, so its edits belong inside it);
 * `context: fork` introduced in a plugin skill source, outside `FORK_ALLOWED`;
 * a `haiku` model introduced in the import-memory sources;
 * content that introduces a match of a generic leak pattern (a provider token, a private key, a tax
@@ -30,6 +32,7 @@ import importlib.util
 import json
 import os
 import re
+import socket
 import sys
 
 EDIT_TOOLS = frozenset((
@@ -54,6 +57,8 @@ OLD_KEYS = ("old_string", "oldString", "old_str")
 NEW_KEYS = ("new_string", "newString", "new_str")
 FRAGMENT_KEYS = ("code", "newCode", "insert_text", *NEW_KEYS)
 PRIMARY_MARKER = "quenching-primary"
+LOCK_PREFIX = "quenching: "  # the slot lock `slots.py` writes: `quenching: <holder> · <session> · <host> · <date>`
+LOCK_SEP = " · "
 WRITE_TOOLS = frozenset(("Write", "create", "create_file", "createFile"))
 PRIMARY_REASON = ("quenching: this session works in a linked worktree and this path is in the "
                   "primary checkout, outside it. Edit the same relative path inside the "
@@ -301,6 +306,38 @@ def primary_of(session_root: str) -> str | None:
     return text.strip() or None if text is not None else None
 
 
+def holds_a_slot(root: str, session: str) -> bool:
+    """Whether `session` is named by the lock of a worktree of the primary checkout `root`, on this
+    host. A slot lock reason is `quenching: <holder> · <session> · <host> · <date>`; a pool lock
+    (`quenching: available`) and any other lock name no session."""
+    git_dir = os.path.join(root, ".git")
+    try:
+        names = os.listdir(os.path.join(git_dir, "worktrees"))
+    except OSError:
+        return False
+    host = socket.gethostname()
+    for name in names:
+        text = _read(os.path.join(git_dir, "worktrees", name, "locked"))
+        parts = text.strip().split(LOCK_SEP) if text else []
+        if (len(parts) >= 3 and parts[0].startswith(LOCK_PREFIX) and parts[1] == session
+                and parts[2] == host):
+            return True
+    return False
+
+
+def holder_in_primary(event: dict, path: str) -> bool:
+    """A session that holds a slot, editing a path of the primary checkout. The session is the
+    event's `session_id` (Claude and Copilot), never the environment; one listing of the primary's
+    `worktrees/` and one read per locked slot, and only when the path is in a primary checkout."""
+    session = event.get("session_id") or event.get("sessionId")
+    if not isinstance(session, str) or session in ("", "-"):
+        return False
+    root = root_of(path)
+    if root is None or not os.path.isdir(os.path.join(root, ".git")):
+        return False
+    return holds_a_slot(root, session)
+
+
 def escapes_to_primary(session_root: str | None, path: str) -> bool:
     primary = primary_of(session_root) if session_root else None
     if not primary:
@@ -331,7 +368,8 @@ def decide(raw: str) -> dict:
     warn = False
     for path, change in changes_of(args):
         path = os.path.normpath(os.path.join(base, path))
-        reason = (PRIMARY_REASON if escapes_to_primary(session_root, path) else None) or judge(path, change)
+        held = escapes_to_primary(session_root, path) or holder_in_primary(event, path)
+        reason = (PRIMARY_REASON if held else None) or judge(path, change)
         if reason:
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                            "permissionDecision": "deny",

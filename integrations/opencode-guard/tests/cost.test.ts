@@ -105,6 +105,30 @@ describe("o custo de uma edição", () => {
     expect(touches.some((touch) => touch.endsWith("quenching.json") && touch.startsWith("read "))).toBe(true)
   })
 
+  it("a edição no principal custa uma listagem e uma leitura por trava, e vale por sessão no prazo", () => {
+    const { probe, touches } = repository()
+    const locks = new Map([["/w/.git/worktrees/s1/locked", "quenching: 7 · ses_a · elsewhere · 2026-12-12"]])
+    const wired = guard({
+      probe: {
+        ...probe,
+        list: (p) => (touches.push(`list ${p}`), p === "/w/.git/worktrees" ? ["s1", "s2"] : null),
+        read: (p) => (touches.push(`read ${p}`), locks.get(p) ?? null),
+        isFile: () => false,
+      },
+      rules: new RulesReader(probe), env: {},
+    }, "/w", undefined, undefined, () => 0)
+    const edit = (sessionID: string) =>
+      wired.evaluate({ sessionID, action: "edit", resources: ["/w/src/a.ts"], effect: "allow" })
+    edit("ses_a")
+    const lists = () => touches.filter((touch) => touch.startsWith("list ")).length
+    const lockReads = () => touches.filter((touch) => touch.endsWith("/locked")).length
+    expect([lists(), lockReads()]).toEqual([1, 2])
+    edit("ses_a")
+    expect([lists(), lockReads()]).toEqual([1, 2])
+    edit("ses_b")
+    expect([lists(), lockReads()]).toEqual([2, 4])
+  })
+
   it("cada padrão do rules.json compila no JavaScript", () => {
     const all = [edits.fork, edits.haiku, edits.leak.exempt, ...Object.values(edits.leak.patterns)] as Array<{ source: string; flags: string }>
     for (const item of all) expect(() => new RegExp(item.source, item.flags), item.source).not.toThrow()

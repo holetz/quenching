@@ -2,7 +2,8 @@
  * A fiação do plugin: o que cada hook da API de plugin V2 decide com o motor de `judge.ts`. A
  * superfície que o plugin usa vem como tipo estrutural, para o teste rodar sem o OpenCode.
  */
-import { join } from "node:path"
+import { hostname } from "node:os"
+import { dirname, join } from "node:path"
 import {
   changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
   type Env, type Found,
@@ -50,6 +51,11 @@ export const POINTER_KEY = "quenching.spec"
 export const PENDING_KEY = "quenching.pending"
 /** O marcador que `adopt-worktree` deixa no diretório git de uma worktree ligada. */
 export const PRIMARY_MARKER = "quenching-primary"
+/** A trava de uma vaga: `quenching: <holder> · <session> · <host> · <date>` (`slots.py`). */
+const LOCK_PREFIX = "quenching: "
+const LOCK_SEP = " · "
+/** A validade do marcador e das travas lidos para uma sessão. */
+const CACHE_MS = 5_000
 const PRIMARY_REASON =
   "quenching: this session works in a linked worktree and this path is in the primary checkout, outside it. " +
   "Edit the same relative path inside the worktree; a deliberate write to the primary goes through `git -C`."
@@ -110,7 +116,9 @@ export interface Guard {
 }
 
 /** O núcleo dos hooks de permissão e de shell, sem registrar nada. */
-export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, host?: Host): Guard {
+export function guard(
+  env: Env, base: string, limit: number = MAX_TIMEOUT_MS, host?: Host, now: () => number = Date.now,
+): Guard {
   const pending = new Map<string, string[]>()
 
   const note = (sessionID: string, warns: string[]): void => {
@@ -124,17 +132,47 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
 
   const begun = new Set<string>()
   const owed = new Map<string, { deploy: boolean; gate: boolean }>()
-  let primary: { value: string | null } | null = null
+  /** Um valor por sessão, válido por `CACHE_MS`: o marcador e as travas mudam durante a sessão. */
+  const fresh = <T>(cache: Map<string, { value: T; at: number }>, key: string, compute: () => T): T => {
+    const held = cache.get(key)
+    if (held && now() - held.at < CACHE_MS) return held.value
+    const value = compute()
+    cache.set(key, { value, at: now() })
+    return value
+  }
+  const primaries = new Map<string, { value: string | null; at: number }>()
+  const holders = new Map<string, { value: boolean; at: number }>()
 
   /** O checkout primário que `adopt-worktree` registrou para esta worktree ligada, ou null. */
-  const primaryOf = (): string | null => {
-    if (primary === null) {
+  const primaryOf = (sessionID: string): string | null =>
+    fresh(primaries, sessionID, () => {
       const root = repository(env, base)
       const dir = root === null ? null : gitDir(env, root)
       const text = dir === null ? null : env.probe.read(join(dir, PRIMARY_MARKER))
-      primary = { value: text?.trim() || null }
-    }
-    return primary.value
+      return text?.trim() || null
+    })
+
+  /** Se a sessão é nomeada pela trava de uma vaga deste host no checkout primário `root`. */
+  const holdsSlot = (sessionID: string, root: string): boolean =>
+    fresh(holders, `${sessionID}\0${root}`, () => {
+      const dir = join(root, ".git", "worktrees")
+      const host = hostname()
+      for (const name of env.probe.list?.(dir) ?? []) {
+        const parts = (env.probe.read(join(dir, name, "locked")) ?? "").trim().split(LOCK_SEP)
+        if (parts.length >= 3 && parts[0].startsWith(LOCK_PREFIX) && parts[1] === sessionID && parts[2] === host) {
+          return true
+        }
+      }
+      return false
+    })
+
+  /** Uma sessão dona de uma vaga editando um caminho do checkout primário (decidido por `sessionID`). */
+  const holderInPrimary = (sessionID: string, path: string): boolean => {
+    if (!sessionID || sessionID === "-") return false
+    const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
+    const root = repository(env, dirname(full))
+    if (root === null || env.probe.isFile(join(root, ".git"))) return false
+    return holdsSlot(sessionID, root)
   }
 
   const pointerText = (): string | null => {
@@ -154,7 +192,7 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
   const begin = async (sessionID: string): Promise<void> => {
     if (!host || begun.has(sessionID)) return
     begun.add(sessionID)
-    const main = primaryOf()
+    const main = primaryOf(sessionID)
     if (main) {
       await host.permissions(sessionID, [
         { action: "edit", resource: join(main, "**"), effect: "deny" },
@@ -164,8 +202,8 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
     await writePointer(sessionID)
   }
 
-  const escapesToPrimary = (path: string): boolean => {
-    const main = primaryOf()
+  const escapesToPrimary = (sessionID: string, path: string): boolean => {
+    const main = primaryOf(sessionID)
     if (!main) return false
     const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
     return inside(main, full) !== null && inside(base, full) === null
@@ -207,7 +245,9 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
       } else if (EDIT_ACTIONS.has(action) && event.resources.length) {
         edited.push(...event.resources)
         found = judgeEdit(env, edited, directoryOf(event, base))
-        if (edited.some(escapesToPrimary)) found.deny.push(PRIMARY_REASON)
+        if (edited.some((path) => escapesToPrimary(event.sessionID, path) || holderInPrimary(event.sessionID, path))) {
+          found.deny.push(PRIMARY_REASON)
+        }
       }
       if (!found) return
       const { decision, text } = verdict(found)
