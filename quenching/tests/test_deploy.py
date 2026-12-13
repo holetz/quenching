@@ -1339,7 +1339,8 @@ class Deploy(unittest.TestCase):
                           "Bash(*cq git *)": deny, "PowerShell(*cq git *)": deny,
                           "Bash(*nohup *)": guard, "Bash(*sleep *)": guard,
                           "Bash(*&)": guard, "Bash(*worktree add*)": guard,
-                          "Bash(*.env*)": guard, "PowerShell(*worktree add*)": guard}, handlers)
+                          "Bash(*.env*)": guard, "PowerShell(*worktree add*)": guard,
+                          "Bash(az repos pr *)": guard, "PowerShell(az repos pr *)": guard}, handlers)
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
         for name in ("dispatch", "adopt-worktree", "warn-hooks-inactive", "deny-claude-coauthor",
@@ -1376,9 +1377,9 @@ class Deploy(unittest.TestCase):
     def test_a_narrower_module_set_or_harness_removes_only_the_own_hooks(self):
         self.write(".claude/settings.json", json.dumps({"model": "x"}))
         self.run_deploy("--modules", "specs,git", "--write")
-        # 9 shell rules (6 + 3 of guard-shell), the 3 worktree and secret rules of guard-shell
-        # and one editing handler
-        self.assertEqual(13, len(self.hook_commands()))
+        # 9 shell rules (6 + 3 of guard-shell), the 3 worktree and secret rules of guard-shell,
+        # the 2 `az repos pr` rules of guard-shell and one editing handler
+        self.assertEqual(15, len(self.hook_commands()))
         self.assertEqual(2, sum("warn-git-add-all" in c for c in self.hook_commands()))
         self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(7, len(self.hook_commands()))

@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { Probe } from "./probe.ts"
 import type { Rules, RulesReader, Section } from "./rules.ts"
 import {
-  commandWords, ghCall, gitCall, isSeparator, moved, optionValue, segments, tokensOf, withoutRedirects,
+  azCall, commandWords, ghCall, gitCall, isSeparator, moved, optionValue, segments, tokensOf, withoutRedirects,
   type GitCall,
 } from "./shell.ts"
 
@@ -34,7 +34,7 @@ export function verdict(found: Found): { decision: Decision; text: string } {
   return { decision: "allow", text: "" }
 }
 
-const FAST = /git|gh|nohup|sleep|&|\.env/
+const FAST = /git|gh|az.{1,6}repos|nohup|sleep|&|\.env/
 const COAUTHOR_FAST = /co-authored-by|generated (?:with|by)|noreply@(?:anthropic|openai)/i
 const WRITES_MESSAGE = /\bgit\b[^\n|;&]*\b(commit|merge|tag|notes)\b|\bgh\s+pr\b|\bcq\s+git\b/
 const COAUTHOR_REASON =
@@ -367,6 +367,51 @@ function judgeGh(env: Env, args: string[], directory: string | null, found: Foun
   }
 }
 
+// o que o `az` lê como booleano falso
+const AZ_FALSE = ["false", "f", "no", "n", "0"]
+
+/** Null se ausente; senão o valor da última `--nome valor`/`--nome=valor`, e true para a flag sozinha. */
+function azFlag(args: string[], names: string[], prefix = ""): string | true | null {
+  let value: string | true | null = null
+  args.forEach((arg, index) => {
+    const equals = arg.indexOf("=")
+    const name = equals < 0 ? arg : arg.slice(0, equals)
+    const known = names.includes(name) || (prefix !== "" && name.startsWith(prefix) && names.some((n) => n.startsWith(name)))
+    if (!known) return
+    if (equals >= 0) value = arg.slice(equals + 1)
+    else if (index + 1 < args.length && !args[index + 1].startsWith("-")) value = args[index + 1]
+    else value = true
+  })
+  return value
+}
+
+function azTrue(value: string | true | null): boolean {
+  return value === true || (value !== null && !AZ_FALSE.includes(value.toLowerCase()))
+}
+
+function judgeAz(env: Env, args: string[], directory: string | null, found: Found): void {
+  if (args[0] !== "pr" || (args[1] !== "update" && args[1] !== "create")) return
+  const rest = args.slice(2)
+  if (azTrue(azFlag(rest, ["--bypass-policy"], "--bypass-p"))) {
+    found.deny.push(`\`az repos pr ${args[1]} --bypass-policy\` skips the branch policies and the required checks: merge with \`cq git pr merge\`.`)
+  } else if (args[1] === "update") {
+    const status = azFlag(rest, ["--status"])
+    if ((typeof status === "string" && status.toLowerCase() === "completed") || azTrue(azFlag(rest, ["--auto-complete"]))) {
+      found.warn.push("a raw `az repos pr update` completion skips `shared.ci.enforce`: merge with `cq git pr merge`.")
+    }
+  } else {
+    const target = optionValue(rest, "--target-branch", "-t")
+    if (target === null) return
+    const settings = gitSettings(env, directory)
+    const integration = text(settings.integrationBranch)
+    const release = text(settings.releaseBranch) || "main"
+    const branch = currentBranch(env, directory)
+    if (integration && target.replace(/^refs\/heads\//, "") === release && branch && branch !== integration) {
+      found.deny.push(`a PR from \`${branch}\` targets \`${integration}\`, not \`${release}\`: only \`/quenching-git promote\` carries \`${integration}\` to \`${release}\`.`)
+    }
+  }
+}
+
 /** `guard-shell`: os vereditos de um comando rodado em `directory`. Sem casamento, nada é lido. */
 export function judgeShell(env: Env, command: string, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }
@@ -390,6 +435,8 @@ export function judgeShell(env: Env, command: string, directory: string | null):
     if (call) judgeGit(env, call, found)
     const args = ghCall(words)
     if (args && args.length) judgeGh(env, args, where, found)
+    const az = azCall(words)
+    if (az) judgeAz(env, az, where, found)
   }
   return found
 }

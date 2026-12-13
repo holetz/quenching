@@ -3,13 +3,13 @@
 Denies:
 
 * `git push --force`/`-f` without `--force-with-lease`;
-* `gh pr merge --admin`;
+* `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr create --base <release>`
-  from any branch but the integration one.
+  and `az repos pr create --target-branch <release>` from any branch but the integration one.
 
 Warns on:
 
-* a raw `gh pr merge`;
+* a raw `gh pr merge`, and a raw `az repos pr update --status completed` or `--auto-complete true`;
 * `git worktree add` to a place that is not a `<repo>-slot-N` slot of the repository, or with
   `--detach`: denied instead when `shared.git.worktreeGuard` is true;
 * `cp`, `ln`, `rsync`, `install` or `mv` of a `.env*` file (not an `.example` template) to a
@@ -37,7 +37,7 @@ import shlex
 import subprocess
 import sys
 
-FAST = re.compile(r"git|gh|nohup|sleep|&|\.env")  # a raw JSON `\\ngit` has no word boundary
+FAST = re.compile(r"git|gh|az.{1,6}repos|nohup|sleep|&|\.env")  # a raw JSON `\\ngit` has no word boundary
 RED = os.path.join(".quenching", "red")
 SECRET_PROGRAMS = ("cp", "ln", "rsync", "install", "mv")
 SECRET = re.compile(r"^\.env(\..+)?$")
@@ -181,6 +181,13 @@ def gh_call(words: list[str]) -> list[str] | None:
             kept.append(rest[0])
             rest = rest[1:]
     return kept
+
+
+def az_call(words: list[str]) -> list[str] | None:
+    """The words after `az repos` of an `az repos pr <subcommand>` call, else None."""
+    if len(words) < 4 or os.path.basename(words[0]) != "az" or words[1:3] != ["repos", "pr"]:
+        return None
+    return words[2:]
 
 
 def option_value(args: list[str], long: str, short: str) -> str | None:
@@ -559,6 +566,57 @@ def judge_gh(args: list[str], directory, found: dict) -> None:
                                  f"`{release}`.")
 
 
+AZ_FALSE = ("false", "f", "no", "n", "0")  # what az reads as a false boolean
+
+
+def az_flag(args: list[str], names, *, prefix: str = "") -> bool | str | None:
+    """None when absent; else the value of the last `--name value` / `--name=value`, and True for a bare
+    flag. `prefix` also accepts the unambiguous argparse abbreviations that start with it."""
+    value = None
+    for index, arg in enumerate(args):
+        name, equals, given = arg.partition("=")
+        if name not in names and not (prefix and name.startswith(prefix) and any(n.startswith(name) for n in names)):
+            continue
+        if equals:
+            value = given
+        elif index + 1 < len(args) and not args[index + 1].startswith("-"):
+            value = args[index + 1]
+        else:
+            value = True
+    return value
+
+
+def az_true(value) -> bool:
+    return value is True or (isinstance(value, str) and value.lower() not in AZ_FALSE)
+
+
+def judge_az(args: list[str], directory, found: dict) -> None:
+    if args[:2] not in (["pr", "update"], ["pr", "create"]):
+        return
+    rest = args[2:]
+    if az_true(az_flag(rest, ("--bypass-policy",), prefix="--bypass-p")):
+        found["deny"].append(f"`az repos pr {args[1]} --bypass-policy` skips the branch policies and the "
+                             "required checks: merge with `cq git pr merge`.")
+    elif args[1] == "update":
+        status = az_flag(rest, ("--status",))
+        if (isinstance(status, str) and status.lower() == "completed") \
+                or az_true(az_flag(rest, ("--auto-complete",))):
+            found["warn"].append("a raw `az repos pr update` completion skips `shared.ci.enforce`: merge "
+                                 "with `cq git pr merge`.")
+    else:
+        target = option_value(rest, "--target-branch", "-t")
+        if target is None:
+            return
+        settings = git_settings(directory)
+        integration = settings.get("integrationBranch")
+        release = settings.get("releaseBranch") or "main"
+        branch = current_branch(directory)
+        if integration and target.removeprefix("refs/heads/") == release and branch and branch != integration:
+            found["deny"].append(f"a PR from `{branch}` targets `{integration}`, not `{release}`: "
+                                 f"only `/quenching-git promote` carries `{integration}` to "
+                                 f"`{release}`.")
+
+
 def judge(command: str, directory) -> dict:
     """`{"deny": [...], "warn": [...]}` for one shell command run from `directory`."""
     found: dict = {"deny": [], "warn": []}
@@ -576,6 +634,9 @@ def judge(command: str, directory) -> dict:
         args = gh_call(words)
         if args:
             judge_gh(args, directory, found)
+        az = az_call(words)
+        if az:
+            judge_az(az, directory, found)
     return found
 
 

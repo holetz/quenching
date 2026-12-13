@@ -411,8 +411,11 @@ for `--force`, `--m` up to `--mirro` for `--mirror`) — while a branch deletion
 ref (`git remote add --mirror` or `--mirror=push`, `git config remote.<x>.mirror true`; `--mirror=fetch`,
 `git clone --mirror` and `mirror false` pass), without reading any configuration at `git push` — a mirrored
 remote that already exists in `.git/config` goes unseen; `gh pr merge --admin`, also as `--admin=<value>` unless the
-value is one gh reads as false; and, in the integration flow, `gh pr create --base <release>` from any branch
-but the integration one. It **warns** on a raw `gh pr merge`, a branch created outside
+value is one gh reads as false; `az repos pr update|create --bypass-policy` (bare, `=<value>` or its unambiguous
+abbreviation, unless the value is one `az` reads as false: `false`, `f`, `no`, `n`, `0`); and, in the integration flow,
+`gh pr create --base <release>` and `az repos pr create --target-branch <release>` (with or without `refs/heads/`)
+from any branch but the integration one. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
+or `--auto-complete true`, a branch created outside
 `shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
 `git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
 `shared.git.subjectPatterns`, and a loop left in the background (`nohup`, a final `&`, `while`/`until`
@@ -424,7 +427,7 @@ process, the slot pattern is a copy of `slots._slot_pattern` that a conformance 
 destination the text does not fix (`$`, a backtick) passes. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
-copy by variable, alias or script goes unseen. Its `if` names `git *` and `gh pr *` for both shells,
+copy by variable, alias or script goes unseen. Its `if` names `git *`, `gh pr *` and `az repos pr *` for both shells,
 plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*` and `*.env*` for `Bash` and `*worktree add*` for
 `PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
 inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It

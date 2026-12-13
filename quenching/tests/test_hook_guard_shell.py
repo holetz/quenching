@@ -117,6 +117,56 @@ class PullRequests(Repository):
         self.assertSilent("gh pr create --base main")
 
 
+class AzurePullRequests(Repository):
+    def test_a_policy_bypass_is_denied(self):
+        for command in ("az repos pr update --id 1 --bypass-policy true",
+                        "az repos pr update --id 1 --bypass-policy=True --status completed",
+                        "az repos pr update --id 1 --bypass-policy", "az repos pr update --bypass-p yes --id 1",
+                        "az repos pr create --bypass-policy true --title t"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "--bypass-policy")
+
+    def test_a_bypass_set_to_false_is_only_a_raw_completion(self):
+        self.assertWarned("az repos pr update --id 1 --bypass-policy false --status completed",
+                          "cq git pr merge")
+        self.assertSilent("az repos pr update --id 1 --bypass-policy false --title t")
+
+    def test_a_raw_completion_is_warned(self):
+        for command in ("az repos pr update --id 1 --status completed",
+                        "az repos pr update --id 1 --status=Completed",
+                        "az repos pr update --id 1 --auto-complete true",
+                        "az repos pr update --id 1 --auto-complete"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "cq git pr merge")
+        for command in ("az repos pr update --id 1 --status abandoned",
+                        "az repos pr update --id 1 --auto-complete false"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_other_pr_calls_and_mentions_pass(self):
+        for command in ("az repos pr list", "az repos pr show --id 1", "az repos list",
+                        'echo "az repos pr update --bypass-policy true"',
+                        "az repos pr update --id 1 --title '--bypass-policy true'"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_a_spec_branch_may_not_target_the_release_branch(self):
+        for command in ("az repos pr create --target-branch main", "az repos pr create --target-branch=main",
+                        "az repos pr create -t main", "az repos pr create --target-branch refs/heads/main"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "targets `develop`")
+        for command in ("az repos pr create --target-branch develop", "az repos pr create --title t"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_the_integration_branch_promotes_and_the_trunk_flow_has_no_rule(self):
+        git(self.root, "symbolic-ref", "HEAD", "refs/heads/develop")
+        self.assertSilent("az repos pr create --target-branch main")
+        git(self.root, "symbolic-ref", "HEAD", "refs/heads/plan/7-x")
+        self.declare({"releaseBranch": "main"})
+        self.assertSilent("az repos pr create --target-branch main")
+
+
 class BranchNames(Repository):
     settings = {**FLOW, "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$"}
 
