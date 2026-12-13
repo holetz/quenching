@@ -7,7 +7,7 @@ A sub-agent never loads this file (it holds no `Task`, and a runner that delegat
 
 **1. Launch one `spec-runner`** with `Task`, for the resolved id, and nothing else in the same call.
 The prompt is a **pointer brief** of at most 1,500 characters, the shape the orchestrator uses
-(`spec-orchestrator.md`, step 5): the fixed text first, the variables last.
+(`spec-orchestrator.md`, step 3): the fixed text first, the variables last.
 
 ```text
 Base: <base>. Model: <this session's model>. Return format: quenching/agents/spec-runner.md, section "Return format". No git stash, checkout or reset; work only in your worktree.
