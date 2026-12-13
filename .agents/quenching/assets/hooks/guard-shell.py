@@ -39,6 +39,7 @@ import sys
 
 FAST = re.compile(r"git|gh|az[\s\S]*repos|nohup|sleep|&|\.env")
 CONTINUATION = re.compile(r"\\\r?\n")  # a `\`+newline joined by the verdict and by FAST, `\r\n` included
+CR_MARK = "\x01"  # stands for the CR that `\` escapes in the split reading: not whitespace
 RED = os.path.join(".quenching", "red")
 SECRET_PROGRAMS = ("cp", "ln", "rsync", "install", "mv")
 SECRET = re.compile(r"^\.env(\..+)?$")
@@ -59,7 +60,9 @@ def strip_noise(command: str, split: bool = False) -> str:
     """The command without comments, heredoc bodies and line continuations.
 
     A `\\`+CRLF outside quotes is joined by default (a shell with `igncr`); `split` reads it as bash
-    on Linux does: the `\\` escapes the CR, which is whitespace, and the LF ends the command."""
+    on Linux does: the `\\` escapes the CR, which becomes a literal character of the word (here the
+    non-blank `CR_MARK`, glued to the previous word or a word of its own after a space), and the LF
+    ends the command."""
     out: list[str] = []
     quote, pending, substitution, index = None, [], False, 0
     while index < len(command):
@@ -69,7 +72,8 @@ def strip_noise(command: str, split: bool = False) -> str:
                 index += 2
             elif command[index + 1:index + 3] == "\r\n":
                 if split and quote is None:
-                    index += 1  # drop the `\`; the CR is whitespace and the LF a separator
+                    out.append(CR_MARK)  # the escaped CR is a literal character, never a blank
+                    index += 2  # the LF stays and ends the command
                 else:
                     index += 3
             else:
