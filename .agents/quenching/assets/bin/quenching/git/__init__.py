@@ -77,6 +77,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("conventions", help="read-if-present: whether the target declares "
                                              "its own docs/standards/git/**, or the "
                                              "plugin's defaults govern")
+    sp.add_argument("--audit", action="store_true",
+                    help="count, per author, the commits whose subject matches a "
+                         "`shared.git.subjectPatterns` regex (local `git log`, no merges)")
+    sp.add_argument("--since", metavar="DATE", help="audit: only commits since this date")
+    sp.add_argument("--ref", metavar="REF", help="audit: the ref to read (default: HEAD)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("workarea", help="the work area's folder for one subject, created: "
