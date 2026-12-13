@@ -227,6 +227,12 @@ export function ghCall(words: string[]): string[] | null {
   return kept
 }
 
+/** As palavras depois de `az repos` de uma chamada `az repos pr <subcomando>`, ou null. */
+export function azCall(words: string[]): string[] | null {
+  if (words.length < 4 || basename(words[0]) !== "az" || words[1] !== "repos" || words[2] !== "pr") return null
+  return words.slice(2)
+}
+
 /** O valor de `--long x`, `--long=x`, `-s x` ou `-sx`; vale o último. */
 export function optionValue(args: string[], long: string, short: string): string | null {
   let value: string | null = null
