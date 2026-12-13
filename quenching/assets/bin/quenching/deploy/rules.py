@@ -60,7 +60,10 @@ EDITS = {
     "haiku": _expression(re.compile(r"""\bmodel["']?[ \t]*[:=][ \t]*["'`]?(?:claude-)?haiku""", re.I)),
     "leak": {"patterns": {label: _expression(pattern, "u")
                           for label, pattern in leak_patterns.GENERIC_PATTERNS.items()},
-             "exempt": _expression(leak_patterns.EXEMPT_PATH)},
+             "exempt": _expression(leak_patterns.EXEMPT_PATH),
+             "sample": _expression(leak_patterns.SAMPLE_MARK),
+             "note": _expression(leak_patterns.SAMPLE_NOTE),
+             "edge": _expression(leak_patterns.VALUE_EDGE)},
 }
 
 

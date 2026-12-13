@@ -1786,7 +1786,7 @@
    }
   },
   {
-   "name": "edits: a provider token written under tests/ is allowed",
+   "name": "edits: a provider token marked as an example under tests/ is allowed",
    "body": "guard-edits",
    "branch": "plan/7-x",
    "git": {},
@@ -1794,7 +1794,7 @@
     "tool_name": "Write",
     "tool_input": {
      "file_path": "$ROOT/tests/a.py",
-     "content": "k = 'AK\u0049AABCDEFGHIJKLMNOP'\n"
+     "content": "k = 'AK\u0049AFAKEFAKEFAKEFAKE'\n"
     },
     "cwd": "$ROOT"
    },
@@ -2115,6 +2115,129 @@
    "expect": {
     "decision": "deny",
     "contains": "without the flag"
+   }
+  },
+  {
+   "name": "edits: a real-looking key in a test file is denied",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/quenching/tests/test_a.py",
+     "content": "k = 'AK\u0049AABCDEFGHIJKLMNOP'\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "aws-access-key-id"
+   }
+  },
+  {
+   "name": "edits: the AWS documentation key (EXAMPLE suffix) in a test file is allowed",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/quenching/tests/test_a.py",
+     "content": "k = 'AK\u0049AIOSFODNN7EXAMPLE'\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "edits: a fake value in a fixture is allowed",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/x/fixtures/a.json",
+     "content": "{\"k\": \"AK\u0049AFAKEFAKEFAKEFAKE\"}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "edits: an example mark outside the value does not exempt a key in a test",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/quenching/tests/test_a.py",
+     "content": "example = 'AK\u0049AABCDEFGHIJKLMNOP'\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "aws-access-key-id"
+   }
+  },
+  {
+   "name": "edits: an example key outside tests and fixtures is still denied",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/src/a.py",
+     "content": "k = 'AK\u0049AIOSFODNN7EXAMPLE'\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "aws-access-key-id"
+   }
+  },
+  {
+   "name": "edits: a leak-ok annotation on the line lets a sample id through a fixture",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/x/fixtures/a.txt",
+     "content": "cpf = 12\u0033.456.789-09  # leak-ok\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "edits: a tax id without a mark in a fixture is denied",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/x/fixtures/a.txt",
+     "content": "cpf = 12\u0033.456.789-09\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "brazilian-cpf"
    }
   }
  ]
