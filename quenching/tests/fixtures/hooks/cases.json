@@ -2239,6 +2239,131 @@
     "decision": "deny",
     "contains": "brazilian-cpf"
    }
+  },
+  {
+   "name": "shell: az bypass is denied through a line continuation after a global option",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az --only-show-errors \\\n  repos pr update --id 1 --bypass-policy true"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--bypass-policy"
+   }
+  },
+  {
+   "name": "shell: az bypass is denied through a line continuation and -o json on create",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az -o json \\\n  repos pr create --title t --bypass-policy true"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--bypass-policy"
+   }
+  },
+  {
+   "name": "shell: az bypass is denied through a line continuation with no global option",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az \\\n  repos pr update --id 1 --bypass-policy true"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--bypass-policy"
+   }
+  },
+  {
+   "name": "shell: az bypass is denied through a global option whose value is repos (--query)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az --query repos repos pr create --bypass-policy true --title t"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--bypass-policy"
+   }
+  },
+  {
+   "name": "shell: az bypass is denied through a global option whose value is repos (--subscription)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az --subscription repos repos pr update --id 1 --bypass-policy true"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--bypass-policy"
+   }
   }
  ]
 }
