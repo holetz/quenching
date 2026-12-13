@@ -608,6 +608,12 @@ directives, `configUnknown` the sub-keys nothing reads, and `governs`/`declared`
 layer and only it. A single word over three layers would have to lie in the ordinary case, where
 the configuration names two artifacts and the target's own doc covers the rest.
 
+`cq git conventions --audit [--since DATE] [--ref REF]` measures the adherence instead: over a local
+`git log --no-merges` it counts, per author (the git name), the commits whose subject matches a
+`shared.git.subjectPatterns` regex, and returns the total, the adherent count, the percentage and up
+to three off-pattern subjects per author. It reads only, sends nothing, and refuses (exit 2) when no
+`subjectPatterns` is declared. The examples are subjects from the repository's own history.
+
 Two `doctor` findings exist so that a directive which never applies is named rather than silent:
 `sp-config-unknown-git-convention` for a sub-key outside the five, and
 `sp-config-bad-git-convention` for a recognised sub-key whose value is not a non-empty string. Both
