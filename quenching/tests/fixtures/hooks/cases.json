@@ -2041,6 +2041,81 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "shell: az with a global option before repos still denies the bypass",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az --only-show-errors repos pr update --id 1 --bypass-policy true && git status"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--bypass-policy"
+   }
+  },
+  {
+   "name": "shell: az with a global option and its value before repos still denies the bypass",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az -o json --subscription s repos pr update --id 1 --bypass-policy true && git status"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--bypass-policy"
+   }
+  },
+  {
+   "name": "shell: az create with the bypass is told to open the PR without the flag",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az --debug repos pr create --bypass-policy true --title x && git status"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "without the flag"
+   }
   }
  ]
 }

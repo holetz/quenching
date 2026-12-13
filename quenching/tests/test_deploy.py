@@ -1340,7 +1340,7 @@ class Deploy(unittest.TestCase):
                           "Bash(*nohup *)": guard, "Bash(*sleep *)": guard,
                           "Bash(*&)": guard, "Bash(*worktree add*)": guard,
                           "Bash(*.env*)": guard, "PowerShell(*worktree add*)": guard,
-                          "Bash(az repos pr *)": guard, "PowerShell(az repos pr *)": guard}, handlers)
+                          "Bash(az *repos pr *)": guard, "PowerShell(az *repos pr *)": guard}, handlers)
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
         for name in ("dispatch", "adopt-worktree", "warn-hooks-inactive", "deny-claude-coauthor",
