@@ -16,7 +16,7 @@ Scope says which layer may hold the key:
 """
 from __future__ import annotations
 
-from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, MERGE
+from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, EXECUTE_VIA, MERGE
 from quenching.config.ci import DEFAULTS as CI, ENFORCE as CI_ENFORCE
 from quenching.config.host import DEFAULTS as WORK_HOST
 from quenching.session.commands.context import BUDGETS
@@ -155,6 +155,12 @@ _k("shared.autonomy.claimMinutes", "integer", AUTONOMY["claimMinutes"], "autonom
    ("Spec claim validity (minutes)", "How long a build's reservation of a spec lasts unrenewed."),
    ("Validade da reserva (minutos)", "Quanto dura a reserva de uma spec sem renovação."),
    minimum=1)
+_k("shared.autonomy.executeVia", "enum", AUTONOMY["executeVia"], "autonomy", "either",
+   "/quenching-specs execute",
+   ("Execute via", "session: a single-spec execute runs in the main session; runner: it launches "
+    "the spec-runner and relays its report."),
+   ("Execute via", "session: o execute de spec única roda na sessão principal; runner: lança o "
+    "spec-runner e repassa o relatório dele."), choices=list(EXECUTE_VIA))
 _k("shared.contextBudgets.main", "integer", BUDGETS["main"], "autonomy", "machine",
    "cq components session context", ("Main session budget", "Tokens the main session plans around."),
    ("Orçamento da sessão principal", "Tokens que a sessão principal considera."), minimum=1)
