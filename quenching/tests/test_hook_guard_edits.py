@@ -149,7 +149,7 @@ class GuardEdits(unittest.TestCase):
         self.assertEqual({}, self.call("Read", file_path=generated))
         self.assertEqual({}, self.call("str_replace_editor", command="view", path=generated))
 
-    def test_a_generic_leak_pattern_is_denied_by_label_and_exempt_in_fixtures(self):
+    def test_a_generic_leak_pattern_is_denied_by_label_and_only_marked_examples_pass_in_fixtures(self):
         key = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
         out = self.call("Write", file_path=str(self.root / "src/a.py"), content=f"k = '{key}'\n")
         reason = self.reason(out)
@@ -157,10 +157,13 @@ class GuardEdits(unittest.TestCase):
         self.assertNotIn(key, reason)
         edit = self.edit(SKILL, new=key)
         self.assertIn("aws-access-key-id", self.reason(edit))
+        sample = "AK" + "IA" + "IOSFODNN7EXAMPLE"
         for rel in ("/".join(("quenching", "tests", "test_a.py")), "/".join(("x", "fixtures", "a.json"))):
             with self.subTest(rel=rel):
+                self.assertIn("aws-access-key-id", self.reason(self.call(
+                    "Write", file_path=str(self.root / rel), content=f"k = '{key}'\n")))
                 self.assertEqual({}, self.call("Write", file_path=str(self.root / rel),
-                                               content=f"k = '{key}'\n"))
+                                               content=f"k = '{sample}'\n"))
         self.assertEqual({}, self.call("Write", file_path=str(self.root / "src/b.py"),
                                        content="k = 'AKIA'\n"))
 

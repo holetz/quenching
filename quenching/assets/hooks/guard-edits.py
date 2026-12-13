@@ -11,7 +11,8 @@ It denies, with the reason:
 * `context: fork` introduced in a plugin skill source, outside `FORK_ALLOWED`;
 * a `haiku` model introduced in the import-memory sources;
 * content that introduces a match of a generic leak pattern (a provider token, a private key, a tax
-  id, hidden Unicode), outside test and fixture paths. The patterns are the leak scanner's, loaded
+  id, hidden Unicode); in test and fixture paths only a match marked as an example (`fake`, `dummy`,
+  `example`, `placeholder` in the value, or `leak-ok` on its line) is let through. The patterns are the leak scanner's, loaded
   by path from `leak_patterns.py` without importing the `cq` package; the reason names the label
   and never the text that matched.
 
@@ -84,10 +85,11 @@ def _leak_patterns():
 
 def leak_reason(rel: str, before: str, after: str) -> str | None:
     patterns = _leak_patterns()
-    if patterns is None or patterns.exempt(rel):
+    if patterns is None:
         return None
-    held = set(patterns.scan_generic(before))
-    labels = [label for label in patterns.scan_generic(after) if label not in held]
+    scan = patterns.scan_unmarked if patterns.exempt(rel) else patterns.scan_generic
+    held = set(scan(before))
+    labels = [label for label in scan(after) if label not in held]
     if not labels:
         return None
     return (f"quenching: the text written to `{rel}` matches the leak gate ({', '.join(labels)}). "

@@ -99,8 +99,9 @@ guard):
 The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` only), which
 `leak.py` imports and the `guard-edits` hook loads by path, so a write is judged **at write time**:
 the hook denies an Edit or Write that introduces a generic match, naming the label and never the
-text, and lets through test and fixture paths (`EXEMPT_PATH`: `tests/`, `fixtures/`, `testdata/`).
-The exemption is the hook's only; `cq security leak --all` still scans every tracked file.
+text, and, under test and fixture paths (`EXEMPT_PATH`: `tests/`, `fixtures/`, `testdata/`), lets through
+only a match marked as an example (`fake`, `dummy`, `example`, `placeholder` in the value, or `leak-ok`
+on its line). The marks are the hook's only; `cq security leak --all` still scans every tracked file.
 
 The verb reads and never corrects: the hook refuses the commit, and a finding is fixed by removing
 the content, never by weakening a pattern or passing `--no-verify`. The repository publishes the two

@@ -444,7 +444,7 @@ branch pattern, the subject length limit, the spec-store branch and the release 
 `.claude/quenching.json` wins while it exists); `generated` is the surface `guard-edits` protects; `edits` carries what `guard-edits` refuses by
 content — the `.specs/` directory and the configuration files that declare the backend, the skill
 sources, the import-memory sources, `FORK_ALLOWED`, the `context: fork` and `haiku` expressions and
-the generic leak patterns of `quenching/common/leak_patterns.py` with their exempt paths, each
+the generic leak patterns of `quenching/common/leak_patterns.py` with their sample paths and example marks, each
 expression as `{source, flags}` in JavaScript's flag letters. `guard-edits.py` keeps the same values
 as its own constants, so it judges without the file, and `test_deploy_hook_rules.py` holds the two
 equal.
@@ -467,8 +467,12 @@ and `cq deploy --write`; a path under `.specs/` when the repository declares `ba
 `context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
 result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
 introduced in the import-memory sources; and content that introduces a match of a generic leak
-pattern (`quenching/common/leak_patterns.py`, the same set `cq security leak` scans), outside test
-and fixture paths (`tests/`, `fixtures/`, `testdata/`). The hook loads that module by path, never
+pattern (`quenching/common/leak_patterns.py`, the same set `cq security leak` scans). Under test and
+fixture paths (`tests/`, `fixtures/`, `testdata/`) the path is no longer exempt: only a match marked as an
+example is let through, by `fake`, `dummy`, `example` or `placeholder` in the value (the `EXAMPLE`
+suffix of AWS's documentation keys included) or `leak-ok` on its line, so a real secret pasted into a
+test is still refused; the marks are honoured only there. The cost is paid only by a write whose text
+matches a pattern. The hook loads that module by path, never
 importing the `cq` package, and the reason names the pattern label and never the matched text.
 "Introduced" is more occurrences in the resulting text than
 in the current one. The root judged is the **edited file's** (first ancestor carrying `.git`), so a
@@ -605,8 +609,8 @@ bodies read), never by a copy of the values.
   the path rules of `guard-edits` (the generated surface, the primary checkout).
 - **The content rules of `guard-edits` run on `tool.hook("execute.before")`**, the only hook that
   hands over the tool's `input`: a write under `.specs/` with `backend: git`, `context: fork` or a
-  `haiku` model introduced in the skill sources, and a leak pattern introduced outside tests and
-  fixtures. The edit tools are matched with or without a namespace prefix, their arguments read as
+  `haiku` model introduced in the skill sources, and a leak pattern introduced (in tests and
+  fixtures, only one marked as an example passes). The edit tools are matched with or without a namespace prefix, their arguments read as
   `guard-edits.py` reads them (`filePath`, `content`, `oldString`/`newString`, `edits`, the
   `*** Begin Patch` text in `patchText`), and a refusal throws with the Python body's reason. The
   values come from the `edits` section of `rules.json`. The edited file and the backend

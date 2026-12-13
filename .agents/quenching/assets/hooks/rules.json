@@ -32,9 +32,17 @@
       "quenching/skills/quenching-knowledge/references/knowledge-import-memory/"
     ],
     "leak": {
+      "edge": {
+        "flags": "",
+        "source": "[\\s\\\"'`]"
+      },
       "exempt": {
         "flags": "",
         "source": "(?:^|/)(?:tests?|fixtures?|testdata)/"
+      },
+      "note": {
+        "flags": "",
+        "source": "\\bleak-ok\\b"
       },
       "patterns": {
         "anthropic-api-key": {
@@ -89,6 +97,10 @@
           "flags": "u",
           "source": "\\bxox[abposr]-[A-Za-z0-9-]{10,}"
         }
+      },
+      "sample": {
+        "flags": "i",
+        "source": "fake|dummy|example|placeholder"
       }
     },
     "skillSources": "quenching/skills/",

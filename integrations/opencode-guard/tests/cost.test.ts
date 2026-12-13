@@ -130,7 +130,7 @@ describe("o custo de uma edição", () => {
   })
 
   it("cada padrão do rules.json compila no JavaScript", () => {
-    const all = [edits.fork, edits.haiku, edits.leak.exempt, ...Object.values(edits.leak.patterns)] as Array<{ source: string; flags: string }>
+    const all = [edits.fork, edits.haiku, edits.leak.exempt, edits.leak.sample, edits.leak.note, edits.leak.edge, ...Object.values(edits.leak.patterns)] as Array<{ source: string; flags: string }>
     for (const item of all) expect(() => new RegExp(item.source, item.flags), item.source).not.toThrow()
     expect(Object.keys(edits.leak.patterns).length).toBeGreaterThan(5)
   })

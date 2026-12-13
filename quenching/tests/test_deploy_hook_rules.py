@@ -152,6 +152,9 @@ class EditRules(unittest.TestCase):
         for label, pattern in leak_patterns.GENERIC_PATTERNS.items():
             self.assertEqual(pattern.pattern, edits["leak"]["patterns"][label]["source"])
         self.assertEqual(leak_patterns.EXEMPT_PATH.pattern, edits["leak"]["exempt"]["source"])
+        for key, pattern in (("sample", leak_patterns.SAMPLE_MARK), ("note", leak_patterns.SAMPLE_NOTE),
+                             ("edge", leak_patterns.VALUE_EDGE)):
+            self.assertEqual(pattern.pattern, edits["leak"][key]["source"], key)
 
 
 if __name__ == "__main__":

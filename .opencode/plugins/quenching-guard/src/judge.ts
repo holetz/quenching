@@ -685,9 +685,38 @@ function frontmatter(value: string): string {
   return found && found.index === 0 ? found[1] : ""
 }
 
-function leakLabels(edits: Section, value: string): string[] {
+function leakLabels(edits: Section, value: string, sample = false): string[] {
   const patterns = isArgs(edits.leak) && isArgs(edits.leak.patterns) ? edits.leak.patterns : {}
-  return Object.entries(patterns).filter(([, item]) => expression(item)?.test(value)).map(([label]) => label)
+  return Object.entries(patterns)
+    .filter(([, item]) => {
+      const found = expression(item)
+      if (!found) return false
+      if (!sample) return found.test(value)
+      return unmarked(edits, value, new RegExp(found.source, found.flags.replace("g", "") + "g"))
+    })
+    .map(([label]) => label)
+}
+
+/** Num caminho de teste, só vale o padrão que tem uma ocorrência sem marca de exemplo. */
+function unmarked(edits: Section, value: string, pattern: RegExp): boolean {
+  const leak = isArgs(edits.leak) ? edits.leak : {}
+  const mark = expression(leak.sample)
+  const note = expression(leak.note)
+  const edge = expression(leak.edge)
+  for (const found of value.matchAll(pattern)) {
+    const start = found.index ?? 0
+    const end = start + found[0].length
+    const lineStart = start === 0 ? 0 : value.lastIndexOf("\n", start - 1) + 1
+    const nextBreak = value.indexOf("\n", end)
+    const lineEnd = nextBreak < 0 ? value.length : nextBreak
+    if (note?.test(value.slice(lineStart, lineEnd))) continue
+    let left = start
+    while (left > lineStart && !edge?.test(value[left - 1])) left--
+    let right = end
+    while (right < lineEnd && !edge?.test(value[right])) right++
+    if (!mark?.test(value.slice(left, right))) return true
+  }
+  return false
 }
 
 /** O texto novo que a chamada carrega, sem ler o arquivo. */
@@ -738,10 +767,11 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
   }
   let texts: [string, string, boolean] | null = null
   const exempt = isArgs(edits.leak) ? expression(edits.leak.exempt) : null
-  if (!exempt?.test(rel) && leakLabels(edits, written(change)).length) {
+  const sample = exempt?.test(rel) ?? false
+  if (leakLabels(edits, written(change), sample).length) {
     texts = textsOf(env, full, change)
-    const held = new Set(leakLabels(edits, texts[0]))
-    const labels = leakLabels(edits, texts[1]).filter((label) => !held.has(label))
+    const held = new Set(leakLabels(edits, texts[0], sample))
+    const labels = leakLabels(edits, texts[1], sample).filter((label) => !held.has(label))
     if (labels.length) {
       return `quenching: the text written to \`${rel}\` matches the leak gate (${labels.join(", ")}). ` +
         "Remove the secret or identifier and write again; the match is not repeated here."
@@ -766,7 +796,7 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
 
 /**
  * `guard-edits` pelo conteúdo: `.specs/` com `backend: git`, `context: fork` e `haiku` introduzidos
- * nas fontes de skill, e um padrão de vazamento introduzido fora de testes e fixtures. O arquivo
+ * nas fontes de skill, e um padrão de vazamento introduzido (em testes e fixtures, só vale o marcado como exemplo). O arquivo
  * editado e a configuração só são lidos para um caminho que uma regra cobre ou um texto novo que
  * casa um padrão; a primeira recusa encerra, como no Python.
  */
