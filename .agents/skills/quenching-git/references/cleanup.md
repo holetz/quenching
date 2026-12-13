@@ -29,7 +29,7 @@ lowest-numbered free slots up to `shared.worktreeSlots.min` are `preserved` with
 (`slot-above-floor`). A **held** slot appears in the `manifest` as `kind: slot`, never as
 `kind: worktree`, and in `heldSlots` with its evidence: it is a `candidate` with reason
 `archived-holder` only when every fact is in favour — the spec its lock names is in `archive` (or it is not archived but its HEAD is
-no commit of that spec, subject `plan/<id>-…`), its
+no commit of that spec, subject `plan/<id>-…`, and the reason is then `parked-holder`), its
 HEAD is contained in `<remote>/<base>`, its porcelain is clean, no ignored content sits outside the
 regenerable class (`.quenching/handoff/` excepted: the release carries it
 to the main checkout), and no process has its cwd inside it. Anything missing or contrary keeps it
