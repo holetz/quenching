@@ -93,6 +93,8 @@ def dispatch(main, argv: list[str], stdin: str | None = None,
     The verb sees an empty stdin unless one is given, never the protocol's; its output is
     captured; a `SystemExit` becomes its exit code; the working directory is restored whatever
     the verb did with it."""
+    from quenching.specs.backends import reset_listing_cache   # local: keeps the server import light
+    reset_listing_cache()   # each verb starts without the listing the previous one left
     out, err = io.StringIO(), io.StringIO()
     held_stdin, held_cwd = sys.stdin, os.getcwd()
     sys.stdin = io.StringIO(stdin or "")
