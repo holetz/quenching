@@ -25,7 +25,7 @@ from quenching.specs.parse.edit import unclosed_fence_at
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import (duplicate_headings, gate_report, parse_impact_standards, ready_report,
                                             section_spans, section_state, stray_headings)
-from quenching.specs.parse.tasks import (_annotation, _files_bad_annotation, files_unreadable,
+from quenching.specs.parse.tasks import (spec_label_tasks, _annotation, _files_bad_annotation, files_unreadable,
                                          operational_entries, verify_pipe_masked)
 from quenching.specs.schema import (MERGE_ANCHORLESS_STRATEGIES, MERGE_NO_PR_STRATEGIES,
                                     MERGE_STRATEGIES, RECORD_NONE_RE, VERIFICATION_POLICIES,
@@ -419,6 +419,17 @@ def validate_spec(backend: SpecBackend, s: dict,
                             f"is {why}", spec=spec_id, path=where, task=ident, target=target,
                             remedy="point `(dropped → <id>)` at the live task that "
                                    "delivered the work"))
+
+    for t in spec_label_tasks(tasks):
+        label = t["text"].split()[0]
+        out.append(_finding("sp-task-label-shape", "error",
+                            f"{where}: task item `{label} …` uses a spec-item label in a spec "
+                            f"with no member — it gets no id, so `next` and `task --check` "
+                            f"cannot address it", spec=spec_id, path=where,
+                            task=t["index"], line=t["lineno"],
+                            remedy="write the task as `- [ ] <section>.<n> <title>` (for "
+                                   "example `1.1`), or add `— spec: #<id>` if it names a "
+                                   "member spec"))
 
     ids = [t["id"] for t in tasks if t["id"]]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):

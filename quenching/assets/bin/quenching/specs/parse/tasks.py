@@ -25,6 +25,9 @@ AFTER_RE = re.compile(r"(?:^|\s)—\s*after\s*:\s*([^—]*?)\s*(?=—|$)", re.IG
 TAIL_RE = re.compile(r"\s—\s*(?:spec|after|blocked|descoped)\s*:.*$", re.IGNORECASE)
 CHECKBOX_LOOSE_RE = re.compile(r"^\s*-\s*\[.*?\]")   # looks like a checkbox (malformed detection)
 TASK_ID_RE = re.compile(r"^(\d+(?:\.\d+)*)\b")
+# A composite's spec-item label (`S1`, `S2`…) written at the head of a TASK item. The label is
+# reserved for `— spec:` items; on a task it hides the id the commit subjects carry.
+SPEC_LABEL_RE = re.compile(r"^S\d+\b")
 TASK_META_KEYS = ("files", "pattern", "cwd", "verify", "constraint", "subject", "commit")
 TASK_META_RE = re.compile(rf"^\s+(-\s+)?({'|'.join(TASK_META_KEYS)})\s*:\s*(.+?)\s*$",
                           re.IGNORECASE)
@@ -348,6 +351,17 @@ def parse_tasks(text: str) -> list[dict]:
             "metaIndent": meta_indent or DEFAULT_META_INDENT,
         })
     return out
+
+
+def spec_label_tasks(tasks: list[dict]) -> list[dict]:
+    """The task items of a spec with NO member that are written as `S<n> …`: the shape reserved
+    for a composite's spec items. The parser reads the item as a task with no id, so `next`
+    returns no task and `task --check 1.1` refuses it. A spec with at least one `— spec:` item
+    is a composite and is not judged here."""
+    if any(t["kind"] == "link" for t in tasks):
+        return []
+    return [t for t in tasks if t["kind"] == "task" and t["id"] is None
+            and SPEC_LABEL_RE.match(t["text"])]
 
 
 def task_progress(tasks: list[dict]) -> tuple[int, int, int]:
