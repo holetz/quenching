@@ -98,5 +98,19 @@ class ConventionsAudit(unittest.TestCase):
         self.assertNotIn("authors", json.loads(done.stdout))
 
 
+class ConventionsAuditHelp(unittest.TestCase):
+    def test_cli_help_explains_the_flags_and_the_mcp_schema_stays_bare(self):
+        out = subprocess.run([sys.executable, CQ, "git", "conventions", "--help"],
+                             capture_output=True, text=True, encoding="utf-8").stdout
+        flat = " ".join(out.split())
+        for needle in ("subjectPatterns", "from this date on", "the audit reads"):
+            self.assertIn(needle, flat)
+        from quenching.mcp import catalog
+        tools = {t["name"]: t for t in catalog.surface(present=lambda n: True).list_tools()}
+        props = tools["git_conventions"]["inputSchema"]["properties"]
+        for flag in ("audit", "since", "ref"):
+            self.assertNotIn("description", props.get(flag, {}), flag)
+
+
 if __name__ == "__main__":
     unittest.main()

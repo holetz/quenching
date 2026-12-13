@@ -28,6 +28,7 @@ import sys
 from importlib.machinery import SourceFileLoader
 from typing import NamedTuple
 
+from quenching.common.output import CliHelp
 from quenching.mcp import server
 from quenching.mcp.server import ToolArgs
 
@@ -288,7 +289,7 @@ def _property(action: argparse.Action, fixed: dict[str, str] | None = None) -> d
         elif action.dest in SPEC_ID_DESTS and item["type"] == "string":
             item = {"type": ["string", "integer"]}
         prop = {"type": "array", "items": item} if _many(action) else item
-    if action.help and action.help is not argparse.SUPPRESS:
+    if action.help and action.help is not argparse.SUPPRESS and not isinstance(action.help, CliHelp):
         text = (action.help % {"default": action.default}
                 if "%(default)" in action.help else action.help)
         clauses = _clauses(text) if action.option_strings and fixed else []
