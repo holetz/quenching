@@ -55,8 +55,11 @@ GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "
 
 # --- reading the command -------------------------------------------------------------------------
 
-def strip_noise(command: str) -> str:
-    """The command without comments, heredoc bodies and line continuations."""
+def strip_noise(command: str, split: bool = False) -> str:
+    """The command without comments, heredoc bodies and line continuations.
+
+    A `\\`+CRLF outside quotes is joined by default (a shell with `igncr`); `split` reads it as bash
+    on Linux does: the `\\` escapes the CR, which is whitespace, and the LF ends the command."""
     out: list[str] = []
     quote, pending, substitution, index = None, [], False, 0
     while index < len(command):
@@ -65,7 +68,10 @@ def strip_noise(command: str) -> str:
             if command[index + 1:index + 2] == "\n":
                 index += 2
             elif command[index + 1:index + 3] == "\r\n":
-                index += 3
+                if split and quote is None:
+                    index += 1  # drop the `\`; the CR is whitespace and the LF a separator
+                else:
+                    index += 3
             else:
                 out.append(command[index:index + 2])
                 index += 2
@@ -102,8 +108,8 @@ def strip_noise(command: str) -> str:
     return "".join(out)
 
 
-def tokens_of(command: str) -> list[str]:
-    lexer = shlex.shlex(strip_noise(command), posix=True, punctuation_chars=SEPARATORS + "<>")
+def tokens_of(command: str, split: bool = False) -> list[str]:
+    lexer = shlex.shlex(strip_noise(command, split), posix=True, punctuation_chars=SEPARATORS + "<>")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     lexer.commenters = ""
@@ -632,7 +638,25 @@ def judge_az(args: list[str], directory, found: dict) -> None:
 def judge(command: str, directory) -> dict:
     """`{"deny": [...], "warn": [...]}` for one shell command run from `directory`."""
     found: dict = {"deny": [], "warn": []}
-    tokens = tokens_of(command)
+    # a `\`+CRLF outside quotes has two readings and the guard judges both: joined (`igncr`) and
+    # split (bash on Linux: the LF ends the command). The verdict is the strictest of the two.
+    readings = (False, True) if "\\\r\n" in command else (False,)
+    failure = None
+    judged = False
+    for split in readings:
+        try:
+            tokens = tokens_of(command, split)
+        except ValueError as error:  # a reading that does not tokenize leaves the other one standing
+            failure = error
+            continue
+        judged = True
+        judge_reading(tokens, directory, found)
+    if not judged and failure:
+        raise failure
+    return found
+
+
+def judge_reading(tokens: list[str], directory, found: dict) -> None:
     judge_background(tokens, found)
     for words in segments(tokens):
         words = command_words(without_redirects(words))
@@ -649,7 +673,6 @@ def judge(command: str, directory) -> dict:
         az = az_call(words)
         if az:
             judge_az(az, directory, found)
-    return found
 
 
 def event_of(raw: str) -> tuple[str | None, str | None]:
@@ -671,7 +694,7 @@ def decide(raw: str) -> dict:
         command, directory = event_of(raw)
         # the quick filter reads the command with its continuations joined, never the event's JSON:
         # text that is not executed (a `description`) cannot change the verdict, and `a\<NL>z` matches
-        if not command or not FAST.search(CONTINUATION.sub("", command)):
+        if not command or not (FAST.search(CONTINUATION.sub("", command)) or FAST.search(command)):
             return {}
         found = judge(command, directory)
     except (ValueError, AttributeError):
