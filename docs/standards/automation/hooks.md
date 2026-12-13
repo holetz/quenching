@@ -196,6 +196,15 @@ enters the deployed entry on the strength of this survey: each needs a run on a 
 accepted. A Copilot that ignored it would run every handler on every shell call; what one that
 rejected it would do stays **inconclusive**.
 
+**Decision of 2026-12-13 (spec 2316, epic 2443) replaces that accepted risk.** Protection never
+depends on a runtime honouring `if`: every hook with `if` in `quenching/assets/modules.json`
+refilters in its own body (a `FAST` pre-check, as `guard-shell.py` does), and
+`quenching/tests/test_hook_rules_cost.py` (`IfIsRefilteredInTheBody`) fails when one does not — a call its
+rules do not name gets `{}` with no file read and no process. A runtime that ignores `if` therefore
+only pays cost. No live Copilot proof is required. **Residual risk:** a runtime that refuses the
+whole hooks file because of the `if` field would switch every hook off; nothing detects that today.
+`cq doctor` is where to flag it when a detection exists.
+
 **Measured on Claude Code.** A throwaway project outside the repository declared five `PreToolUse`
 `Bash` handlers, each appending a marker, and ran
 `claude -p "Run exactly this bash command once and then reply DONE: echo probe" --setting-sources project --mcp-config <probe.json> --strict-mcp-config --allowedTools "Bash(echo:*)" --debug-file <log>`.
