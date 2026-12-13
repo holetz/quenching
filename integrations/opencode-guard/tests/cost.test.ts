@@ -90,7 +90,7 @@ describe("o custo de uma edição", () => {
     expect(touches).toEqual([])
   })
 
-  it("uma edição quieta não lê o arquivo editado nem a configuração", () => {
+  it("uma edição quieta lê só o arquivo que uma substituição altera, nunca a configuração", () => {
     const { probe, touches } = repository()
     const env = { probe, rules: new RulesReader(probe), env: {} }
     const calls = [
@@ -98,11 +98,47 @@ describe("o custo de uma edição", () => {
       { filePath: "/w/docs/b.md", oldString: "x", newString: "y" },
       { filePath: "/w/.specs/plans/7.md", content: "x" },
     ]
-    for (const input of calls.slice(0, 2)) expect(verdict(judgeEditContent(env, changesOf(input), "/w")).decision).toBe("allow")
+    expect(verdict(judgeEditContent(env, changesOf(calls[0]), "/w")).decision).toBe("allow")
+    expect(touches.filter((touch) => touch.startsWith("read "))).toEqual([`read ${join("/w", RELATIVE)}`])
+    expect(verdict(judgeEditContent(env, changesOf(calls[1]), "/w")).decision).toBe("allow")
+    // 2339: a substituição lê o arquivo (paridade com o `guard-edits.py`), uma vez, e nada mais.
     const reads = touches.filter((touch) => touch.startsWith("read "))
-    expect(reads).toEqual([`read ${join("/w", RELATIVE)}`])
+    expect(reads).toEqual([`read ${join("/w", RELATIVE)}`, "read /w/docs/b.md"])
     judgeEditContent(env, changesOf(calls[2]), "/w")
     expect(touches.some((touch) => touch.endsWith("quenching.json") && touch.startsWith("read "))).toBe(true)
+  })
+
+  it("um segredo formado pela junção do trecho substituído com o vizinho é acusado, como no Python", () => {
+    const { probe } = repository()
+    const files = new Map<string, string>([["/w/src/app.py", 'key = "AKIA-ABCDEFGHIJKLMNOP"\n']])
+    const read = probe.read
+    probe.read = (p) => files.get(p) ?? read(p)
+    const env = { probe, rules: new RulesReader(probe), env: {} }
+    const joined = { filePath: "/w/src/app.py", oldString: "AKIA-", newString: "AKIA" }
+    const verdictOf = verdict(judgeEditContent(env, changesOf(joined), "/w"))
+    expect(verdictOf.decision).toBe("deny")
+    // o mesmo arquivo, já com a junção, não acusa de novo uma edição que não a introduz
+    files.set("/w/src/app.py", `key = "${"AK" + "IA"}ABCDEFGHIJKLMNOP"\nx = 1\n`)
+    expect(verdict(judgeEditContent(env, changesOf({ filePath: "/w/src/app.py", oldString: "x = 1", newString: "x = 2" }), "/w")).decision).toBe("allow")
+  })
+
+  it("mede o custo por edição de uma substituição que lê o arquivo (registrado em hooks.md)", () => {
+    const { probe } = repository()
+    const line = "const value = compute(alpha, beta, gamma) // ordinary line of source\n"
+    const big = line.repeat(2000)
+    probe.read = ((read) => (p: string) => (p === "/w/src/big.ts" ? big : read(p)))(probe.read)
+    const env = { probe, rules: new RulesReader(probe), env: {} }
+    const input = { filePath: "/w/src/big.ts", oldString: "alpha", newString: "delta" }
+    for (let i = 0; i < 20; i++) judgeEditContent(env, changesOf(input), "/w")
+    const runs: number[] = []
+    for (let i = 0; i < 50; i++) {
+      const start = performance.now()
+      judgeEditContent(env, changesOf(input), "/w")
+      runs.push(performance.now() - start)
+    }
+    runs.sort((a, b) => a - b)
+    console.log(`edit-cost median_ms=${runs[25].toFixed(2)} max_ms=${runs[49].toFixed(2)} bytes=${big.length}`)
+    expect(runs[25]).toBeLessThan(250)
   })
 
   it("a edição no principal custa uma listagem e uma leitura por trava, e vale por sessão no prazo", () => {
