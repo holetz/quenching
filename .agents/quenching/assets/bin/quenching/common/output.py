@@ -31,6 +31,11 @@ import sys
 OK, FINDINGS, REFUSAL, USAGE = 0, 1, 2, 3
 
 
+class CliHelp(str):
+    """An option's help read on the CLI only: the MCP schema omits it, so the descriptions it
+    publishes stay under their measured ceiling."""
+
+
 class NoAbbrevParser(argparse.ArgumentParser):
     """Every `cq` parser: a long option is matched whole, never by a prefix.
 

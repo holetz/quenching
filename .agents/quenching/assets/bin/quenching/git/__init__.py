@@ -15,7 +15,7 @@ import os
 import sys
 
 from quenching.common.config import GitFlowRefusal
-from quenching.common.output import REFUSAL, NoAbbrevParser, emit_err, fold_option
+from quenching.common.output import REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option
 from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
 from quenching.git.base import cmd_base
@@ -77,9 +77,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("conventions", help="read-if-present: whether the target declares "
                                              "its own docs/standards/git/**, or the "
                                              "plugin's defaults govern")
-    sp.add_argument("--audit", action="store_true")
-    sp.add_argument("--since", metavar="DATE")
-    sp.add_argument("--ref", metavar="REF")
+    sp.add_argument("--audit", action="store_true",
+                    help=CliHelp("count, per author, the commits whose subject follows the "
+                                 "declared `shared.git.subjectPatterns`"))
+    sp.add_argument("--since", metavar="DATE",
+                    help=CliHelp("audit only the commits from this date on (any date git "
+                                 "accepts); default: the whole history of --ref"))
+    sp.add_argument("--ref", metavar="REF",
+                    help=CliHelp("the branch or ref the audit reads; default: HEAD"))
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("workarea", help="the work area's folder for one subject, created: "
