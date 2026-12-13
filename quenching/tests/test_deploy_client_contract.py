@@ -41,7 +41,7 @@ HANDLERS = {
                    "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD,
                    "Bash(*worktree add*)": GUARD, "Bash(*.env*)": GUARD,
                    "PowerShell(*worktree add*)": GUARD, **EDITS},
-    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "spec-pointer"]},
+    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "warn-surface-version", "spec-pointer"]},
     "SubagentStop": {None: ["report-check"]},
 }
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.

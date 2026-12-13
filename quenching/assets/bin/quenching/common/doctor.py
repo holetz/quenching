@@ -613,5 +613,10 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
     report = {**report, "governance": inert}
     for line in governance.lines(inert):
         human += f"\n  {line}"
+    from quenching.common import surface_version
+    surface = surface_version.report(resolved_root)
+    if surface is not None:
+        report = {**report, "surfaceVersion": surface}
+        human += f"\n  {surface_version.line(surface)}"
     emit(as_json, {"ok": not inert["findings"], **report}, human)
     return 1 if inert["findings"] else OK
