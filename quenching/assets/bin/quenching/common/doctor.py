@@ -613,6 +613,16 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
     report = {**report, "governance": inert}
     for line in governance.lines(inert):
         human += f"\n  {line}"
+    git_slots = importlib.import_module("quenching.git.slots")  # at run time: no static edge
+    try:
+        inert_slots = git_slots.inert_locks(resolved_root)
+    except Exception:  # a doctor never fails on a repository `git` cannot list
+        inert_slots = []
+    if inert_slots:
+        report = {**report, "slotLocks": {"inert": inert_slots, "message": git_slots.INERT}}
+        for item in inert_slots:
+            human += (f"\n  WARNING slot {item['path']} (spec {item['spec']}) is locked with no "
+                      "session: the primary-checkout protection is inert for it")
     from quenching.common import surface_version
     surface = surface_version.report(resolved_root)
     if surface is not None:
