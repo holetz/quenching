@@ -63,6 +63,12 @@
             "timeout": 300
           },
           {
+            "name": "warn-surface-version",
+            "event": "SessionStart",
+            "matcher": "startup|resume|clear|compact",
+            "timeout": 30
+          },
+          {
             "name": "spec-pointer",
             "event": "SessionStart",
             "matcher": "startup|resume|clear|compact",

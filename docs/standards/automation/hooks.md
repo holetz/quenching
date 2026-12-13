@@ -486,15 +486,23 @@ It declares **no `if`**: two of its checks depend on the session, not on the pat
 an edit that escapes into the primary checkout and the ephemeral-write warning — and the leak,
 `context: fork` and `haiku` checks judge content outside the generated surface, so a path filter
 would hide them. Cost claim: every edit × one dispatcher process, the leak patterns and the edited
-file; `rules.json` only for a dot-directory path; in a worktree, one marker file; zero tokens on
-no-match. Like any hook, it is not a boundary: a
+file; `rules.json` only for a dot-directory path; in a worktree, one marker file; for a path inside
+a primary checkout and an event that carries a session id, one listing of `worktrees/` and one read
+per locked slot; zero tokens on no-match. Like any hook, it is not a boundary: a
 shell redirect writes the same file unseen.
 
 **The primary-checkout guard.** `adopt-worktree` writes the primary checkout's path into
 the file `quenching-primary` in the git dir of a linked worktree. When that marker exists, `guard-edits` denies an
 Edit/Write whose resolved path is inside the primary and outside the session's worktree; without the
-marker nothing changes. The reason cites no absolute path. A deliberate write to the primary uses
-`git -C`, which the guard does not read.
+marker nothing changes. The same denial covers a **session that holds a slot** even when it started
+in the primary and never left it: the lock of a slot (`quenching: <holder> · <session> · <host> ·
+<date>`, written by `cq git worktree acquire`) names the session, and an edit inside the primary by
+the session whose id (the hook payload's `session_id`; the `sessionID` of the call in the OpenCode
+plugin, decided per session, never once per plugin instance) is in a lock of this host is denied
+with the same reason. A session that holds no slot (the human's own, `/release`, the knowledge and
+tighten skills, the no-worktree mode) edits the primary as before. A lock that names no session
+(`-`, when the `cq` that took the slot received no session id) covers nothing. The reason cites no
+absolute path. A deliberate write to the primary uses `git -C`, which the guard does not read.
 
 **The ephemeral-write warning.** A `Write` outside the session's root, outside any repository and
 outside a `scratchpad` directory is **warned, never blocked**, with a constant message citing
@@ -506,6 +514,16 @@ repository ships `.agents/quenching/assets/githooks` and the key is absent, retu
 `additionalContext` with the activation command (`git config core.hooksPath
 .agents/quenching/assets/githooks`); otherwise `{}`. It reads only the local config, so a key set
 globally still warns. It forces nothing: the key is a per-machine choice.
+
+**`warn-surface-version`.** A `SessionStart` body of `quenching-specs`, same sources, 30-second timeout.
+A worktree cut before an upgrade keeps the old hooks, commands and `cq` until it is rebased, so the
+body compares `.agents/quenching/VERSION` of the checkout with the same file of the remote base ref
+(`origin/<shared.git.integrationBranch>`, else the `origin/HEAD` branch, else `origin/main`), read with
+`git show` from the local object database: no `fetch`, each git process capped at 5 seconds. Different
+versions → a constant `additionalContext` with both and `git merge <ref>` / `git rebase <ref>`; equal,
+absent, unreadable, or a source repository whose `quenching/VERSION` equals the deployed one → `{}`.
+`cq doctor` prints the same comparison in one `surface:` line and never changes its exit code for it.
+It updates nothing: the worktree is the human's to rebase.
 
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second

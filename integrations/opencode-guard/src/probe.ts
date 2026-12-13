@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 
 /**
  * Tudo o que o motor lê do disco passa por aqui, para o teste contar as leituras: um comando sem
@@ -12,6 +12,8 @@ export interface Probe {
   /** Se o caminho existe (arquivo ou diretório). */
   exists(path: string): boolean
   isFile(path: string): boolean
+  /** Os nomes de um diretório, ou null quando não há como listar. Ausente: nenhuma listagem. */
+  list?(path: string): string[] | null
 }
 
 export const disk: Probe = {
@@ -42,6 +44,13 @@ export const disk: Probe = {
       return statSync(path).isFile()
     } catch {
       return false
+    }
+  },
+  list(path) {
+    try {
+      return readdirSync(path)
+    } catch {
+      return null
     }
   },
 }

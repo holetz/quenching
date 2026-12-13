@@ -88,6 +88,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/surface_version.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/text.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/tools.py": "source",
@@ -587,6 +589,8 @@
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
     ".agents/quenching/assets/hooks/warn-hooks-inactive.py": "source",
+
+    ".agents/quenching/assets/hooks/warn-surface-version.py": "source",
 
     ".agents/quenching/assets/knowledge/assets/glossary-abbreviations.txt": "source",
 
@@ -1348,6 +1352,7 @@
       "guard-edits",
       "adopt-worktree",
       "warn-hooks-inactive",
+      "warn-surface-version",
       "spec-pointer",
       "report-check",
       "warn-git-add-all",

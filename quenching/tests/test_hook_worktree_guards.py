@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import socket
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,44 @@ class ThePrimaryGuard(Linked):
         self.assertEqual("deny", inner["permissionDecision"])
         self.assertNotIn(str(self.base), inner["permissionDecisionReason"])
         self.assertEqual({}, self.edit(self.tree / "a.txt"))
+
+
+class ASessionThatHoldsASlot(Linked):
+    """The session that starts in the primary and holds a slot (its id is in a slot lock) is denied
+    the primary; a session with no slot edits it as before."""
+
+    def lock(self, session, host=None):
+        host = host or socket.gethostname()
+        git("worktree", "lock", "--reason", f"quenching: 2425 · {session} · {host} · 2026-12-12T00:00:00Z",
+            str(self.tree), cwd=self.primary)
+
+    def edit(self, path, session, cwd=None):
+        event = {"tool_name": "Edit", "cwd": str(cwd or self.primary), "tool_input": {
+            "file_path": str(path), "old_string": "a", "new_string": "b"}}
+        if session is not None:
+            event["session_id"] = session
+        return run("guard-edits", event)
+
+    def test_the_holder_is_denied_the_primary_with_no_marker_and_passes_inside_the_slot(self):
+        self.lock("ses_holder")
+        out = self.edit(self.primary / "a.txt", "ses_holder")
+        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+        self.assertIn("primary checkout", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertNotIn(str(self.base), out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertEqual({}, self.edit(self.tree / "a.txt", "ses_holder"))
+
+    def test_a_session_with_no_slot_or_another_one_still_edits_the_primary(self):
+        self.lock("ses_holder")
+        self.assertEqual({}, self.edit(self.primary / "a.txt", "ses_other"))
+        self.assertEqual({}, self.edit(self.primary / "a.txt", None))
+        self.assertEqual({}, self.edit(self.primary / "a.txt", "-"))
+
+    def test_without_any_lock_nothing_changes(self):
+        self.assertEqual({}, self.edit(self.primary / "a.txt", "ses_holder"))
+
+    def test_a_lock_of_another_host_names_no_session_of_this_one(self):
+        self.lock("ses_holder", host="elsewhere")
+        self.assertEqual({}, self.edit(self.primary / "a.txt", "ses_holder"))
 
 
 SPAWNLESS = """
