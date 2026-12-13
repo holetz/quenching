@@ -265,6 +265,8 @@ A checkbox MAY carry indented metadata lines directly beneath it:
 | `constraint:` | a bound on HOW this task may be done — a file it must not touch, an approach already ruled out | **nothing reads it yet.** Admitted by the grammar and handed through untouched; its only plausible consumer is an executor sub-agent briefing itself, and the decision to dispatch one belongs elsewhere. Write it where an executor would otherwise have to guess; it costs nothing when unread |
 | `subject:` | the SUBJECT of the commit that implements this task | **written by the tool, never by hand** (`task --check --subject`), so code and spec stay linked without a trailer inside the commit message. Known before the commit exists, which is what lets the box travel inside it |
 
+`files:` and `verify:` written on the checkbox line itself (`- [ ] 1.1 title — files: a.py — verify: make t`) are read too, up to the next `— <key>:` marker; an indented line of the same key wins over the inline one.
+
 Write the first five where they earn their place — a task touching three known files with an
 obvious test command deserves them; a one-line doc edit deserves none. Metadata that restates
 the task text is noise.
