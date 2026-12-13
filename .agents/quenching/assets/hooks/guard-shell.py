@@ -184,19 +184,16 @@ def gh_call(words: list[str]) -> list[str] | None:
 
 
 def az_call(words: list[str]) -> list[str] | None:
-    """The words after `az repos` of an `az repos pr <subcommand>` call, else None. Any option between `az`
-    and `repos` (`--only-show-errors`, `-o json`, `--subscription X`) is skipped; the word after an option
-    may be its value, so it is skipped too, which reads the call by the most restrictive case."""
+    """The words after `az repos pr` of an `az repos pr <subcommand>` call, else None. The call is `az repos pr`
+    when ANY position after `az` holds `repos` followed by `pr`: a global option (`--only-show-errors`,
+    `-o json`, `--query repos`) may sit between them, and its value may itself be the word `repos`, so the
+    call is read by the most restrictive case."""
     if len(words) < 4 or os.path.basename(words[0]) != "az":
         return None
-    index = 1
-    while index + 1 < len(words) and words[index].startswith("-"):
-        index += 1
-        while index < len(words) and not words[index].startswith("-") and words[index] != "repos":
-            index += 1
-    if words[index:index + 2] != ["repos", "pr"] or len(words) < index + 3:
-        return None
-    return words[index + 1:]
+    for index in range(1, len(words) - 2):
+        if words[index:index + 2] == ["repos", "pr"]:
+            return words[index + 1:]
+    return None
 
 
 def option_value(args: list[str], long: str, short: str) -> str | None:
