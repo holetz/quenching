@@ -227,18 +227,16 @@ export function ghCall(words: string[]): string[] | null {
   return kept
 }
 
-/** As palavras depois de `az repos` de uma chamada `az repos pr <subcomando>`, ou null. Toda opção entre `az` e
- * `repos` (`--only-show-errors`, `-o json`, `--subscription X`) é pulada; a palavra depois de uma opção pode ser o
- * valor dela e também é pulada, o que lê a chamada pelo pior caso. */
+/** As palavras depois de `az repos pr` de uma chamada `az repos pr <subcomando>`, ou null. A chamada é `az repos pr`
+ * quando QUALQUER posição depois de `az` tem `repos` seguido de `pr`: uma opção global (`--only-show-errors`,
+ * `-o json`, `--query repos`) pode estar no meio e o valor dela pode ser a palavra `repos`, o que lê a chamada
+ * pelo pior caso. */
 export function azCall(words: string[]): string[] | null {
   if (words.length < 4 || basename(words[0]) !== "az") return null
-  let index = 1
-  while (index + 1 < words.length && words[index].startsWith("-")) {
-    index++
-    while (index < words.length && !words[index].startsWith("-") && words[index] !== "repos") index++
+  for (let index = 1; index < words.length - 2; index++) {
+    if (words[index] === "repos" && words[index + 1] === "pr") return words.slice(index + 1)
   }
-  if (words[index] !== "repos" || words[index + 1] !== "pr" || words.length < index + 3) return null
-  return words.slice(index + 1)
+  return null
 }
 
 /** O valor de `--long x`, `--long=x`, `-s x` ou `-sx`; vale o último. */

@@ -34,7 +34,8 @@ export function verdict(found: Found): { decision: Decision; text: string } {
   return { decision: "allow", text: "" }
 }
 
-const FAST = /git|gh|az.*repos|nohup|sleep|&|\.env/
+// `az[\s\S]*repos`, não `az.*repos`: o `.` não atravessa a quebra de linha de `az \<NL> repos`, que o hook Python (que roda sobre o JSON) já pega.
+const FAST = /git|gh|az[\s\S]*repos|nohup|sleep|&|\.env/
 const COAUTHOR_FAST = /co-authored-by|generated (?:with|by)|noreply@(?:anthropic|openai)/i
 const WRITES_MESSAGE = /\bgit\b[^\n|;&]*\b(commit|merge|tag|notes)\b|\bgh\s+pr\b|\bcq\s+git\b/
 const COAUTHOR_REASON =

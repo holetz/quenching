@@ -421,7 +421,7 @@ ref (`git remote add --mirror` or `--mirror=push`, `git config remote.<x>.mirror
 `git clone --mirror` and `mirror false` pass), without reading any configuration at `git push` — a mirrored
 remote that already exists in `.git/config` goes unseen; `gh pr merge --admin`, also as `--admin=<value>` unless the
 value is one gh reads as false; `az repos pr update|create --bypass-policy` (bare, `=<value>` or its unambiguous
-abbreviation, unless the value is one `az` reads as false: `false`, `f`, `no`, `n`, `0`); and, in the integration flow,
+abbreviation, unless the value is one `az` reads as false: `false`, `f`, `no`, `n`, `0`; the call is `az repos pr` when ANY position after `az` holds `repos` followed by `pr`, a `\`+newline continuation is joined in both runtimes, and the az guard protects against a mistake, not against deliberate evasion: the real block is the server's branch policy); and, in the integration flow,
 `gh pr create --base <release>` and `az repos pr create --target-branch <release>` (with or without `refs/heads/`)
 from any branch but the integration one. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside
