@@ -413,7 +413,7 @@ def _manifest(cwd: str, remote: str, report: dict, worktrees: list[dict],
     for r in reclaims:
         ok, path = r["eligible"], os.path.realpath(r["path"])
         entry = add("slot", path, "local", path, r["head"], "candidate" if ok else "preserved",
-                    ["archived-holder"] if ok else r["blockers"],
+                    ([_holder_reason(r)] if ok else r["blockers"]),
                     ["cq", "git", "worktree", "release", "--path", path, "--base",
                      report["base"], "--remote", remote] if ok else None,
                     ["cq", "git", "prune", "--slot", path, "--expect-tip", r["head"] or "",
@@ -424,6 +424,12 @@ def _manifest(cwd: str, remote: str, report: dict, worktrees: list[dict],
             ["directory-missing"], ["git", "worktree", "remove", "--", w["path"]],
             ["cq", "git", "prune", "--worktree", w["path"]], False)
     return entries
+
+
+def _holder_reason(r: dict) -> str:
+    """`archived-holder` only when the holder's spec is in `archive`; a parked spec whose slot has no
+    commit of its own is a candidate too, and the report must not call it archived."""
+    return "archived-holder" if r.get("phase") == "archive" else "parked-holder"
 
 
 def _groups(entries: list[dict]) -> list[dict]:
