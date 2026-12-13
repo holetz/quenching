@@ -37,7 +37,8 @@ import shlex
 import subprocess
 import sys
 
-FAST = re.compile(r"git|gh|az.*repos|nohup|sleep|&|\.env")  # a raw JSON `\\ngit` has no word boundary
+FAST = re.compile(r"git|gh|az.*repos|nohup|sleep|&|\.env")
+CONTINUATION = re.compile(r"\\\r?\n")  # a `\`+newline the shell joins, `\r\n` included
 RED = os.path.join(".quenching", "red")
 SECRET_PROGRAMS = ("cp", "ln", "rsync", "install", "mv")
 SECRET = re.compile(r"^\.env(\..+)?$")
@@ -662,11 +663,11 @@ def event_of(raw: str) -> tuple[str | None, str | None]:
 
 
 def decide(raw: str) -> dict:
-    if not FAST.search(raw):
-        return {}
     try:
         command, directory = event_of(raw)
-        if not command:
+        # the quick filter reads the command with its continuations joined, never the event's JSON:
+        # text that is not executed (a `description`) cannot change the verdict, and `a\<NL>z` matches
+        if not command or not FAST.search(CONTINUATION.sub("", command)):
             return {}
         found = judge(command, directory)
     except (ValueError, AttributeError):
