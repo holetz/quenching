@@ -2967,6 +2967,32 @@
     "decision": "warn",
     "contains": "shared.sharedPaths"
    }
+  },
+  {
+   "name": "shell: a cd with the escaped CR as an argument of its own fails (too many arguments), so the cwd stays",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd /tmp \\\r\ngit worktree add ../x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
   }
  ]
 }

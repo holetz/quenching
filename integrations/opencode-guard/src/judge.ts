@@ -444,7 +444,7 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   for (const raw of segments(tokens)) {
     const words = commandWords(withoutRedirects(raw))
     if (words[0] === "cd" && words.length > 1) {
-      if (!words[1].includes(CR_MARK)) where = moved(where, words[1]) // o CR escapado no nome: o `cd` falha e o cwd fica
+      if (!words.some((word) => word.includes(CR_MARK))) where = moved(where, words[1]) // o CR escapado em qualquer palavra: o `cd` falha e o cwd fica
       continue
     }
     copiesSecret(env, words, where, found)
