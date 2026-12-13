@@ -41,12 +41,14 @@ GENERIC_PATTERNS: dict[str, re.Pattern[str]] = {
 EXEMPT_PATH = re.compile(r"(?:^|/)(?:tests?|fixtures?|testdata)/")
 
 # An example mark on the matched value itself: the `EXAMPLE` suffix of AWS's documentation keys, or
-# `fake`, `dummy`, `example`, `placeholder` anywhere in the whitespace/quote-delimited token.
+# `fake`, `dummy`, `example`, `placeholder` anywhere in the token the edges below cut around it.
 SAMPLE_MARK = re.compile(r"fake|dummy|example|placeholder", re.IGNORECASE)
 # An explicit annotation on the same line, for a value that cannot carry the mark (a CPF, a hex id).
 SAMPLE_NOTE = re.compile(r"\bleak-ok\b")
-# What bounds the value around a match: whitespace and quotes.
-VALUE_EDGE = re.compile(r"[\s\"'`]")
+# What bounds the value around a match: whitespace, quotes and the punctuation that glues a variable
+# name (`FAKE_KEY=`), another CSV column (`a@example.com,`) or a URL host (`example.com/?k=`) to it.
+# A narrower token only tightens the guard: a mark outside the value no longer exempts it.
+VALUE_EDGE = re.compile(r"[\s\"'`=,:;?&/@()\[\]{}<>]")
 
 
 def scan_generic(text: str) -> list[str]:

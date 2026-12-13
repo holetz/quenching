@@ -479,8 +479,10 @@ introduced in the import-memory sources; and content that introduces a match of 
 pattern (`quenching/common/leak_patterns.py`, the same set `cq security leak` scans). Under test and
 fixture paths (`tests/`, `fixtures/`, `testdata/`) the path is no longer exempt: only a match marked as an
 example is let through, by `fake`, `dummy`, `example` or `placeholder` in the value (the `EXAMPLE`
-suffix of AWS's documentation keys included) or `leak-ok` on its line, so a real secret pasted into a
-test is still refused; the marks are honoured only there. The cost is paid only by a write whose text
+suffix of AWS's documentation keys included) or `leak-ok` on its line. The value ends at whitespace,
+quotes and the punctuation `= , : ; ? & / @ ( ) [ ] { } < >`, so a mark on the variable name
+(`FAKE_KEY=<key>`), on another CSV column or on a URL host glued to the key does not exempt it, and a
+real secret pasted into a test is still refused; the marks are honoured only there. The cost is paid only by a write whose text
 matches a pattern. The hook loads that module by path, never
 importing the `cq` package, and the reason names the pattern label and never the matched text.
 "Introduced" is more occurrences in the resulting text than

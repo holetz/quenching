@@ -101,7 +101,8 @@ The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` onl
 the hook denies an Edit or Write that introduces a generic match, naming the label and never the
 text, and, under test and fixture paths (`EXEMPT_PATH`: `tests/`, `fixtures/`, `testdata/`), lets through
 only a match marked as an example (`fake`, `dummy`, `example`, `placeholder` in the value, or `leak-ok`
-on its line). The marks are the hook's only; `cq security leak --all` still scans every tracked file.
+on its line; the value stops at whitespace, quotes and `= , : ; ? & / @ ( ) [ ] { } < >`, so a mark on a
+neighbouring variable name, column or host does not count). The marks are the hook's only; `cq security leak --all` still scans every tracked file.
 
 The verb reads and never corrects: the hook refuses the commit, and a finding is fixed by removing
 the content, never by weakening a pattern or passing `--no-verify`. The repository publishes the two

@@ -2188,6 +2188,60 @@
    }
   },
   {
+   "name": "edits: an example variable name glued to a key by = does not exempt it in a fixture",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/quenching/tests/fixtures/zz.env",
+     "content": "FAKE_KEY=AK\u0049AQZ7RWX4M2PLKHVTB\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "aws-access-key-id"
+   }
+  },
+  {
+   "name": "edits: an example mail glued to a key by a comma does not exempt it in a fixture",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/quenching/tests/fixtures/zz.csv",
+     "content": "alice@example.com,AK\u0049AQZ7RWX4M2PLKHVTB\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "aws-access-key-id"
+   }
+  },
+  {
+   "name": "edits: an example host in a URL carrying a real key does not exempt it in a fixture",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/quenching/tests/fixtures/zz.txt",
+     "content": "https://example.com/?k=AK\u0049AQZ7RWX4M2PLKHVTB\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "aws-access-key-id"
+   }
+  },
+  {
    "name": "edits: an example key outside tests and fixtures is still denied",
    "body": "guard-edits",
    "branch": "plan/7-x",
