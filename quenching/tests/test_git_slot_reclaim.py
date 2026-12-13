@@ -85,6 +85,39 @@ class ReleaseCarriesTheHandoff(ReclaimRepo):
         self.assertTrue(pathlib.Path(got["path"], ".quenching", "handoff", "next.md").exists())
 
 
+class ReleaseMovesTheWorkArea(ReclaimRepo):
+    def notes(self, root, name="notas.md"):
+        path = pathlib.Path(root, ".quenching", name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("n\n", encoding="utf-8")
+        return path
+
+    def test_the_work_area_is_moved_to_the_primary_and_the_slot_is_released(self):
+        got = self.run_verb("acquire", branch="plan/5-a")[1]
+        self.notes(got["path"])
+        code, out = self.run_verb("release", path=got["path"])
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out["released"])
+        self.assertEqual(len(out["workarea"]), 1)
+        target = pathlib.Path(out["workarea"][0]["to"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "n\n")
+        self.assertEqual(target.name, "notas.md")
+        self.assertIn(f"slots{os.sep}{os.path.basename(got['path'])}-", str(target))
+        self.assertTrue(str(target).startswith(os.path.join(self.main, ".quenching")))
+        self.assertFalse(pathlib.Path(got["path"], ".quenching", "notas.md").exists())
+
+    def test_other_ignored_content_still_keeps_the_slot_and_moves_nothing(self):
+        got = self.run_verb("acquire", branch="plan/5-a")[1]
+        kept = self.notes(got["path"])
+        pathlib.Path(got["path"], ".tmp").mkdir()
+        pathlib.Path(got["path"], ".tmp", "w.txt").write_text("w\n", encoding="utf-8")
+        code, out = self.run_verb("release", path=got["path"])
+        self.assertEqual(code, 1, out)
+        self.assertFalse(out["released"])
+        self.assertTrue(kept.exists())
+        self.assertEqual(out["ignored"], [os.path.join(".tmp", "w.txt")])
+
+
 class Evidence(ReclaimRepo):
     def evidence(self, path, phase="archive", processes=()):
         slot = next(s for s in slots.survey(self.main)["slots"] if s["path"] == path)
@@ -114,6 +147,16 @@ class Evidence(ReclaimRepo):
         self.assertEqual(got["ignored"]["unrecognized"], [os.path.join(".tmp", "w.txt")])
         pathlib.Path(path, "f-7.txt").write_text("changed\n", encoding="utf-8")
         self.assertIn("dirty", self.evidence(path, processes=[])["blockers"])
+
+    def test_the_work_area_alone_does_not_block_and_is_named(self):
+        path = self.held()
+        notes = pathlib.Path(path, ".quenching", "notas.md")
+        notes.parent.mkdir(parents=True, exist_ok=True)
+        notes.write_text("n\n", encoding="utf-8")
+        got = self.evidence(path, processes=[])
+        self.assertTrue(got["eligible"], got)
+        self.assertEqual(got["ignored"]["unrecognized"], [])
+        self.assertEqual(got["ignored"]["workarea"], [os.path.join(".quenching", "notas.md")])
 
     def test_a_parked_holder_with_no_commit_of_its_own_gives_the_slot_back(self):
         path = self.held(own=False)
