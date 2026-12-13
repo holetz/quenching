@@ -67,10 +67,8 @@ matches. Without a worktree, `--worktree` is the base checkout itself.
    obligations). List them apart in the evidence as `conclude: <paths>`; the audit keeps out any
    path another commit also touched. The subject is the conclude's declaration, not proof of who
    wrote it, so the listing is what the conductor reads.
-   Then remove each path that is the `to` of an entry of the payload's `renamed` whose `from` is in
-   the union of the tasks' `files:` below: the branch's own commits renamed a declared path inside
-   its folder (a migration a sync with the base renumbered, `040_x.sql` → `045_x.sql`). List them
-   apart as `renamed: <from> → <to>`; an entry whose `from` is outside the union stays FAIL.
+   Then remove the `to` of each `renamed` entry whose `from` is in the union of the tasks' `files:`
+   below (a migration renumbered by a sync with the base), listed apart as `renamed: <from> → <to>`.
    Compare the remaining paths with the union of the tasks' `files:` (plus spec records).
    The `tasks` list of `specs_read(verb="show", spec=<id>)` carries no `files:`: read it per task with
    `specs_read(verb="show", spec=<id>, tasks=[<t>])` (`tasks` repeats). An operational task
