@@ -57,6 +57,37 @@ class ConventionsAudit(unittest.TestCase):
         self.assertEqual(3, len(by["Bia"]["examples"]))
         self.assertEqual("Bia", data["authors"][0]["author"])
 
+    def test_bots_leave_the_average_and_show_on_their_own_line(self):
+        self.declare([r"^(feat|fix): "])
+        self.commit("Ana", "feat: a")
+        self.commit("Ana", "wip")
+        for i in range(3):
+            self.commit("dependabot[bot]", f"build(deps): bump {i}")
+        self.commit("github-actions[bot]", "fix: x")
+        done = subprocess.run([sys.executable, CQ, "git", "conventions", "--audit"],
+                              cwd=self.root, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("conventions audit: 1/2 (50.0%)", done.stdout)
+        self.assertIn("bots (outside the average above): 1/4 (25.0%)", done.stdout)
+        self.assertIn("dependabot[bot]: 0/3 (0.0%)", done.stdout)
+        data = json.loads(self.audit().stdout)
+        self.assertEqual((2, 1, 50.0), (data["total"], data["adherent"], data["percent"]))
+        self.assertEqual(["Ana"], [a["author"] for a in data["authors"]])
+        bots = data["bots"]
+        self.assertEqual((4, 1, 25.0), (bots["total"], bots["adherent"], bots["percent"]))
+        self.assertEqual(["dependabot[bot]", "github-actions[bot]"],
+                         [a["author"] for a in bots["authors"]])
+
+    def test_without_bots_the_bots_block_is_empty_and_no_line_is_printed(self):
+        self.declare([r"^feat: "])
+        self.commit("Ana", "feat: a")
+        done = subprocess.run([sys.executable, CQ, "git", "conventions", "--audit"],
+                              cwd=self.root, capture_output=True, text=True, encoding="utf-8")
+        self.assertNotIn("bots", done.stdout)
+        bots = json.loads(self.audit().stdout)["bots"]
+        self.assertEqual((0, 0, None, []), (bots["total"], bots["adherent"], bots["percent"],
+                                            bots["authors"]))
+
     def test_merges_are_left_out(self):
         self.declare([r"^feat: "])
         self.commit("Ana", "feat: a")

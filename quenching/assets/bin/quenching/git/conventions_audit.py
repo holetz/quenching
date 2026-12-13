@@ -15,6 +15,7 @@ from quenching.git.audit import SAFE, _inert_env
 
 EXAMPLES = 3
 SEP = "\x1f"
+BOT_SUFFIX = "[bot]"
 
 
 def _percent(adherent: int, total: int):
@@ -32,13 +33,18 @@ def audit_subjects(rows: list[tuple[str, str]], patterns: list) -> dict:
             entry["adherent"] += 1
         elif len(entry["examples"]) < EXAMPLES:
             entry["examples"].append(subject)
-    authors = sorted(by_author.values(), key=lambda e: (-e["total"], e["author"]))
-    for entry in authors:
+    groups = {"authors": [], "bots": []}
+    for entry in sorted(by_author.values(), key=lambda e: (-e["total"], e["author"])):
         entry["percent"] = _percent(entry["adherent"], entry["total"])
-    total = sum(e["total"] for e in authors)
-    adherent = sum(e["adherent"] for e in authors)
-    return {"total": total, "adherent": adherent, "percent": _percent(adherent, total),
-            "authors": authors}
+        groups["bots" if entry["author"].endswith(BOT_SUFFIX) else "authors"].append(entry)
+    return {**_summary(groups["authors"]), "authors": groups["authors"],
+            "bots": {**_summary(groups["bots"]), "authors": groups["bots"]}}
+
+
+def _summary(entries: list[dict]) -> dict:
+    total = sum(e["total"] for e in entries)
+    adherent = sum(e["adherent"] for e in entries)
+    return {"total": total, "adherent": adherent, "percent": _percent(adherent, total)}
 
 
 def run_audit(args, declared) -> int:
@@ -94,5 +100,11 @@ def run_audit(args, declared) -> int:
     for a in result["authors"]:
         lines.append(f"  {a['author']}: {a['adherent']}/{a['total']} ({a['percent']}%)")
         lines += [f"    off-pattern: {s}" for s in a["examples"]]
+    bots = result["bots"]
+    if bots["total"]:
+        lines.append(f"bots (outside the average above): {bots['adherent']}/{bots['total']} "
+                     f"({bots['percent']}%)")
+        for a in bots["authors"]:
+            lines.append(f"  {a['author']}: {a['adherent']}/{a['total']} ({a['percent']}%)")
     emit(args.json, payload, "\n".join(lines))
     return 0
