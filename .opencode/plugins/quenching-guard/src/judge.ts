@@ -34,8 +34,9 @@ export function verdict(found: Found): { decision: Decision; text: string } {
   return { decision: "allow", text: "" }
 }
 
-// `az[\s\S]*repos`, não `az.*repos`: o `.` não atravessa a quebra de linha de `az \<NL> repos`, que o hook Python (que roda sobre o JSON) já pega.
+// `az[\s\S]*repos`, não `az.*repos`: o `.` não atravessa a quebra de linha. O filtro lê o comando já com as continuações `\`+quebra unidas, como o hook Python.
 const FAST = /git|gh|az[\s\S]*repos|nohup|sleep|&|\.env/
+const CONTINUATION = /\\\r?\n/g // a `\`+newline the shell joins, `\r\n` included
 const COAUTHOR_FAST = /co-authored-by|generated (?:with|by)|noreply@(?:anthropic|openai)/i
 const WRITES_MESSAGE = /\bgit\b[^\n|;&]*\b(commit|merge|tag|notes)\b|\bgh\s+pr\b|\bcq\s+git\b/
 const COAUTHOR_REASON =
@@ -416,7 +417,7 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
 /** `guard-shell`: os vereditos de um comando rodado em `directory`. Sem casamento, nada é lido. */
 export function judgeShell(env: Env, command: string, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }
-  if (!FAST.test(command)) return found
+  if (!FAST.test(command.replace(CONTINUATION, ""))) return found
   let tokens: string[]
   try {
     tokens = tokensOf(command)
