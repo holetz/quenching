@@ -29,7 +29,9 @@ source file under a module the BASE's `quenching/assets/modules.json` declares (
 path, same blob at the tip, or absent from both); derived outputs that are no copy are never in it.
 `concluded` is the part of `changed` only commits titled `<branch>: conclude …` touched, or
 `plan/<id>-<slug>: conclude …` of the same spec id as a `plan/<id>-<slug>` branch.
-Nothing here executes the
+`renamed` is the `{from, to}` of every path the branch's own commits renamed within one folder and
+that is still in `changed` (a migration renumbered by a sync with the base), the chain collapsed to
+its first origin. Nothing here executes the
 audited branch's code: the gate is certified by CI before the merge, never by this verb."""
 from __future__ import annotations
 
@@ -1322,6 +1324,44 @@ def _concluded(cwd: str, base: str, tip: str, branch: str, changed: list[str],
     return [p for p in changed if p in by_conclude and p not in by_other]
 
 
+def _renamed(cwd: str, base: str, tip: str, changed: list[str],
+             env: dict[str, str], errors: list[dict]) -> list[dict]:
+    """The paths the branch's OWN commits renamed, as `{from, to}`: the migration a sync with the base
+    renumbered (`040_x.sql` -> `045_x.sql`) is a path the tasks never declared. Read from the
+    non-merge commits of `base..tip`, oldest first, with rename detection on; a chain `a -> b -> c`
+    reads `a -> c`, a path deleted afterwards leaves the chain, and only a destination still in
+    `changed` and in the same folder as its origin is listed (a move across folders is never a
+    renumbering). The audit reports the pair; whether `from` is declared is the spec-verifier's."""
+    if not changed:
+        return []
+    code, out, err = _git_run(cwd, *SAFE, "log", "--no-merges", "-M", "--name-status", "-z", "--reverse",
+                              "--format=%x1e%s", f"{base}..{tip}", env=env)
+    if code != 0:
+        errors.append(_error(("log", "--name-status"), code, err))
+        return []
+    origin: dict[str, str] = {}                   # current path -> the path it was first renamed from
+    for chunk in out.split("\x1e"):
+        fields = chunk.split("\0")[1:]            # the first field is the subject
+        i = 0
+        while i < len(fields):
+            status = fields[i].lstrip("\n")
+            if not status:
+                i += 1
+                continue
+            if status[0] in "RC" and i + 2 < len(fields):
+                old, new = fields[i + 1], fields[i + 2]
+                if status[0] == "R":
+                    origin[new] = origin.pop(old, old)
+                i += 3
+                continue
+            if i + 1 < len(fields):
+                if status[0] == "D":
+                    origin.pop(fields[i + 1], None)
+            i += 2
+    return [{"from": old, "to": new} for new, old in origin.items()
+            if new in changed and new != old and posixpath.dirname(new) == posixpath.dirname(old)]
+
+
 def cmd_audit(args) -> int:
     cwd = os.getcwd()
     worktree = os.path.realpath(args.worktree)
@@ -1376,6 +1416,7 @@ def cmd_audit(args) -> int:
     }
     payload["generated"] = _generated(worktree, base, tip, payload["changed"], env, errors, cache)
     payload["concluded"] = _concluded(worktree, base, tip, args.branch, payload["changed"], env, errors)
+    payload["renamed"] = _renamed(worktree, base, tip, payload["changed"], env, errors)
     payload["grants"] = _grants(worktree, base, tip, payload["changed"], env, errors,
                                 set(payload["generated"]), cache)
     payload["lowered"] = _lowered(worktree, base, tip, env, errors, cache)
@@ -1386,6 +1427,7 @@ def cmd_audit(args) -> int:
              f"commits: {len(payload['commits'])}", f"changed: {len(payload['changed'])} path(s)",
              f"generated: {len(payload['generated'])} path(s)",
              f"concluded: {len(payload['concluded'])} path(s)",
+             f"renamed: {len(payload['renamed'])} path(s)",
              f"status: {len(payload['status'])} entries", f"stash: {len(payload['stash'])} entries",
              f"grants added: {sum(len(g['added']) for g in payload['grants'])}",
              f"lowered: {len(payload['lowered'])} entr(ies)"]

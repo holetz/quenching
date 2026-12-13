@@ -1838,6 +1838,65 @@ class AuditConcludedSiblingPrefix(RepoCase):
         self.assertEqual(self._concluded(), [])
 
 
+class AuditRenamed(RepoCase):
+    """`renamed`: the paths the branch's own commits renamed inside one folder, the chain collapsed."""
+
+    BODY = "".join(f"line {n} of the migration body\n" for n in range(20))
+
+    def setUp(self):
+        super().setUp()
+        self.wt = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", "-b", "plan/9-x", self.wt)
+        _run(self.wt, "config", "user.email", "test@example.com")
+        _run(self.wt, "config", "user.name", "Test")
+
+    def _write(self, rel: str):
+        path = pathlib.Path(self.wt, rel)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(self.BODY, encoding="utf-8")
+        _run(self.wt, "add", rel)
+        _run(self.wt, "commit", "-q", "-m", f"plan/9-x: add {rel}")
+
+    def _move(self, old: str, new: str):
+        path = pathlib.Path(self.wt, new)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _run(self.wt, "mv", old, new)
+        _run(self.wt, "commit", "-q", "-m", f"plan/9-x: move {old}")
+
+    def _renamed(self) -> list[dict]:
+        payload = _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main",
+                           "--branch", "plan/9-x")
+        self.assertTrue(payload["complete"], payload["errors"])
+        return payload["renamed"]
+
+    def test_a_renumbered_file_in_the_same_folder_is_listed(self):
+        self._write("db/040_x.sql")
+        self._move("db/040_x.sql", "db/045_x.sql")
+        self.assertEqual(self._renamed(), [{"from": "db/040_x.sql", "to": "db/045_x.sql"}])
+
+    def test_a_chain_collapses_to_the_first_origin(self):
+        self._write("db/040_x.sql")
+        self._move("db/040_x.sql", "db/045_x.sql")
+        self._move("db/045_x.sql", "db/046_x.sql")
+        self.assertEqual(self._renamed(), [{"from": "db/040_x.sql", "to": "db/046_x.sql"}])
+
+    def test_a_move_across_folders_is_not_listed(self):
+        self._write("db/040_x.sql")
+        self._move("db/040_x.sql", "other/040_x.sql")
+        self.assertEqual(self._renamed(), [])
+
+    def test_a_renamed_file_deleted_later_is_not_listed(self):
+        self._write("db/040_x.sql")
+        self._move("db/040_x.sql", "db/045_x.sql")
+        _run(self.wt, "rm", "-q", "db/045_x.sql")
+        _run(self.wt, "commit", "-q", "-m", "plan/9-x: drop it")
+        self.assertEqual(self._renamed(), [])
+
+    def test_no_rename_lists_nothing(self):
+        self._write("db/040_x.sql")
+        self.assertEqual(self._renamed(), [])
+
+
 class AuditRelocation(RepoCase):
     """`grants` and `lowered` accept a relocation only on proof: a byte-for-byte copy of its source, or
     the namespace rewrite the BASE manifest assigns. A grant added, a source-less surface and a head the
