@@ -24,12 +24,24 @@ def backend_root(root: str, cfg: dict) -> str | None:
     return None
 
 
+def reset_listing_cache() -> None:
+    """Drop the full listing every cached backend holds, keeping the backends themselves.
+
+    A one-shot CLI process lists once per command; a long-lived server dispatches many commands
+    in one process, and what another process wrote (the CLI, another worktree) would never
+    show. The server calls this before each verb, so the listing lives within one command."""
+    for backend in list(_BACKEND_CACHE.values()):
+        invalidate = getattr(backend, "_invalidate", None)
+        if callable(invalidate):
+            invalidate()
+
+
 def open_backend(root: str) -> tuple[SpecBackend | None, dict]:
     """Open the provider selected from the repository remote, or return a refusal.
 
     Memoised per root because resolving it reads the config from disk, and a single command
-    asks for it more than once. The cache holds no mutable state — a backend is its root and
-    nothing else — so this is a lookup table, not a session."""
+    asks for it more than once. The cache holds the backend, and a backend may hold a full
+    listing: `reset_listing_cache` drops it between the commands of a long-lived process."""
     if root in _BACKEND_CACHE:
         return _BACKEND_CACHE[root], {}
     cfg = load_config(root)
