@@ -10,6 +10,8 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 const HEREDOC = /<<-?[ \t]*(\\?)(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/y
 const PREFIXES = ["then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
   "command", "exec", "while", "until"]
+/** Representa o CR que o `\` escapa na leitura separada: não é espaço. */
+const CR_MARK = "\x01"
 export const SEPARATORS = ";&|()\n"
 const PUNCTUATION = new Set(SEPARATORS + "<>")
 const GLOBAL_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
@@ -18,7 +20,8 @@ const GLOBAL_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespa
 /**
  * O comando sem comentários, corpos de heredoc e continuações de linha. `\`+CRLF fora de aspas é
  * unido por padrão (shell com `igncr`); com `split` é lido como o bash do Linux: o `\` escapa o CR
- * (espaço) e o LF termina o comando.
+ * (CR) vira um caractere literal da palavra (aqui o `CR_MARK`, não branco, colado à palavra anterior
+ * ou uma palavra só dele depois de um espaço) e o LF termina o comando.
  */
 export function stripNoise(command: string, split = false): string {
   const out: string[] = []
@@ -32,7 +35,12 @@ export function stripNoise(command: string, split = false): string {
       if (command.slice(index + 1, index + 2) === "\n") {
         index += 2
       } else if (command.slice(index + 1, index + 3) === "\r\n") {
-        index += split && quote === null ? 1 : 3
+        if (split && quote === null) {
+          out.push(CR_MARK) // o CR escapado é caractere literal, nunca espaço
+          index += 2 // o LF fica e termina o comando
+        } else {
+          index += 3
+        }
       } else {
         out.push(command.slice(index, index + 2))
         index += 2
