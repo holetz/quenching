@@ -612,7 +612,9 @@ the configuration names two artifacts and the target's own doc covers the rest.
 `cq git conventions --audit [--since DATE] [--ref REF]` measures the adherence instead: over a local
 `git log --no-merges` it counts, per author (the git name), the commits whose subject matches a
 `shared.git.subjectPatterns` regex, and returns the total, the adherent count, the percentage and up
-to three off-pattern subjects per author. It reads only, sends nothing, and refuses (exit 2) when no
+to three off-pattern subjects per author. Authors whose name ends in `[bot]` (`dependabot[bot]`)
+leave the average and the total: they come in a separate `bots` field of `--json` and on their own
+line of the text, with their own count. It reads only, sends nothing, and refuses (exit 2) when no
 `subjectPatterns` is declared. The examples are subjects from the repository's own history.
 
 Two `doctor` findings exist so that a directive which never applies is named rather than silent:
