@@ -11,7 +11,7 @@ const HEREDOC = /<<-?[ \t]*(\\?)(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/y
 const PREFIXES = ["then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
   "command", "exec", "while", "until"]
 /** Representa o CR que o `\` escapa na leitura separada: não é espaço. */
-const CR_MARK = "\x01"
+export const CR_MARK = "\x01"
 export const SEPARATORS = ";&|()\n"
 const PUNCTUATION = new Set(SEPARATORS + "<>")
 const GLOBAL_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
