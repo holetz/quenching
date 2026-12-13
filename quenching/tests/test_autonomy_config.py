@@ -85,6 +85,16 @@ class AutonomyBlock(unittest.TestCase):
             self.assertEqual(45, settings["claimMinutes"])
             self.assertIn("claimMinutes", "\n".join(warnings))
 
+    def test_execute_via_defaults_to_session_and_takes_only_the_two_values(self):
+        self.assertEqual("session", DEFAULTS["executeVia"])
+        for good in ("session", "runner"):
+            settings, warnings = coerce({"executeVia": good})
+            self.assertEqual((good, []), (settings["executeVia"], warnings))
+        for bad in ("fork", "", None, True, 1):
+            settings, warnings = coerce({"executeVia": bad})
+            self.assertEqual("session", settings["executeVia"])
+            self.assertIn("executeVia", "\n".join(warnings))
+
     def test_a_block_that_is_not_an_object_keeps_every_default(self):
         settings, warnings = coerce("fast")
         self.assertEqual(DEFAULTS, settings)
