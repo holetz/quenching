@@ -25,8 +25,14 @@ export function stripNoise(command: string): string {
   while (index < command.length) {
     const char = command[index]
     if (char === "\\" && quote !== "'") {
-      if (command.slice(index + 1, index + 2) !== "\n") out.push(command.slice(index, index + 2))
-      index += 2
+      if (command.slice(index + 1, index + 2) === "\n") {
+        index += 2
+      } else if (command.slice(index + 1, index + 3) === "\r\n") {
+        index += 3
+      } else {
+        out.push(command.slice(index, index + 2))
+        index += 2
+      }
       continue
     }
     if (quote) {

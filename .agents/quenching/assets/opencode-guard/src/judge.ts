@@ -36,7 +36,7 @@ export function verdict(found: Found): { decision: Decision; text: string } {
 
 // `az[\s\S]*repos`, não `az.*repos`: o `.` não atravessa a quebra de linha. O filtro lê o comando já com as continuações `\`+quebra unidas, como o hook Python.
 const FAST = /git|gh|az[\s\S]*repos|nohup|sleep|&|\.env/
-const CONTINUATION = /\\\r?\n/g // a `\`+newline the shell joins, `\r\n` included
+const CONTINUATION = /\\\r?\n/g // a `\`+newline joined by the verdict and by FAST, `\r\n` included
 const COAUTHOR_FAST = /co-authored-by|generated (?:with|by)|noreply@(?:anthropic|openai)/i
 const WRITES_MESSAGE = /\bgit\b[^\n|;&]*\b(commit|merge|tag|notes)\b|\bgh\s+pr\b|\bcq\s+git\b/
 const COAUTHOR_REASON =

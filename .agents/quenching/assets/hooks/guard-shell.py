@@ -37,8 +37,8 @@ import shlex
 import subprocess
 import sys
 
-FAST = re.compile(r"git|gh|az.*repos|nohup|sleep|&|\.env")
-CONTINUATION = re.compile(r"\\\r?\n")  # a `\`+newline the shell joins, `\r\n` included
+FAST = re.compile(r"git|gh|az[\s\S]*repos|nohup|sleep|&|\.env")
+CONTINUATION = re.compile(r"\\\r?\n")  # a `\`+newline joined by the verdict and by FAST, `\r\n` included
 RED = os.path.join(".quenching", "red")
 SECRET_PROGRAMS = ("cp", "ln", "rsync", "install", "mv")
 SECRET = re.compile(r"^\.env(\..+)?$")
@@ -62,9 +62,13 @@ def strip_noise(command: str) -> str:
     while index < len(command):
         char = command[index]
         if char == "\\" and quote != "'":
-            if command[index + 1:index + 2] != "\n":
+            if command[index + 1:index + 2] == "\n":
+                index += 2
+            elif command[index + 1:index + 3] == "\r\n":
+                index += 3
+            else:
                 out.append(command[index:index + 2])
-            index += 2
+                index += 2
             continue
         if quote:
             if char == quote:
