@@ -45,8 +45,10 @@ def load_git_conventions(root: str) -> dict:
                 bad.append(key.strip())
     git = namespace(envelope, "shared").get("git")
     required = git.get("testRequired") if isinstance(git, dict) else None
+    patterns = git.get("subjectPatterns") if isinstance(git, dict) else None
     return {"config": conventions, "configUnknown": sorted(unknown),
             "configBad": sorted(bad), "migrationRefusal": envelope.get("migrationRefusal"),
+            "subjectPatterns": patterns,
             "testRequired": required if isinstance(required, dict) else None}
 
 
@@ -73,6 +75,9 @@ def cmd_conventions(args) -> int:
     # provider probe behind that flag shells out to `git remote` to answer a question this verb
     # never asks.
     cfg = load_git_conventions(cwd)
+    if getattr(args, "audit", False):
+        from quenching.git.conventions_audit import run_audit
+        return run_audit(args, cfg["subjectPatterns"])
     governs = "target" if docs else "defaults"
     lines = []
     if cfg["config"]:
