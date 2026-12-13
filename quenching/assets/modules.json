@@ -146,6 +146,7 @@
             "if": [
               "Bash(git *)",
               "Bash(gh pr *)",
+              "Bash(az repos pr *)",
               "Bash(*nohup *)",
               "Bash(*sleep *)",
               "Bash(*&)",
@@ -153,6 +154,7 @@
               "Bash(*.env*)",
               "PowerShell(git *)",
               "PowerShell(gh pr *)",
+              "PowerShell(az repos pr *)",
               "PowerShell(*worktree add*)"
             ]
           }
