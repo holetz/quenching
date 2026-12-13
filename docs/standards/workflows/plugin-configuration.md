@@ -324,6 +324,16 @@ layer. A pattern that does not compile, or a value that is not a non-empty list 
 warned about on stderr and the subject is let through, so a typo never locks every local commit.
 What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commit-msg` githook.
 
+## The `shared.git.testRequired` key
+
+`shared.git.testRequired` is an object, opt-in and a project key like `subjectPatterns`: `code` and
+`tests` are non-empty lists of globs (`*` and `?` stay inside a path segment, `**` crosses them) and
+`mode` is `warn` (the default) or `block`. The shipped `commit-msg` githook then judges a spec
+task's commit that stages a `code` file and no `tests` file. The deploy carries it into `rules.json`,
+so a change takes effect at the next `cq deploy --write`; `cq git conventions` shows it. A value that
+cannot judge is warned about and judges nothing. What the hook judges is owned by
+[hooks.md](../automation/hooks.md) §The test-beside-code check.
+
 ## The `shared.git.branchPattern` key
 
 `shared.git.branchPattern` is one Python regex a new branch name must match (`re.search`, so anchor

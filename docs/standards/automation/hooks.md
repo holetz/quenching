@@ -119,6 +119,31 @@ Comment lines and everything past the scissors line are not the message, so the 
 `cq`. It fails open: an invalid pattern or value skips the pattern check with a warning, and an
 unreadable configuration or an interpreter that cannot run it lets the commit through.
 
+## The test-beside-code check
+
+<!-- rules -->
+
+**A task commit that changes code carries a test, where the repository opted in.** Nothing else
+asks it at the moment of the commit: `develop` only checks that a task has a `verify:` line and the
+verifier audits afterwards. Only a githook reaches every client, so `cq deploy` ships the check as
+`assets/hooks/test-required.py`, run by the shipped `commit-msg` after `commit-msg.py` (only that
+hook has the subject and the staged files together). This repository's `scripts/githooks/commit-msg`
+runs the source body.
+
+It judges only where `shared.git.testRequired` is declared
+([plugin-configuration.md](../workflows/plugin-configuration.md)); absent, nothing is judged. Then:
+
+- a commit is a task's when `HEAD` is a `plan/<id>-…` branch and the subject is that branch, a colon
+  and a task id (`1.2`); `record`, `conclude` and `merge` subjects, any other branch and a detached
+  `HEAD` are not judged;
+- a staged set (`git diff --cached`) touching a `code` glob and no `tests` glob is warned about
+  (`mode: warn`, the default, exit 0) or refused (`mode: block`, exit 1), the message naming the
+  `tests` globs that would satisfy it;
+- a staged file matching `tests` counts as a test even when it also matches `code`.
+
+It runs no test and judges no coverage or quality. A malformed value warns and judges nothing, and
+the hook fails open like its neighbours.
+
 ## The branch protection githooks
 
 <!-- rules -->
@@ -412,7 +437,7 @@ a body: `cq deploy` writes `rules.json` beside the dispatcher, in the payload's 
 agents whose co-authorship is refused, their `noreply` domains, the opt-out variables, the `plan/`
 branch pattern, the subject length limit, the spec-store branch and the release opt-out variable;
 `git` holds the `shared.git` keys `subjectPatterns`, `branchPattern`, `protectBranches`,
-`integrationBranch`, `releaseBranch` and `worktreeGuard`, resolved from the repository's configuration (the legacy
+`integrationBranch`, `releaseBranch`, `worktreeGuard` and `testRequired`, resolved from the repository's configuration (the legacy
 `.claude/quenching.json` wins while it exists); `generated` is the surface `guard-edits` protects; `edits` carries what `guard-edits` refuses by
 content — the `.specs/` directory and the configuration files that declare the backend, the skill
 sources, the import-memory sources, `FORK_ALLOWED`, the `context: fork` and `haiku` expressions and
