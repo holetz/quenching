@@ -34,7 +34,7 @@ export function verdict(found: Found): { decision: Decision; text: string } {
   return { decision: "allow", text: "" }
 }
 
-const FAST = /git|gh|az.{1,6}repos|nohup|sleep|&|\.env/
+const FAST = /git|gh|az.*repos|nohup|sleep|&|\.env/
 const COAUTHOR_FAST = /co-authored-by|generated (?:with|by)|noreply@(?:anthropic|openai)/i
 const WRITES_MESSAGE = /\bgit\b[^\n|;&]*\b(commit|merge|tag|notes)\b|\bgh\s+pr\b|\bcq\s+git\b/
 const COAUTHOR_REASON =
@@ -393,7 +393,7 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
   if (args[0] !== "pr" || (args[1] !== "update" && args[1] !== "create")) return
   const rest = args.slice(2)
   if (azTrue(azFlag(rest, ["--bypass-policy"], "--bypass-p"))) {
-    found.deny.push(`\`az repos pr ${args[1]} --bypass-policy\` skips the branch policies and the required checks: merge with \`cq git pr merge\`.`)
+    found.deny.push(`\`az repos pr ${args[1]} --bypass-policy\` skips the branch policies and the required checks: ${args[1] === "update" ? "merge with `cq git pr merge`" : "open the PR without the flag"}.`)
   } else if (args[1] === "update") {
     const status = azFlag(rest, ["--status"])
     if ((typeof status === "string" && status.toLowerCase() === "completed") || azTrue(azFlag(rest, ["--auto-complete"]))) {

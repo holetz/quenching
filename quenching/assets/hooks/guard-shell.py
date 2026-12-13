@@ -37,7 +37,7 @@ import shlex
 import subprocess
 import sys
 
-FAST = re.compile(r"git|gh|az.{1,6}repos|nohup|sleep|&|\.env")  # a raw JSON `\\ngit` has no word boundary
+FAST = re.compile(r"git|gh|az.*repos|nohup|sleep|&|\.env")  # a raw JSON `\\ngit` has no word boundary
 RED = os.path.join(".quenching", "red")
 SECRET_PROGRAMS = ("cp", "ln", "rsync", "install", "mv")
 SECRET = re.compile(r"^\.env(\..+)?$")
@@ -184,10 +184,19 @@ def gh_call(words: list[str]) -> list[str] | None:
 
 
 def az_call(words: list[str]) -> list[str] | None:
-    """The words after `az repos` of an `az repos pr <subcommand>` call, else None."""
-    if len(words) < 4 or os.path.basename(words[0]) != "az" or words[1:3] != ["repos", "pr"]:
+    """The words after `az repos` of an `az repos pr <subcommand>` call, else None. Any option between `az`
+    and `repos` (`--only-show-errors`, `-o json`, `--subscription X`) is skipped; the word after an option
+    may be its value, so it is skipped too, which reads the call by the most restrictive case."""
+    if len(words) < 4 or os.path.basename(words[0]) != "az":
         return None
-    return words[2:]
+    index = 1
+    while index + 1 < len(words) and words[index].startswith("-"):
+        index += 1
+        while index < len(words) and not words[index].startswith("-") and words[index] != "repos":
+            index += 1
+    if words[index:index + 2] != ["repos", "pr"] or len(words) < index + 3:
+        return None
+    return words[index + 1:]
 
 
 def option_value(args: list[str], long: str, short: str) -> str | None:
@@ -596,7 +605,8 @@ def judge_az(args: list[str], directory, found: dict) -> None:
     rest = args[2:]
     if az_true(az_flag(rest, ("--bypass-policy",), prefix="--bypass-p")):
         found["deny"].append(f"`az repos pr {args[1]} --bypass-policy` skips the branch policies and the "
-                             "required checks: merge with `cq git pr merge`.")
+                             + ("required checks: merge with `cq git pr merge`." if args[1] == "update"
+                                else "required checks: open the PR without the flag."))
     elif args[1] == "update":
         status = az_flag(rest, ("--status",))
         if (isinstance(status, str) and status.lower() == "completed") \

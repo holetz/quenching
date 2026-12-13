@@ -126,6 +126,47 @@ class AzurePullRequests(Repository):
             with self.subTest(command=command):
                 self.assertDenied(command, "--bypass-policy")
 
+    def test_a_global_option_before_the_group_does_not_hide_the_bypass(self):
+        # through the real hook process, the `&& git status` tail making the FAST pre-filter pass
+        for command in ("az --only-show-errors repos pr update --id 1 --bypass-policy true && git status",
+                        "az -o json repos pr update --id 1 --bypass-policy true && git status",
+                        "az --debug --subscription s repos pr update --id 1 --bypass-policy true",
+                        "az --subscription s -o json repos pr create --bypass-policy true --title t",
+                        "az --only-show-errors repos pr update --bypass-p yes --id 1"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "--bypass-policy")
+        self.assertSilent("az --only-show-errors repos pr update --id 1 --title t")
+        self.assertSilent("az -o json repos pr list")
+
+    def test_the_create_refusal_never_points_at_the_merge(self):
+        out = run("az --only-show-errors repos pr create --bypass-policy true --title t", self.root)
+        reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("open the PR without the flag", reason)
+        self.assertNotIn("merge", reason)
+        update = run("az repos pr update --id 1 --bypass-policy true", self.root)
+        self.assertIn("cq git pr merge", update["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_the_declared_if_rule_matches_a_call_with_a_global_option(self):
+        import fnmatch
+        modules = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text())
+        rules_ = []
+        def walk(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key == "if" and isinstance(value, list):
+                        rules_.extend(value)
+                    else:
+                        walk(value)
+            elif isinstance(node, list):
+                for item in node:
+                    walk(item)
+        walk(modules)
+        bash = [r[5:-1] for r in rules_ if r.startswith("Bash(az")]
+        self.assertTrue(bash, rules_)
+        for call in ("az repos pr update --id 1", "az --only-show-errors repos pr update --id 1",
+                     "az -o json --subscription s repos pr create"):
+            self.assertTrue(any(fnmatch.fnmatchcase(call, r) for r in bash), call)
+
     def test_a_bypass_set_to_false_is_only_a_raw_completion(self):
         self.assertWarned("az repos pr update --id 1 --bypass-policy false --status completed",
                           "cq git pr merge")
