@@ -47,6 +47,19 @@ class Superficie(unittest.TestCase):
         self.assertEqual(findings, [])
         self.assertEqual(set(payload["flows"]), set(bench.FLOWS))
 
+    def test_superficie_agent_over_its_ceiling_is_a_finding_and_at_it_is_clean(self):
+        root = target()
+        write(root / ".claude/agents/quenching-spec-runner.md", "---\nname: quenching-spec-runner\n---\n" + "a" * 400)
+        size = bench.tokens(len((root / ".claude/agents/quenching-spec-runner.md").read_text(encoding="utf-8")))
+        payload, _ = bench.measure(root, ("claude",))
+        self.assertEqual(payload["harnesses"]["claude"]["agentTokens"]["spec-runner"], size)
+        _, findings = bench.measure(root, ("claude",), {"agent": {"spec-runner": size}})
+        self.assertEqual(findings, [])
+        _, findings = bench.measure(root, ("claude",), {"agent": {"spec-runner": size - 1}})
+        self.assertEqual([f["code"] for f in findings], ["ct-bench-agent-over"])
+        self.assertIn("spec-runner", findings[0]["message"])
+        self.assertEqual((findings[0]["tokens"], findings[0]["budget"]), (size, size - 1))
+
     def test_superficie_flow_ceiling_adds_router_flow_and_cited_sections(self):
         payload, _ = bench.measure(target(), ("claude",))
         row = payload["flows"]["develop"]
