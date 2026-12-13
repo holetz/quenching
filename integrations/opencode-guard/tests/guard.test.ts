@@ -326,6 +326,16 @@ describe("o conteúdo de uma edição", () => {
     expect(() => wired.tool(call("read", { filePath: skill, content: FORKED }))).not.toThrow()
   })
 
+  it("recusa pelo caminho real a junção do trecho substituído com o texto vizinho (2339)", () => {
+    const root = repo("edit-join")
+    mkdirSync(join(root, "src"), { recursive: true })
+    const file = join(root, "src", "app.py")
+    writeFileSync(file, 'key = "AKIA-ABCDEFGHIJKLMNOP"\n')
+    const wired = guard(environment(), root)
+    expect(() => wired.tool(call("edit", { filePath: file, oldString: "AKIA-", newString: "AKIA" }))).toThrow(/leak gate/)
+    expect(() => wired.tool(call("edit", { filePath: file, oldString: "key", newString: "name" }))).not.toThrow()
+  })
+
   it("recusa a escrita em .specs/ com backend git", () => {
     const root = repo("edit-specs")
     writeFileSync(join(root, ".agents", "quenching.json"), '{"backend": "git"}')

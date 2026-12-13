@@ -768,10 +768,14 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
   let texts: [string, string, boolean] | null = null
   const exempt = isArgs(edits.leak) ? expression(edits.leak.exempt) : null
   const sample = exempt?.test(rel) ?? false
-  if (leakLabels(edits, written(change), sample).length) {
+  const hasLeakRule = isArgs(edits.leak) && isArgs(edits.leak.patterns) && Object.keys(edits.leak.patterns).length > 0
+  // Um replace é lido inteiro: a junção do texto novo com o vizinho pode formar o segredo sem que
+  // o próprio texto novo o contenha, e o Python compara o arquivo antes e depois (paridade, 2339).
+  if (hasLeakRule && ("replace" in change || leakLabels(edits, written(change), sample).length)) {
     texts = textsOf(env, full, change)
-    const held = new Set(leakLabels(edits, texts[0], sample))
-    const labels = leakLabels(edits, texts[1], sample).filter((label) => !held.has(label))
+    const found = leakLabels(edits, texts[1], sample)
+    const held = new Set(found.length ? leakLabels(edits, texts[0], sample) : [])
+    const labels = found.filter((label) => !held.has(label))
     if (labels.length) {
       return `quenching: the text written to \`${rel}\` matches the leak gate (${labels.join(", ")}). ` +
         "Remove the secret or identifier and write again; the match is not repeated here."
@@ -797,8 +801,9 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
 /**
  * `guard-edits` pelo conteúdo: `.specs/` com `backend: git`, `context: fork` e `haiku` introduzidos
  * nas fontes de skill, e um padrão de vazamento introduzido (em testes e fixtures, só vale o marcado como exemplo). O arquivo
- * editado e a configuração só são lidos para um caminho que uma regra cobre ou um texto novo que
- * casa um padrão; a primeira recusa encerra, como no Python.
+ * editado só é lido para um caminho de skill, para qualquer substituição (a junção com o vizinho pode
+ * formar o segredo, 2339) ou para um texto inteiro que casa um padrão; a configuração só para `.specs/`.
+ * A primeira recusa encerra, como no Python.
  */
 export function judgeEditContent(env: Env, changes: Array<[string, Change]>, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }

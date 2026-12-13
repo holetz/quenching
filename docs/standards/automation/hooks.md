@@ -622,11 +622,19 @@ bodies read), never by a copy of the values.
   fixtures, only one marked as an example passes). The edit tools are matched with or without a namespace prefix, their arguments read as
   `guard-edits.py` reads them (`filePath`, `content`, `oldString`/`newString`, `edits`, the
   `*** Begin Patch` text in `patchText`), and a refusal throws with the Python body's reason. The
-  values come from the `edits` section of `rules.json`. The edited file and the backend
-  configuration are read only for a path under `.specs/` or the skill sources, or when the new text
-  matches a leak pattern, so a match formed only across the edge of a replacement escapes the
-  plugin where the Python body would see it. The ephemeral-write warning stays in the Python body
-  only: it judges the session's directory, not the content.
+  values come from the `edits` section of `rules.json`. The backend configuration is read only for
+  a path under `.specs/`; the edited file is read for a path under the skill sources, for a whole-file
+  write whose new text matches a leak pattern, and for **every replacement** (`oldString`/`newString`,
+  `edits`): a secret formed by the junction of the new text with its neighbours is invisible in the
+  new text alone, and the plugin compares the file before and after as `guard-edits.py` does, so
+  the two bodies agree (spec 2339; the limit spec 2332 had documented is gone). **Cost claim:**
+  every replacement on a path inside a repository that ships the leak rule × one file read × the
+  leak patterns over the result (the "before" scan runs only when the "after" one matches); measured
+  on 2026-12-13 with a 138 kB file (2 000 lines), median 0.3–0.5 ms and max 2.2 ms per edit,
+  against a model call that takes seconds (`cost.test.ts`, `edit-cost`). It trades the
+  `shared.guidance.autopilot` cost caution for parity, by the owner's delegated decision. The
+  ephemeral-write warning stays in the Python body only: it judges the session's directory, not
+  the content.
 - **The native `worktree_create` is refused on `tool.hook("execute.before")`**, because that tool has
   no permission step and the permission hook never sees it: the trigger carries `codemode`, so a
   direct call and `tools.opencode.worktree_create` reach it alike, and a throw fails the call with the
