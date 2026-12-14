@@ -929,6 +929,44 @@ class GhEmptyListing(unittest.TestCase):
         self.assertEqual(ctx.exception.err.get("observed"), 1)
         forget.assert_called_once()
 
+    def _load_with_reread(self, page: list, memoized: int, reread: str):
+        """`_load` where the listing is `page` and `gh repo view` answers `reread`."""
+        self.backend.open_issues = memoized
+
+        def run(cwd, *argv, **kw):
+            return (0, reread, "") if argv[:2] == ("repo", "view") else (0, json.dumps(page), "")
+        with mock.patch.object(gh_mod, "_gh_run", run), \
+                mock.patch.object(gh_mod, "github_cache_forget") as forget, \
+                mock.patch.object(gh_mod, "github_cache_write") as write, \
+                mock.patch.object(gh_mod, "_git", lambda *a, **k: "git@github.com:o/r.git"):
+            try:
+                return self.backend._load(), forget, write
+            except BackendRefusal as exc:
+                return exc, forget, write
+
+    def test_an_issue_closed_since_the_count_was_read_does_not_refuse(self):
+        page = [[{"number": 1, "state": "open"}, {"number": 2, "state": "closed"}]]
+        rows, forget, write = self._load_with_reread(
+            page, memoized=2, reread='{"issues":{"totalCount":1}}')
+        self.assertEqual(rows, [])
+        self.assertEqual(self.backend.open_issues, 1)
+        write.assert_called_once()
+        forget.assert_not_called()
+        self.assertFalse(self.backend._forget_on_reset)
+
+    def test_a_listing_still_short_after_the_reread_refuses_and_marks_the_backend(self):
+        page = [[{"number": 1, "state": "open"}]]
+        exc, forget, _write = self._load_with_reread(
+            page, memoized=3, reread='{"issues":{"totalCount":3}}')
+        self.assertEqual(exc.err.get("code"), "sp-gh-short-listing")
+        forget.assert_called_once()
+        self.assertTrue(self.backend._forget_on_reset)
+
+    def test_a_reread_that_fails_keeps_the_refusal(self):
+        page = [[{"number": 1, "state": "open"}]]
+        exc, _forget, _write = self._load_with_reread(page, memoized=2, reread="")
+        self.assertEqual(exc.err.get("code"), "sp-gh-short-listing")
+
     def test_a_listing_holding_every_open_issue_does_not_refuse(self):
         page = json.dumps([[{"number": 1, "state": "open"}, {"number": 2, "state": "open"}]])
         self.assertEqual(self._load_returning(page, open_issues=2), [])

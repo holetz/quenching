@@ -25,12 +25,17 @@ def backend_root(root: str, cfg: dict) -> str | None:
 
 
 def reset_listing_cache() -> None:
-    """Drop the full listing every cached backend holds, keeping the backends themselves.
+    """Drop the full listing every cached backend holds, keeping the backends themselves —
+    except one marked `_forget_on_reset` (it refused a listing as short), which is dropped so
+    the retry reopens it.
 
     A one-shot CLI process lists once per command; a long-lived server dispatches many commands
     in one process, and what another process wrote (the CLI, another worktree) would never
     show. The server calls this before each verb, so the listing lives within one command."""
-    for backend in list(_BACKEND_CACHE.values()):
+    for root, backend in list(_BACKEND_CACHE.items()):
+        if getattr(backend, "_forget_on_reset", False):
+            del _BACKEND_CACHE[root]   # refused on a stale count: reopen with a fresh one
+            continue
         invalidate = getattr(backend, "_invalidate", None)
         if callable(invalidate):
             invalidate()
