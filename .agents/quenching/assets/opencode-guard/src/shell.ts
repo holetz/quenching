@@ -88,7 +88,17 @@ function ansiQuote(command: string, index: number): [number, string] | null {
 /** As partes novas, chamadas por este objeto para um teste poder trocar uma por outra que lança. */
 export const parts = {
   heredocAt,
-  tolerantTokens: (command: string, split: boolean, ansi = false): string[] => tolerantTokens(command, split, ansi),
+  tolerantTokens: (command: string, split: boolean, ansi = false, mode: Mode = {}): string[] =>
+    tolerantTokens(command, split, ansi, mode),
+  prefixTokens: (command: string, split: boolean, ansi = false, mode: Mode = {}): string[] =>
+    prefixTokens(command, split, ansi, mode),
+}
+
+/** As leituras de apoio da passagem: `inline`, `deferred` e `paren` (ver `stripNoise`). */
+export interface Mode {
+  inline?: boolean
+  deferred?: boolean
+  paren?: boolean
 }
 
 function opener(command: string, index: number): [number, string] | null {
@@ -106,9 +116,13 @@ function opener(command: string, index: number): [number, string] | null {
  * `CR_MARK`, nunca branco) e um LF depois dele termina o comando. Um heredoc que nunca fecha engole o
  * resto, como o bash lê; o texto engolido vai para `tails`, uma leitura à parte que o chamador julga.
  * Com `ansi`, um `$'...'` é lido como a aspa ANSI-C do bash (`\'` não a fecha) e reescrito como uma
- * palavra entre aspas simples.
+ * palavra entre aspas simples. Com `inline`, um heredoc que nunca fecha não engole nada: as linhas dele
+ * ficam no texto, lidas como comandos. Com `deferred`, os corpos começam na primeira quebra de linha
+ * fora de aspas, como o bash lê, nunca numa quebra dentro de uma aspa aberta na linha do `<<`. Com
+ * `paren`, a linha que é o delimitador seguido de `)` também fecha o corpo, como o bash 5.2 lê `EOF)`
+ * num `$(...)`.
  */
-export function stripNoise(command: string, split = false, tails?: string[], ansi = false): string {
+export function stripNoise(command: string, split = false, tails?: string[], ansi = false, mode: Mode = {}): string {
   command = command.replaceAll("\r", split ? CR_MARK : "")
   const out: string[] = []
   let quote: string | null = null
@@ -161,7 +175,7 @@ export function stripNoise(command: string, split = false, tails?: string[], ans
     }
     out.push(char)
     index += 1
-    if (char === "\n" && pending.length) {
+    if (char === "\n" && pending.length && !(mode.deferred && quote && !(quote === '"' && substitution))) {
       for (const delimiter of pending) {
         let closed = false
         const start = index
@@ -170,10 +184,16 @@ export function stripNoise(command: string, split = false, tails?: string[], ans
           end = end < 0 ? command.length : end
           const line = command.slice(index, end)
           index = end + 1
-          if (line.trim() === delimiter) {
+          const trimmed = line.trim()
+          if (trimmed === delimiter || (mode.paren && trimmed.startsWith(delimiter + ")"))) {
             closed = true
+            if (mode.paren && trimmed !== delimiter) index = end - line.length + line.indexOf(delimiter) + delimiter.length
             break
           }
+        }
+        if (!closed && mode.inline) {
+          index = start
+          break
         }
         if (!closed && tails && start < command.length) tails.push(command.slice(start))
       }
@@ -186,9 +206,9 @@ export function stripNoise(command: string, split = false, tails?: string[], ans
 /**
  * Tokeniza como `shlex` posix com pontuação; lança em aspas abertas (o chamador abre). `literal` lê
  * aspas e `\` como caracteres comuns, o que nunca lança.
+ * Os tokens vão para `tokens`, que guarda os lidos antes de uma falha.
  */
-export function lex(text: string, literal = false): string[] {
-  const tokens: string[] = []
+export function lex(text: string, literal = false, tokens: string[] = []): string[] {
   let index = 0
   while (index < text.length) {
     const char = text[index]
@@ -248,17 +268,17 @@ export function lex(text: string, literal = false): string[] {
   return tokens
 }
 
-export function tokensOf(command: string, split = false, tails?: string[], ansi = false): string[] {
-  return lex(stripNoise(command, split, tails, ansi))
+export function tokensOf(command: string, split = false, tails?: string[], ansi = false, mode: Mode = {}): string[] {
+  return lex(stripNoise(command, split, tails, ansi, mode))
 }
 
 /**
  * Os tokens de um comando que não tokeniza inteiro, uma linha lógica por vez (continuações juntadas,
  * corpos de heredoc que fecham removidos): a linha que ainda falha lê aspas e `\` como caracteres comuns.
  */
-function tolerantTokens(command: string, split = false, ansi = false): string[] {
+function tolerantTokens(command: string, split = false, ansi = false, mode: Mode = {}): string[] {
   const tokens: string[] = []
-  for (const line of stripNoise(command, split, undefined, ansi).split("\n")) {
+  for (const line of stripNoise(command, split, undefined, ansi, mode).split("\n")) {
     let found: string[]
     try {
       found = lex(line)
@@ -266,6 +286,21 @@ function tolerantTokens(command: string, split = false, ansi = false): string[] 
       found = lex(line, true)
     }
     tokens.push(...found, "\n")
+  }
+  return tokens
+}
+
+/**
+ * Os tokens que uma leitura que não tokeniza dá antes da palavra em que falha: o que precede uma aspa
+ * aberta, sem quebrar linhas e sem aspas literais, à parte de `tolerantTokens`.
+ */
+function prefixTokens(command: string, split = false, ansi = false, mode: Mode = {}): string[] {
+  const tokens: string[] = []
+  const text = stripNoise(command, split, undefined, ansi, mode)
+  try {
+    lex(text, false, tokens)
+  } catch {
+    // os tokens antes da palavra que falha ficam
   }
   return tokens
 }

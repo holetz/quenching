@@ -3767,6 +3767,110 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "shell: a force push before a heredoc whose tab-indented delimiter closes early and an unpaired quote after it is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force origin main || cat <<\\END-NOTES\nx\n\tEND-NOTES\nx'\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push after a CRLF heredoc in $(...) that bash closes on EOF) is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "x=$(cat <<EOF\r\nEND-DOC\r\nEOF)\r\ntrue; git push -f origin main; "
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push after a heredoc whose body starts once a quote opened on its line closes is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <<-END && it's\nit's\nEND\ngit push origin +main\nx$'y\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push after a heredoc in $(...) closed by A.B) with quotes paired across lines is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "x=$(cat <<A.B && echo hi\nit's\nA.B)\ngit push -f origin main\ndon't\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
   }
  ]
 }

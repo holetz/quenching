@@ -125,14 +125,19 @@ def ansi_quote(command: str, index: int) -> tuple[int, str] | None:
     return (end + 1, "".join(word)) if end < len(command) else None
 
 
-def strip_noise(command: str, split: bool = False, tails: list | None = None, ansi: bool = False) -> str:
+def strip_noise(command: str, split: bool = False, tails: list | None = None, ansi: bool = False,
+                inline: bool = False, deferred: bool = False, paren: bool = False) -> str:
     """The command without comments, heredoc bodies and line continuations, in one of two readings
     of the CR. By default `igncr`: every CR is removed, so `\\`+CRLF is a continuation. With `split`,
     bash on Linux: every CR (raw, glued to a word, or escaped by `\\`) is a literal character of the
     word (here the non-blank `CR_MARK`, never whitespace) and an LF after it ends the command.
     A heredoc that never closes swallows the rest, as bash reads it; the swallowed text is appended
     to `tails`, a reading of its own that the caller judges apart. With `ansi`, a `$'...'` is read
-    as bash's ANSI-C quote (`\\'` does not close it) and written back as a single-quoted word."""
+    as bash's ANSI-C quote (`\\'` does not close it) and written back as a single-quoted word. With
+    `inline`, a heredoc that never closes swallows nothing: its lines stay in the text, read as
+    commands. With `deferred`, the bodies start at the first newline outside quotes, as bash reads
+    them, never at a newline inside a quote opened on the `<<` line. With `paren`, a line that is
+    the delimiter followed by `)` also closes the body, as bash 5.2 reads `EOF)` in a `$(...)`."""
     command = command.replace("\r", CR_MARK if split else "")
     out: list[str] = []
     quote, pending, substitution, index = None, [], False, 0
@@ -174,16 +179,21 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
                 continue
         out.append(char)
         index += 1
-        if char == "\n" and pending:
+        if char == "\n" and pending and not (deferred and quote and not (quote == '"' and substitution)):
             for delimiter in pending:
                 closed, start = False, index
                 while index < len(command):
                     end = command.find("\n", index)
                     end = len(command) if end < 0 else end
                     line, index = command[index:end], end + 1
-                    if line.strip() == delimiter:
+                    if line.strip() == delimiter or (paren and line.strip().startswith(delimiter + ")")):
                         closed = True
+                        if paren and line.strip() != delimiter:
+                            index = end - len(line) + line.index(delimiter) + len(delimiter)
                         break
+                if not closed and inline:
+                    index = start
+                    break
                 if not closed and tails is not None and command[start:]:
                     tails.append(command[start:])
             pending = []
@@ -203,21 +213,36 @@ def lex(text: str, literal: bool = False) -> list[str]:
 
 
 def tokens_of(command: str, split: bool = False, tails: list | None = None,
-              ansi: bool = False) -> list[str]:
-    return lex(strip_noise(command, split, tails, ansi))
+              ansi: bool = False, **mode) -> list[str]:
+    return lex(strip_noise(command, split, tails, ansi, **mode))
 
 
-def tolerant_tokens(command: str, split: bool = False, ansi: bool = False) -> list[str]:
+def tolerant_tokens(command: str, split: bool = False, ansi: bool = False, **mode) -> list[str]:
     """The tokens of a command that does not tokenize whole, one logical line at a time (the
     continuations joined, closed heredoc bodies removed): a line that still fails reads its quotes
     and `\\` as plain characters."""
     tokens: list[str] = []
-    for line in strip_noise(command, split, ansi=ansi).split("\n"):
+    for line in strip_noise(command, split, ansi=ansi, **mode).split("\n"):
         try:
             tokens += lex(line)
         except ValueError:
             tokens += lex(line, literal=True)
         tokens.append("\n")
+    return tokens
+
+
+def prefix_tokens(command: str, split: bool = False, ansi: bool = False, **mode) -> list[str]:
+    """The tokens a reading that does not tokenize yields before the word it fails on: what precedes
+    an unclosed quote, read with no line splitting and no literal quotes, apart from `tolerant_tokens`."""
+    lexer = shlex.shlex(strip_noise(command, split, ansi=ansi, **mode), posix=True,
+                        punctuation_chars=SEPARATORS + "<>")
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
+    tokens: list[str] = []
+    try:
+        for token in lexer:
+            tokens.append(token)
+    except ValueError:
+        pass
     return tokens
 
 
@@ -747,46 +772,84 @@ def judge(command: str, directory) -> dict:
     the word (bash on Linux: `\\`+CRLF leaves the LF to end the command). A command holding `$'`
     also has an ANSI-C reading of each (`judge_ansi`). Each reading judges apart the text a heredoc
     that never closes swallowed (`judge_extra`), and a reading that does not tokenize adds the
-    denials of its tolerant reading (`judge_tolerant`). Every reading added to the first one only
-    adds to the verdict, the strictest wins, and one that raises is discarded alone."""
+    denials of its tolerant reading (`judge_tolerant`) and of its prefix (`judge_prefix`). Two more
+    readings back the first one up: the heredoc that never closes left in the text
+    (`judge_inline`) and the bodies started outside quotes (`judge_deferred`). Every reading only
+    adds to the verdict, the strictest wins, and one that raises is discarded alone, so no denial
+    hangs on a single part."""
     found: dict = {"deny": [], "warn": []}
     for split in ((False, True) if "\r" in command else (False,)):
-        read(found, command, split, False, directory)
+        merge(found, judge_main, command, split, directory)
+        merge(found, judge_inline, command, split, directory)
+        merge(found, judge_deferred, command, split, directory)
+        merge(found, judge_paren, command, split, directory)
         if "$'" in command:
             merge(found, judge_ansi, command, split, directory)
     return found
 
 
-def read(found: dict, command: str, split: bool, ansi: bool, directory) -> None:
+def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) -> None:
     """One reading: its tokens, the extra readings of the heredocs it leaves open, and its tolerant
-    reading when it does not tokenize."""
+    reading and its prefix when it does not tokenize."""
     tails: list = []
     try:
-        tokens = tokens_of(command, split, tails, ansi)
+        tokens = tokens_of(command, split, tails, ansi, **mode)
     except ValueError:  # a reading that does not tokenize leaves the others standing
         tokens = None
-        merge(found, judge_tolerant, command, split, directory, ansi)
+        merge(found, judge_tolerant, command, split, directory, ansi, **mode)
+        merge(found, judge_prefix, command, split, directory, ansi, **mode)
     if tokens is not None:
         judge_reading(tokens, directory, found)
     for tail in tails:
-        merge(found, judge_extra, tail, split, directory, ansi)
+        merge(found, judge_extra, tail, split, directory, ansi, **mode)
 
 
-def merge(found: dict, part, *args) -> None:
-    """Adds what one extra reading found; a reading that raises adds nothing."""
+def merge(found: dict, part, *args, **mode) -> None:
+    """Adds what one reading found; a reading that raises adds nothing."""
     try:
-        extra = part(*args)
+        extra = part(*args, **mode)
     except Exception:
         return
     found["deny"] += extra["deny"]
     found["warn"] += extra["warn"]
 
 
-def judge_extra(command: str, split: bool, directory, ansi: bool = False) -> dict:
+def judge_main(command: str, split: bool, directory) -> dict:
+    """The first reading: a heredoc that never closes swallows the rest, as bash reads it."""
+    found: dict = {"deny": [], "warn": []}
+    read(found, command, split, False, directory)
+    return found
+
+
+def judge_inline(command: str, split: bool, directory) -> dict:
+    """The reading where a heredoc that never closes swallows nothing: its lines are read as
+    commands in the same text, which backs up `judge_extra` (bash 5.2 closes `EOF)` early)."""
+    found: dict = {"deny": [], "warn": []}
+    read(found, command, split, False, directory, inline=True)
+    return found
+
+
+def judge_deferred(command: str, split: bool, directory) -> dict:
+    """The reading where the heredoc bodies start at the first newline outside quotes, as bash
+    reads a quote left open on the `<<` line (`cat <<END && it's` reads its body after `it's`)."""
+    found: dict = {"deny": [], "warn": []}
+    read(found, command, split, False, directory, deferred=True)
+    return found
+
+
+def judge_paren(command: str, split: bool, directory) -> dict:
+    """The reading where a line that is the delimiter followed by `)` closes the body, as bash 5.2
+    closes `$(cat <<EOF … EOF)`; what follows the `)` is read as commands."""
+    found: dict = {"deny": [], "warn": []}
+    read(found, command, split, False, directory, paren=True)
+    return found
+
+
+def judge_extra(command: str, split: bool, directory, ansi: bool = False, **mode) -> dict:
     """The lines a heredoc that never closes swallowed, judged as a command of their own: the
     worst case, since bash runs none of them."""
     found: dict = {"deny": [], "warn": []}
-    read(found, command, split, ansi, directory)
+    read(found, command, split, ansi, directory, **mode)
     return found
 
 
@@ -798,11 +861,19 @@ def judge_ansi(command: str, split: bool, directory) -> dict:
     return found
 
 
-def judge_tolerant(command: str, split: bool, directory, ansi: bool = False) -> dict:
+def judge_tolerant(command: str, split: bool, directory, ansi: bool = False, **mode) -> dict:
     """The denials of the tolerant reading of a reading that does not tokenize: only `deny`, so it
     adds a denial where that reading used to be dropped, and changes nothing else."""
     found: dict = {"deny": [], "warn": []}
-    judge_reading(tolerant_tokens(command, split, ansi), directory, found)
+    judge_reading(tolerant_tokens(command, split, ansi, **mode), directory, found)
+    return {"deny": found["deny"], "warn": []}
+
+
+def judge_prefix(command: str, split: bool, directory, ansi: bool = False, **mode) -> dict:
+    """The denials of what a reading that does not tokenize reads before the word it fails on: only
+    `deny`, the backup of `judge_tolerant` for a command before an unclosed quote."""
+    found: dict = {"deny": [], "warn": []}
+    judge_reading(prefix_tokens(command, split, ansi, **mode), directory, found)
     return {"deny": found["deny"], "warn": []}
 
 

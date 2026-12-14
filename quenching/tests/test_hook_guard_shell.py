@@ -101,6 +101,11 @@ class EachPartFailsAlone(Repository):
     ANSI = "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
     # one CR reading tokenizes and the other does not: the one that fails has its tolerant reading
     MIXED = "echo \\\r\ngit push -f origin main;cat <<EOF; echo \"it's\r\na 'b\r\nc\" d\r\nEOF\r\n\r\necho \"x\r\n"
+    # the verifier's reproductions of the 2470 re-spawn: each denial had a single part behind it
+    EARLY = "git push --force origin main || cat <<\\END-NOTES\nx\n\tEND-NOTES\nx'\n"
+    PAREN_CRLF = "x=$(cat <<EOF\r\nEND-DOC\r\nEOF)\r\ntrue; git push -f origin main; "
+    QUOTE_OVER = "cat <<-END && it's\nit's\nEND\ngit push origin +main\nx$'y\n"
+    PAREN_QUOTE = "x=$(cat <<A.B && echo hi\nit's\nA.B)\ngit push -f origin main\ndon't\n"
 
     def setUp(self):
         super().setUp()
@@ -130,9 +135,40 @@ class EachPartFailsAlone(Repository):
             self.assertEqual("deny", self.decision("cat <<EOF; echo \"it's\ngit push -f origin main\n"))
             # the ANSI-C reading still sees X1's push
             self.assertEqual("deny", self.decision(self.X1))
-            # what only the tolerant reading saw falls back to the verdict before it, never a crash
-            self.assertEqual("allow", self.decision(self.UNPAIRED))
+            # the prefix reading still sees the push before the unclosed quote
+            self.assertEqual("deny", self.decision(self.UNPAIRED))
+            self.assertEqual("deny", self.decision(self.EARLY))
         self.assertEqual("deny", self.decision(self.UNPAIRED))
+
+    def test_the_prefix_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "prefix_tokens", side_effect=RuntimeError("boom")):
+            for command in (self.UNPAIRED, self.EARLY, self.Z1, self.MIXED):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+        with mock.patch.object(self.body, "prefix_tokens", side_effect=RuntimeError("boom")), \
+                mock.patch.object(self.body, "tolerant_tokens", side_effect=RuntimeError("boom")):
+            # with both fallbacks gone, the reading that does not tokenize adds nothing, never a crash
+            self.assertEqual("allow", self.decision(self.UNPAIRED))
+
+    def test_the_extra_and_the_inline_readings_back_each_other_up(self):
+        for part in ("judge_extra", "judge_inline", "judge_main"):
+            with mock.patch.object(self.body, part, side_effect=RuntimeError("boom")):
+                for command in (self.Z1, self.Z2, self.Z3, self.Y1, self.PAREN_CRLF, self.EARLY):
+                    with self.subTest(part=part, command=command):
+                        self.assertEqual("deny", self.decision(command))
+
+    def test_a_quote_open_on_the_heredoc_line_defers_the_body(self):
+        self.assertEqual("deny", self.decision(self.QUOTE_OVER))
+        with mock.patch.object(self.body, "judge_deferred", side_effect=RuntimeError("boom")):
+            # what only the deferred reading saw falls back to the verdict before it
+            self.assertEqual("allow", self.decision(self.QUOTE_OVER))
+            self.assertEqual("deny", self.decision(self.Z1))
+
+    def test_a_delimiter_followed_by_a_paren_closes_the_body(self):
+        self.assertEqual("deny", self.decision(self.PAREN_QUOTE))
+        with mock.patch.object(self.body, "judge_paren", side_effect=RuntimeError("boom")):
+            self.assertEqual("allow", self.decision(self.PAREN_QUOTE))
+            self.assertEqual("deny", self.decision(self.PAREN_CRLF))
 
     def test_a_reading_that_does_not_tokenize_has_its_own_tolerant_reading(self):
         self.assertEqual("deny", self.decision(self.MIXED))
