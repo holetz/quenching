@@ -558,7 +558,9 @@ class DelimiterReadings(Repository):
                     self.assertEqual("deny", self.decision(command.replace("\n", ending)))
 
     def test_bash_word_removes_quotes_as_bash_does(self):
-        word = lambda text: self.body.heredoc_at(text, 0)[1]  # noqa: E731
+        def word(text):
+            return self.body.heredoc_at(text, 0)[1]
+
         self.assertEqual("E\\F", word('<<"E\\\\F"'))
         self.assertEqual("E$F", word('<<"E\\$F"'))
         self.assertEqual("E\\xF", word('<<"E\\xF"'))
