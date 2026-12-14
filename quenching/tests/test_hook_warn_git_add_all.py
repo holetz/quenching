@@ -2,6 +2,8 @@
 
 import json
 import pathlib
+import random
+import re
 import subprocess
 import sys
 import unittest
@@ -115,6 +117,66 @@ class TheFastPathCost(unittest.TestCase):
             self.assertEqual(bool(bypass.search(text)),
                              body._fast(text, body.BYPASS_STRETCH, body.BYPASS_REST, body.GIT_ANY_CASE),
                              repr(text))
+
+    # Hand-picked edges of the one-pass reading: a separator right after the option (the old
+    # `[^A-Za-z0-9_./-]` may consume it), `$` before a final newline, a `git` closing a stretch, many
+    # `git` before the match, a `\s` that is the newline ending the stretch, Unicode case and spaces.
+    PATHOLOGICAL = (
+        "git add .", "git add .\n", "git add .|", "git add -A;", "git add --all&x", "git add .x", "git add ./",
+        "git|add .", "git; add .", "git\n add .", "x git", "git", "git\n", "git add", "git add  -A",
+        "gitgit add .", "git git add -A", "git x add --all\n\n", "git\n-n", "git \n-n", "git\t-n",
+        "git commit\n--no-verify", "GIT --NO-VERIFY", "GİT -n", "gıt -n", "git  -an", "git \x85-n",
+        "git -ſn", "git -Kn", "git core.hooksPath=", "git CORE.HOOKSPATH=x", "git;\ngit add .",
+        "git add -A" + "|" * 50, "|" * 50 + "git add .", "git " * 300 + "add .", "git " * 300 + "-n",
+        ("git status; " * 200) + "git add -A", ("git rebase x\n" * 300) + "git add .",
+        ("git rebase x\\n" * 300) + "git commit -n", "git " + "x" * 3000 + " add --all",
+        "git " + "a" * 3000 + "n", "git add -A" + "\n" * 3, "git add ." + "\r\n", "git add .\r",
+    )
+
+    def assert_same(self, text):
+        blanket, bypass = re.compile(self.BLANKET), re.compile(self.BYPASS, re.I)
+        body = self.body
+        self.assertEqual(bool(blanket.search(text)),
+                         body._fast(text, body.BLANKET_STRETCH, body.BLANKET_REST, body.GIT), repr(text[:200]))
+        self.assertEqual(bool(bypass.search(text)),
+                         body._fast(text, body.BYPASS_STRETCH, body.BYPASS_REST, body.GIT_ANY_CASE),
+                         repr(text[:200]))
+
+    def test_pathological_inputs_answer_what_the_regexes_answered(self):
+        for text in self.PATHOLOGICAL:
+            for variant in (text, json.dumps({"tool_input": {"command": text}})):
+                with self.subTest(text=variant[:80]):
+                    self.assert_same(variant)
+
+    def test_long_generated_inputs_answer_what_the_regexes_answered(self):
+        """Long texts of many stretches and many `git`, raw and as the JSON event the hook reads."""
+        rng = random.Random(2474)
+        for _ in range(1500):
+            text = "".join(rng.choice(self.ATOMS) for _ in range(rng.randint(20, 300)))
+            self.assert_same(text)
+            self.assert_same(json.dumps({"tool_name": "Bash", "tool_input": {"command": text}}))
+
+    def test_the_decision_is_the_one_the_regexes_gave(self):
+        """End to end: `decide` with the old regexes as the fast path answers as with the new one."""
+        blanket, bypass = re.compile(self.BLANKET), re.compile(self.BYPASS, re.I)
+        body, fast = self.body, self.body._fast
+        old = {body.BLANKET_STRETCH: blanket, body.BYPASS_STRETCH: bypass}
+
+        def old_fast(text, stretch, rest, git):
+            return bool(old[stretch].search(text))
+
+        rng = random.Random(2473)
+        commands = list(self.PATHOLOGICAL)
+        commands += ["".join(rng.choice(self.ATOMS) for _ in range(rng.randint(1, 40))) for _ in range(3000)]
+        for command in commands:
+            raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+            new = body.decide(raw)
+            body._fast = old_fast
+            try:
+                before = body.decide(raw)
+            finally:
+                body._fast = fast
+            self.assertEqual(before, new, repr(command[:200]))
 
     def test_ten_thousand_git_lines_take_one_pass(self):
         import time
