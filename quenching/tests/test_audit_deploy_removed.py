@@ -252,5 +252,29 @@ class NeverASource(Fixture):
         self.assertEqual(self.found(), [MIRROR])
 
 
+class TheTextSaysTheCode(unittest.TestCase):
+    """The check 4, the runner and the authoring doctrine state condition (c) as the code reads it."""
+
+    ROOT = pathlib.Path(__file__).resolve().parents[2]
+    STRICT = "existed at the base and was deleted in the diff"
+
+    def read(self, rel):
+        return " ".join((self.ROOT / rel).read_text(encoding="utf-8").split())
+
+    def test_each_text_names_the_source_present_at_the_base_and_deleted_in_the_diff(self):
+        for rel in (Q + "agents/spec-verifier.md", Q + "references/specs-develop/artifacts.md"):
+            with self.subTest(rel=rel):
+                self.assertIn(self.STRICT, self.read(rel))
+
+    def test_the_runner_makes_implicit_only_the_deletions_the_audit_lists(self):
+        self.assertIn("a deletion only as `deployRemoved`", self.read(Q + "agents/spec-runner.md"))
+
+    def test_no_text_keeps_the_wide_condition(self):
+        self.assertNotIn("its source is gone at the tip", self.read(Q + "agents/spec-verifier.md"))
+        self.assertNotIn("deletions included", self.read(Q + "agents/spec-runner.md"))
+        self.assertNotIn("a deleted source's deleted mirror",
+                         self.read(Q + "references/specs-develop/artifacts.md"))
+
+
 if __name__ == "__main__":
     unittest.main()
