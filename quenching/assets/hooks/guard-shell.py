@@ -665,7 +665,8 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
     for words in segments(tokens):
         words = command_words(without_redirects(words))
         if words[:1] == ["cd"] and len(words) > 1:
-            directory = moved(directory, words[1])
+            if not any(CR_MARK in word for word in words):  # an escaped CR in any word: the `cd` fails, the cwd stays
+                directory = moved(directory, words[1])
             continue
         copies_secret(words, directory, found)
         call = git_call(words, directory)

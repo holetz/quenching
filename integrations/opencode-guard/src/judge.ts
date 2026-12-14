@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { Probe } from "./probe.ts"
 import type { Rules, RulesReader, Section } from "./rules.ts"
 import {
-  azCall, commandWords, ghCall, gitCall, isSeparator, moved, optionValue, segments, tokensOf, withoutRedirects,
+  azCall, commandWords, CR_MARK, ghCall, gitCall, isSeparator, moved, optionValue, segments, tokensOf, withoutRedirects,
   type GitCall,
 } from "./shell.ts"
 
@@ -288,11 +288,16 @@ function copiesSecret(env: Env, words: string[], directory: string | null, found
   const remote = destination.includes(":") && !/^[/.~]/.test(destination)
   if (where !== null && !remote) {
     const rel = relative(resolve(root), resolve(where))
-    if (!rel.startsWith("..") && !isAbsolute(rel)) return
+    if (!leaves(rel)) return
   } else if (!remote) return
   found.warn.push(
     `\`${secret}\` holds secrets and leaves the checkout: declare it in \`shared.sharedPaths\` or \`worktreeSetup\`, which \`cq git worktree link\` applies to a slot.`,
   )
+}
+
+/** O caminho relativo sai da raiz: `..`, `../x` ou outra raiz; um nome como `..cache` fica dentro. */
+function leaves(rel: string): boolean {
+  return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)
 }
 
 function judgeGit(env: Env, call: GitCall, found: Found): void {
@@ -439,7 +444,7 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   for (const raw of segments(tokens)) {
     const words = commandWords(withoutRedirects(raw))
     if (words[0] === "cd" && words.length > 1) {
-      where = moved(where, words[1])
+      if (!words.some((word) => word.includes(CR_MARK))) where = moved(where, words[1]) // o CR escapado em qualquer palavra: o `cd` falha e o cwd fica
       continue
     }
     copiesSecret(env, words, where, found)
@@ -574,7 +579,7 @@ export function judgeProtect(env: Env, root: string, mode: string, lines: string
 export function inside(root: string, path: string): string | null {
   const full = isAbsolute(path) ? resolve(path) : resolve(root, path)
   const rel = relative(root, full)
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null
+  if (!rel || leaves(rel)) return null
   return rel.split(sep).join("/")
 }
 
