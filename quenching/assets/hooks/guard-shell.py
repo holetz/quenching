@@ -57,25 +57,20 @@ GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "
 # --- reading the command -------------------------------------------------------------------------
 
 def strip_noise(command: str, split: bool = False) -> str:
-    """The command without comments, heredoc bodies and line continuations.
-
-    A `\\`+CRLF outside quotes is joined by default (a shell with `igncr`); `split` reads it as bash
-    on Linux does: the `\\` escapes the CR, which becomes a literal character of the word (here the
-    non-blank `CR_MARK`, glued to the previous word or a word of its own after a space), and the LF
-    ends the command."""
+    """The command without comments, heredoc bodies and line continuations, in one of two readings
+    of the CR. By default `igncr`: every CR is removed, so `\\`+CRLF is a continuation. With `split`,
+    bash on Linux: every CR (raw, glued to a word, or escaped by `\\`) is a literal character of the
+    word (here the non-blank `CR_MARK`, never whitespace) and an LF after it ends the command."""
+    command = command.replace("\r", CR_MARK if split else "")
     out: list[str] = []
     quote, pending, substitution, index = None, [], False, 0
     while index < len(command):
         char = command[index]
         if char == "\\" and quote != "'":
-            if command[index + 1:index + 2] == "\n":
+            if index + 1 >= len(command):
+                index += 1  # a dangling `\` ends the command: it must not fail the reading and hide what precedes it
+            elif command[index + 1] == "\n":
                 index += 2
-            elif command[index + 1:index + 3] == "\r\n":
-                if split and quote is None:
-                    out.append(CR_MARK)  # the escaped CR is a literal character, never a blank
-                    index += 2  # the LF stays and ends the command
-                else:
-                    index += 3
             else:
                 out.append(command[index:index + 2])
                 index += 2
@@ -642,9 +637,9 @@ def judge_az(args: list[str], directory, found: dict) -> None:
 def judge(command: str, directory) -> dict:
     """`{"deny": [...], "warn": [...]}` for one shell command run from `directory`."""
     found: dict = {"deny": [], "warn": []}
-    # a `\`+CRLF outside quotes has two readings and the guard judges both: joined (`igncr`) and
-    # split (bash on Linux: the LF ends the command). The verdict is the strictest of the two.
-    readings = (False, True) if "\\\r\n" in command else (False,)
+    # a CR has two readings and the guard judges both: removed (`igncr`) and a literal character of
+    # the word (bash on Linux: `\`+CRLF leaves the LF to end the command). The verdict is the strictest.
+    readings = (False, True) if "\r" in command else (False,)
     failure = None
     judged = False
     for split in readings:
@@ -665,7 +660,9 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
     for words in segments(tokens):
         words = command_words(without_redirects(words))
         if words[:1] == ["cd"] and len(words) > 1:
-            if not any(CR_MARK in word for word in words):  # an escaped CR in any word: the `cd` fails, the cwd stays
+            operands = [word for word in words[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
+            # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
+            if len(operands) < 2 and not any(CR_MARK in word for word in words):
                 directory = moved(directory, words[1])
             continue
         copies_secret(words, directory, found)
