@@ -82,7 +82,161 @@ class ForcedPush(Repository):
     def test_copilot_shape_and_an_unparseable_command(self):
         out = run("git push -f", self.root, key="toolArgs")
         self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
-        self.assertSilent('git push -f "unterminated')
+        # a command that does not tokenize is read once more line by line: its denials count
+        self.assertDenied('git push -f "unterminated', "--force-with-lease")
+        self.assertSilent('echo "unterminated')
+
+
+class EachPartFailsAlone(Repository):
+    """Every reading that tightens is apart: when it raises or fails, the verdict of the others
+    stands (Z1..Z3, X1 and Y1 are the 2470 reproductions)."""
+
+    Z1 = "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n"
+    Z2 = "git push --force origin main\ncat <<EOF\nit's done\n"
+    Z2B = "git push -f origin main && git commit --allow-empty -F - <<EOF\nfix \"x\n"
+    Z3 = "git push --force origin main && x=$(cat <<EOF\nit's\nEOF)\necho \"$x\"\n"
+    X1 = "git push --force origin main; cat <<EOF\r\nbody\r\nEOF\r\necho $'it\\'s'\r\n"
+    Y1 = "echo \\\r\ngit push -f origin main;cat <<EOF\r\nit's\r\nEOF\n"
+    UNPAIRED = "git push -f origin main; echo \"it's\n"
+    ANSI = "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
+    # one CR reading tokenizes and the other does not: the one that fails has its tolerant reading
+    MIXED = "echo \\\r\ngit push -f origin main;cat <<EOF; echo \"it's\r\na 'b\r\nc\" d\r\nEOF\r\n\r\necho \"x\r\n"
+    # the verifier's reproductions of the 2470 re-spawn: each denial had a single part behind it
+    EARLY = "git push --force origin main || cat <<\\END-NOTES\nx\n\tEND-NOTES\nx'\n"
+    PAREN_CRLF = "x=$(cat <<EOF\r\nEND-DOC\r\nEOF)\r\ntrue; git push -f origin main; "
+    QUOTE_OVER = "cat <<-END && it's\nit's\nEND\ngit push origin +main\nx$'y\n"
+    PAREN_QUOTE = "x=$(cat <<A.B && echo hi\nit's\nA.B)\ngit push -f origin main\ndon't\n"
+
+    def setUp(self):
+        super().setUp()
+        self.body = load_body("guard_shell_parts")
+
+    def decision(self, command):
+        out = self.body.decide(json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
+                                           "cwd": str(self.root)}))
+        return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
+
+    def test_the_extra_reading_that_does_not_tokenize_leaves_the_main_one(self):
+        for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
+            with self.subTest(command=command):
+                self.assertEqual("deny", self.decision(command))
+
+    def test_the_extra_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "judge_extra", side_effect=RuntimeError("boom")):
+            for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+
+    def test_the_tolerant_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "tolerant_tokens", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(self.Z1))
+            self.assertEqual("deny", self.decision("git push -f origin main"))
+            # the main reading fails, the extra one still denies
+            self.assertEqual("deny", self.decision("cat <<EOF; echo \"it's\ngit push -f origin main\n"))
+            # the ANSI-C reading still sees X1's push
+            self.assertEqual("deny", self.decision(self.X1))
+            # the prefix reading still sees the push before the unclosed quote
+            self.assertEqual("deny", self.decision(self.UNPAIRED))
+            self.assertEqual("deny", self.decision(self.EARLY))
+        self.assertEqual("deny", self.decision(self.UNPAIRED))
+
+    def test_the_prefix_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "prefix_tokens", side_effect=RuntimeError("boom")):
+            for command in (self.UNPAIRED, self.EARLY, self.Z1, self.MIXED):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+        with mock.patch.object(self.body, "prefix_tokens", side_effect=RuntimeError("boom")), \
+                mock.patch.object(self.body, "tolerant_tokens", side_effect=RuntimeError("boom")):
+            # with both fallbacks gone, the reading that does not tokenize adds nothing, never a crash
+            self.assertEqual("allow", self.decision(self.UNPAIRED))
+
+    def test_the_extra_and_the_inline_readings_back_each_other_up(self):
+        for part in ("judge_extra", "judge_inline", "judge_main"):
+            with mock.patch.object(self.body, part, side_effect=RuntimeError("boom")):
+                for command in (self.Z1, self.Z2, self.Z3, self.Y1, self.PAREN_CRLF, self.EARLY):
+                    with self.subTest(part=part, command=command):
+                        self.assertEqual("deny", self.decision(command))
+
+    def test_a_quote_open_on_the_heredoc_line_defers_the_body(self):
+        self.assertEqual("deny", self.decision(self.QUOTE_OVER))
+        with mock.patch.object(self.body, "judge_deferred", side_effect=RuntimeError("boom")):
+            # what only the deferred reading saw falls back to the verdict before it
+            self.assertEqual("allow", self.decision(self.QUOTE_OVER))
+            self.assertEqual("deny", self.decision(self.Z1))
+
+    def test_a_delimiter_followed_by_a_paren_closes_the_body(self):
+        self.assertEqual("deny", self.decision(self.PAREN_QUOTE))
+        with mock.patch.object(self.body, "judge_paren", side_effect=RuntimeError("boom")):
+            self.assertEqual("allow", self.decision(self.PAREN_QUOTE))
+            self.assertEqual("deny", self.decision(self.PAREN_CRLF))
+
+    def test_a_reading_that_does_not_tokenize_has_its_own_tolerant_reading(self):
+        self.assertEqual("deny", self.decision(self.MIXED))
+
+    def test_the_ansi_reading_sees_past_an_escaped_quote(self):
+        self.assertEqual("deny", self.decision(self.ANSI))
+        self.assertEqual("deny", self.decision("echo $'it\\'s' && git push -f origin main"))
+        self.assertEqual("allow", self.decision("echo $'it\\'s' && git push origin main"))
+
+    def test_the_ansi_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "judge_ansi", side_effect=RuntimeError("boom")):
+            for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.X1, self.Y1, self.MIXED):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+            # what only the ANSI-C reading saw falls back to the verdict before it
+            self.assertEqual("allow", self.decision(self.ANSI))
+
+    def test_an_ansi_quote_that_never_closes_is_left_to_the_tolerant_reading(self):
+        self.assertEqual("deny", self.decision("git push -f origin main; echo $'it\\'s"))
+
+    def test_the_tolerant_reading_only_adds_a_denial(self):
+        self.assertEqual("allow", self.decision("echo \"it's\nnohup x &"))
+        self.assertEqual("deny", self.decision("git push -f origin main; echo $'it\\'s'"))
+
+    def test_the_delimiter_reading_that_raises_falls_back_to_the_old_one(self):
+        with mock.patch.object(self.body, "heredoc_at", side_effect=RuntimeError("boom")):
+            for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.X1, self.Y1):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+            # the old reading takes `END` as the delimiter: stricter, never looser
+            self.assertEqual("deny", self.decision(
+                "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"))
+
+    # what a part may return instead of its `{"deny": [...], "warn": [...]}`, and the raise
+    BAD = {"None": None, "str": "deny", "list": [], "no lists": {"deny": None, "warn": []},
+           "no warn": {"deny": []}, "not strings": {"deny": [1], "warn": [None]}}
+    # the commands each part is alone to deny: the others stand without it
+    ALONE = {"judge_deferred": ("QUOTE_OVER",), "judge_paren": ("PAREN_QUOTE",), "judge_ansi": ("ANSI",)}
+    DANGERS = ("Z1", "Z2", "Z2B", "Z3", "X1", "Y1", "UNPAIRED", "ANSI", "MIXED", "EARLY",
+               "PAREN_CRLF", "QUOTE_OVER", "PAREN_QUOTE")
+
+    def test_a_part_that_returns_anything_but_its_lists_is_discarded_alone(self):
+        parts = ("judge_main", "judge_extra", "judge_inline", "judge_deferred", "judge_paren",
+                 "judge_ansi", "judge_tolerant", "judge_prefix")
+        for part in parts:
+            for label, value in [*self.BAD.items(), ("raise", RuntimeError("boom"))]:
+                effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+                with mock.patch.object(self.body, part, **effect):
+                    for name in self.DANGERS:
+                        if name in self.ALONE.get(part, ()):
+                            continue
+                        with self.subTest(part=part, returns=label, command=name):
+                            self.assertEqual("deny", self.decision(getattr(self, name)))
+
+    def test_a_delimiter_that_returns_anything_but_its_pair_falls_back_to_the_old_one(self):
+        for label, value in (("None", None), ("str", "EOF"), ("short", (3,)), ("swapped", ("EOF", 3)),
+                             ("raise", RuntimeError("boom"))):
+            effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+            with mock.patch.object(self.body, "heredoc_at", **effect):
+                for name in ("Z1", "Z2", "Z2B", "Z3", "X1", "Y1", "UNPAIRED", "EARLY", "MIXED"):
+                    with self.subTest(returns=label, command=name):
+                        self.assertEqual("deny", self.decision(getattr(self, name)))
+
+    def test_a_delimiter_that_cannot_be_read_leaves_the_heredoc_unread(self):
+        # an unpaired quote in the delimiter opens no heredoc: the tolerant reading still sees the push
+        self.assertEqual("deny", self.decision("git push --force origin main && cat <<\"EOF\nit's\n"))
+        self.assertEqual("allow", self.decision(
+            "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"))
 
 
 class PullRequests(Repository):

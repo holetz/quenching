@@ -3433,6 +3433,444 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "shell: a force push before a heredoc that never closes, with an unpaired quote in its body, is denied (Z1)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push on the line before an unclosed heredoc whose body has an apostrophe is denied (Z2)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force origin main\ncat <<EOF\nit's done\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push before an unclosed heredoc whose body has an unpaired double quote is denied (Z2b)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push -f origin main && git commit --allow-empty -F - <<EOF\nfix \"x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push before a heredoc in $(...) closed by EOF) is denied (Z3)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force origin main && x=$(cat <<EOF\nit's\nEOF)\necho \"$x\"\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push on a continuation line before a mixed-ending heredoc with an apostrophe is denied (Y1)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo \\\r\ngit push -f origin main;cat <<EOF\r\nit's\r\nEOF\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push before a CRLF heredoc followed by an ANSI-C quote is denied (X1)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force origin main; cat <<EOF\r\nbody\r\nEOF\r\necho $'it\\'s'\r\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push hidden after an ANSI-C quote with an escaped apostrophe is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push seen only by the CR reading that does not tokenize is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo \\\r\ngit push -f origin main;cat <<EOF; echo \"it's\r\na 'b\r\nc\" d\r\nEOF\r\n\r\necho \"x\r\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push before an unpaired quote is denied by the tolerant reading",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push -f origin main; echo \"it's\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a hyphenated heredoc delimiter closes where bash closes, so its body stays data and git status is allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a PR body heredoc with apostrophes stays allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --body \"$(cat <<'EOF'\nDon't merge yet — it's a draft.\nEOF\n)\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a CRLF PR body heredoc with apostrophes stays allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --body \"$(cat <<'EOF'\r\nDon't merge yet — it's a draft.\r\nEOF\r\n)\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a commit message heredoc with an apostrophe and escaped quotes stays allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git commit -m \"$(cat <<'EOF'\nfix: don't drop the \\\"x\\\"\nEOF\n)\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a force push before a heredoc whose tab-indented delimiter closes early and an unpaired quote after it is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force origin main || cat <<\\END-NOTES\nx\n\tEND-NOTES\nx'\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push after a CRLF heredoc in $(...) that bash closes on EOF) is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "x=$(cat <<EOF\r\nEND-DOC\r\nEOF)\r\ntrue; git push -f origin main; "
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push after a heredoc whose body starts once a quote opened on its line closes is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <<-END && it's\nit's\nEND\ngit push origin +main\nx$'y\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push after a heredoc in $(...) closed by A.B) with quotes paired across lines is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "x=$(cat <<A.B && echo hi\nit's\nA.B)\ngit push -f origin main\ndon't\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
   }
  ]
 }

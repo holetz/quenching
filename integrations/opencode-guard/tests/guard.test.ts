@@ -1,13 +1,15 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import {
   MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
+import { judgeParts, judgeShell, verdict } from "../src/judge.ts"
 import { disk, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
+import { parts } from "../src/shell.ts"
 
 const GITHOOKS = join(".agents", "quenching", "assets", "githooks")
 const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
@@ -361,5 +363,161 @@ describe("o registro", () => {
     }
     await register(ctx, environment())
     expect(seen).toEqual(["permission.evaluate", "shell.create.before", "tool.execute.before", "session.compaction"])
+  })
+})
+
+describe("cada parte que aperta falha sozinha", () => {
+  // as reproduções da 2470: quando uma parte lança ou falha, o veredito das outras fica de pé
+  const Z1 = "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n"
+  const Z2 = "git push --force origin main\ncat <<EOF\nit's done\n"
+  const Z2B = 'git push -f origin main && git commit --allow-empty -F - <<EOF\nfix "x\n'
+  const Z3 = 'git push --force origin main && x=$(cat <<EOF\nit\'s\nEOF)\necho "$x"\n'
+  const X1 = "git push --force origin main; cat <<EOF\r\nbody\r\nEOF\r\necho $'it\\'s'\r\n"
+  const Y1 = "echo \\\r\ngit push -f origin main;cat <<EOF\r\nit's\r\nEOF\n"
+  const END_DOC = "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"
+  const UNPAIRED = "git push -f origin main; echo \"it's\n"
+  const ANSI = "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
+  // uma leitura do CR tokeniza e a outra não: a que falha tem a leitura tolerante dela
+  const MIXED = "echo \\\r\ngit push -f origin main;cat <<EOF; echo \"it's\r\na 'b\r\nc\" d\r\nEOF\r\n\r\necho \"x\r\n"
+  // as reproduções do verificador no re-spawn da 2470: cada negação tinha uma parte só por trás
+  const EARLY = "git push --force origin main || cat <<\\END-NOTES\nx\n\tEND-NOTES\nx'\n"
+  const PAREN_CRLF = "x=$(cat <<EOF\r\nEND-DOC\r\nEOF)\r\ntrue; git push -f origin main; "
+  const QUOTE_OVER = "cat <<-END && it's\nit's\nEND\ngit push origin +main\nx$'y\n"
+  const PAREN_QUOTE = "x=$(cat <<A.B && echo hi\nit's\nA.B)\ngit push -f origin main\ndon't\n"
+  const root = repo("parts")
+  const decision = (command: string): string => verdict(judgeShell(environment(), command, root)).decision
+  const boom = (): never => {
+    throw new Error("boom")
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it("a leitura extra que não tokeniza deixa a principal de pé", () => {
+    for (const command of [Z1, Z2, Z2B, Z3, Y1]) expect(decision(command), command).toBe("deny")
+  })
+
+  it("a leitura extra que lança é descartada sozinha", () => {
+    vi.spyOn(judgeParts, "extra").mockImplementation(boom)
+    for (const command of [Z1, Z2, Z2B, Z3, Y1]) expect(decision(command), command).toBe("deny")
+  })
+
+  it("a leitura tolerante que lança é descartada sozinha", () => {
+    expect(decision(X1)).toBe("deny")
+    vi.spyOn(parts, "tolerantTokens").mockImplementation(boom)
+    expect(decision(Z1)).toBe("deny")
+    expect(decision("git push -f origin main")).toBe("deny")
+    // a leitura principal falha, a extra ainda nega
+    expect(decision("cat <<EOF; echo \"it's\ngit push -f origin main\n")).toBe("deny")
+    // a leitura ANSI-C ainda vê o push do X1
+    expect(decision(X1)).toBe("deny")
+    // a leitura do prefixo ainda vê o push antes da aspa aberta
+    expect(decision(UNPAIRED)).toBe("deny")
+    expect(decision(EARLY)).toBe("deny")
+  })
+
+  it("a leitura do prefixo que lança é descartada sozinha", () => {
+    vi.spyOn(parts, "prefixTokens").mockImplementation(boom)
+    for (const command of [UNPAIRED, EARLY, Z1, MIXED]) expect(decision(command), command).toBe("deny")
+    vi.spyOn(parts, "tolerantTokens").mockImplementation(boom)
+    // sem os dois apoios, a leitura que não tokeniza não soma nada, nunca um crash
+    expect(decision(UNPAIRED)).toBe("allow")
+  })
+
+  it("a leitura extra e a leitura inline se apoiam", () => {
+    for (const part of ["extra", "inline", "main"] as const) {
+      vi.restoreAllMocks()
+      vi.spyOn(judgeParts, part).mockImplementation(boom)
+      for (const command of [Z1, Z2, Z3, Y1, PAREN_CRLF, EARLY]) expect(decision(command), `${part} ${command}`).toBe("deny")
+    }
+  })
+
+  it("a aspa aberta na linha do heredoc adia o corpo", () => {
+    expect(decision(QUOTE_OVER)).toBe("deny")
+    vi.spyOn(judgeParts, "deferred").mockImplementation(boom)
+    // o que só a leitura adiada via volta ao veredito de antes dela
+    expect(decision(QUOTE_OVER)).toBe("allow")
+    expect(decision(Z1)).toBe("deny")
+  })
+
+  it("o delimitador seguido de `)` fecha o corpo", () => {
+    expect(decision(PAREN_QUOTE)).toBe("deny")
+    vi.spyOn(judgeParts, "paren").mockImplementation(boom)
+    expect(decision(PAREN_QUOTE)).toBe("allow")
+    expect(decision(PAREN_CRLF)).toBe("deny")
+  })
+
+  it("a leitura que não tokeniza tem a leitura tolerante dela", () => {
+    expect(decision(UNPAIRED)).toBe("deny")
+    expect(decision(MIXED)).toBe("deny")
+  })
+
+  it("a leitura ANSI-C vê além da aspa escapada", () => {
+    expect(decision(ANSI)).toBe("deny")
+    expect(decision("echo $'it\\'s' && git push -f origin main")).toBe("deny")
+    expect(decision("echo $'it\\'s' && git push origin main")).toBe("allow")
+  })
+
+  it("a leitura ANSI-C que lança é descartada sozinha", () => {
+    vi.spyOn(judgeParts, "ansi").mockImplementation(boom)
+    for (const command of [Z1, Z2, Z2B, Z3, X1, Y1, MIXED]) expect(decision(command), command).toBe("deny")
+    // o que só a leitura ANSI-C via volta ao veredito de antes dela
+    expect(decision(ANSI)).toBe("allow")
+  })
+
+  it("a aspa ANSI-C que nunca fecha fica com a leitura tolerante", () => {
+    expect(decision("git push -f origin main; echo $'it\\'s")).toBe("deny")
+  })
+
+  it("a leitura tolerante só soma negação", () => {
+    expect(decision("echo \"it's\nnohup x &")).toBe("allow")
+    expect(decision("git push -f origin main; echo $'it\\'s'")).toBe("deny")
+  })
+
+  it("o delimitador que lança volta à leitura antiga", () => {
+    vi.spyOn(parts, "heredocAt").mockImplementation(boom)
+    for (const command of [Z1, Z2, Z2B, Z3, X1, Y1]) expect(decision(command), command).toBe("deny")
+    // a leitura antiga toma `END` como delimitador: mais restritiva, nunca mais frouxa
+    expect(decision(END_DOC)).toBe("deny")
+  })
+
+  // o que uma parte pode devolver no lugar de `{ deny: [...], warn: [...] }`, e o lançar
+  const BAD: Record<string, unknown> = {
+    null: null, undefined, string: "deny", array: [], "sem listas": { deny: null, warn: [] },
+    "sem warn": { deny: [] }, "não strings": { deny: [1], warn: [null] },
+  }
+  const COMMANDS: Record<string, string> = {
+    Z1, Z2, Z2B, Z3, X1, Y1, UNPAIRED, ANSI, MIXED, EARLY, PAREN_CRLF, QUOTE_OVER, PAREN_QUOTE,
+  }
+  // os comandos que cada parte nega sozinha: as outras ficam de pé sem ela
+  const ALONE: Record<string, string[]> = { deferred: ["QUOTE_OVER"], paren: ["PAREN_QUOTE"], ansi: ["ANSI"] }
+
+  it("a parte que devolve algo que não sejam as listas dela é descartada sozinha", () => {
+    const names = ["main", "extra", "inline", "deferred", "paren", "ansi", "tolerant", "prefix"] as const
+    for (const part of names) {
+      for (const [label, value] of [...Object.entries(BAD), ["lança", boom] as const]) {
+        vi.restoreAllMocks()
+        vi.spyOn(judgeParts, part).mockImplementation((label === "lança" ? boom : () => value) as never)
+        for (const [name, command] of Object.entries(COMMANDS)) {
+          if ((ALONE[part] ?? []).includes(name)) continue
+          expect(decision(command), `${part} ${label} ${name}`).toBe("deny")
+        }
+      }
+    }
+  })
+
+  it("o delimitador que devolve algo que não seja o par dele volta à leitura antiga", () => {
+    const values: Record<string, unknown> = { null: null, string: "EOF", curto: [3], trocado: ["EOF", 3], lança: boom }
+    for (const [label, value] of Object.entries(values)) {
+      vi.restoreAllMocks()
+      vi.spyOn(parts, "heredocAt").mockImplementation((label === "lança" ? boom : () => value) as never)
+      for (const command of [Z1, Z2, Z2B, Z3, X1, Y1, UNPAIRED, EARLY, MIXED]) {
+        expect(decision(command), `${label} ${command}`).toBe("deny")
+      }
+    }
+  })
+
+  it("o delimitador que não se lê deixa o heredoc sem ler", () => {
+    // uma aspa sem par no delimitador não abre heredoc: a leitura tolerante ainda vê o push
+    expect(decision("git push --force origin main && cat <<\"EOF\nit's\n")).toBe("deny")
+    expect(decision(END_DOC)).toBe("allow")
   })
 })
