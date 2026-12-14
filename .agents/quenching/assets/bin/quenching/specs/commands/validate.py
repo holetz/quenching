@@ -84,13 +84,22 @@ def _deploy_manifest_files(repo: str) -> frozenset[str]:
     return frozenset(files) if isinstance(files, dict) else frozenset()
 
 
+def mirror_dir_in_manifest(mirror: str, keys: frozenset[str]) -> bool:
+    """True when a manifest key sits directly in `mirror`'s folder: the deploy installs that folder,
+    so the task's own `cq deploy --write` records the new copy as a key (the verifier discounts it).
+    A folder the manifest lists nothing in (`checks/`, `evals/`, an unshipped `*-align`) is not."""
+    folder = mirror.rsplit("/", 1)[0] + "/"
+    return any(k.startswith(folder) and "/" not in k[len(folder):] for k in keys)
+
+
 def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: str) -> list[dict]:
     """`sp-deploy-mirror-undeclared`: an open task editing a deploy source whose copy the deploy
     manifest does not list.
 
     A mirror that is a key of the manifest's `files` is implicit, never declared (spec-runner,
-    and the verifier's scope check). What is left is a copy on disk the manifest does not own:
-    the execute chain stages only the declared `files:`, and `## Tasks` freezes at `approved`, so
+    and the verifier's scope check), and so is the copy of a `(new)` source whose folder the
+    manifest lists, which the task's own deploy records. What is left is a copy the manifest does
+    not own, on disk or in a folder the deploy never installs: the execute chain stages only the declared `files:`, and `## Tasks` freezes at `approved`, so
     it costs an extra task or a conclude commit. A warning, never an error."""
     out: list[dict] = []
     implicit = _deploy_manifest_files(repo)
@@ -110,6 +119,8 @@ def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: st
                     on_disk = os.path.join(repo, mirror)
                     if mirror in declared or mirror in missing or mirror in implicit:
                         continue
+                    if new and not os.path.isfile(on_disk) and mirror_dir_in_manifest(mirror, implicit):
+                        continue   # the task's own deploy records this key: implicit, like the rest
                     if os.path.isfile(on_disk) or (new and os.path.isdir(os.path.dirname(on_disk))):
                         missing.append(mirror)
         if missing:

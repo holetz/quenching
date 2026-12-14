@@ -289,8 +289,11 @@ its own `quenching/` (`cq deploy --target . --write`), a path under `quenching/a
 `quenching/references/` or `quenching/skills/` has a generated copy under `.agents/` (and
 `.claude/skills/` for a skill). When that copy is a key of the `files` of
 `.agents/.quenching-deploy.json`, the spec-runner does not declare it and the verifier's scope
-check discounts it. `validate` warns `sp-deploy-mirror-undeclared` only on an open task whose
-copy exists on disk but is not a key of that manifest: declare that one, after `approved`,
+check discounts it: the deploy owns the mirror, so what the task's own `cq deploy --write` adds,
+changes or deletes there is implicit too (a deleted source's deleted mirror leaves the scope by the
+audit's `deployRemoved`). `validate` warns `sp-deploy-mirror-undeclared` only on an open task whose
+copy exists on disk but is not a key of that manifest, or whose `(new)` source sits in a folder the
+manifest lists nothing in (the deploy may not install it): declare that one, after `approved`,
 `## Tasks` is append-only and the undeclared copy costs an extra task.
 
 **A task that writes no repository file declares `files: (operational)`.** The marker IS the whole
