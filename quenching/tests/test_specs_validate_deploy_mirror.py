@@ -4,6 +4,7 @@
 execute chain stages only the declared `files:`, and `## Tasks` freezes at `approved`: a mirror
 left out costs an extra task. The rule fires only where the mirror exists on disk, so it is a
 warning, never an error, and silent in a repository with no deploy source."""
+import json
 import os
 import pathlib
 import sys
@@ -71,6 +72,33 @@ class DeployMirror(unittest.TestCase):
     def test_a_source_the_deploy_never_installs_is_silent(self):
         self.assertEqual(self._findings("- [ ] 1.1 Check\n      files: "
                                         "quenching/assets/checks/functional-checks.sh\n"), [])
+
+    def _manifest(self, *keys: str, raw: str | None = None) -> None:
+        path = os.path.join(self.repo, ".agents", ".quenching-deploy.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(raw if raw is not None else json.dumps({"files": {k: "source" for k in keys}}))
+
+    def test_a_mirror_the_deploy_manifest_lists_is_implicit_and_silent(self):
+        hook_mirror = ".agents/quenching/assets/hooks/guard-shell.py"
+        os.makedirs(os.path.join(self.repo, os.path.dirname(hook_mirror)))
+        open(os.path.join(self.repo, hook_mirror), "w").close()
+        self._manifest(hook_mirror, GUARD_MIRROR)
+        self.assertEqual(self._findings("- [ ] 1.1 Hook\n      files: quenching/assets/hooks/guard-shell.py, "
+                                        f"{GUARD}\n"), [])
+
+    def test_a_mirror_outside_the_manifest_still_warns_with_the_aligned_remedy(self):
+        self._manifest(".agents/quenching/references/specs-develop/artifacts.md")
+        found = self._findings("- [ ] 1.1 Ref\n      files: quenching/references/specs-develop/artifacts.md, "
+                               "quenching/skills/quenching-specs/SKILL.md\n")
+        self.assertEqual(found[0]["mirrors"], [".agents/skills/quenching-specs/SKILL.md",
+                                               ".claude/skills/quenching-specs/SKILL.md"])
+        self.assertIn("manifest does not list", found[0]["remedy"])
+
+    def test_an_unreadable_manifest_discounts_nothing(self):
+        for raw in ("{not json", "[]", '{"files": []}'):
+            self._manifest(raw=raw)
+            self.assertEqual(len(self._findings(f"- [ ] 1.1 Guard\n      files: {GUARD}\n")), 1, raw)
 
     def test_a_checked_task_and_a_repo_less_call_are_silent(self):
         self.assertEqual(self._findings(f"- [x] 1.1 Guard\n      files: {GUARD}\n"), [])

@@ -71,12 +71,29 @@ def _finding(code: str, severity: str, message: str, **extra) -> dict:
     return {"code": code, "severity": severity, "message": message, **extra}
 
 
-def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: str) -> list[dict]:
-    """`sp-deploy-mirror-undeclared`: an open task editing a deploy source without its mirror.
+def _deploy_manifest_files(repo: str) -> frozenset[str]:
+    """The keys of `files` in `<repo>/.agents/.quenching-deploy.json`; empty when absent or unreadable.
 
-    The execute chain stages only the declared `files:`, and `## Tasks` freezes at `approved`,
-    so a mirror left out costs an extra task or a conclude commit. A warning, never an error."""
+    The spec-verifier's scope check removes the same keys from the diff, so a mirror listed here is
+    implicit (the spec-runner never declares it)."""
+    try:
+        with open(os.path.join(repo, ".agents", ".quenching-deploy.json"), encoding="utf-8") as fh:
+            files = json.load(fh).get("files")
+    except (OSError, ValueError, AttributeError):
+        return frozenset()
+    return frozenset(files) if isinstance(files, dict) else frozenset()
+
+
+def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: str) -> list[dict]:
+    """`sp-deploy-mirror-undeclared`: an open task editing a deploy source whose copy the deploy
+    manifest does not list.
+
+    A mirror that is a key of the manifest's `files` is implicit, never declared (spec-runner,
+    and the verifier's scope check). What is left is a copy on disk the manifest does not own:
+    the execute chain stages only the declared `files:`, and `## Tasks` freezes at `approved`, so
+    it costs an extra task or a conclude commit. A warning, never an error."""
     out: list[dict] = []
+    implicit = _deploy_manifest_files(repo)
     for t in tasks:
         if t["checked"] or t["operational"]:
             continue
@@ -91,7 +108,7 @@ def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: st
                 for target in targets:
                     mirror = target + path[len(prefix):]
                     on_disk = os.path.join(repo, mirror)
-                    if mirror in declared or mirror in missing:
+                    if mirror in declared or mirror in missing or mirror in implicit:
                         continue
                     if os.path.isfile(on_disk) or (new and os.path.isdir(os.path.dirname(on_disk))):
                         missing.append(mirror)
@@ -102,7 +119,8 @@ def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: st
                                 f"declare the copy `cq deploy` rewrites: {', '.join(missing)}",
                                 spec=spec_id, path=where, task=ident, mirrors=missing,
                                 remedy="declare " + ", ".join(f"`{m}`" for m in missing) +
-                                       " in the task's `files:`"))
+                                       " in the task's `files:` (the deploy manifest does not list "
+                                       "it, so the verifier does not discount it)"))
     return out
 
 
