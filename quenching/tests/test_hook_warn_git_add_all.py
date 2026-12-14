@@ -87,5 +87,46 @@ class TheStagingWarning(unittest.TestCase):
         self.assertEqual({}, json.loads(done.stdout))
 
 
+class TheFastPathCost(unittest.TestCase):
+    """The fast path answers what its two regexes answered, in one pass over the raw event (2473)."""
+
+    BLANKET = r"git[^|;&\n]* add +(-A|--all|\.)([^A-Za-z0-9_./-]|$)"
+    BYPASS = r"git[^\n]*(--no-verify|\s-[A-Za-z]*n|core\.hookspath=)"
+    ATOMS = ("git", "GIT", "G\u0130t", "g\u0131t", " add ", " add  ", "-A", "--all", ".", "./x", " -n", " -an",
+             "\t-mn", "--no-verify", "core.hooksPath=", "CORE.HOOKSPATH=", "|", ";", "&", "\n", "\\n", " ",
+             "x", "-", "a", "\r", "commit", "/")
+
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("warn_git_add_all_cost", HANDLER)
+        self.body = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.body)
+
+    def test_the_fast_path_answers_what_the_regexes_answered(self):
+        import random
+        import re
+        blanket, bypass = re.compile(self.BLANKET), re.compile(self.BYPASS, re.I)
+        body = self.body
+        rng = random.Random(2473)
+        for _ in range(20000):
+            text = "".join(rng.choice(self.ATOMS) for _ in range(rng.randint(0, 14)))
+            self.assertEqual(bool(blanket.search(text)),
+                             body._fast(text, body.BLANKET_STRETCH, body.BLANKET_REST, body.GIT), repr(text))
+            self.assertEqual(bool(bypass.search(text)),
+                             body._fast(text, body.BYPASS_STRETCH, body.BYPASS_REST, body.GIT_ANY_CASE),
+                             repr(text))
+
+    def test_ten_thousand_git_lines_take_one_pass(self):
+        import time
+        command = "git push --force origin HEAD\n" + "git rebase origin/develop\n" * 10000
+        raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+        start = time.monotonic()
+        self.assertEqual({}, self.body.decide(raw))
+        # the regexes took ~45 s here: quadratic in the number of `git`
+        self.assertLess(time.monotonic() - start, 5)
+        flagged = self.body.decide(json.dumps({"tool_input": {"command": command + "git add -A\n"}}))
+        self.assertIn("/quenching-git commit", flagged["systemMessage"])
+
+
 if __name__ == "__main__":
     unittest.main()
