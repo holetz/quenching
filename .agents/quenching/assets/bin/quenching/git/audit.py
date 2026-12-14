@@ -29,11 +29,6 @@ source file under a module the BASE's `quenching/assets/modules.json` declares (
 path, same blob at the tip, or absent from both); derived outputs that are no copy are never in it.
 `concluded` is the part of `changed` only commits titled `<branch>: conclude …` touched, or
 `plan/<id>-<slug>: conclude …` of the same spec id as a `plan/<id>-<slug>` branch.
-`deployRemoved` is the part of `changed` the deploy's own `--write` deleted: a path that is a key of the
-`files` of the BASE's `.agents/.quenching-deploy.json`, absent from the branch's manifest and tree, whose source
-(under `quenching/`, by the deploy's mirror table) existed at the base and was deleted in the diff: present in
-the base tree, absent from the tip's (a renamed source only with the mirror of its new path at the tip). A
-mirror deleted with its source still present, or whose source the base never had, is never in it.
 `renamed` is the `{from, to}` of every path the branch's own commits renamed within one folder and
 that is still in `changed` (a migration renumbered by a sync with the base), the chain collapsed to
 its first origin. Nothing here executes the
@@ -1300,86 +1295,6 @@ def _generated(cwd: str, base: str, tip: str, changed: list[str], env: dict[str,
     return found
 
 
-# The copies `cq deploy --write` rewrites from `quenching/` (the same table as `specs.commands.validate`).
-DEPLOY_MIRRORS = (
-    ("quenching/assets/", (".agents/quenching/assets/",)),
-    ("quenching/references/", (".agents/quenching/references/",)),
-    ("quenching/skills/", (".agents/skills/", ".claude/skills/")),
-)
-DEPLOY_MANIFEST = ".agents/.quenching-deploy.json"
-
-
-def _manifest_keys(cwd: str, rev: str, env: dict[str, str], cache: dict | None) -> frozenset[str] | None:
-    """The keys of `files` in the deploy manifest at `rev`; `None` when absent or unreadable."""
-    code, out, _err = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{DEPLOY_MANIFEST}")
-    if code != 0:
-        return None
-    try:
-        files = json.loads(out).get("files")
-    except (ValueError, AttributeError):
-        return None
-    return frozenset(files) if isinstance(files, dict) else None
-
-
-def _source_renames(cwd: str, base: str, tip: str, env: dict[str, str],
-                    cache: dict | None) -> dict[str, str] | None:
-    """`{old: new}` of every source the diff `base...tip` renames, read with rename detection on and
-    limited to the mirror table's sources, so a deleted mirror is never paired with a new source;
-    `None` when the read fails."""
-    code, out, _err = _read(cwd, env, cache, "diff", "--no-ext-diff", "--no-textconv", "-M",
-                            "--diff-filter=R", "--name-status", "-z", f"{base}...{tip}", "--",
-                            *(prefix for prefix, _targets in DEPLOY_MIRRORS))
-    if code != 0:
-        return None
-    fields = out.split("\0")
-    return {fields[i + 1]: fields[i + 2] for i in range(0, len(fields) - 2, 3) if fields[i].startswith("R")}
-
-
-def _deploy_removed(cwd: str, base: str, tip: str, raw: list[tuple[str, str]] | None,
-                    env: dict[str, str], cache: dict | None = None) -> list[str]:
-    """The deleted mirrors the deploy's own `--write` removed: a path deleted in the diff that (a) is a
-    key of the BASE manifest's `files`, (b) is a key of no manifest of the branch and in no file of its
-    tree, and (c) mirrors a source under `quenching/` that existed at the base and was deleted in the
-    diff: present in the base tree, absent from the tip's. A source the base never had (a generated
-    file, an orphan copy) never satisfies (c). A source renamed in the diff satisfies it only when the
-    mirror of its new path exists at the tip. All three or none: a mirror deleted with its source still
-    present stays in `changed` for the scope check. Fail closed: an unreadable manifest, an unreadable
-    rename list, or no `raw`, proves nothing."""
-    if not raw:
-        return []
-    deleted = {path for header, path in raw if path and header.split(" ")[-1].startswith("D")}
-    if not deleted:
-        return []
-    old = _manifest_keys(cwd, base, env, cache)
-    new = _manifest_keys(cwd, tip, env, cache)
-    if old is None or new is None:
-        return []
-    renames: dict[str, str] | None = {}
-    renames_read = False
-    found = []
-    for path in sorted(deleted):
-        if path not in old or path in new:
-            continue
-        for prefix, targets in DEPLOY_MIRRORS:
-            target = next((t for t in targets if path.startswith(t)), None)
-            if target is None:
-                continue
-            source = prefix + path[len(target):]
-            if _blob(cwd, base, source, env) is None or _blob(cwd, tip, source, env) is not None:
-                break
-            if not renames_read:
-                renames, renames_read = _source_renames(cwd, base, tip, env, cache), True
-            if renames is None:
-                break
-            moved = renames.get(source)
-            if moved is not None and not (moved.startswith(prefix) and _blob(
-                    cwd, tip, target + moved[len(prefix):], env) is not None):
-                break
-            found.append(path)
-            break
-    return found
-
-
 def _concluded(cwd: str, base: str, tip: str, branch: str, changed: list[str],
                env: dict[str, str], errors: list[dict]) -> list[str]:
     """The changed paths that only the conclude's own commits touched: non-merge commits of
@@ -1500,7 +1415,6 @@ def cmd_audit(args) -> int:
                      "head": _rewrites(worktree, "HEAD", env, errors, branch=args.branch, cache=cache)},
     }
     payload["generated"] = _generated(worktree, base, tip, payload["changed"], env, errors, cache)
-    payload["deployRemoved"] = _deploy_removed(worktree, base, tip, raw, env, cache)
     payload["concluded"] = _concluded(worktree, base, tip, args.branch, payload["changed"], env, errors)
     payload["renamed"] = _renamed(worktree, base, tip, payload["changed"], env, errors)
     payload["grants"] = _grants(worktree, base, tip, payload["changed"], env, errors,
@@ -1512,7 +1426,6 @@ def cmd_audit(args) -> int:
     lines = [f"worktree: {worktree}", f"branch: {args.branch} ({tip[:12]}) over {args.base}",
              f"commits: {len(payload['commits'])}", f"changed: {len(payload['changed'])} path(s)",
              f"generated: {len(payload['generated'])} path(s)",
-             f"deployRemoved: {len(payload['deployRemoved'])} path(s)",
              f"concluded: {len(payload['concluded'])} path(s)",
              f"renamed: {len(payload['renamed'])} path(s)",
              f"status: {len(payload['status'])} entries", f"stash: {len(payload['stash'])} entries",

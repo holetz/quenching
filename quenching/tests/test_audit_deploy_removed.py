@@ -20,6 +20,14 @@ class DeployRemovedAbsent(unittest.TestCase):
         self.assertNotIn("deployRemoved", source)
         self.assertFalse(hasattr(audit, "_deploy_removed"))
 
+    def test_check_4_does_not_cite_it(self):
+        text = (ROOT / (Q + "agents/spec-verifier.md")).read_text(encoding="utf-8")
+        self.assertNotIn("deployRemoved", text)
+
+    def test_runner_does_not_cite_it(self):
+        text = (ROOT / (Q + "agents/spec-runner.md")).read_text(encoding="utf-8")
+        self.assertNotIn("deployRemoved", text)
+
 
 if __name__ == "__main__":
     unittest.main()
