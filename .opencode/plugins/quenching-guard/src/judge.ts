@@ -422,7 +422,7 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
 /** `guard-shell`: os vereditos de um comando rodado em `directory`. Sem casamento, nada é lido. */
 export function judgeShell(env: Env, command: string, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }
-  if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command)) return found
+  if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
   // o CR tem duas leituras e o guarda julga as duas: removido (`igncr`) e literal da palavra
   // (bash do Linux: `\`+CRLF deixa o LF terminar o comando). O veredito é o mais restritivo.
   const readings = command.includes("\r") ? [false, true] : [false]

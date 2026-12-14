@@ -89,20 +89,30 @@ def strip_noise(command: str, split: bool = False) -> str:
         if char == "<" and (quote is None or (quote == '"' and substitution)):
             found = HEREDOC.match(command, index)
             if found and command[index - 1:index] != "<":
-                pending.append(found.group(3))
-                out.append(found.group(0))
-                index = found.end()
+                # bash takes the CR glued to the delimiter word as part of it (`<<EOF\r` closes on
+                # `EOF\r`): the opener and the closing line carry the same marker in each reading
+                end = found.end()
+                while command.startswith(CR_MARK, end):
+                    end += 1
+                pending.append(found.group(3) + command[found.end():end])
+                out.append(command[index:end])
+                index = end
                 continue
         out.append(char)
         index += 1
         if char == "\n" and pending:
             for delimiter in pending:
+                closed, start = False, index
                 while index < len(command):
                     end = command.find("\n", index)
                     end = len(command) if end < 0 else end
                     line, index = command[index:end], end + 1
                     if line.strip() == delimiter:
+                        closed = True
                         break
+                if not closed:
+                    # worst case: a heredoc that never closes also has its swallowed lines judged
+                    out.append(strip_noise(command[start:], split))
             pending = []
     return "".join(out)
 
@@ -696,7 +706,8 @@ def decide(raw: str) -> dict:
         command, directory = event_of(raw)
         # the quick filter reads the command with its continuations joined, never the event's JSON:
         # text that is not executed (a `description`) cannot change the verdict, and `a\<NL>z` matches
-        if not command or not (FAST.search(CONTINUATION.sub("", command)) or FAST.search(command)):
+        if not command or not (FAST.search(CONTINUATION.sub("", command)) or FAST.search(command)
+                               or FAST.search(command.replace("\r", ""))):
             return {}
         found = judge(command, directory)
     except (ValueError, AttributeError):
