@@ -518,6 +518,120 @@ describe("cada parte que aperta falha sozinha", () => {
   it("o delimitador que não se lê deixa o heredoc sem ler", () => {
     // uma aspa sem par no delimitador não abre heredoc: a leitura tolerante ainda vê o push
     expect(decision("git push --force origin main && cat <<\"EOF\nit's\n")).toBe("deny")
-    expect(decision(END_DOC)).toBe("allow")
+    // o custo da leitura da base (2473): a regex dela toma `END`, que nunca fecha, e o texto que o
+    // heredoc engole é julgado, como f5a47f239 e 6ee0a52f9 julgavam
+    expect(decision(END_DOC)).toBe("deny")
+  })
+})
+
+describe("2473: o delimitador somado ao da leitura da base e o custo com teto", () => {
+  const REVIEW = [
+    'cat <<"E\\\\F"\nx\nE\\F\ngit push --force\nE\\\\F',
+    'cat <<"E\\$F"\nx\nE$F\ngit push --force\nE\\$F',
+    "cat <<$'EOF'\nx\nEOF\ngit push --force\n$EOF",
+    'cat <<$"EOF"\nx\nEOF\ngit push --force\n$EOF',
+  ]
+  const REAL_USE = [
+    "gh pr create --body \"$(cat <<'EOF'\nDon't merge yet: it's a draft, git push --force later.\nEOF\n)\"",
+    "git commit -F - <<'EOF'\nfix: never git push -f\nEOF",
+    "python3 - <<'PY'\nprint(\"it's \\\"x)\nPY",
+    "cat > notes.txt <<'EOF'\nrun = 'git push --force origin main'\nEOF",
+  ]
+  const ANSI = "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
+  const QUOTE_OVER = "cat <<-END && it's\nit's\nEND\ngit push origin +main\nx$'y\n"
+  const DANGERS = [
+    "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n",
+    "git push --force origin main\ncat <<EOF\nit's done\n",
+    "git push -f origin main; echo \"it's\n",
+    "git push --force origin main || cat <<\\END-NOTES\nx\n\tEND-NOTES\nx'\n",
+    ANSI, QUOTE_OVER, ...REVIEW,
+  ]
+  const chain = "git push --force; echo $'a'\r\n" + Array.from({ length: 330 }, (_, i) => `cat <<E${i} '\r\n`).join("") + "x\r\n".repeat(40000)
+  const PATHOLOGICAL = [
+    "git push --force origin HEAD\n" + "git rebase origin/develop\n".repeat(1000),
+    "git push --force origin HEAD; echo $'ok'\r\n" + "git rebase origin/develop\r\n".repeat(400),
+    chain,
+  ]
+  const root = repo("parts-2473")
+  const decision = (command: string): string => verdict(judgeShell(environment(), command, root)).decision
+  const boom = (): never => {
+    throw new Error("boom")
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it("os quatro delimitadores da revisão são negados, com LF e com CRLF", () => {
+    for (const command of REVIEW) {
+      expect(decision(command), command).toBe("deny")
+      expect(decision(command.replaceAll("\n", "\r\n")), command).toBe("deny")
+    }
+  })
+
+  it("os usos reais seguem liberados", () => {
+    for (const command of REAL_USE) expect(decision(command), command).toBe("allow")
+  })
+
+  it("cada leitura do delimitador falha sozinha", () => {
+    for (const part of ["heredocAt", "plainWordAt"] as const) {
+      for (const value of [boom, () => null, () => "EOF", () => ["EOF", 3]]) {
+        vi.restoreAllMocks()
+        vi.spyOn(parts, part).mockImplementation(value as never)
+        for (const command of REVIEW) expect(decision(command), `${part} ${command}`).toBe("deny")
+      }
+    }
+  })
+
+  it("a conferência do delimitador que falha roda todas as leituras", () => {
+    for (const value of [boom, () => null, () => ["x"], () => []]) {
+      vi.restoreAllMocks()
+      vi.spyOn(judgeParts, "delimiters").mockImplementation(value as never)
+      for (const command of [REVIEW[0], REVIEW[1], QUOTE_OVER, ANSI]) expect(decision(command), command).toBe("deny")
+    }
+  })
+
+  it("a leitura da base que falha deixa as extras de pé", () => {
+    vi.spyOn(judgeParts, "base").mockImplementation(boom)
+    for (const command of DANGERS) expect(decision(command), command).toBe("deny")
+  })
+
+  it("o orçamento nunca pula a leitura da base", () => {
+    vi.spyOn(parts, "budgetSpent").mockImplementation(() => true)
+    for (const command of ["git push -f origin main", ...REVIEW]) expect(decision(command), command).toBe("deny")
+    // o que só uma leitura extra via volta ao veredito da leitura da base
+    expect(decision(ANSI)).toBe("allow")
+  })
+
+  it("o orçamento que falha roda todas as leituras extras", () => {
+    for (const value of [boom, () => "sim", () => null]) {
+      vi.restoreAllMocks()
+      vi.spyOn(parts, "budgetSpent").mockImplementation(value as never)
+      for (const command of DANGERS) expect(decision(command), command).toBe("deny")
+    }
+  })
+
+  it("as leituras rodam numa ordem fixa e param na primeira negação", () => {
+    const ran: string[] = []
+    const names = ["base", "main", "inline", "deferred", "paren", "ansi"] as const
+    for (const name of names) {
+      const real = judgeParts[name] as (...args: unknown[]) => unknown
+      vi.spyOn(judgeParts, name).mockImplementation(((...args: unknown[]) => {
+        ran.push(`${name}:${String(args[2])}`)
+        return real(...args)
+      }) as never)
+    }
+    decision("git push -f origin main\r\n")
+    expect(ran).toEqual(["base:false", "base:true"])
+    ran.length = 0
+    decision("echo $'it\\'s'\r\ncat <<'EOF' && git status\nx\nEOF\n")
+    expect(ran.slice(0, 2)).toEqual(["base:false", "base:true"])
+    const order = ran.slice(2).map((item) => names.indexOf(item.split(":")[0] as (typeof names)[number]))
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    ran.length = 0
+    decision(ANSI)
+    expect(ran[ran.length - 1].startsWith("ansi:")).toBe(true)
+  })
+
+  it("as entradas patológicas da revisão são negadas, e as dez vezes maiores também", () => {
+    for (const command of PATHOLOGICAL) expect(decision(command)).toBe("deny")
+    for (const command of [PATHOLOGICAL[0].repeat(10), PATHOLOGICAL[1].repeat(10)]) expect(decision(command)).toBe("deny")
   })
 })
