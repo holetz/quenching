@@ -82,7 +82,70 @@ class ForcedPush(Repository):
     def test_copilot_shape_and_an_unparseable_command(self):
         out = run("git push -f", self.root, key="toolArgs")
         self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
-        self.assertSilent('git push -f "unterminated')
+        # a command that does not tokenize is read once more line by line: its denials count
+        self.assertDenied('git push -f "unterminated', "--force-with-lease")
+        self.assertSilent('echo "unterminated')
+
+
+class EachPartFailsAlone(Repository):
+    """Every reading that tightens is apart: when it raises or fails, the verdict of the others
+    stands (Z1..Z3, X1 and Y1 are the 2470 reproductions)."""
+
+    Z1 = "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n"
+    Z2 = "git push --force origin main\ncat <<EOF\nit's done\n"
+    Z2B = "git push -f origin main && git commit --allow-empty -F - <<EOF\nfix \"x\n"
+    Z3 = "git push --force origin main && x=$(cat <<EOF\nit's\nEOF)\necho \"$x\"\n"
+    X1 = "git push --force origin main; cat <<EOF\r\nbody\r\nEOF\r\necho $'it\\'s'\r\n"
+    Y1 = "echo \\\r\ngit push -f origin main;cat <<EOF\r\nit's\r\nEOF\n"
+
+    def setUp(self):
+        super().setUp()
+        self.body = load_body("guard_shell_parts")
+
+    def decision(self, command):
+        out = self.body.decide(json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
+                                           "cwd": str(self.root)}))
+        return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
+
+    def test_the_extra_reading_that_does_not_tokenize_leaves_the_main_one(self):
+        for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
+            with self.subTest(command=command):
+                self.assertEqual("deny", self.decision(command))
+
+    def test_the_extra_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "judge_extra", side_effect=RuntimeError("boom")):
+            for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+
+    def test_the_tolerant_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "tolerant_tokens", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(self.Z1))
+            self.assertEqual("deny", self.decision("git push -f origin main"))
+            # the main reading fails, the extra one still denies
+            self.assertEqual("deny", self.decision("cat <<EOF; echo \"it's\ngit push -f origin main\n"))
+            # what only the tolerant reading saw falls back to the verdict before it, never a crash
+            self.assertEqual("allow", self.decision(self.X1))
+        self.assertEqual("deny", self.decision(self.X1))
+
+    def test_the_tolerant_reading_only_adds_a_denial(self):
+        self.assertEqual("allow", self.decision("echo \"it's\nnohup x &"))
+        self.assertEqual("deny", self.decision("git push -f origin main; echo $'it\\'s'"))
+
+    def test_the_delimiter_reading_that_raises_falls_back_to_the_old_one(self):
+        with mock.patch.object(self.body, "heredoc_at", side_effect=RuntimeError("boom")):
+            for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.X1, self.Y1):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+            # the old reading takes `END` as the delimiter: stricter, never looser
+            self.assertEqual("deny", self.decision(
+                "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"))
+
+    def test_a_delimiter_that_cannot_be_read_leaves_the_heredoc_unread(self):
+        # an unpaired quote in the delimiter opens no heredoc: the tolerant reading still sees the push
+        self.assertEqual("deny", self.decision("git push --force origin main && cat <<\"EOF\nit's\n"))
+        self.assertEqual("allow", self.decision(
+            "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"))
 
 
 class PullRequests(Repository):
