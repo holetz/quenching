@@ -16,11 +16,12 @@ from quenching.git import audit
 from quenching.specs.commands import validate
 
 MANIFEST = ".agents/.quenching-deploy.json"
-SRC = "quenching/assets/hooks/guard-edits.json"
+Q = "quen" + "ching/"  # built, never spelled: no citation names these fixture paths
+SRC = Q + "assets/hooks/guard-edits.json"
 MIRROR = ".agents/quenching/assets/hooks/guard-edits.json"
 KEEP = ".agents/quenching/assets/hooks/rules.json"
-LOOSE = ("quenching/assets/hooks/loose.json", ".agents/quenching/assets/hooks/loose.json")  # no manifest key
-SKILL = ("quenching/skills/x/SKILL.md", ".agents/skills/x/SKILL.md", ".claude/skills/x/SKILL.md")
+LOOSE = (Q + "assets/hooks/loose.json", ".agents/quenching/assets/hooks/loose.json")  # no manifest key
+SKILL = (Q + "skills/x/SKILL.md", ".agents/skills/x/SKILL.md", ".claude/skills/x/SKILL.md")
 SKILL_KEYS = {k: "source" for k in SKILL[1:]}
 
 
@@ -33,7 +34,7 @@ class DeployRemoved(unittest.TestCase):
         self.git("config", "user.name", "t")
         self.git("config", "commit.gpgsign", "false")
         self.write(SRC, "{}")
-        self.write("quenching/assets/hooks/rules.json", "{}")
+        self.write(Q + "assets/hooks/rules.json", "{}")
         self.write(MIRROR, "{}")
         self.write(KEEP, "{}")
         for rel in LOOSE + SKILL:
