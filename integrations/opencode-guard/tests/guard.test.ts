@@ -1,13 +1,15 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import {
   MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
+import { judgeParts, judgeShell, verdict } from "../src/judge.ts"
 import { disk, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
+import { parts } from "../src/shell.ts"
 
 const GITHOOKS = join(".agents", "quenching", "assets", "githooks")
 const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
@@ -361,5 +363,60 @@ describe("o registro", () => {
     }
     await register(ctx, environment())
     expect(seen).toEqual(["permission.evaluate", "shell.create.before", "tool.execute.before", "session.compaction"])
+  })
+})
+
+describe("cada parte que aperta falha sozinha", () => {
+  // as reproduções da 2470: quando uma parte lança ou falha, o veredito das outras fica de pé
+  const Z1 = "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n"
+  const Z2 = "git push --force origin main\ncat <<EOF\nit's done\n"
+  const Z2B = 'git push -f origin main && git commit --allow-empty -F - <<EOF\nfix "x\n'
+  const Z3 = 'git push --force origin main && x=$(cat <<EOF\nit\'s\nEOF)\necho "$x"\n'
+  const X1 = "git push --force origin main; cat <<EOF\r\nbody\r\nEOF\r\necho $'it\\'s'\r\n"
+  const Y1 = "echo \\\r\ngit push -f origin main;cat <<EOF\r\nit's\r\nEOF\n"
+  const END_DOC = "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"
+  const root = repo("parts")
+  const decision = (command: string): string => verdict(judgeShell(environment(), command, root)).decision
+  const boom = (): never => {
+    throw new Error("boom")
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it("a leitura extra que não tokeniza deixa a principal de pé", () => {
+    for (const command of [Z1, Z2, Z2B, Z3, Y1]) expect(decision(command), command).toBe("deny")
+  })
+
+  it("a leitura extra que lança é descartada sozinha", () => {
+    vi.spyOn(judgeParts, "extra").mockImplementation(boom)
+    for (const command of [Z1, Z2, Z2B, Z3, Y1]) expect(decision(command), command).toBe("deny")
+  })
+
+  it("a leitura tolerante que lança é descartada sozinha", () => {
+    expect(decision(X1)).toBe("deny")
+    vi.spyOn(parts, "tolerantTokens").mockImplementation(boom)
+    expect(decision(Z1)).toBe("deny")
+    expect(decision("git push -f origin main")).toBe("deny")
+    // a leitura principal falha, a extra ainda nega
+    expect(decision("cat <<EOF; echo \"it's\ngit push -f origin main\n")).toBe("deny")
+    // o que só a leitura tolerante via volta ao veredito de antes dela, nunca a um crash
+    expect(decision(X1)).toBe("allow")
+  })
+
+  it("a leitura tolerante só soma negação", () => {
+    expect(decision("echo \"it's\nnohup x &")).toBe("allow")
+    expect(decision("git push -f origin main; echo $'it\\'s'")).toBe("deny")
+  })
+
+  it("o delimitador que lança volta à leitura antiga", () => {
+    vi.spyOn(parts, "heredocAt").mockImplementation(boom)
+    for (const command of [Z1, Z2, Z2B, Z3, X1, Y1]) expect(decision(command), command).toBe("deny")
+    // a leitura antiga toma `END` como delimitador: mais restritiva, nunca mais frouxa
+    expect(decision(END_DOC)).toBe("deny")
+  })
+
+  it("o delimitador que não se lê deixa o heredoc sem ler", () => {
+    // uma aspa sem par no delimitador não abre heredoc: a leitura tolerante ainda vê o push
+    expect(decision("git push --force origin main && cat <<\"EOF\nit's\n")).toBe("deny")
+    expect(decision(END_DOC)).toBe("allow")
   })
 })
