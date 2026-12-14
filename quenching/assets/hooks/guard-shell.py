@@ -762,9 +762,12 @@ def judge_extra(command: str, split: bool, directory) -> dict:
     found: dict = {"deny": [], "warn": []}
     tails: list = []
     try:
-        judge_reading(tokens_of(command, split, tails), directory, found)
+        tokens = tokens_of(command, split, tails)
     except ValueError:
+        tokens = None
         merge(found, judge_tolerant, command, split, directory)
+    if tokens is not None:
+        judge_reading(tokens, directory, found)
     for tail in tails:
         merge(found, judge_extra, tail, split, directory)
     return found
