@@ -18,13 +18,117 @@ const PUNCTUATION = new Set(SEPARATORS + "<>")
 const GLOBAL_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
   "--config-env"]
 
+const ANSI_ESCAPES: Record<string, string> = {
+  a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", n: "\n", r: CR_MARK, t: "\t", v: "\v", "\\": "\\", "'": "'", '"': '"', "?": "?",
+}
+
+/**
+ * `[fim, palavra]` do `$'...'` em `position` como o bash o expande num delimitador: `\n`, `\t`, `\'`,
+ * octal, `\x`, `\u`, `\c` e os outros escapes. O CR escapado é o marcador do CR, que nenhuma linha da
+ * leitura `igncr` carrega, então esse corpo não fecha. Null quando nunca fecha.
+ */
+function ansiWord(command: string, start: number): [number, string] | null {
+  let position = start + 2
+  let word = ""
+  while (position < command.length && command[position] !== "'") {
+    const char = command[position]
+    if (char !== "\\" || position + 1 >= command.length) {
+      word += char
+      position += 1
+      continue
+    }
+    const following = command[position + 1]
+    position += 2
+    if (following in ANSI_ESCAPES) {
+      word += ANSI_ESCAPES[following]
+    } else if ("01234567".includes(following)) {
+      const digits = /^[0-7]{0,2}/.exec(command.slice(position, position + 2))![0]
+      word += String.fromCharCode(parseInt(following + digits, 8) & 0xff)
+      position += digits.length
+    } else if ("xuU".includes(following)) {
+      const size = following === "x" ? 2 : following === "u" ? 4 : 8
+      const digits = new RegExp(`^[0-9A-Fa-f]{0,${size}}`).exec(command.slice(position, position + size))![0]
+      if (digits) {
+        word += String.fromCodePoint(Math.min(parseInt(digits, 16), 0x10ffff))
+        position += digits.length
+      } else {
+        word += "\\" + following
+      }
+    } else if (following === "c" && position < command.length) {
+      word += command[position] !== "\\" ? String.fromCharCode(command[position].toUpperCase().charCodeAt(0) ^ 0x40) : "\x1c"
+      position += 1
+    } else {
+      word += "\\" + following
+    }
+  }
+  return position < command.length ? [position + 1, word] : null
+}
+
 /**
  * `[fim, delimitador]` do heredoc aberto pelo `<<` em `index`, ou null. O delimitador é a palavra do
- * bash: até o próximo metacaractere sem aspas, aspas e `\` removidos, com o marcador do CR colado a
- * ela (`<<EOF\r` fecha em `EOF\r` na leitura do Linux). Uma palavra que começa por dígito não abre
- * nada, então `$((1<<2))` segue aritmética.
+ * bash depois da remoção de aspas: até o próximo metacaractere sem aspas; `'...'` literal; `"..."` em
+ * que `\` só escapa `\`, `$`, crase, `"` e a quebra de linha; `$'...'` com os escapes expandidos e
+ * `$"..."` lido como `"..."`; um `\` sem aspas escapa o caractere seguinte. O marcador do CR colado a
+ * ela faz parte dela (`<<EOF\r` fecha em `EOF\r` na leitura do Linux). Uma palavra que começa por
+ * dígito não abre nada, então `$((1<<2))` segue aritmética.
  */
 function heredocAt(command: string, index: number): [number, string] | null {
+  if (!command.startsWith("<<", index) || (index > 0 && command[index - 1] === "<") || command.startsWith("<", index + 2)) {
+    return null
+  }
+  let position = command.startsWith("-", index + 2) ? index + 3 : index + 2
+  while (position < command.length && " \t".includes(command[position])) position += 1
+  const start = position
+  let word = ""
+  while (position < command.length && !METACHARACTERS.includes(command[position])) {
+    const char = command[position]
+    if (char === "\\") {
+      if (command.startsWith("\n", position + 1)) {
+        position += 2
+        continue
+      }
+      word += command.slice(position + 1, position + 2)
+      position += 2
+    } else if (command.startsWith("$'", position)) {
+      const found = ansiWord(command, position)
+      if (found === null) return null
+      position = found[0]
+      word += found[1]
+    } else if (char === "'") {
+      const close = command.indexOf("'", position + 1)
+      if (close < 0) return null
+      word += command.slice(position + 1, close)
+      position = close + 1
+    } else if (char === '"' || command.startsWith('$"', position)) {
+      position += char === '"' ? 1 : 2
+      while (position < command.length && command[position] !== '"') {
+        if (command[position] === "\\" && position + 1 < command.length) {
+          const following = command[position + 1]
+          if (following !== "\n") word += "\\$`\"".includes(following) ? following : "\\" + following
+          position += 2
+        } else {
+          word += command[position]
+          position += 1
+        }
+      }
+      if (position >= command.length) return null
+      position += 1
+    } else {
+      word += char
+      position += 1
+    }
+  }
+  if (position === start || /[0-9]/.test(command[start])) return null
+  return [position, word]
+}
+
+/**
+ * `[fim, delimitador]` da abertura em `index` lida como a palavra do bash com as aspas só tiradas e nada
+ * dentro delas desescapado (`"E\\F"` é `E\\F`, `$'EOF'` é `$EOF`): a leitura do delimitador antes de
+ * `heredocAt`, mantida como mais uma leitura, já que a palavra que fecha depois da do bash deixa as linhas
+ * dela para a leitura extra do texto que o heredoc engoliu.
+ */
+function plainWordAt(command: string, index: number): [number, string] | null {
   if (!command.startsWith("<<", index) || (index > 0 && command[index - 1] === "<") || command.startsWith("<", index + 2)) {
     return null
   }
@@ -56,7 +160,7 @@ function heredocAt(command: string, index: number): [number, string] | null {
 }
 
 /** A abertura como lida antes da palavra do bash: o fallback quando `heredocAt` lança. */
-function legacyHeredocAt(command: string, index: number): [number, string] | null {
+export function legacyHeredocAt(command: string, index: number): [number, string] | null {
   HEREDOC.lastIndex = index
   const found = HEREDOC.exec(command)
   if (!found || (index > 0 && command[index - 1] === "<")) return null
@@ -85,25 +189,67 @@ function ansiQuote(command: string, index: number): [number, string] | null {
   return end < command.length ? [end + 1, word] : null
 }
 
+/**
+ * O orçamento das leituras extras: `deadline` (ms de `Date.now()`) só existe enquanto elas rodam. A leitura
+ * da base não tem orçamento.
+ */
+export const budget: { deadline: number | null } = { deadline: null }
+
+/** O erro que descarta a leitura extra que o orçamento esgotado interrompe. */
+export class Overrun extends Error {}
+
+function budgetSpent(): boolean {
+  return budget.deadline !== null && Date.now() > budget.deadline
+}
+
+/**
+ * Se o orçamento acabou; o que falha, ou responde algo que não seja `true`, não acabou, e as leituras
+ * extras rodam como rodavam sem orçamento.
+ */
+export function spent(): boolean {
+  try {
+    return parts.budgetSpent() === true
+  } catch {
+    return false
+  }
+}
+
+export function check(): void {
+  if (budget.deadline !== null && spent()) throw new Overrun()
+}
+
 /** As partes novas, chamadas por este objeto para um teste poder trocar uma por outra que lança. */
 export const parts = {
   heredocAt,
+  plainWordAt,
+  budgetSpent,
   tolerantTokens: (command: string, split: boolean, ansi = false, mode: Mode = {}): string[] =>
     tolerantTokens(command, split, ansi, mode),
   prefixTokens: (command: string, split: boolean, ansi = false, mode: Mode = {}): string[] =>
     prefixTokens(command, split, ansi, mode),
 }
 
-/** As leituras de apoio da passagem: `inline`, `deferred` e `paren` (ver `stripNoise`). */
+/** As leituras do delimitador do heredoc, na ordem em que rodam. */
+export type Delimiter = "regex" | "bash" | "word"
+export const DELIMITERS: Delimiter[] = ["regex", "bash", "word"]
+
+/** As leituras de apoio da passagem: `inline`, `deferred`, `paren` e `delimiter` (ver `stripNoise`). */
 export interface Mode {
   inline?: boolean
   deferred?: boolean
   paren?: boolean
+  delimiter?: Delimiter
 }
 
-function opener(command: string, index: number): [number, string] | null {
+/**
+ * A abertura em `index` numa leitura do delimitador: `regex`, só a regex da leitura da base, que todo
+ * veredito mantém; `bash`, a palavra do bash depois da remoção de aspas (`heredocAt`); `word`, a palavra
+ * com as aspas só tiradas (`plainWordAt`). As duas últimas caem na regex quando falham.
+ */
+export function opener(command: string, index: number, delimiter: Delimiter = "bash"): [number, string] | null {
+  if (delimiter === "regex") return legacyHeredocAt(command, index)
   try {
-    const found: unknown = parts.heredocAt(command, index)
+    const found: unknown = delimiter === "word" ? parts.plainWordAt(command, index) : parts.heredocAt(command, index)
     if (found === null) return null
     if (Array.isArray(found) && found.length === 2 && Number.isInteger(found[0]) && typeof found[1] === "string") {
       return [found[0], found[1]]
@@ -112,6 +258,39 @@ function opener(command: string, index: number): [number, string] | null {
     // a leitura nova do delimitador que falha descarta só ela
   }
   return legacyHeredocAt(command, index) // como a que devolve algo que não seja o par dela
+}
+
+/**
+ * `[fechou, índice]` depois do corpo que começa em `index`: a primeira linha que é o delimitador (brancos
+ * em volta ignorados), ou com `paren` a que começa pelo delimitador e `)`. Só uma linha com o delimitador
+ * fecha, então a busca salta entre as ocorrências dele.
+ */
+function closing(command: string, index: number, delimiter: string, paren: boolean): [boolean, number] {
+  if (!delimiter) {
+    while (index < command.length) {
+      let end = command.indexOf("\n", index)
+      end = end < 0 ? command.length : end
+      const line = command.slice(index, end)
+      index = end + 1
+      const trimmed = line.trim()
+      if (trimmed === delimiter) return [true, index]
+      if (paren && trimmed.startsWith(")")) return [true, end - line.length + line.indexOf(delimiter)]
+    }
+    return [false, index]
+  }
+  let found = command.indexOf(delimiter, index)
+  while (found >= 0) {
+    const start = found > index ? command.lastIndexOf("\n", found - 1) + 1 : index
+    const lineStart = start < index ? index : start
+    let end = command.indexOf("\n", found)
+    end = end < 0 ? command.length : end
+    const line = command.slice(lineStart, end)
+    const trimmed = line.trim()
+    if (trimmed === delimiter) return [true, end + 1]
+    if (paren && trimmed.startsWith(delimiter + ")")) return [true, lineStart + line.indexOf(delimiter) + delimiter.length]
+    found = command.indexOf(delimiter, end)
+  }
+  return [false, command.length]
 }
 
 /**
@@ -125,7 +304,7 @@ function opener(command: string, index: number): [number, string] | null {
  * ficam no texto, lidas como comandos. Com `deferred`, os corpos começam na primeira quebra de linha
  * fora de aspas, como o bash lê, nunca numa quebra dentro de uma aspa aberta na linha do `<<`. Com
  * `paren`, a linha que é o delimitador seguido de `)` também fecha o corpo, como o bash 5.2 lê `EOF)`
- * num `$(...)`.
+ * num `$(...)`. `delimiter` é a leitura do delimitador que `opener` usa: a palavra do bash por padrão.
  */
 export function stripNoise(command: string, split = false, tails?: string[], ansi = false, mode: Mode = {}): string {
   command = command.replaceAll("\r", split ? CR_MARK : "")
@@ -136,6 +315,7 @@ export function stripNoise(command: string, split = false, tails?: string[], ans
   let index = 0
   while (index < command.length) {
     const char = command[index]
+    if (char === "\n") check()
     if (char === "\\" && quote !== "'") {
       if (index + 1 >= command.length) {
         index += 1 // um `\` solto no fim termina o comando: não pode falhar a leitura e esconder o que vem antes
@@ -170,7 +350,7 @@ export function stripNoise(command: string, split = false, tails?: string[], ans
       continue
     }
     if (char === "<" && (quote === null || (quote === '"' && substitution))) {
-      const found = opener(command, index)
+      const found = opener(command, index, mode.delimiter)
       if (found) {
         pending.push(found[1])
         out.push(command.slice(index, found[0]))
@@ -182,20 +362,9 @@ export function stripNoise(command: string, split = false, tails?: string[], ans
     index += 1
     if (char === "\n" && pending.length && !(mode.deferred && quote && !(quote === '"' && substitution))) {
       for (const delimiter of pending) {
-        let closed = false
         const start = index
-        while (index < command.length) {
-          let end = command.indexOf("\n", index)
-          end = end < 0 ? command.length : end
-          const line = command.slice(index, end)
-          index = end + 1
-          const trimmed = line.trim()
-          if (trimmed === delimiter || (mode.paren && trimmed.startsWith(delimiter + ")"))) {
-            closed = true
-            if (mode.paren && trimmed !== delimiter) index = end - line.length + line.indexOf(delimiter) + delimiter.length
-            break
-          }
-        }
+        let closed: boolean
+        ;[closed, index] = closing(command, index, delimiter, mode.paren === true)
         if (!closed && mode.inline) {
           index = start
           break
@@ -284,6 +453,7 @@ export function tokensOf(command: string, split = false, tails?: string[], ansi 
 function tolerantTokens(command: string, split = false, ansi = false, mode: Mode = {}): string[] {
   const tokens: string[] = []
   for (const line of stripNoise(command, split, undefined, ansi, mode).split("\n")) {
+    check()
     let found: string[]
     try {
       found = lex(line)

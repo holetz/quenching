@@ -8,8 +8,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { Probe } from "./probe.ts"
 import type { Rules, RulesReader, Section } from "./rules.ts"
 import {
-  azCall, commandWords, CR_MARK, ghCall, gitCall, isSeparator, type Mode, moved, optionValue, parts, segments, tokensOf, withoutRedirects,
-  type GitCall,
+  azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, type Mode, moved, opener, optionValue, parts,
+  Overrun, segments, spent, tokensOf, withoutRedirects, type GitCall,
 } from "./shell.ts"
 
 export interface Found {
@@ -430,37 +430,114 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
  * heredoc que nunca fecha deixado no texto (`judgeInline`), os corpos começados fora de aspas
  * (`judgeDeferred`) e o `EOF)` que fecha o corpo (`judgeParen`). Toda leitura só soma, vale o veredito
  * mais restritivo, e a que lança é descartada sozinha, então nenhuma negação depende de uma parte só.
+ *
+ * O delimitador do heredoc tem três leituras (`opener`): a regex da leitura da base (`legacyHeredocAt`), a
+ * palavra do bash (`heredocAt`) e a palavra com as aspas só tiradas (`plainWordAt`). A leitura da base,
+ * `judgeBase` (a primeira leitura com a regex, em cada leitura do CR), roda sempre primeiro e não tem
+ * orçamento. As leituras extras rodam depois dela numa ordem fixa, cada uma com a regex e com cada outra
+ * leitura do delimitador que lê algum `<<` de outro jeito (`otherDelimiters`); param na primeira negação e quando `EXTRAS_BUDGET` acaba, então estourar só descarta leituras
+ * extras e o veredito nunca é mais frouxo que o da leitura da base.
  */
 export function judgeShell(env: Env, command: string, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }
   if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
-  for (const split of command.includes("\r") ? [false, true] : [false]) {
-    merge(found, () => judgeParts.main(env, command, split, directory))
-    merge(found, () => judgeParts.inline(env, command, split, directory))
-    merge(found, () => judgeParts.deferred(env, command, split, directory))
-    merge(found, () => judgeParts.paren(env, command, split, directory))
-    if (command.includes("$'")) merge(found, () => judgeParts.ansi(env, command, split, directory))
+  const splits = command.includes("\r") ? [false, true] : [false]
+  const began = Date.now()
+  budget.deadline = null
+  try {
+    for (const split of splits) merge(found, () => judgeParts.base(env, command, split, directory))
+    if (found.deny.length) return found
+    budget.deadline = began + EXTRAS_BUDGET
+    for (const [name, split, delimiter] of extraReadings(command, splits)) {
+      if (spent()) break
+      merge(found, () => judgeParts[name](env, command, split, directory, delimiter))
+      if (found.deny.length) break
+    }
+  } finally {
+    budget.deadline = null
   }
   return found
 }
 
+/** Os ms que as leituras extras podem rodar, contados do início de `judgeShell`, como o hook. */
+export const EXTRAS_BUDGET = 10_000
+
+/**
+ * As leituras do delimitador além da regex que leem algum `<<` do comando de outro jeito que as anteriores:
+ * a leitura que repetiria uma já rodada fica de fora.
+ */
+export function otherDelimiters(command: string, split: boolean): Delimiter[] {
+  const text = command.replaceAll("\r", split ? CR_MARK : "")
+  const positions: number[] = []
+  for (let index = text.indexOf("<<"); index >= 0; index = text.indexOf("<<", index + 1)) positions.push(index)
+  const key = (found: [number, string] | null): string => (found === null ? "null" : `${found[0]}:${found[1]}`)
+  const seen = [positions.map((at) => key(legacyHeredocAt(text, at))).join("\0")]
+  const others: Delimiter[] = []
+  for (const delimiter of DELIMITERS.slice(1)) {
+    const reading = positions.map((at) => key(opener(text, at, delimiter))).join("\0")
+    if (!seen.includes(reading)) {
+      seen.push(reading)
+      others.push(delimiter)
+    }
+  }
+  return others
+}
+
+type ExtraName = "main" | "inline" | "deferred" | "paren" | "ansi"
+
+/**
+ * `[parte, split, delimitador]` de cada leitura extra, na ordem em que rodam: a primeira leitura com as
+ * outras leituras do delimitador, depois as leituras inline, adiada, do `EOF)` e ANSI-C com a regex e com
+ * elas. A conferência do delimitador que falha, ou que responde algo que não seja a lista das leituras,
+ * roda todas as leituras do delimitador.
+ */
+function extraReadings(command: string, splits: boolean[]): Array<[ExtraName, boolean, Delimiter]> {
+  const others = splits.map((split): [boolean, Delimiter[]] => {
+    let found: Delimiter[]
+    try {
+      const answer: unknown = judgeParts.delimiters(command, split)
+      if (!Array.isArray(answer) || !answer.every((item) => item === "bash" || item === "word")) throw new TypeError("delimiters")
+      found = answer as Delimiter[]
+    } catch {
+      found = DELIMITERS.slice(1)
+    }
+    return [split, found]
+  })
+  const names: ExtraName[] = ["main", "inline", "deferred", "paren"]
+  if (command.includes("$'")) names.push("ansi")
+  const readings: Array<[ExtraName, boolean, Delimiter]> = []
+  for (const name of names) {
+    for (const [split, found] of others) {
+      if (name !== "main") readings.push([name, split, "regex"])
+      for (const delimiter of found) readings.push([name, split, delimiter])
+    }
+  }
+  return readings
+}
+
 /**
  * Uma leitura: os tokens dela, as leituras extras dos heredocs que ela deixa abertos e a leitura
- * tolerante e o prefixo dela quando não tokeniza.
+ * tolerante e o prefixo dela quando não tokeniza; para na primeira negação dela.
  */
 function read(env: Env, found: Found, command: string, split: boolean, ansi: boolean, directory: string | null,
   mode: Mode = {}): void {
+  check()
   const tails: string[] = []
   let tokens: string[] | null = null
   try {
     tokens = tokensOf(command, split, tails, ansi, mode)
-  } catch {
+  } catch (error) {
+    if (error instanceof Overrun) throw error
     // uma leitura que não tokeniza deixa as outras de pé
     merge(found, () => judgeParts.tolerant(env, command, split, directory, ansi, mode))
-    merge(found, () => judgeParts.prefix(env, command, split, directory, ansi, mode))
+    if (!found.deny.length) merge(found, () => judgeParts.prefix(env, command, split, directory, ansi, mode))
   }
   if (tokens !== null) judgeReading(env, tokens, directory, found)
-  for (const tail of tails) merge(found, () => judgeParts.extra(env, tail, split, directory, ansi, mode))
+  for (const tail of tails) {
+    if (found.deny.length) return
+    check()
+    merge(found, () => judgeParts.extra(env, tail, split, directory, ansi, mode))
+  }
 }
 
 /**
@@ -496,10 +573,20 @@ function judgeExtra(env: Env, command: string, split: boolean, directory: string
   return found
 }
 
-/** A primeira leitura: um heredoc que nunca fecha engole o resto, como o bash lê. */
-function judgeMain(env: Env, command: string, split: boolean, directory: string | null): Found {
+/**
+ * A leitura da base: a primeira leitura só com o delimitador da regex, a que todo veredito mantém. Roda
+ * antes de toda outra leitura e não tem orçamento.
+ */
+function judgeBase(env: Env, command: string, split: boolean, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }
-  read(env, found, command, split, false, directory)
+  read(env, found, command, split, false, directory, { delimiter: "regex" })
+  return found
+}
+
+/** A primeira leitura: um heredoc que nunca fecha engole o resto, como o bash lê. */
+function judgeMain(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, false, directory, { delimiter })
   return found
 }
 
@@ -507,9 +594,9 @@ function judgeMain(env: Env, command: string, split: boolean, directory: string 
  * A leitura em que um heredoc que nunca fecha não engole nada: as linhas dele são lidas como comandos no
  * mesmo texto, o apoio de `judgeExtra` (o bash 5.2 fecha `EOF)` antes).
  */
-function judgeInline(env: Env, command: string, split: boolean, directory: string | null): Found {
+function judgeInline(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
   const found: Found = { deny: [], warn: [] }
-  read(env, found, command, split, false, directory, { inline: true })
+  read(env, found, command, split, false, directory, { inline: true, delimiter })
   return found
 }
 
@@ -517,9 +604,9 @@ function judgeInline(env: Env, command: string, split: boolean, directory: strin
  * A leitura em que os corpos de heredoc começam na primeira quebra de linha fora de aspas, como o bash lê
  * uma aspa aberta na linha do `<<` (`cat <<END && it's` lê o corpo depois de `it's`).
  */
-function judgeDeferred(env: Env, command: string, split: boolean, directory: string | null): Found {
+function judgeDeferred(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
   const found: Found = { deny: [], warn: [] }
-  read(env, found, command, split, false, directory, { deferred: true })
+  read(env, found, command, split, false, directory, { deferred: true, delimiter })
   return found
 }
 
@@ -527,16 +614,16 @@ function judgeDeferred(env: Env, command: string, split: boolean, directory: str
  * A leitura em que a linha que é o delimitador seguido de `)` fecha o corpo, como o bash 5.2 fecha
  * `$(cat <<EOF … EOF)`; o que vem depois do `)` é lido como comando.
  */
-function judgeParen(env: Env, command: string, split: boolean, directory: string | null): Found {
+function judgeParen(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
   const found: Found = { deny: [], warn: [] }
-  read(env, found, command, split, false, directory, { paren: true })
+  read(env, found, command, split, false, directory, { paren: true, delimiter })
   return found
 }
 
 /** O comando com cada `$'...'` lido como a aspa ANSI-C do bash, que a primeira leitura toma por uma aspa comum que `\'` fecha. */
-function judgeAnsi(env: Env, command: string, split: boolean, directory: string | null): Found {
+function judgeAnsi(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
   const found: Found = { deny: [], warn: [] }
-  read(env, found, command, split, true, directory)
+  read(env, found, command, split, true, directory, { delimiter })
   return found
 }
 
@@ -564,7 +651,7 @@ function judgePrefix(env: Env, command: string, split: boolean, directory: strin
 
 /** As leituras, chamadas por este objeto para um teste poder trocar uma por outra que lança. */
 export const judgeParts = {
-  main: judgeMain, inline: judgeInline, deferred: judgeDeferred, paren: judgeParen, extra: judgeExtra,
+  base: judgeBase, delimiters: otherDelimiters, main: judgeMain, inline: judgeInline, deferred: judgeDeferred, paren: judgeParen, extra: judgeExtra,
   tolerant: judgeTolerant, prefix: judgePrefix, ansi: judgeAnsi,
 }
 
@@ -572,6 +659,7 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   judgeBackground(tokens, found)
   let where = directory
   for (const raw of segments(tokens)) {
+    check()
     const words = commandWords(withoutRedirects(raw))
     if (words[0] === "cd" && words.length > 1) {
       const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))

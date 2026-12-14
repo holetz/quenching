@@ -37,6 +37,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 FAST = re.compile(r"git|gh|az[\s\S]*repos|nohup|sleep|&|\.env")
 CONTINUATION = re.compile(r"\\\r?\n")  # a `\`+newline joined by the verdict and by FAST, `\r\n` included
@@ -56,13 +57,137 @@ GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "
                         "--config-env")
 
 
+# The seconds the extra readings may run, counted from the start of `judge`: well under the
+# dispatcher's `--deadline=25`, which prints `{}` when it is reached. The base reading has no budget.
+EXTRAS_BUDGET = 10.0
+_deadline: float | None = None  # set only while the extra readings run
+
+
+class Overrun(Exception):
+    """The budget of the extra readings ran out: the reading that raises it is discarded."""
+
+
+def budget_spent() -> bool:
+    return _deadline is not None and time.monotonic() > _deadline
+
+
+def spent() -> bool:
+    """Whether the budget ran out; a budget that fails, or answers anything but True, has not, so the
+    extra readings run as they did with no budget."""
+    try:
+        return budget_spent() is True
+    except Exception:
+        return False
+
+
+def check() -> None:
+    if _deadline is not None and spent():
+        raise Overrun()
+
+
 # --- reading the command -------------------------------------------------------------------------
+
+ANSI_ESCAPES = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": CR_MARK,
+                "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+
+
+def ansi_word(command: str, position: int) -> tuple[int, str] | None:
+    """`(end, word)` of the `$'...'` at `position` as bash expands it in a delimiter: `\\n`, `\\t`,
+    `\\'`, octal, `\\x`, `\\u`, `\\c` and the rest of its escapes. An escaped CR is the CR marker,
+    which no line of the `igncr` reading carries, so that body never closes. None when it never closes."""
+    position += 2
+    word = []
+    while position < len(command) and command[position] != "'":
+        char = command[position]
+        if char != "\\" or position + 1 >= len(command):
+            word.append(char)
+            position += 1
+            continue
+        following = command[position + 1]
+        position += 2
+        if following in ANSI_ESCAPES:
+            word.append(ANSI_ESCAPES[following])
+        elif following in "01234567":
+            digits = re.match(r"[0-7]{0,2}", command[position:]).group()
+            word.append(chr(int(following + digits, 8) & 0xFF))
+            position += len(digits)
+        elif following in "xuU":
+            size = {"x": 2, "u": 4, "U": 8}[following]
+            digits = re.match(r"[0-9A-Fa-f]{0,%d}" % size, command[position:]).group()
+            if digits:
+                word.append(chr(min(int(digits, 16), 0x10FFFF)))
+                position += len(digits)
+            else:
+                word.append("\\" + following)
+        elif following == "c" and position < len(command):
+            word.append(chr(ord(command[position].upper()) ^ 0x40) if command[position] != "\\" else "\x1c")
+            position += 1
+        else:
+            word.append("\\" + following)
+    return (position + 1, "".join(word)) if position < len(command) else None
+
 
 def heredoc_at(command: str, index: int) -> tuple[int, str] | None:
     """`(end, delimiter)` of the here-document opened by the `<<` at `index`, else None. The
-    delimiter is bash's word: up to the next unquoted metacharacter, quotes and `\\` removed, the
-    CR marker glued to it included (`<<EOF\\r` closes on `EOF\\r` in the Linux reading). A word that
-    starts with a digit opens nothing, so `$((1<<2))` stays arithmetic."""
+    delimiter is bash's word after its quote removal: up to the next unquoted metacharacter; `'...'`
+    literal; `"..."` where `\\` escapes only `\\`, `$`, `` ` ``, `"` and the newline; `$'...'` with
+    its escapes expanded and `$"..."` read as `"..."`; an unquoted `\\` escaping the next character.
+    The CR marker glued to it is part of it (`<<EOF\\r` closes on `EOF\\r` in the Linux reading). A
+    word that starts with a digit opens nothing, so `$((1<<2))` stays arithmetic."""
+    if not command.startswith("<<", index) or command[index - 1:index] == "<" \
+            or command.startswith("<", index + 2):
+        return None
+    position = index + 3 if command.startswith("-", index + 2) else index + 2
+    while position < len(command) and command[position] in " \t":
+        position += 1
+    start, word = position, []
+    while position < len(command) and command[position] not in METACHARACTERS:
+        char = command[position]
+        if char == "\\":
+            if command.startswith("\n", position + 1):
+                position += 2
+                continue
+            word.append(command[position + 1:position + 2])
+            position += 2
+        elif command.startswith("$'", position):
+            found = ansi_word(command, position)
+            if found is None:
+                return None
+            position, text = found
+            word.append(text)
+        elif char == "'":
+            close = command.find("'", position + 1)
+            if close < 0:
+                return None
+            word.append(command[position + 1:close])
+            position = close + 1
+        elif char == '"' or command.startswith('$"', position):
+            position += 1 if char == '"' else 2
+            while position < len(command) and command[position] != '"':
+                if command[position] == "\\" and position + 1 < len(command):
+                    following = command[position + 1]
+                    if following != "\n":
+                        word.append(following if following in "\\$`\"" else "\\" + following)
+                    position += 2
+                else:
+                    word.append(command[position])
+                    position += 1
+            if position >= len(command):
+                return None
+            position += 1
+        else:
+            word.append(char)
+            position += 1
+    if position == start or command[start].isdigit():
+        return None
+    return position, "".join(word)
+
+
+def plain_word_at(command: str, index: int) -> tuple[int, str] | None:
+    """`(end, delimiter)` of the opener at `index` read as bash's word with its quotes dropped and
+    nothing inside them unescaped (`"E\\\\F"` is `E\\\\F`, `$'EOF'` is `$EOF`): the reading of the
+    delimiter before `heredoc_at`, kept as one more reading, since a word that closes later than
+    bash's leaves its lines to the extra reading of the text the heredoc swallowed."""
     if not command.startswith("<<", index) or command[index - 1:index] == "<" \
             or command.startswith("<", index + 2):
         return None
@@ -103,9 +228,18 @@ def legacy_heredoc_at(command: str, index: int) -> tuple[int, str] | None:
     return end, found.group(3) + command[found.end():end]
 
 
-def opener(command: str, index: int) -> tuple[int, str] | None:
+DELIMITERS = ("regex", "bash", "word")  # the readings of the heredoc delimiter, in the order they run
+
+
+def opener(command: str, index: int, delimiter: str = "bash") -> tuple[int, str] | None:
+    """The opener at `index` in one reading of the delimiter: `regex`, the regex of the base reading
+    alone, which every verdict keeps; `bash`, bash's word after its quote removal (`heredoc_at`);
+    `word`, the word with its quotes only dropped (`plain_word_at`). The last two fall back to the
+    regex when they fail."""
+    if delimiter == "regex":
+        return legacy_heredoc_at(command, index)
     try:
-        found = heredoc_at(command, index)
+        found = (plain_word_at if delimiter == "word" else heredoc_at)(command, index)
         if found is None or (isinstance(found, tuple) and len(found) == 2
                              and isinstance(found[0], int) and isinstance(found[1], str)):
             return found
@@ -129,8 +263,39 @@ def ansi_quote(command: str, index: int) -> tuple[int, str] | None:
     return (end + 1, "".join(word)) if end < len(command) else None
 
 
+def closing(command: str, index: int, delimiter: str, paren: bool) -> tuple[bool, int]:
+    """`(closed, index)` after the body that starts at `index`: the first line that is the
+    delimiter (blanks around it ignored), or with `paren` that starts with the delimiter and `)`.
+    Only a line holding the delimiter can close, so the search jumps between its occurrences."""
+    if not delimiter:  # every position holds the empty word: read line by line
+        while index < len(command):
+            end = command.find("\n", index)
+            end = len(command) if end < 0 else end
+            line, index = command[index:end], end + 1
+            stripped = line.strip()
+            if stripped == delimiter:
+                return True, index
+            if paren and stripped.startswith(")"):
+                return True, end - len(line) + line.index(delimiter)
+        return False, index
+    found = command.find(delimiter, index)
+    while found >= 0:
+        start = command.rfind("\n", index, found) + 1 or index
+        end = command.find("\n", found)
+        end = len(command) if end < 0 else end
+        line = command[start:end]
+        stripped = line.strip()
+        if stripped == delimiter:
+            return True, end + 1
+        if paren and stripped.startswith(delimiter + ")"):
+            return True, start + line.index(delimiter) + len(delimiter)
+        found = command.find(delimiter, end)
+    return False, len(command)
+
+
 def strip_noise(command: str, split: bool = False, tails: list | None = None, ansi: bool = False,
-                inline: bool = False, deferred: bool = False, paren: bool = False) -> str:
+                inline: bool = False, deferred: bool = False, paren: bool = False,
+                delimiter: str = "bash") -> str:
     """The command without comments, heredoc bodies and line continuations, in one of two readings
     of the CR. By default `igncr`: every CR is removed, so `\\`+CRLF is a continuation. With `split`,
     bash on Linux: every CR (raw, glued to a word, or escaped by `\\`) is a literal character of the
@@ -141,12 +306,15 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
     `inline`, a heredoc that never closes swallows nothing: its lines stay in the text, read as
     commands. With `deferred`, the bodies start at the first newline outside quotes, as bash reads
     them, never at a newline inside a quote opened on the `<<` line. With `paren`, a line that is
-    the delimiter followed by `)` also closes the body, as bash 5.2 reads `EOF)` in a `$(...)`."""
+    the delimiter followed by `)` also closes the body, as bash 5.2 reads `EOF)` in a `$(...)`. With
+    `delimiter`, the reading of the heredoc delimiter `opener` takes: bash's word by default."""
     command = command.replace("\r", CR_MARK if split else "")
     out: list[str] = []
     quote, pending, substitution, index = None, [], False, 0
     while index < len(command):
         char = command[index]
+        if char == "\n":
+            check()
         if char == "\\" and quote != "'":
             if index + 1 >= len(command):
                 index += 1  # a dangling `\` ends the command: it must not fail the reading and hide what precedes it
@@ -174,7 +342,7 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
             index = len(command) if end < 0 else end
             continue
         if char == "<" and (quote is None or (quote == '"' and substitution)):
-            found = opener(command, index)
+            found = opener(command, index, delimiter)
             if found:
                 end, delimiter = found
                 pending.append(delimiter)
@@ -185,16 +353,8 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
         index += 1
         if char == "\n" and pending and not (deferred and quote and not (quote == '"' and substitution)):
             for delimiter in pending:
-                closed, start = False, index
-                while index < len(command):
-                    end = command.find("\n", index)
-                    end = len(command) if end < 0 else end
-                    line, index = command[index:end], end + 1
-                    if line.strip() == delimiter or (paren and line.strip().startswith(delimiter + ")")):
-                        closed = True
-                        if paren and line.strip() != delimiter:
-                            index = end - len(line) + line.index(delimiter) + len(delimiter)
-                        break
+                start = index
+                closed, index = closing(command, index, delimiter, paren)
                 if not closed and inline:
                     index = start
                     break
@@ -227,6 +387,7 @@ def tolerant_tokens(command: str, split: bool = False, ansi: bool = False, **mod
     and `\\` as plain characters."""
     tokens: list[str] = []
     for line in strip_noise(command, split, ansi=ansi, **mode).split("\n"):
+        check()
         try:
             tokens += lex(line)
         except ValueError:
@@ -245,6 +406,8 @@ def prefix_tokens(command: str, split: bool = False, ansi: bool = False, **mode)
     try:
         for token in lexer:
             tokens.append(token)
+            if "\n" in token:
+                check()
     except ValueError:
         pass
     return tokens
@@ -416,16 +579,43 @@ def current_branch(directory) -> str | None:
     return head[len(prefix):] if head.startswith(prefix) else None
 
 
+PUBLISHED = ("merge-base", "--is-ancestor", "HEAD", "@{u}")
+_answers: dict | None = None  # the git answers of one `judge`, by (directory, arguments)
+
+
+def recalled(key):
+    """The memorized answer to one git question of this `judge`, else None."""
+    return _answers.get(key) if isinstance(_answers, dict) else None
+
+
+def remember(key, answer) -> None:
+    if isinstance(_answers, dict):
+        _answers[key] = answer
+
+
 def published(directory) -> bool:
-    """Whether `HEAD` is already contained in its upstream; False without one."""
+    """Whether `HEAD` is already contained in its upstream; False without one. The question is asked
+    once per directory in one `judge`, however many readings ask it; a memory that fails or answers
+    anything but a bool is skipped and git is asked."""
     if repository(directory) is None:
         return False
+    key = (directory, PUBLISHED)
     try:
-        done = subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", "HEAD",
-                               "@{u}"], capture_output=True, timeout=5)
+        known = recalled(key)
+        if isinstance(known, bool):
+            return known
+    except Exception:  # the memory failing leaves the question to git
+        pass
+    try:
+        done = subprocess.run(["git", "-C", directory, *PUBLISHED], capture_output=True, timeout=5)
+        answer = done.returncode == 0
     except (OSError, subprocess.SubprocessError):
-        return False
-    return done.returncode == 0
+        answer = False
+    try:
+        remember(key, answer)
+    except Exception:
+        pass
+    return answer
 
 
 # --- the rules -----------------------------------------------------------------------------------
@@ -780,31 +970,99 @@ def judge(command: str, directory) -> dict:
     readings back the first one up: the heredoc that never closes left in the text
     (`judge_inline`) and the bodies started outside quotes (`judge_deferred`). Every reading only
     adds to the verdict, the strictest wins, and one that raises is discarded alone, so no denial
-    hangs on a single part."""
+    hangs on a single part.
+
+    The heredoc delimiter has three readings (`opener`): the regex of the base reading
+    (`legacy_heredoc_at`), bash's word (`heredoc_at`) and the word with its quotes only dropped
+    (`plain_word_at`). The base reading, `judge_base` (the first reading with the regex, every CR
+    reading), always runs first and has no budget. The extra readings run after it in a fixed order,
+    each with the regex and with every other reading of the delimiter that reads some `<<` otherwise
+    (`other_delimiters`); they stop at the first denial and when `EXTRAS_BUDGET` runs out, so an overrun only drops
+    extra readings and the verdict is never looser than the base reading's."""
+    global _answers, _deadline
     found: dict = {"deny": [], "warn": []}
-    for split in ((False, True) if "\r" in command else (False,)):
-        merge(found, judge_main, command, split, directory)
-        merge(found, judge_inline, command, split, directory)
-        merge(found, judge_deferred, command, split, directory)
-        merge(found, judge_paren, command, split, directory)
-        if "$'" in command:
-            merge(found, judge_ansi, command, split, directory)
+    splits = (False, True) if "\r" in command else (False,)
+    _answers, _deadline = {}, None
+    began = time.monotonic()
+    try:
+        for split in splits:
+            merge(found, judge_base, command, split, directory)
+        if found["deny"]:
+            return found
+        _deadline = began + EXTRAS_BUDGET
+        for part, split, delimiter in extra_readings(command, splits):
+            if spent():
+                break
+            merge(found, part, command, split, directory, delimiter=delimiter)
+            if found["deny"]:
+                break
+    finally:
+        _answers, _deadline = None, None
     return found
+
+
+def other_delimiters(command: str, split: bool) -> list[str]:
+    """The readings of the delimiter beyond the regex that read some `<<` of the command otherwise
+    than the ones before them: a reading that would repeat one already run is left out."""
+    text = command.replace("\r", CR_MARK if split else "")
+    positions, index = [], text.find("<<")
+    while index >= 0:
+        positions.append(index)
+        index = text.find("<<", index + 1)
+    seen = [[legacy_heredoc_at(text, at) for at in positions]]
+    others = []
+    for delimiter in DELIMITERS[1:]:
+        reading = [opener(text, at, delimiter) for at in positions]
+        if reading not in seen:
+            seen.append(reading)
+            others.append(delimiter)
+    return others
+
+
+def extra_readings(command: str, splits) -> list:
+    """`(part, split, delimiter)` of each extra reading, in the order they run: the first reading with
+    the other readings of the delimiter, then the inline, deferred, paren and ANSI-C readings with the
+    regex and with them. A delimiter check that fails, or answers anything but a list of readings,
+    runs every reading of the delimiter."""
+    others = []
+    for split in splits:
+        try:
+            found = other_delimiters(command, split)
+            if not (isinstance(found, list) and set(found) <= set(DELIMITERS[1:])):
+                raise TypeError(found)
+        except Exception:
+            found = list(DELIMITERS[1:])
+        others.append((split, found))
+    parts = [judge_main, judge_inline, judge_deferred, judge_paren]
+    if "$'" in command:
+        parts.append(judge_ansi)
+    readings = []
+    for part in parts:
+        for split, found in others:
+            if part is not judge_main:
+                readings.append((part, split, "regex"))
+            readings += [(part, split, delimiter) for delimiter in found]
+    return readings
 
 
 def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) -> None:
     """One reading: its tokens, the extra readings of the heredocs it leaves open, and its tolerant
-    reading and its prefix when it does not tokenize."""
+    reading and its prefix when it does not tokenize; it stops at its first denial."""
+    check()
     tails: list = []
     try:
         tokens = tokens_of(command, split, tails, ansi, **mode)
     except ValueError:  # a reading that does not tokenize leaves the others standing
         tokens = None
         merge(found, judge_tolerant, command, split, directory, ansi, **mode)
-        merge(found, judge_prefix, command, split, directory, ansi, **mode)
+        if not found["deny"]:
+            merge(found, judge_prefix, command, split, directory, ansi, **mode)
     if tokens is not None:
         judge_reading(tokens, directory, found)
     for tail in tails:
+        if found["deny"]:
+            return
+        check()
         merge(found, judge_extra, tail, split, directory, ansi, **mode)
 
 
@@ -827,34 +1085,42 @@ def merge(found: dict, part, *args, **mode) -> None:
     found["warn"] += warn
 
 
-def judge_main(command: str, split: bool, directory) -> dict:
-    """The first reading: a heredoc that never closes swallows the rest, as bash reads it."""
+def judge_base(command: str, split: bool, directory) -> dict:
+    """The base reading: the first reading with the delimiter of the regex alone, the one every
+    verdict keeps. It runs before every other reading and has no budget."""
     found: dict = {"deny": [], "warn": []}
-    read(found, command, split, False, directory)
+    read(found, command, split, False, directory, delimiter="regex")
     return found
 
 
-def judge_inline(command: str, split: bool, directory) -> dict:
+def judge_main(command: str, split: bool, directory, delimiter: str = "bash") -> dict:
+    """The first reading: a heredoc that never closes swallows the rest, as bash reads it."""
+    found: dict = {"deny": [], "warn": []}
+    read(found, command, split, False, directory, delimiter=delimiter)
+    return found
+
+
+def judge_inline(command: str, split: bool, directory, delimiter: str = "bash") -> dict:
     """The reading where a heredoc that never closes swallows nothing: its lines are read as
     commands in the same text, which backs up `judge_extra` (bash 5.2 closes `EOF)` early)."""
     found: dict = {"deny": [], "warn": []}
-    read(found, command, split, False, directory, inline=True)
+    read(found, command, split, False, directory, inline=True, delimiter=delimiter)
     return found
 
 
-def judge_deferred(command: str, split: bool, directory) -> dict:
+def judge_deferred(command: str, split: bool, directory, delimiter: str = "bash") -> dict:
     """The reading where the heredoc bodies start at the first newline outside quotes, as bash
     reads a quote left open on the `<<` line (`cat <<END && it's` reads its body after `it's`)."""
     found: dict = {"deny": [], "warn": []}
-    read(found, command, split, False, directory, deferred=True)
+    read(found, command, split, False, directory, deferred=True, delimiter=delimiter)
     return found
 
 
-def judge_paren(command: str, split: bool, directory) -> dict:
+def judge_paren(command: str, split: bool, directory, delimiter: str = "bash") -> dict:
     """The reading where a line that is the delimiter followed by `)` closes the body, as bash 5.2
     closes `$(cat <<EOF … EOF)`; what follows the `)` is read as commands."""
     found: dict = {"deny": [], "warn": []}
-    read(found, command, split, False, directory, paren=True)
+    read(found, command, split, False, directory, paren=True, delimiter=delimiter)
     return found
 
 
@@ -866,11 +1132,11 @@ def judge_extra(command: str, split: bool, directory, ansi: bool = False, **mode
     return found
 
 
-def judge_ansi(command: str, split: bool, directory) -> dict:
+def judge_ansi(command: str, split: bool, directory, delimiter: str = "bash") -> dict:
     """The command with each `$'...'` read as bash's ANSI-C quote, which the first reading takes
     for a plain quote that `\\'` closes."""
     found: dict = {"deny": [], "warn": []}
-    read(found, command, split, True, directory)
+    read(found, command, split, True, directory, delimiter=delimiter)
     return found
 
 
@@ -893,6 +1159,7 @@ def judge_prefix(command: str, split: bool, directory, ansi: bool = False, **mod
 def judge_reading(tokens: list[str], directory, found: dict) -> None:
     judge_background(tokens, found)
     for words in segments(tokens):
+        check()
         words = command_words(without_redirects(words))
         if words[:1] == ["cd"] and len(words) > 1:
             operands = [word for word in words[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
