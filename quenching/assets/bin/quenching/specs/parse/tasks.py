@@ -25,7 +25,10 @@ AFTER_RE = re.compile(r"(?:^|\s)—\s*after\s*:\s*([^—]*?)\s*(?=—|$)", re.IG
 TAIL_RE = re.compile(r"\s—\s*(?:spec|after|blocked|descoped)\s*:.*$", re.IGNORECASE)
 # `— files: a, b — verify: cmd` written on the checkbox line itself. A value runs to the next
 # reserved tail marker or the end of the line; an indented line of the same key wins.
-INLINE_META_RE = re.compile(r"\s—\s*(files|verify|spec|after|blocked|descoped)\s*:\s*", re.IGNORECASE)
+# ANY `— <key>:` ends a value (artifacts.md: "up to the next `— <key>:` marker"): the six reserved
+# keys in either case, or a lowercase word with hyphens.
+INLINE_META_RE = re.compile(
+    r"\s—\s*((?i:files|verify|spec|after|blocked|descoped)|[a-z][a-z-]*)\s*:\s*")
 CHECKBOX_LOOSE_RE = re.compile(r"^\s*-\s*\[.*?\]")   # looks like a checkbox (malformed detection)
 TASK_ID_RE = re.compile(r"^(\d+(?:\.\d+)*)\b")
 # A composite's spec-item label (`S1`, `S2`…) written at the head of a TASK item. The label is
@@ -208,6 +211,13 @@ def is_operational(files: list[str]) -> bool:
 
 def _inline_meta(body: str) -> dict[str, str]:
     marks = list(INLINE_META_RE.finditer(body))
+    # What follows `— descoped:` / `— blocked:` is the REASON, written after approval by the task
+    # verbs: never contract, so a `files:`/`verify:` there (a forged or an already-saved one) is
+    # not read.
+    for n, m in enumerate(marks):
+        if m.group(1).lower() in ("blocked", "descoped"):
+            marks = marks[:n + 1]
+            break
     found: dict[str, str] = {}
     for n, m in enumerate(marks):
         key = m.group(1).lower()
