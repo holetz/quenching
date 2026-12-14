@@ -15,7 +15,7 @@ from quenching.specs.parse.edit import nested_heading
 from quenching.specs.parse.epics import parse_items
 from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, scalar_break
 from quenching.specs.parse.text import split_lines
-from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, CHECKBOX_RE, COMMIT_SHA_RE,
+from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, INLINE_META_RE, CHECKBOX_RE, COMMIT_SHA_RE,
                                          SUBJECT_RE, verify_pipe_masked)
 
 
@@ -78,6 +78,17 @@ def _flag_refusal(args, out: Emitter) -> int | None:
                        f"--reason is one line with no control character — got {bad}",
                        f"error: --reason is one line with no control character — got {bad}",
                        status=2, field="reason", char=bad)
+    # ...and it carries no `— <key>:` marker either: on that line it would read as the task's own
+    # `files:`/`verify:`/`after:`, forging the contract the approval froze.
+    if (args.block or args.descope) and args.reason:
+        mark = INLINE_META_RE.search(f" {args.reason}")
+        if mark:
+            found = mark.group(0).strip()
+            return _refuse(args, out, "sp-reason-marker",
+                           f"--reason carries the marker `{found}` — it would read as a task key",
+                           f"error: --reason carries the marker `{found}` — rewrite it without "
+                           f"a `— <key>:` (an em dash, a word, a colon)",
+                           status=2, field="reason", marker=found)
     if args.block and not args.reason:
         return _refuse(args, out, "sp-no-reason", "--block requires --reason",
                        "error: --block requires --reason (a blocked task without a reason is "
