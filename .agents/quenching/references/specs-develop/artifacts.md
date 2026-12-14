@@ -284,12 +284,14 @@ while the task is being written. Declare the test beside the implementation it p
 
 **A changelog fragment is declared in the last task's `files:`.** Where the repository keeps one fragment per change (for example `changelog.d/<id>-*.md`), the develop pass adds that path to the **last** task's `files:`, so a runner that writes the fragment passes scope; it adds no task, and the entry itself stays `conclude`'s. A repository with no such convention adds nothing.
 
-**A task that edits a deploy source declares the copy the deploy rewrites.** In a repository that
-deploys its own `quenching/` (`cq deploy --target . --write`), a path under `quenching/assets/`,
+**The deploy's mirrors and manifest are implicit, never declared.** In a repository that deploys
+its own `quenching/` (`cq deploy --target . --write`), a path under `quenching/assets/`,
 `quenching/references/` or `quenching/skills/` has a generated copy under `.agents/` (and
-`.claude/skills/` for a skill), and the execute chain stages only the declared `files:`. Declare
-both now: after `approved`, `## Tasks` is append-only and the missing copy costs an extra task.
-`validate` warns `sp-deploy-mirror-undeclared` on an open task that leaves out a copy existing on disk.
+`.claude/skills/` for a skill). When that copy is a key of the `files` of
+`.agents/.quenching-deploy.json`, the spec-runner does not declare it and the verifier's scope
+check discounts it. `validate` warns `sp-deploy-mirror-undeclared` only on an open task whose
+copy exists on disk but is not a key of that manifest: declare that one, after `approved`,
+`## Tasks` is append-only and the undeclared copy costs an extra task.
 
 **A task that writes no repository file declares `files: (operational)`.** The marker IS the whole
 `files:` — never combined with a path, which `validate` refuses as `sp-files-operational` — and its
