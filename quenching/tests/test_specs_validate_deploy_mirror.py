@@ -100,6 +100,23 @@ class DeployMirror(unittest.TestCase):
             self._manifest(raw=raw)
             self.assertEqual(len(self._findings(f"- [ ] 1.1 Guard\n      files: {GUARD}\n")), 1, raw)
 
+    def test_a_new_source_is_silent_where_the_manifest_lists_the_mirror_folder(self):
+        common = "quenching/assets/bin/quenching/common/"
+        self._manifest(GUARD_MIRROR)
+        self.assertEqual(self._findings(f"- [ ] 1.1 New\n      files: {common}{NEW} (new)\n"), [])
+
+    def test_a_new_source_warns_where_the_manifest_lists_nothing_in_the_folder(self):
+        common = "quenching/assets/bin/quenching/common/"
+        self._manifest(".agents/quenching/assets/hooks/guard-shell.py")
+        found = self._findings(f"- [ ] 1.1 New\n      files: {common}{NEW} (new)\n")
+        self.assertEqual(found[0]["mirrors"], [f".agents/{common}{NEW}"])
+
+    def test_a_new_source_whose_copy_is_on_disk_but_not_a_key_still_warns(self):
+        common = "quenching/assets/bin/quenching/common/"
+        self._manifest(GUARD_MIRROR)
+        open(os.path.join(self.repo, ".agents", common, NEW), "w").close()
+        self.assertEqual(len(self._findings(f"- [ ] 1.1 New\n      files: {common}{NEW} (new)\n")), 1)
+
     def test_a_checked_task_and_a_repo_less_call_are_silent(self):
         self.assertEqual(self._findings(f"- [x] 1.1 Guard\n      files: {GUARD}\n"), [])
         self.assertEqual(self._findings(f"- [ ] 1.1 Guard\n      files: {GUARD}\n", repo=None), [])
