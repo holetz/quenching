@@ -375,6 +375,10 @@ describe("cada parte que aperta falha sozinha", () => {
   const X1 = "git push --force origin main; cat <<EOF\r\nbody\r\nEOF\r\necho $'it\\'s'\r\n"
   const Y1 = "echo \\\r\ngit push -f origin main;cat <<EOF\r\nit's\r\nEOF\n"
   const END_DOC = "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"
+  const UNPAIRED = "git push -f origin main; echo \"it's\n"
+  const ANSI = "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
+  // uma leitura do CR tokeniza e a outra não: a que falha tem a leitura tolerante dela
+  const MIXED = "echo \\\r\ngit push -f origin main;cat <<EOF; echo \"it's\r\na 'b\r\nc\" d\r\nEOF\r\n\r\necho \"x\r\n"
   const root = repo("parts")
   const decision = (command: string): string => verdict(judgeShell(environment(), command, root)).decision
   const boom = (): never => {
@@ -398,8 +402,32 @@ describe("cada parte que aperta falha sozinha", () => {
     expect(decision("git push -f origin main")).toBe("deny")
     // a leitura principal falha, a extra ainda nega
     expect(decision("cat <<EOF; echo \"it's\ngit push -f origin main\n")).toBe("deny")
+    // a leitura ANSI-C ainda vê o push do X1
+    expect(decision(X1)).toBe("deny")
     // o que só a leitura tolerante via volta ao veredito de antes dela, nunca a um crash
-    expect(decision(X1)).toBe("allow")
+    expect(decision(UNPAIRED)).toBe("allow")
+  })
+
+  it("a leitura que não tokeniza tem a leitura tolerante dela", () => {
+    expect(decision(UNPAIRED)).toBe("deny")
+    expect(decision(MIXED)).toBe("deny")
+  })
+
+  it("a leitura ANSI-C vê além da aspa escapada", () => {
+    expect(decision(ANSI)).toBe("deny")
+    expect(decision("echo $'it\\'s' && git push -f origin main")).toBe("deny")
+    expect(decision("echo $'it\\'s' && git push origin main")).toBe("allow")
+  })
+
+  it("a leitura ANSI-C que lança é descartada sozinha", () => {
+    vi.spyOn(judgeParts, "ansi").mockImplementation(boom)
+    for (const command of [Z1, Z2, Z2B, Z3, X1, Y1, MIXED]) expect(decision(command), command).toBe("deny")
+    // o que só a leitura ANSI-C via volta ao veredito de antes dela
+    expect(decision(ANSI)).toBe("allow")
+  })
+
+  it("a aspa ANSI-C que nunca fecha fica com a leitura tolerante", () => {
+    expect(decision("git push -f origin main; echo $'it\\'s")).toBe("deny")
   })
 
   it("a leitura tolerante só soma negação", () => {

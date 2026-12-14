@@ -97,6 +97,10 @@ class EachPartFailsAlone(Repository):
     Z3 = "git push --force origin main && x=$(cat <<EOF\nit's\nEOF)\necho \"$x\"\n"
     X1 = "git push --force origin main; cat <<EOF\r\nbody\r\nEOF\r\necho $'it\\'s'\r\n"
     Y1 = "echo \\\r\ngit push -f origin main;cat <<EOF\r\nit's\r\nEOF\n"
+    UNPAIRED = "git push -f origin main; echo \"it's\n"
+    ANSI = "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
+    # one CR reading tokenizes and the other does not: the one that fails has its tolerant reading
+    MIXED = "echo \\\r\ngit push -f origin main;cat <<EOF; echo \"it's\r\na 'b\r\nc\" d\r\nEOF\r\n\r\necho \"x\r\n"
 
     def setUp(self):
         super().setUp()
@@ -124,9 +128,30 @@ class EachPartFailsAlone(Repository):
             self.assertEqual("deny", self.decision("git push -f origin main"))
             # the main reading fails, the extra one still denies
             self.assertEqual("deny", self.decision("cat <<EOF; echo \"it's\ngit push -f origin main\n"))
+            # the ANSI-C reading still sees X1's push
+            self.assertEqual("deny", self.decision(self.X1))
             # what only the tolerant reading saw falls back to the verdict before it, never a crash
-            self.assertEqual("allow", self.decision(self.X1))
-        self.assertEqual("deny", self.decision(self.X1))
+            self.assertEqual("allow", self.decision(self.UNPAIRED))
+        self.assertEqual("deny", self.decision(self.UNPAIRED))
+
+    def test_a_reading_that_does_not_tokenize_has_its_own_tolerant_reading(self):
+        self.assertEqual("deny", self.decision(self.MIXED))
+
+    def test_the_ansi_reading_sees_past_an_escaped_quote(self):
+        self.assertEqual("deny", self.decision(self.ANSI))
+        self.assertEqual("deny", self.decision("echo $'it\\'s' && git push -f origin main"))
+        self.assertEqual("allow", self.decision("echo $'it\\'s' && git push origin main"))
+
+    def test_the_ansi_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "judge_ansi", side_effect=RuntimeError("boom")):
+            for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.X1, self.Y1, self.MIXED):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+            # what only the ANSI-C reading saw falls back to the verdict before it
+            self.assertEqual("allow", self.decision(self.ANSI))
+
+    def test_an_ansi_quote_that_never_closes_is_left_to_the_tolerant_reading(self):
+        self.assertEqual("deny", self.decision("git push -f origin main; echo $'it\\'s"))
 
     def test_the_tolerant_reading_only_adds_a_denial(self):
         self.assertEqual("allow", self.decision("echo \"it's\nnohup x &"))

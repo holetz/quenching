@@ -65,8 +65,31 @@ function legacyHeredocAt(command: string, index: number): [number, string] | nul
   return [end, found[3] + command.slice(index + found[0].length, end)]
 }
 
+/**
+ * `[fim, palavra]` da aspa ANSI-C `$'...'` em `index`, ou null quando ela nunca fecha: `\` escapa o
+ * caractere seguinte, então `$'it\'s'` é a palavra `it's`.
+ */
+function ansiQuote(command: string, index: number): [number, string] | null {
+  let end = index + 2
+  let word = ""
+  while (end < command.length && command[end] !== "'") {
+    if (command[end] === "\\" && end + 1 < command.length) {
+      const following = command[end + 1]
+      word += "'\\\"".includes(following) ? following : command.slice(end, end + 2)
+      end += 2
+    } else {
+      word += command[end]
+      end += 1
+    }
+  }
+  return end < command.length ? [end + 1, word] : null
+}
+
 /** As partes novas, chamadas por este objeto para um teste poder trocar uma por outra que lança. */
-export const parts = { heredocAt, tolerantTokens: (command: string, split: boolean): string[] => tolerantTokens(command, split) }
+export const parts = {
+  heredocAt,
+  tolerantTokens: (command: string, split: boolean, ansi = false): string[] => tolerantTokens(command, split, ansi),
+}
 
 function opener(command: string, index: number): [number, string] | null {
   try {
@@ -82,8 +105,10 @@ function opener(command: string, index: number): [number, string] | null {
  * todo CR (cru, colado a uma palavra ou escapado por `\`) é um caractere literal da palavra (aqui o
  * `CR_MARK`, nunca branco) e um LF depois dele termina o comando. Um heredoc que nunca fecha engole o
  * resto, como o bash lê; o texto engolido vai para `tails`, uma leitura à parte que o chamador julga.
+ * Com `ansi`, um `$'...'` é lido como a aspa ANSI-C do bash (`\'` não a fecha) e reescrito como uma
+ * palavra entre aspas simples.
  */
-export function stripNoise(command: string, split = false, tails?: string[]): string {
+export function stripNoise(command: string, split = false, tails?: string[], ansi = false): string {
   command = command.replaceAll("\r", split ? CR_MARK : "")
   const out: string[] = []
   let quote: string | null = null
@@ -102,6 +127,14 @@ export function stripNoise(command: string, split = false, tails?: string[]): st
         index += 2
       }
       continue
+    }
+    if (ansi && quote === null && command.startsWith("$'", index)) {
+      const found = ansiQuote(command, index)
+      if (found) {
+        out.push("'" + found[1].replaceAll("'", "'\\''") + "'")
+        index = found[0]
+        continue
+      }
     }
     if (quote) {
       if (char === quote) {
@@ -215,17 +248,17 @@ export function lex(text: string, literal = false): string[] {
   return tokens
 }
 
-export function tokensOf(command: string, split = false, tails?: string[]): string[] {
-  return lex(stripNoise(command, split, tails))
+export function tokensOf(command: string, split = false, tails?: string[], ansi = false): string[] {
+  return lex(stripNoise(command, split, tails, ansi))
 }
 
 /**
  * Os tokens de um comando que não tokeniza inteiro, uma linha lógica por vez (continuações juntadas,
  * corpos de heredoc que fecham removidos): a linha que ainda falha lê aspas e `\` como caracteres comuns.
  */
-function tolerantTokens(command: string, split = false): string[] {
+function tolerantTokens(command: string, split = false, ansi = false): string[] {
   const tokens: string[] = []
-  for (const line of stripNoise(command, split).split("\n")) {
+  for (const line of stripNoise(command, split, undefined, ansi).split("\n")) {
     let found: string[]
     try {
       found = lex(line)
