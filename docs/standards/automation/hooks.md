@@ -403,9 +403,12 @@ whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 command that skips the git hooks — `--no-verify`, `git commit -n`, `git -c core.hooksPath=` — since
 the leak and identity gates only exist while those hooks run. Both rules share one body, so a shell
 call runs them in one body; the file keeps its first rule's name because the dispatcher is handed
-it by name. Its `if` names `git *` for `Bash` and `PowerShell`. Cost claim: every `git` shell call × two
-regexes over the raw input inside the shared dispatcher process, zero tokens on no-match, and no
-process on any other call; a regex hit is confirmed on the tokenized
+it by name. Its `if` names `git *` for `Bash` and `PowerShell`. Cost claim: every `git` shell call × one
+pass over the raw input per rule inside the shared dispatcher process — each rule's fast path is
+`git` then the rest, searched from the first `git` of each stretch the rule reads (between
+separators for staging, between newlines for the bypass), since read as one regex it rescanned the
+text once per `git` and took 45 s on 10,000 lines, past the dispatcher's deadline — zero tokens on
+no-match, and no process on any other call; a fast-path hit is confirmed on the tokenized
 command, so a quoted commit message or an `echo` that only mentions a flag stays silent. It reads the command text only — a hook path
 set by `git config` beforehand, a variable or an alias goes unseen — so it is a reminder, not a
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
