@@ -479,6 +479,42 @@ describe("cada parte que aperta falha sozinha", () => {
     expect(decision(END_DOC)).toBe("deny")
   })
 
+  // o que uma parte pode devolver no lugar de `{ deny: [...], warn: [...] }`, e o lançar
+  const BAD: Record<string, unknown> = {
+    null: null, undefined, string: "deny", array: [], "sem listas": { deny: null, warn: [] },
+    "sem warn": { deny: [] }, "não strings": { deny: [1], warn: [null] },
+  }
+  const COMMANDS: Record<string, string> = {
+    Z1, Z2, Z2B, Z3, X1, Y1, UNPAIRED, ANSI, MIXED, EARLY, PAREN_CRLF, QUOTE_OVER, PAREN_QUOTE,
+  }
+  // os comandos que cada parte nega sozinha: as outras ficam de pé sem ela
+  const ALONE: Record<string, string[]> = { deferred: ["QUOTE_OVER"], paren: ["PAREN_QUOTE"], ansi: ["ANSI"] }
+
+  it("a parte que devolve algo que não sejam as listas dela é descartada sozinha", () => {
+    const names = ["main", "extra", "inline", "deferred", "paren", "ansi", "tolerant", "prefix"] as const
+    for (const part of names) {
+      for (const [label, value] of [...Object.entries(BAD), ["lança", boom] as const]) {
+        vi.restoreAllMocks()
+        vi.spyOn(judgeParts, part).mockImplementation((label === "lança" ? boom : () => value) as never)
+        for (const [name, command] of Object.entries(COMMANDS)) {
+          if ((ALONE[part] ?? []).includes(name)) continue
+          expect(decision(command), `${part} ${label} ${name}`).toBe("deny")
+        }
+      }
+    }
+  })
+
+  it("o delimitador que devolve algo que não seja o par dele volta à leitura antiga", () => {
+    const values: Record<string, unknown> = { null: null, string: "EOF", curto: [3], trocado: ["EOF", 3], lança: boom }
+    for (const [label, value] of Object.entries(values)) {
+      vi.restoreAllMocks()
+      vi.spyOn(parts, "heredocAt").mockImplementation((label === "lança" ? boom : () => value) as never)
+      for (const command of [Z1, Z2, Z2B, Z3, X1, Y1, UNPAIRED, EARLY, MIXED]) {
+        expect(decision(command), `${label} ${command}`).toBe("deny")
+      }
+    }
+  })
+
   it("o delimitador que não se lê deixa o heredoc sem ler", () => {
     // uma aspa sem par no delimitador não abre heredoc: a leitura tolerante ainda vê o push
     expect(decision("git push --force origin main && cat <<\"EOF\nit's\n")).toBe("deny")

@@ -463,16 +463,26 @@ function read(env: Env, found: Found, command: string, split: boolean, ansi: boo
   for (const tail of tails) merge(found, () => judgeParts.extra(env, tail, split, directory, ansi, mode))
 }
 
-/** Soma o que uma leitura achou; a leitura que lança não soma nada. */
+/**
+ * Soma o que uma leitura achou; a leitura que lança, ou que devolve algo que não seja um objeto com as
+ * listas `deny` e `warn`, não soma nada. O resultado é consumido dentro da proteção, para nenhum erro
+ * de uma leitura chegar a `decide`.
+ */
 function merge(found: Found, part: () => Found): void {
-  let extra: Found
+  let deny: string[]
+  let warn: string[]
   try {
-    extra = part()
+    const extra: unknown = part()
+    if (extra === null || typeof extra !== "object") return
+    const lists = extra as { deny?: unknown; warn?: unknown }
+    if (!Array.isArray(lists.deny) || !Array.isArray(lists.warn)) return
+    deny = lists.deny.filter((item): item is string => typeof item === "string")
+    warn = lists.warn.filter((item): item is string => typeof item === "string")
   } catch {
     return
   }
-  found.deny.push(...extra.deny)
-  found.warn.push(...extra.warn)
+  found.deny.push(...deny)
+  found.warn.push(...warn)
 }
 
 /**

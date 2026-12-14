@@ -202,6 +202,36 @@ class EachPartFailsAlone(Repository):
             self.assertEqual("deny", self.decision(
                 "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"))
 
+    # what a part may return instead of its `{"deny": [...], "warn": [...]}`, and the raise
+    BAD = {"None": None, "str": "deny", "list": [], "no lists": {"deny": None, "warn": []},
+           "no warn": {"deny": []}, "not strings": {"deny": [1], "warn": [None]}}
+    # the commands each part is alone to deny: the others stand without it
+    ALONE = {"judge_deferred": ("QUOTE_OVER",), "judge_paren": ("PAREN_QUOTE",), "judge_ansi": ("ANSI",)}
+    DANGERS = ("Z1", "Z2", "Z2B", "Z3", "X1", "Y1", "UNPAIRED", "ANSI", "MIXED", "EARLY",
+               "PAREN_CRLF", "QUOTE_OVER", "PAREN_QUOTE")
+
+    def test_a_part_that_returns_anything_but_its_lists_is_discarded_alone(self):
+        parts = ("judge_main", "judge_extra", "judge_inline", "judge_deferred", "judge_paren",
+                 "judge_ansi", "judge_tolerant", "judge_prefix")
+        for part in parts:
+            for label, value in [*self.BAD.items(), ("raise", RuntimeError("boom"))]:
+                effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+                with mock.patch.object(self.body, part, **effect):
+                    for name in self.DANGERS:
+                        if name in self.ALONE.get(part, ()):
+                            continue
+                        with self.subTest(part=part, returns=label, command=name):
+                            self.assertEqual("deny", self.decision(getattr(self, name)))
+
+    def test_a_delimiter_that_returns_anything_but_its_pair_falls_back_to_the_old_one(self):
+        for label, value in (("None", None), ("str", "EOF"), ("short", (3,)), ("swapped", ("EOF", 3)),
+                             ("raise", RuntimeError("boom"))):
+            effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+            with mock.patch.object(self.body, "heredoc_at", **effect):
+                for name in ("Z1", "Z2", "Z2B", "Z3", "X1", "Y1", "UNPAIRED", "EARLY", "MIXED"):
+                    with self.subTest(returns=label, command=name):
+                        self.assertEqual("deny", self.decision(getattr(self, name)))
+
     def test_a_delimiter_that_cannot_be_read_leaves_the_heredoc_unread(self):
         # an unpaired quote in the delimiter opens no heredoc: the tolerant reading still sees the push
         self.assertEqual("deny", self.decision("git push --force origin main && cat <<\"EOF\nit's\n"))

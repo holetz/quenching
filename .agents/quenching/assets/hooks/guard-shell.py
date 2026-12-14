@@ -105,9 +105,13 @@ def legacy_heredoc_at(command: str, index: int) -> tuple[int, str] | None:
 
 def opener(command: str, index: int) -> tuple[int, str] | None:
     try:
-        return heredoc_at(command, index)
+        found = heredoc_at(command, index)
+        if found is None or (isinstance(found, tuple) and len(found) == 2
+                             and isinstance(found[0], int) and isinstance(found[1], str)):
+            return found
     except Exception:  # the new reading of the delimiter failing discards it alone
-        return legacy_heredoc_at(command, index)
+        pass
+    return legacy_heredoc_at(command, index)  # as does one that returns anything but its pair
 
 
 def ansi_quote(command: str, index: int) -> tuple[int, str] | None:
@@ -805,13 +809,22 @@ def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) 
 
 
 def merge(found: dict, part, *args, **mode) -> None:
-    """Adds what one reading found; a reading that raises adds nothing."""
+    """Adds what one reading found; a reading that raises, or returns anything but a dict with a
+    `deny` and a `warn` list, adds nothing. The result is consumed inside the guard, so no error of
+    one reading reaches `decide`."""
     try:
         extra = part(*args, **mode)
+        if not isinstance(extra, dict):
+            return
+        deny, warn = extra.get("deny"), extra.get("warn")
+        if not isinstance(deny, list) or not isinstance(warn, list):
+            return
+        deny = [item for item in deny if isinstance(item, str)]
+        warn = [item for item in warn if isinstance(item, str)]
     except Exception:
         return
-    found["deny"] += extra["deny"]
-    found["warn"] += extra["warn"]
+    found["deny"] += deny
+    found["warn"] += warn
 
 
 def judge_main(command: str, split: bool, directory) -> dict:

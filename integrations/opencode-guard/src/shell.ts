@@ -103,10 +103,15 @@ export interface Mode {
 
 function opener(command: string, index: number): [number, string] | null {
   try {
-    return parts.heredocAt(command, index)
+    const found: unknown = parts.heredocAt(command, index)
+    if (found === null) return null
+    if (Array.isArray(found) && found.length === 2 && Number.isInteger(found[0]) && typeof found[1] === "string") {
+      return [found[0], found[1]]
+    }
   } catch {
-    return legacyHeredocAt(command, index) // a leitura nova do delimitador que falha descarta só ela
+    // a leitura nova do delimitador que falha descarta só ela
   }
+  return legacyHeredocAt(command, index) // como a que devolve algo que não seja o par dela
 }
 
 /**
