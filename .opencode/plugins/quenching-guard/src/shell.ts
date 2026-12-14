@@ -61,9 +61,13 @@ export function stripNoise(command: string, split = false): string {
       HEREDOC.lastIndex = index
       const found = HEREDOC.exec(command)
       if (found && (index === 0 || command[index - 1] !== "<")) {
-        pending.push(found[3])
-        out.push(found[0])
-        index += found[0].length
+        // o bash leva o CR colado à palavra como parte do delimitador (`<<EOF\r` fecha em `EOF\r`):
+        // a abertura e a linha de fechamento carregam o mesmo marcador em cada leitura
+        let end = index + found[0].length
+        while (command.startsWith(CR_MARK, end)) end += 1
+        pending.push(found[3] + command.slice(index + found[0].length, end))
+        out.push(command.slice(index, end))
+        index = end
         continue
       }
     }
@@ -71,13 +75,20 @@ export function stripNoise(command: string, split = false): string {
     index += 1
     if (char === "\n" && pending.length) {
       for (const delimiter of pending) {
+        let closed = false
+        const start = index
         while (index < command.length) {
           let end = command.indexOf("\n", index)
           end = end < 0 ? command.length : end
           const line = command.slice(index, end)
           index = end + 1
-          if (line.trim() === delimiter) break
+          if (line.trim() === delimiter) {
+            closed = true
+            break
+          }
         }
+        // pior caso: um heredoc que nunca fecha também tem as linhas engolidas julgadas
+        if (!closed) out.push(stripNoise(command.slice(start), split))
       }
       pending = []
     }
