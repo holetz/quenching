@@ -18,12 +18,13 @@ const GLOBAL_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespa
   "--config-env"]
 
 /**
- * O comando sem comentários, corpos de heredoc e continuações de linha. `\`+CRLF fora de aspas é
- * unido por padrão (shell com `igncr`); com `split` é lido como o bash do Linux: o `\` escapa o CR
- * (CR) vira um caractere literal da palavra (aqui o `CR_MARK`, não branco, colado à palavra anterior
- * ou uma palavra só dele depois de um espaço) e o LF termina o comando.
+ * O comando sem comentários, corpos de heredoc e continuações de linha, numa de duas leituras do CR.
+ * Por padrão `igncr`: todo CR é removido, então `\`+CRLF é continuação. Com `split`, o bash do Linux:
+ * todo CR (cru, colado a uma palavra ou escapado por `\`) é um caractere literal da palavra (aqui o
+ * `CR_MARK`, nunca branco) e um LF depois dele termina o comando.
  */
 export function stripNoise(command: string, split = false): string {
+  command = command.replaceAll("\r", split ? CR_MARK : "")
   const out: string[] = []
   let quote: string | null = null
   let pending: string[] = []
@@ -32,15 +33,10 @@ export function stripNoise(command: string, split = false): string {
   while (index < command.length) {
     const char = command[index]
     if (char === "\\" && quote !== "'") {
-      if (command.slice(index + 1, index + 2) === "\n") {
+      if (index + 1 >= command.length) {
+        index += 1 // um `\` solto no fim termina o comando: não pode falhar a leitura e esconder o que vem antes
+      } else if (command[index + 1] === "\n") {
         index += 2
-      } else if (command.slice(index + 1, index + 3) === "\r\n") {
-        if (split && quote === null) {
-          out.push(CR_MARK) // o CR escapado é caractere literal, nunca espaço
-          index += 2 // o LF fica e termina o comando
-        } else {
-          index += 3
-        }
       } else {
         out.push(command.slice(index, index + 2))
         index += 2

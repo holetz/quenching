@@ -423,9 +423,9 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
 export function judgeShell(env: Env, command: string, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }
   if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command)) return found
-  // `\`+CRLF fora de aspas tem duas leituras e o guarda julga as duas: unido (`igncr`) e separado
-  // (bash do Linux: o LF termina o comando). O veredito é o mais restritivo das duas.
-  const readings = command.includes("\\\r\n") ? [false, true] : [false]
+  // o CR tem duas leituras e o guarda julga as duas: removido (`igncr`) e literal da palavra
+  // (bash do Linux: `\`+CRLF deixa o LF terminar o comando). O veredito é o mais restritivo.
+  const readings = command.includes("\r") ? [false, true] : [false]
   for (const split of readings) {
     let tokens: string[]
     try {
@@ -444,7 +444,9 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   for (const raw of segments(tokens)) {
     const words = commandWords(withoutRedirects(raw))
     if (words[0] === "cd" && words.length > 1) {
-      if (!words.some((word) => word.includes(CR_MARK))) where = moved(where, words[1]) // o CR escapado em qualquer palavra: o `cd` falha e o cwd fica
+      const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
+      // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
+      if (operands.length < 2 && !words.some((word) => word.includes(CR_MARK))) where = moved(where, words[1])
       continue
     }
     copiesSecret(env, words, where, found)
