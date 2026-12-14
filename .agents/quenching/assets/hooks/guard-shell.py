@@ -24,8 +24,9 @@ Warns on:
 The command is tokenized after a quote-aware pass drops comments and heredoc bodies, so text that
 only mentions a flag (an echo, a quoted message) stays silent. The checked-out branch is read from
 `HEAD` without a process, in the event's `cwd` as moved by a preceding `cd` or `git -C`. It is not
-a security boundary: it reads the command text, so an alias or a variable goes unseen. Fails open:
-a command that does not tokenize, an unreadable configuration or any crash prints `{}`.
+a security boundary: it reads the command text, so an alias or a variable goes unseen. A command
+that does not tokenize is read once more line by line, its unpaired quotes as plain characters, and
+only that reading's denials count. Fails open: an unreadable configuration or any crash prints `{}`.
 
 Runs under `python3 -I` and imports nothing of `cq`.
 """
@@ -45,7 +46,8 @@ SECRET_PROGRAMS = ("cp", "ln", "rsync", "install", "mv")
 SECRET = re.compile(r"^\.env(\..+)?$")
 SECRET_TEMPLATES = (".example", ".sample", ".template", ".dist")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # the fallback of heredoc_at
+METACHARACTERS = " \t\n;&|<>()"  # what ends bash's here-document delimiter word
 PREFIXES = ("then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
             "command", "exec", "while", "until")
 SEPARATORS = ";&|()\n"
@@ -56,11 +58,81 @@ GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "
 
 # --- reading the command -------------------------------------------------------------------------
 
-def strip_noise(command: str, split: bool = False) -> str:
+def heredoc_at(command: str, index: int) -> tuple[int, str] | None:
+    """`(end, delimiter)` of the here-document opened by the `<<` at `index`, else None. The
+    delimiter is bash's word: up to the next unquoted metacharacter, quotes and `\\` removed, the
+    CR marker glued to it included (`<<EOF\\r` closes on `EOF\\r` in the Linux reading). A word that
+    starts with a digit opens nothing, so `$((1<<2))` stays arithmetic."""
+    if not command.startswith("<<", index) or command[index - 1:index] == "<" \
+            or command.startswith("<", index + 2):
+        return None
+    position = index + 3 if command.startswith("-", index + 2) else index + 2
+    while position < len(command) and command[position] in " \t":
+        position += 1
+    start, word = position, []
+    while position < len(command) and command[position] not in METACHARACTERS:
+        char = command[position]
+        if char == "\\":
+            if command.startswith("\n", position + 1):
+                position += 2
+                continue
+            word.append(command[position + 1:position + 2])
+            position += 2
+        elif char in "'\"":
+            close = command.find(char, position + 1)
+            if close < 0:
+                return None
+            word.append(command[position + 1:close])
+            position = close + 1
+        else:
+            word.append(char)
+            position += 1
+    if position == start or command[start].isdigit():
+        return None
+    return position, "".join(word)
+
+
+def legacy_heredoc_at(command: str, index: int) -> tuple[int, str] | None:
+    """The opener as read before bash's word: the fallback when `heredoc_at` raises."""
+    found = HEREDOC.match(command, index)
+    if not found or command[index - 1:index] == "<":
+        return None
+    end = found.end()
+    while command.startswith(CR_MARK, end):
+        end += 1
+    return end, found.group(3) + command[found.end():end]
+
+
+def opener(command: str, index: int) -> tuple[int, str] | None:
+    try:
+        return heredoc_at(command, index)
+    except Exception:  # the new reading of the delimiter failing discards it alone
+        return legacy_heredoc_at(command, index)
+
+
+def ansi_quote(command: str, index: int) -> tuple[int, str] | None:
+    """`(end, word)` of the ANSI-C quote `$'...'` at `index`, else None when it never closes: `\\`
+    escapes the next character, so `$'it\\'s'` is the word `it's`."""
+    end, word = index + 2, []
+    while end < len(command) and command[end] != "'":
+        if command[end] == "\\" and end + 1 < len(command):
+            following = command[end + 1]
+            word.append(following if following in "'\\\"" else command[end:end + 2])
+            end += 2
+        else:
+            word.append(command[end])
+            end += 1
+    return (end + 1, "".join(word)) if end < len(command) else None
+
+
+def strip_noise(command: str, split: bool = False, tails: list | None = None, ansi: bool = False) -> str:
     """The command without comments, heredoc bodies and line continuations, in one of two readings
     of the CR. By default `igncr`: every CR is removed, so `\\`+CRLF is a continuation. With `split`,
     bash on Linux: every CR (raw, glued to a word, or escaped by `\\`) is a literal character of the
-    word (here the non-blank `CR_MARK`, never whitespace) and an LF after it ends the command."""
+    word (here the non-blank `CR_MARK`, never whitespace) and an LF after it ends the command.
+    A heredoc that never closes swallows the rest, as bash reads it; the swallowed text is appended
+    to `tails`, a reading of its own that the caller judges apart. With `ansi`, a `$'...'` is read
+    as bash's ANSI-C quote (`\\'` does not close it) and written back as a single-quoted word."""
     command = command.replace("\r", CR_MARK if split else "")
     out: list[str] = []
     quote, pending, substitution, index = None, [], False, 0
@@ -75,6 +147,12 @@ def strip_noise(command: str, split: bool = False) -> str:
                 out.append(command[index:index + 2])
                 index += 2
             continue
+        if ansi and quote is None and command.startswith("$'", index):
+            found = ansi_quote(command, index)
+            if found:
+                index, word = found
+                out.append("'" + word.replace("'", "'\\''") + "'")
+                continue
         if quote:
             if char == quote:
                 quote, substitution = None, False
@@ -87,14 +165,10 @@ def strip_noise(command: str, split: bool = False) -> str:
             index = len(command) if end < 0 else end
             continue
         if char == "<" and (quote is None or (quote == '"' and substitution)):
-            found = HEREDOC.match(command, index)
-            if found and command[index - 1:index] != "<":
-                # bash takes the CR glued to the delimiter word as part of it (`<<EOF\r` closes on
-                # `EOF\r`): the opener and the closing line carry the same marker in each reading
-                end = found.end()
-                while command.startswith(CR_MARK, end):
-                    end += 1
-                pending.append(found.group(3) + command[found.end():end])
+            found = opener(command, index)
+            if found:
+                end, delimiter = found
+                pending.append(delimiter)
                 out.append(command[index:end])
                 index = end
                 continue
@@ -110,19 +184,41 @@ def strip_noise(command: str, split: bool = False) -> str:
                     if line.strip() == delimiter:
                         closed = True
                         break
-                if not closed:
-                    # worst case: a heredoc that never closes also has its swallowed lines judged
-                    out.append(strip_noise(command[start:], split))
+                if not closed and tails is not None and command[start:]:
+                    tails.append(command[start:])
             pending = []
     return "".join(out)
 
 
-def tokens_of(command: str, split: bool = False) -> list[str]:
-    lexer = shlex.shlex(strip_noise(command, split), posix=True, punctuation_chars=SEPARATORS + "<>")
+def lex(text: str, literal: bool = False) -> list[str]:
+    """`shlex` posix with the separators as punctuation; `literal` reads quotes and `\\` as plain
+    characters, which never raises."""
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=SEPARATORS + "<>")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     lexer.commenters = ""
+    if literal:
+        lexer.quotes, lexer.escape = "", ""
     return list(lexer)
+
+
+def tokens_of(command: str, split: bool = False, tails: list | None = None,
+              ansi: bool = False) -> list[str]:
+    return lex(strip_noise(command, split, tails, ansi))
+
+
+def tolerant_tokens(command: str, split: bool = False, ansi: bool = False) -> list[str]:
+    """The tokens of a command that does not tokenize whole, one logical line at a time (the
+    continuations joined, closed heredoc bodies removed): a line that still fails reads its quotes
+    and `\\` as plain characters."""
+    tokens: list[str] = []
+    for line in strip_noise(command, split, ansi=ansi).split("\n"):
+        try:
+            tokens += lex(line)
+        except ValueError:
+            tokens += lex(line, literal=True)
+        tokens.append("\n")
+    return tokens
 
 
 def is_separator(token: str) -> bool:
@@ -645,24 +741,69 @@ def judge_az(args: list[str], directory, found: dict) -> None:
 
 
 def judge(command: str, directory) -> dict:
-    """`{"deny": [...], "warn": [...]}` for one shell command run from `directory`."""
+    """`{"deny": [...], "warn": [...]}` for one shell command run from `directory`.
+
+    A CR has two readings and the guard judges both: removed (`igncr`) and a literal character of
+    the word (bash on Linux: `\\`+CRLF leaves the LF to end the command). A command holding `$'`
+    also has an ANSI-C reading of each (`judge_ansi`). Each reading judges apart the text a heredoc
+    that never closes swallowed (`judge_extra`), and a reading that does not tokenize adds the
+    denials of its tolerant reading (`judge_tolerant`). Every reading added to the first one only
+    adds to the verdict, the strictest wins, and one that raises is discarded alone."""
     found: dict = {"deny": [], "warn": []}
-    # a CR has two readings and the guard judges both: removed (`igncr`) and a literal character of
-    # the word (bash on Linux: `\`+CRLF leaves the LF to end the command). The verdict is the strictest.
-    readings = (False, True) if "\r" in command else (False,)
-    failure = None
-    judged = False
-    for split in readings:
-        try:
-            tokens = tokens_of(command, split)
-        except ValueError as error:  # a reading that does not tokenize leaves the other one standing
-            failure = error
-            continue
-        judged = True
-        judge_reading(tokens, directory, found)
-    if not judged and failure:
-        raise failure
+    for split in ((False, True) if "\r" in command else (False,)):
+        read(found, command, split, False, directory)
+        if "$'" in command:
+            merge(found, judge_ansi, command, split, directory)
     return found
+
+
+def read(found: dict, command: str, split: bool, ansi: bool, directory) -> None:
+    """One reading: its tokens, the extra readings of the heredocs it leaves open, and its tolerant
+    reading when it does not tokenize."""
+    tails: list = []
+    try:
+        tokens = tokens_of(command, split, tails, ansi)
+    except ValueError:  # a reading that does not tokenize leaves the others standing
+        tokens = None
+        merge(found, judge_tolerant, command, split, directory, ansi)
+    if tokens is not None:
+        judge_reading(tokens, directory, found)
+    for tail in tails:
+        merge(found, judge_extra, tail, split, directory, ansi)
+
+
+def merge(found: dict, part, *args) -> None:
+    """Adds what one extra reading found; a reading that raises adds nothing."""
+    try:
+        extra = part(*args)
+    except Exception:
+        return
+    found["deny"] += extra["deny"]
+    found["warn"] += extra["warn"]
+
+
+def judge_extra(command: str, split: bool, directory, ansi: bool = False) -> dict:
+    """The lines a heredoc that never closes swallowed, judged as a command of their own: the
+    worst case, since bash runs none of them."""
+    found: dict = {"deny": [], "warn": []}
+    read(found, command, split, ansi, directory)
+    return found
+
+
+def judge_ansi(command: str, split: bool, directory) -> dict:
+    """The command with each `$'...'` read as bash's ANSI-C quote, which the first reading takes
+    for a plain quote that `\\'` closes."""
+    found: dict = {"deny": [], "warn": []}
+    read(found, command, split, True, directory)
+    return found
+
+
+def judge_tolerant(command: str, split: bool, directory, ansi: bool = False) -> dict:
+    """The denials of the tolerant reading of a reading that does not tokenize: only `deny`, so it
+    adds a denial where that reading used to be dropped, and changes nothing else."""
+    found: dict = {"deny": [], "warn": []}
+    judge_reading(tolerant_tokens(command, split, ansi), directory, found)
+    return {"deny": found["deny"], "warn": []}
 
 
 def judge_reading(tokens: list[str], directory, found: dict) -> None:

@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { Probe } from "./probe.ts"
 import type { Rules, RulesReader, Section } from "./rules.ts"
 import {
-  azCall, commandWords, CR_MARK, ghCall, gitCall, isSeparator, moved, optionValue, segments, tokensOf, withoutRedirects,
+  azCall, commandWords, CR_MARK, ghCall, gitCall, isSeparator, moved, optionValue, parts, segments, tokensOf, withoutRedirects,
   type GitCall,
 } from "./shell.ts"
 
@@ -419,24 +419,84 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
   }
 }
 
-/** `guard-shell`: os vereditos de um comando rodado em `directory`. Sem casamento, nada é lido. */
+/**
+ * `guard-shell`: os vereditos de um comando rodado em `directory`. Sem casamento, nada é lido.
+ *
+ * O CR tem duas leituras e o guarda julga as duas: removido (`igncr`) e literal da palavra (bash do
+ * Linux: `\`+CRLF deixa o LF terminar o comando). Um comando com `$'` também tem uma leitura ANSI-C de
+ * cada uma (`judgeAnsi`). Cada leitura julga à parte o texto que um heredoc que nunca fecha engoliu
+ * (`judgeExtra`), e a leitura que não tokeniza soma as negações da leitura tolerante dela
+ * (`judgeTolerant`). Toda leitura somada à primeira só soma, vale o veredito mais restritivo, e a que
+ * lança é descartada sozinha.
+ */
 export function judgeShell(env: Env, command: string, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }
   if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
-  // o CR tem duas leituras e o guarda julga as duas: removido (`igncr`) e literal da palavra
-  // (bash do Linux: `\`+CRLF deixa o LF terminar o comando). O veredito é o mais restritivo.
-  const readings = command.includes("\r") ? [false, true] : [false]
-  for (const split of readings) {
-    let tokens: string[]
-    try {
-      tokens = tokensOf(command, split)
-    } catch {
-      continue // uma leitura que não tokeniza deixa a outra de pé
-    }
-    judgeReading(env, tokens, directory, found)
+  for (const split of command.includes("\r") ? [false, true] : [false]) {
+    read(env, found, command, split, false, directory)
+    if (command.includes("$'")) merge(found, () => judgeParts.ansi(env, command, split, directory))
   }
   return found
 }
+
+/**
+ * Uma leitura: os tokens dela, as leituras extras dos heredocs que ela deixa abertos e a leitura
+ * tolerante dela quando não tokeniza.
+ */
+function read(env: Env, found: Found, command: string, split: boolean, ansi: boolean, directory: string | null): void {
+  const tails: string[] = []
+  let tokens: string[] | null = null
+  try {
+    tokens = tokensOf(command, split, tails, ansi)
+  } catch {
+    // uma leitura que não tokeniza deixa as outras de pé
+    merge(found, () => judgeParts.tolerant(env, command, split, directory, ansi))
+  }
+  if (tokens !== null) judgeReading(env, tokens, directory, found)
+  for (const tail of tails) merge(found, () => judgeParts.extra(env, tail, split, directory, ansi))
+}
+
+/** Soma o que uma leitura extra achou; a leitura que lança não soma nada. */
+function merge(found: Found, part: () => Found): void {
+  let extra: Found
+  try {
+    extra = part()
+  } catch {
+    return
+  }
+  found.deny.push(...extra.deny)
+  found.warn.push(...extra.warn)
+}
+
+/**
+ * As linhas que um heredoc que nunca fecha engoliu, julgadas como um comando à parte: o pior caso, já
+ * que o bash não roda nenhuma.
+ */
+function judgeExtra(env: Env, command: string, split: boolean, directory: string | null, ansi = false): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, ansi, directory)
+  return found
+}
+
+/** O comando com cada `$'...'` lido como a aspa ANSI-C do bash, que a primeira leitura toma por uma aspa comum que `\'` fecha. */
+function judgeAnsi(env: Env, command: string, split: boolean, directory: string | null): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, true, directory)
+  return found
+}
+
+/**
+ * As negações da leitura tolerante de uma leitura que não tokeniza: só `deny`, então ela soma uma
+ * negação onde essa leitura era descartada e não muda mais nada.
+ */
+function judgeTolerant(env: Env, command: string, split: boolean, directory: string | null, ansi = false): Found {
+  const found: Found = { deny: [], warn: [] }
+  judgeReading(env, parts.tolerantTokens(command, split, ansi), directory, found)
+  return { deny: found.deny, warn: [] }
+}
+
+/** As leituras extras, chamadas por este objeto para um teste poder trocar uma por outra que lança. */
+export const judgeParts = { extra: judgeExtra, tolerant: judgeTolerant, ansi: judgeAnsi }
 
 function judgeReading(env: Env, tokens: string[], directory: string | null, found: Found): void {
   judgeBackground(tokens, found)
