@@ -31,8 +31,9 @@ path, same blob at the tip, or absent from both); derived outputs that are no co
 `plan/<id>-<slug>: conclude …` of the same spec id as a `plan/<id>-<slug>` branch.
 `deployRemoved` is the part of `changed` the deploy's own `--write` deleted: a path that is a key of the
 `files` of the BASE's `.agents/.quenching-deploy.json`, absent from the branch's manifest and tree, whose source
-(under `quenching/`, by the deploy's mirror table) the tip no longer has: deleted in the same diff, or already
-gone at the base (an orphan copy the deploy prunes). A mirror deleted with its source still present is never in it.
+(under `quenching/`, by the deploy's mirror table) existed at the base and was deleted in the diff: present in
+the base tree, absent from the tip's (a renamed source only with the mirror of its new path at the tip). A
+mirror deleted with its source still present, or whose source the base never had, is never in it.
 `renamed` is the `{from, to}` of every path the branch's own commits renamed within one folder and
 that is still in `changed` (a migration renumbered by a sync with the base), the chain collapsed to
 its first origin. Nothing here executes the
@@ -1320,14 +1321,30 @@ def _manifest_keys(cwd: str, rev: str, env: dict[str, str], cache: dict | None) 
     return frozenset(files) if isinstance(files, dict) else None
 
 
+def _source_renames(cwd: str, base: str, tip: str, env: dict[str, str],
+                    cache: dict | None) -> dict[str, str] | None:
+    """`{old: new}` of every source the diff `base...tip` renames, read with rename detection on and
+    limited to the mirror table's sources, so a deleted mirror is never paired with a new source;
+    `None` when the read fails."""
+    code, out, _err = _read(cwd, env, cache, "diff", "--no-ext-diff", "--no-textconv", "-M",
+                            "--diff-filter=R", "--name-status", "-z", f"{base}...{tip}", "--",
+                            *(prefix for prefix, _targets in DEPLOY_MIRRORS))
+    if code != 0:
+        return None
+    fields = out.split("\0")
+    return {fields[i + 1]: fields[i + 2] for i in range(0, len(fields) - 2, 3) if fields[i].startswith("R")}
+
+
 def _deploy_removed(cwd: str, base: str, tip: str, raw: list[tuple[str, str]] | None,
                     env: dict[str, str], cache: dict | None = None) -> list[str]:
     """The deleted mirrors the deploy's own `--write` removed: a path deleted in the diff that (a) is a
     key of the BASE manifest's `files`, (b) is a key of no manifest of the branch and in no file of its
-    tree, and (c) mirrors a source under `quenching/` that the tip no longer has (deleted in the diff, or
-    already gone at the base: the orphan copy the deploy prunes). All three or none: a mirror deleted
-    with its source still present stays in `changed` for the scope check. Fail closed: an
-    unreadable manifest, or no `raw`, proves nothing."""
+    tree, and (c) mirrors a source under `quenching/` that existed at the base and was deleted in the
+    diff: present in the base tree, absent from the tip's. A source the base never had (a generated
+    file, an orphan copy) never satisfies (c). A source renamed in the diff satisfies it only when the
+    mirror of its new path exists at the tip. All three or none: a mirror deleted with its source still
+    present stays in `changed` for the scope check. Fail closed: an unreadable manifest, an unreadable
+    rename list, or no `raw`, proves nothing."""
     if not raw:
         return []
     deleted = {path for header, path in raw if path and header.split(" ")[-1].startswith("D")}
@@ -1337,15 +1354,29 @@ def _deploy_removed(cwd: str, base: str, tip: str, raw: list[tuple[str, str]] | 
     new = _manifest_keys(cwd, tip, env, cache)
     if old is None or new is None:
         return []
+    renames: dict[str, str] | None = {}
+    renames_read = False
     found = []
     for path in sorted(deleted):
         if path not in old or path in new:
             continue
         for prefix, targets in DEPLOY_MIRRORS:
-            if any(path.startswith(t) and _blob(cwd, tip, prefix + path[len(t):], env) is None
-                   for t in targets):
-                found.append(path)
+            target = next((t for t in targets if path.startswith(t)), None)
+            if target is None:
+                continue
+            source = prefix + path[len(target):]
+            if _blob(cwd, base, source, env) is None or _blob(cwd, tip, source, env) is not None:
                 break
+            if not renames_read:
+                renames, renames_read = _source_renames(cwd, base, tip, env, cache), True
+            if renames is None:
+                break
+            moved = renames.get(source)
+            if moved is not None and not (moved.startswith(prefix) and _blob(
+                    cwd, tip, target + moved[len(prefix):], env) is not None):
+                break
+            found.append(path)
+            break
     return found
 
 
