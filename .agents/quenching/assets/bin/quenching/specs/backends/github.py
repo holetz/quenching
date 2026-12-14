@@ -641,6 +641,8 @@ class GitHubBackend(SpecBackend):
         # issue title, and the issue's own labels as of this listing — what the label
         # reconciliation in `_store` diffs against, so it costs no call of its own
         self._rows: list[tuple[dict, int, str, int, str, dict, list[str], str | None]] | None = None
+        # Set when a short listing was refused: a long-lived process reopens the backend.
+        self._forget_on_reset = False
         # `spec:` labels already confirmed correctly colored THIS process — so a repo
         # this tool has been reconciling against for a while pays no repeat GET+PATCH for
         # a label it fixed on an earlier write in the same command.
@@ -713,8 +715,20 @@ class GitHubBackend(SpecBackend):
             raise BackendRefusal(refusal)
         short = short_listing_refusal(action, pages, self.open_issues)
         if short:
-            # The count may be the stale half: forget it so the re-run reads a fresh one.
+            # The count may be the stale half (an issue closed since it was read): read it
+            # again ONCE and refuse only if the listing is still below the new number.
+            fresh = self._reread_open_issues()
+            if fresh is not None and fresh != self.open_issues:
+                self.open_issues = fresh
+                github_cache_write(
+                    normalize_github_remote(_git(self.cwd, "remote", "get-url", "origin").strip()),
+                    self.repo, fresh)
+                short = short_listing_refusal(action, pages, fresh)
+        if short:
+            # Still short: drop the cached count on disk and mark this backend so a long-lived
+            # server reopens it (fresh count) on the retry the remedy recommends.
             github_cache_forget(_git(self.cwd, "remote", "get-url", "origin").strip())
+            self._forget_on_reset = True
             raise BackendRefusal(short)
         rows: list[tuple[dict, int, str, int, str, dict, list[str], str | None]] = []
         for page in pages:
@@ -744,6 +758,20 @@ class GitHubBackend(SpecBackend):
 
     def _invalidate(self) -> None:
         self._rows = None
+
+    def _reread_open_issues(self) -> int | None:
+        """The repository's open-issue count read afresh, or `None` when `gh` cannot say."""
+        code, out, _err, _attempts = _gh_result(
+            _gh_run(self.cwd, "repo", "view", self.repo, "--json", "issues"))
+        if code != 0 or not out.strip():
+            return None
+        try:
+            parsed = json.loads(out)
+        except json.JSONDecodeError:
+            return None
+        issues = parsed.get("issues") if isinstance(parsed, dict) else None
+        count = issues.get("totalCount") if isinstance(issues, dict) else None
+        return count if isinstance(count, int) and not isinstance(count, bool) else None
 
     def _issue_labels(self, issue: dict) -> list[str]:
         """Every label name on `issue`, RAW — the `spec:` rendering included. Only the write

@@ -37,6 +37,12 @@ class ListingCacheReset(unittest.TestCase):
         backends_mod.reset_listing_cache()
         self.assertIs(backends_mod._BACKEND_CACHE["/r"], self.backend)
 
+    def test_a_backend_marked_after_a_short_listing_is_forgotten_on_the_next_verb(self):
+        self.backend._forget_on_reset = True
+        server.dispatch(lambda argv: 0, ["x"])
+        self.assertNotIn("/r", backends_mod._BACKEND_CACHE)
+        self.assertIn("/no-hook", backends_mod._BACKEND_CACHE)
+
     def test_a_listing_taken_inside_one_verb_survives_until_the_verb_returns(self):
         seen = []
         server.dispatch(lambda argv: seen.append(self.backend.invalidated) or 0, ["x"])
