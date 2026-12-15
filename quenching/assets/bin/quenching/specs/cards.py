@@ -103,6 +103,28 @@ def card_number(info: dict) -> int:
     return int(number) if number.isdigit() else int(info["id"])
 
 
+def spec_item(info: dict, backend: str) -> dict | None:
+    """The tracker item a spec provably owns — `{"provider", "number"}` — or None.
+
+    Fonts: a GitHub or Azure Boards store (the spec IS the item, its id the number), and the
+    `card` record of a git-store spec, written at capture with the provider that created the
+    card. Anything else is None, and the PR text then says `Spec <id>`: a missing `Closes`
+    is recoverable, closing someone else's issue is not. A spec captured before the card was
+    on, or before the record named its provider, has no proof and stays None."""
+    if backend in ("github", "azure-boards"):
+        sid = str(info.get("id") or "")
+        return {"provider": backend, "number": int(sid)} if sid.isdigit() else None
+    if backend != "git":
+        return None
+    rec = (info.get("frontmatter") or {}).get("card")
+    if not isinstance(rec, dict):
+        return None
+    number, provider = str(rec.get("number") or "").strip(), str(rec.get("provider") or "").strip()
+    if number.isdigit() and provider in ("github", "azure-boards"):
+        return {"provider": provider, "number": int(number)}
+    return None
+
+
 def spec_path(phase: str, spec_id) -> str:
     return f"specs/{'archive/' if phase == 'archive' else ''}{spec_id}.md" \
         if spec_id else f"specs/{'archive/' if phase == 'archive' else ''}<id>.md"

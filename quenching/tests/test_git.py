@@ -2665,31 +2665,38 @@ class PullRequestPayload(unittest.TestCase):
         self.assertIn("never replace it with invented prose", payload_step)
 
     def test_provider_locator_fixture_keeps_github_and_azure_native(self):
-        github = "append exactly `Closes #<n>` to the generated body"
-        self.assertIn("take it from the status id, never from path", _normalise_prose(self.payload_step))
-        azure = "pass it as `work_item=<n>` to `git_external(verb=\"pr_create\")`"
-        self.assertIn(github, self.payload_step)
-        self.assertIn(azure, self.payload_step)
-        self.assertIn("do not invent a `Closes #<n>` sentence", self.payload_step)
-
-    def test_closes_is_written_only_when_an_issue_exists(self):
+        github = "append\nexactly `Closes #<n>` to the generated body, `<n>` being `item.number`"
+        github = " ".join(github.split())
+        self.assertIn("never derive an item from path", _normalise_prose(self.payload_step))
         step = " ".join(self.payload_step.split())
-        # a real linked issue still closes: the GitHub store, or a `card` number (which wins)
-        self.assertIn("`backend: github`: the spec id is the issue `<n>`", step)
-        self.assertIn("`card` record with a `number`", step)
-        self.assertIn("append exactly `Closes #<n>` to the generated body", step)
-        # no issue: cite the spec, no closing keyword, no bare `#<id>`
-        self.assertIn("end the body with `Spec <id>`, with no closing keyword and no `#<id>`", step)
-        self.assertLess(step.index("`backend: github`"), step.index("append exactly `Closes #<n>`"))
-        # Azure's form is unchanged
-        self.assertIn("pass it as `work_item=<n>` to `git_external(verb=\"pr_create\")`", step)
+        self.assertIn(github, step)
+        self.assertIn("pass `work_item=<n>` (`item.number`) to `git_external(verb=\"pr_create\")`", step)
         self.assertIn("do not invent a `Closes #<n>` sentence", step)
+
+    def test_closes_is_written_only_when_the_status_item_proves_it(self):
+        step = " ".join(self.payload_step.split())
+        # the item comes from `cq`'s status, never from `path` or the id
+        self.assertIn("The status `item` is the one fact about the spec's tracker item", step)
+        self.assertIn("never derive an item from `path`", step)
+        self.assertIn("`item.provider` `github` and a PR on `github` \u2192 append exactly "
+                      "`Closes #<n>` to the generated body, `<n>` being `item.number`", step)
+        # Azure's form, only with an Azure item on an Azure PR
+        self.assertIn("`item.provider` `azure-boards` and a PR on `azure-boards` \u2192 pass "
+                      "`work_item=<n>` (`item.number`) to `git_external(verb=\"pr_create\")`", step)
+        self.assertIn("do not invent a `Closes #<n>` sentence", step)
+        # no item, or providers that differ: cite the spec, never a closing keyword
+        self.assertIn("`item` null, or a provider that differs from the PR's: end the body with "
+                      "`Spec <id>`, with no closing keyword and no `#<id>`", step)
+        self.assertIn("closing someone else's issue is not", step)
+        # the old reading, which made a missing `card` mean "a counter", is gone
+        self.assertNotIn("`card` absent", step)
+        self.assertNotIn("(that number is `<n>`, and it wins over the id)", step)
 
     def test_the_declared_pr_body_does_not_ask_for_closes_unconditionally(self):
         root = pathlib.Path(__file__).resolve().parents[2]
         body = json.loads((root / ".agents" / "quenching.json").read_text(encoding="utf-8")
                           )["shared"]["gitConventions"]["prBody"]
-        self.assertIn("`Closes #<n>` only when the spec has an issue", body)
+        self.assertIn("`Closes #<n>` only when the status `item` is a GitHub item and the PR is on GitHub", body)
         self.assertIn("`card` record", body)
         self.assertIn("no closing keyword", body)
 

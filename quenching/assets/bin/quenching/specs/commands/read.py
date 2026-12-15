@@ -11,6 +11,7 @@ import os
 from quenching.common.config import load_config
 from quenching.common.io import write_text
 from quenching.specs import claims
+from quenching.specs.cards import spec_item
 from quenching.specs.areas import resolve_person, scope_matches, spec_scope
 from quenching.specs.backends import open_backend
 from quenching.specs.config import load_config as load_specs_config
@@ -335,6 +336,9 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         # every human-judgment record in one place and in schema order, so `conclude` and
         # `continue` read state instead of re-parsing the file
         "records": records,
+        # The tracker item the spec provably owns, or null (`cards.spec_item`): the one fact
+        # `pr-create` reads for `Closes #<n>` / `work_item`, never its own guess from `path`.
+        "item": spec_item(info, backend.name),
         "ready": ready,
         "sections": sections,
         "strays": stray_headings(info["sections"]),

@@ -68,12 +68,16 @@ closed). The payload then carries `descriptionTruncated` and `bodyComment`. A fa
 not undo the PR: the verb still exits 0, and its `findings` carries
 `git-pr-azure-comment-failed`, which step 6 reports.
 
-The status `path` is the provider locator. On `github`, an issue exists only when the store is GitHub
-(`specs_read(verb="config")` `backend: github`: the spec id is the issue `<n>`) or when the status carries a `card`
-record with a `number` (that number is `<n>`, and it wins over the id). With an issue, take it from the status `id`, never from `path` (the `card` number instead when there is one), and append exactly `Closes #<n>` to the generated body. With none (the git
-store, `card` absent), the id is a counter, not an issue: end the body with `Spec <id>`, with no closing
-keyword and no `#<id>`, which GitHub would link to an unrelated issue. On `azure-boards`, its trailing number is a
-work item `<n>` and pass it as `work_item=<n>` to `git_external(verb="pr_create")`; do not invent a `Closes #<n>` sentence.
+The status `item` is the one fact about the spec's tracker item: `{provider, number}`, or `null`,
+decided by `cq` from the store and the `card` record. Read it; never derive an item from `path`
+(`quenching:specs/778.md` carries the spec id, not the card's number) or from the spec id. The PR's
+own provider is the one step 1 confirmed. `item.provider` `github` and a PR on `github` → append
+exactly `Closes #<n>` to the generated body, `<n>` being `item.number`. `item.provider`
+`azure-boards` and a PR on `azure-boards` → pass `work_item=<n>` (`item.number`) to
+`git_external(verb="pr_create")`; do not invent a `Closes #<n>` sentence. `item` null, or a provider
+that differs from the PR's: end the body with `Spec <id>`, with no closing keyword and no `#<id>`,
+which GitHub would link to an unrelated issue. In doubt it is `Spec <id>`: a missing `Closes` is
+recoverable, closing someone else's issue is not.
 Free text → that text is the title; ask for a body and, when applicable, whether an issue/work item
 should be linked. **Done when:** the title, body, provider-native link (or its absence), and base
 are fixed.
