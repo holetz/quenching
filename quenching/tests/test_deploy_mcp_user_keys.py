@@ -166,6 +166,36 @@ class TheTomlEntry(unittest.TestCase):
         self.assertNotIn("old", entry)
         self.assertEqual(2, entry["mine"])
 
+    def test_a_trailing_comment_survives_the_new_value(self):
+        text = ('[mcp_servers.quenching]\ncommand = "python"  # my note\n'
+                'args = ["x"]\t# another\nmine = 1\n')
+        out = self.merged(text)
+        self.assertIn('command = "python3"  # my note\n', out)
+        self.assertIn('\t# another\n', out)
+        self.assertEqual("python3", tomllib.loads(out)["mcp_servers"]["quenching"]["command"])
+        self.assertEqual(1, tomllib.loads(out)["mcp_servers"]["quenching"]["mine"])
+
+    def test_a_hash_inside_a_string_is_not_a_comment(self):
+        text = ("[mcp_servers.quenching]\ncommand = 'py#thon'\n"
+                'args = ["a#b", "q\\"#"]  # note # more\n')
+        out = self.merged(text)
+        self.assertIn('command = "python3"\n', out)
+        self.assertNotIn("py#thon", out)
+        self.assertIn(" # note # more\n", out)
+        self.assertNotIn("a#b", out)
+        entry = tomllib.loads(out)["mcp_servers"]["quenching"]
+        self.assertEqual(ARGV[1:], entry["args"])
+
+    def test_a_multiline_value_keeps_the_comment_after_its_closing_bracket(self):
+        text = '[mcp_servers.quenching]\ncommand = "python3"\nargs = [\n  "a",\n]  # closes\n'
+        out = self.merged(text)
+        self.assertIn(f'args = {json.dumps(ARGV[1:])}  # closes\n', out)
+
+    def test_an_equal_value_with_a_comment_is_byte_identical(self):
+        text = ('[mcp_servers.quenching]\ncommand = "python3"  # c\n'
+                'args = [".agents/quenching/assets/bin/cq", "mcp"]  # a\n')
+        self.assertEqual(text, self.merged(text))
+
     def test_the_entry_in_a_form_that_cannot_be_edited_is_refused(self):
         self.assertIsNone(self.merged('[mcp_servers]\nquenching = { command = "x", args = [] }\n'))
 

@@ -451,6 +451,25 @@ def _value_end(lines: list[str], index: int) -> int:
     return len(lines)
 
 
+def _trailing_comment(line: str) -> str:
+    """The comment that ends `line` with the blank run before it, or "" (a `#` inside a string is not one)."""
+    quote = ""
+    escaped = False
+    for at, char in enumerate(line):
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote == '"':
+                escaped = True
+            elif char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return line[len(line[:at].rstrip()):]
+    return ""
+
+
 def _entry_of(text: str) -> dict | None:
     try:
         entry = tomllib.loads(text).get("mcp_servers", {}).get(NAME)
@@ -495,7 +514,8 @@ def _write_keys(lines: list[str], header: int, stop: int, owned: dict[str, str],
         if key in owned and key not in seen:
             seen.add(key)
             held = _entry_of("\n".join(["[mcp_servers.quenching]", *body[index:last]])) or {}
-            out.extend(body[index:last] if held.get(key) == values[key] else [owned[key]])
+            out.extend(body[index:last] if held.get(key) == values[key]
+                       else [owned[key] + _trailing_comment(body[last - 1])])
         index = last
     missing = [owned[key] for key in owned if key not in seen]
     return [*missing, *out]
