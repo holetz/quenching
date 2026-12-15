@@ -27,9 +27,9 @@ and returns a verdict for each page. No `Write`, `Edit`, shell or other mutating
   sections, and report the percentage separately from source gaps. Treat `TODO`, `FIXME`, prompt
   text, `.quenching/` paths and unresolved ledger markers in a published page as leakage; the fix
   belongs to `write`, while an intentional exclusion belongs in the plan.
-- **Persist the verdict outside the site.** After each round, write `.quenching/documentation/review-<n>.md`
-  with scope, round, score table, gaps and verdict. This scorecard is an operational artifact and
-  is never copied under `docs_dir`.
+- **Return the verdict, never a file.** After each round, the response carries scope, round, score
+  table, coverage, gaps and verdict; the caller keeps it for the next round and the final report.
+  Nothing is written, under `docs_dir` or outside it.
 - **Fan-out stays read-only.** For a large set, delegate one `Task` per slice and merge summaries; sub-agents receive no write tools.
 
 ## Workflow
@@ -51,9 +51,6 @@ Fill the eleven-column score table and calculate the average. State below-thresh
 the owning pass (`write` for prose, `build` for site layer, source owner for a gap). **Done when:**
 every page has a complete score and a pass / loop / source-gap verdict.
 
-Persist that table, the round number, reviewed scope, coverage percentage and ranked gaps to
-`.quenching/documentation/review-<n>.md`; keep the page tree byte-identical.
-
 ### 4. Review the journeys and ledger
 
 Walk evaluator, implementer and agent journeys end to end. Confirm every strong claim is traceable
@@ -66,7 +63,9 @@ dimension 11 even when its prose scores well.
 
 ### 5. Return the bounded verdict
 
-Return the per-page tables, ranked defects, round number and the exact next command. A page below
+Return the reviewed scope, the round number (`<n>`, given by the caller, `1` when absent), the
+per-page tables, coverage percentage, ranked gaps and defects, the verdict and the exact next
+command, all in the response. A page below
 threshold after round three remains reported below threshold and is never silently shipped.
 **Done when:** the report is complete and the working tree is byte-identical to its pre-review state.
 

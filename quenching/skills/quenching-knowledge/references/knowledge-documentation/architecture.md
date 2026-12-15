@@ -202,8 +202,9 @@ decision, not an implicit success.
 The incremental cut is an optimization, not a new source of truth: `ref` must resolve to an existing
 commit, `generated.at` (or the legacy `timestamp`) must be UTC and each source must point to exactly
 one destination. An invalid ref, a missing plan, a rename/removal or a dependency with no mapping
-falls back to a full review and enters the report as a gap. Operational artifacts (plans, ledgers,
-scorecards and reports) stay outside `docs_dir` and end in an explicit handoff for a human commit.
+falls back to a full review and enters the report as a gap. Operational artifacts (plans and
+ledgers) stay outside `docs_dir`; the review verdict and the report are returned in the response,
+and the run ends in an explicit handoff for a human commit.
 
 ## Invariants
 
