@@ -189,6 +189,15 @@ class DeliveryResults(unittest.TestCase):
             "gh after quoted semicolon": self._DOWNLOAD
             + "      - run: gh release view T --repo o/r --json \"a;b\"; make build\n",
             "local action": self._DOWNLOAD + "      - uses: ./.github/actions/x\n      - run: gh release view T --repo o/r\n",
+            "gh api -F": self._DOWNLOAD + "      - run: gh api repos/o/r/releases -Fbody=@README.md\n",
+            "gh api --field": self._DOWNLOAD + "      - run: gh api x --repo o/r --field=body=@README.md\n",
+            "gh repo create source": self._DOWNLOAD + "      - run: gh repo create o/r --source=.\n",
+            "gh upload dotdot": self._DOWNLOAD + "      - run: gh release upload v1 dist/../README.md --repo o/r\n",
+            "gh upload clobber var": self._DOWNLOAD + "      - run: gh release upload v1 --repo o/r --clobber $F\n",
+            "gh upload clobber quoted": self._DOWNLOAD
+            + "      - run: gh release upload v1 --repo o/r --clobber 'my file.zip'\n",
+            "gh unknown flag": self._DOWNLOAD + "      - run: gh release upload v1 dist/* --repo o/r --bogus\n",
+            "gh unknown subcommand": self._DOWNLOAD + "      - run: gh release delete v1 --repo o/r\n",
         }
         for name, steps in cases.items():
             with self.subTest(name):

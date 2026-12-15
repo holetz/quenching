@@ -1,6 +1,7 @@
 """Static C3 findings over the delivery workflow inventory."""
 from __future__ import annotations
 
+import posixpath
 import re
 import shlex
 
@@ -102,11 +103,28 @@ def _only_python_scripts(commands: tuple[str, ...]) -> bool:
 _GH_REDIRECTS = re.compile(r"\d*>\s*/dev/null|\d*>&\d")
 
 
-def _gh_is_repo_independent(command: str, downloads: tuple[str, ...]) -> bool:
-    """True only for a ``gh`` command that names its repository and reads no file of this one.
+# The only ``gh`` shapes exempt from the checkout: ``release view|create|upload``, each flag known
+# with its arity. A flag, subcommand or operand outside this table keeps ``delivery-checkout-missing``.
+_GH_BOOL = {
+    "view": {"--web", "-w"},
+    "create": {"--verify-tag", "--draft", "-d", "--prerelease", "-p", "--latest", "--generate-notes", "-g"},
+    "upload": {"--clobber"},
+}
+_GH_VALUE = {
+    "view": {"--json", "--jq", "-q", "--template", "-t"},
+    "create": {"--title", "-t", "--notes", "-n", "--target", "-c", "--discussion-category",
+               "--notes-start-tag"},
+    "upload": set(),
+}
+_GH_TAG = re.compile(r"\$\w+|\$\{\w+\}|[\w.\-]+")
 
-    A file argument must sit under a directory an ``actions/download-artifact`` step filled;
-    anything this parser cannot place (a substitution, a redirect, an unknown value) reads the repo.
+
+def _gh_is_repo_independent(command: str, downloads: tuple[str, ...]) -> bool:
+    """True only for a ``gh release view|create|upload`` that names its repository and reads no repo file.
+
+    Strict allowlist: known subcommand, known flags with known arity, one tag, and file operands that
+    normalize (no ``..``) to a path inside a directory an ``actions/download-artifact`` step filled.
+    Anything else (an unknown flag or subcommand, a variable or unplaceable operand) reads the repo.
     """
     command = _GH_REDIRECTS.sub(" ", command)
     if any(mark in command for mark in ("$(", "`", "<", ">")):
@@ -115,37 +133,42 @@ def _gh_is_repo_independent(command: str, downloads: tuple[str, ...]) -> bool:
         words = shlex.split(command)
     except ValueError:
         return False
-    if not words or words[0] != "gh":
+    if len(words) < 3 or words[0] != "gh" or words[1] != "release" or words[2] not in _GH_BOOL:
         return False
+    sub = words[2]
+    roots = [posixpath.normpath(d) for d in downloads if d]
 
     def downloaded(word: str) -> bool:
-        return any(word == d or word.startswith(d + "/") for d in downloads)
+        if not word or word.startswith(("/", "-", "$", "~")) or any(c in word for c in "$`\\"):
+            return False
+        norm = posixpath.normpath(word)
+        return any(norm == root or norm.startswith(root + "/") for root in roots)
 
-    named = after_flag = skip = False
-    positionals = 0
-    for word in words[1:]:
-        if skip:
-            skip = False
-        elif word in ("--repo", "-R"):
-            named = skip = True
-            after_flag = False
-        elif word.startswith("--repo="):
+    named = False
+    operands: list[str] = []
+    rest = iter(words[3:])
+    for word in rest:
+        flag, eq, inline = word.partition("=")
+        if flag in ("--repo", "-R"):
+            value = inline if eq else next(rest, "")
+            if not value:
+                return False
             named = True
-            after_flag = False
+        elif word in _GH_BOOL[sub]:
+            continue
+        elif word in _GH_VALUE[sub] or (eq and flag.startswith("--") and flag in _GH_VALUE[sub]):
+            if not eq and next(rest, None) is None:
+                return False
         elif word.startswith("-"):
-            if re.search(r"file|input|^-F$", word):
-                return False
-            after_flag = True
-        elif after_flag:
-            after_flag = False
-            free_text = bool(re.search(r"\s", word))
-            if not (free_text or re.fullmatch(r"\$\w+|\d+", word) or downloaded(word)):
-                return False
+            return False
         else:
-            positionals += 1
-            if positionals > 3 and not downloaded(word):
-                return False
-    return named
+            operands.append(word)
+    if not named or not operands or not _GH_TAG.fullmatch(operands[0]):
+        return False
+    files = operands[1:]
+    if sub == "view":
+        return not files
+    return all(downloaded(word) for word in files)
 
 
 def _reads_repo(commands: tuple[str, ...], downloads: tuple[str, ...]) -> bool:
