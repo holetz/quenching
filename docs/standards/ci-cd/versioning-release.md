@@ -64,7 +64,7 @@ version it does not have.
 
 **Artifact 4 is the *tool identity*, held once.** Every command invokes the deployed `cq` at
 `.agents/quenching/bin/cq` ([deploy-mode.md](../architecture/deploy-mode.md);
-`quenching/references/align/tool-resolution.md` §Resolving the tool), so a bump
+`quenching/references/align/tool-resolution.md` §Deploy mode: the target-local payload), so a bump
 *delivers* nothing by itself. What the one constant still does is answer `--version` for every
 pillar alike. Four scripts each carrying their own copy of this constant was never a design
 choice — it was the shape a self-contained, no-import single file forced, back when each pillar

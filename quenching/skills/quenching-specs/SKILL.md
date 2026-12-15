@@ -23,7 +23,7 @@ flow's text is read only when the flow runs.
 The flows cite each verb as the `quenching` MCP tool they call — `specs_read(verb="status", spec=<id>)`,
 `components_read(verb="read", path=…, sections=[…])`, the section reader every `§X` citation resolves through —
 per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
-§Resolving the tool; branch on the payload and the exit code it carries (0 ok · 1 findings ·
+§Resolving the tool; §Where a body still writes the CLI; §The fallback: a session with no server; branch on the payload and the exit code it carries (0 ok · 1 findings ·
 2 refusal), never on prose. A `cq …` left in a flow is a verb with no tool or a line marked
 `cli: <reason>`; with no server, every call takes that section's fallback, and the report names it.
 
