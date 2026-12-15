@@ -821,13 +821,14 @@ def _lock_is_recent(holder: dict) -> bool:
 
 
 def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[str],
-                     phase: str | None, claimed: frozenset[str] = frozenset(),
-                     claims_readable: bool = True) -> dict:
+                     phase: str | None, claimed: frozenset[str],
+                     claims_readable: bool) -> dict:
     """Whether a held slot may be released for its spec is done: `eligible` only with every
     piece of evidence in favour — the holder spec in `archive`, HEAD contained in
     `<remote>/<base>`, a clean porcelain, no ignored content outside `rules` and what `release`
     collects, and no process with its cwd in the slot. Each missing or contrary fact is a
-    named blocker."""
+    named blocker. `claimed` and `claims_readable` have no default: a caller that does not say
+    what it read never frees a parked slot."""
     path, holder = slot["path"], slot.get("holder")
     spec = (holder or {}).get("spec") or None
     blockers = []

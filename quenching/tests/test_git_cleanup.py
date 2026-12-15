@@ -219,6 +219,57 @@ class Assessment(RepoCase):
                 self.assertEqual(e["action"], {"cq": want["action"]["cq"]})
                 self.assertNotIn("ignored", e)
 
+    @classmethod
+    def _preserved_and_candidates(cls, kept, candidates):
+        """`kept` preserved local branches ahead of `candidates` removable remote ones."""
+        from quenching.git.stale import DATE_SOURCE
+        report = cls._synthetic_report(candidates, 0)
+        tip = "b" * 40
+        rows = [{"id": f"branch:{n:012d}", "kind": "branch", "scope": "local",
+                 "ref": f"plan/{n}-a-kept-branch-with-a-long-name", "tip": tip,
+                 "tipDate": "2026-12-01T10:00:00-03:00", "dateSource": DATE_SOURCE,
+                 "status": "preserved", "reasons": ["open-pr" if n % 2 else "unmerged-commits"],
+                 "action": None, "recommended": False} for n in range(kept)]
+        report["manifest"] = rows + report["manifest"]
+        return report
+
+    def test_the_cut_drops_preserved_branches_first_and_counts_each_block_reason(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        report = self._preserved_and_candidates(400, 30)
+        out = _compact(report)
+        self.assertLessEqual(len(dump(out)), COMPACT_BUDGET)
+        shown = [e for e in out["manifest"] if e["status"] == "candidate"]
+        self.assertEqual(len(shown), 30)
+        self.assertEqual(out["manifestMissing"], 430 - len(out["manifest"]))
+        cut = out["preservedCut"]
+        self.assertEqual(cut["count"], out["manifestMissing"])
+        self.assertEqual(cut["kinds"], {"branch": cut["count"]})
+        self.assertEqual(sum(cut["reasons"].values()), cut["count"])
+        self.assertEqual(set(cut["reasons"]), {"open-pr", "unmerged-commits"})
+        self.assertFalse(out["manifestComplete"])
+
+    def test_two_cleanups_in_a_row_make_progress_when_many_branches_stay(self):
+        from quenching.git.stale import _compact
+        first = _compact(self._preserved_and_candidates(400, 30))
+        pruned = {e["id"] for e in first["manifest"] if e["status"] == "candidate"}
+        self.assertEqual(len(pruned), 30)
+        again = self._preserved_and_candidates(400, 30)
+        again["manifest"] = [e for e in again["manifest"] if e["id"] not in pruned]
+        second = _compact(again)
+        self.assertEqual([e for e in second["manifest"] if e["status"] == "candidate"], [])
+        self.assertTrue(second["manifest"])
+
+    def test_candidates_fall_only_after_every_preserved_branch_is_gone(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        out = _compact(self._preserved_and_candidates(20, 400))
+        self.assertEqual(out["preservedCut"]["count"], 20)
+        self.assertEqual([e for e in out["manifest"] if e["kind"] == "branch"], [])
+        self.assertGreater(out["manifestMissing"], 20)
+        self.assertFalse(out["overBudget"])
+        self.assertGreater(len(out["manifest"]), 0)
+        self.assertEqual(COMPACT_BUDGET, 50_000)
+
     def test_informative_fields_stay_when_the_whole_fits(self):
         from quenching.git.stale import _compact
         out = _compact(self._synthetic_report(10, 1, paths=2))

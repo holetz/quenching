@@ -337,10 +337,13 @@ def _assess_held_slots(cwd: str, base: str, remote: str) -> list[dict]:
     rules = declared_regenerable(load_config(cwd))
     specs = [(s["holder"] or {}).get("spec") or "" for s in held]
     phases = slot_pool.spec_phases(cwd, sorted({i for i in specs if i.isdigit()}))
-    snap = claims.snapshot(cwd, remote)
+    # The reservations are the ones `specs next` and `specs list` read: always `origin`, whatever
+    # `--remote` the cleanup was given (that remote selects the branches, not the leases).
+    snap = claims.snapshot(cwd)
     claimed = frozenset(i for i in snap["leases"] if (claims.reading(snap, i) or {}).get("live"))
+    unreadable = frozenset(snap.get("unreadable", ()))
     return [slot_pool.reclaim_evidence(cwd, s, remote, base, rules, phases.get(spec), claimed,
-                                      snap["available"])
+                                       snap["available"] and spec not in unreadable)
             for s, spec in zip(held, specs)]
 
 
@@ -546,7 +549,7 @@ def _top_dirs(paths: list[str]) -> dict:
 # 50 000 leaves 10 000 of room for the repository's growth in branches and slots.
 COMPACT_BUDGET = 50_000
 # Only these rows may be cut: a worktree or slot row carries the blockers and the unrecognized
-# ignored paths, so it is never cut.
+# ignored paths, so it is never cut. Within them, preserved rows go before candidates.
 CUTTABLE_KINDS = ("remote-branch", "branch")
 
 
@@ -579,8 +582,9 @@ def _compact(report: dict) -> dict:
     """The `--full` emission: the regenerable content grouped, `ignored` once on the manifest entry,
     the date provenance once, and the whole under `COMPACT_BUDGET`. `stale_report` stays complete,
     because `prune` decides on it. Over budget, the informative fields go first (each action's `argv`,
-    `heldSlots`, `worktrees`, `groups`), then the branch rows from the end of the
-    manifest; `omitted`, `manifestMissing` and `manifestComplete` say what is not there, so a cut
+    `heldSlots`, `worktrees`, `groups`), then the preserved branch rows from the end of the
+    manifest (`preservedCut` counts them by kind and by block reason), and only then the candidate
+    branch rows; `omitted`, `manifestMissing` and `manifestComplete` say what is not there, so a cut
     manifest is never read as complete. Worktree and slot rows, `unrecognized`, `workarea` and blockers
     are never cut; when that part alone passes the budget it is emitted whole with `overBudget: true`."""
     out = dict(report)
@@ -601,14 +605,25 @@ def _compact(report: dict) -> dict:
             omitted.append(key)
     out["omitted"] = omitted
     rows = out["manifest"]
-    while _size(out) > COMPACT_BUDGET:
-        cut = next((i for i in range(len(rows) - 1, -1, -1) if rows[i]["kind"] in CUTTABLE_KINDS),
-                   None)
-        if cut is None:
-            break
-        del rows[cut]
-        out["manifestMissing"] += 1
-        out["manifestComplete"] = False
+    # Preserved branch rows fall first: they are what cleanup only reports, so their blockers are
+    # kept as a count per reason. A candidate falls only once none is left, and every cut is declared.
+    cut = {"count": 0, "kinds": {}, "reasons": {}}
+    for status in ("preserved", "candidate"):
+        while _size(out) > COMPACT_BUDGET:
+            at = next((i for i in range(len(rows) - 1, -1, -1)
+                       if rows[i]["kind"] in CUTTABLE_KINDS and rows[i]["status"] == status), None)
+            if at is None:
+                break
+            row = rows.pop(at)
+            out["manifestMissing"] += 1
+            out["manifestComplete"] = False
+            if status == "preserved":
+                cut["count"] += 1
+                cut["kinds"][row["kind"]] = cut["kinds"].get(row["kind"], 0) + 1
+                for why in row["reasons"]:
+                    cut["reasons"][why] = cut["reasons"].get(why, 0) + 1
+    if cut["count"]:
+        out["preservedCut"] = cut
     out["overBudget"] = _size(out) > COMPACT_BUDGET
     return out
 
