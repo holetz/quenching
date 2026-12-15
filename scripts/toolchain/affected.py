@@ -468,6 +468,58 @@ def _tests_citing_source(tests: _Tests, targets: set[str]) -> set[str]:
     return found
 
 
+CITED_TREES = ("docs/", "scripts/", ".github/", "integrations/")
+FIXTURES_DIR = TESTS_DIR + "/fixtures/"
+
+
+def _is_cited_path(path: str) -> bool:
+    """A path a test may read as text: a doc, a script, a workflow, an integration or a fixture."""
+    return path.startswith(CITED_TREES) or path.startswith(FIXTURES_DIR)
+
+
+def _path_targets(path: str) -> tuple[str, ...]:
+    """What a test may cite to read `path`: the file, or a directory above it.
+
+    A fixture is also cited relative to the tests directory. The tree root alone is left out: a
+    test naming `docs/` as a whole is a sweep, which the rules already cover.
+    """
+    parts = path.split("/")
+    names = ["/".join(parts[:end]) for end in range(len(parts), 1, -1)]
+    if path.startswith(FIXTURES_DIR):
+        relative = parts[2:]
+        names.extend("/".join(relative[:end]) for end in range(len(relative), 1, -1))
+    return tuple(dict.fromkeys(names))
+
+
+def _tests_citing_paths(tests: _Tests, wanted: dict[str, tuple[str, ...]]) -> dict[str, set[str]]:
+    """For each changed path, the tests whose literals name it, as a string or a `pathlib` chain.
+
+    Every test is parsed, so one that does not parse still fails open; only the walk is skipped
+    for a text that names no leaf of any target.
+    """
+    found: dict[str, set[str]] = {path: set() for path in wanted}
+    if not wanted:
+        return found
+    leaves = {target.rsplit("/", 1)[-1] for targets in wanted.values() for target in targets}
+    for path in tests.paths:
+        tree = tests.tree(path)
+        if not any(leaf in tests.text(path) for leaf in leaves):
+            continue
+        tokens: set[str] = set()
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.BinOp, ast.Constant)):
+                continue
+            chain = _literal_chain(node)
+            joined = "/".join(segment.strip("/") if segment is not None else "\0" for segment in chain)
+            for run in joined.split("\0"):
+                tokens.update(token.lstrip("/").rstrip("/.") for token in _PATH_TOKEN.findall(run))
+        for changed, targets in wanted.items():
+            if any(token == target or token.endswith("/" + target)
+                   for token in tokens for target in targets):
+                found[changed].add(tests.name(path))
+    return found
+
+
 def _rule_for(path: str) -> Rule | None:
     for rule in RULES:
         if any(_covers(path, prefix) for prefix in rule.prefixes):
@@ -526,11 +578,18 @@ def select(root: pathlib.Path, base: str | None = None,
     covered = 0
     needles: set[str] = set()
     targets: set[str] = set()
+    reading: dict[str, tuple[str, ...]] = {}
     for path in changed:
         if any(_covers(path, prefix) for prefix in GLOBAL):
             return Selection(base, changed, (), (f"fail-open: {path} is global",), True)
         if path.startswith(TESTS_DIR + "/"):
             name = pathlib.PurePosixPath(path).name
+            if path.startswith(FIXTURES_DIR):
+                # A fixture is data a test reads: the tests that name it are its selection, and
+                # one nobody names sustains the whole suite.
+                reading[path] = _path_targets(path)
+                covered += 1
+                continue
             if not (name.startswith("test_") and name.endswith(".py")):
                 return Selection(base, changed, (), (f"fail-open: {path} sustains the whole suite",), True)
             selected.add(path)
@@ -541,6 +600,11 @@ def select(root: pathlib.Path, base: str | None = None,
         rule = _rule_for(path)
         if rule is None:
             if any(_covers(path, prefix) for prefix in IRRELEVANT):
+                continue
+            if path.startswith("integrations/"):
+                # No rule, but a test may read it: one that names it is the selection.
+                reading[path] = _path_targets(path)
+                covered += 1
                 continue
             return Selection(base, changed, (), (f"fail-open: no rule covers {path}",), True)
         tests, problem = _resolve_tests(root, rule.tests)
@@ -560,6 +624,8 @@ def select(root: pathlib.Path, base: str | None = None,
             modules.add(module)
         needles.update(_prose_needles(path))
         targets.update(_source_targets(path))
+        if _is_cited_path(path):
+            reading[path] = _path_targets(path)
         covered += 1
 
     if not covered:
@@ -572,12 +638,18 @@ def select(root: pathlib.Path, base: str | None = None,
     selected.update(_tests_importing(tests, modules))
     try:
         cited = _tests_citing(tests, needles)
-        reading = _tests_citing_source(tests, targets)
+        sourced = _tests_citing_source(tests, targets)
+        named = _tests_citing_paths(tests, reading)
     except _TestUnreadable as exc:
         return Selection(base, changed, (), (f"fail-open: {exc}",), True)
-    selected.update(cited, reading)
+    for path, found in named.items():
+        if not found and (path.startswith("integrations/") or path.startswith(FIXTURES_DIR)):
+            return Selection(base, changed, (), (f"fail-open: no test cites {path}",), True)
+    named_tests = set().union(*named.values()) if named else set()
+    selected.update(cited, sourced, named_tests)
     reasons.extend(f"{test} cites a changed prose file" for test in sorted(cited))
-    reasons.extend(f"{test} cites a changed source file" for test in sorted(reading))
+    reasons.extend(f"{test} cites a changed source file" for test in sorted(sourced))
+    reasons.extend(f"{test} cites a changed file" for test in sorted(named_tests))
     if not selected:
         return Selection(base, changed, (), (f"fail-open: {changed[0]} selected no test",), True)
     return Selection(base, changed, _reduce(list(selected)), tuple(dict.fromkeys(reasons)), False)

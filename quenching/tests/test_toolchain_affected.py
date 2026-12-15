@@ -304,6 +304,79 @@ class SourceCitations(unittest.TestCase):
         self.assertIn("test_broken.py is unreadable", got.reasons[0])
 
 
+class PathCitations(unittest.TestCase):
+    """A doc, script, workflow, integration or fixture a test reads as text is selected by citation."""
+
+    def _root(self, files: dict[str, str]) -> pathlib.Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        files = {f"{TESTS}/test_base.py": "", **files}
+        for name, body in files.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(body, encoding="utf-8")
+        return root
+
+    def test_the_real_tree_selects_the_test_that_reads_a_script_a_doc_or_a_workflow(self):
+        for path, test in (("scripts/run_evals.py", "test_run_evals"),
+                           ("docs/project/commands.md", "test_commands_catalog"),
+                           ("scripts/hooks/pending.py", "test_pending_hook"),
+                           ("scripts/hooks/guard-test-scope.py", "test_hook_guard_test_scope"),
+                           ("docs/standards/workflows/task-execution.md", "test_specs_preexisting_errors"),
+                           (".github/workflows/desktop-release.yml", "test_desktop_release")):
+            with self.subTest(path=path):
+                got = affected.select(REPO_ROOT, files=[path])
+                self.assertFalse(got.complete)
+                self.assertIn(f"{TESTS}/{test}.py", got.tests)
+
+    def test_the_corpus_selects_the_tests_that_read_it_and_not_the_whole_suite(self):
+        got = affected.select(REPO_ROOT, files=[f"{TESTS}/fixtures/hooks/cases.json"])
+        self.assertFalse(got.complete)
+        self.assertIn(f"{TESTS}/test_hook_conformance.py", got.tests)
+
+    def test_an_integration_file_selects_the_python_tests_that_name_it(self):
+        got = affected.select(REPO_ROOT, files=["integrations/opencode-vitrine/src/warnings.ts"])
+        self.assertFalse(got.complete)
+        self.assertIn(f"{TESTS}/test_deploy_opencode_config.py", got.tests)
+
+    def test_a_chain_and_a_string_both_name_the_file(self):
+        root = self._root({"integrations/x/src/a.ts": "",
+                           f"{TESTS}/test_chain.py": 'ROOT / "integrations" / "x" / "src" / "a.ts"\n',
+                           f"{TESTS}/test_text.py": 'P = "integrations/x/src/a.ts"\n',
+                           f"{TESTS}/test_other.py": 'P = "integrations/y/src/a.ts"\n'})
+        got = affected.select(root, files=["integrations/x/src/a.ts"])
+        self.assertFalse(got.complete)
+        self.assertEqual((f"{TESTS}/test_chain.py", f"{TESTS}/test_text.py"), got.tests)
+
+    def test_an_integration_file_no_test_names_fails_open(self):
+        root = self._root({f"{TESTS}/test_other.py": 'P = "integrations/y/src/a.ts"\n'})
+        got = affected.select(root, files=["integrations/x/src/a.ts"])
+        self.assertTrue(got.complete)
+        self.assertIn("no test cites integrations/x/src/a.ts", got.reasons[0])
+
+    def test_a_fixture_no_test_names_fails_open(self):
+        root = self._root({f"{TESTS}/fixtures/hooks/cases.json": "[]"})
+        got = affected.select(root, files=[f"{TESTS}/fixtures/hooks/cases.json"])
+        self.assertTrue(got.complete)
+        self.assertIn("no test cites", got.reasons[0])
+
+    def test_a_fixture_cited_relative_to_the_tests_directory_selects_the_test(self):
+        root = self._root({f"{TESTS}/fixtures/hooks/cases.json": "[]",
+                           f"{TESTS}/test_reads.py": 'C = HERE / "fixtures" / "hooks" / "cases.json"\n'})
+        got = affected.select(root, files=[f"{TESTS}/fixtures/hooks/cases.json"])
+        self.assertEqual((f"{TESTS}/test_reads.py",), got.tests)
+
+    def test_a_support_file_that_is_not_a_fixture_still_fails_open(self):
+        got = affected.select(REPO_ROOT, files=[f"{TESTS}/_paths.py"])
+        self.assertTrue(got.complete)
+
+    def test_a_test_that_does_not_parse_fails_open(self):
+        root = self._root({"scripts/x.py": "", f"{TESTS}/test_broken.py": "def (:\n"})
+        got = affected.select(root, files=["scripts/x.py"])
+        self.assertTrue(got.complete)
+
+
 class GitSide(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
