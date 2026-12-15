@@ -527,6 +527,45 @@ class Deploy(unittest.TestCase):
         settings = json.loads((self.target / ".claude/settings.json").read_text())
         self.assertEqual({"permissions": {"allow": ["Read"]}}, settings)
 
+    def test_the_payload_ships_a_generated_gitignore_for_bytecode(self):
+        rel = ".agents/quenching/.gitignore"
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        ignore = self.target / rel
+        self.assertIn("__pycache__/", ignore.read_text(encoding="utf-8").splitlines())
+        manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
+        self.assertIn(rel, manifest["files"])
+        # A bytecode file written after the deploy is invisible to git, and the check stays clean.
+        cache = self.target / ".agents/quenching/assets/bin/quenching/__pycache__"
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / "x.cpython-312.pyc").write_bytes(b"\0")
+        self.assertEqual("", self.git("ls-files", "--others", "--exclude-standard",
+                                      "--", ".agents/quenching/assets/bin/quenching/__pycache__"))
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--check")[0])
+        # An edit to it is drift like any generated file: the check reports it.
+        ignore.write_text("", encoding="utf-8")
+        code, payload = self.run_deploy("--modules", "core", "--check")
+        self.assertEqual(1, code)
+        self.assertTrue(any(c["path"] == rel for c in payload["changes"]))
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write", "--force")[0])
+        self.assertIn("__pycache__/", ignore.read_text(encoding="utf-8"))
+        self.assertEqual(0, self.run_deploy("--remove", "--write")[0])
+        self.assertFalse(ignore.exists())
+
+    def test_tracked_bytecode_warns_with_the_git_rm_and_the_deploy_never_runs_it(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        _code, clean = self.run_deploy("--modules", "core", "--check")
+        self.assertEqual([], [w for w in clean["warnings"] if "bytecode" in w])
+        pyc = self.target / ".agents/quenching/assets/bin/quenching/__pycache__/x.cpython-312.pyc"
+        pyc.parent.mkdir(parents=True, exist_ok=True)
+        pyc.write_bytes(b"\0")
+        self.git("add", "-f", "--", str(pyc.relative_to(self.target)))
+        _code, payload = self.run_deploy("--modules", "core", "--write")
+        warned = [w for w in payload["warnings"] if "bytecode" in w]
+        self.assertEqual(1, len(warned))
+        self.assertIn("git rm -r --cached", warned[0])
+        self.assertIn(pyc.relative_to(self.target).as_posix(),
+                      self.git("ls-files", "--", ".agents/quenching").splitlines())
+
     def pycs(self) -> set[str]:
         root = self.target / ".agents/quenching"
         return {p.relative_to(root).as_posix() for p in root.rglob("*.pyc")}
