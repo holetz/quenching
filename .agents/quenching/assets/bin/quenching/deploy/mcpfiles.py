@@ -554,6 +554,19 @@ def toml_merge(text: str | None, argv: list[str]) -> str | None:
     return result
 
 
+def unmerged_warning(rel: str, text: str | None) -> str:
+    """Why `merged` returned None for `rel`: a valid `.codex/config.toml` is only a form this merge
+    cannot edit, and the table the user must edit is named; anything else is not a file it can read."""
+    if rel == CODEX and _toml_ok(text):
+        return (f"{rel} is valid TOML, but its {NAME} entry is an inline table or dotted keys, a form this "
+                f"deploy cannot edit in place; the file was not touched — write it as a "
+                f"[mcp_servers.{NAME}] table with the `command` and `args` the deploy plans")
+    if rel == CODEX:
+        return f"{rel} is not valid TOML; its MCP entry was not touched — fix the file and rerun the deploy"
+    return (f"{rel} is not a file this deploy can merge (JSON object or valid TOML); its MCP entry was "
+            "not touched — add the quenching server by hand")
+
+
 def toml_remove(text: str | None) -> str | None:
     if not _toml_ok(text):
         return None

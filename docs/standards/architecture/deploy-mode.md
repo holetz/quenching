@@ -255,7 +255,10 @@ edits the owned lines of `[mcp_servers.quenching]` in place and keeps its other 
 `--remove` takes the whole entry, the user's keys in it included. A file that is not a JSON object
 (a JSONC `opencode.json`, say) or not valid TOML, or an entry spelled in a form the TOML merge
 cannot edit in place (an inline `quenching = {…}` or dotted keys), is left untouched and reported
-as a warning. `--check` reports a merge
+as a warning; for a valid TOML in that form the warning says so and names the
+`[mcp_servers.quenching]` table the user must write, and for a broken one it says the file is not
+valid TOML. A comment at the end of a replaced `command` or `args` line stays; one inside a
+multi-line array does not. `--check` reports a merge
 that would change a file as `mcp` drift; selecting fewer harnesses, or `--remove`, takes the entry
 out of the files it left and deletes a file only when nothing else remains in it.
 

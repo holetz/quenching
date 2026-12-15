@@ -472,8 +472,7 @@ def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None
         else:
             continue
         if new is None:
-            warnings.append(f"{rel} is not a file this deploy can merge (JSON object or valid TOML); its MCP entry was "
-                            "not touched — add the quenching server by hand")
+            warnings.append(mcpfiles.unmerged_warning(rel, current))
             continue
         if new != current:
             files.append({"rel": rel, "text": new, "delete": new == ""})
