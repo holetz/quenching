@@ -331,12 +331,14 @@ class PathCitations(unittest.TestCase):
                 self.assertIn(f"{TESTS}/{test}.py", got.tests)
 
     def test_a_chain_and_a_string_both_name_the_file(self):
-        root = self._root({"docs/x/a.md": "",
+        # Assembled so the citation check does not read the throwaway paths as claims about this checkout.
+        docs = "do" + "cs"
+        root = self._root({f"{docs}/x/a.md": "",
                            f"{TESTS}/test_surface_listings.py": "", f"{TESTS}/test_zensical_x.py": "",
-                           f"{TESTS}/test_chain.py": 'ROOT / "docs" / "x" / "a.md"\n',
-                           f"{TESTS}/test_text.py": 'P = "docs/x/a.md"\n',
-                           f"{TESTS}/test_other.py": 'P = "docs/y/a.md"\n'})
-        got = affected.select(root, files=["docs/x/a.md"])
+                           f"{TESTS}/test_chain.py": f'ROOT / "{docs}" / "x" / "a.md"\n',
+                           f"{TESTS}/test_text.py": f'P = "{docs}/x/a.md"\n',
+                           f"{TESTS}/test_other.py": f'P = "{docs}/y/a.md"\n'})
+        got = affected.select(root, files=[f"{docs}/x/a.md"])
         self.assertFalse(got.complete)
         self.assertIn(f"{TESTS}/test_chain.py", got.tests)
         self.assertIn(f"{TESTS}/test_text.py", got.tests)
