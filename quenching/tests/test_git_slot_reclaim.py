@@ -124,11 +124,12 @@ class ReleaseMovesTheWorkArea(ReclaimRepo):
 
 
 class Evidence(ReclaimRepo):
-    def evidence(self, path, phase="archive", processes=(), claimed=frozenset()):
+    def evidence(self, path, phase="archive", processes=(), claimed=frozenset(),
+                 readable=True):
         slot = next(s for s in slots.survey(self.main)["slots"] if s["path"] == path)
         with mock.patch.object(slots, "processes_in", return_value=processes):
             return slots.reclaim_evidence(self.main, slot, "origin", "main",
-                                          declared_regenerable({}), phase, claimed)
+                                          declared_regenerable({}), phase, claimed, readable)
 
     def test_every_fact_in_favour_makes_the_slot_eligible(self):
         path = self.held()
@@ -183,6 +184,17 @@ class Evidence(ReclaimRepo):
         done = self.evidence(fresh, phase="archive", processes=[], claimed=frozenset({"6"}))
         self.assertTrue(done["eligible"], done)
 
+    def test_unreadable_claims_keep_a_parked_slot_but_not_an_archived_one(self):
+        path = self.held("8", own=False)
+        got = self.evidence(path, phase="approved", processes=[], readable=False)
+        self.assertEqual(got["blockers"], ["claims-unreadable"])
+        done = self.evidence(self.held("6"), phase="archive", processes=[], readable=False)
+        self.assertTrue(done["eligible"], done)
+
+    def test_a_repository_without_remote_reads_its_claims(self):
+        from quenching.specs import claims
+        self.assertTrue(claims.snapshot(self.main, "no-such-remote")["available"])
+
     def test_a_parked_holder_keeps_a_slot_that_is_dirty_unmerged_or_unknown(self):
         path = self.held("8", own=False)
         pathlib.Path(path, "scratch.txt").write_text("w\n", encoding="utf-8")
@@ -235,6 +247,18 @@ class StaleReportsHeldSlots(ReclaimRepo):
         row = next(e for e in report["manifest"] if e["ref"] == parked)
         self.assertEqual(row["status"], "preserved")
         self.assertEqual(row["reasons"], ["holder-claimed"])
+
+    def test_a_parked_holder_with_unreadable_claims_is_preserved_and_readable_ones_free_it(self):
+        parked = os.path.realpath(self.held("5", own=False))
+        from quenching.specs import claims
+        snap = {"available": False, "scope": None, "me": "", "at": claims.now(), "leases": {}}
+        with mock.patch.object(claims, "snapshot", return_value=snap):
+            report = self.report({"5": "approved"})
+        row = next(e for e in report["manifest"] if e["ref"] == parked)
+        self.assertEqual(row["status"], "preserved")
+        self.assertEqual(row["reasons"], ["claims-unreadable"])
+        again = next(e for e in self.report({"5": "approved"})["manifest"] if e["ref"] == parked)
+        self.assertEqual(again["status"], "candidate")
 
     def test_an_archived_holder_is_a_slot_candidate_and_a_live_one_is_preserved(self):
         done = os.path.realpath(self.held("7"))

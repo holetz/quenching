@@ -339,7 +339,8 @@ def _assess_held_slots(cwd: str, base: str, remote: str) -> list[dict]:
     phases = slot_pool.spec_phases(cwd, sorted({i for i in specs if i.isdigit()}))
     snap = claims.snapshot(cwd, remote)
     claimed = frozenset(i for i in snap["leases"] if (claims.reading(snap, i) or {}).get("live"))
-    return [slot_pool.reclaim_evidence(cwd, s, remote, base, rules, phases.get(spec), claimed)
+    return [slot_pool.reclaim_evidence(cwd, s, remote, base, rules, phases.get(spec), claimed,
+                                      snap["available"])
             for s, spec in zip(held, specs)]
 
 

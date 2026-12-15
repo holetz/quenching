@@ -29,12 +29,12 @@ lowest-numbered free slots up to `shared.worktreeSlots.min` are `preserved` with
 (`slot-above-floor`). A **held** slot appears in the `manifest` as `kind: slot`, never as
 `kind: worktree`, and in `heldSlots` with its evidence: it is a `candidate` with reason
 `archived-holder` only when every fact is in favour — the spec its lock names is in `archive` (or it is not archived but its HEAD is
-no commit of that spec, subject `plan/<id>-…`, its lock is older than 60 minutes and the spec has no live claim, and the reason is then `parked-holder`), its
+no commit of that spec, subject `plan/<id>-…`, its lock is older than 60 minutes and the spec has no live claim and the claims could be read, and the reason is then `parked-holder`), its
 HEAD is contained in `<remote>/<base>`, its porcelain is clean, no ignored content sits outside the
 regenerable class (`.quenching/handoff/` excepted: the release carries it
 to the main checkout), and no process has its cwd inside it. Anything missing or contrary keeps it
 `preserved` with the blocker named (`holder-not-archived`, `holder-unknown`, `holder-not-a-spec`,
-`holder-recent`, `holder-claimed`, `foreign-lock`, `base-unresolved`, `unmerged-head`, `dirty`, `ignored-content-unrecognized`,
+`holder-recent`, `holder-claimed`, `claims-unreadable`, `foreign-lock`, `base-unresolved`, `unmerged-head`, `dirty`, `ignored-content-unrecognized`,
 `process-in-slot`, `process-lookup-unavailable`, `inspection-failed`).
 `manifest` empty → say so and stop; there is nothing to prune. The `manifest` is the complete list, so a candidate that sits in no legacy list (a detached worktree) still keeps the run going. Do not fetch or run `git
 remote prune` here: if the caller needs newer remote facts, it must fetch explicitly and start a

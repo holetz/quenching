@@ -800,7 +800,8 @@ def _lock_is_recent(holder: dict) -> bool:
 
 
 def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[str],
-                     phase: str | None, claimed: frozenset[str] = frozenset()) -> dict:
+                     phase: str | None, claimed: frozenset[str] = frozenset(),
+                     claims_readable: bool = True) -> dict:
     """Whether a held slot may be released for its spec is done: `eligible` only with every
     piece of evidence in favour — the holder spec in `archive`, HEAD contained in
     `<remote>/<base>`, a clean porcelain, no ignored content outside `rules` and what `release`
@@ -826,6 +827,8 @@ def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[s
                 blockers.append("holder-recent")
             if spec in claimed:
                 blockers.append("holder-claimed")
+            elif not claims_readable:
+                blockers.append("claims-unreadable")
     remote_base = _commit(cwd, f"refs/remotes/{remote}/{base}")
     if remote_base is None:
         blockers.append("base-unresolved")
