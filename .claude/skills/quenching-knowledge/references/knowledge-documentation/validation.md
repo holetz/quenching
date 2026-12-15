@@ -115,8 +115,9 @@ The checker requires a heading anchor, an API signature, a loopback URL, a tags 
 provenance block, according to the enabled list. Disabled capabilities are left out of the
 command and must not be treated as an implicit success.
 
-Plans, ledgers, `review-<n>.md` scorecards and `report.md` are operational artifacts: they must live
-in `.quenching/documentation/`, outside `docs_dir`, and no published route may reach them. The
+Plans and ledgers are operational artifacts: they must live in `.quenching/documentation/`, outside
+`docs_dir`, and no published route may reach them. The review verdict and the produce report are
+returned in the response and written nowhere. The
 validation records each `source gap:` in the QA report, but never promotes it to a page to
 "complete" coverage.
 
