@@ -26,6 +26,8 @@
     "quenching-specs"
   ],
   "files": {
+    ".agents/quenching/.gitignore": "source",
+
     ".agents/quenching/VERSION": "source",
 
     ".agents/quenching/agents/spec-orchestrator.md": "source",
