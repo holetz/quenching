@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 
 from quenching.common.config import CONFIG_FILE
 from quenching.common.front import register_checks
@@ -35,14 +36,121 @@ _RUNTIME_COMMANDS = frozenset({
 })
 
 
-def _needs_runtime(commands: tuple[str, ...]) -> bool:
-    """True when a command's first word is a language runtime or its package tool."""
+def _logical(commands: tuple[str, ...]) -> list[str]:
+    """Join the lines a trailing backslash continues, so one command is one string."""
+    joined: list[str] = []
+    carry = ""
     for command in commands:
-        for part in re.split(r"&&|\|\||;|\|", command):
-            words = [word for word in part.split() if not re.match(r"^\w+=", word)]
-            if words and words[0].rsplit("/", 1)[-1] in _RUNTIME_COMMANDS:
-                return True
-    return False
+        text = carry + command.strip()
+        carry = text[:-1].rstrip() + " " if text.endswith("\\") else ""
+        if not carry:
+            joined.append(text)
+    if carry:
+        joined.append(carry)
+    return joined
+
+
+def _split(command: str) -> list[str]:
+    """Split on ``&&``, ``||``, ``;`` and ``|`` outside quotes."""
+    parts: list[str] = []
+    current: list[str] = []
+    quote = ""
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char in ";|&" and (char != "&" or command[index + 1:index + 2] == "&"):
+            parts.append("".join(current))
+            current = []
+            index += 2 if command[index + 1:index + 2] == char else 1
+            continue
+        current.append(char)
+        index += 1
+    parts.append("".join(current))
+    return parts
+
+
+def _parts(commands: tuple[str, ...]) -> list[str]:
+    return [part for command in _logical(commands) for part in _split(command)]
+
+
+def _runtime_words(commands: tuple[str, ...]) -> list[list[str]]:
+    """The words of every command part whose first word is a language runtime or its package tool."""
+    found: list[list[str]] = []
+    for part in _parts(commands):
+        words = [word for word in part.split() if not re.match(r"^\w+=", word)]
+        if words and words[0].rsplit("/", 1)[-1] in _RUNTIME_COMMANDS:
+            found.append(words)
+    return found
+
+
+def _needs_runtime(commands: tuple[str, ...]) -> bool:
+    return bool(_runtime_words(commands))
+
+
+def _only_python_scripts(commands: tuple[str, ...]) -> bool:
+    """True when every runtime command is ``python``/``python3`` running a ``.py`` file."""
+    runtime = _runtime_words(commands)
+    return bool(runtime) and all(
+        words[0].rsplit("/", 1)[-1] in ("python", "python3") and len(words) > 1
+        and words[1].strip("'\"").endswith(".py") for words in runtime)
+
+
+_GH_REDIRECTS = re.compile(r"\d*>\s*/dev/null|\d*>&\d")
+
+
+def _gh_is_repo_independent(command: str, downloads: tuple[str, ...]) -> bool:
+    """True only for a ``gh`` command that names its repository and reads no file of this one.
+
+    A file argument must sit under a directory an ``actions/download-artifact`` step filled;
+    anything this parser cannot place (a substitution, a redirect, an unknown value) reads the repo.
+    """
+    command = _GH_REDIRECTS.sub(" ", command)
+    if any(mark in command for mark in ("$(", "`", "<", ">")):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if not words or words[0] != "gh":
+        return False
+
+    def downloaded(word: str) -> bool:
+        return any(word == d or word.startswith(d + "/") for d in downloads)
+
+    named = after_flag = skip = False
+    positionals = 0
+    for word in words[1:]:
+        if skip:
+            skip = False
+        elif word in ("--repo", "-R"):
+            named = skip = True
+            after_flag = False
+        elif word.startswith("--repo="):
+            named = True
+            after_flag = False
+        elif word.startswith("-"):
+            if re.search(r"file|input|^-F$", word):
+                return False
+            after_flag = True
+        elif after_flag:
+            after_flag = False
+            free_text = bool(re.search(r"\s", word))
+            if not (free_text or re.fullmatch(r"\$\w+|\d+", word) or downloaded(word)):
+                return False
+        else:
+            positionals += 1
+            if positionals > 3 and not downloaded(word):
+                return False
+    return named
+
+
+def _reads_repo(commands: tuple[str, ...], downloads: tuple[str, ...]) -> bool:
+    """False only when every command is provably independent of the checked-out repository."""
+    return not all(_gh_is_repo_independent(part, downloads) for part in _parts(commands) if part.strip())
 
 
 def _reachable(workflow: Workflow) -> set[str]:
@@ -87,7 +195,9 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
                 f"release job `{job.name}` is disabled by its condition",
                 workflow.path,
             ))
-        if job.active and job.commands and not job.checkout:
+        if job.active and job.commands and not job.checkout and (
+                _reads_repo(job.commands, job.downloads)
+                or any(action.startswith("./") for action in job.actions)):
             findings.append(_finding(
                 "delivery-checkout-missing",
                 f"job `{job.name}` runs commands without checkout provenance",
@@ -98,6 +208,7 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
                 "delivery-setup-missing",
                 f"job `{job.name}` runs commands without setup provenance",
                 workflow.path,
+                severity="warning" if _only_python_scripts(job.commands) else None,
             ))
 
     for job in workflow.job_details:

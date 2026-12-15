@@ -154,6 +154,62 @@ class DeliveryResults(unittest.TestCase):
                     if provider != "gitlab":
                         self.assertIn("delivery-checkout-missing", codes)
 
+    def _job_findings(self, steps: str) -> dict[str, str]:
+        payload, _ = self._run({
+            ".github/workflows/ci.yml": "on: push\njobs:\n  job:\n    steps:\n" + steps})
+        return {item["code"]: item["severity"] for item in payload["findings"]}
+
+    _DOWNLOAD = ("      - uses: actions/download-artifact@v4\n"
+                 "        with:\n          name: out\n          path: dist\n")
+
+    def test_gh_job_naming_its_repo_and_a_downloaded_artifact_needs_no_checkout(self):
+        findings = self._job_findings(
+            self._DOWNLOAD
+            + "      - run: |\n"
+              "          gh release view \"$TAG\" --repo \"$REPO\" >/dev/null 2>&1 \\\n"
+              "            || gh release create \"$TAG\" --repo \"$REPO\" --verify-tag \\\n"
+              "                 --title \"t $TAG\" --notes \"a; b / c.md.\"\n"
+              "          gh release upload \"$TAG\" dist/* --repo \"$REPO\" --clobber\n")
+        self.assertNotIn("delivery-checkout-missing", findings)
+
+    def test_jobs_that_read_the_repo_without_checkout_stay_errors(self):
+        gh = "gh release upload \"$TAG\" dist/* --repo o/r"
+        cases = {
+            "unittest": "      - run: python -m unittest\n",
+            "repo script": "      - run: python3 scripts/build.py\n",
+            "make": "      - run: make test\n",
+            "npm": "      - run: npm test\n",
+            "gh without repo": self._DOWNLOAD + "      - run: gh release upload T dist/*\n",
+            "gh without download": "      - run: " + gh + "\n",
+            "gh file of the repo": self._DOWNLOAD + "      - run: gh release upload T CHANGELOG.md --repo o/r\n",
+            "gh path outside download": self._DOWNLOAD + "      - run: gh release upload T out/x --repo o/r\n",
+            "gh notes file": self._DOWNLOAD + "      - run: gh release create T --repo o/r --notes-file docs/n.md\n",
+            "gh substitution": self._DOWNLOAD + "      - run: gh release view \"$(cat VERSION)\" --repo o/r\n",
+            "gh then make": self._DOWNLOAD + "      - run: gh release view T --repo o/r && make build\n",
+            "gh after quoted semicolon": self._DOWNLOAD
+            + "      - run: gh release view T --repo o/r --json \"a;b\"; make build\n",
+            "local action": self._DOWNLOAD + "      - uses: ./.github/actions/x\n      - run: gh release view T --repo o/r\n",
+        }
+        for name, steps in cases.items():
+            with self.subTest(name):
+                self.assertEqual("error", self._job_findings(steps).get("delivery-checkout-missing"))
+
+    def test_python_script_without_setup_is_a_warning_and_the_rest_stays_an_error(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        warned = ("      - run: python3 scripts/a.py --x 1 \\\n          --y 2\n",
+                  "      - run: FOO=1 python scripts/a.py && python3 b.py\n")
+        for steps in warned:
+            with self.subTest(steps):
+                findings = self._job_findings(checkout + steps)
+                self.assertEqual("warning", findings["delivery-setup-missing"])
+                self.assertNotIn("delivery-checkout-missing", findings)
+        errors = ("      - run: python -m unittest\n", "      - run: python3 -c 'print(1)'\n",
+                  "      - run: pip install x\n", "      - run: python3 a.py && npm ci\n",
+                  "      - run: python3\n", "      - run: python3 -m pytest a.py\n")
+        for steps in errors:
+            with self.subTest(steps):
+                self.assertEqual("error", self._job_findings(checkout + steps)["delivery-setup-missing"])
+
     def test_absent_is_explicit_not_applicable(self):
         payload, code = self._run({})
         self.assertEqual(0, code)
