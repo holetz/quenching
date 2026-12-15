@@ -183,7 +183,7 @@ class DeliveryResults(unittest.TestCase):
             "gh without download": "      - run: " + gh + "\n",
             "gh file of the repo": self._DOWNLOAD + "      - run: gh release upload T CHANGELOG.md --repo o/r\n",
             "gh path outside download": self._DOWNLOAD + "      - run: gh release upload T out/x --repo o/r\n",
-            "gh notes file": self._DOWNLOAD + "      - run: gh release create T --repo o/r --notes-file docs/n.md\n",
+            "gh notes file": self._DOWNLOAD + "      - run: gh release create T --repo o/r --notes-file notes.txt\n",
             "gh substitution": self._DOWNLOAD + "      - run: gh release view \"$(cat VERSION)\" --repo o/r\n",
             "gh then make": self._DOWNLOAD + "      - run: gh release view T --repo o/r && make build\n",
             "gh after quoted semicolon": self._DOWNLOAD
