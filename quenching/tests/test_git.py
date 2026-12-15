@@ -1591,6 +1591,52 @@ class Audit(RepoCase):
         payload = _cq_json(self.repo, *self._reflog_args())
         self.assertTrue([x for x in payload["reflog"]["head"] if x.startswith("commit: task 2")])
 
+    def _amend_then(self, *steps):
+        _run(self.wt, "commit", "-q", "--amend", "-m", "amended", "--allow-empty")
+        for step in steps:
+            _run(self.wt, *step)
+
+    def _head_has(self, prefix):
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        return [x for x in head if x.startswith(prefix)]
+
+    def test_head_reflog_keeps_an_amend_when_branch_is_recreated_after_a_detach(self):
+        self._amend_then(("checkout", "-q", "--detach"), ("branch", "-D", "spec/1"),
+                         ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue(self._head_has("commit (amend)"))
+
+    def test_head_reflog_keeps_an_amend_when_branch_is_recreated_after_another_branch(self):
+        _run(self.wt, "branch", "other", "main")
+        self._amend_then(("checkout", "-q", "other"), ("branch", "-D", "spec/1"),
+                         ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue(self._head_has("commit (amend)"))
+
+    def test_head_reflog_keeps_a_reset_before_leaving_and_returning(self):
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self.assertTrue(self._head_has("reset"))
+
+    def test_head_reflog_filters_four_hundred_old_entries_but_shows_the_two_rewrites(self):
+        _run(self.wt, "checkout", "-q", "--orphan", "previous")
+        for n in range(200):
+            _run(self.wt, "commit", "-q", "--allow-empty", "-m", f"old {n}")
+        _run(self.wt, "commit", "-q", "--amend", "--allow-empty", "-m", "old amended")
+        for n in range(197):
+            _run(self.wt, "commit", "-q", "--allow-empty", "-m", f"older {n}")
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "-f", "spec/1")
+        payload = _cq_json(self.repo, *self._reflog_args())
+        head = payload["reflog"]["head"]
+        self.assertLess(len(json.dumps(head, separators=(",", ":"))), 5000)
+        self.assertTrue([x for x in head if x.startswith("commit (amend)")])
+        self.assertTrue([x for x in head if x.startswith("reset")])
+        self.assertTrue([x for x in head if x.startswith("checkout: moving")])
+        self.assertGreater(payload["reflog"]["headOmitted"], 390)
+        self.assertEqual(len(payload["rewrites"]["head"]), 2)
+        self.assertEqual(list(payload)[:3], ["ok", "errors", "complete"])
+
     def test_head_reflog_is_whole_without_a_switch(self):
         head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
         self.assertTrue([x for x in head if x.startswith("commit: task")])
