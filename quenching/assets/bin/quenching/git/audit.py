@@ -194,24 +194,67 @@ def _error(argv: tuple[str, ...], code: int, err: str) -> dict:
 
 
 def _reflog(cwd: str, ref: str, env: dict[str, str] | None = None,
-            errors: list[dict] | None = None, cache: dict | None = None) -> list[str]:
+            errors: list[dict] | None = None, cache: dict | None = None,
+            branch: str | None = None, omitted: list[int] | None = None) -> list[str]:
     """The reflog entries of `ref` that MOVED it, newest first. The check judges movement, not
     message: an entry whose sha equals the next older entry's moved nothing and is dropped whatever
     it says (`git merge --abort` logs `reset: moving to HEAD`); every other entry stays, and one
     with an empty message (`git update-ref` without `-m`) reads `(no reflog message) <old>..<new>`,
-    so a rewrite made silently is still seen. The oldest entry is the ref's creation and stays."""
+    so a rewrite made silently is still seen. The oldest entry is the ref's creation and stays.
+    With `branch`, the part older than the switch keeps only its amend, reset and rebase entries (see
+    `_slot_view`); the count of entries left out is appended to `omitted` when one is given."""
     entries = [(line.split(" ", 1) + [""])[:2]
                for line in _lines(cwd, "reflog", "show", "--format=%H %gs", ref, env=env, errors=errors,
                                   cache=cache)]
     if not entries and errors is not None:   # a live ref always has its creation entry: none means expired or never logged
         errors.append(_error(("reflog", "show", ref), 0, "reflog empty or expired: the ref's history is unknown, not clean"))
+    shown, forced = list(range(len(entries))), set()
+    if branch is not None:
+        # `ref` is `HEAD`: a slot is reused, so what precedes the last switch onto `branch` is another
+        # spec's history. The switch entry stays as the oldest anchor. No switch found, or one that
+        # discards the branch's own commits (a rewrite signal), keeps the whole reflog.
+        held = {line.split(" ", 1)[0] for line in
+                _lines(cwd, "reflog", "show", "--format=%H %gs", f"refs/heads/{branch}", env=env,
+                       cache=cache)}
+        since = _since_switch(entries, branch, held)
+        if len(since) < len(entries) and not _discarded_by_switch(cwd, entries, len(since), branch, env, errors):
+            shown, forced = _slot_view(entries, len(since))
     kept = []
-    for i, (sha, subject) in enumerate(entries):
-        older = entries[i + 1][0] if i + 1 < len(entries) else None
-        if older == sha:
+    for i in shown:
+        sha, subject = entries[i]
+        older = entries[i + 1][0] if i + 1 < len(entries) else None   # movement is judged on the raw reflog
+        if older == sha and i not in forced:
             continue
         kept.append(subject or f"(no reflog message) {(older or '')[:12]}..{sha[:12]}")
+    if omitted is not None:
+        omitted.append(len(entries) - len(kept) if branch is not None else 0)
     return kept
+
+
+_REWRITE_SUBJECT = re.compile(r"(commit \(amend\)|reset:|rebase)")
+
+
+def _slot_view(entries: list[list[str]], c: int) -> tuple[list[int], set[int]]:
+    """The `HEAD` entries of a reused slot, newest first, with the switch onto the branch at index `c`.
+    Everything up to the switch stays. Of the older part only the amend, reset and rebase entries that
+    MOVED `HEAD` (judged against the raw next entry) stay, each with the nearest older
+    `checkout: moving` entry (the branch it happened on); the rest is another spec's routine history.
+    Returns the indexes shown and the subset kept whatever its movement (the checkout entries)."""
+    keep: set[int] = set()
+    forced: set[int] = {c}                            # the switch is the anchor and stays
+    for j in range(c + 1, len(entries)):
+        sha, subject = entries[j]
+        if not _REWRITE_SUBJECT.match(subject):
+            continue
+        if j + 1 < len(entries) and entries[j + 1][0] == sha:
+            continue                                  # a reset that moved nothing
+        keep.add(j)
+        for k in range(j + 1, len(entries)):
+            if entries[k][1].startswith("checkout: moving"):
+                keep.add(k)
+                forced.add(k)
+                break
+    return list(range(c + 1)) + sorted(keep), forced
 
 
 def _since_switch(entries: list[list[str]], branch: str, held: set[str]) -> list[list[str]]:
@@ -225,6 +268,15 @@ def _since_switch(entries: list[list[str]], branch: str, held: set[str]) -> list
         if subject.startswith(want) and subject.endswith(f" to {branch}") and sha in held:
             return entries[:i]
     return entries
+
+
+def _on_branch(entries: list[list[str]], i: int, branch: str) -> bool:
+    """Whether the old-part rewrite at `i` happened on `branch`: the nearest older `checkout: moving`
+    entry moved onto it, or none precedes it (a worktree starts on its own branch)."""
+    for _sha, subject in entries[i + 1:]:
+        if subject.startswith("checkout: moving"):
+            return subject.endswith(f" to {branch}")
+    return True
 
 
 def _own_commits(entries: list[list[str]], branch: str) -> set[str]:
@@ -331,19 +383,21 @@ def _rewrites(cwd: str, ref: str, env: dict[str, str] | None = None,
     newer one. The verdict is the graph's, so a rewrite made with no message or a forged one
     (`update-ref -m "commit: tidy"`) is still listed. The oldest entry is the creation and has no
     older sha, so it is never one. Each item reads `<subject or (no reflog message)> <old>..<new>`.
-    With `branch`, `ref` is `HEAD` and only the moves since its last switch onto that branch count
-    (`_since_switch`): the switch itself moves `HEAD` between unrelated tips and is no rewrite of the work."""
+    With `branch`, `ref` is `HEAD` and the whole reflog counts, so an old amend, reset or rebase
+    stays; at or before the last switch onto that branch (`_since_switch`) only the amend, reset and
+    rebase entries count: the rest moves `HEAD` between unrelated tips and is no rewrite."""
     entries = [(line.split(" ", 1) + [""])[:2]
                for line in _lines(cwd, "reflog", "show", "--format=%H %gs", ref, env=env, cache=cache)]
+    boundary = len(entries)
+    discarded = ""
     if branch is not None:
         held = {line.split(" ", 1)[0] for line in
                 _lines(cwd, "reflog", "show", "--format=%H %gs", f"refs/heads/{branch}", env=env,
                        cache=cache)}
-        kept = _since_switch(entries, branch, held)
+        boundary = len(_since_switch(entries, branch, held))
         discarded = ""
-        if len(kept) < len(entries):
-            discarded = _discarded_by_switch(cwd, entries, len(kept), branch, env, errors)
-            entries = entries[:len(kept) + 1]          # the switch entry stays as the oldest anchor; the loop never lists it
+        if boundary < len(entries):
+            discarded = _discarded_by_switch(cwd, entries, boundary, branch, env, errors)
     found = []
     if branch is not None and discarded:
         found.append(discarded)
@@ -354,6 +408,11 @@ def _rewrites(cwd: str, ref: str, env: dict[str, str] | None = None,
         older = entries[i + 1][0]
         if older == sha:
             continue
+        if i >= boundary:
+            if not _REWRITE_SUBJECT.match(subject):
+                continue                          # the older part counts only its amend, reset and rebase entries
+            if not _on_branch(entries, i, branch):
+                continue                          # another spec's rewrite: history in `reflog.head`, no finding
         if batched is not None:
             if not batched[(older, sha)]:
                 found.append(f"{subject or '(no reflog message)'} {older[:12]}..{sha[:12]}")
@@ -1397,8 +1456,11 @@ def cmd_audit(args) -> int:
         if code > 1:                      # 1 is the answer "no"; anything above it is git failing
             errors.append(_error(("merge-base", "--is-ancestor"), code, err))
         ancestry[sha] = code == 0
+    head_omitted: list[int] = []
     payload = {
         "ok": True,
+        "errors": errors,                 # first on purpose: the MCP guard cuts from the end, and these
+        "complete": True,                 # two make the verifier fail closed (`complete` is set last)
         "worktree": worktree,
         "base": {"ref": args.base, "sha": base},
         "branch": {"ref": args.branch, "sha": tip},
@@ -1410,17 +1472,17 @@ def cmd_audit(args) -> int:
         "ancestry": ancestry,
         "grants": [],
         "reflog": {"branch": _reflog(worktree, f"refs/heads/{args.branch}", env, errors, cache),
-                   "head": _reflog(worktree, "HEAD", env, errors, cache)},
+                   "head": _reflog(worktree, "HEAD", env, errors, cache, branch=args.branch, omitted=head_omitted)},
         "rewrites": {"branch": _rewrites(worktree, f"refs/heads/{args.branch}", env, errors, cache=cache),
                      "head": _rewrites(worktree, "HEAD", env, errors, branch=args.branch, cache=cache)},
     }
+    payload["reflog"]["headOmitted"] = head_omitted[0] if head_omitted else 0
     payload["generated"] = _generated(worktree, base, tip, payload["changed"], env, errors, cache)
     payload["concluded"] = _concluded(worktree, base, tip, args.branch, payload["changed"], env, errors)
     payload["renamed"] = _renamed(worktree, base, tip, payload["changed"], env, errors)
     payload["grants"] = _grants(worktree, base, tip, payload["changed"], env, errors,
                                 set(payload["generated"]), cache)
     payload["lowered"] = _lowered(worktree, base, tip, env, errors, cache)
-    payload["errors"] = errors
     payload["complete"] = not errors
 
     lines = [f"worktree: {worktree}", f"branch: {args.branch} ({tip[:12]}) over {args.base}",
