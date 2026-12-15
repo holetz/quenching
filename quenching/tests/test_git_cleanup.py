@@ -141,6 +141,50 @@ class Assessment(RepoCase):
         self.assertIn("ignored-content-unrecognized",
                       next(w for w in emitted["worktrees"])["blockers"])
 
+    def test_a_hundred_and_fifty_rows_fit_the_mcp_budget_and_declare_what_is_missing(self):
+        from quenching.git.stale import COMPACT_BUDGET, DATE_SOURCE, _compact
+        from quenching.mcp.server import dump
+        tip = "a" * 40
+        rows = []
+        for n in range(138):
+            rows.append({"id": f"remote-branch:{n:012d}", "kind": "remote-branch",
+                         "scope": "remote", "ref": f"origin/plan/{n}-some-long-branch-name",
+                         "tip": tip, "tipDate": "2026-12-01T10:00:00-03:00",
+                         "dateSource": DATE_SOURCE, "status": "candidate", "reasons": ["merged"],
+                         "action": {"argv": ["git", "push", "origin", "--delete", f"plan/{n}"],
+                                    "cq": ["cq", "git", "prune", "--remote-branch", f"plan/{n}",
+                                           "--remote", "origin", "--expect-tip", tip]},
+                         "recommended": True})
+        for n in range(12):
+            rows.append({"id": f"worktree:{n:012d}", "kind": "worktree", "scope": "local",
+                         "ref": f"/work/slot-{n}", "tip": tip, "tipDate": None, "dateSource": None,
+                         "status": "preserved", "reasons": ["ignored-content-unrecognized"],
+                         "action": None, "recommended": False, "outsidePool": False,
+                         "harness": None,
+                         "ignored": {"regenerable": [f".venv/lib/m{i}" for i in range(50)],
+                                     "unrecognized": [f"notes-{n}.tmp"]}})
+        report = {"ok": True, "base": "develop", "staleBranches": [], "keptBranches": [],
+                  "remoteBranches": [], "orphanWorktrees": [], "unregisteredWorktrees": [],
+                  "worktrees": [], "heldSlots": [], "groups": [], "manifest": rows}
+        out = _compact(report)
+        self.assertEqual(len(rows), 150)
+        self.assertLessEqual(len(dump(out)), COMPACT_BUDGET)
+        self.assertFalse(out["manifestComplete"])
+        self.assertGreater(out["manifestMissing"], 0)
+        self.assertEqual(len(out["manifest"]) + out["manifestMissing"], 150)
+        worktrees = [e for e in out["manifest"] if e["kind"] == "worktree"]
+        self.assertEqual(len(worktrees), 12)
+        self.assertTrue(all(e["ignored"]["unrecognized"] for e in worktrees))
+        self.assertEqual(len(report["manifest"]), 150)
+
+    def test_a_manifest_that_fits_is_declared_complete(self):
+        from quenching.git.stale import _compact
+        out = _compact({"ok": True, "worktrees": [], "heldSlots": [], "groups": [],
+                        "manifest": []})
+        self.assertTrue(out["manifestComplete"])
+        self.assertEqual(out["manifestMissing"], 0)
+        self.assertEqual(out["omitted"], [])
+
     def test_top_dirs_counts_paths_under_each_top_level_entry(self):
         from quenching.git.stale import _top_dirs
         got = _top_dirs(["a/b/c", "a/d", "a/", "x.pyc", ".venv/"])

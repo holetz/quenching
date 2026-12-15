@@ -538,15 +538,70 @@ def _top_dirs(paths: list[str]) -> dict:
     return {"count": len(paths), "top": [{"path": k, "count": v} for k, v in ordered]}
 
 
+# The `--full` emission must fit the MCP guard (`mcp/server.py` MAX_CHARS, 60 000, counted on compact JSON);
+# 40 000 leaves the room the repository's growth in branches and slots takes.
+COMPACT_BUDGET = 40_000
+# Only these rows may be cut: a worktree or slot row carries the blockers and the unrecognized
+# ignored paths, so it is never cut.
+CUTTABLE_KINDS = ("remote-branch", "branch")
+
+
+def _size(payload: dict) -> int:
+    """The characters the MCP counts: compact JSON, no spaces."""
+    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+
+def _slim_entry(e: dict) -> dict:
+    """One manifest row without the per-row repetition: the date provenance moves to the top level,
+    and an empty or default field is omitted (absent means None, False or empty)."""
+    row = {k: v for k, v in e.items() if k != "dateSource"}
+    if "ignored" in row:
+        ign = row["ignored"]
+        slim = {}
+        if ign["regenerable"]:
+            slim["regenerable"] = _top_dirs(ign["regenerable"])
+        if ign["unrecognized"]:
+            slim["unrecognized"] = ign["unrecognized"]
+        row["ignored"] = slim
+    for key in ("harness", "outsidePool", "action"):
+        if not row.get(key):
+            row.pop(key, None)
+    return row
+
+
 def _compact(report: dict) -> dict:
-    """The `--full` emission: the regenerable content grouped, and `ignored` once, on the manifest
-    entry. `stale_report` stays complete, because `prune` decides on it."""
+    """The `--full` emission: the regenerable content grouped, `ignored` once on the manifest entry,
+    the date provenance once, and the whole under `COMPACT_BUDGET`. `stale_report` stays complete,
+    because `prune` decides on it. Over budget, the informative fields go first (each action's `argv`,
+    `heldSlots`, `worktrees`, `groups`), then the branch rows from the end of the
+    manifest; `omitted`, `manifestMissing` and `manifestComplete` say what is not there, so a cut
+    manifest is never read as complete. Worktree and slot rows, `unrecognized` and blockers are never cut."""
     out = dict(report)
     for key in ("worktrees", "heldSlots"):
         out[key] = [{k: v for k, v in row.items() if k != "ignored"} for row in report[key]]
-    out["manifest"] = [
-        {**e, "ignored": {**e["ignored"], "regenerable": _top_dirs(e["ignored"]["regenerable"])}}
-        if "ignored" in e else e for e in report["manifest"]]
+    out["groups"] = [{k: v for k, v in g.items() if k != "dateSource"} for g in report["groups"]]
+    out["dateSource"] = DATE_SOURCE
+    out["manifest"] = [_slim_entry(e) for e in report["manifest"]]
+    out["manifestMissing"], out["manifestComplete"], omitted = 0, True, []
+    if _size(out) > COMPACT_BUDGET:
+        for e in out["manifest"]:
+            if e.get("action"):
+                e["action"] = {"cq": e["action"]["cq"]}
+        omitted.append("action.argv")
+    for key in ("heldSlots", "worktrees", "groups"):
+        if _size(out) > COMPACT_BUDGET:
+            out[key] = []
+            omitted.append(key)
+    out["omitted"] = omitted
+    rows = out["manifest"]
+    while _size(out) > COMPACT_BUDGET:
+        cut = next((i for i in range(len(rows) - 1, -1, -1) if rows[i]["kind"] in CUTTABLE_KINDS),
+                   None)
+        if cut is None:
+            break
+        del rows[cut]
+        out["manifestMissing"] += 1
+        out["manifestComplete"] = False
     return out
 
 
