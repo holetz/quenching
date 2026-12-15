@@ -141,12 +141,12 @@ class Assessment(RepoCase):
         self.assertIn("ignored-content-unrecognized",
                       next(w for w in emitted["worktrees"])["blockers"])
 
-    def test_a_hundred_and_fifty_rows_fit_the_mcp_budget_and_declare_what_is_missing(self):
-        from quenching.git.stale import COMPACT_BUDGET, DATE_SOURCE, _compact
-        from quenching.mcp.server import dump
+    @staticmethod
+    def _synthetic_report(branches, worktrees, paths=50):
+        from quenching.git.stale import DATE_SOURCE
         tip = "a" * 40
         rows = []
-        for n in range(138):
+        for n in range(branches):
             rows.append({"id": f"remote-branch:{n:012d}", "kind": "remote-branch",
                          "scope": "remote", "ref": f"origin/plan/{n}-some-long-branch-name",
                          "tip": tip, "tipDate": "2026-12-01T10:00:00-03:00",
@@ -155,27 +155,75 @@ class Assessment(RepoCase):
                                     "cq": ["cq", "git", "prune", "--remote-branch", f"plan/{n}",
                                            "--remote", "origin", "--expect-tip", tip]},
                          "recommended": True})
-        for n in range(12):
+        for n in range(worktrees):
             rows.append({"id": f"worktree:{n:012d}", "kind": "worktree", "scope": "local",
                          "ref": f"/work/slot-{n}", "tip": tip, "tipDate": None, "dateSource": None,
                          "status": "preserved", "reasons": ["ignored-content-unrecognized"],
                          "action": None, "recommended": False, "outsidePool": False,
                          "harness": None,
-                         "ignored": {"regenerable": [f".venv/lib/m{i}" for i in range(50)],
-                                     "unrecognized": [f"notes-{n}.tmp"]}})
-        report = {"ok": True, "base": "develop", "staleBranches": [], "keptBranches": [],
-                  "remoteBranches": [], "orphanWorktrees": [], "unregisteredWorktrees": [],
-                  "worktrees": [], "heldSlots": [], "groups": [], "manifest": rows}
+                         "ignored": {"regenerable": [f".venv/lib/m{i}" for i in range(paths)],
+                                     "unrecognized": [f"notes-{n}-{i}.tmp" for i in range(paths)],
+                                     "workarea": [f".quenching/specs/{n}/f{i}" for i in range(3)]}})
+        return {"ok": True, "base": "develop", "staleBranches": [], "keptBranches": [],
+                "remoteBranches": [], "orphanWorktrees": [], "unregisteredWorktrees": [],
+                "worktrees": [{"path": "/w", "blockers": []}],
+                "heldSlots": [{"slot": 1, "path": "/s", "blockers": []}],
+                "groups": [{"kind": "x", "ids": ["a"]}], "manifest": rows}
+
+    def test_rows_that_fit_the_mcp_budget_keep_every_field_and_the_workarea(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        report = self._synthetic_report(88, 12, paths=2)
         out = _compact(report)
-        self.assertEqual(len(rows), 150)
+        self.assertEqual(len(report["manifest"]), 100)
         self.assertLessEqual(len(dump(out)), COMPACT_BUDGET)
-        self.assertFalse(out["manifestComplete"])
-        self.assertGreater(out["manifestMissing"], 0)
-        self.assertEqual(len(out["manifest"]) + out["manifestMissing"], 150)
+        self.assertFalse(out["overBudget"])
+        self.assertTrue(out["manifestComplete"])
+        self.assertEqual(out["omitted"], [])
+        self.assertTrue(out["worktrees"] and out["heldSlots"] and out["groups"])
         worktrees = [e for e in out["manifest"] if e["kind"] == "worktree"]
         self.assertEqual(len(worktrees), 12)
-        self.assertTrue(all(e["ignored"]["unrecognized"] for e in worktrees))
-        self.assertEqual(len(report["manifest"]), 150)
+        self.assertTrue(all(len(e["ignored"]["workarea"]) == 3 for e in worktrees))
+
+    def test_over_the_budget_the_cut_is_declared_and_workarea_stays_whole(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        report = self._synthetic_report(400, 12, paths=2)
+        out = _compact(report)
+        self.assertLessEqual(len(dump(out)), COMPACT_BUDGET)
+        self.assertFalse(out["overBudget"])
+        self.assertFalse(out["manifestComplete"])
+        self.assertGreater(out["manifestMissing"], 0)
+        self.assertEqual(len(out["manifest"]) + out["manifestMissing"], 412)
+        self.assertEqual(out["omitted"], ["action.argv", "heldSlots", "worktrees", "groups"])
+        self.assertEqual(out["worktrees"], [])
+        self.assertEqual(out["heldSlots"], [])
+        self.assertEqual(out["groups"], [])
+        worktrees = [e for e in out["manifest"] if e["kind"] == "worktree"]
+        self.assertEqual(len(worktrees), 12)
+        self.assertTrue(all(len(e["ignored"]["workarea"]) == 3 for e in worktrees))
+        self.assertEqual(len(report["manifest"]), 412)
+
+    def test_informative_fields_stay_when_the_whole_fits(self):
+        from quenching.git.stale import _compact
+        out = _compact(self._synthetic_report(10, 1, paths=2))
+        self.assertTrue(out["worktrees"] and out["heldSlots"] and out["groups"])
+        self.assertTrue(out["manifestComplete"])
+
+    def test_the_uncuttable_part_over_the_budget_is_emitted_whole_and_flagged(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        report = self._synthetic_report(5, 12, paths=400)
+        out = _compact(report)
+        self.assertGreater(len(dump(out)), COMPACT_BUDGET)
+        self.assertTrue(out["overBudget"])
+        worktrees = [e for e in out["manifest"] if e["kind"] == "worktree"]
+        self.assertEqual(len(worktrees), 12)
+        self.assertTrue(all(len(e["ignored"]["unrecognized"]) == 400 for e in worktrees))
+        self.assertTrue(all(len(e["ignored"]["workarea"]) == 3 for e in worktrees))
+        self.assertEqual(out["manifestMissing"], 5)
+        self.assertFalse(out["manifestComplete"])
+        self.assertEqual(out["omitted"], ["action.argv", "heldSlots", "worktrees", "groups"])
 
     def test_a_manifest_that_fits_is_declared_complete(self):
         from quenching.git.stale import _compact

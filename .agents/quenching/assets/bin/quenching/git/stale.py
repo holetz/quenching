@@ -539,8 +539,8 @@ def _top_dirs(paths: list[str]) -> dict:
 
 
 # The `--full` emission must fit the MCP guard (`mcp/server.py` MAX_CHARS, 60 000, counted on compact JSON);
-# 40 000 leaves the room the repository's growth in branches and slots takes.
-COMPACT_BUDGET = 40_000
+# 50 000 leaves 10 000 of room for the repository's growth in branches and slots.
+COMPACT_BUDGET = 50_000
 # Only these rows may be cut: a worktree or slot row carries the blockers and the unrecognized
 # ignored paths, so it is never cut.
 CUTTABLE_KINDS = ("remote-branch", "branch")
@@ -562,6 +562,8 @@ def _slim_entry(e: dict) -> dict:
             slim["regenerable"] = _top_dirs(ign["regenerable"])
         if ign["unrecognized"]:
             slim["unrecognized"] = ign["unrecognized"]
+        if ign.get("workarea"):
+            slim["workarea"] = ign["workarea"]
         row["ignored"] = slim
     for key in ("harness", "outsidePool", "action"):
         if not row.get(key):
@@ -575,7 +577,8 @@ def _compact(report: dict) -> dict:
     because `prune` decides on it. Over budget, the informative fields go first (each action's `argv`,
     `heldSlots`, `worktrees`, `groups`), then the branch rows from the end of the
     manifest; `omitted`, `manifestMissing` and `manifestComplete` say what is not there, so a cut
-    manifest is never read as complete. Worktree and slot rows, `unrecognized` and blockers are never cut."""
+    manifest is never read as complete. Worktree and slot rows, `unrecognized`, `workarea` and blockers
+    are never cut; when that part alone passes the budget it is emitted whole with `overBudget: true`."""
     out = dict(report)
     for key in ("worktrees", "heldSlots"):
         out[key] = [{k: v for k, v in row.items() if k != "ignored"} for row in report[key]]
@@ -602,6 +605,7 @@ def _compact(report: dict) -> dict:
         del rows[cut]
         out["manifestMissing"] += 1
         out["manifestComplete"] = False
+    out["overBudget"] = _size(out) > COMPACT_BUDGET
     return out
 
 
