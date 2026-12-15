@@ -27,7 +27,9 @@ prose.
 long-lived process keeps the store read, where each shell call starts a Python (0.58 s against
 0.024 s measured on `specs status`).
 
-### Citing a verb in a body: the tool, with named arguments
+**Two doors, one resolution.** With the server connected the call is the tool (§Citing a verb in a body); with no server, or a verb with no tool, it is the CLI (§The fallback: a session with no server, §Where a body still writes the CLI), launched from the payload the deploy installs (§Deploy mode: the target-local payload). Each of those is its own section below, loaded by name.
+
+## Citing a verb in a body: the tool, with named arguments
 
 The server publishes **one tool per pillar and class** — `<pillar>_read`, `<pillar>_write`,
 `<pillar>_external` — and the verb is its first argument. A body cites the verb **as the call it
@@ -61,7 +63,7 @@ has a tool, in a body the check enforces; `sk-mcp-unknown-tool` names a `<pillar
 published tool, a published tool whose first argument names no verb it serves, or a per-verb name
 (`` `git_state(` ``), with the grouped form to cite instead.
 
-### Where a body still writes the CLI
+## Where a body still writes the CLI
 
 1. **The verb has no tool**: the exceptions of `mcp/coverage.py` (`cq deploy`, `cq modules`,
    `cq specs migrate`, `cq specs export`, `cq specs serve`, `cq specs delegate`,
@@ -74,7 +76,7 @@ published tool, a published tool whose first argument names no verb it serves, o
    - **fallback** — the block documents the CLI synopsis itself, beside the tool it falls back
      from (a surface table such as `specs-develop/specs-surface.md`).
 
-### The fallback: a session with no server
+## The fallback: a session with no server
 
 With no `quenching` server, or a verb the server does not list, the call runs `cq` as below and
 **the run's report says so** — `MCP: fallback cq <pillar> <verb> — <no tool | no server>` — so a
@@ -101,7 +103,7 @@ The hand-written specs tools name their arguments apart from the CLI:
 
 An id is `X` or `--spec X` (`cq specs`), a branch `<branch>` or `--branch <branch>` (`cq git specs`); both forms count once if equal, a usage error if different.
 
-### Deploy mode: the target-local payload
+## Deploy mode: the target-local payload
 
 quenching reaches a repository only through `cq deploy`. The target carries the tool at
 `.agents/quenching/bin/cq`, and its command bodies call that literal target-local path; the
@@ -111,14 +113,14 @@ generated grant is `Bash(.agents/quenching/bin/cq:*)`. This is a **generated** c
 user's `PATH`. The reference `.agents/quenching/bin/cq components read` remains the same; the local payload carries the
 shared references under `.agents/quenching/references/`.
 
-### Modules: one `cq`, the fronts of the deployed modules
+## Modules: one `cq`, the fronts of the deployed modules
 
 The surface is cut into modules (`quenching-specs`, `quenching-align`, `quenching-design`, …), and
 `cq deploy --modules` decides which a target carries; the one `cq` reaches the packages of every
 **deployed** module. A front whose module is not deployed answers **exit 2** naming the module,
 never a traceback. `cq modules --json` lists every module with `enabled: true|false`.
 
-### Routing into another module
+## Routing into another module
 
 A route into a command of another module — a `Skill` call, an offer, a `Not for:` hand-off — runs
 only when that module is deployed. Read `cq modules --json` once, where the route is about to be
@@ -127,21 +129,21 @@ taken: an enabled owner gets the route as written; an absent one is reported as
 skipped and named in the report). Never invoke a `Skill` whose module is absent, and never
 manufacture the command it would have run.
 
-### Working on the quenching repository itself
+## Working on the quenching repository itself
 
 This repository deploys its own surface, so `.agents/quenching/bin/cq` runs the copy last deployed
 rather than the code being written. When editing this repository, run the checkout's own file
 explicitly — `python3 quenching/assets/bin/cq …` — as the author's check. That is a
 developer invocation, never something a command body or reference writes for a target.
 
-### `.agents/quenching` in the source
+## `.agents/quenching` in the source
 
 The source spells its own payload root `.agents/quenching`; `cq deploy` substitutes the
 target-local `.agents/quenching/` for it. **A shell has no such variable**: the same spelling
 reached any other way expands to nothing. Anything executable the payload ships locates itself
 from its own `__file__`, never from `.agents/quenching`.
 
-### Write the resolved path literally on every invocation
+## Write the resolved path literally on every invocation
 
 Never hold an interpreter plus a path in a shell variable and expand it as a command — zsh does not
 word-split scalars. Write `cq` on each call. **Chain several writes so a failure stops the run** —

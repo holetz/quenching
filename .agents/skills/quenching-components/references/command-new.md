@@ -43,7 +43,7 @@ Molds live at
 
 Resolve `.agents/quenching/bin/cq components` per
 [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
-§Resolving the tool §Write the resolved path literally on every invocation; branch on the
+§Resolving the tool §Citing a verb in a body §Write the resolved path literally on every invocation; branch on the
 **exit code** (0 ok · 1 findings · 2 refusal) and the `--json`, never on prose. Findings carry
 `sk-*` codes: an `error` is fixed, a `warn` is reported with its code.
 

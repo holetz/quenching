@@ -143,7 +143,7 @@ cited by absolute path from the skill surface and the golden fixtures, and `cq d
   body's *text* and is **empty in a shell**. This binds anything executable the surface ever ships.
 
 The order between the launcher and the entry point is
-`quenching/references/align/tool-resolution.md` §Resolving the tool.
+`quenching/references/align/tool-resolution.md` §Resolving the tool, §Deploy mode: the target-local payload and §`.agents/quenching` in the source.
 
 ## Code `cq` runs ships under `assets/`
 
