@@ -4,6 +4,7 @@ evidence in favour, and `cq git prune --slot` releases it against the approved t
 from __future__ import annotations
 
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -33,9 +34,10 @@ class ReclaimRepo(SlotRepo):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def held(self, spec="7", merged=True, own=True):
+    def held(self, spec="7", merged=True, own=True, recent=False):
         """A slot held under a quenching lock naming `spec`, with one commit merged (pushed to
-        origin/main) or not; `own=False` leaves the slot on the base tip with no commit."""
+        origin/main) or not; `own=False` leaves the slot on the base tip with no commit. The lock
+        is two hours old unless `recent`."""
         got = self.run_verb("acquire", branch=f"plan/{spec}-x")[1]
         path = got["path"]
         if own:
@@ -46,8 +48,11 @@ class ReclaimRepo(SlotRepo):
             _git(path, "push", "-q", "origin", "HEAD:main")
             _git(self.main, "fetch", "-q", "origin")
         _git(self.main, "worktree", "unlock", path)
-        _git(self.main, "worktree", "lock", "--reason",
-             slots.lock_reason(spec, "s1"), path)
+        reason = slots.lock_reason(spec, "s1")
+        if not recent:
+            old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)
+            reason = reason.rsplit(slots.SEP, 1)[0] + slots.SEP + old.strftime("%Y-%m-%dT%H:%M:%SZ")
+        _git(self.main, "worktree", "lock", "--reason", reason, path)
         return path
 
 
@@ -119,11 +124,12 @@ class ReleaseMovesTheWorkArea(ReclaimRepo):
 
 
 class Evidence(ReclaimRepo):
-    def evidence(self, path, phase="archive", processes=()):
+    def evidence(self, path, phase="archive", processes=(), claimed=frozenset(),
+                 readable=True):
         slot = next(s for s in slots.survey(self.main)["slots"] if s["path"] == path)
         with mock.patch.object(slots, "processes_in", return_value=processes):
             return slots.reclaim_evidence(self.main, slot, "origin", "main",
-                                          declared_regenerable({}), phase)
+                                          declared_regenerable({}), phase, claimed, readable)
 
     def test_every_fact_in_favour_makes_the_slot_eligible(self):
         path = self.held()
@@ -163,6 +169,31 @@ class Evidence(ReclaimRepo):
         got = self.evidence(path, phase="plans", processes=[])
         self.assertTrue(got["eligible"], got)
         self.assertEqual(got["blockers"], [])
+
+    def test_a_freshly_acquired_slot_is_not_a_parked_one(self):
+        path = self.held("9999", own=False, recent=True)
+        got = self.evidence(path, phase="approved", processes=[])
+        self.assertFalse(got["eligible"], got)
+        self.assertEqual(got["blockers"], ["holder-recent"])
+
+    def test_a_live_claim_keeps_the_slot_and_an_archived_holder_ignores_both(self):
+        path = self.held("8", own=False)
+        got = self.evidence(path, phase="approved", processes=[], claimed=frozenset({"8"}))
+        self.assertEqual(got["blockers"], ["holder-claimed"])
+        fresh = self.held("6", recent=True)
+        done = self.evidence(fresh, phase="archive", processes=[], claimed=frozenset({"6"}))
+        self.assertTrue(done["eligible"], done)
+
+    def test_unreadable_claims_keep_a_parked_slot_but_not_an_archived_one(self):
+        path = self.held("8", own=False)
+        got = self.evidence(path, phase="approved", processes=[], readable=False)
+        self.assertEqual(got["blockers"], ["claims-unreadable"])
+        done = self.evidence(self.held("6"), phase="archive", processes=[], readable=False)
+        self.assertTrue(done["eligible"], done)
+
+    def test_a_repository_without_remote_reads_its_claims(self):
+        from quenching.specs import claims
+        self.assertTrue(claims.snapshot(self.main, "no-such-remote")["available"])
 
     def test_a_parked_holder_keeps_a_slot_that_is_dirty_unmerged_or_unknown(self):
         path = self.held("8", own=False)
@@ -205,6 +236,29 @@ class StaleReportsHeldSlots(ReclaimRepo):
         self.assertEqual(rows[parked]["status"], "candidate")
         self.assertEqual(rows[parked]["reasons"], ["parked-holder"])
         self.assertEqual(rows[done]["reasons"], ["archived-holder"])
+
+    def test_a_parked_holder_with_a_live_claim_is_preserved(self):
+        parked = os.path.realpath(self.held("5", own=False))
+        from quenching.specs import claims
+        snap = {"available": True, "scope": "remote", "me": "m", "at": claims.now(),
+                "leases": {"5": {"holder": "m:s", "expires": "2999-01-01T00:00:00Z"}}}
+        with mock.patch.object(claims, "snapshot", return_value=snap):
+            report = self.report({"5": "approved"})
+        row = next(e for e in report["manifest"] if e["ref"] == parked)
+        self.assertEqual(row["status"], "preserved")
+        self.assertEqual(row["reasons"], ["holder-claimed"])
+
+    def test_a_parked_holder_with_unreadable_claims_is_preserved_and_readable_ones_free_it(self):
+        parked = os.path.realpath(self.held("5", own=False))
+        from quenching.specs import claims
+        snap = {"available": False, "scope": None, "me": "", "at": claims.now(), "leases": {}}
+        with mock.patch.object(claims, "snapshot", return_value=snap):
+            report = self.report({"5": "approved"})
+        row = next(e for e in report["manifest"] if e["ref"] == parked)
+        self.assertEqual(row["status"], "preserved")
+        self.assertEqual(row["reasons"], ["claims-unreadable"])
+        again = next(e for e in self.report({"5": "approved"})["manifest"] if e["ref"] == parked)
+        self.assertEqual(again["status"], "candidate")
 
     def test_an_archived_holder_is_a_slot_candidate_and_a_live_one_is_preserved(self):
         done = os.path.realpath(self.held("7"))
