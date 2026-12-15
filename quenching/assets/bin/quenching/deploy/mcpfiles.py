@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 
 from quenching.common import access
 from quenching.common.jsonc import jsonc_loads
@@ -36,6 +37,10 @@ _PROBE = "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
 WORKTREE_TOOL = "worktree_create"
 SUBAGENT_DEPTH = 4
 _TABLE = re.compile(r"^\s*\[+\s*([^\]]*?)\s*\]+\s*(#.*)?$")
+# Keys an earlier deploy wrote into the entry and this one no longer does: dropped on the next
+# write. Every other key of the entry is the user's and survives (`enabled` is only defaulted).
+RETIRED: dict[str, tuple[str, ...]] = {CLAUDE: (), CODEX: (), OPENCODE: ()}
+_KEY = re.compile(r"""^\s*(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=""")
 
 
 def _runs(prefix: tuple[str, ...]) -> bool:
@@ -296,13 +301,23 @@ def _opencode_strip(document: dict, extras: dict) -> None:
 
 
 def _json_merge(text: str | None, section: str, entry: dict, schema: bool,
-                extras: dict | None = None) -> str | None:
+                extras: dict | None = None, rel: str = CLAUDE, defaults: tuple[str, ...] = ()) -> str | None:
+    """The entry's own keys are written over the user's entry, the rest of it is kept: a key in
+    `defaults` is only set when absent, so what the user turned off stays off."""
     document = _load(text, section)
     if document is None:
         return None
     if schema:
         document.setdefault("$schema", "https://opencode.ai/config.json")
-    document.setdefault(section, {})[NAME] = entry
+    servers = document.setdefault(section, {})
+    held = servers.get(NAME)
+    merged_entry = held if isinstance(held, dict) else {}
+    for key, value in entry.items():
+        if key not in defaults or key not in merged_entry:
+            merged_entry[key] = value
+    for key in RETIRED.get(rel, ()):
+        merged_entry.pop(key, None)
+    servers[NAME] = merged_entry
     if extras and not _opencode_extras(document, extras):
         return None
     return _dump(document)
@@ -414,24 +429,114 @@ def _toml_string(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def toml_merge(text: str | None, argv: list[str]) -> str:
-    """`text` with the `[mcp_servers.quenching]` table written in place, or appended."""
-    block = [f"[mcp_servers.{NAME}]", f"command = {_toml_string(argv[0])}",
-             "args = [" + ", ".join(_toml_string(part) for part in argv[1:]) + "]"]
+def _value_end(lines: list[str], index: int) -> int:
+    """The line after the value that starts at `index`: a multi-line array or inline table runs
+    until its brackets close (strings and comments do not count)."""
+    depth = 0
+    for at in range(index, len(lines)):
+        quote = ""
+        for char in lines[at].split("=", 1)[1] if at == index else lines[at]:
+            if quote:
+                quote = "" if char == quote else quote
+            elif char in "\"'":
+                quote = char
+            elif char == "#":
+                break
+            elif char in "[{":
+                depth += 1
+            elif char in "]}":
+                depth -= 1
+        if depth <= 0:
+            return at + 1
+    return len(lines)
+
+
+def _entry_of(text: str) -> dict | None:
+    try:
+        entry = tomllib.loads(text).get("mcp_servers", {}).get(NAME)
+    except tomllib.TOMLDecodeError:
+        return None
+    return entry if isinstance(entry, dict) else {}
+
+
+def _toml_ok(text: str | None) -> bool:
+    try:
+        tomllib.loads(text or "")
+    except tomllib.TOMLDecodeError:
+        return False
+    return True
+
+
+def _root_header(lines: list[str], start: int, end: int) -> int | None:
+    for index in range(start, end):
+        match = _TABLE.match(lines[index])
+        if match and not lines[index].lstrip().startswith("[["):
+            if match.group(1).replace('"', "").replace("'", "").replace(" ", "") == f"mcp_servers.{NAME}":
+                return index
+    return None
+
+
+def _write_keys(lines: list[str], header: int, stop: int, owned: dict[str, str],
+                values: dict[str, object]) -> list[str]:
+    """The table body `lines[header+1:stop]` with each owned key set to its wanted value, a key
+    that already parses to it left as written, a retired key dropped and every other line kept."""
+    body = lines[header + 1:stop]
+    out: list[str] = []
+    seen: set[str] = set()
+    index = 0
+    while index < len(body):
+        match = _KEY.match(body[index])
+        key = next((g for g in match.groups() if g is not None), None) if match else None
+        if key not in owned and key not in RETIRED[CODEX]:
+            out.append(body[index])
+            index += 1
+            continue
+        last = _value_end(body, index)
+        if key in owned and key not in seen:
+            seen.add(key)
+            held = _entry_of("\n".join(["[mcp_servers.quenching]", *body[index:last]])) or {}
+            out.extend(body[index:last] if held.get(key) == values[key] else [owned[key]])
+        index = last
+    missing = [owned[key] for key in owned if key not in seen]
+    return [*missing, *out]
+
+
+def toml_merge(text: str | None, argv: list[str]) -> str | None:
+    """`text` with `command` and `args` of `[mcp_servers.quenching]` written in place, or the table
+    appended; every other key, subtable, comment and server stays. None when the file does not
+    parse, or when the quenching entry is spelled in a form this merge cannot edit in place."""
+    if not _toml_ok(text):
+        return None
+    owned = {"command": f"command = {_toml_string(argv[0])}",
+             "args": "args = [" + ", ".join(_toml_string(part) for part in argv[1:]) + "]"}
+    values = {"command": argv[0], "args": list(argv[1:])}
     lines = (text or "").splitlines()
     span = _block_ends(lines)
     if span is None:
         kept = lines
         if kept and kept[-1].strip():
             kept = [*kept, ""]
-        return "\n".join([*kept, *block]) + "\n"
-    start, end = span
-    tail = lines[end:]
-    spacer = [""] if tail and tail[0].strip() else []
-    return "\n".join([*lines[:start], *block, *spacer, *tail]) + "\n"
+        result = "\n".join([*kept, f"[mcp_servers.{NAME}]", *owned.values()]) + "\n"
+    else:
+        start, end = span
+        header = _root_header(lines, start, end)
+        if header is None:
+            lines = [*lines[:start], f"[mcp_servers.{NAME}]", *lines[start:]]
+            end += 1
+            header = start
+        stop = next((i for i in range(header + 1, end) if _TABLE.match(lines[i])), end)
+        body = _write_keys(lines, header, stop, owned, values)
+        lines = [*lines[:header + 1], *body, *lines[stop:]]
+        result = "\n".join(lines) + "\n"
+    entry = _entry_of(result)
+    if entry is None or entry.get("command") != values["command"] or entry.get("args") != values["args"]:
+        return None
+    return result
 
 
-def toml_remove(text: str | None) -> str:
+def toml_remove(text: str | None) -> str | None:
+    if not _toml_ok(text):
+        return None
     lines = (text or "").splitlines()
     span = _block_ends(lines)
     if span is not None:
@@ -465,9 +570,10 @@ def merged(rel: str, text: str | None, argv: list[str], extras: dict | None = No
         # `legacy` opens on `initialize`, which `cq mcp` serves: under `auto` OpenCode 2.2 probes
         # the 2026-07-28 revision first, and a late answer fails the connection outright.
         entry = {"type": "local", "command": list(argv), "enabled": True, "protocol": "legacy"}
-        return _json_merge(text, "mcp", entry, schema=True, extras=extras)
+        return _json_merge(text, "mcp", entry, schema=True, extras=extras, rel=rel,
+                           defaults=("enabled",))
     return _json_merge(text, "mcpServers", {"type": "stdio", "command": claude_command(argv),
-                                            "args": list(argv[1:])}, False)
+                                            "args": list(argv[1:])}, False, rel=rel)
 
 
 def removed(rel: str, text: str | None, extras: dict | None = None) -> str | None:

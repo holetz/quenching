@@ -244,9 +244,18 @@ tool the mount hides keeps its shell grant, so a pillar outside the mount never 
 
 **The files stay the user's: merged, never owned.** Like `.claude/settings.json`, they are not in the
 manifest's `files`; the manifest records `mcp` and `mcpFiles`, and only the `quenching` entry is the
-deploy's. JSON keeps every other key and entry (`$schema` is added to `opencode.json` only when
-absent); TOML swaps only the `[mcp_servers.quenching]` table, up to its last line of content (a comment or blank line after it stays). A file that is not a JSON object (a
-JSONC `opencode.json`, say) is left untouched and reported as a warning. `--check` reports a merge
+deploy's, and inside it only the deploy's own keys: `type`, `command`, `args` (`.mcp.json`), `type`,
+`command`, `protocol` (`opencode.json`) and `command`, `args` (`.codex/config.toml`) are written over
+whatever the entry holds; every other key the user added (`env`, `timeout`, subtables, comments,
+quoted keys, inline tables) stays, and `--check` accepts it. `enabled` in `opencode.json` is only
+defaulted to `true` when absent: a server the user turned off stays off. A key an earlier deploy
+wrote and this one no longer does (`RETIRED` in `deploy/mcpfiles.py`) is dropped on the next write.
+JSON keeps every other key and entry (`$schema` is added to `opencode.json` only when absent); TOML
+edits the owned lines of `[mcp_servers.quenching]` in place and keeps its other lines and subtables.
+`--remove` takes the whole entry, the user's keys in it included. A file that is not a JSON object
+(a JSONC `opencode.json`, say) or not valid TOML, or an entry spelled in a form the TOML merge
+cannot edit in place (an inline `quenching = {…}` or dotted keys), is left untouched and reported
+as a warning. `--check` reports a merge
 that would change a file as `mcp` drift; selecting fewer harnesses, or `--remove`, takes the entry
 out of the files it left and deletes a file only when nothing else remains in it.
 
