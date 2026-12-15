@@ -468,6 +468,63 @@ def _tests_citing_source(tests: _Tests, targets: set[str]) -> set[str]:
     return found
 
 
+CITED_TREES = ("docs/", "scripts/", ".github/")
+
+
+def _is_cited_path(path: str) -> bool:
+    """A path a test may read as text: a doc, a script or a workflow."""
+    return path.startswith(CITED_TREES)
+
+
+def _path_targets(path: str) -> tuple[str, ...]:
+    """What a test may cite to read `path`: the file, or a directory above it.
+
+    The tree root alone is left out: a test naming `docs/` as a whole is a sweep, which the rules
+    already cover.
+    """
+    parts = path.split("/")
+    return tuple("/".join(parts[:end]) for end in range(len(parts), 1, -1))
+
+
+def _path_tokens(tree: ast.AST) -> set[str]:
+    """Every path-like token a module's literals name, as a string or a `pathlib` chain."""
+    tokens: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.BinOp, ast.Constant)):
+            continue
+        chain = _literal_chain(node)
+        joined = "/".join(segment.strip("/") if segment is not None else "\0" for segment in chain)
+        for run in joined.split("\0"):
+            tokens.update(token.lstrip("/").rstrip("/.") for token in _PATH_TOKEN.findall(run))
+    return tokens
+
+
+def _names_target(tokens: set[str], targets: tuple[str, ...]) -> bool:
+    return any(token == target or token.endswith("/" + target)
+               for token in tokens for target in targets)
+
+
+def _tests_citing_paths(tests: _Tests, wanted: dict[str, tuple[str, ...]]) -> set[str]:
+    """Every test whose literals name a changed path, as a string or a `pathlib` chain.
+
+    This only ADDS tests to the rule's selection; it never decides that nothing is selected. Every
+    module is parsed, so one that does not parse still fails open; only the walk is skipped for a
+    text that names no leaf of any target.
+    """
+    if not wanted:
+        return set()
+    leaves = {target.rsplit("/", 1)[-1] for targets in wanted.values() for target in targets}
+    found: set[str] = set()
+    for path in tests.paths:
+        tree = tests.tree(path)
+        if not any(leaf in tests.text(path) for leaf in leaves):
+            continue
+        tokens = _path_tokens(tree)
+        if any(_names_target(tokens, targets) for targets in wanted.values()):
+            found.add(tests.name(path))
+    return found
+
+
 def _rule_for(path: str) -> Rule | None:
     for rule in RULES:
         if any(_covers(path, prefix) for prefix in rule.prefixes):
@@ -526,6 +583,7 @@ def select(root: pathlib.Path, base: str | None = None,
     covered = 0
     needles: set[str] = set()
     targets: set[str] = set()
+    wanted: dict[str, tuple[str, ...]] = {}
     for path in changed:
         if any(_covers(path, prefix) for prefix in GLOBAL):
             return Selection(base, changed, (), (f"fail-open: {path} is global",), True)
@@ -560,6 +618,8 @@ def select(root: pathlib.Path, base: str | None = None,
             modules.add(module)
         needles.update(_prose_needles(path))
         targets.update(_source_targets(path))
+        if _is_cited_path(path):
+            wanted[path] = _path_targets(path)
         covered += 1
 
     if not covered:
@@ -573,11 +633,14 @@ def select(root: pathlib.Path, base: str | None = None,
     try:
         cited = _tests_citing(tests, needles)
         reading = _tests_citing_source(tests, targets)
+        named = _tests_citing_paths(tests, wanted)
     except _TestUnreadable as exc:
         return Selection(base, changed, (), (f"fail-open: {exc}",), True)
     selected.update(cited, reading)
+    selected.update(named)
     reasons.extend(f"{test} cites a changed prose file" for test in sorted(cited))
     reasons.extend(f"{test} cites a changed source file" for test in sorted(reading))
+    reasons.extend(f"{test} cites a changed file" for test in sorted(named))
     if not selected:
         return Selection(base, changed, (), (f"fail-open: {changed[0]} selected no test",), True)
     return Selection(base, changed, _reduce(list(selected)), tuple(dict.fromkeys(reasons)), False)
