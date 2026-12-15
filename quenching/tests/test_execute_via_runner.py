@@ -40,7 +40,11 @@ class ExecuteViaRunnerTests(unittest.TestCase):
         self.assertIn("spec-runner", flat)
         self.assertIn("`Task`", flat)
         self.assertIn("1,500 characters", flat)
-        self.assertIn('quenching/agents/spec-runner.md, section "Return format"', flat)
+        self.assertIn('Return format: agents/spec-runner.md, section "Return format"', flat)
+        self.assertNotIn("quenching/agents/", flat)
+        self.assertIn("pass `model` explicitly", flat)
+        self.assertIn("`opus` on `high` or `xhigh`", flat)
+        self.assertIn("Branch: <only when this run's input asked for a plain branch", flat)
         self.assertIn("No git stash, checkout or reset", flat)
         self.assertIn("never carries the word `autonomous` or `conclude`", flat)
 
