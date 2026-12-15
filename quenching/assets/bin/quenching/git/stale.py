@@ -328,6 +328,7 @@ def _assess_held_slots(cwd: str, base: str, remote: str) -> list[dict]:
     """Every held slot with the evidence that would let it go (`slots.reclaim_evidence`): the
     holder spec's phase is read in one batch from the spec backend."""
     from quenching.git import slots as slot_pool
+    from quenching.specs import claims
 
     held = [s for s in slot_pool.survey(cwd)["slots"]
             if s["state"] == "held" and os.path.isdir(s["path"])]
@@ -336,7 +337,9 @@ def _assess_held_slots(cwd: str, base: str, remote: str) -> list[dict]:
     rules = declared_regenerable(load_config(cwd))
     specs = [(s["holder"] or {}).get("spec") or "" for s in held]
     phases = slot_pool.spec_phases(cwd, sorted({i for i in specs if i.isdigit()}))
-    return [slot_pool.reclaim_evidence(cwd, s, remote, base, rules, phases.get(spec))
+    snap = claims.snapshot(cwd, remote)
+    claimed = frozenset(i for i in snap["leases"] if (claims.reading(snap, i) or {}).get("live"))
+    return [slot_pool.reclaim_evidence(cwd, s, remote, base, rules, phases.get(spec), claimed)
             for s, spec in zip(held, specs)]
 
 
