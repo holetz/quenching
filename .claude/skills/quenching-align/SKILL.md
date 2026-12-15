@@ -93,10 +93,10 @@ inside one, probe only that front and mark the others skipped by scope.
   `conformant: true` and `bridge --check` exit 0. Also run `components_read(verb="status")` and
   keep each `sk-unused` of `usage.unused` (a skill no session invoked in the window and no body
   cites): it is info, a decision for the human, and never breaks conformant.
-- **`ops`** — read `.agents/quenching.json` (legacy: `.agents/quenching.json`)
+- **`ops`** — read `.agents/quenching.json` (legacy: `.claude/quenching.json`)
   for `ops.opsRoot`; when absent, inspect only
   `scripts/`, `tools/`, `bin/` and `script/` for an executable entry point.
-- **`proof`** — read `.agents/quenching.json` (legacy: `.agents/quenching.json`)
+- **`proof`** — read `.agents/quenching.json` (legacy: `.claude/quenching.json`)
   for `proof.proofRoot`; when absent, inspect only
   `tests/` and `test/` for a test module.
 - **`toolchain`** — run `toolchain_read(verb="doctor")`; use its applicability signal and recognized

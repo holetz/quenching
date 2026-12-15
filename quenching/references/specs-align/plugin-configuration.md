@@ -1,6 +1,6 @@
 # `.agents/quenching.json` — the envelope and recognised namespaces
 
-The specs front's own copy of what `.agents/quenching.json` recognises, with `.agents/quenching.json`
+The specs front's own copy of what `.agents/quenching.json` recognises, with `.claude/quenching.json`
 read as legacy while it exists — the root metadata and
 namespaced declarations `specs_read(verb="config")` reads, their defaults, and the refusals a malformed value
 earns. Specs live on the `quenching` branch: the file selects that store and configures the tracker card

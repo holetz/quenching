@@ -51,7 +51,7 @@ knowledge/                     # OKF bundle root
 | `external/` | `external` | `tools/`·`libraries/`·`regulations/` |
 | `external/regulations/` (extracts) | `sidecar` | one per binary |
 
-Reserved `index.md` carries **no** `type`; `AGENTS.md` (and legacy `AGENTS.md`) is exempt. `log.md` is
+Reserved `index.md` carries **no** `type`; `AGENTS.md` (and legacy `CLAUDE.md`) is exempt. `log.md` is
 reserved too but **retired** — the tree above no longer grows one, and nothing checks one that
 survived an earlier alignment. The v0.2 `Attested Computation` type lives under `concepts/` (or a
 subject subfolder of it) and is the one fixed type outside the per-home table, because a

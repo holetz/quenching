@@ -15,7 +15,7 @@ any of them.
 <!-- rules -->
 
 A target declares its directives for the texts this pillar writes in `.agents/quenching.json`
-(or the legacy `.agents/quenching.json` while it exists), under `gitConventions` — one sub-key per
+(or the legacy `.claude/quenching.json` while it exists), under `gitConventions` — one sub-key per
 artifact:
 
 ```json
