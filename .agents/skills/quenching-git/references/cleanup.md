@@ -18,8 +18,7 @@ The `full` emission fits the MCP guard (40 000 compact characters): `dateSource`
 does not fit the informative fields go first — `omitted` lists them (`action.argv`, `heldSlots`, `worktrees`, `groups`; an omitted
 `groups` means grouping the candidates yourself from the manifest rows), then `branch` and `remote-branch` rows from the end of the
 `manifest`. **`manifestComplete: false` means `manifestMissing` rows are not in hand**: say how many, offer for pruning only the rows
-shown, never read the manifest as the complete list, and tell the human a fresh run with fewer stale branches (or `cq git stale --full`
-in the terminal) shows the rest. Worktree and slot rows, `unrecognized` paths and blockers are never cut.
+shown, never read the manifest as the complete list, and tell the human that pruning what is shown and running cleanup again shows the rest. Worktree and slot rows, `unrecognized` paths and blockers are never cut.
 The report contains local `staleBranches` (removable), `keptBranches` (staying, with reasons), fetched `remoteBranches` from `<remote>`, registered
 `orphanWorktrees`, assessed `worktrees`, the `manifest` and its `groups`, and unregistered `unregisteredWorktrees` siblings with their path, branch and
 size. A branch is removable only when merged into both the base and the fetched `remoteBase`
