@@ -203,6 +203,21 @@ class Assessment(RepoCase):
         self.assertEqual(len(worktrees), 12)
         self.assertTrue(all(len(e["ignored"]["workarea"]) == 3 for e in worktrees))
         self.assertEqual(len(report["manifest"]), 412)
+        source = {row["id"]: row for row in report["manifest"]}
+        self.assertEqual(len({e["id"] for e in out["manifest"]}), len(out["manifest"]))
+        for e in out["manifest"]:
+            want = source[e["id"]]
+            self.assertEqual(e["reasons"], want["reasons"])
+            self.assertTrue(want["reasons"])
+            if want["kind"] == "worktree":
+                self.assertTrue(want["ignored"]["unrecognized"])
+                self.assertEqual(e["ignored"]["unrecognized"], want["ignored"]["unrecognized"])
+                self.assertEqual(e["ignored"]["workarea"], want["ignored"]["workarea"])
+                self.assertNotIn("action", e)
+            else:
+                self.assertTrue(want["action"]["cq"])
+                self.assertEqual(e["action"], {"cq": want["action"]["cq"]})
+                self.assertNotIn("ignored", e)
 
     def test_informative_fields_stay_when_the_whole_fits(self):
         from quenching.git.stale import _compact
