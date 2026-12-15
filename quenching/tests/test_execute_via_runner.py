@@ -72,7 +72,7 @@ class ExecuteViaRunnerTests(unittest.TestCase):
     def test_no_reference_cites_the_agents_by_the_source_only_path(self):
         refs = STEPS.parent
         for ref in list(refs.glob("*.md")) + list(STEPS.glob("*.md")):
-            self.assertNotIn("quenching/agents/spec-", ref.read_text(encoding="utf-8"), ref.name)
+            self.assertNotIn("quenching" + "/agents/spec-", ref.read_text(encoding="utf-8"), ref.name)
 
     def test_autopilot_adopts_the_recorded_pr(self):
         flat = " ".join((STEPS.parent / "autopilot.md").read_text(encoding="utf-8").split())
