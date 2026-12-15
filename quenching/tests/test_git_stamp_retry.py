@@ -53,6 +53,28 @@ class StampRetry(unittest.TestCase):
         result, calls, _ = _run([STALE, once])
         self.assertEqual((result["ok"], calls, result["value"]), (True, 2, {"number": "7"}))
 
+    def test_a_merge_record_with_this_pr_after_a_stale_refusal_is_accepted(self):
+        once = {"ok": False, "code": "sp-record-write-once", "current": {"pr": "7"},
+                "message": "already set"}
+        spec = {"frontmatter": {}, "id": 1}
+        with mock.patch.object(pull, "open_backend", return_value=(object(), None)), \
+                mock.patch.object(pull, "read_one", return_value=(spec, None)):
+            result, calls, _ = _run(
+                [STALE, once],
+                stamp=lambda s, n, u: pull._stamp_merge(s, n, u, subject="Merge pull request 7 from o/x"))
+        self.assertEqual((result["ok"], calls, result["value"]), (True, 2, {"pr": "7"}))
+
+    def test_a_merge_record_of_another_pr_is_a_failure(self):
+        once = {"ok": False, "code": "sp-record-write-once", "current": {"pr": "9"},
+                "message": "already set"}
+        spec = {"frontmatter": {}, "id": 1}
+        with mock.patch.object(pull, "open_backend", return_value=(object(), None)), \
+                mock.patch.object(pull, "read_one", return_value=(spec, None)):
+            result, _, _ = _run(
+                [STALE, once],
+                stamp=lambda s, n, u: pull._stamp_merge(s, n, u, subject="Merge pull request 7 from o/x"))
+        self.assertFalse(result["ok"])
+
     def test_a_write_once_record_of_another_pr_is_a_failure(self):
         once = {"ok": False, "code": "sp-record-write-once", "current": {"number": "9"},
                 "message": "already set"}
