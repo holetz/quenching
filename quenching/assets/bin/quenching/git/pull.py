@@ -229,7 +229,7 @@ def _stamp_merge(spec: str, number: int, url: str, subject: str | None = None) -
             subject = f"Merge pull request {number} from {owner}/{head[1]}"
         ns = SimpleNamespace(spec=spec, name="merge", json=True, set=[
             "strategy=merge-commit", f"subject={subject}", f"pr={number}"])
-        code = _record_retrying(ns, quiet, number=number)
+        code = _record_retrying(ns, quiet, number=number, key="pr")
     except Exception as e:  # the PR is merged already: a stamp that blew up is reported, not raised
         return {"ok": False, "message": str(e)}
     if code != 0:
@@ -366,14 +366,15 @@ STALE_TRIES = 3
 STALE_PAUSE_S = 1
 
 
-def _record_retrying(ns, quiet: "_Quiet", *, number: int | None = None) -> int:
+def _record_retrying(ns, quiet: "_Quiet", *, number: int | None = None, key: str = "number") -> int:
     """Run `cmd_record`, re-reading and reapplying it when the write was refused as stale.
 
     Opening or merging a PR that cites the issue changes its `updated_at` asynchronously,
     between the read `cmd_record` makes and the revision check of the write: a race of the
     caller's own making, so it is repeated `STALE_TRIES` times, `STALE_PAUSE_S` apart. Any other
     refusal propagates at once. After a stale refusal, a write-once record already holding this
-    PR's `number` is the earlier attempt having landed: accepted, never rewritten."""
+    PR under `key` (the field the record being written carries: `number` for `pr`, `pr` for
+    `merge`) is the earlier attempt having landed: accepted, never rewritten."""
     root = find_repo_root(os.getcwd())
     for attempt in range(STALE_TRIES):
         try:
@@ -386,7 +387,7 @@ def _record_retrying(ns, quiet: "_Quiet", *, number: int | None = None) -> int:
         current = quiet.seen.get("current")
         if (code != 0 and attempt and number is not None
                 and quiet.seen.get("code") == "sp-record-write-once"
-                and isinstance(current, dict) and str(current.get("number")) == str(number)):
+                and isinstance(current, dict) and str(current.get(key)) == str(number)):
             quiet.seen = {"ok": True, "value": current}
             return 0
         return code
