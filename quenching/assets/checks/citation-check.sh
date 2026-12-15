@@ -509,6 +509,7 @@ sys.exit(1 if bad else 0)
   # Section addresses are claims too.  Keep this as a separate probe so the path and command
   # counters above remain comparable with the historical half-2 output.
   python3 - "$REPO" <<'PY'
+import functools
 import os
 import posixpath
 import re
@@ -713,17 +714,24 @@ def resolve_address(address, headings):
     return False
 
 
+_NUMBERED_RE = re.compile(r"^\d+[a-z]?\.\s+")
+
+
+@functools.lru_cache(maxsize=None)
+def heading_forms(heading):
+    # The forms a heading answers to: itself and its title without the number. Derived once per
+    # distinct heading, not once per candidate prefix tried against it.
+    title = _NUMBERED_RE.sub("", heading)
+    return (heading,) if title == heading else (heading, title)
+
+
 def heading_matches(key, headings):
     exact = [heading for heading in headings if heading == key]
     if exact:
         return exact
     matches = []
     for heading in headings:
-        forms = [heading]
-        title = re.sub(r"^\d+[a-z]?\.\s+", "", heading)
-        if title != heading:
-            forms.append(title)
-        if any(form == key or form.startswith(key) for form in forms):
+        if any(form == key or form.startswith(key) for form in heading_forms(heading)):
             matches.append(heading)
     return matches
 

@@ -7,15 +7,16 @@ A sub-agent never loads this file (it holds no `Task`, and a runner that delegat
 
 **1. Settle `approved`, then launch one `spec-runner`.** `approved` unset in `specs_read(verb="status", spec=<id>)` →
 settle it here first, per [step 3](.agents/skills/quenching-specs/references/specs-execute/step-3-settle-the-approval.md):
-the runner never stamps it, and a spawn that only returns `blocked` is wasted. Launch with `Task`, for the resolved id, and nothing else in the same call.
+the runner never stamps it, and a spawn that only returns `blocked` is wasted. Launch with `Task`, for the resolved id, and nothing else in the same call; pass `model` explicitly, by the route of `spec-orchestrator.md` step 2 (`complexity` from `records.priority.complexity`: `opus` on `high` or `xhigh`, else `sonnet`), never the runner's frontmatter default.
 The prompt is a **pointer brief** of at most 1,500 characters, the shape the orchestrator uses
 (`spec-orchestrator.md`, step 3): the fixed text first, the variables last.
 
 ```text
-Base: <base>. Model: <this session's model>. Return format: quenching/agents/spec-runner.md, section "Return format". No git stash, checkout or reset; work only in your worktree.
+Base: <base>. Return format: agents/spec-runner.md, section "Return format". No git stash, checkout or reset; work only in your worktree.
 
 Spec: <id>
 Worktree: <the path this session already stands in, else "none (cut your own)">
+Branch: <only when this run's input asked for a plain branch, in the human's words>
 ```
 
 The brief never carries the word `autonomous` or `conclude`: the runner builds the tasks and

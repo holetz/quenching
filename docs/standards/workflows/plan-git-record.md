@@ -470,11 +470,11 @@ A worktree slot held under a quenching lock is reported apart, as `kind: slot` i
 and with its evidence in `heldSlots`, never as `kind: worktree`. It is a `candidate` with reason
 `archived-holder` only with every piece of evidence in favour: the spec its lock names is in
 `archive` — or is not archived but its HEAD is no commit of that spec (subject `plan/<id>-…`), so
-a parked spec with no work of its own gives the slot back, with reason `parked-holder` instead of `archived-holder` — its HEAD is contained in the already fetched `<remote>/<base>`, its porcelain is clean,
+a parked spec with no work of its own, whose lock is older than 60 minutes and which has no live claim (a remote whose claims cannot be read keeps it `preserved`, `claims-unreadable`; a repository with no remote reads its local claims), gives the slot back, with reason `parked-holder` instead of `archived-holder` — its HEAD is contained in the already fetched `<remote>/<base>`, its porcelain is clean,
 no ignored content sits outside the regenerable class (`.quenching/handoff/`
 excepted, because the release carries it to the main checkout), and `/proc` shows no process with
 its cwd inside it. Any missing or contrary fact keeps it `preserved` with a named blocker
-(`foreign-lock`, `holder-not-a-spec`, `holder-unknown`, `holder-not-archived`, `base-unresolved`,
+(`foreign-lock`, `holder-not-a-spec`, `holder-unknown`, `holder-not-archived`, `holder-recent`, `holder-claimed`, `claims-unreadable`, `base-unresolved`,
 `unmerged-head`, `inspection-failed`, `dirty`, `ignored-content-unrecognized`,
 `process-lookup-unavailable`, `process-in-slot`). Its action is `cq git prune --slot <path> --id
 <id> --expect-tip <tip> --confirm-inactive`, which re-reads the report and gives the slot back

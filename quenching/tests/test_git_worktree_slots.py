@@ -502,6 +502,23 @@ class TheCeiling(SlotRepo):
         self.assertEqual(out["code"], "git-worktree-slots-timeout")
         self.assertTrue(out["needsHuman"])
 
+    def test_wait_reads_the_base_again_on_every_lap(self):
+        shas = iter(f"sha{n}" for n in range(10))
+        fetch = mock.Mock(side_effect=lambda *a: (next(shas), "origin/main", None))
+        take = mock.Mock(return_value=(None, False, None))
+        clock = mock.Mock(wraps=slots.time, sleep=mock.Mock(),
+                          monotonic=mock.Mock(side_effect=[0, 0, 0, 0, 61, 61]))
+        with mock.patch.object(slots, "time", clock), \
+                mock.patch.object(slots, "_fetch_base", fetch), \
+                mock.patch.object(slots, "_take", take):
+            code, out = self.run_verb("acquire", branch="plan/9-new", wait=True,
+                                      timeout_minutes=1)
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-worktree-slots-timeout")
+        self.assertEqual(fetch.call_count, 4)
+        self.assertEqual([c.args[4] for c in take.call_args_list],
+                         ["sha0", "sha1", "sha2", "sha3"])
+
 
 class CleanupKeepsTheFloor(SlotRepo):
     def test_free_slots_up_to_min_are_preserved_and_the_rest_are_candidates(self):

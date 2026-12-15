@@ -1497,7 +1497,10 @@ class Audit(RepoCase):
         before = _cq_json(self.repo, *self._reflog_args())["reflog"]
         _run(self.wt, "update-ref", "refs/heads/spec/1", "HEAD")
         _run(self.wt, "update-ref", "-m", "noop", "refs/heads/spec/1", "HEAD")
-        self.assertEqual(_cq_json(self.repo, *self._reflog_args())["reflog"], before)
+        after = _cq_json(self.repo, *self._reflog_args())["reflog"]
+        self.assertEqual({k: v for k, v in after.items() if k != "headOmitted"},
+                         {k: v for k, v in before.items() if k != "headOmitted"})
+        self.assertEqual(after["headOmitted"], before["headOmitted"] + 2)   # the two no-move entries count as missing
 
     def test_reflog_keeps_a_rewind_that_carries_a_message(self):
         self._commit_more()
@@ -1563,6 +1566,121 @@ class Audit(RepoCase):
         _run(self.wt, "checkout", "-q", "spec/1")
         rewrites = _cq_json(self.repo, *self._reflog_args())["rewrites"]
         self.assertEqual(rewrites, {"branch": [], "head": []})
+
+    def test_payload_puts_errors_and_complete_first(self):
+        proc = self._audit("--worktree", self.wt, "--base", "main", "--branch", "spec/1")
+        keys = list(json.loads(proc.stdout))
+        self.assertEqual(keys[:3], ["ok", "errors", "complete"])
+
+    def test_head_reflog_starts_at_the_switch_onto_the_branch(self):
+        self._reuse_slot()
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        self.assertNotIn("commit (initial): previous spec", head)
+        self.assertFalse([x for x in head if "previous spec" in x])
+        self.assertTrue([x for x in head if x.startswith("checkout: moving from previous to spec/1")])
+
+    def test_head_reflog_keeps_a_reset_after_the_switch(self):
+        self._reuse_slot()
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        self.assertTrue([x for x in head if x.startswith("reset")])
+
+    def test_head_reflog_stays_whole_when_the_switch_discards_commits(self):
+        self._commit_more()
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "branch", "-D", "spec/1")
+        _run(self.wt, "checkout", "-q", "-b", "spec/1", "main")
+        payload = _cq_json(self.repo, *self._reflog_args())
+        self.assertTrue([x for x in payload["reflog"]["head"] if x.startswith("commit: task 2")])
+
+    def _amend_then(self, *steps):
+        _run(self.wt, "commit", "-q", "--amend", "-m", "amended", "--allow-empty")
+        for step in steps:
+            _run(self.wt, *step)
+
+    def _head_has(self, prefix):
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        return [x for x in head if x.startswith(prefix)]
+
+    def test_head_rewrites_ignore_another_specs_amend_in_a_reused_slot(self):
+        _run(self.wt, "checkout", "-q", "-b", "previous", "main")
+        _run(self.wt, "commit", "-q", "--allow-empty", "-m", "previous spec")
+        _run(self.wt, "commit", "-q", "--amend", "--allow-empty", "-m", "previous amended")
+        _run(self.wt, "checkout", "-q", "-f", "spec/1")
+        payload = _cq_json(self.repo, *self._reflog_args())
+        self.assertEqual(payload["rewrites"]["head"], [])
+        self.assertTrue([x for x in payload["reflog"]["head"] if x.startswith("commit (amend)")])
+
+    def test_head_reflog_keeps_a_reset_back_to_its_checkouts_sha(self):
+        _run(self.wt, "checkout", "-q", "-b", "other")
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self._commit_more()
+        payload = _cq_json(self.repo, *self._reflog_args())
+        head = payload["reflog"]["head"]
+        self.assertTrue([x for x in head if x.startswith("reset")])
+        self.assertTrue([x for x in head if x.startswith("checkout: moving from") and x.endswith("to other")])
+        self.assertEqual(payload["rewrites"]["head"], [])
+
+    def test_head_reflog_keeps_a_reset_back_to_its_checkouts_sha_on_the_audited_branch(self):
+        _run(self.wt, "checkout", "-q", "-b", "spec/2")
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self._commit_more()
+        self.assertTrue(self._head_has("reset"))
+
+    def test_head_reflog_drops_an_old_reset_that_moved_nothing(self):
+        _run(self.wt, "checkout", "-q", "-b", "other")
+        _run(self.wt, "reset", "-q", "--hard", "HEAD")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self._commit_more()
+        self.assertFalse(self._head_has("reset"))
+
+    def test_head_reflog_keeps_an_amend_when_branch_is_recreated_after_a_detach(self):
+        self._amend_then(("checkout", "-q", "--detach"), ("branch", "-D", "spec/1"),
+                         ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue(self._head_has("commit (amend)"))
+
+    def test_head_reflog_keeps_an_amend_when_branch_is_recreated_after_another_branch(self):
+        _run(self.wt, "branch", "other", "main")
+        self._amend_then(("checkout", "-q", "other"), ("branch", "-D", "spec/1"),
+                         ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue(self._head_has("commit (amend)"))
+
+    def test_head_reflog_keeps_a_reset_before_leaving_and_returning(self):
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self.assertTrue(self._head_has("reset"))
+
+    def test_head_reflog_filters_four_hundred_old_entries_but_shows_the_two_rewrites(self):
+        _run(self.wt, "checkout", "-q", "-b", "previous", "main")   # a real switch: `--orphan` logs no checkout entry
+        for n in range(200):
+            _run(self.wt, "commit", "-q", "--allow-empty", "-m", f"old {n}")
+        _run(self.wt, "commit", "-q", "--amend", "--allow-empty", "-m", "old amended")
+        for n in range(197):
+            _run(self.wt, "commit", "-q", "--allow-empty", "-m", f"older {n}")
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "-f", "spec/1")
+        payload = _cq_json(self.repo, *self._reflog_args())
+        head = payload["reflog"]["head"]
+        self.assertLess(len(json.dumps(head, separators=(",", ":"))), 5000)
+        self.assertTrue([x for x in head if x.startswith("commit (amend)")])
+        self.assertTrue([x for x in head if x.startswith("reset")])
+        self.assertTrue([x for x in head if x.startswith("checkout: moving")])
+        self.assertGreater(payload["reflog"]["headOmitted"], 390)
+        self.assertEqual(payload["rewrites"]["head"], [])   # both happened on `previous`, not on the audited branch
+        self.assertEqual(list(payload)[:3], ["ok", "errors", "complete"])
+
+    def test_head_reflog_is_whole_without_a_switch(self):
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        self.assertTrue([x for x in head if x.startswith("commit: task")])
 
     def test_expired_reflog_is_an_error_not_a_clean_audit(self):
         _run(self.wt, "reflog", "expire", "--expire=now", "--all")
@@ -2631,9 +2749,9 @@ class PullRequestPayload(unittest.TestCase):
             "git rev-list --left-right --count",
             "git log",
             "git reflog show <branch>",
-            "git push --set-upstream",
+            "git_external(verb=\"push\", branch=<branch>",
             "git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha>",
-            "head:refs/heads/<branch>",
+            "refs/heads/<branch>:refs/heads/<branch>",
             "askuserquestion",
             "origin",
             "dirty tree",
@@ -2643,6 +2761,7 @@ class PullRequestPayload(unittest.TestCase):
             "/quenching-git pr-create",
         ):
             self.assertIn(phrase.lower(), lower)
+        self.assertNotIn("head:refs/heads", lower)
 
     def test_push_command_only_allows_a_confirmed_lease_after_proven_rebase(self):
         command = PUSH_COMMAND.read_text(encoding="utf-8").lower()
