@@ -68,15 +68,18 @@ closed). The payload then carries `descriptionTruncated` and `bodyComment`. A fa
 not undo the PR: the verb still exits 0, and its `findings` carries
 `git-pr-azure-comment-failed`, which step 6 reports.
 
-The status `path` is the provider locator. On `github`, the spec id is the issue `<n>`: take it from
-the status `id`, never from `path`, and append exactly `Closes #<n>` to the generated body. On `azure-boards`, its trailing number is a
+The status `path` is the provider locator. On `github`, an issue exists only when the store is GitHub
+(`specs_read(verb="config")` `backend: github`: the spec id is the issue `<n>`) or when the status carries a `card`
+record with a `number` (that number is `<n>`, and it wins over the id). With an issue, take it from the status `id`, never from `path` (the `card` number instead when there is one), and append exactly `Closes #<n>` to the generated body. With none (the git
+store, `card` absent), the id is a counter, not an issue: end the body with `Spec <id>`, with no closing
+keyword and no `#<id>`, which GitHub would link to an unrelated issue. On `azure-boards`, its trailing number is a
 work item `<n>` and pass it as `work_item=<n>` to `git_external(verb="pr_create")`; do not invent a `Closes #<n>` sentence.
 Free text → that text is the title; ask for a body and, when applicable, whether an issue/work item
 should be linked. **Done when:** the title, body, provider-native link (or its absence), and base
 are fixed.
 
 ### 3. State the link's real effect before pushing
-For `github`, **measured**: `Closes #<n>` populates `closingIssuesReferences` only when the PR's
+For `github` with an issue, **measured**: `Closes #<n>` populates `closingIssuesReferences` only when the PR's
 base **is** the repository's own default branch; otherwise it cross-references the issue but does
 not close it on merge. State that case from `isDefault`. For `azure-boards`, state that the native
 `--work-item <n>` association will be attached to the PR; `--transition-work-items`, when
