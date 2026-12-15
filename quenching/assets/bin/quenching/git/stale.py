@@ -526,6 +526,30 @@ def stale_report(cwd: str, remote: str = "origin") -> dict:
 FULL_ONLY = ("worktrees", "heldSlots", "manifest", "groups")
 
 
+def _top_dirs(paths: list[str]) -> dict:
+    """The regenerable paths as a count and the top-level entries that hold them, most paths first."""
+    tops: dict[str, int] = {}
+    for p in paths:
+        norm = p.replace("\\", "/")
+        head = norm.strip("/").split("/", 1)[0]
+        top = head + "/" if "/" in norm.strip("/") or norm.endswith("/") else head
+        tops[top] = tops.get(top, 0) + 1
+    ordered = sorted(tops.items(), key=lambda kv: (-kv[1], kv[0]))
+    return {"count": len(paths), "top": [{"path": k, "count": v} for k, v in ordered]}
+
+
+def _compact(report: dict) -> dict:
+    """The `--full` emission: the regenerable content grouped, and `ignored` once, on the manifest
+    entry. `stale_report` stays complete, because `prune` decides on it."""
+    out = dict(report)
+    for key in ("worktrees", "heldSlots"):
+        out[key] = [{k: v for k, v in row.items() if k != "ignored"} for row in report[key]]
+    out["manifest"] = [
+        {**e, "ignored": {**e["ignored"], "regenerable": _top_dirs(e["ignored"]["regenerable"])}}
+        if "ignored" in e else e for e in report["manifest"]]
+    return out
+
+
 def _lean(report: dict) -> dict:
     """The default JSON: the result plus `counts` of what `--full` would add."""
     lean = {k: v for k, v in report.items() if k not in FULL_ONLY}
@@ -567,7 +591,11 @@ def cmd_stale(args) -> int:
             lines.append(f"    migrate: {migrate_hint(w['path'])}")
         for classification in ("regenerable", "unrecognized"):
             paths = w["ignored"][classification]
-            if paths:
+            if paths and classification == "regenerable":
+                grouped = _top_dirs(paths)
+                tops = ", ".join(f"{t['path']} ({t['count']})" for t in grouped["top"])
+                lines.append(f"    ignored.regenerable: {grouped['count']} paths: {tops}")
+            elif paths:
                 lines.append(f"    ignored.{classification}: {', '.join(paths)}")
     held = report["heldSlots"]
     lines.append("held slots:" if held else "held slots: none")
@@ -582,6 +610,6 @@ def cmd_stale(args) -> int:
         size = f"{w['size']} bytes" if w["size"] is not None else "size unavailable"
         lines.append(f"  {w['path']} ({branch}, {size})")
 
-    emit(args.json, report if getattr(args, "full", False) else _lean(report),
+    emit(args.json, _compact(report) if getattr(args, "full", False) else _lean(report),
          "\n".join(lines))
     return 0

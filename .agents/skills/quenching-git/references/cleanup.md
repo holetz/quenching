@@ -67,8 +67,9 @@ selection; and **D4**, the archived slots to release. Each lists numbered choice
   runs. A remote branch is never included in the local selection.
 - **D3 — worktrees:** list eligible (`candidate`) worktrees separately from branches; Option A
   (recommended) is this eligible subset, else `none`. Show each worktree's exact path and both
-  ignored classes: `ignored.regenerable`, the paths removal would discard, and
-  `ignored.unrecognized`. Show preserved worktrees under "kept — not removable" with their exact
+  ignored classes, read from the entry's `ignored` in `manifest` (the only place the full report
+  carries it): `ignored.regenerable`, what removal would discard, as a `count` and the top-level
+  directories holding it, and `ignored.unrecognized`, every path in full. Show preserved worktrees under "kept — not removable" with their exact
   paths, blockers and both classes; never offer them for pruning.
 - **D4 — archived slots:** list the `kind: slot` candidates with slot number, path, the spec its
   lock names, the tip, and the handoff files the release will move to the main checkout's

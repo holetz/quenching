@@ -119,6 +119,34 @@ class Assessment(RepoCase):
         self.assertEqual(row["ignored"], {
             "regenerable": [os.path.join("output", ".coverage")], "unrecognized": []})
 
+    def test_full_emission_groups_the_regenerable_once_and_keeps_unrecognized_whole(self):
+        from quenching.git.stale import cmd_stale
+        self._exclude(".venv/", "*.tmp")
+        path = self._worktree()
+        for n in range(5):
+            marker = pathlib.Path(path, ".venv", "lib", f"m{n}")
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("x\n", encoding="utf-8")
+        pathlib.Path(path, "notes.tmp").write_text("x\n", encoding="utf-8")
+        os.chdir(self.repo)
+        out = io.StringIO()
+        with NO_PRS, contextlib.redirect_stdout(out):
+            cmd_stale(SimpleNamespace(json=True, remote=None, full=True))
+        emitted = json.loads(out.getvalue())
+        self.assertTrue(all("ignored" not in w for w in emitted["worktrees"]))
+        entry = next(e for e in emitted["manifest"] if e["kind"] == "worktree")
+        self.assertEqual(entry["ignored"]["regenerable"],
+                         {"count": 1, "top": [{"path": ".venv/", "count": 1}]})
+        self.assertEqual(entry["ignored"]["unrecognized"], ["notes.tmp"])
+        self.assertIn("ignored-content-unrecognized",
+                      next(w for w in emitted["worktrees"])["blockers"])
+
+    def test_top_dirs_counts_paths_under_each_top_level_entry(self):
+        from quenching.git.stale import _top_dirs
+        got = _top_dirs(["a/b/c", "a/d", "a/", "x.pyc", ".venv/"])
+        self.assertEqual(got["count"], 5)
+        self.assertEqual(got["top"][0], {"path": "a/", "count": 3})
+
     def test_dirty_untracked_locked_and_unmerged_worktrees_are_preserved_with_reasons(self):
         dirty = self._worktree("dirty", "dirty-b")
         pathlib.Path(dirty, "x.txt").write_text("x\n", encoding="utf-8")
