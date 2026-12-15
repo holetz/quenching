@@ -1,7 +1,7 @@
 """Contract of `shared.autonomy.executeVia` in the execute flow.
 
-The flow is prose, so the test reads what the flow loads: with `session` (the default) step 1 only
-names the key and the runner reference stays a link; with `runner` the reference launches the
+The flow is prose, so the test reads what the flow loads: with `session` step 1 only
+names the key and the runner reference stays a link; with `runner` (the default) the reference launches the
 spec-runner with the pointer brief and relays its fixed report.
 """
 from pathlib import Path
@@ -19,13 +19,14 @@ EXECUTE = (ROOT / "quenching/skills/quenching-specs/references/execute.md").read
 
 
 class ExecuteViaRunnerTests(unittest.TestCase):
-    def test_default_is_session(self):
-        self.assertEqual("session", DEFAULTS["executeVia"])
+    def test_default_is_runner(self):
+        self.assertEqual("runner", DEFAULTS["executeVia"])
 
     def test_step_1_gates_the_runner_reference_on_the_key_and_on_holding_task(self):
         self.assertIn("shared.autonomy.executeVia", STEP_1)
         self.assertIn("via-runner.md", STEP_1)
-        self.assertIn("`session` or absent", STEP_1)
+        self.assertIn("`runner` (the default)", STEP_1)
+        self.assertIn("`session`, or no `Task`", STEP_1)
         self.assertIn("a sub-agent never delegates", STEP_1)
 
     def test_the_session_path_reads_no_runner_text(self):
@@ -49,6 +50,12 @@ class ExecuteViaRunnerTests(unittest.TestCase):
         self.assertIn("NOTE: execute-done:", flat)
         self.assertIn("this session asks the human", flat)
         self.assertIn("never re-run it silently", flat)
+
+    def test_the_approval_is_settled_before_the_launch(self):
+        self.assertLess(VIA.index("step-3-settle-the-approval.md"), VIA.index("```text"))
+
+    def test_declared_autonomy_chains_the_conclude_from_this_session(self):
+        self.assertIn("run it here, unasked, when this run declared autonomy", " ".join(VIA.split()))
 
     def test_the_brief_example_fits_its_own_limit(self):
         block = re.search(r"```text\n(.*?)```", VIA, re.S).group(1)
