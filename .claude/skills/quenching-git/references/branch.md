@@ -85,7 +85,10 @@ else frees a held slot whose branch is already merged; any other worktree is nev
 never taken. At the ceiling it refuses `git-worktree-slots-full` and names every holder with the
 `release` command that frees it: rerun with `--wait` (it polls every `pollSeconds` up to
 `waitMinutes`), and on `git-worktree-slots-timeout` (`needsHuman: true`) **stop and tell the human
-the limit was reached** — never fall back to a one-off worktree or a branch. The payload's `path`
+the limit was reached** — never fall back to a one-off worktree or a branch. A fetch that fails
+during the wait costs that lap only and a slot is never handed over on an older base; a wait that
+ends with the network still out exits `git-worktree-fetch-failed` (`needsHuman: true`, `lastError`),
+which means no network, not a full pool: tell the human that instead. The payload's `path`
 is the worktree from here on. `add` (`--path <path>` instead of a slot) cuts a one-off worktree
 only when the human asks for one by path.
 With an ID from step 2, pass `--spec`: the verb refuses (exit 2, nothing cut) a spec that does not

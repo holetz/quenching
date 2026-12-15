@@ -34,6 +34,7 @@ from quenching.git.ignored import (_is_link, classify, declared_regenerable, ign
                                    undeclared)
 from quenching.git.push import remote_probe
 
+_NETWORK_REFUSALS = ("git-worktree-fetch-failed", "git-worktree-remote-unreadable")
 DEFAULTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30}
 REASON_PREFIX = "quenching: "
 SEP = " · "
@@ -535,11 +536,15 @@ def acquire(args) -> int:
                                         or cap["waitMinutes"])
     freed: list = []
     announced = False
+    fresh = True             # this lap's base was fetched just now: only then may a slot be taken
+    last_error: dict | None = None
+    slot = None
     while True:
-        slot, created, failure = _take(cwd, view, cap["max"], reason, base_sha, freed)
-        if failure and slot is None:
-            # A failed cut is deterministic, not a full pool: waiting would only burn the timeout.
-            return refuse(failure, args.json)
+        if fresh:
+            slot, created, failure = _take(cwd, view, cap["max"], reason, base_sha, freed)
+            if failure and slot is None:
+                # A failed cut is deterministic, not a full pool: waiting would only burn the timeout.
+                return refuse(failure, args.json)
         if slot or not wait or time.monotonic() >= deadline:
             break
         if not announced:
@@ -551,10 +556,26 @@ def acquire(args) -> int:
         view = survey(cwd)
         # A holder merged during the wait is only recognised against a base read after it.
         base_sha, start, refusal = _fetch_base(cwd, args.remote, args.base)
+        if refusal and refusal.get("code") in _NETWORK_REFUSALS:
+            # A network loss costs this lap, not the wait — and a slot is never handed over
+            # against the base of an earlier lap, so nothing is taken until a fetch succeeds.
+            fresh, last_error = False, refusal
+            first = (refusal["message"].splitlines() or [""])[0]
+            print(f"wait: {first} — retrying in {cap['pollSeconds']}s",
+                  file=sys.stderr, flush=True)
+            continue
         if refusal or base_sha is None:
             return refuse(refusal or {"code": "git-worktree-ref-invalid",
                                       "message": f"the base does not resolve: {args.base}"},
                           args.json)
+        fresh, last_error = True, None
+    if slot is None and last_error is not None:
+        return refuse({"code": "git-worktree-fetch-failed", "max": cap["max"],
+                       "holders": _holders(survey(cwd)), "needsHuman": True,
+                       "lastError": last_error["message"],
+                       "message": "the wait timed out with no network: the base could not be "
+                                  "fetched, so no slot was taken (not a full pool); last error: "
+                                  + last_error["message"]}, args.json)
     if slot is None:
         code = "git-worktree-slots-timeout" if wait else "git-worktree-slots-full"
         holders = _holders(survey(cwd))
