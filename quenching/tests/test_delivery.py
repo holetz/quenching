@@ -618,6 +618,17 @@ class DeliveryCli(unittest.TestCase):
                 self.assertEqual(0, main(["--root", str(root), "status", "--json"]))
             self.assertTrue(json.loads(output.getvalue())["ok"])
 
+            workflow.write_text(workflow.read_text(encoding="utf-8").replace(
+                "      - uses: actions/checkout@v4\n", ""), encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(1, main(["--root", str(root), "doctor"]))
+            self.assertIn("delivery-checkout-missing", output.getvalue())
+            self.assertIn("[error  ]", output.getvalue())
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(0, main(["--root", str(root), "status"]))
+
 
 if __name__ == "__main__":
     unittest.main()
