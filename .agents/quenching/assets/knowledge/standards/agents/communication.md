@@ -23,7 +23,7 @@ One is a variable, the other a constant — see [Why conduct is not declared](#w
 ### Declaring it
 
 A repo declares its **conversation** language as **one BCP-47 tag**, on a single line of its **root** harness file
-(`AGENTS.md`; `AGENTS.md` is legacy):
+(`AGENTS.md`; `CLAUDE.md` is legacy):
 
 ```
 Language: pt-BR — the contract is /docs/standards/agents/communication.md
@@ -81,7 +81,7 @@ declares it in one of two places:
 
 - a **standard** under its own `/docs/standards/` that names the language its artifacts use; or
 - the **`artifactLanguage`** key (one BCP-47 tag) in its quenching configuration —
-  `.agents/quenching.json` (or the legacy `.agents/quenching.json`) or, when specs-axis
+  `.agents/quenching.json` (or the legacy `.claude/quenching.json`) or, when specs-axis
   configuration lives on the `quenching` branch, the `quenching.json` at that branch's root.
 
 Either one is enough. If both exist and disagree, the standard is the written contract and the key

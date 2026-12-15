@@ -86,7 +86,7 @@ a confirmation to read before any code moved — so the form the command recomme
 it takes, and choosing otherwise is an explicit instruction rather than an answer to a menu.
 
 **The configuration has a neutral home.** The target's `.agents/quenching.json` (or the legacy
-`.agents/quenching.json`) carries `worktreeSetup` alongside the provider placement settings, so the
+`.claude/quenching.json`) carries `worktreeSetup` alongside the provider placement settings, so the
 same isolation contract applies
 regardless of where the spec is hosted. Whether the command resolves can only be judged against
 the new worktree's path, which `.agents/quenching/bin/cq specs` is never told.
