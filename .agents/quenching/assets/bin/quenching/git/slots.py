@@ -547,6 +547,12 @@ def acquire(args) -> int:
             announced = True
         time.sleep(cap["pollSeconds"])
         view = survey(cwd)
+        # A holder merged during the wait is only recognised against a base read after it.
+        base_sha, start, refusal = _fetch_base(cwd, args.remote, args.base)
+        if refusal or base_sha is None:
+            return refuse(refusal or {"code": "git-worktree-ref-invalid",
+                                      "message": f"the base does not resolve: {args.base}"},
+                          args.json)
     if slot is None:
         code = "git-worktree-slots-timeout" if wait else "git-worktree-slots-full"
         holders = _holders(survey(cwd))
