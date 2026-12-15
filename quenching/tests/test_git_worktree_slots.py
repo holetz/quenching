@@ -520,6 +520,78 @@ class TheCeiling(SlotRepo):
                          ["sha0", "sha1", "sha2", "sha3"])
 
 
+class WaitSurvivesNetworkLoss(SlotRepo):
+    """A fetch that fails DURING `--wait` is a lap lost, never the end of the wait, and a slot is
+    never handed over against a base the lap did not just fetch."""
+
+    DOWN = {"code": "git-worktree-fetch-failed", "message": "git fetch origin main failed: down"}
+
+    def wait(self, fetches, takes, laps):
+        """`laps`: how many polls fit before the deadline; the clock then jumps past it."""
+        fetch = mock.Mock(side_effect=fetches)
+        take = mock.Mock(side_effect=takes)
+        ticks = iter([0] * (laps + 1))
+        clock = mock.Mock(wraps=slots.time, sleep=mock.Mock(),
+                          monotonic=mock.Mock(side_effect=lambda: next(ticks, 61)))
+        with mock.patch.object(slots, "time", clock), \
+                mock.patch.object(slots, "_fetch_base", fetch), \
+                mock.patch.object(slots, "_take", take), \
+                mock.patch.object(slots, "_commit", mock.Mock(return_value=None)):
+            self.last = (fetch, take)
+            code, out = self.run_verb("acquire", branch="plan/9-new", wait=True,
+                                      timeout_minutes=1)
+        return code, out, fetch, take
+
+    def test_the_network_out_then_back_still_takes_the_slot(self):
+        class Taken(Exception):
+            pass
+
+        with self.assertRaises(Taken):
+            self.wait([("sha0", "origin/main", None), (None, "", self.DOWN),
+                       ("sha2", "origin/main", None)],
+                      [(None, False, None), Taken()], laps=5)
+        fetch, take = self.last
+        self.assertEqual(fetch.call_count, 3)
+        # never taken on the lap whose fetch failed; the taker that won read the NEW base
+        self.assertEqual([c.args[4] for c in take.call_args_list], ["sha0", "sha2"])
+
+    def test_the_network_out_until_the_deadline_says_no_network_with_the_last_error(self):
+        code, out, fetch, take = self.wait(
+            [("sha0", "origin/main", None), (None, "", self.DOWN), (None, "", self.DOWN)],
+            [(None, False, None)], laps=2)
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-worktree-fetch-failed")
+        self.assertTrue(out["needsHuman"])
+        self.assertIn("down", out["lastError"])
+        self.assertIn("network", out["message"])
+        self.assertEqual(take.call_count, 1)
+
+    def test_a_free_slot_with_the_fetch_failing_is_neither_handed_over_nor_locked(self):
+        code, out, fetch, take = self.wait(
+            [("sha0", "origin/main", None), (None, "", self.DOWN), (None, "", self.DOWN)],
+            [(None, False, None), ({"path": self.main}, False, None)],
+            laps=2)
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-worktree-fetch-failed")
+        self.assertEqual(fetch.call_count, 3)   # the wait went on past the first failure
+        self.assertEqual(take.call_count, 1)    # the free slot was never even asked for
+
+    def test_a_base_that_does_not_resolve_still_ends_the_wait(self):
+        code, out, fetch, take = self.wait(
+            [("sha0", "origin/main", None), (None, "", None)],
+            [(None, False, None)], laps=5)
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-worktree-ref-invalid")
+
+    def test_without_wait_a_failing_fetch_still_exits_at_once(self):
+        fetch = mock.Mock(return_value=(None, "", self.DOWN))
+        with mock.patch.object(slots, "_fetch_base", fetch):
+            code, out = self.run_verb("acquire", branch="plan/9-new")
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-worktree-fetch-failed")
+        self.assertEqual(fetch.call_count, 1)
+
+
 class CleanupKeepsTheFloor(SlotRepo):
     def test_free_slots_up_to_min_are_preserved_and_the_rest_are_candidates(self):
         from quenching.git.stale import stale_report
