@@ -530,10 +530,12 @@ def _tracked_bytecode(target: Path) -> list[str]:
     tracked = [name for name in done.stdout.split("\0") if name and deploy_tree._is_build(Path(name))]
     if not tracked:
         return []
+    # Only bytecode: the pathspecs match `.pyc`, `.pyo` and anything under `__pycache__` (what
+    # `_is_build` counts), never the `.py` sources; single quotes serve bash and PowerShell alike.
+    specs = " ".join(f"':(glob){folder}/**/{tail}'" for tail in ("*.pyc", "*.pyo", "__pycache__/**"))
     return [f"git tracks {len(tracked)} bytecode file(s) under {folder}/, which the generated "
-            f"{folder}/.gitignore does not untrack; run `git rm -r --cached -- "
-            f"{folder}/assets/bin/quenching` (or the folders holding them) and commit — the deploy "
-            "never runs it"]
+            f"{folder}/.gitignore does not untrack; run `git rm -r --cached --ignore-unmatch -- "
+            f"{specs}` and commit — it untracks only bytecode, and the deploy never runs it"]
 
 
 def _same(path: Path, data: bytes) -> bool:

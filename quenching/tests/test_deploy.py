@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -565,6 +566,40 @@ class Deploy(unittest.TestCase):
         self.assertIn("git rm -r --cached", warned[0])
         self.assertIn(pyc.relative_to(self.target).as_posix(),
                       self.git("ls-files", "--", ".agents/quenching").splitlines())
+
+    def test_tracked_bytecode_untrack_command_removes_only_bytecode_and_a_clone_still_runs(self):
+        """The notice's command, executed as printed: every `.py` of the package stays tracked."""
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        base = self.target / ".agents/quenching/assets/bin/quenching"
+        planted = [base / "__pycache__/x.cpython-312.pyc", base / "deploy/__pycache__/y.cpython-312.pyc",
+                   base / "deploy/__pycache__/note.txt", base / "old.pyo", base / "loose.pyc"]
+        for path in planted:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"\0")
+        self.git("add", "-A")
+        self.git("add", "-f", "--", *[str(p.relative_to(self.target)) for p in planted])
+        sources = {n for n in self.git("ls-files", "--", ".agents/quenching").splitlines() if n.endswith(".py")}
+        self.assertGreater(len(sources), 50)
+        _code, payload = self.run_deploy("--modules", "core", "--write")
+        warned = [w for w in payload["warnings"] if "bytecode" in w]
+        self.assertEqual(1, len(warned))
+        command = re.search(r"`(git rm [^`]+)`", warned[0]).group(1)
+        subprocess.run(shlex.split(command), cwd=self.target, check=True, capture_output=True)
+        tracked = self.git("ls-files", "--", ".agents/quenching").splitlines()
+        self.assertEqual([], [n for n in tracked if n.endswith((".pyc", ".pyo")) or "__pycache__" in n])
+        self.assertEqual(sources, {n for n in tracked if n.endswith(".py")})
+        # The command is idempotent, and the next deploy no longer warns.
+        subprocess.run(shlex.split(command), cwd=self.target, check=True, capture_output=True)
+        _code, again = self.run_deploy("--modules", "core", "--write")
+        self.assertEqual([], [w for w in again["warnings"] if "bytecode" in w])
+        # A clone of the committed result runs `cq`: no `ModuleNotFoundError` on the package.
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x")
+        clone = self.target.parent / (self.target.name + "-clone")
+        self.addCleanup(shutil.rmtree, clone, ignore_errors=True)
+        subprocess.run(["git", "clone", "-q", str(self.target), str(clone)], check=True, capture_output=True)
+        run = subprocess.run([sys.executable, ".agents/quenching/bin/cq", "--version"], cwd=clone,
+                             capture_output=True, text=True)
+        self.assertEqual(0, run.returncode, run.stderr)
 
     def pycs(self) -> set[str]:
         root = self.target / ".agents/quenching"
