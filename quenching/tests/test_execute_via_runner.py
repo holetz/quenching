@@ -65,6 +65,10 @@ class ExecuteViaRunnerTests(unittest.TestCase):
         block = re.search(r"```text\n(.*?)```", VIA, re.S).group(1)
         self.assertLess(len(block), 1500)
 
+    def test_step_7_skips_the_mold_for_the_spec_runner(self):
+        flat = " ".join((STEPS / "step-7-report-and-hand-off.md").read_text(encoding="utf-8").split())
+        self.assertIn("`Return format: agents/spec-runner.md`", flat)
+
 
 if __name__ == "__main__":
     unittest.main()
