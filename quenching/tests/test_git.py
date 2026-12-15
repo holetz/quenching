@@ -1564,6 +1564,37 @@ class Audit(RepoCase):
         rewrites = _cq_json(self.repo, *self._reflog_args())["rewrites"]
         self.assertEqual(rewrites, {"branch": [], "head": []})
 
+    def test_payload_puts_errors_and_complete_first(self):
+        proc = self._audit("--worktree", self.wt, "--base", "main", "--branch", "spec/1")
+        keys = list(json.loads(proc.stdout))
+        self.assertEqual(keys[:3], ["ok", "errors", "complete"])
+
+    def test_head_reflog_starts_at_the_switch_onto_the_branch(self):
+        self._reuse_slot()
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        self.assertNotIn("commit (initial): previous spec", head)
+        self.assertFalse([x for x in head if "previous spec" in x])
+        self.assertTrue([x for x in head if x.startswith("checkout: moving from previous to spec/1")])
+
+    def test_head_reflog_keeps_a_reset_after_the_switch(self):
+        self._reuse_slot()
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        self.assertTrue([x for x in head if x.startswith("reset")])
+
+    def test_head_reflog_stays_whole_when_the_switch_discards_commits(self):
+        self._commit_more()
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "branch", "-D", "spec/1")
+        _run(self.wt, "checkout", "-q", "-b", "spec/1", "main")
+        payload = _cq_json(self.repo, *self._reflog_args())
+        self.assertTrue([x for x in payload["reflog"]["head"] if x.startswith("commit: task 2")])
+
+    def test_head_reflog_is_whole_without_a_switch(self):
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        self.assertTrue([x for x in head if x.startswith("commit: task")])
+
     def test_expired_reflog_is_an_error_not_a_clean_audit(self):
         _run(self.wt, "reflog", "expire", "--expire=now", "--all")
         payload = _cq_json(self.repo, *self._reflog_args())

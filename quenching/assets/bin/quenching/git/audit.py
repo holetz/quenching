@@ -194,7 +194,8 @@ def _error(argv: tuple[str, ...], code: int, err: str) -> dict:
 
 
 def _reflog(cwd: str, ref: str, env: dict[str, str] | None = None,
-            errors: list[dict] | None = None, cache: dict | None = None) -> list[str]:
+            errors: list[dict] | None = None, cache: dict | None = None,
+            branch: str | None = None) -> list[str]:
     """The reflog entries of `ref` that MOVED it, newest first. The check judges movement, not
     message: an entry whose sha equals the next older entry's moved nothing and is dropped whatever
     it says (`git merge --abort` logs `reset: moving to HEAD`); every other entry stays, and one
@@ -205,6 +206,16 @@ def _reflog(cwd: str, ref: str, env: dict[str, str] | None = None,
                                   cache=cache)]
     if not entries and errors is not None:   # a live ref always has its creation entry: none means expired or never logged
         errors.append(_error(("reflog", "show", ref), 0, "reflog empty or expired: the ref's history is unknown, not clean"))
+    if branch is not None:
+        # `ref` is `HEAD`: a slot is reused, so what precedes the last switch onto `branch` is another
+        # spec's history. The switch entry stays as the oldest anchor. No switch found, or one that
+        # discards the branch's own commits (a rewrite signal), keeps the whole reflog.
+        held = {line.split(" ", 1)[0] for line in
+                _lines(cwd, "reflog", "show", "--format=%H %gs", f"refs/heads/{branch}", env=env,
+                       cache=cache)}
+        since = _since_switch(entries, branch, held)
+        if len(since) < len(entries) and not _discarded_by_switch(cwd, entries, len(since), branch, env, errors):
+            entries = entries[:len(since) + 1]
     kept = []
     for i, (sha, subject) in enumerate(entries):
         older = entries[i + 1][0] if i + 1 < len(entries) else None
@@ -1399,6 +1410,8 @@ def cmd_audit(args) -> int:
         ancestry[sha] = code == 0
     payload = {
         "ok": True,
+        "errors": errors,                 # first on purpose: the MCP guard cuts from the end, and these
+        "complete": True,                 # two make the verifier fail closed (`complete` is set last)
         "worktree": worktree,
         "base": {"ref": args.base, "sha": base},
         "branch": {"ref": args.branch, "sha": tip},
@@ -1410,7 +1423,7 @@ def cmd_audit(args) -> int:
         "ancestry": ancestry,
         "grants": [],
         "reflog": {"branch": _reflog(worktree, f"refs/heads/{args.branch}", env, errors, cache),
-                   "head": _reflog(worktree, "HEAD", env, errors, cache)},
+                   "head": _reflog(worktree, "HEAD", env, errors, cache, branch=args.branch)},
         "rewrites": {"branch": _rewrites(worktree, f"refs/heads/{args.branch}", env, errors, cache=cache),
                      "head": _rewrites(worktree, "HEAD", env, errors, branch=args.branch, cache=cache)},
     }
@@ -1420,7 +1433,6 @@ def cmd_audit(args) -> int:
     payload["grants"] = _grants(worktree, base, tip, payload["changed"], env, errors,
                                 set(payload["generated"]), cache)
     payload["lowered"] = _lowered(worktree, base, tip, env, errors, cache)
-    payload["errors"] = errors
     payload["complete"] = not errors
 
     lines = [f"worktree: {worktree}", f"branch: {args.branch} ({tip[:12]}) over {args.base}",
