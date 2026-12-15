@@ -17,7 +17,7 @@ DEFAULTS = {
     "maxLaunches": 40,
     "livenessMinutes": 20,
     "claimMinutes": 45,
-    "executeVia": "session",
+    "executeVia": "runner",
 }
 
 

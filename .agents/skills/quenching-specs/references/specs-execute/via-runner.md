@@ -1,11 +1,13 @@
 # /quenching-specs execute — via the spec-runner
 
-Loaded only when `shared.autonomy.executeVia` is `runner` and step 1 resolved one spec; the flow
+Loaded only when `shared.autonomy.executeVia` is `runner` (the default) and step 1 resolved one spec; the flow
 index is [execute.md](.agents/skills/quenching-specs/references/execute.md). It replaces steps 2 to 7: the
 runner follows them in its own context, this session only launches it and relays what it returns.
 A sub-agent never loads this file (it holds no `Task`, and a runner that delegated would loop).
 
-**1. Launch one `spec-runner`** with `Task`, for the resolved id, and nothing else in the same call.
+**1. Settle `approved`, then launch one `spec-runner`.** `approved` unset in `specs_read(verb="status", spec=<id>)` →
+settle it here first, per [step 3](.agents/skills/quenching-specs/references/specs-execute/step-3-settle-the-approval.md):
+the runner never stamps it, and a spawn that only returns `blocked` is wasted. Launch with `Task`, for the resolved id, and nothing else in the same call.
 The prompt is a **pointer brief** of at most 1,500 characters, the shape the orchestrator uses
 (`spec-orchestrator.md`, step 3): the fixed text first, the variables last.
 
@@ -21,7 +23,8 @@ returns, and the decision dialogue stays here.
 
 **2. Relay the fixed report as it came back**, never rewritten or summarised away. Then by `STATE:`:
 
-- `continue` with `NOTE: execute-done:` → every task is checked; offer `/quenching-specs conclude <id>`.
+- `continue` with `NOTE: execute-done:` → every task is checked; offer `/quenching-specs conclude <id>`,
+  or run it here, unasked, when this run declared autonomy.
 - `blocked` with `NOTE: needs-human:` → this session asks the human, on the decision sheet the NOTE
   carries; stamp `approved` (`by=human-in-context`) when that was the question, then launch the
   runner again with the same brief and the `WORKTREE:` it reported.
