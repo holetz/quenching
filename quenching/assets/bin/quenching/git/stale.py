@@ -530,6 +530,89 @@ def stale_report(cwd: str, remote: str = "origin") -> dict:
 FULL_ONLY = ("worktrees", "heldSlots", "manifest", "groups")
 
 
+def _top_dirs(paths: list[str]) -> dict:
+    """The regenerable paths as a count and the top-level entries that hold them, most paths first."""
+    tops: dict[str, int] = {}
+    for p in paths:
+        norm = p.replace("\\", "/")
+        head = norm.strip("/").split("/", 1)[0]
+        top = head + "/" if "/" in norm.strip("/") or norm.endswith("/") else head
+        tops[top] = tops.get(top, 0) + 1
+    ordered = sorted(tops.items(), key=lambda kv: (-kv[1], kv[0]))
+    return {"count": len(paths), "top": [{"path": k, "count": v} for k, v in ordered]}
+
+
+# The `--full` emission must fit the MCP guard (`mcp/server.py` MAX_CHARS, 60 000, counted on compact JSON);
+# 50 000 leaves 10 000 of room for the repository's growth in branches and slots.
+COMPACT_BUDGET = 50_000
+# Only these rows may be cut: a worktree or slot row carries the blockers and the unrecognized
+# ignored paths, so it is never cut.
+CUTTABLE_KINDS = ("remote-branch", "branch")
+
+
+def _size(payload: dict) -> int:
+    """The characters the MCP counts: compact JSON, no spaces."""
+    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+
+def _slim_entry(e: dict) -> dict:
+    """One manifest row without the per-row repetition: the date provenance moves to the top level,
+    and an empty or default field is omitted (absent means None, False or empty)."""
+    row = {k: v for k, v in e.items() if k != "dateSource"}
+    if "ignored" in row:
+        ign = row["ignored"]
+        slim = {}
+        if ign["regenerable"]:
+            slim["regenerable"] = _top_dirs(ign["regenerable"])
+        if ign["unrecognized"]:
+            slim["unrecognized"] = ign["unrecognized"]
+        if ign.get("workarea"):
+            slim["workarea"] = ign["workarea"]
+        row["ignored"] = slim
+    for key in ("harness", "outsidePool", "action"):
+        if not row.get(key):
+            row.pop(key, None)
+    return row
+
+
+def _compact(report: dict) -> dict:
+    """The `--full` emission: the regenerable content grouped, `ignored` once on the manifest entry,
+    the date provenance once, and the whole under `COMPACT_BUDGET`. `stale_report` stays complete,
+    because `prune` decides on it. Over budget, the informative fields go first (each action's `argv`,
+    `heldSlots`, `worktrees`, `groups`), then the branch rows from the end of the
+    manifest; `omitted`, `manifestMissing` and `manifestComplete` say what is not there, so a cut
+    manifest is never read as complete. Worktree and slot rows, `unrecognized`, `workarea` and blockers
+    are never cut; when that part alone passes the budget it is emitted whole with `overBudget: true`."""
+    out = dict(report)
+    for key in ("worktrees", "heldSlots"):
+        out[key] = [{k: v for k, v in row.items() if k != "ignored"} for row in report[key]]
+    out["groups"] = [{k: v for k, v in g.items() if k != "dateSource"} for g in report["groups"]]
+    out["dateSource"] = DATE_SOURCE
+    out["manifest"] = [_slim_entry(e) for e in report["manifest"]]
+    out["manifestMissing"], out["manifestComplete"], omitted = 0, True, []
+    if _size(out) > COMPACT_BUDGET:
+        for e in out["manifest"]:
+            if e.get("action"):
+                e["action"] = {"cq": e["action"]["cq"]}
+        omitted.append("action.argv")
+    for key in ("heldSlots", "worktrees", "groups"):
+        if _size(out) > COMPACT_BUDGET:
+            out[key] = []
+            omitted.append(key)
+    out["omitted"] = omitted
+    rows = out["manifest"]
+    while _size(out) > COMPACT_BUDGET:
+        cut = next((i for i in range(len(rows) - 1, -1, -1) if rows[i]["kind"] in CUTTABLE_KINDS),
+                   None)
+        if cut is None:
+            break
+        del rows[cut]
+        out["manifestMissing"] += 1
+        out["manifestComplete"] = False
+    out["overBudget"] = _size(out) > COMPACT_BUDGET
+    return out
+
+
 def _lean(report: dict) -> dict:
     """The default JSON: the result plus `counts` of what `--full` would add."""
     lean = {k: v for k, v in report.items() if k not in FULL_ONLY}
@@ -571,7 +654,11 @@ def cmd_stale(args) -> int:
             lines.append(f"    migrate: {migrate_hint(w['path'])}")
         for classification in ("regenerable", "unrecognized"):
             paths = w["ignored"][classification]
-            if paths:
+            if paths and classification == "regenerable":
+                grouped = _top_dirs(paths)
+                tops = ", ".join(f"{t['path']} ({t['count']})" for t in grouped["top"])
+                lines.append(f"    ignored.regenerable: {grouped['count']} paths: {tops}")
+            elif paths:
                 lines.append(f"    ignored.{classification}: {', '.join(paths)}")
     held = report["heldSlots"]
     lines.append("held slots:" if held else "held slots: none")
@@ -586,6 +673,6 @@ def cmd_stale(args) -> int:
         size = f"{w['size']} bytes" if w["size"] is not None else "size unavailable"
         lines.append(f"  {w['path']} ({branch}, {size})")
 
-    emit(args.json, report if getattr(args, "full", False) else _lean(report),
+    emit(args.json, _compact(report) if getattr(args, "full", False) else _lean(report),
          "\n".join(lines))
     return 0

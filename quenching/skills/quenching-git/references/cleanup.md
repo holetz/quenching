@@ -14,13 +14,18 @@ from a fresh report for the selected remote.
 git_read(verb="stale", remote=<remote>, full=true)
 ```
 `full=true` is required: without it the report omits `worktrees`, `heldSlots`, `manifest` and `groups`, and carries only their `counts`.
+The `full` emission fits the MCP guard (50 000 compact characters): `dateSource` is stated once at the top level, and when the whole
+does not fit the informative fields go first — `omitted` lists them (`action.argv`, `heldSlots`, `worktrees`, `groups`; an omitted
+`groups` means grouping the candidates yourself from the manifest rows), then `branch` and `remote-branch` rows from the end of the
+`manifest`. **`manifestComplete: false` means `manifestMissing` rows are not in hand**: say how many, offer for pruning only the rows
+shown, never read the manifest as the complete list, and tell the human that pruning what is shown and running cleanup again shows the rest. Worktree and slot rows, `unrecognized` and `workarea` paths and blockers are never cut. **`overBudget: true` means that uncuttable part alone passed the budget** and the payload is whole but over the MCP guard: if the call returns truncated or fails, use the CLI instead of the MCP: `cq git stale --full --json`. <!-- cli: fallback -->
 The report contains local `staleBranches` (removable), `keptBranches` (staying, with reasons), fetched `remoteBranches` from `<remote>`, registered
 `orphanWorktrees`, assessed `worktrees`, the `manifest` and its `groups`, and unregistered `unregisteredWorktrees` siblings with their path, branch and
 size. A branch is removable only when merged into both the base and the fetched `remoteBase`
 (`<remote>/<base>`); otherwise it is kept with `local-base-behind` (merged on the server only: the
 local base needs updating), `not-in-remote-base` or `remote-base-unresolved` (`remoteBaseState`).
 Each assessed worktree and its `manifest` entry carries
-`ignored: {regenerable: [...], unrecognized: [...]}`. An otherwise eligible worktree with only
+`ignored: {regenerable, unrecognized}` (in the `full` emission, `regenerable` is a count plus its top-level directories and `unrecognized` every path; an empty class is absent). An otherwise eligible worktree with only
 regenerable ignored content is `candidate` and `recommended: true`; unrecognized ignored content
 makes it `preserved`, with blocker `ignored-content-unrecognized` and the exact paths listed. A
 worktree slot (`../<repo>-slot-<n>`) carries its `slot` number: a held slot is `locked`, and the
@@ -36,14 +41,14 @@ to the main checkout), and no process has its cwd inside it. Anything missing or
 `preserved` with the blocker named (`holder-not-archived`, `holder-unknown`, `holder-not-a-spec`,
 `holder-recent`, `holder-claimed`, `claims-unreadable`, `foreign-lock`, `base-unresolved`, `unmerged-head`, `dirty`, `ignored-content-unrecognized`,
 `process-in-slot`, `process-lookup-unavailable`, `inspection-failed`).
-`manifest` empty → say so and stop; there is nothing to prune. The `manifest` is the complete list, so a candidate that sits in no legacy list (a detached worktree) still keeps the run going. Do not fetch or run `git
+`manifest` empty → say so and stop; there is nothing to prune. The `manifest` is the complete list only when `manifestComplete` is `true`, so a candidate that sits in no legacy list (a detached worktree) still keeps the run going. Do not fetch or run `git
 remote prune` here: if the caller needs newer remote facts, it must fetch explicitly and start a
 fresh cleanup run. The report's `remote` must equal the selected remote. **Done when:** the manifest and the selected remote are in hand.
 
 ### 2. Let the human pick what to prune
-The report's `manifest` is the complete list: every entry carries a stable `id`, `kind`, `ref`, the
+The report's `manifest` lists every entry (all of them when `manifestComplete` is `true`): each carries a stable `id`, `kind`, `ref`, the
 observed `tip`, `tipDate` (the committer date of that tip, never creation or last use; `null` when
-unknown) with its `dateSource`, `status` (`candidate` or `preserved`), `reasons`, the exact
+unknown) with the top-level `dateSource`, `status` (`candidate` or `preserved`), `reasons`, the exact
 `action` and a `recommended` flag. Show every `preserved` entry (kept branches, ineligible
 worktrees) with its reasons as information under "kept — not removable", and do not include it in the
 prune choices. Show each `unregisteredWorktrees` finding with its path, branch and size as
@@ -67,8 +72,9 @@ selection; and **D4**, the archived slots to release. Each lists numbered choice
   runs. A remote branch is never included in the local selection.
 - **D3 — worktrees:** list eligible (`candidate`) worktrees separately from branches; Option A
   (recommended) is this eligible subset, else `none`. Show each worktree's exact path and both
-  ignored classes: `ignored.regenerable`, the paths removal would discard, and
-  `ignored.unrecognized`. Show preserved worktrees under "kept — not removable" with their exact
+  ignored classes, read from the entry's `ignored` in `manifest` (the only place the full report
+  carries it): `ignored.regenerable`, what removal would discard, as a `count` and the top-level
+  directories holding it, and `ignored.unrecognized`, every path in full. Show preserved worktrees under "kept — not removable" with their exact
   paths, blockers and both classes; never offer them for pruning.
 - **D4 — archived slots:** list the `kind: slot` candidates with slot number, path, the spec its
   lock names, the tip, and the handoff files the release will move to the main checkout's

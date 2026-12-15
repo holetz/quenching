@@ -119,6 +119,141 @@ class Assessment(RepoCase):
         self.assertEqual(row["ignored"], {
             "regenerable": [os.path.join("output", ".coverage")], "unrecognized": []})
 
+    def test_full_emission_groups_the_regenerable_once_and_keeps_unrecognized_whole(self):
+        from quenching.git.stale import cmd_stale
+        self._exclude(".venv/", "*.tmp")
+        path = self._worktree()
+        for n in range(5):
+            marker = pathlib.Path(path, ".venv", "lib", f"m{n}")
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("x\n", encoding="utf-8")
+        pathlib.Path(path, "notes.tmp").write_text("x\n", encoding="utf-8")
+        os.chdir(self.repo)
+        out = io.StringIO()
+        with NO_PRS, contextlib.redirect_stdout(out):
+            cmd_stale(SimpleNamespace(json=True, remote=None, full=True))
+        emitted = json.loads(out.getvalue())
+        self.assertTrue(all("ignored" not in w for w in emitted["worktrees"]))
+        entry = next(e for e in emitted["manifest"] if e["kind"] == "worktree")
+        self.assertEqual(entry["ignored"]["regenerable"],
+                         {"count": 1, "top": [{"path": ".venv/", "count": 1}]})
+        self.assertEqual(entry["ignored"]["unrecognized"], ["notes.tmp"])
+        self.assertIn("ignored-content-unrecognized",
+                      next(w for w in emitted["worktrees"])["blockers"])
+
+    @staticmethod
+    def _synthetic_report(branches, worktrees, paths=50):
+        from quenching.git.stale import DATE_SOURCE
+        tip = "a" * 40
+        rows = []
+        for n in range(branches):
+            rows.append({"id": f"remote-branch:{n:012d}", "kind": "remote-branch",
+                         "scope": "remote", "ref": f"origin/plan/{n}-some-long-branch-name",
+                         "tip": tip, "tipDate": "2026-12-01T10:00:00-03:00",
+                         "dateSource": DATE_SOURCE, "status": "candidate", "reasons": ["merged"],
+                         "action": {"argv": ["git", "push", "origin", "--delete", f"plan/{n}"],
+                                    "cq": ["cq", "git", "prune", "--remote-branch", f"plan/{n}",
+                                           "--remote", "origin", "--expect-tip", tip]},
+                         "recommended": True})
+        for n in range(worktrees):
+            rows.append({"id": f"worktree:{n:012d}", "kind": "worktree", "scope": "local",
+                         "ref": f"/work/slot-{n}", "tip": tip, "tipDate": None, "dateSource": None,
+                         "status": "preserved", "reasons": ["ignored-content-unrecognized"],
+                         "action": None, "recommended": False, "outsidePool": False,
+                         "harness": None,
+                         "ignored": {"regenerable": [f".venv/lib/m{i}" for i in range(paths)],
+                                     "unrecognized": [f"notes-{n}-{i}.tmp" for i in range(paths)],
+                                     "workarea": [f".quenching/specs/{n}/f{i}" for i in range(3)]}})
+        return {"ok": True, "base": "develop", "staleBranches": [], "keptBranches": [],
+                "remoteBranches": [], "orphanWorktrees": [], "unregisteredWorktrees": [],
+                "worktrees": [{"path": "/w", "blockers": []}],
+                "heldSlots": [{"slot": 1, "path": "/s", "blockers": []}],
+                "groups": [{"kind": "x", "ids": ["a"]}], "manifest": rows}
+
+    def test_rows_that_fit_the_mcp_budget_keep_every_field_and_the_workarea(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        report = self._synthetic_report(88, 12, paths=2)
+        out = _compact(report)
+        self.assertEqual(len(report["manifest"]), 100)
+        self.assertLessEqual(len(dump(out)), COMPACT_BUDGET)
+        self.assertFalse(out["overBudget"])
+        self.assertTrue(out["manifestComplete"])
+        self.assertEqual(out["omitted"], [])
+        self.assertTrue(out["worktrees"] and out["heldSlots"] and out["groups"])
+        worktrees = [e for e in out["manifest"] if e["kind"] == "worktree"]
+        self.assertEqual(len(worktrees), 12)
+        self.assertTrue(all(len(e["ignored"]["workarea"]) == 3 for e in worktrees))
+
+    def test_over_the_budget_the_cut_is_declared_and_workarea_stays_whole(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        report = self._synthetic_report(400, 12, paths=2)
+        out = _compact(report)
+        self.assertLessEqual(len(dump(out)), COMPACT_BUDGET)
+        self.assertFalse(out["overBudget"])
+        self.assertFalse(out["manifestComplete"])
+        self.assertGreater(out["manifestMissing"], 0)
+        self.assertEqual(len(out["manifest"]) + out["manifestMissing"], 412)
+        self.assertEqual(out["omitted"], ["action.argv", "heldSlots", "worktrees", "groups"])
+        self.assertEqual(out["worktrees"], [])
+        self.assertEqual(out["heldSlots"], [])
+        self.assertEqual(out["groups"], [])
+        worktrees = [e for e in out["manifest"] if e["kind"] == "worktree"]
+        self.assertEqual(len(worktrees), 12)
+        self.assertTrue(all(len(e["ignored"]["workarea"]) == 3 for e in worktrees))
+        self.assertEqual(len(report["manifest"]), 412)
+        source = {row["id"]: row for row in report["manifest"]}
+        self.assertEqual(len({e["id"] for e in out["manifest"]}), len(out["manifest"]))
+        for e in out["manifest"]:
+            want = source[e["id"]]
+            self.assertEqual(e["reasons"], want["reasons"])
+            self.assertTrue(want["reasons"])
+            if want["kind"] == "worktree":
+                self.assertTrue(want["ignored"]["unrecognized"])
+                self.assertEqual(e["ignored"]["unrecognized"], want["ignored"]["unrecognized"])
+                self.assertEqual(e["ignored"]["workarea"], want["ignored"]["workarea"])
+                self.assertNotIn("action", e)
+            else:
+                self.assertTrue(want["action"]["cq"])
+                self.assertEqual(e["action"], {"cq": want["action"]["cq"]})
+                self.assertNotIn("ignored", e)
+
+    def test_informative_fields_stay_when_the_whole_fits(self):
+        from quenching.git.stale import _compact
+        out = _compact(self._synthetic_report(10, 1, paths=2))
+        self.assertTrue(out["worktrees"] and out["heldSlots"] and out["groups"])
+        self.assertTrue(out["manifestComplete"])
+
+    def test_the_uncuttable_part_over_the_budget_is_emitted_whole_and_flagged(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        report = self._synthetic_report(5, 12, paths=400)
+        out = _compact(report)
+        self.assertGreater(len(dump(out)), COMPACT_BUDGET)
+        self.assertTrue(out["overBudget"])
+        worktrees = [e for e in out["manifest"] if e["kind"] == "worktree"]
+        self.assertEqual(len(worktrees), 12)
+        self.assertTrue(all(len(e["ignored"]["unrecognized"]) == 400 for e in worktrees))
+        self.assertTrue(all(len(e["ignored"]["workarea"]) == 3 for e in worktrees))
+        self.assertEqual(out["manifestMissing"], 5)
+        self.assertFalse(out["manifestComplete"])
+        self.assertEqual(out["omitted"], ["action.argv", "heldSlots", "worktrees", "groups"])
+
+    def test_a_manifest_that_fits_is_declared_complete(self):
+        from quenching.git.stale import _compact
+        out = _compact({"ok": True, "worktrees": [], "heldSlots": [], "groups": [],
+                        "manifest": []})
+        self.assertTrue(out["manifestComplete"])
+        self.assertEqual(out["manifestMissing"], 0)
+        self.assertEqual(out["omitted"], [])
+
+    def test_top_dirs_counts_paths_under_each_top_level_entry(self):
+        from quenching.git.stale import _top_dirs
+        got = _top_dirs(["a/b/c", "a/d", "a/", "x.pyc", ".venv/"])
+        self.assertEqual(got["count"], 5)
+        self.assertEqual(got["top"][0], {"path": "a/", "count": 3})
+
     def test_dirty_untracked_locked_and_unmerged_worktrees_are_preserved_with_reasons(self):
         dirty = self._worktree("dirty", "dirty-b")
         pathlib.Path(dirty, "x.txt").write_text("x\n", encoding="utf-8")
