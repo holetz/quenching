@@ -491,31 +491,55 @@ def _path_targets(path: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
+def _path_tokens(tree: ast.AST) -> set[str]:
+    """Every path-like token a module's literals name, as a string or a `pathlib` chain."""
+    tokens: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.BinOp, ast.Constant)):
+            continue
+        chain = _literal_chain(node)
+        joined = "/".join(segment.strip("/") if segment is not None else "\0" for segment in chain)
+        for run in joined.split("\0"):
+            tokens.update(token.lstrip("/").rstrip("/.") for token in _PATH_TOKEN.findall(run))
+    return tokens
+
+
+def _names_target(tokens: set[str], targets: tuple[str, ...]) -> bool:
+    return any(token == target or token.endswith("/" + target)
+               for token in tokens for target in targets)
+
+
 def _tests_citing_paths(tests: _Tests, wanted: dict[str, tuple[str, ...]]) -> dict[str, set[str]]:
     """For each changed path, the tests whose literals name it, as a string or a `pathlib` chain.
 
-    Every test is parsed, so one that does not parse still fails open; only the walk is skipped
+    A helper module beside the tests (`capture_golden.py`) may name the path for them: every test
+    that imports such a helper is selected too, so a reader through a helper is never left out.
+    Every module is parsed, so one that does not parse still fails open; only the walk is skipped
     for a text that names no leaf of any target.
     """
     found: dict[str, set[str]] = {path: set() for path in wanted}
     if not wanted:
         return found
     leaves = {target.rsplit("/", 1)[-1] for targets in wanted.values() for target in targets}
-    for path in tests.paths:
+    helpers = [path for path in sorted((tests.root / TESTS_DIR).glob("*.py"))
+               if not path.name.startswith("test_") and path.name != "__init__.py"]
+    helper_names: dict[str, set[str]] = {}
+    for path in helpers:
         tree = tests.tree(path)
         if not any(leaf in tests.text(path) for leaf in leaves):
             continue
-        tokens: set[str] = set()
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.BinOp, ast.Constant)):
-                continue
-            chain = _literal_chain(node)
-            joined = "/".join(segment.strip("/") if segment is not None else "\0" for segment in chain)
-            for run in joined.split("\0"):
-                tokens.update(token.lstrip("/").rstrip("/.") for token in _PATH_TOKEN.findall(run))
+        tokens = _path_tokens(tree)
         for changed, targets in wanted.items():
-            if any(token == target or token.endswith("/" + target)
-                   for token in tokens for target in targets):
+            if _names_target(tokens, targets):
+                helper_names.setdefault(path.stem, set()).add(changed)
+    for path in tests.paths:
+        tree = tests.tree(path)
+        tokens = _path_tokens(tree) if any(leaf in tests.text(path) for leaf in leaves) else set()
+        imports = _imports_of(tree)
+        for changed, targets in wanted.items():
+            if _names_target(tokens, targets) or any(
+                    changed in names and any(_imports_module(imported, stem) for imported in imports)
+                    for stem, names in helper_names.items()):
                 found[changed].add(tests.name(path))
     return found
 
@@ -578,7 +602,7 @@ def select(root: pathlib.Path, base: str | None = None,
     covered = 0
     needles: set[str] = set()
     targets: set[str] = set()
-    reading: dict[str, tuple[str, ...]] = {}
+    wanted: dict[str, tuple[str, ...]] = {}
     for path in changed:
         if any(_covers(path, prefix) for prefix in GLOBAL):
             return Selection(base, changed, (), (f"fail-open: {path} is global",), True)
@@ -587,7 +611,7 @@ def select(root: pathlib.Path, base: str | None = None,
             if path.startswith(FIXTURES_DIR):
                 # A fixture is data a test reads: the tests that name it are its selection, and
                 # one nobody names sustains the whole suite.
-                reading[path] = _path_targets(path)
+                wanted[path] = _path_targets(path)
                 covered += 1
                 continue
             if not (name.startswith("test_") and name.endswith(".py")):
@@ -603,7 +627,7 @@ def select(root: pathlib.Path, base: str | None = None,
                 continue
             if path.startswith("integrations/"):
                 # No rule, but a test may read it: one that names it is the selection.
-                reading[path] = _path_targets(path)
+                wanted[path] = _path_targets(path)
                 covered += 1
                 continue
             return Selection(base, changed, (), (f"fail-open: no rule covers {path}",), True)
@@ -625,7 +649,7 @@ def select(root: pathlib.Path, base: str | None = None,
         needles.update(_prose_needles(path))
         targets.update(_source_targets(path))
         if _is_cited_path(path):
-            reading[path] = _path_targets(path)
+            wanted[path] = _path_targets(path)
         covered += 1
 
     if not covered:
@@ -638,17 +662,17 @@ def select(root: pathlib.Path, base: str | None = None,
     selected.update(_tests_importing(tests, modules))
     try:
         cited = _tests_citing(tests, needles)
-        sourced = _tests_citing_source(tests, targets)
-        named = _tests_citing_paths(tests, reading)
+        reading = _tests_citing_source(tests, targets)
+        named = _tests_citing_paths(tests, wanted)
     except _TestUnreadable as exc:
         return Selection(base, changed, (), (f"fail-open: {exc}",), True)
     for path, found in named.items():
         if not found and (path.startswith("integrations/") or path.startswith(FIXTURES_DIR)):
             return Selection(base, changed, (), (f"fail-open: no test cites {path}",), True)
     named_tests = set().union(*named.values()) if named else set()
-    selected.update(cited, sourced, named_tests)
+    selected.update(cited, reading, named_tests)
     reasons.extend(f"{test} cites a changed prose file" for test in sorted(cited))
-    reasons.extend(f"{test} cites a changed source file" for test in sorted(sourced))
+    reasons.extend(f"{test} cites a changed source file" for test in sorted(reading))
     reasons.extend(f"{test} cites a changed file" for test in sorted(named_tests))
     if not selected:
         return Selection(base, changed, (), (f"fail-open: {changed[0]} selected no test",), True)

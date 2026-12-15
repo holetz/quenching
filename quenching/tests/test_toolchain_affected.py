@@ -367,6 +367,22 @@ class PathCitations(unittest.TestCase):
         got = affected.select(root, files=[f"{TESTS}/fixtures/hooks/cases.json"])
         self.assertEqual((f"{TESTS}/test_reads.py",), got.tests)
 
+    def test_a_fixture_read_through_a_helper_module_selects_the_test_that_imports_it(self):
+        root = self._root({f"{TESTS}/fixtures/golden/a.json": "{}",
+                           f"{TESTS}/capture_golden.py": 'DIR = HERE / "fixtures" / "golden"\n',
+                           f"{TESTS}/test_golden.py": "import capture_golden as cg\n",
+                           f"{TESTS}/test_other.py": "import json\n"})
+        got = affected.select(root, files=[f"{TESTS}/fixtures/golden/a.json"])
+        self.assertFalse(got.complete)
+        self.assertEqual((f"{TESTS}/test_golden.py",), got.tests)
+
+    def test_every_real_golden_fixture_selects_test_golden(self):
+        for path in sorted((REPO_ROOT / TESTS / "fixtures" / "golden").glob("*.json")):
+            with self.subTest(path=path.name):
+                got = affected.select(REPO_ROOT, files=[str(path.relative_to(REPO_ROOT))])
+                self.assertFalse(got.complete)
+                self.assertIn(f"{TESTS}/test_golden.py", got.tests)
+
     def test_a_support_file_that_is_not_a_fixture_still_fails_open(self):
         got = affected.select(REPO_ROOT, files=[f"{TESTS}/_paths.py"])
         self.assertTrue(got.complete)
