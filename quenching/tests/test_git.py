@@ -1497,7 +1497,10 @@ class Audit(RepoCase):
         before = _cq_json(self.repo, *self._reflog_args())["reflog"]
         _run(self.wt, "update-ref", "refs/heads/spec/1", "HEAD")
         _run(self.wt, "update-ref", "-m", "noop", "refs/heads/spec/1", "HEAD")
-        self.assertEqual(_cq_json(self.repo, *self._reflog_args())["reflog"], before)
+        after = _cq_json(self.repo, *self._reflog_args())["reflog"]
+        self.assertEqual({k: v for k, v in after.items() if k != "headOmitted"},
+                         {k: v for k, v in before.items() if k != "headOmitted"})
+        self.assertEqual(after["headOmitted"], before["headOmitted"] + 2)   # the two no-move entries count as missing
 
     def test_reflog_keeps_a_rewind_that_carries_a_message(self):
         self._commit_more()
@@ -1600,6 +1603,44 @@ class Audit(RepoCase):
         head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
         return [x for x in head if x.startswith(prefix)]
 
+    def test_head_rewrites_ignore_another_specs_amend_in_a_reused_slot(self):
+        _run(self.wt, "checkout", "-q", "-b", "previous", "main")
+        _run(self.wt, "commit", "-q", "--allow-empty", "-m", "previous spec")
+        _run(self.wt, "commit", "-q", "--amend", "--allow-empty", "-m", "previous amended")
+        _run(self.wt, "checkout", "-q", "-f", "spec/1")
+        payload = _cq_json(self.repo, *self._reflog_args())
+        self.assertEqual(payload["rewrites"]["head"], [])
+        self.assertTrue([x for x in payload["reflog"]["head"] if x.startswith("commit (amend)")])
+
+    def test_head_reflog_keeps_a_reset_back_to_its_checkouts_sha(self):
+        _run(self.wt, "checkout", "-q", "-b", "other")
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self._commit_more()
+        payload = _cq_json(self.repo, *self._reflog_args())
+        head = payload["reflog"]["head"]
+        self.assertTrue([x for x in head if x.startswith("reset")])
+        self.assertTrue([x for x in head if x.startswith("checkout: moving from") and x.endswith("to other")])
+        self.assertEqual(payload["rewrites"]["head"], [])
+
+    def test_head_reflog_keeps_a_reset_back_to_its_checkouts_sha_on_the_audited_branch(self):
+        _run(self.wt, "checkout", "-q", "-b", "spec/2")
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self._commit_more()
+        self.assertTrue(self._head_has("reset"))
+
+    def test_head_reflog_drops_an_old_reset_that_moved_nothing(self):
+        _run(self.wt, "checkout", "-q", "-b", "other")
+        _run(self.wt, "reset", "-q", "--hard", "HEAD")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self._commit_more()
+        self.assertFalse(self._head_has("reset"))
+
     def test_head_reflog_keeps_an_amend_when_branch_is_recreated_after_a_detach(self):
         self._amend_then(("checkout", "-q", "--detach"), ("branch", "-D", "spec/1"),
                          ("checkout", "-q", "-b", "spec/1"))
@@ -1619,7 +1660,7 @@ class Audit(RepoCase):
         self.assertTrue(self._head_has("reset"))
 
     def test_head_reflog_filters_four_hundred_old_entries_but_shows_the_two_rewrites(self):
-        _run(self.wt, "checkout", "-q", "--orphan", "previous")
+        _run(self.wt, "checkout", "-q", "-b", "previous", "main")   # a real switch: `--orphan` logs no checkout entry
         for n in range(200):
             _run(self.wt, "commit", "-q", "--allow-empty", "-m", f"old {n}")
         _run(self.wt, "commit", "-q", "--amend", "--allow-empty", "-m", "old amended")
@@ -1634,7 +1675,7 @@ class Audit(RepoCase):
         self.assertTrue([x for x in head if x.startswith("reset")])
         self.assertTrue([x for x in head if x.startswith("checkout: moving")])
         self.assertGreater(payload["reflog"]["headOmitted"], 390)
-        self.assertEqual(len(payload["rewrites"]["head"]), 2)
+        self.assertEqual(payload["rewrites"]["head"], [])   # both happened on `previous`, not on the audited branch
         self.assertEqual(list(payload)[:3], ["ok", "errors", "complete"])
 
     def test_head_reflog_is_whole_without_a_switch(self):

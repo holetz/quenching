@@ -203,12 +203,12 @@ def _reflog(cwd: str, ref: str, env: dict[str, str] | None = None,
     so a rewrite made silently is still seen. The oldest entry is the ref's creation and stays.
     With `branch`, the part older than the switch keeps only its amend, reset and rebase entries (see
     `_slot_view`); the count of entries left out is appended to `omitted` when one is given."""
-    omitted_n = 0
     entries = [(line.split(" ", 1) + [""])[:2]
                for line in _lines(cwd, "reflog", "show", "--format=%H %gs", ref, env=env, errors=errors,
                                   cache=cache)]
     if not entries and errors is not None:   # a live ref always has its creation entry: none means expired or never logged
         errors.append(_error(("reflog", "show", ref), 0, "reflog empty or expired: the ref's history is unknown, not clean"))
+    shown, forced = list(range(len(entries))), set()
     if branch is not None:
         # `ref` is `HEAD`: a slot is reused, so what precedes the last switch onto `branch` is another
         # spec's history. The switch entry stays as the oldest anchor. No switch found, or one that
@@ -218,37 +218,43 @@ def _reflog(cwd: str, ref: str, env: dict[str, str] | None = None,
                        cache=cache)}
         since = _since_switch(entries, branch, held)
         if len(since) < len(entries) and not _discarded_by_switch(cwd, entries, len(since), branch, env, errors):
-            entries, omitted_n = _slot_view(entries, len(since))
-    if omitted is not None:
-        omitted.append(omitted_n)
+            shown, forced = _slot_view(entries, len(since))
     kept = []
-    for i, (sha, subject) in enumerate(entries):
-        older = entries[i + 1][0] if i + 1 < len(entries) else None
-        if older == sha:
+    for i in shown:
+        sha, subject = entries[i]
+        older = entries[i + 1][0] if i + 1 < len(entries) else None   # movement is judged on the raw reflog
+        if older == sha and i not in forced:
             continue
         kept.append(subject or f"(no reflog message) {(older or '')[:12]}..{sha[:12]}")
+    if omitted is not None:
+        omitted.append(len(entries) - len(kept) if branch is not None else 0)
     return kept
 
 
 _REWRITE_SUBJECT = re.compile(r"(commit \(amend\)|reset:|rebase)")
 
 
-def _slot_view(entries: list[list[str]], c: int) -> tuple[list[list[str]], int]:
+def _slot_view(entries: list[list[str]], c: int) -> tuple[list[int], set[int]]:
     """The `HEAD` entries of a reused slot, newest first, with the switch onto the branch at index `c`.
-    Everything up to the switch stays. Of the older part only the amend, reset and rebase entries stay,
-    each with the nearest older `checkout: moving` entry (the branch it happened on); the rest is
-    another spec's routine history. Returns the entries and how many were left out."""
-    older = entries[c + 1:]
+    Everything up to the switch stays. Of the older part only the amend, reset and rebase entries that
+    MOVED `HEAD` (judged against the raw next entry) stay, each with the nearest older
+    `checkout: moving` entry (the branch it happened on); the rest is another spec's routine history.
+    Returns the indexes shown and the subset kept whatever its movement (the checkout entries)."""
     keep: set[int] = set()
-    for j, (_sha, subject) in enumerate(older):
-        if _REWRITE_SUBJECT.match(subject):
-            keep.add(j)
-            for k in range(j + 1, len(older)):
-                if older[k][1].startswith("checkout: moving"):
-                    keep.add(k)
-                    break
-    kept = entries[:c + 1] + [older[j] for j in sorted(keep)]
-    return kept, len(older) - len(keep)
+    forced: set[int] = {c}                            # the switch is the anchor and stays
+    for j in range(c + 1, len(entries)):
+        sha, subject = entries[j]
+        if not _REWRITE_SUBJECT.match(subject):
+            continue
+        if j + 1 < len(entries) and entries[j + 1][0] == sha:
+            continue                                  # a reset that moved nothing
+        keep.add(j)
+        for k in range(j + 1, len(entries)):
+            if entries[k][1].startswith("checkout: moving"):
+                keep.add(k)
+                forced.add(k)
+                break
+    return list(range(c + 1)) + sorted(keep), forced
 
 
 def _since_switch(entries: list[list[str]], branch: str, held: set[str]) -> list[list[str]]:
@@ -262,6 +268,15 @@ def _since_switch(entries: list[list[str]], branch: str, held: set[str]) -> list
         if subject.startswith(want) and subject.endswith(f" to {branch}") and sha in held:
             return entries[:i]
     return entries
+
+
+def _on_branch(entries: list[list[str]], i: int, branch: str) -> bool:
+    """Whether the old-part rewrite at `i` happened on `branch`: the nearest older `checkout: moving`
+    entry moved onto it, or none precedes it (a worktree starts on its own branch)."""
+    for _sha, subject in entries[i + 1:]:
+        if subject.startswith("checkout: moving"):
+            return subject.endswith(f" to {branch}")
+    return True
 
 
 def _own_commits(entries: list[list[str]], branch: str) -> set[str]:
@@ -393,8 +408,11 @@ def _rewrites(cwd: str, ref: str, env: dict[str, str] | None = None,
         older = entries[i + 1][0]
         if older == sha:
             continue
-        if i >= boundary and not _REWRITE_SUBJECT.match(subject):
-            continue                              # the older part counts only its amend, reset and rebase entries
+        if i >= boundary:
+            if not _REWRITE_SUBJECT.match(subject):
+                continue                          # the older part counts only its amend, reset and rebase entries
+            if not _on_branch(entries, i, branch):
+                continue                          # another spec's rewrite: history in `reflog.head`, no finding
         if batched is not None:
             if not batched[(older, sha)]:
                 found.append(f"{subject or '(no reflog message)'} {older[:12]}..{sha[:12]}")
