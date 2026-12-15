@@ -20,9 +20,10 @@ Resolve `cq` per
 delivery_read(verb="status", root="$TARGET_ROOT")
 ```
 
-Branch on the JSON and exit code: `0` is clean, `1` carries findings, and `2` is a refusal. On
+Branch on the exit code and the JSON: `status` exits `0` with the whole read model, findings
+included (read `ok` and `findings`; only `doctor` exits `1` on findings), and `2` is a refusal. On
 exit `2`, preserve the refusal and the affected configuration exactly; do not guess a provider or
-workflow tree. On exit `0` or `1`, use the returned payload as the complete read model and do not
+workflow tree. On exit `0`, use the returned payload as the complete read model and do not
 invoke a write-capable command.
 
 ## Workflow

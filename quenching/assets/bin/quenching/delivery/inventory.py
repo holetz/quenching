@@ -218,6 +218,24 @@ def _permission_grants(lines: list[str]) -> tuple[str, ...]:
     return ()
 
 
+def _download_dirs(lines: list[str]) -> tuple[str, ...]:
+    """The ``path:`` of each ``actions/download-artifact`` step, without ``./`` or a trailing ``/``."""
+    found: list[str] = []
+    for index, line in enumerate(lines):
+        if not re.search(r"\buses:\s*actions/download-artifact@", line):
+            continue
+        base = len(line) - len(line.lstrip())
+        for later in lines[index + 1:]:
+            if later.strip().startswith("- ") and len(later) - len(later.lstrip()) <= base:
+                break
+            if (match := re.match(r"^\s*path:\s*(.+?)\s*$", later)):
+                value = _strip_comment(match.group(1)).strip(" '\"").removeprefix("./").rstrip("/")
+                if value and "${{" not in value and not value.startswith(("/", "..", ".")):
+                    found.append(value)
+                break
+    return tuple(sorted(set(found)))
+
+
 def _job(lines: list[str], name: str, kind: str) -> Job:
     actions = tuple(sorted(set(match.group(1) for line in lines
                                 if (match := re.search(r"\buses:\s*([^\s#]+)", line)))))
@@ -298,6 +316,7 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
         name=name,
         needs=needs,
         commands=tuple(commands),
+        downloads=_download_dirs(lines),
         actions=actions,
         checkout=any(action.startswith("actions/checkout@") for action in actions)
         or kind == "gitlab-ci"
