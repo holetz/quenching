@@ -305,7 +305,7 @@ class SourceCitations(unittest.TestCase):
 
 
 class PathCitations(unittest.TestCase):
-    """A doc, script, workflow, integration or fixture a test reads as text is selected by citation."""
+    """A doc, script or workflow a test reads as text is selected by citation."""
 
     def _root(self, files: dict[str, str]) -> pathlib.Path:
         tmp = tempfile.TemporaryDirectory()
@@ -330,62 +330,40 @@ class PathCitations(unittest.TestCase):
                 self.assertFalse(got.complete)
                 self.assertIn(f"{TESTS}/{test}.py", got.tests)
 
-    def test_the_corpus_selects_the_tests_that_read_it_and_not_the_whole_suite(self):
-        got = affected.select(REPO_ROOT, files=[f"{TESTS}/fixtures/hooks/cases.json"])
-        self.assertFalse(got.complete)
-        self.assertIn(f"{TESTS}/test_hook_conformance.py", got.tests)
-
-    def test_an_integration_file_selects_the_python_tests_that_name_it(self):
-        got = affected.select(REPO_ROOT, files=["integrations/opencode-vitrine/src/warnings.ts"])
-        self.assertFalse(got.complete)
-        self.assertIn(f"{TESTS}/test_deploy_opencode_config.py", got.tests)
-
     def test_a_chain_and_a_string_both_name_the_file(self):
-        root = self._root({"integrations/x/src/a.ts": "",
-                           f"{TESTS}/test_chain.py": 'ROOT / "integrations" / "x" / "src" / "a.ts"\n',
-                           f"{TESTS}/test_text.py": 'P = "integrations/x/src/a.ts"\n',
-                           f"{TESTS}/test_other.py": 'P = "integrations/y/src/a.ts"\n'})
-        got = affected.select(root, files=["integrations/x/src/a.ts"])
+        root = self._root({"docs/x/a.md": "",
+                           f"{TESTS}/test_surface_listings.py": "", f"{TESTS}/test_zensical_x.py": "",
+                           f"{TESTS}/test_chain.py": 'ROOT / "docs" / "x" / "a.md"\n',
+                           f"{TESTS}/test_text.py": 'P = "docs/x/a.md"\n',
+                           f"{TESTS}/test_other.py": 'P = "docs/y/a.md"\n'})
+        got = affected.select(root, files=["docs/x/a.md"])
         self.assertFalse(got.complete)
-        self.assertEqual((f"{TESTS}/test_chain.py", f"{TESTS}/test_text.py"), got.tests)
+        self.assertIn(f"{TESTS}/test_chain.py", got.tests)
+        self.assertIn(f"{TESTS}/test_text.py", got.tests)
+        self.assertNotIn(f"{TESTS}/test_other.py", got.tests)
 
-    def test_an_integration_file_no_test_names_fails_open(self):
-        root = self._root({f"{TESTS}/test_other.py": 'P = "integrations/y/src/a.ts"\n'})
-        got = affected.select(root, files=["integrations/x/src/a.ts"])
-        self.assertTrue(got.complete)
-        self.assertIn("no test cites integrations/x/src/a.ts", got.reasons[0])
+    def test_integrations_and_fixtures_keep_the_full_suite_fallback(self):
+        for path in ("integrations/opencode-vitrine/src/warnings.ts",
+                     f"{TESTS}/fixtures/hooks/cases.json",
+                     f"{TESTS}/fixtures/golden/a.json"):
+            with self.subTest(path=path):
+                self.assertTrue(affected.select(REPO_ROOT, files=[path]).complete)
 
-    def test_a_fixture_no_test_names_fails_open(self):
-        root = self._root({f"{TESTS}/fixtures/hooks/cases.json": "[]"})
-        got = affected.select(root, files=[f"{TESTS}/fixtures/hooks/cases.json"])
-        self.assertTrue(got.complete)
-        self.assertIn("no test cites", got.reasons[0])
+    SAMPLE = ("integrations/opencode-vitrine/src/warnings.ts", "integrations/x/y.ts",
+              f"{TESTS}/fixtures/hooks/cases.json", f"{TESTS}/fixtures/golden/a.json",
+              "scripts/run_evals.py", "scripts/hooks/pending.py", "docs/project/commands.md",
+              ".github/workflows/desktop-release.yml", "quenching/assets/bin/quenching/git/audit.py",
+              "quenching/skills/quenching-git/SKILL.md", "pyproject.toml", "scripts/toolchain/affected.py",
+              f"{TESTS}/test_git.py", "site/x.html", "README.md")
 
-    def test_a_fixture_cited_relative_to_the_tests_directory_selects_the_test(self):
-        root = self._root({f"{TESTS}/fixtures/hooks/cases.json": "[]",
-                           f"{TESTS}/test_reads.py": 'C = HERE / "fixtures" / "hooks" / "cases.json"\n'})
-        got = affected.select(root, files=[f"{TESTS}/fixtures/hooks/cases.json"])
-        self.assertEqual((f"{TESTS}/test_reads.py",), got.tests)
-
-    def test_a_fixture_read_through_a_helper_module_selects_the_test_that_imports_it(self):
-        root = self._root({f"{TESTS}/fixtures/golden/a.json": "{}",
-                           f"{TESTS}/capture_golden.py": 'DIR = HERE / "fixtures" / "golden"\n',
-                           f"{TESTS}/test_golden.py": "import capture_golden as cg\n",
-                           f"{TESTS}/test_other.py": "import json\n"})
-        got = affected.select(root, files=[f"{TESTS}/fixtures/golden/a.json"])
-        self.assertFalse(got.complete)
-        self.assertEqual((f"{TESTS}/test_golden.py",), got.tests)
-
-    def test_every_real_golden_fixture_selects_test_golden(self):
-        for path in sorted((REPO_ROOT / TESTS / "fixtures" / "golden").glob("*.json")):
-            with self.subTest(path=path.name):
-                got = affected.select(REPO_ROOT, files=[str(path.relative_to(REPO_ROOT))])
-                self.assertFalse(got.complete)
-                self.assertIn(f"{TESTS}/test_golden.py", got.tests)
-
-    def test_a_support_file_that_is_not_a_fixture_still_fails_open(self):
-        got = affected.select(REPO_ROOT, files=[f"{TESTS}/_paths.py"])
-        self.assertTrue(got.complete)
+    def test_the_selection_contains_the_one_without_the_citation_and_is_full_where_that_is(self):
+        for path in self.SAMPLE:
+            with self.subTest(path=path):
+                new = affected.select(REPO_ROOT, files=[path])
+                with mock.patch.object(affected, "_tests_citing_paths", return_value=set()):
+                    old = affected.select(REPO_ROOT, files=[path])
+                self.assertEqual(old.complete, new.complete)
+                self.assertTrue(set(old.tests) <= set(new.tests))
 
     def test_a_test_that_does_not_parse_fails_open(self):
         root = self._root({"scripts/x.py": "", f"{TESTS}/test_broken.py": "def (:\n"})
