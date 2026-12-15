@@ -17,7 +17,7 @@ This session is the **conductor**. It decides as the owner's delegate, keeps onl
 never builds: reading, mapping, decomposing, building and reviewing are agents
 (`quenching-spec-scout`, `quenching-spec-orchestrator` or, in economy mode, the spec-runner/spec-verifier pair with this session publishing, and the read-only opus
 `quenching-spec-reviewer`, which this conductor launches at step 6). Decomposition is a step of develop, run in this session, never an agent. The spec-orchestrator's protocol (waves, workers, spec-verifier, acceptance, publication) lives in
-`quenching/agents/spec-orchestrator.md`; do not restate it.
+`agents/spec-orchestrator.md`; do not restate it.
 
 **Why `Bash` is unrestricted here.** Step 1 and step 7 run the gate the target's root harness
 declares in its operating section (`AGENTS.md`; legacy `AGENTS.md`), whose command no fixed grant can name. No other
@@ -199,11 +199,10 @@ this round's decisions, and `validate` raises no `sp-link-*` finding.
 A reused queue epic follows the same two modes below.
 **Economy mode.** An epic with **at most 2 members, every one `low` or `medium`**, runs without
 `quenching-spec-orchestrator`: this session launches `quenching-spec-runner` →
-`quenching-spec-verifier` for each member and, after the PASS, publishes it itself
-(`/quenching-git pr-create autonomous`, then `git_external(verb="pr_merge")` on green CI, or on the green local gate where `shared.ci.enforce` relaxes it), with the acceptance rules
+`quenching-spec-verifier` for each member and, after the PASS, publishes it itself (adopting the `pr` its `conclude` recorded; `/quenching-git pr-create autonomous` only where that record is absent, then `git_external(verb="pr_merge")` on green CI, or on the green local gate where `shared.ci.enforce` relaxes it), with the acceptance rules
 of the spec-orchestrator's protocol, cited and not restated — steps 3 (delegation briefs), 4
 (acceptance only on a spec-verifier PASS, one `autonomous` runner spawn per member that develops, executes and concludes, the spec-verifier once before the publish, publish after the PASS,
-one re-spawn) and 5 (retry, idempotency) of `quenching/agents/spec-orchestrator.md`.
+one re-spawn) and 5 (retry, idempotency) of `agents/spec-orchestrator.md`.
 The order is verify once, sync at the merge: the verifier runs once on the head the runner
 returned, and on a `merge-state` from `pr_merge` the runner goes back with `conclude` to merge the
 base in (step 7), then the merge follows on green CI without a new verifier, unless the return
