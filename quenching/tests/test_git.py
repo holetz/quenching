@@ -2749,9 +2749,9 @@ class PullRequestPayload(unittest.TestCase):
             "git rev-list --left-right --count",
             "git log",
             "git reflog show <branch>",
-            "git push --set-upstream",
+            "git_external(verb=\"push\", branch=<branch>",
             "git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha>",
-            "head:refs/heads/<branch>",
+            "refs/heads/<branch>:refs/heads/<branch>",
             "askuserquestion",
             "origin",
             "dirty tree",
@@ -2761,6 +2761,7 @@ class PullRequestPayload(unittest.TestCase):
             "/quenching-git pr-create",
         ):
             self.assertIn(phrase.lower(), lower)
+        self.assertNotIn("head:refs/heads", lower)
 
     def test_push_command_only_allows_a_confirmed_lease_after_proven_rebase(self):
         command = PUSH_COMMAND.read_text(encoding="utf-8").lower()

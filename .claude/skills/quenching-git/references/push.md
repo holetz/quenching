@@ -45,10 +45,11 @@ publication is refused without a push.
 
 ### 3. Prepare the normal push command
 
-Use the explicit refspec `HEAD:refs/heads/<branch>`. If no upstream exists, use `git push --set-upstream
-<remote> HEAD:refs/heads/<branch>`; otherwise use `git push <remote> HEAD:refs/heads/<branch>`. For
-the one rebase proven in step 2, prepare
-`git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha> <remote> HEAD:refs/heads/<branch>`.
+Publish the selected branch, never `HEAD`: the push normal is
+`git_external(verb="push", branch=<branch>, remote=<remote>)`, which checks the local branch, spells
+`refs/heads/<branch>:refs/heads/<branch>`, sets the upstream and syncs the spec store. For the one
+rebase proven in step 2, prepare
+`git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha> <remote> refs/heads/<branch>:refs/heads/<branch>`.
 Never use bare `--force`, bypass a hook, fetch, stage, commit, rebase, reset, or alter the refspec
 to work around an unproven refusal. **Done when:** one normal or lease push command is fixed, or
 the no-op/refusal is reported.
@@ -64,7 +65,7 @@ publication.
 
 ### 5. Publish and report
 
-Run only the confirmed normal or lease `git push` command. Preserve Git's failure and output
+Run only the confirmed normal push (the verb) or lease `git push` command. Preserve Git's failure and output
 verbatim; do not retry with a stronger option. On success, report the new upstream and pushed commits, then name
 `/quenching-git pr-create` as a possible later action without invoking it. **Done when:** the push
 succeeded with its remote facts, or its refusal/failure is reported and no bypass was attempted.
