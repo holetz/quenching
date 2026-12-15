@@ -2672,6 +2672,27 @@ class PullRequestPayload(unittest.TestCase):
         self.assertIn(azure, self.payload_step)
         self.assertIn("do not invent a `Closes #<n>` sentence", self.payload_step)
 
+    def test_closes_is_written_only_when_an_issue_exists(self):
+        step = " ".join(self.payload_step.split())
+        # a real linked issue still closes: the GitHub store, or a `card` number (which wins)
+        self.assertIn("`backend: github`: the spec id is the issue `<n>`", step)
+        self.assertIn("`card` record with a `number`", step)
+        self.assertIn("append exactly `Closes #<n>` to the generated body", step)
+        # no issue: cite the spec, no closing keyword, no bare `#<id>`
+        self.assertIn("end the body with `Spec <id>`, with no closing keyword and no `#<id>`", step)
+        self.assertLess(step.index("`backend: github`"), step.index("append exactly `Closes #<n>`"))
+        # Azure's form is unchanged
+        self.assertIn("pass it as `work_item=<n>` to `git_external(verb=\"pr_create\")`", step)
+        self.assertIn("do not invent a `Closes #<n>` sentence", step)
+
+    def test_the_declared_pr_body_does_not_ask_for_closes_unconditionally(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        body = json.loads((root / ".agents" / "quenching.json").read_text(encoding="utf-8")
+                          )["shared"]["gitConventions"]["prBody"]
+        self.assertIn("`Closes #<n>` only when the spec has an issue", body)
+        self.assertIn("`card` record", body)
+        self.assertIn("no closing keyword", body)
+
     def test_payload_is_shown_once_before_the_single_external_write_confirmation(self):
         self.assertEqual(self.command.count("decision sheet"), 1)
         self.assertIn("provider-native link (or its absence)", self.payload_step)
