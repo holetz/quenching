@@ -40,7 +40,11 @@ class ExecuteViaRunnerTests(unittest.TestCase):
         self.assertIn("spec-runner", flat)
         self.assertIn("`Task`", flat)
         self.assertIn("1,500 characters", flat)
-        self.assertIn('quenching/agents/spec-runner.md, section "Return format"', flat)
+        self.assertIn('Return format: agents/spec-runner.md, section "Return format"', flat)
+        self.assertNotIn("quenching/agents/", flat)
+        self.assertIn("pass `model` explicitly", flat)
+        self.assertIn("`opus` on `high` or `xhigh`", flat)
+        self.assertIn("Branch: <only when this run's input asked for a plain branch", flat)
         self.assertIn("No git stash, checkout or reset", flat)
         self.assertIn("never carries the word `autonomous` or `conclude`", flat)
 
@@ -60,6 +64,19 @@ class ExecuteViaRunnerTests(unittest.TestCase):
     def test_the_brief_example_fits_its_own_limit(self):
         block = re.search(r"```text\n(.*?)```", VIA, re.S).group(1)
         self.assertLess(len(block), 1500)
+
+    def test_step_7_skips_the_mold_for_the_spec_runner(self):
+        flat = " ".join((STEPS / "step-7-report-and-hand-off.md").read_text(encoding="utf-8").split())
+        self.assertIn("`Return format: agents/spec-runner.md`", flat)
+
+    def test_no_reference_cites_the_agents_by_the_source_only_path(self):
+        refs = STEPS.parent
+        for ref in list(refs.glob("*.md")) + list(STEPS.glob("*.md")):
+            self.assertNotIn("quenching" + "/agents/spec-", ref.read_text(encoding="utf-8"), ref.name)
+
+    def test_autopilot_adopts_the_recorded_pr(self):
+        flat = " ".join((STEPS.parent / "autopilot.md").read_text(encoding="utf-8").split())
+        self.assertIn("adopting the `pr` its `conclude` recorded", flat)
 
 
 if __name__ == "__main__":
