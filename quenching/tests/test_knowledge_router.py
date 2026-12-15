@@ -67,6 +67,34 @@ class KnowledgeRouter(unittest.TestCase):
         produce = (ROUTER.parent / "references" / "documentation-produce.md").read_text(encoding="utf-8")
         self.assertIn("never an invalid ref", produce)
 
+    def test_review_verdict_and_produce_report_are_returned_never_written(self):
+        """review and produce grant no `Write`: neither may order a file nor point at one nobody writes."""
+        refs = ROUTER.parent / "references"
+        review = (refs / "documentation-review.md").read_text(encoding="utf-8")
+        produce = (refs / "documentation-produce.md").read_text(encoding="utf-8")
+        for flow, body in (("review", review), ("produce", produce)):
+            tools = re.search(r"^allowed-tools: (.*)$", body, re.M).group(1)
+            self.assertNotIn("Write", tools, flow)
+        for path in sorted(refs.rglob("*.md")):
+            if path.parent.name == "knowledge-documentation" or path.name.startswith("documentation-"):
+                text = path.read_text(encoding="utf-8")
+                for stale in ("review-<n>", "documentation/report.md", "scorecard paths"):
+                    self.assertNotIn(stale, text, f"{path.name}: {stale}")
+        self.assertNotRegex(review, r"(?i)\b(persist|write)\b[^.\n]*(verdict|scorecard|table)")
+        self.assertNotRegex(produce, r"(?i)\bpersist\b")
+        # every field the files carried stays in the returned text
+        for field in ("scope", "round", "coverage", "gaps", "verdict"):
+            self.assertIn(field, review.split("### 5.")[1].lower(), field)
+        step4 = produce.split("### 4.")[1].split("### 5.")[0]
+        for phrase in ("keeps each round's returned verdict", "round number", "earlier verdict", "reviews again"):
+            self.assertIn(phrase, step4.replace("\n", " "), phrase)
+        review_input = review.split("**Input**")[1].split("## Doctrine")[0].replace("\n", " ")
+        for phrase in ("round number", "absent", "earlier round's returned verdict"):
+            self.assertIn(phrase, review_input, phrase)
+        for field in ("`ref`", "`timestamp`", "incremental scope", "files by owner", "review rounds",
+                      "strict-build/static-QA", "coverage", "source gaps", "versioning"):
+            self.assertIn(field, produce.split("### 6.")[1], field)
+
 
 if __name__ == "__main__":
     unittest.main()
