@@ -78,7 +78,9 @@ the complete publication map and the accepted page assignments.
 
 Invoke `quenching-knowledge documentation-write`, then `quenching-knowledge documentation-review`.
 When the verdict is below threshold, pass the ranked defects to `write` and repeat this pair up to
-three rounds. A source gap remains a reported gap. **Done when:** every page passes the rubric or
+three rounds. The conductor keeps each round's returned verdict until the step 6 report and passes
+`review` the round number plus the earlier verdict as its input; a resumed or fresh produce has no
+earlier verdict, so it reviews again from round 1. A source gap remains a reported gap. **Done when:** every page passes the rubric or
 is explicitly marked below threshold with dimensions and evidence.
 
 ### 5. Validate the finished site
@@ -102,7 +104,7 @@ self-contained and no page below the threshold is represented as shipped.
 The report is returned in the response, not written: it carries `ref`, UTC `timestamp`,
 incremental scope, files by owner, each review round's returned verdict (round `<n>`, scope,
 score table, coverage, gaps), review rounds, strict-build/static-QA results, coverage, source gaps
-and the pending versioning policy. Pass each round's number to `review` as its input.
+and the pending versioning policy.
 
 End with an explicit handoff to `/quenching-git commit`, naming the files awaiting review. This conductor does not stage or commit; the human-owned git command decides what crosses
 the repository boundary.

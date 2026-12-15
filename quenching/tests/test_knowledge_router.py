@@ -85,6 +85,12 @@ class KnowledgeRouter(unittest.TestCase):
         # every field the files carried stays in the returned text
         for field in ("scope", "round", "coverage", "gaps", "verdict"):
             self.assertIn(field, review.split("### 5.")[1].lower(), field)
+        step4 = produce.split("### 4.")[1].split("### 5.")[0]
+        for phrase in ("keeps each round's returned verdict", "round number", "earlier verdict", "reviews again"):
+            self.assertIn(phrase, step4.replace("\n", " "), phrase)
+        review_input = review.split("**Input**")[1].split("## Doctrine")[0].replace("\n", " ")
+        for phrase in ("round number", "absent", "earlier round's returned verdict"):
+            self.assertIn(phrase, review_input, phrase)
         for field in ("`ref`", "`timestamp`", "incremental scope", "files by owner", "review rounds",
                       "strict-build/static-QA", "coverage", "source gaps", "versioning"):
             self.assertIn(field, produce.split("### 6.")[1], field)

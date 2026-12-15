@@ -5,7 +5,8 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, Task
 # /quenching-knowledge documentation-review — score and report without writing
 
 **Input**: `$ARGUMENTS` (an optional page slice or plan path; omit to review the pages named by
-`./.quenching/documentation/plan.md`).
+`./.quenching/documentation/plan.md`). Optional, from the caller: the round number (`<n>`, absent
+= round 1) and the earlier round's returned verdict; a review without that verdict is a fresh review.
 
 This is a read-only critic. It applies the rubric, forbiddens and ledger in
 [knowledge-documentation/quality.md](.agents/skills/quenching-knowledge/references/knowledge-documentation/quality.md),
