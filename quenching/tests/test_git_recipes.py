@@ -210,5 +210,60 @@ class RevertOfAnArchivedSpec(Recipe):
             self.assertIn("--no-edit", command)
 
 
+class ConflictResolve(Recipe):
+    def conclude(self, operation):
+        commands = recipe(FLOWS / "conflict-resolve.md", "### 5. Conclude")
+        rebase = [c for c in commands if "REBASE_HEAD" in c or "rebase" in c]
+        return rebase if operation == "rebase" else [c for c in commands if c not in rebase]
+
+    def resolve(self, body):
+        """Resolve `f` and run the rebase's commands; the exit code of each."""
+        self.write("f", body)
+        self.git("add", "f")
+        return [self.line(command).returncode for command in self.conclude("rebase")]
+
+    def rebase(self, *bodies):
+        self.git("switch", "-q", "-c", "work")
+        for n, body in enumerate(bodies, 1):
+            self.commit("f", body, f"1.{n} W", "--author", AUTHOR)
+        self.git("switch", "-q", "main")
+        self.commit("f", "theirs\n", "Another spec")
+        self.git("switch", "-q", "work")
+        self.assertEqual(1, self.run_(["git", "rebase", "main"]).returncode)
+
+    def assert_ended(self, *commits):
+        self.assertIn("On branch work", self.git("status"))
+        self.assertNotIn("rebase in progress", self.git("status"))
+        self.assertEqual(list(commits),
+                         self.git("log", "--format=%an %s", "main..work").splitlines())
+
+    def test_two_conflicts_in_a_row_keep_each_author(self):
+        self.rebase("w1\n", "w2\n")
+        self.assertEqual([0, 1], self.resolve("theirs w1\n"))
+        self.assertEqual([0, 0], self.resolve("theirs w2\n"))
+        self.assert_ended("Ana 1.2 W", "Ana 1.1 W")
+
+    def test_a_commit_left_empty_is_dropped_in_the_middle_and_at_the_end(self):
+        self.rebase("w1\n", "w2\n", "w3\n")
+        self.assertEqual([1, 1], self.resolve("theirs\n"))
+        self.assertEqual([0, 1], self.resolve("theirs w2\n"))
+        self.assertEqual([1, 0], self.resolve("theirs w2\n"))
+        self.assert_ended("Ana 1.2 W")
+
+    def test_a_merge_keeps_the_prepared_subject_and_both_parents(self):
+        self.git("switch", "-q", "-c", "work")
+        self.commit("f", "w\n", "1.1 W")
+        self.git("switch", "-q", "main")
+        self.commit("f", "theirs\n", "Another spec")
+        self.assertEqual(1, self.run_(["git", "merge", "work"]).returncode)
+        self.write("f", "both\n")
+        self.git("add", "f")
+        for command in self.conclude("merge"):
+            got = self.line(command)
+            self.assertEqual(0, got.returncode, got.stderr)
+        self.assertEqual("Merge branch 'work'", self.git("log", "-1", "--format=%B"))
+        self.assertEqual(2, len(self.git("log", "-1", "--format=%p").split()))
+
+
 if __name__ == "__main__":
     unittest.main()
