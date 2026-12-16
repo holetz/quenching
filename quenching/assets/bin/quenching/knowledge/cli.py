@@ -40,6 +40,7 @@ import sys
 from pathlib import Path
 
 from quenching.common.frontmatter import parse_frontmatter
+from quenching.common.io import keep_eol
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
 from quenching.common.version import VERSION
 from quenching.controls.evaluate import owner_controls, summary_line
@@ -417,8 +418,9 @@ def run_nav(argv: list[str]) -> int:
 
     stale, present = current != desired, has_nav(current)
     if stale and args.write:
-        with open(config, "w", encoding="utf-8") as handle:
-            handle.write(desired)
+        kept = keep_eol(config, desired)   # read before the open below truncates the file
+        with open(config, "w", encoding="utf-8", newline="") as handle:
+            handle.write(kept)
     payload = {"ok": not stale or args.write,
                "mode": "write" if args.write else "check",
                "config": config, "bundle": bundle,

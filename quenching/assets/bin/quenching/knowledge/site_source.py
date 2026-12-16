@@ -36,6 +36,10 @@ ROOT_FILES = ("index.md", "glossary.md")
 ROOT_ASSETS = "assets"
 MANIFEST_NAME = ".quenching-site-source.json"
 _MARKDOWN_LINK = re.compile(r"(?P<image>!?)[\[](?P<label>[^\]\n]*)\]\((?P<target>[^)\n]+)\)")
+# A run of backticks closes only on a run of the same length; an escaped one opens nothing.
+_CODE_SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
+# A line that starts a block of its own, so a stray backtick above it cannot reach its links.
+_BLOCK_START = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\|)")
 
 
 def _link_target(target: str, source_file: Path, source_root: Path,
@@ -73,34 +77,47 @@ def _link_target(target: str, source_file: Path, source_root: Path,
     return ""
 
 
+def _unlink_block(block: str, source_file: Path, source_root: Path, selected: set[str]) -> str:
+    """One prose block with each absent link reduced to its label; code spans are never links."""
+    masked = _CODE_SPAN.sub(lambda span: re.sub(r"[^\n]", "\0", span.group()), block)
+    output, at = [], 0
+    for match in _MARKDOWN_LINK.finditer(masked):
+        target = block[match.start("target"):match.end("target")]
+        if _link_target(target, source_file, source_root, selected) == "":
+            output += [block[at:match.start()], block[match.start("label"):match.end("label")]]
+            at = match.end()
+    return "".join(output) + block[at:]
+
+
 def _sanitize_markdown(text: str, source_file: Path, source_root: Path,
                        selected: set[str]) -> str:
     """Remove links whose local destinations are absent from the published tree."""
-    output = []
+    output: list[str] = []
+    block: list[str] = []
     fenced: str | None = None
-    changed = False
+
+    def flush() -> None:
+        output.append(_unlink_block("".join(block), source_file, source_root, selected))
+        block.clear()
+
     for line in text.splitlines(keepends=True):
         fence = re.match(r"^\s*(`{3,}|~{3,})", line)
         if fence:
+            flush()
             marker = fence.group(1)[0]
             if fenced is None:
                 fenced = marker
             elif fenced == marker:
                 fenced = None
             output.append(line)
-            continue
-        if fenced is None:
-            def replace(match: re.Match[str]) -> str:
-                nonlocal changed
-                destination = _link_target(match.group("target"), source_file, source_root, selected)
-                if destination is None or destination:
-                    return match.group(0)
-                changed = True
-                return match.group("label")
-
-            line = _MARKDOWN_LINK.sub(replace, line)
-        output.append(line)
-    return "".join(output) if changed else text
+        elif fenced is not None:
+            output.append(line)
+        else:
+            if not line.strip() or _BLOCK_START.match(line):
+                flush()
+            block.append(line)
+    flush()
+    return "".join(output)
 
 
 def _copy_file(source: Path, destination: Path, source_root: Path,

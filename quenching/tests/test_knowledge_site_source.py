@@ -63,6 +63,37 @@ class SiteSourceTests(unittest.TestCase):
             _, findings = site_source_findings(root, destination)
             self.assertEqual([finding["code"] for finding in findings], ["site-source-stale"])
 
+    def _staged(self, body: str) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "docs"
+            root.mkdir()
+            (root / "index.md").write_text(body, encoding="utf-8")
+            stage_site_source(root, Path(tmp) / "site-source")
+            return (Path(tmp) / "site-source" / "index.md").read_text(encoding="utf-8")
+
+    def test_a_link_example_inside_inline_code_is_published_as_written(self) -> None:
+        for body in ("Write `[text](file.md)` here.\n",
+                     "Write ``a ` [text](file.md)`` here.\n",
+                     "Write `see\n[text](file.md) now` here.\n",
+                     "| `[text](file.md)` | cell |\n",
+                     "Path `C:\\` then `[text](file.md)`.\n"):
+            with self.subTest(body=body):
+                self.assertEqual(self._staged(body + "\n[gone](gone.md)\n"), body + "\ngone\n")
+
+    def test_a_real_link_beside_code_is_still_removed(self) -> None:
+        for body, expected in (
+                ("[`code`](file.md)\n", "`code`\n"),
+                ("`[` then [text](file.md)\n", "`[` then text\n"),
+                ("A stray ` then [text](file.md)\n", "A stray ` then text\n"),
+                ("An escaped \\` then [text](file.md) and `x`\n",
+                 "An escaped \\` then text and `x`\n"),
+                ("Runs ``a [text](file.md) b`\n", "Runs ``a text b`\n"),
+                ("Wrapped `a\nb` [text](file.md) `c`\n", "Wrapped `a\nb` text `c`\n"),
+                ("- stray `\n- [text](file.md) `\n", "- stray `\n- text `\n"),
+                ("stray `\n\n[text](file.md) `\n", "stray `\n\ntext `\n")):
+            with self.subTest(body=body):
+                self.assertEqual(self._staged(body), expected)
+
     def test_source_changes_require_a_new_stage_and_stage_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "docs"
