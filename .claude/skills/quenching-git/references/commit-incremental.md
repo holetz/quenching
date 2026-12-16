@@ -32,8 +32,9 @@ git ls-files --others --exclude-standard
 
 Treat tracked edits, staged edits, deletions and untracked files as the pending worktree. A clean
 snapshot reports a no-op and ends. An unmerged status (`UU`, `AA`, `DD`, `AU`, `UA`, `DU` or `UD`),
-or a file that cannot be read safely is a pre-staging refusal: report the paths and keep every
-pending change in place. Read the content of each eligible file before staging, with a ceiling of
+a file that cannot be read safely, or a merge, rebase or cherry-pick still in progress (a full
+`git status` names it, and git refuses a commit by path until it ends) is a pre-staging refusal:
+report the paths or the operation and keep every pending change in place. Read the content of each eligible file before staging, with a ceiling of
 1 MiB per file and 10 MiB total. Scan content, not only filenames, for private-key headers and
 credential assignments (`api[_-]?key`, `token`, `secret`, `password`, `client[_-]?secret`); on a
 match report only the path and pattern, never the value. A size, unreadable-file or secret match is
@@ -70,13 +71,17 @@ applies. The subject describes the group's concern, not its file list.
 Before the first `git add`, show the full group table, paths, diffs, subjects and the two byte/secret
 guards' clean result. Put one decision sheet ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1; A carry out, B decline) on whether to carry out the listed commits, and end the turn;
 decline leaves every pending path untouched. Then, for each group in dependency order, quote each
-path and stage only that list:
+path and commit only that list, whatever else is already staged:
 
 ```bash
 git add -- <path-1> <path-2>
-git commit -m "<resolved subject>"
+git commit -m "<resolved subject>" -- <path-1> <path-2>
 git log -1 --format="%H %s"
 ```
+
+A rename lists both its old and new path. A path already staged as deleted, the old side of a
+`git mv` included, goes only in the `git commit` list, because `git add` fails on it (exit 128);
+with no other path in the group, skip `git add`.
 
 Execute the sequence immediately after its group is resolved. Hooks stay enabled. If staging fails
 or a commit fails, stop the sequence at that group, leave earlier commits intact, preserve the remaining
@@ -99,6 +104,7 @@ after the last commit or refusal.
 
 - Stage paths explicitly with `git add --`; the command never uses `git add -A`, `git add .`, or an
   equivalent broad selector.
+- Commit by path; a bare `git commit` takes everything staged into the first group.
 - Keep hooks and signing enabled; never use `--no-verify` or `--no-gpg-sign`.
 - Create new commits only; never amend, reset, rewrite history or force-push.
 - Keep secrets and credential values out of both commit messages and the report.

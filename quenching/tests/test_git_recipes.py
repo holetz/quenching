@@ -133,5 +133,39 @@ class MergeByRebase(Recipe):
                         flow.index('name="merge"'))
 
 
+class CommitIncremental(Recipe):
+    def group(self, subject, *paths, add=None):
+        """The two writing commands of step 4 over one group; `add=()` is a group of deletions."""
+        commands = recipe(FLOWS / "commit-incremental.md", "### 4. Confirm",
+                          **{"resolved subject": subject})
+        for command, listed in zip(commands[:2], (paths if add is None else add, paths)):
+            command = command.replace("<path-1> <path-2>", shlex.join(listed))
+            if listed:
+                got = self.line(command)
+                self.assertEqual(0, got.returncode, got.stdout + got.stderr)
+        self.assertEqual(subject, self.git("log", "-1", "--format=%s"))
+        self.assertEqual(sorted(paths), self.paths())
+
+    def test_each_group_takes_only_its_paths_from_a_full_index(self):
+        self.write("f", "changed\n")
+        self.write("new", "new\n")
+        self.git("mv", "old", "renamed")
+        self.git("rm", "-q", "gone")
+        self.git("add", ".")
+        self.group("New file", "new")
+        self.group("Rename", "old", "renamed", add=("renamed",))
+        self.group("Deletion", "gone", add=())
+        self.assertEqual("M  f", self.git("status", "--short"))
+        self.group("Edit", "f")
+        self.assertEqual("", self.git("status", "--short"))
+
+    def test_an_unstaged_rename_and_deletion_are_added_by_path(self):
+        os.rename(os.path.join(self.root, "old"), os.path.join(self.root, "renamed"))
+        os.remove(os.path.join(self.root, "gone"))
+        self.group("Rename", "old", "renamed")
+        self.group("Deletion", "gone")
+        self.assertEqual("", self.git("status", "--short"))
+
+
 if __name__ == "__main__":
     unittest.main()
