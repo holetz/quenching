@@ -393,14 +393,14 @@ def _agent_skill_findings(tools: str, where: dict) -> list[dict]:
     return out
 
 
-def lint_agents(root: str, base: str) -> list[dict]:
+def lint_agents(root: str, base: str, source: bool = False) -> list[dict]:
     out: list[dict] = []
     for filename, fm in agent_definitions(root):
         path = os.path.join(root, "agents", filename)
         body = body_after_frontmatter(read_text(path) or "")
         where = {"command": f"agent:{filename[:-3]}", "path": rel(path, base)}
         out.extend(_cq_call_findings(body, where))
-        out.extend(mcp_citations.findings(body, where))
+        out.extend(mcp_citations.findings(body, where, source=source))
         disallowed = fm.get("disallowedTools", "")
         if isinstance(disallowed, list):
             disallowed = ", ".join(str(item) for item in disallowed)
@@ -1268,13 +1268,13 @@ def cmd_lint(args, root: str) -> int:
                                      known_refs, plugin_source=bool(prefix)))
         where = {"command": cmd["command"], "path": rel(cmd["path"], base)}
         findings.extend(_cq_call_findings(cmd["body"], where))
-        findings.extend(mcp_citations.findings(cmd["body"], where))
+        findings.extend(mcp_citations.findings(cmd["body"], where, source=bool(prefix)))
         flows = surface_flows.get(cmd["command"].lstrip("/")) or {}
         if flows:
             findings.extend(router_grant_findings(cmd, flows, where))
             findings.extend(router_description_findings(cmd, flows, where))
     if base == surface:
-        findings.extend(lint_agents(base, base))
+        findings.extend(lint_agents(base, base, source=bool(prefix)))
 
     invocations = {c["command"] for c in surface_commands}
     vendor = prefix or ("quenching" if any(i.startswith("/quenching-") for i in invocations)
@@ -1309,7 +1309,8 @@ def cmd_lint(args, root: str) -> int:
 
     for ref in references:
         findings.extend(mcp_citations.findings(
-            ref["body"], {"command": SURFACE_MISSING, "path": rel(ref["path"], base)}))
+            ref["body"], {"command": SURFACE_MISSING, "path": rel(ref["path"], base)},
+            source=bool(prefix)))
 
     header = f"components lint — {base} ({plural(len(commands), 'command')}"
     header += f", {plural(len(references), 'reference')})" if references else ")"

@@ -225,8 +225,8 @@ travel inside the local commit, and a failed write must leave the commit availab
 
 **A diff that creates, moves, renames or deletes a module under `quenching/tests/fixtures/`, or
 changes the declared proof layers or cost contract, runs the proof README check first (the
-generated block lists those, never the test modules), `cq proof readme --check`, <!-- cli: no MCP tool for the proof README -->
-and a stale answer runs `cq proof readme --write` <!-- cli: no MCP tool for the proof README -->
+generated block lists those, never the test modules), `proof_write(verb="readme", check=true, root="<worktree>")`,
+and a stale answer runs `proof_write(verb="readme", write=true, root="<worktree>")`
 and stages `quenching/README.md` in this same task's commit, never in a later corrective task or the
 conclude; the README was not in the task's `files:`, so record it with one `specs_write(verb="discover")` line.**
 

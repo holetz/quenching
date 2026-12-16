@@ -2,11 +2,13 @@
  * Carga sintética do plugin dentro de um host falso: 40 sessões, rajadas de `session.step.ended`,
  * leituras do painel e um handoff, com um `cq` falso de latência. Falha (exit 1) quando o plugin
  * bloqueia o laço de eventos por mais de 50 ms, quando um hook devolve uma promessa, quando passa de
- * dois `cq` ao mesmo tempo ou quando o estado de uma sessão sai errado.
+ * dois `cq` ao mesmo tempo, quando o estado de uma sessão sai errado ou quando a banda mostra uma
+ * janela de contexto que não é a do modelo em uso ou um custo, uma cor
+ * ou um aviso diferente do que ela mostrava antes de ler a lista de modelos.
  *
  *   npm run bench
  */
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { monitorEventLoopDelay } from "node:perf_hooks"
@@ -124,7 +126,180 @@ check(handoff.ok && handoff.line === "Read the handoff" && opened[0] === "Read t
 check(cq.cqStats.peak <= cq.CQ_CONCURRENCY, `${cq.cqStats.peak} cq ao mesmo tempo (teto ${cq.CQ_CONCURRENCY})`)
 check(calls.filter((c) => c.startsWith("config show")).length <= 2, "as configurações do checkout são lidas uma vez, não por sessão")
 
-// ── 5. o fim ─────────────────────────────────────────────────────────────────
+// ── 5. a janela do modelo em uso ─────────────────────────────────────────────
+
+// A forma real do OpenCode 2.5.1: `ctx.model` só tem list/default/transform/reload, uma sessão criada
+// já com modelo emite `session.step.started` e nunca `session.model.selected`, e a lista traz `limit`.
+type Limit = { context?: number; input?: number; output?: number } | undefined
+const listed = (limits: Record<string, Limit>) => ({ location: { directory }, data: Object.entries(limits).map(([id, limit]) => ({ id, modelID: id, providerID: "fake", name: id, cost: [], limit })) })
+const pause = (ms = 30) => new Promise((done) => setTimeout(done, ms))
+
+async function host(model: unknown, kept = new Map<string, unknown>()) {
+  const rpc: Record<string, (input: unknown) => Promise<any>> = {}
+  const pending: unknown[] = []
+  let ring: (() => void) | undefined
+  let changed = 0
+  const stop = await plugin.setup({
+    ...ctx,
+    model,
+    rpc: { register: async (_c: unknown, impl: typeof rpc) => { Object.assign(rpc, impl); return { events: { emit: async (name: string) => { if (name === "changed") changed += 1 } } } } },
+    storage: { get: async (key: string) => kept.get(key), set: async (key: string, value: unknown) => { kept.set(key, structuredClone(value)) } },
+    event: { subscribe: (options?: { signal?: AbortSignal }) => ({ async *[Symbol.asyncIterator]() {
+      while (!options?.signal?.aborted) {
+        if (pending.length === 0) await new Promise<void>((done) => { ring = done; options?.signal?.addEventListener("abort", () => done(), { once: true }) })
+        while (pending.length > 0) yield pending.shift()
+      }
+    } }) },
+  } as never)
+  const send = (type: string, data: object) => { pending.push({ type, data }); ring?.() }
+  return {
+    send, kept, rpc, stop: stop as () => void, changes: () => changed,
+    step: async (id: string, size = 50_000, native?: unknown) => {
+      send("session.step.started", { sessionID: "ses_w", model: { id, providerID: "fake", variant: "default" } })
+      await pause(5)
+      send("session.step.ended", { sessionID: "ses_w", native, tokens: { input: size, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } })
+      await pause()
+    },
+    band: async () => (await rpc.state({ sessionID: "ses_w", directory })) as { text: string; short: string },
+  }
+}
+const shows = (band: { text: string; short: string }, size: string, message: string) =>
+  check(band.text.includes(` ${size.replace("/", " / ")}`) && band.short.endsWith(size), `${message}: ${JSON.stringify([band.text, band.short])}`)
+const hides = (band: { text: string; short: string }, message: string) =>
+  check(!band.text.includes(" / ") && band.short.endsWith("50K"), `${message}: ${JSON.stringify([band.text, band.short])}`)
+
+{
+  let limits: Record<string, Limit> = { menor: { context: 200_000, output: 8_000 }, maior: { context: 1_000_000, output: 0 }, zero: { context: 0, output: 0 }, nenhum: undefined, vazio: {} }
+  let reads = 0
+  const h = await host({ list: async () => { reads += 1; return listed(limits) } })
+  await h.step("menor")
+  shows(await h.band(), "50K/200K", "a janela vem do limite do modelo do passo")
+  await h.rpc.handoff({ sessionID: "ses_w", directory, focus: "" })
+  const drafts = join(directory, ".quenching", "handoff")
+  check(readdirSync(drafts).some((name) => readFileSync(join(drafts, name), "utf8").includes("50000 tokens of a 200000 window")), "o handoff leva o tamanho da janela")
+  check(reads === 1, `uma leitura da lista serve a conversa inteira (${reads})`)
+  h.send("session.model.selected", { sessionID: "ses_w", model: { id: "maior", providerID: "fake" } })
+  await pause()
+  shows(await h.band(), "50K/1M", "trocar de modelo troca a janela antes do passo seguinte")
+  for (const id of ["zero", "nenhum", "vazio", "fora-da-lista"]) {
+    await h.step("maior")
+    shows(await h.band(), "50K/1M", "de volta ao modelo com limite")
+    await h.step(id)
+    hides(await h.band(), `sem limite conhecido (${id}) não há janela, nem a do modelo anterior`)
+  }
+  limits = { ...limits, menor: { context: 400_000 } }
+  h.send("model.updated", {})
+  await h.step("menor")
+  shows(await h.band(), "50K/400K", "model.updated faz ler a lista de novo")
+  h.stop()
+
+  // a conversa restaurada mostra a janela sem esperar um passo
+  const again = await host({ list: async () => listed(limits) }, h.kept)
+  await again.band()
+  await pause()
+  shows(await again.band(), "50K/400K", "depois de reiniciar, a janela volta sem passo novo")
+  again.stop()
+}
+{
+  let answer: () => void = () => undefined
+  const h = await host({ list: () => new Promise((done) => { answer = () => done(listed({ menor: { context: 200_000 } })) }) })
+  await h.step("menor")
+  hides(await h.band(), "a consulta lenta não segura a banda")
+  const before = h.changes()
+  answer()
+  await pause()
+  check(h.changes() > before, "a consulta que termina depois avisa o painel")
+  shows(await h.band(), "50K/200K", "a janela entra quando a consulta termina")
+  h.stop()
+}
+{
+  let broken = true
+  let reads = 0
+  const h = await host({ list: async () => { reads += 1; if (broken) throw new Error("host"); return listed({ menor: { context: 200_000 } }) } })
+  await h.step("menor")
+  const [quiet, asked] = [h.changes(), reads]
+  hides(await h.band(), "a consulta que falha deixa só o tamanho")
+  await pause()
+  check(h.changes() === quiet && reads <= asked + 1, "uma falha não avisa o painel: o aviso pediria o estado, que consultaria de novo")
+  broken = false
+  await h.step("menor")
+  shows(await h.band(), "50K/200K", "depois da falha, o passo seguinte consulta de novo")
+  h.stop()
+  const old = await host(undefined)
+  await old.step("menor")
+  hides(await old.band(), "um host sem ctx.model não derruba a banda")
+  old.stop()
+}
+{
+  // o passo e o painel pedem a conversa ao mesmo tempo, com o storage ainda respondendo
+  const slow = Object.assign(new Map<string, unknown>(), { get: () => pause(20).then(() => undefined) })
+  const h = await host({ list: async () => listed({ menor: { context: 200_000 } }) }, slow)
+  h.send("session.step.started", { sessionID: "ses_w", model: { id: "menor", providerID: "fake" } })
+  await pause(5)
+  await h.band()
+  h.send("session.step.ended", { sessionID: "ses_w", tokens: { input: 50_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } })
+  await pause()
+  shows(await h.band(), "50K/200K", "duas leituras simultâneas não perdem o modelo do passo")
+  h.stop()
+}
+
+// ── 6. custo, cor e avisos não dependem do host ──────────────────────────────
+
+// A lista do host traz preços; a banda não os usa. O esperado é a saída do commit 9381bfbd6, anterior
+// à leitura da lista, para os mesmos eventos: depois da troca, da resposta, a 5 min do fim e no fim.
+{
+  const price = (input: number, read: number, write: number, size?: number) => ({ ...(size ? { tier: { type: "context", size } } : {}), input, output: input * 5, cache: { read, write } })
+  const full = [price(2, 0.2, 2.5)]
+  const costs: Record<string, unknown[]> = {
+    "claude-completo": full, "gpt-completo": full, "claude-opus-5-5": full,
+    "claude-sem-cache": [price(3, 0, 0)], "gpt-sem-cache": [price(3, 0, 0)],
+    "claude-sem-escrita": [price(3, 0.3, 0)], "gpt-sem-escrita": [price(3, 0.3, 0)],
+    "claude-faixa-incompleta": [price(3, 0.3, 3.75), price(6, 0, 0, 200_000)],
+    "claude-gratis": [price(0, 0, 0)], "claude-sem-preco": [],
+  }
+  const list = async () => ({ location: { directory }, data: Object.entries(costs).map(([id, cost]) => ({ id, modelID: id, providerID: "fake", name: id, cost, limit: { context: 1_000_000, output: 8_000 } })) })
+  const ttl = (minutes: number) => ({ usage: { cache_creation: minutes === 60 ? { ephemeral_1h_input_tokens: 1000 } : { ephemeral_5m_input_tokens: 1000 } } })
+  const bare = (band: any) => `${band.shouldPopup ? "! " : ""}${band.text} | ${band.short}`.replace(/ · \d+K \/ 1M/, "").replace(/(\d+K) ?\/ ?1M/g, "$1")
+  /** A banda `late` minutos depois, sem esperar por eles. */
+  const at = async (h: Awaited<ReturnType<typeof host>>, late: number) => {
+    const now = Date.now
+    Date.now = () => now() + late * 60_000
+    try { return bare(await h.band()) } finally { Date.now = now }
+  }
+  const run = async (id: string, size: number, minutes: number) => {
+    const kept = new Map<string, unknown>()
+    const h = await host({ list }, kept)
+    h.send("session.model.selected", { sessionID: "ses_w", model: { id: "outro", providerID: "fake" } })
+    await h.step("outro", size, ttl(minutes))
+    h.send("session.model.selected", { sessionID: "ses_w", model: { id, providerID: "fake" } })
+    await pause()
+    const seen = [await at(h, 0)]
+    await h.step(id, size, ttl(minutes))
+    for (const late of [0, minutes - 4.5, minutes + 1]) seen.push(await at(h, late))
+    h.stop()
+    // um registro gravado por uma versão que lia preços não os traz de volta
+    const saved = kept.get("quenching-cache.ses_w") as { rec: object }
+    const again = await host({ list }, new Map([["quenching-cache.ses_w", { ...saved, rows: full, cost: full, rec: { ...saved.rec, price: full[0], cost: full } }]]))
+    await again.band()
+    await pause()
+    check((await at(again, minutes + 1)) === seen[3], `${id} ${size}: um registro restaurado mostra o mesmo custo`)
+    again.stop()
+    return seen
+  }
+  const BASE: Record<string, string[]> = JSON.parse(readFileSync(new URL("./base-bands.json", import.meta.url), "utf8"))
+  const groups: [string, string[]][] = [
+    ["claude fora da tabela", Object.keys(costs).filter((id) => id.startsWith("claude-") && id !== "claude-opus-5-5")],
+    ["gpt", Object.keys(costs).filter((id) => id.startsWith("gpt-"))],
+    ["claude da tabela", ["claude-opus-5-5"]],
+  ]
+  for (const [group, ids] of groups) for (const id of ids) for (const size of [50_000, 150_000, 290_000]) for (const minutes of [60, 5]) {
+    const key = `${group} ${size / 1000}K ${minutes}min`
+    const seen = await run(id, size, minutes)
+    check(JSON.stringify(seen) === JSON.stringify(BASE[key]), `${id} (${key}) difere de 9381bfbd6: ${JSON.stringify(seen)}`)
+  }
+}
+
+// ── 7. o fim ─────────────────────────────────────────────────────────────────
 
 if (typeof cleanup === "function") await cleanup()
 rmSync(directory, { recursive: true, force: true })

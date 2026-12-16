@@ -337,7 +337,7 @@ changes the declared proof layers or cost contract, brings `quenching/README.md`
 proof README lists the layers, the fixture-library modules and the cost contract — never the test
 modules — so only those go stale (`pf-readme-stale`) at the gate; a plain test module leaves the
 README untouched. The task declares the README in `files:` and regenerates it in its
-own body with `cq proof readme --write`, <!-- cli: no MCP tool for the proof README -->
+own body with `proof_write(verb="readme", write=true, root="<worktree>")`,
 never leaving it to a corrective task or the conclude.
 Name them in the same task as the document or the citation: `## Tasks` is append-only after
 `approved`, so a path found at build time costs a corrective task.
