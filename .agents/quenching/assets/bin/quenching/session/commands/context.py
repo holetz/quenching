@@ -168,7 +168,9 @@ def _latest_self_call(path: Path, pattern: re.Pattern, marker: str, verb: str) -
                 record = json.loads(raw)
             except ValueError:
                 continue
-            msg = record.get("message") if isinstance(record, dict) else None
+            if not isinstance(record, dict):
+                continue
+            msg = record.get("message")
             content = msg.get("content") if isinstance(msg, dict) else None
             stamp = record.get("timestamp")
             if not isinstance(content, list) or not isinstance(stamp, str):
@@ -198,10 +200,16 @@ def find_self(main: Path, marker: str, verb: str = "context",
     return (paths[0], "self marker") if len(paths) == 1 else (None, "se-self-ambiguous")
 
 
-def self_cli(verb: str, transcript: str | None, marker: str, *options: str) -> str:
-    """The shell line that repeats a refused `--self` call; running it records the marker."""
-    return shlex.join(["cq", "components", "session", verb, *([transcript] if transcript else []),
-                       "--json", *options, "--self", marker])
+def refuse_self(args, code: str, message: str, verb: str, transcript: str | None, *options: str) -> int:
+    """Refuse a `--self` call with `cli`, the shell line that repeats it and records the marker.
+
+    The shell escapes an apostrophe in a form `find_self` does not read, so that marker gets no line."""
+    marker = args.self_marker
+    if "'" in marker:
+        return refuse({"code": code, "message": f"{message}: use a marker without an apostrophe"}, args.json)
+    cli = shlex.join(["cq", "components", "session", verb, *([transcript] if transcript else []),
+                      "--json", *options, f"--self={marker}"])
+    return refuse({"code": code, "cli": cli, "message": f"{message}: run `cli` in the shell"}, args.json)
 
 
 def effective_budgets(root) -> dict:
@@ -266,9 +274,8 @@ def cmd_context(args) -> int:
     if marker:
         path, found = find_self(path, marker)
         if path is None:
-            return refuse({"code": found, "cli": self_cli("context", selector, marker), "message":
-                           f"no single transcript of this session carries the marker `{marker}`: "
-                           "run `cli` in the shell"}, args.json)
+            return refuse_self(args, found, f"no single transcript of this session carries the marker `{marker}`",
+                               "context", selector)
         how += "; self marker"
     elif args.agent:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", args.agent):

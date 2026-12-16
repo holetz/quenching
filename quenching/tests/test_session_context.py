@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import sqlite3
 import subprocess
 import tempfile
@@ -332,6 +333,33 @@ class ContextTests(unittest.TestCase):
                 self.assertEqual((code, data["code"]), (2, "se-self-not-found"))
                 self.call("2026-12-16T10:00:00Z", data["cli"], path=agents["w1"])
                 self.assertEqual(run("live", "--self", marker)[1]["transcript"], str(agents["w1"]))
+
+    def test_lines_that_are_not_objects_are_skipped(self):
+        project, main, agents = self.self_session()
+        self.mcp_call("2026-12-16T10:00:00Z", path=agents["w1"], verb="session_context", self_marker="orchestrator-1")
+        with agents["w2"].open("a", encoding="utf-8") as stream:
+            for line in ("self_marker", ["self_marker"], "--self", ["--self"]):
+                stream.write(json.dumps(line) + "\n")
+        with self.live(project):
+            self.assertEqual(run("--self", "orchestrator-1")[1]["transcript"], str(agents["w1"]))
+            self.assertEqual(run("--self", "orchestrator-2")[1]["code"], "se-self-not-found")
+
+    def test_refusal_cli_parses_back_to_a_marker_that_opens_with_a_dash(self):
+        project, main, agents = self.self_session()
+        with self.live(project):
+            cli = run("live", "--self=-x")[1]["cli"]
+            args = build_parser().parse_args(shlex.split(cli)[3:])
+            self.assertEqual((args.transcript, args.self_marker), ("live", "-x"))
+            self.call("2026-12-16T10:00:00Z", cli, path=agents["w1"])
+            self.assertEqual(run("live", "--self=-x")[1]["transcript"], str(agents["w1"]))
+
+    def test_marker_with_an_apostrophe_gets_advice_and_no_shell_line(self):
+        project, main, agents = self.self_session()
+        with self.live(project):
+            code, data = run("live", "--self", "it's")
+        self.assertEqual((code, data["code"]), (2, "se-self-not-found"))
+        self.assertNotIn("cli", data)
+        self.assertIn("without an apostrophe", data["message"])
 
     def test_over_budget_orchestrator_is_measured_through_the_mcp_server(self):
         from quenching.mcp.cli import surface

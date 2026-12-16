@@ -282,7 +282,13 @@ class SelfWindowTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(shlex.split(json.loads(out)["cli"]),
                          ["cq", "components", "session", "cost", str(self.sub), "--json",
-                          "--since=2026-10-12T00:00:00Z", "--usd", "--self", "orchestrator-x"])
+                          "--since=2026-10-12T00:00:00Z", "--usd", "--self=orchestrator-x"])
+
+    def test_marker_with_an_apostrophe_gets_advice_and_no_shell_line(self):
+        code, out = run("--json", "--self", "it's", str(self.sub))
+        self.assertEqual(code, 2)
+        self.assertNotIn("cli", json.loads(out))
+        self.assertIn("without an apostrophe", json.loads(out)["message"])
 
     def test_marker_carried_by_two_with_the_same_stamp_refuses(self):
         write(self.sub / "agent-orc2.jsonl", [self.call("orc1", "2026-10-12T01:00:00Z")])
