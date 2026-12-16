@@ -37,7 +37,8 @@ re-verification is **this** skill.
   command never invents or rewrites Markdown.
 - **The nav is GENERATED, not maintained.** `knowledge_write(verb="nav", write=true)` generates the allowlisted
   list in reading order, idempotent to the byte, so `--check` is a diff. A **title a human wrote, of a section or of a page, survives regeneration untouched**; a missing
-  section title is derived from its `index.md` H1. An external link, a comment or the title of a page
+  section title is derived from its `index.md` H1. A section generated with no `index.md` that gains one
+  later keeps its old title; to use the H1, replace the section's title in `nav` with the H1 text. An external link, a comment or the title of a page
   that is gone has no place in the list: both modes refuse `nav-would-lose-text` (exit 2) with each
   line. Show the human those lines; never delete them to get past the refusal.
 - **MERGE, never clobber.** A `zensical.toml` a human has customized is authoritative: add only the
@@ -224,7 +225,7 @@ For `catalog/` and `external/`, record the source count and confirm they are abs
 `site-source/` and `nav`; never parse or render the raw detail set. A reader-facing page that
 curates their facts is verified for source lineage in the page ledger.
 
-Run `catalog-publication-check.py` only when the accepted publication map contains an approved
+Run `python3 .agents/quenching/assets/checks/catalog-publication-check.py docs` only when the accepted publication map contains an approved
 catalog route; otherwise classify it `not-applicable` and create no `reference/catalog/index.md`.
 Disabled capability rows add no configuration, dependencies or checker arguments.
 
