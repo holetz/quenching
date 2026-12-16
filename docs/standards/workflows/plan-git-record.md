@@ -313,7 +313,7 @@ times in two repositories (1518, 1028798, 1030888) before this rule.
 `branch` record names a work ref distinct from its base and none of these holds: the work tip is an
 ancestor of `origin/<base>` and carries commits of its own, a `merge:` record names a strategy the
 git does not contradict (below), or the `pr:` record's PR reads merged and proves the work (the squash
-case, where ancestry fails; §What a merged PR proves, below). A branch just cut from
+case, where ancestry fails; the table below). A branch just cut from
 the base, or one that only fast-forwarded to it (`git merge --ff-only`, a `cq git sync` with no
 work), is an ancestor of it too, so ancestry counts for a local ref only when its reflog holds an
 entry that moved it by commit, cherry-pick or revert; a local ref without one, or with an empty or
