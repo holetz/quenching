@@ -23,9 +23,11 @@ AN UNKNOWN PILLAR IS AN UNKNOWN VERB OF `cq`. A first word that is neither a pil
 commands the launcher answers before its parser (`deploy`, `doctor`, `modules`) is reported, never
 skipped: `cq session context` fails at argparse just like `cq specs shw`.
 
-A PILLAR OF A MODULE THIS TARGET DID NOT DEPLOY HAS NO PARSER TO ASK. The launcher answers whether it
-is present, as it does for the CLI, and the call is reported as unchecked, never as wrong. An
-installed pillar that fails to import still raises.
+A PILLAR OF A MODULE THIS TARGET DID NOT DEPLOY HAS NO PARSER TO ASK. The call is
+reported as unchecked, never as wrong. What decides is the package's source where the import would
+look for it, not the launcher's `present`: that one also asks for a `VERSION` at the root, and a tree
+without it (the fixture of `citation-check.sh`) still has every parser. An installed pillar that
+fails to import still raises.
 """
 from __future__ import annotations
 
@@ -38,6 +40,8 @@ import os
 import re
 import shlex
 from typing import NamedTuple
+
+import quenching
 
 NEGATION_RE = re.compile(r"\b(?:never|do not|don't|does not|doesn't|cannot|can't|skips?|without|nunca|não|nao)\b", re.IGNORECASE)
 _CLAUSE_END_RE = re.compile(r"[;:,]|\.(?=\s|$)")
@@ -182,7 +186,9 @@ def _pillar_modules() -> tuple[dict[str, str], argparse.ArgumentParser]:
 def _absent_module(pillar: str) -> str | None:
     """The module that carries `pillar` when this installation did not deploy it, else None."""
     launcher = _launcher()
-    return None if launcher.present(pillar) else launcher.module_owners().get(pillar, "?")
+    if any(launcher._carries_source(os.path.join(root, pillar)) for root in quenching.__path__):
+        return None
+    return launcher.module_owners().get(pillar, "?")
 
 
 @functools.lru_cache(maxsize=None)
