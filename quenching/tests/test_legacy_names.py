@@ -7,18 +7,32 @@ side must name the old file, never the current one.
 """
 from __future__ import annotations
 
+import json
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-ROOTS = ("quenching/skills", "quenching/references", "quenching/assets/knowledge")
+MARKDOWN_ROOTS = ("quenching/skills", "quenching/references")
+# Every tracked text here reaches a target or a command: templates, docstrings, help, messages.
+ASSETS = "quenching/assets"
 
-# Current name in the wrapped legacy position: "legacy[:] `X`", "`X` is legacy", "`X` read as legacy".
-CONFIG = r"`\.agents/quenching\.json`"
-HARNESS = r"`AGENTS\.md`"
-PATTERNS = [re.compile(rf"legacy(?: root| pointer-only)?:?\s+{name}|{name}\s+(?:is|read as)\s+legacy")
-            for name in (CONFIG, HARNESS)]
+# Current name in the legacy position: "legacy[:] X", "X is legacy", "X read as legacy", "X (legacy)".
+# Outside markdown the name has no backticks and the phrase wraps across comments or literals.
+GAP = r"[\s\"'#*]+"
+PATTERNS = [re.compile(rf"legacy(?: root| pointer-only)?:?{GAP}`?{name}|{name}`?{GAP}"
+                       rf"(?:(?:is|read{GAP}as){GAP}(?:the{GAP})?legacy\b|\((?:the )?legacy\))")
+            for name in (r"\.agents/quenching\.json", r"AGENTS\.md")]
+
+
+def _sources() -> list[Path]:
+    listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", ASSETS],
+                            capture_output=True, check=True, encoding="utf-8").stdout
+    markdown = [path for root in MARKDOWN_ROOTS for path in (REPO / root).rglob("*.md")]
+    return sorted(markdown + [REPO / name for name in listed.split("\0") if name])
 
 
 def _hits(text: str) -> list[int]:
@@ -35,15 +49,42 @@ class LegacyNames(unittest.TestCase):
         self.assertTrue(_hits("(`AGENTS.md`; legacy `AGENTS.md`)"))
         self.assertTrue(_hits("`AGENTS.md` is legacy"))
         self.assertTrue(_hits("`.agents/quenching.json` read as legacy"))
+        self.assertTrue(_hits("`.agents/quenching.json` (legacy)"))
+        self.assertTrue(_hits('"the legacy "\n    ".agents/quenching.json is still read"'))
+        self.assertTrue(_hits("# the legacy\n# AGENTS.md"))
+
+    def test_pattern_accepts_the_right_wording(self) -> None:
         self.assertFalse(_hits("(legacy `.claude/quenching.json`) and legacy `CLAUDE.md`"))
+        self.assertFalse(_hits("`.agents/quenching.json` (legacy: `.claude/quenching.json`)"))
+        self.assertFalse(_hits("`.agents/quenching.json` (or the legacy `.claude/quenching.json`)"))
+        self.assertFalse(_hits("(`AGENTS.md`, legacy `CLAUDE.md`)"))
+        self.assertFalse(_hits("legacy @AGENTS.md pointer; AGENTS.md is read directly"))
 
     def test_sources_keep_the_old_name_on_the_legacy_side(self) -> None:
         bad = []
-        for root in ROOTS:
-            for path in sorted((REPO / root).rglob("*.md")):
+        for path in _sources():
+            try:
                 text = path.read_text(encoding="utf-8")
-                bad += [f"{path.relative_to(REPO)}:{line}" for line in _hits(text)]
+            except (UnicodeDecodeError, FileNotFoundError):  # an image, or deleted but still tracked
+                continue
+            bad += [f"{path.relative_to(REPO)}:{line}" for line in _hits(text)]
         self.assertEqual(bad, [], "legacy names the current file: " + ", ".join(bad))
+
+    def test_doctor_setup_names_the_file_it_uses(self) -> None:
+        def doctor(*args: str) -> str:
+            done = subprocess.run([sys.executable, str(REPO / "quenching/assets/bin/cq"), "doctor", *args],
+                                  capture_output=True, encoding="utf-8")
+            return " ".join((done.stdout + done.stderr).split())
+
+        self.assertIn("preview a minimal .agents/quenching.json", doctor("--help"))
+        with tempfile.TemporaryDirectory() as root:
+            for folder in (".agents", ".claude"):  # the legacy file wins once it exists
+                config = Path(root, folder, "quenching.json")
+                config.parent.mkdir()
+                config.write_text("{}", encoding="utf-8")
+                refusal = json.loads(doctor("--root", root, "--setup", "--json"))
+                for key in ("message", "remedy"):
+                    self.assertIn(str(Path(folder, "quenching.json")), refusal[key])
 
 
 if __name__ == "__main__":

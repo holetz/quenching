@@ -80,6 +80,11 @@ def config_path(repo_root: str) -> str:
     return legacy if os.path.isfile(legacy) else os.path.join(repo_root, CONFIG_FILE)
 
 
+def config_name(path: str) -> str:
+    """The name a message gives the configuration file at `path`: the legacy one when it is that file."""
+    return CLAUDE_CONFIG_FILE if path.endswith(CLAUDE_CONFIG_FILE) else CONFIG_FILE
+
+
 def shadowed_config_path(repo_root: str) -> str | None:
     """The home nobody reads, when the legacy file still exists beside it."""
     home = os.path.join(repo_root, CONFIG_FILE)
@@ -595,12 +600,13 @@ def prepare_minimal_config(root: str) -> tuple[dict | None, dict]:
     repo = os.path.abspath(find_repo_root(root))
     path = config_path(repo)
     if os.path.isfile(path):
+        name = config_name(path)
         return None, {
             "code": "cq-config-present",
             "exit": 2,
             "config": path,
-            "message": f"{CONFIG_FILE} already exists; setup will not overwrite it",
-            "remedy": f"use the existing {CONFIG_FILE}, or edit it explicitly before rerunning doctor",
+            "message": f"{name} already exists; setup will not overwrite it",
+            "remedy": f"use the existing {name}, or edit it explicitly before rerunning doctor",
         }
     backend, host = detect_provider(repo)
     if not backend:
