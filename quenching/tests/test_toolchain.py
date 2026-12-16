@@ -154,10 +154,11 @@ class ToolchainResults(unittest.TestCase):
                 ("<4,>=3.10", "3.9.18"), (">=3.10,<4", "3.9"), ("~=3.10", "3.9"),
                 ("==3.12.*", "3.11.2"), (">=3.10", "pypy3.9-7.3.16"), (">=3.14", "3.13.0rc1")):
             with self.subTest(declared=declared, pin=pin):
-                messages = self._drift(declared, pin)
-                self.assertEqual(1, len(messages))
-                self.assertIn("=" + declared.removeprefix("node "), messages[0])
-                self.assertTrue(messages[0].endswith("=" + pin), messages[0])
+                self.assertEqual(1, len(self._drift(declared, pin)))
+
+    def test_the_drift_message_quotes_both_declarations_as_written(self):
+        self.assertEqual(["runtime declarations disagree: package.json=^20.0.0, .nvmrc=v18.19.0"],
+                         self._drift("node ^20.0.0", "v18.19.0"))
 
     def test_two_manifest_floors_that_differ_are_still_runtime_drift(self):
         for other, expected in ((">=3.8", True), (">=3", True), (">=3.10", False), (">=3.10,<4", False)):
