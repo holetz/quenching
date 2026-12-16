@@ -4,10 +4,10 @@ title: Source layout — what lives under quenching/ and integrations/
 description: one editable source, quenching/, reaches a repository only through cq deploy, and the satellites that install into no repository sit beside it under integrations/<name>/; in the source, skills/<name>/SKILL.md is the only entry point and the skill name is the folder name, a reference lives inside the skill that cites it or in the common references/ when two skills cite it, and everything that is not an entry point lives under assets/ or references/ and is cited by absolute path in the target dialect
 resource: quenching/skills/**, quenching/references/**, quenching/agents/**, quenching/assets/**, quenching/tests/**, integrations/claude-hud/**, integrations/claude-vitrine/**, integrations/claude-cache/**, integrations/opencode-cache/**, integrations/opencode-quota/**, integrations/opencode-vitrine/**, integrations/opencode-guard/**
 tags: [architecture, source, skills, layout, deploy]
-timestamp: 2026-11-20
+timestamp: 2026-12-16
 audience: both
 authority: current
-source: spec 2191, spec 1635, spec 2115, spec 2160, spec 2170, spec 2171, spec 2172, spec 2174 (renamed from plugin-layout); retired with specs-reader-plugin.md (spec 2160, 2026-11-03); lineage in ADR 0004, ADR 0013, ADR 0017 and ADR 0019
+source: spec 2548, spec 2191, spec 1635, spec 2115, spec 2160, spec 2170, spec 2171, spec 2172, spec 2174 (renamed from plugin-layout); retired with specs-reader-plugin.md (spec 2160, 2026-11-03); lineage in ADR 0004, ADR 0013, ADR 0017 and ADR 0019
 maintainer: quenching
 ---
 
@@ -177,7 +177,8 @@ Current subtrees, by the reason each is here:
 | payload copied whole by an align | `knowledge/` `specs/` `claude/` `zensical/` `design/` |
 | payload applied per insert (molds) | `templates/` |
 | tool the surface executes | `bin/cq` |
-| artifact of developing this repository | `evals/` `checks/` |
+| artifact of developing this repository | `evals/`, the rest of `checks/` |
+| checker a site flow runs in the target, installed by name with the knowledge module | `checks/documentation-site-check.py` `checks/zensical-capability-check.py` `checks/catalog-publication-check.py` |
 
 ### A contract a skill reads at runtime is a reference, not a standard
 
