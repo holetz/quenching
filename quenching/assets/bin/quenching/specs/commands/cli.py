@@ -21,7 +21,7 @@ import sys
 from quenching.common.output import CQArgumentParser, OK, fold_option, refuse
 from quenching.common.version import VERSION
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.parse.fields import UnclosedFence
+from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.claim import add_parser as add_claim_parser
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
 from quenching.specs.commands.handoff import add_parser as add_handoff_parser
@@ -806,6 +806,9 @@ def main(argv: list[str]) -> int:
         return out.emit_err(args.json, e.err)
     except UnclosedFence as e:
         return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
+                                        "key": e.key, "message": str(e)})
+    except RecordNotReadBack as e:
+        return out.emit_err(args.json, {"ok": False, "code": "sp-record-not-read-back", "exit": 2,
                                         "key": e.key, "message": str(e)})
     finally:
         if overridden:

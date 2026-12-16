@@ -4,7 +4,7 @@ title: Frontmatter parsing — the one parser
 description: The YAML subset `common/frontmatter.py` reads — the comment rule (a `#` opens a comment only at the start of a value or after whitespace, and never inside a quoted scalar), the canonical case list its tests hold it to, the anomaly sidecar, and why the union it now reads is wider than any of the three parsers it replaced
 resource: quenching/assets/bin/quenching/common/frontmatter.py
 tags: [code, parsing, yaml, frontmatter, tools]
-timestamp: 2026-10-08
+timestamp: 2026-12-15
 audience: both
 authority: current
 source: modularizar-specs-knowledge-components, 2026-08-10; lineage in ADR 0004
@@ -68,6 +68,11 @@ truncated every value at its first `#`. That is not a hypothetical: it cut this 
 spec titles and would silently cut any command `description` mentioning a heading, a colour, or
 C#.
 
+**Inside a `{…}` map a ` #` belongs to the value.** For a value opening `{`, a comment opens only
+after the map closed: at the first `}` before a ` #` that balances the braces, else at the first such
+`}`. So `{subject: Merge pull request #7, pr: 7}` is read whole and `{a: b} # note` still loses its
+note. A map that never closes is cut at its first ` #` and reported as `comment-stripped`.
+
 **An unterminated quoted scalar strips nothing.** When a value opens `'` or `"` and never closes
 it, the parser cannot know where the scalar ends, so it keeps the value verbatim and reports the
 anomaly rather than guessing a comment boundary.
@@ -79,6 +84,12 @@ written. This is what lets `cq specs new` and `cq specs title` quote a title tha
 `: ` or a leading YAML indicator and get the same text back — plain when nothing needs quoting,
 single quotes when there is no `'`, double quotes when there is a `'` but no `"` or `\`, and
 single quotes with `'` doubled for the rest. `tests/test_specs_title.py` holds the round trip.
+
+**A record is read again before its write is confirmed.** `set_frontmatter_record` renders `{…}`
+when no value carries a comma or a ` #`, the indented form otherwise, and quotes there a value that
+carries a ` #` or would not come back equal without quotes. It then parses the resulting document; a
+record that differs raises `RecordNotReadBack`, which the CLI reports as `sp-record-not-read-back`
+(exit 2) with nothing written. `tests/test_specs_record_round_trip.py` holds the round trip.
 
 **No scalar a writer stamps carries a line break.** The parser splits the block with
 `str.splitlines`, which breaks on `\n \r \v \f \x1c \x1d \x1e \x85 \u2028 \u2029` — so a value

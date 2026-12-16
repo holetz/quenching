@@ -167,6 +167,20 @@ def _split_list_comment(val: str) -> tuple[str, str]:
     return val, ""
 
 
+def _split_map_comment(val: str) -> tuple[str, str]:
+    """`_split_comment` for a value opening `{`: a ` #` opens a comment only after the map closed,
+    so `{subject: Merge #7, pr: 7}` is read whole. The map closes at the first `}` before a ` #`
+    that balances the braces; with none balanced, at the first such `}`. A map that never closes is
+    cut at its first ` #`, and the comment it reports is what names the misread."""
+    cuts = [i for i in range(1, len(val)) if val[i] == "#" and val[i - 1] in " \t"]
+    closed = [i for i in [*cuts, len(val)] if val[:i].rstrip().endswith("}")]
+    if not closed:
+        at = cuts[0] if cuts else len(val)
+    else:
+        at = next((i for i in closed if val.count("{", 0, i) == val.count("}", 0, i)), closed[0])
+    return (val[:at].rstrip(), val[at:]) if at < len(val) else (val, "")
+
+
 def _split_comment(val: str) -> tuple[str, str]:
     """Split a scalar into (value, comment).
 
@@ -179,6 +193,8 @@ def _split_comment(val: str) -> tuple[str, str]:
     verbatim and `frontmatter_anomalies` reports it rather than the parser guessing a boundary."""
     if val.startswith("["):
         return _split_list_comment(val)
+    if val.startswith("{"):
+        return _split_map_comment(val)
     start = _quote_end(val)
     if start is None:
         return val, ""

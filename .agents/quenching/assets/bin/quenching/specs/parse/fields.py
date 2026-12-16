@@ -41,6 +41,16 @@ class UnclosedFence(ValueError):
         self.key = key
 
 
+class RecordNotReadBack(ValueError):
+    """The record just rendered is not what the reader returns for the resulting document: the
+    write would report a value no later read finds. `main` carries it to exit 2."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(f"the `{key}` record does not read back as written, so nothing was "
+                         f"written — check the document for a second `{key}:` line")
+        self.key = key
+
+
 def _refuse_line_break(value: str) -> None:
     if any(c in SCALAR_LINE_BREAKS for c in value):
         raise ValueError(f"a frontmatter value may not carry a line break: {value!r}")
@@ -113,6 +123,11 @@ def yaml_title_scalar(text: str) -> str:
              and ": " not in text and not text.endswith(":"))
     if plain:
         return text
+    return _quoted(text)
+
+
+def _quoted(text: str) -> str:
+    """`text` between the quotes that need the fewest escapes."""
     if "'" not in text:
         return f"'{text}'"
     if '"' not in text and "\\" not in text:
@@ -202,21 +217,45 @@ def _render_record(key: str, rec: dict) -> list[str]:
     """A record as frontmatter lines — flow where flow survives a round trip, block where
     it would not. A value carrying a comma cannot go in `{a: b, c: d}`, which
     `parse_frontmatter` splits on commas; a long one wraps in an editor and stops parsing
-    as one line. Both are the block form's whole reason to exist."""
-    parts = [f"{k}: {v}" for k, v in rec.items()]
-    line = f"{key}: {{{', '.join(parts)}}}"
-    if len(line) <= 96 and not any("," in str(v) for v in rec.values()):
-        return [line + "\n"]
-    return [f"{key}:\n"] + [f"  {p}\n" for p in parts]
+    as one line; a ` #` is a comment to any other YAML reader. All three are the block form's
+    reason to exist, and there a value the reader would not return as written is quoted."""
+    values = {k: str(v) for k, v in rec.items()}
+    line = f"{key}: {{{', '.join(f'{k}: {v}' for k, v in values.items())}}}\n"
+    if (len(line) <= 97 and not any("," in v or _has_comment(v) for v in values.values())
+            and _reads_back(line, key, values)):
+        return [line]
+    out = [f"{key}:\n"]
+    for k, v in values.items():
+        plain = f"  {k}: {v}\n"
+        ok = not _has_comment(v) and _reads_back(f"{key}:\n{plain}", key, {k: v})
+        out.append(plain if ok else f"  {k}: {_quoted(v)}\n")
+    return out
+
+
+def _has_comment(value: str) -> bool:
+    return value.startswith("#") or " #" in value or "\t#" in value
+
+
+def _reads_back(lines: str, key: str, values: dict) -> bool:
+    return parse_frontmatter(f"---\n{lines}---\n").get(key) == values
 
 
 def set_frontmatter_record(text: str, key: str, rec: dict) -> str:
     """Replace ONE record, its continuation lines included, preserving every other line.
 
     `set_frontmatter_key` writes one scalar line; a record is rendered here in flow or block
-    form, and a block record already written occupies continuation lines this replaces with it."""
+    form, and a block record already written occupies continuation lines this replaces with it.
+    The resulting document is read again before it is returned: a record that does not come back
+    equal raises `RecordNotReadBack`."""
     for v in rec.values():
         _refuse_line_break(str(v))
+    out = _place_record(text, key, rec)
+    if parse_frontmatter(out).get(key) != {k: str(v) for k, v in rec.items()}:
+        raise RecordNotReadBack(key)
+    return out
+
+
+def _place_record(text: str, key: str, rec: dict) -> str:
     new_lines = _render_record(key, rec)
     lines = text.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
