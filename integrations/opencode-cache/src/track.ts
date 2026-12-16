@@ -6,7 +6,8 @@ import type { Words } from './core/i18n.ts'
 import { clock, costs, decide, money, priceOf, tokens, ttlFromUsage } from './core/logic.ts'
 import type { PriceSource, Settings, Light } from './core/logic.ts'
 
-export type ModelRef = { id: string; providerID: string }
+/** `fromStep`: the model a step ran on, in a chat where nobody picked one. */
+export type ModelRef = { id: string; providerID: string; fromStep?: true }
 export type Usage = { input: number; output: number; cache: { read: number; write: number } }
 export type Tone = 'success' | 'warning' | 'danger'
 export type View = { light: Light | 'none'; text: string; short: string; tone?: Tone; shouldPopup: boolean; implicit: boolean }
@@ -14,13 +15,18 @@ export type View = { light: Light | 'none'; text: string; short: string; tone?: 
 /** 'anthropic/claude-opus-4.5' → 'anthropic/claude-opus-4-5': the table's spelling. */
 export const normModel = (id: string) => id.toLowerCase().replace(/(\d)\.(\d)/g, '$1-$2')
 
+const CLAUDE = /claude|\b(opus|sonnet|haiku|fable|mythos)\b/i
+const IMPLICIT = /gpt|codex|gemini|deepseek|\bo[1-9]\b/i
+
 /**
  * Whether the provider marks cache breakpoints (and so has a lifetime to count). Claude routes do;
- * OpenAI, Gemini and gateways that cache on their own do not. A model whose family the table or the
- * id does not name as Claude is treated as implicit: a countdown that is not true is worse than none.
+ * OpenAI, Gemini and gateways that cache on their own do not. A picked model not named as Claude is
+ * treated as implicit: a countdown that is not true is worse than none. One that only a step named
+ * keeps the countdown unless its family is known to be implicit: a gateway may rename a Claude.
  */
 export function explicitCache(model: ModelRef | undefined): boolean {
-  return model ? /claude/i.test(model.id) : true
+  if (!model || model.providerID === 'claude-agent' || CLAUDE.test(model.id)) return true
+  return model.fromStep === true && !IMPLICIT.test(model.id)
 }
 
 // `native` carries the provider's own usage; Anthropic splits the write into 5m and 1h.
