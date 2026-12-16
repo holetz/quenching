@@ -111,7 +111,7 @@ class MergeByRebase(Recipe):
     def setUp(self):
         super().setUp()
         self.git("switch", "-q", "-c", "work")
-        self.commit("w", "w\n", "1.1 W")
+        self.commit("w", "w\n", "1.1 W", "--author", AUTHOR)
         self.git("switch", "-q", "main")
         self.commit("other", "other\n", "Another spec")
 
@@ -187,6 +187,10 @@ class MergeByRebase(Recipe):
         slot = json.loads(self.acquire().stdout)["path"]
         rebase, forward = self.merge(slot)
         self.assertEqual(1, self.line(rebase).returncode)
+        # The flow that ends the rebase is the only next step the text names.
+        text = section_of(MERGE, self.HEADING)
+        self.assertIn("`/quenching-git conflict-resolve`", text)
+        self.assertNotIn("rebase --continue", text + (FLOWS / "merge.md").read_text(encoding="utf-8"))
         self.assertEqual("", self.proof())
         # A rerun before the conflict is resolved is refused, and the open rebase survives it.
         self.assertNotEqual(0, self.acquire().returncode)
@@ -201,6 +205,8 @@ class MergeByRebase(Recipe):
             if "REBASE_HEAD" in command or "rebase" in command:
                 got = self.line(command, cwd=slot)
                 self.assertEqual(0, got.returncode, got.stderr)
+        self.assertNotIn("rebase in progress", self.git("status", cwd=slot))
+        self.assertEqual("Ana 1.1 W", self.git("log", "-1", "--format=%an %s", "work"))
         held = [path for path in self.slots()
                 if self.git("branch", "--show-current", cwd=path) == "work"]
         self.assertEqual([slot], held)
@@ -208,6 +214,8 @@ class MergeByRebase(Recipe):
             got = self.line(command)
             self.assertEqual(0, got.returncode, got.stderr)
         self.assertEqual("work", self.proof())
+        self.assertEqual(["Ana 1.1 W", "Fixture Conflicting"],
+                         self.git("log", "-2", "--format=%an %s", "main").splitlines())
         self.git("switch", "-q", "-c", "next")
         self.git("switch", "-q", "main")
         taken = self.line(shlex.join([sys.executable, str(CQ), "git", "worktree", "acquire",

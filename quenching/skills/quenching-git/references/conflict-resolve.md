@@ -63,7 +63,10 @@ human. A failure already present on the base is reported as such and is not this
 **Done when:** the gate is green, or the run has stopped uncommitted with the cause.
 
 ### 5. Conclude the operation
-Every command here runs without an editor. A merge keeps the message git prepared:
+Every command here runs without an editor, with one limit: in an interactive rebase, a later `reword`
+or `squash!` still opens one, and with none available the rebase stops there; report it.
+
+A merge keeps the message git prepared:
 ```bash
 git commit --no-edit --cleanup=strip
 ```
