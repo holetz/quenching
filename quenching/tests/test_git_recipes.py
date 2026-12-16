@@ -246,6 +246,74 @@ class CommitIncremental(Recipe):
         self.group("Deletion", "gone")
         self.assertEqual("", self.git("status", "--short"))
 
+    def untrack(self, ignored):
+        """Untrack `local.cfg` beside a staged edit, and run the flow over the two groups."""
+        self.commit("local.cfg", "local\n", "Track the local file")
+        self.git("rm", "-q", "--cached", "local.cfg")
+        self.write("f", "changed\n")
+        self.git("add", "f")
+        if ignored:
+            self.write(".gitignore", "local.cfg\n")
+        listed = recipe(FLOWS / "commit-incremental.md", "### 1. Snapshot",
+                        **{"staged deletions": "local.cfg"})[-1]
+        self.assertEqual("local.cfg", self.line(listed).stdout.strip())
+        self.group("Edit", "f")
+        add, index, commit = recipe(
+            FLOWS / "commit-incremental.md", "### 4. Confirm",
+            **{"resolved subject": "Untrack", "other paths of the group": ".gitignore"})[3:]
+        if ignored:
+            self.assertEqual(0, self.line(add).returncode)
+        paths = [".gitignore", "local.cfg"] if ignored else ["local.cfg"]
+        self.assertEqual(paths, self.line(index).stdout.split())
+        got = self.line(commit)
+        self.assertEqual(0, got.returncode, got.stderr)
+        self.assertEqual(paths, self.paths())
+        self.assertEqual("", self.git("ls-files", "local.cfg"))
+        with open(os.path.join(self.root, "local.cfg"), encoding="utf-8") as fh:
+            self.assertEqual("local\n", fh.read())
+        self.assertEqual("" if ignored else "?? local.cfg", self.git("status", "--short"))
+
+    def test_an_untracked_file_now_ignored_is_committed_as_untracked(self):
+        self.untrack(ignored=True)
+
+    def test_an_untracked_file_with_no_ignore_rule_is_committed_as_untracked(self):
+        self.untrack(ignored=False)
+
+    def test_a_staged_deletion_with_no_file_is_not_an_untrack(self):
+        self.git("rm", "-q", "gone")
+        listed = recipe(FLOWS / "commit-incremental.md", "### 1. Snapshot",
+                        **{"staged deletions": "gone"})[-1]
+        self.assertEqual("", self.line(listed).stdout)
+
+    def test_an_operation_in_progress_ends_with_the_step_the_refusal_names(self):
+        rows = dict(re.findall(r"^\| ([^|]+) \| (.*) \|$", section_of(
+            FLOWS / "commit-incremental.md", "### 1. Snapshot"), flags=re.M))
+        steps = {name.split(",")[0]: re.findall(r"`(git [^`]+)`", step)[-1]
+                 for name, step in rows.items() if "`git " in step}
+        self.git("switch", "-q", "-c", "work")
+        self.commit("f", "w\n", "1.1 W")
+        self.git("switch", "-q", "main")
+        self.commit("f", "theirs\n", "Another spec")
+        self.env["GIT_EDITOR"] = "true"
+        # The exit code of a commit by path while each operation is open, as the text states it.
+        for operation, start, code in (("merge", ["merge", "work"], 128),
+                                       ("cherry-pick", ["cherry-pick", "work"], 128),
+                                       ("rebase", ["rebase", "main", "work"], 0)):
+            with self.subTest(operation=operation):
+                tip = self.git("rev-parse", "main")
+                self.assertEqual(1, self.run_(["git", *start]).returncode)
+                self.write("f", f"{operation}\n")
+                self.git("add", "f")
+                self.write("gone", f"{operation}\n")
+                self.assertEqual(code, self.run_(
+                    ["git", "commit", "-m", "Part", "--", "gone"]).returncode)
+                got = self.line(steps[operation])
+                self.assertEqual(0, got.returncode, got.stdout + got.stderr)
+                self.assertNotIn("in progress", self.git("status"))
+                self.assertNotIn("still merging", self.git("status"))
+                self.git("switch", "-q", "--discard-changes", "main")
+                self.git("reset", "-q", "--hard", tip)
+
 
 class RevertOfAnArchivedSpec(Recipe):
     def cq(self, *args, stdin=None):

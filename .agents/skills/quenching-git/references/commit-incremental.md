@@ -33,15 +33,33 @@ git ls-files --others --exclude-standard
 Treat tracked edits, staged edits, deletions and untracked files as the pending worktree. A clean
 snapshot reports a no-op and ends. An unmerged status (`UU`, `AA`, `DD`, `AU`, `UA`, `DU` or `UD`),
 a file that cannot be read safely, or a merge, rebase or cherry-pick still in progress (a full
-`git status` names it, and git refuses a commit by path until it ends) is a pre-staging refusal:
-report the paths or the operation and keep every pending change in place. Read the content of each eligible file before staging, with a ceiling of
+`git status` names it) is a pre-staging refusal: report the paths or the operation, and keep every
+pending change in place. Git refuses a commit by path during a merge or a cherry-pick (exit 128);
+during a rebase it accepts one, which lands in the middle of the replayed commits. Name the step
+that ends the operation:
+
+| In progress | Next step |
+| --- | --- |
+| merge or rebase, with an unmerged path | `/quenching-git conflict-resolve` |
+| merge, every conflict resolved | `git commit --no-edit` |
+| rebase, no unmerged path | `git rebase --continue` |
+| cherry-pick | resolve and `git add` any unmerged path, then `git cherry-pick --continue` |
+
+Read the content of each eligible file before staging, with a ceiling of
 1 MiB per file and 10 MiB total. Scan content, not only filenames, for private-key headers and
 credential assignments (`api[_-]?key`, `token`, `secret`, `password`, `client[_-]?secret`); on a
 match report only the path and pattern, never the value. A size, unreadable-file or secret match is
 also a refusal.
 
-**Done when:** the initial path lists, convention layer and safety disposition are reported, with
-no `git add` run before every guard passes and no bypass path available.
+A path staged as deleted whose file is still on disk is an **untrack** (`git rm --cached`). With any
+staged deletion, list them; each deleted path this prints is one:
+
+```bash
+git ls-files --others -- <staged deletions>
+```
+
+**Done when:** the initial path lists, the untracks, convention layer and safety disposition are
+reported, with no `git add` run before every guard passes and no bypass path available.
 
 ### 2. Read and classify every pending path
 
@@ -83,6 +101,20 @@ A rename lists both its old and new path. A path already staged as deleted, the 
 `git mv` included, goes only in the `git commit` list, because `git add` fails on it (exit 128);
 with no other path in the group, skip `git add`.
 
+**Untracks go last, in one group, with no path in the commit.** `git commit -- <path>` reads the
+file on disk and tracks it again, and so does `git add`. After every other group is committed, add
+only the group's other paths (its `.gitignore` line, say; none → skip `git add`), check that the
+index holds exactly this group, and commit the index:
+
+```bash
+git add -- <other paths of the group>
+git diff --cached --name-only
+git commit -m "<resolved subject>"
+```
+
+Any other path in that list stops the run before the commit. The file stays on disk and belongs to
+no other group, even when the status also lists it as untracked.
+
 Execute the sequence immediately after its group is resolved. Hooks stay enabled. If staging fails
 or a commit fails, stop the sequence at that group, leave earlier commits intact, preserve the remaining
 worktree changes, and report the command output. Continue only on a later invocation after the
@@ -104,7 +136,7 @@ after the last commit or refusal.
 
 - Stage paths explicitly with `git add --`; the command never uses `git add -A`, `git add .`, or an
   equivalent broad selector.
-- Commit by path; a bare `git commit` takes everything staged into the first group.
+- Commit by path; a bare `git commit` takes everything staged. Only the untracks' group uses one, last.
 - Keep hooks and signing enabled; never use `--no-verify` or `--no-gpg-sign`.
 - Create new commits only; never amend, reset, rewrite history or force-push.
 - Keep secrets and credential values out of both commit messages and the report.
