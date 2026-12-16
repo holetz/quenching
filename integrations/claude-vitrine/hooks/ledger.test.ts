@@ -5,7 +5,7 @@ import type { Specs } from './specs'
 
 test('a cq specs command names its spec with the weight of its verb', () => {
   expect(parseCommand('cq specs status --spec 2191 --json').hits).toEqual([{ id: 2191, kind: 'read' }])
-  expect(parseCommand('.agents/quenching/bin/cq specs task --check 1.1 --spec 2191').hits).toEqual([])
+  expect(parseCommand('.agents/quenching/bin/cq specs task --check 1.1 --spec 2191').hits).toEqual([{ id: 2191, kind: 'command' }])
   expect(parseCommand('cq specs record 2191 approved').hits).toEqual([{ id: 2191, kind: 'command' }])
   expect(parseCommand('cq specs show 1000 && cq specs record 1000 x').hits).toEqual([{ id: 1000, kind: 'command' }])
   expect(parseCommand('ls').hits).toEqual([])
@@ -16,6 +16,29 @@ test('a cq specs command names its spec with the weight of its verb', () => {
   expect(parseCommand('cq specs section 2191 Design').hits).toEqual([{ id: 2191, kind: 'read' }])
   expect(parseCommand('cq specs estimate 2191 --json').hits).toEqual([{ id: 2191, kind: 'read' }])
   expect(parseCommand('cq git commit --subject x').commit).toBe(true)
+})
+
+test('`--spec` names the spec in any position; the number of another flag and quoted text name none', () => {
+  const cases: [string, 'read' | 'command' | undefined][] = [
+    ['status --json --spec 2515', 'read'],
+    ['status --json --spec=2515', 'read'],
+    ['status --spec=2515 --json', 'read'],
+    ['status --spec 2515 --json', 'read'],
+    ['next --limit 200 --spec 2515', 'read'],
+    ['task --check 1.1 --spec 2515', 'command'],
+    ['task --spec 2515 --check 1.1', 'command'],
+    ['task --block 1.1 --reason "see --spec 999" --spec 2515', 'command'],
+    ['discover 2515 "about --spec 999"', 'command'],
+    ['status --spec 2515 && cq specs task --check 1.1 --spec 2515', 'command'],
+    ['list --limit 200', undefined],
+    ['status --json 2515', undefined],
+    ['new x --title "a flag before --spec 999"', undefined],
+    ['new x --title \'a flag before --spec 999\'', undefined],
+  ]
+
+  for (const [args, kind] of cases) {
+    expect({ args, hits: parseCommand(`cq specs ${args}`).hits }).toEqual({ args, hits: kind ? [{ id: 2515, kind }] : [] })
+  }
 })
 
 test('an explicit mention always counts; a bare id only when loose and known; a date never does', () => {
