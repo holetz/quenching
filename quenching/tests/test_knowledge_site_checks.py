@@ -35,6 +35,16 @@ class SiteChecks(unittest.TestCase):
                 for doc in (target / home).rglob("*.md")
                 for name, path in CITED.findall(doc.read_text(encoding="utf-8"))}
 
+    def test_every_citation_is_the_installed_path(self) -> None:
+        plugin = FIXTURES.parents[2]
+        for home in ("skills", "references"):
+            for doc in (plugin / home).rglob("*.md"):
+                text = doc.read_text(encoding="utf-8")
+                with self.subTest(doc=doc.name):
+                    self.assertNotIn("<plugin>/", text)
+                    self.assertEqual(len(re.findall(r"[\w-]+-check\.py\b", text)),
+                                     len(re.findall(re.escape(CHECKS) + r"[\w-]+-check\.py\b", text)))
+
     def run_check(self, target: pathlib.Path, name: str, *argv: str) -> int:
         return subprocess.run([sys.executable, CHECKS + name, *argv], cwd=target,
                               capture_output=True).returncode

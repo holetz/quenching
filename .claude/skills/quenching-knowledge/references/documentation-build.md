@@ -224,7 +224,7 @@ For `catalog/` and `external/`, record the source count and confirm they are abs
 `site-source/` and `nav`; never parse or render the raw detail set. A reader-facing page that
 curates their facts is verified for source lineage in the page ledger.
 
-Run `catalog-publication-check.py` only when the accepted publication map contains an approved
+Run `python3 .agents/quenching/assets/checks/catalog-publication-check.py docs` only when the accepted publication map contains an approved
 catalog route; otherwise classify it `not-applicable` and create no `reference/catalog/index.md`.
 Disabled capability rows add no configuration, dependencies or checker arguments.
 

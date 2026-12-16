@@ -286,7 +286,7 @@ the offer was deliberately not made.
 Re-run the applicable convergence checks in this order: `knowledge_read(verb="validate")`,
 `knowledge_write(verb="project", check=true)`, `knowledge_write(verb="nav", check=true)`,
 `knowledge_write(verb="site_source", check=true)`, a strict site build, and the rendered site
-checker (`documentation-site-check.py`) immediately after that build. The projection, navigation and bounded-source checks are
+checker (`.agents/quenching/assets/checks/documentation-site-check.py`) immediately after that build. The projection, navigation and bounded-source checks are
 skipped only when their site layer is absent or the accepted map marks that publication
 `not-applicable`; a catalog checker runs only when the map exposes a catalog route. When the
 glossary is mandatory, pass an explicitly evidenced renderable term with `--glossary-term` (for
