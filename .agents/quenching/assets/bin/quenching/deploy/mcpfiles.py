@@ -91,7 +91,8 @@ def unrunnable_warning(prefix: list[str] | tuple[str, ...],
     """A warning when `prefix`, kept from the declaration or the last deploy, does not run here.
 
     The prefix stays as it is (two machines never flap); the warning names the first of
-    `CANDIDATES` that runs here and the two ways out; `config` is the file the target is read from. A `uv`/`uvx` prefix is `direct_prefix`'s."""
+    `CANDIDATES` that runs here and the two ways out; `config` is the file the target
+    is read from. A `uv`/`uvx` prefix is `direct_prefix`'s."""
     if not prefix or _through_uv(prefix) or runs_here(prefix):
         return None
     shown = " ".join(prefix)
