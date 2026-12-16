@@ -4,7 +4,7 @@ title: The quenching MCP server
 description: A closed parser-derived tool catalog over the cq core, three tool classes, bounded reference resources and a stdio launcher packaged with the plugin layout intact
 resource: quenching/assets/bin/quenching/mcp/**, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/components/mcp_citations.py, quenching/pyproject.toml, quenching/.mcp.json
 tags: [architecture, mcp, distribution, tooling]
-timestamp: 2026-12-11
+timestamp: 2026-12-16
 audience: both
 authority: current
 source: specs 2110, 1020213, 309, 417, 429 and 2366; protocol, catalog, resources and installed-launcher tests
@@ -100,7 +100,9 @@ on another tree passes `root`, a multi-section write passes `sections` to
 other than `by=human` passes `by`. `cq components lint` holds the form with `sk-cq-cli-citation` and `sk-mcp-unknown-tool` over
 the bodies `components/mcp_citations.py`'s `ENFORCED` names: every `quenching-*` skill and every
 shared reference, and the flow agents under `quenching/agents/`; an agent's `tools:` grants no raw `git`
-or `gh` for a verb a tool covers.
+or `gh` for a verb a tool covers. An argument named twice in one call is `sk-mcp-unknown-tool`. A
+marker that claims `no MCP tool` exempts nothing: the catalog answers that. `align/tool-resolution.md`
+may spell the CLI, but a call there that names its `verb` is checked like any other.
 
 | Class | Meaning | MCP annotation |
 | --- | --- | --- |

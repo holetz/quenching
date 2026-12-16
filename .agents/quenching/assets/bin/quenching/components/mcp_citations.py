@@ -8,7 +8,8 @@ bodies `ENFORCED` names:
   `EXCEPTIONS` entry of `mcp/coverage.py`, or one no row publishes — is the CLI's by right.
 * `sk-mcp-unknown-tool` — a `<pillar>_<…>(` citation that is no call of the published catalog: the
   tool is one `<pillar>_<class>` (`read`, `write`, `external`) and its first argument names the verb,
-  `git_read(verb="state", …)`. A bare per-verb name (`git_state(`) is refused with the form to cite.
+  `git_read(verb="state", …)`. A bare per-verb name (`git_state(`) is refused with the form to cite,
+  and so is a call that names one argument twice.
 
 `ENFORCED` is a ratchet: every quenching skill, every shared reference and every flow agent under
 `agents/` is held to it, and the tuple stays as the one place a new body class would be added.
@@ -26,20 +27,28 @@ from quenching.mcp import catalog, coverage
 # through its `skills/quenching-` folder, and a target's own skill never is.
 ENFORCED = ("skills/quenching-", "references/", "agents/")
 
-# The one body whose job is to spell the CLI: the fallback of the convention itself.
+# The one body whose job is to spell the CLI: the fallback of the convention itself. A call that
+# names its `verb` is still checked there; a bare name is its counter-example.
 CLI_HOMES = ("references/align/tool-resolution.md",)
 
 MARK = re.compile(r"(?:<!--\s*cli:\s*\S[^>]*-->|#\s*cli:\s*\S)")
 MARK_LINE = re.compile(r"^\s*<!--\s*cli:\s*\S[^>]*-->\s*$")
+# A marker claiming the verb has no tool exempts nothing: the catalog answers that.
+NO_TOOL = re.compile(r"<!--\s*cli:\s*no (?:MCP )?tool\b[^>]*-->|#\s*cli:\s*no (?:MCP )?tool\b.*",
+                     re.IGNORECASE)
+# How many lines one call may span before its argument list is left unread.
+CALL_LINES = 40
 FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 def enforced(path: str) -> bool:
     path = path.replace("\\", "/")
-    if any(path.endswith(home) for home in CLI_HOMES):
-        return False
     return any(path.startswith(frag) or f"/{frag}" in path if frag.startswith("skills/")
                else path.startswith(frag) or f"/quenching/{frag}" in path for frag in ENFORCED)
+
+
+def cli_home(path: str) -> bool:
+    return path.replace("\\", "/").endswith(CLI_HOMES)
 
 
 def tool_paths() -> dict[tuple[str, ...], str]:
@@ -90,6 +99,37 @@ def call_finding(name: str, rest: str) -> str | None:
     return None
 
 
+def repeated_argument(rest: str) -> str | None:
+    """The first argument named twice in the call whose text after `(` is `rest`, or None. Names
+    nested in a list, an object or a string are values; a call that never closes is not read."""
+    seen: set[str] = set()
+    repeated, depth, quoted, start, i = None, 0, False, 0, 0
+    while i < len(rest):
+        char = rest[i]
+        if quoted:
+            if char == "\\":
+                i += 1
+            quoted = char != '"'
+        elif char == '"':
+            quoted = True
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            if depth == 0:
+                return repeated
+            depth -= 1
+        elif depth == 0 and char == ",":
+            start = i + 1
+        elif depth == 0 and char == "=":
+            name = rest[start:i].strip()
+            if name in seen and repeated is None:
+                repeated = name
+            seen.add(name)
+            start = i + 1
+        i += 1
+    return None
+
+
 def exempt_lines(lines: list[str]) -> set[int]:
     """0-based indexes of the lines a `cli:` marker covers: its own line, or — a marker alone on
     its line — the paragraph or fenced block that follows it."""
@@ -123,34 +163,42 @@ def exempt_lines(lines: list[str]) -> set[int]:
 
 def findings(body: str, where: dict) -> list[dict]:
     """The citation-form findings of one body; `where["path"]` decides whether it is enforced."""
-    if not enforced(str(where.get("path", ""))):
+    path = str(where.get("path", ""))
+    if not enforced(path):
         return []
+    home = cli_home(path)
     tools, call_re = tool_paths(), _tool_call_re()
-    lines = body.splitlines()
+    lines = [NO_TOOL.sub("", line) for line in body.splitlines()]
     skip = exempt_lines(lines)
     out: list[dict] = []
     for index, line in enumerate(lines):
         number = index + 1
-        if index not in skip:
+        if index not in skip and not home:
             for match in coverage.CITE.finditer(line):
                 try:
-                    path = coverage.verb_path(match.group(1).split())
+                    cli = coverage.verb_path(match.group(1).split())
                 except ImportError:
                     # A pillar this install does not ship (a core-only target citing
                     # `cq security`) publishes no tool here, so the CLI form stands.
-                    path = None
-                if path is None or path not in tools:
+                    cli = None
+                if cli is None or cli not in tools:
                     continue
-                cited = "cq " + " ".join(path)
+                cited = "cq " + " ".join(cli)
                 out.append(finding(
                     "sk-cq-cli-citation", "error",
-                    f"`{cited}` at body line {number}: cite the tool, `{cited_form(tools[path])}` "
+                    f"`{cited}` at body line {number}: cite the tool, `{cited_form(tools[cli])}` "
                     "(align/tool-resolution.md §Citing a verb in a body), or mark the line "
                     "`cli: <flag|fallback>`",
                     invocation=cited, line=number, **where))
         for match in call_re.finditer(line):
-            why = call_finding(match.group(1), line[match.end():])
-            if why is not None:
+            rest = line[match.end():]
+            if home and VERB_ARG.match(rest) is None:
+                continue
+            why = call_finding(match.group(1), rest)
+            if why is None:
+                name = repeated_argument("\n".join([rest, *lines[index + 1:index + CALL_LINES]]))
+                why = name and f"`{match.group(1)}(` names the argument `{name}` twice"
+            if why:
                 out.append(finding(
                     "sk-mcp-unknown-tool", "error", f"{why} (body line {number})",
                     invocation=match.group(1), line=number, **where))

@@ -98,6 +98,47 @@ class CitationForm(unittest.TestCase):
             with self.subTest(path):
                 self.assertEqual(codes("cq specs status --spec 3; specs_nope(x)", path), [])
 
+    def test_an_argument_named_twice_is_an_error(self):
+        found = mcp_citations.findings('specs_read(verb="parallel", spec=<id>, spec="[--json]")',
+                                       {"command": "-", "path": ENFORCED})
+        self.assertEqual([f["code"] for f in found], ["sk-mcp-unknown-tool"])
+        self.assertIn("`spec` twice", found[0]["message"])
+        self.assertEqual(codes('specs_read(verb="status",\n  spec=1,\n  spec=2)'),
+                         ["sk-mcp-unknown-tool"])
+
+    def test_a_name_inside_a_value_is_not_a_repeated_argument(self):
+        for text in ('specs_write(verb="discover", spec=3, text="spec=4, spec=\\"5\\", (")',
+                     'specs_write(verb="section_write", spec=3, sections=[\n  {"heading": "A"},\n'
+                     '  {"heading": "B"}])',
+                     'specs_read(verb="status", spec=3) and specs_read(verb="status", spec=4)',
+                     'specs_read(verb="status", spec=3, spec=4'):
+            with self.subTest(text):
+                self.assertEqual(codes(text), [])
+
+    def test_a_marker_claiming_no_tool_exempts_nothing(self):
+        for text in ("cq proof readme --write <!-- cli: no MCP tool for the proof README -->",
+                     "<!-- cli: no MCP tool -->\ncq proof readme --write",
+                     "```bash\ncq proof readme --write   # cli: no tool\n```"):
+            with self.subTest(text):
+                self.assertEqual(codes(text), ["sk-cq-cli-citation"])
+        self.assertEqual(codes("cq specs serve <!-- cli: no MCP tool -->"), [])
+        self.assertEqual(codes("cq proof readme --write <!-- cli: fallback -->"), [])
+
+    def test_the_convention_body_names_verbs_its_tools_serve(self):
+        home = "references/align/tool-resolution.md"
+        self.assertEqual(codes('`knowledge_read(verb="site_source")`', home),
+                         ["sk-mcp-unknown-tool"])
+        self.assertEqual(codes('`knowledge_write(verb="site_source")`; `git_state(`', home), [])
+
+    def test_the_shipped_references_cite_calls_that_exist(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        for path in ("references/specs-execute/execution-delegation.md",
+                     "references/align/tool-resolution.md",
+                     "references/specs-develop/artifacts.md",
+                     "references/specs-execute/execution.md"):
+            with self.subTest(path):
+                self.assertEqual(codes((root / path).read_text(encoding="utf-8"), path), [])
+
     def test_the_flow_agents_are_enforced(self):
         for path in ("agents/spec-runner.md", ".agents/quenching/agents/spec-verifier.md"):
             with self.subTest(path):

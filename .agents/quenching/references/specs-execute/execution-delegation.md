@@ -91,10 +91,10 @@ trades wall-clock for merge conflicts and loses on both.
 <!-- rules -->
 
 ```text
-specs_read(verb="parallel", spec=<id>, spec="[--json]")
+specs_read(verb="parallel", spec=<id>)
 ```
 
 Reports each `[P]` group and whether it is `eligible`. Exit **0** when every marked group is
-eligible, **1** when any group overlaps or lacks `files:`. **Branch on that, never on judgment**:
-a group reported ineligible runs serially, and the reason is stated in the report rather than
-argued about.
+eligible, **1** when any group overlaps or lacks `files:`, **2** when the call is refused.
+**Branch on that, never on judgment**: an ineligible group, or any group after a refusal, runs
+serially, and the report says why.
