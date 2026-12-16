@@ -67,14 +67,13 @@ git log --grep="<the recorded subject>" --fixed-strings
 ```
 
 **The subject is known before the commit exists.** That is the whole reason it is the anchor, and
-it has one consequence everywhere: every record is written *before* the thing it describes, so
-nothing is left to write afterwards.
+it has one consequence for the tasks: the box is ticked with the commit, not after it.
 
 - `/quenching-specs execute` ticks the box **first**, then commits the code and the ticked box together.
   The per-task bookkeeping commit is gone — it existed only because a sha cannot be known before the
   commit that carries it. Each task's own commit remains the task's anchor.
-- `/quenching-specs conclude` stamps `merge: {strategy, subject}` on the work branch, so the **merge is the
-  last action of the run** and nothing is ever committed to the base branch after it.
+- `/quenching-git merge` stamps `merge: {strategy, subject}` **after the merge is confirmed**, in the spec
+  store: nothing is committed to the base branch, and a run that stops before the merge records none.
 
 **Two forms are read, forever.** A spec built before this change carries `commit: <sha>` and
 resolves by sha. Neither form is backfilled: a recorded sha describes a commit that exists, and
@@ -106,9 +105,9 @@ land on the base directly and their subjects resolve there, so a merge pointer w
 Stopping at the open PR is simpler and is wrong for two reasons, both contracts this file already
 states. `## Outcome` is
 written before the merge and says what the run **delivered** — an open, unmerged PR archived as
-`done` would assert something that has not happened yet. And `merge:` is stamped before the merge
-so that it is the run's last action; a run that ends before the merge leaves the record stamped and
-nothing merged, which is recoverable but is not what "the merge is last" promises.
+`done` would assert something that has not happened yet. For the same reason `merge:` is stamped
+after the merge: a run that ended between the two used to leave the record over an unmerged branch,
+and `reconcile` archived it.
 
 ### Where the subject can fail, and what is done about it
 

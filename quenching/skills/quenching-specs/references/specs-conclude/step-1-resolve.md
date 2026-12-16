@@ -20,7 +20,7 @@ never on prose. The layout and the gates live in
 
 **Resuming.** Each stage has one durable signal; a stage whose signal is already set is **reported
 and skipped**, not repeated (the signal is in each step). Here: *already merged* — the work ref is in
-`origin/<base>`, or a `merge` record exists, or the `pr` record's PR is merged → the hand-off is
+`origin/<base>`, or a `merge` record exists that `reconcile` did not refuse, or the `pr` record's PR is merged → the hand-off is
 done, run only step 8; *archived* — the spec is in `archive/` with `outcome:` stamped → report it
 closed, nothing is left to run. `merge` and `pr` are read only to answer those rows, and for
 `abandoned` from the base checkout.
