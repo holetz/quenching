@@ -1,6 +1,6 @@
 # Merging a work branch home — the four strategies, and the caveats each carries
 
-The strategies `/quenching-git merge` offers once a spec's branch is reviewed and archived, what
+The strategies `/quenching-git merge` offers once a spec's branch is reviewed, what
 each buys and costs, and how the worktree that held the work comes down afterward. Read
 [conventions.md](.agents/quenching/references/git/conventions.md) first: the read-if-present
 rule and the two prohibitions bind here too.
@@ -15,8 +15,8 @@ rule and the two prohibitions bind here too.
 
 Offered by `/quenching-specs conclude`, never chosen for the human. State the trade in one line each.
 
-**Every one of them runs in the checkout that already holds the base**, located first and merged
-into in place:
+**Every merge runs in the checkout that already holds the base**, located first and merged
+into in place; only the rebase itself runs elsewhere (§Rebase runs where the branch is):
 
 ```bash
 git worktree list --porcelain                 # which checkout holds <base>
@@ -33,11 +33,44 @@ the main checkout, from the main checkout it names itself. When no checkout hold
 | --- | --- | --- | --- |
 | **merge commit** *(default)* | `git merge --no-ff plan/<id>-<handle>` | every per-task commit stays on the base branch and every recorded subject resolves from it | one extra commit, and the base branch's history carries the task-level detail |
 | **squash** | `git merge --squash plan/<id>-<handle>` then commit | one commit on the base branch; the spec reads as a single change | **the per-task commits live only on the branch** — deleting it leaves every recorded subject resolving to nothing |
-| **rebase** | `git rebase <base> plan/<id>-<handle>`, then fast-forward | linear history, per-task commits preserved | rewrites every commit it moves — but a subject is carried along by the rewrite, so the records survive it |
+| **rebase** | §Rebase runs where the branch is | linear history, per-task commits preserved | rewrites every commit it moves — but a subject is carried along by the rewrite, so the records survive it |
 | **fast-forward** | `git merge --ff-only plan/<id>-<handle>` | nothing is rewritten and nothing is added | only possible when the base has not moved |
 
 Whatever is chosen is recorded as `merge: {strategy, subject}` and stated in `## Outcome`, because
 a future reader resolving a task's subject needs to know which of these happened.
+
+**Prove the merge before recording it**, under every strategy but squash, whose branch never
+becomes an ancestor of the base. The command must print the branch; exit 0 alone proves nothing:
+
+```bash
+git branch --merged <base> --list <branch>
+```
+
+### Rebase runs where the branch is
+
+<!-- rules -->
+
+`git rebase <base> <branch>` in the base's checkout switches that checkout to the branch, and the
+fast-forward that follows answers `Already up to date.` while the base stays put; with the branch
+in a worktree it fails outright (exit 128). So rebase in the branch's own worktree and
+fast-forward in the base's checkout.
+
+The worktree list shows the branch in no checkout → cut a temporary worktree first, and use its
+path as `<the branch's worktree>`:
+
+```bash
+git worktree add <the base's checkout>-rebase <branch>
+```
+
+Then, stopping at the first failure:
+
+```bash
+git -C <the branch's worktree> rebase <base>
+git -C <the base's checkout> merge --ff-only <branch>
+```
+
+A conflict leaves the rebase open in that worktree: name its path to `/quenching-git
+conflict-resolve`, then run the merge again.
 
 ### When there is no merge commit to name
 

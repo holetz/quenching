@@ -53,16 +53,21 @@ The subject the strategy writes follows §The declared-directive layer's table:
 ```bash
 git -C <the checkout from step 1> <the chosen strategy's command>
 ```
+Rebase is the exception: run the commands of §Rebase runs where the branch is, from step 1's load.
 Never `git checkout <base>` — from inside a worktree it fails outright
 (`fatal: '<base>' is already used by worktree at …`, exit 128). A failure is reported verbatim; nothing downstream runs. A merge **stopped on a conflict** names
-`/quenching-git conflict-resolve` as the flow that resolves it, and this flow resolves nothing. **Done when:** the
-merge command exits 0, or the run has stopped on its failure.
+`/quenching-git conflict-resolve` as the flow that resolves it, and this flow resolves nothing.
+
+Then prove it, except under squash: `git branch --merged <base> --list <branch>` prints the branch.
+Empty output means the work is not in the base: report it and record nothing. **Done when:** the
+merge exited 0 and the proof printed the branch (squash: exit 0 alone), or the run has stopped on
+its failure.
 
 ### 4. Stamp, with an ID
 ```text
 specs_write(verb="record", spec=<id>, name="merge", fields={"strategy": "<strategy>", "subject": "<the merge commit's subject, or 'none — <why>' under fast-forward/rebase>"})
 ```
-Only after step 3 exited 0. Write-once — a record already present is read, never overwritten. No ID → nothing to stamp.
+Only after step 3 is done. Write-once — a record already present is read, never overwritten. No ID → nothing to stamp.
 A local merge is not a sync point of the git spec store, so the stamp stays in the clone's pending
 commit; send it, with every other pending write, in the same call:
 ```text
@@ -81,8 +86,8 @@ changes and switches no branch, and a `diverged` or `merge-refused` result is re
 reported (with an ID), or explicitly skipped (without one).
 
 ### 5. Remove the worktree, only after a verified merge
-Only when step 1's worktree list held a **separate** worktree for the merged branch (not the base's
-own checkout) and step 3 exited 0. A **slot** (`../<repo>-slot-<n>`) is never removed here: step 4's
+Only when a **separate** worktree holds the merged branch (in step 1's list, or the temporary one
+step 3 cut) and step 3 is done. A **slot** (`../<repo>-slot-<n>`) is never removed here: step 4's
 `reconcile` already released it (its row's `slot`), and a slot it could not release stays held
 with the reason reported. A slot still locked to the merged branch with **no** `reconcile` row
 (the spec was archived by an earlier write, so `reconcile` had nothing to do) is released here —
@@ -107,7 +112,7 @@ subject**, what was stamped, and the worktree's fate. **Done when:** all four ar
 - Never `git checkout <base>` to reach the checkout that merges — always `git -C`.
 - Never merge without a checkout that already holds the base; never manufacture one or check it out
   from this command.
-- Never `--force` a worktree removal, and never remove one before a merge verified at exit 0.
+- Never `--force` a worktree removal, and never remove one before step 3's merge is proven.
 - Offer the strategy; never choose it for the human.
 - Never install `docs/standards/git/**` into the target, and never write `gitConventions` into its
   `.agents/quenching.json`; a declared convention is read here, never written back.
