@@ -36,6 +36,7 @@ class DeployedLint(unittest.TestCase):
         cls.pristine.mkdir()
         subprocess.run(["git", "-C", str(cls.pristine), "init", "-q"], check=True, capture_output=True)
         cls.env = {**os.environ, "XDG_CONFIG_HOME": str(cls.base / "xdg"), "OPENCODE_CONFIG": ""}
+        cls.env.pop("PYTHONPATH", None)  # or the installed copy imports this checkout's packages
         with mock.patch.dict(os.environ, cls.env), \
                 mock.patch("quenching.deploy.cli._precompile", return_value=None), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
