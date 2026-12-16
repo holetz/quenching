@@ -111,7 +111,8 @@ working set, including from the tool's findings.
 For each remaining item, make the **axis classification** per the
 test ([taxonomy](.agents/quenching/references/components-command-new/taxonomy.md) §The single axis — several unrelated folders
 → unroutable). Read `/docs/standards/automation/skills.md` if present — it governs; note whether
-the rule and the registry (`/docs/project/automation.md`) exist.
+the rule and the registry (`/docs/project/automation.md`, or the older
+`/docs/documentation/reference/automation.md`, which stays where it is) exist.
 
 **Where an item classifies with an evident category, also read the nest-vs-replace convention**
 already established for that category in this repo (taxonomy.md §Reading the nest-vs-replace
