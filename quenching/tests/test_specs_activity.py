@@ -265,6 +265,78 @@ class TheReadVerb(FeedStore):
         self.assertIn("create  by ana  team: core  area: cli", text)
 
 
+def _event(n: int) -> dict:
+    """Event `n` of a busy minute: two events share each second, as one write's do."""
+    return {"id": f"e{n}", "at": f"2026-12-01T10:{n // 120:02d}:{n // 2 % 60:02d}Z",
+            "kind": "field", "spec": n, "actor": None, "via": None, "fields": ["tags"]}
+
+
+class ABusyPeriod(FeedStore):
+    """A period above the default limit keeps its newest events and declares the cut (spec 2521)."""
+
+    EVENTS = 1000
+
+    def setUp(self):
+        super().setUp()
+        rows = [_event(n) for n in range(self.EVENTS)]
+        patcher = mock.patch.object(self.backend, "list_events", return_value=(rows, 0))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def cli(self, *argv: str) -> dict:
+        from quenching.specs.commands.cli import build_parser
+        args = build_parser()[0].parse_args(["activity", "--since", "2026-12-01", "--json", *argv])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(0, cmd_activity(args, self.backend.repo_root, Emitter()))
+        return json.loads(buf.getvalue())
+
+    def test_the_default_keeps_the_newest_in_order_and_counts_the_rest(self):
+        obj = self.cli("--contract", contract.DEFAULT)
+        self.assertEqual(list(range(900, 1000)), [e["spec"] for e in obj["events"]])
+        self.assertEqual((100, 900), (obj["count"], obj["omitted"]))
+        self.assertEqual([], contract.validate(obj))
+
+    def test_the_mcp_answer_holds_the_newest_event_whole(self):
+        from quenching.mcp import catalog
+        obj, failed = catalog.call("specs_activity", {"since": "2026-12-01"},
+                                   self.backend.repo_root)
+        self.assertFalse(failed, obj)
+        self.assertNotIn("truncated", obj)
+        self.assertEqual((999, 900), (obj["events"][-1]["spec"], obj["omitted"]))
+
+    def test_both_calls_the_hint_names_reach_the_older_events(self):
+        hint = self.cli()["hint"]
+        until = hint.split("`--until ")[1].split("`")[0]
+        whole = hint.split("`--limit ")[1].split("`")[0]
+        self.assertEqual(self.EVENTS, len(self.cli("--limit", whole)["events"]))
+        seen, obj = {e["spec"] for e in self.cli()["events"]}, self.cli("--until", until)
+        while True:
+            seen |= {e["spec"] for e in obj["events"]}
+            if not obj["omitted"]:
+                break
+            obj = self.cli("--until", obj["events"][0]["at"])
+        self.assertEqual(set(range(self.EVENTS)), seen)
+
+    def test_a_period_inside_the_limit_declares_nothing_left_out(self):
+        obj = self.cli("--limit", str(self.EVENTS))
+        self.assertEqual(0, obj["omitted"])
+        self.assertNotIn("hint", obj)
+
+    def test_the_text_names_the_cut_even_with_no_event_shown(self):
+        for limit, shown in ((2, "(2)"), (0, "(0)")):
+            _, text = run_activity(self.backend.repo_root, as_json=False, since="2026-12-01",
+                                   limit=limit)
+            with self.subTest(limit=limit):
+                self.assertIn(shown, text.splitlines()[0])
+                self.assertIn(f"{self.EVENTS - limit} older event(s) left out", text)
+                self.assertNotIn("no activity recorded", text)
+
+    def test_the_chat_snapshot_still_counts_the_whole_period(self):
+        obj, err = activity.activity_payload(self.backend.repo_root, since="2026-12-01")
+        self.assertEqual(({}, self.EVENTS, 0), (err, obj["count"], obj["omitted"]))
+
+
 class TheMcpToolAndThePortal(FeedStore):
     """`specs_read(verb="activity")` and `GET /api/activity` serve the same payload."""
 

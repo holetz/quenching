@@ -198,7 +198,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             info, unreadable = derive_info(s, ""), (rerr or {}).get("code")
         else:
             unreadable = None
-        checked, blocked, total = task_progress(info["tasks"])
+        checked, blocked, task_total = task_progress(info["tasks"])
         rows.append({
             "id": s["id"], "phase": s["phase"], "folder": s["folder"],
             "legacy": s["legacy"], "date": info["date"],
@@ -211,7 +211,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             # backend happens to be `files`.
             "records": spec_records(info["frontmatter"]),
             "unreadable": unreadable,
-            "tasks": {"checked": checked, "blocked": blocked, "total": total},
+            "tasks": {"checked": checked, "blocked": blocked, "total": task_total},
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
             **scope_row(spec_scope(info, cfg)),

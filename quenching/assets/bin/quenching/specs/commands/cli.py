@@ -534,7 +534,9 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--area", help="events of a spec declaring this area")
     sp.add_argument("--kind", help="only this event kind (create, section, record, field, "
                                    "link, archive, restore, remove)")
-    sp.add_argument("--limit", type=int, help="keep only the newest N events")
+    sp.add_argument("--limit", type=int, default=100,
+                    help="keep only the newest N events (default: 100); `omitted` counts the "
+                         "older ones left out and `hint` says how to read them")
     _add_contract(sp)
 
     sp = add_json(sub.add_parser("context", help="the chat context: actor, teams, current "
