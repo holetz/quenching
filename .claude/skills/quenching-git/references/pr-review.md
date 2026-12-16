@@ -63,10 +63,22 @@ For each unresolved thread, in the order returned: show the file, line, and comm
 a fix (or ask what the human wants instead), and apply it only on a yes. **Done when:** every
 thread has either been fixed and staged, or explicitly skipped with a stated reason.
 
-### 4. Commit and resolve
+### 4. Commit, push and resolve
 Once at least one thread's fix is staged, invoke `/quenching-git commit` to commit it (the command
-must be available; otherwise stop before resolving anything). Then, per
-thread actually fixed:
+must be available; otherwise stop before resolving anything). Then invoke `/quenching-git push`,
+whose own confirmation is the human's word; a fix an earlier run already committed starts here.
+Whatever the push returned, read the PR's remote head and look for each fix's commit in it:
+```bash
+# github
+gh pr view <number> --json headRefOid -q .headRefOid
+# azure-boards
+az repos pr show --id <pr-id> --detect true --query lastMergeSourceCommit.commitId --output tsv
+# both — prints a branch only when the PR's head contains the fix
+git branch --all --contains <fix sha> --points-at <head sha>
+```
+No branch printed, or an error → resolve nothing for that fix: its thread stays open, and the
+report says the fix is only local and names `/quenching-git push`. Then, per
+thread actually fixed whose commit is in the head:
 ```bash
 gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' -F id=<thread id>
 # azure-boards — `repository.url` comes from the PR JSON returned in step 1.
@@ -75,17 +87,18 @@ az rest --method patch \
   --body '{"status":"fixed"}' --output json
 ```
 A thread that was skipped stays unresolved. Verify GitHub's `isResolved: true` or Azure's `status: fixed` after the update.
-**Done when:** every fixed thread reads back resolved/fixed, and every skipped one is named in the
-report as still open.
-**Done when:** every fixed thread is verified resolved, and every skipped thread remains named.
+**Done when:** every fixed thread whose commit is in the PR's head reads back resolved/fixed, and
+every skipped or unpublished one is named in the report as still open.
 
 ### 5. Report
 State how many threads were unresolved at the start, how many were fixed and resolved, how many
-were skipped and why, and the commit(s) that carried the fixes. **Done when:** all four are named.
+were skipped and why, how many fixes are only local, and the commit(s) that carried the fixes.
+**Done when:** all five are named.
 
 ## Invariants
 
 - Never resolve a thread that was skipped rather than fixed.
+- Never resolve a thread whose fix is not in the PR's remote head.
 - Never batch-apply every thread's fix before any confirmation — one thread, one yes.
 - Never invent a fix for a thread whose ask is unclear — ask the human instead.
 - Never route an Azure PR through GitHub GraphQL, or a GitHub PR through Azure REST.
