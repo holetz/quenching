@@ -347,19 +347,33 @@ INSTALLED_CQ_RE = re.compile(r"\.agents/quenching/bin/cq(?:\.cmd)?(?= |$)")
 def _agent_grant_findings(body: str, tools: str, where: dict) -> list[dict]:
     """Every `cq`, `git` or `gh` an agent body tells it to run must sit under a `Bash(<prefix>:*)`
     of its own `tools:` — the agent has no other grant to fall back on. A grant on the installed
-    launcher covers the same verb the body spells `cq …`."""
+    launcher for a command the body spells another way is a warning: the grant exists, and the
+    harness matches what the agent types."""
     unrestricted, prefixes = _bash_grants({"allowed-tools": tools})
     if unrestricted:
         return []
-    prefixes = [INSTALLED_CQ_RE.sub("cq", p, count=1) if INSTALLED_CQ_RE.match(p) else p
-                for p in prefixes]
+    launchers = [p for p in prefixes if INSTALLED_CQ_RE.match(p)]
     out, flagged = [], set()
     for call in extract_calls(body, ("cq", "git", "gh")):
         if call.binary == "cq" and not any(not a.startswith("-") for a in call.args):
             continue
         words = _granted_words(call.binary, call.args)
         form = " ".join(words[:3 if call.binary == "cq" else 2])
-        if _grant_covers(call.text, prefixes):
+        if _grant_covers(call.text, prefixes) or _grant_covers(call.typed, launchers):
+            continue
+        spelled = next((p for p in launchers
+                        if _grant_covers(call.text, [INSTALLED_CQ_RE.sub("cq", p, count=1)])), None)
+        if spelled:
+            if (form, spelled) not in flagged:
+                flagged.add((form, spelled))
+                path = INSTALLED_CQ_RE.match(spelled).group()
+                remedy = f"tell the agent to type `{path}{call.text[len('cq'):]}`"
+                out.append(finding("sk-agent-grant-gap", "warn",
+                                   f"`{call.typed}` at body line {call.line} is granted only as "
+                                   f"`{spelled}`, and the harness matches the typed command "
+                                   "literally — " + remedy,
+                                   tool=form, invocation=call.text, line=call.line, remedy=remedy,
+                                   **where))
             continue
         displaced = _grant_covers(" ".join(words), prefixes)
         if (form, displaced) in flagged:

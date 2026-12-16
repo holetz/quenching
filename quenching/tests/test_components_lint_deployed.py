@@ -87,15 +87,49 @@ class DefaultDeploy(DeployedLint):
         new = {f["pillar"]: f["citations"] for f in found if f["code"] == "sk-cq-module-absent"}
         self.assertEqual((0, {"proof": 3, "ops": 1}), (code, new))
 
-    def test_the_agents_the_deploy_wrote_pass_the_lint_of_their_own_surface(self):
-        for path in (".claude", ".agents"):
-            with self.subTest(path=path):
-                self.assertEqual((0, []), self.lint(path))
+    def agent(self, tools: str, body: str) -> None:
+        (self.target / ".claude/agents/meu.md").write_text(
+            f"---\nname: meu\ndescription: d\ntools: {tools}\n---\n{body}\n", encoding="utf-8")
 
-    def test_an_agent_is_warned_too(self):
-        path = self.target / ".claude/agents/meu.md"
-        path.write_text("---\nname: meu\ndescription: d\ntools: Bash\n---\nRode `cq proof doctor`.\n",
-                        encoding="utf-8")
+    def gaps(self, agent: str) -> tuple[int, list[tuple[str, str]]]:
+        code, found = self.lint(".claude")
+        return code, [(f["severity"], f["message"]) for f in found
+                      if f["code"] == "sk-agent-grant-gap" and f["command"] == f"agent:{agent}"]
+
+    def test_the_shipped_orchestrator_is_warned_and_the_lint_exits_0(self):
+        code, found = self.lint(".claude")
+        self.assertEqual((0, [("sk-agent-grant-gap", "warn", "agent:quenching-spec-orchestrator")]),
+                         (code, [(f["code"], f["severity"], f["command"]) for f in found]))
+        self.assertIn("type `.agents/quenching/bin/cq git worktree adopt", found[0]["message"])
+        self.assertEqual((0, []), self.lint(".agents"))
+
+    def warned(self, launcher: str, verb: str) -> None:
+        self.agent(f"Bash({launcher} {verb}:*)", f"Rode `cq {verb} --json`.")
+        code, gaps = self.gaps("meu")
+        self.assertEqual((0, ["warn"]), (code, [severity for severity, _ in gaps]))
+        self.assertIn(f"type `{launcher} {verb} --json`", gaps[0][1])
+
+    def test_a_user_agent_granted_worktree_adopt_by_the_launcher_path_is_warned(self):
+        self.warned(".agents/quenching/bin/cq", "git worktree adopt")
+
+    def test_a_user_agent_granted_git_hooks_by_the_launcher_path_is_warned(self):
+        self.warned(".agents/quenching/bin/cq", "git hooks")
+
+    def test_a_user_agent_granted_worktree_adopt_by_cq_cmd_is_warned(self):
+        self.warned(".agents/quenching/bin/cq.cmd", "git worktree adopt")
+
+    def test_a_user_agent_granted_git_hooks_by_cq_cmd_is_warned(self):
+        self.warned(".agents/quenching/bin/cq.cmd", "git hooks")
+
+    def test_a_user_agent_with_no_grant_for_the_command_is_still_an_error(self):
+        for tools in ("Read", "Bash(.agents/quenching/bin/cq git hooks:*)"):
+            with self.subTest(tools=tools):
+                self.agent(tools, "Rode `cq git worktree adopt --json`.")
+                code, gaps = self.gaps("meu")
+                self.assertEqual((1, ["error"]), (code, [severity for severity, _ in gaps]))
+
+    def test_an_agent_is_warned_of_an_absent_module_too(self):
+        self.agent("Bash", "Rode `cq proof doctor`.")
         _code, found = self.lint(".claude")
         self.assertEqual(["agent:meu"],
                          [f["command"] for f in found if f["code"] == "sk-cq-module-absent"])

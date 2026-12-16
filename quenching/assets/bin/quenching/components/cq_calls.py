@@ -64,6 +64,7 @@ class Call(NamedTuple):
     args: list[str]
     text: str
     inline: bool
+    typed: str = ""  # `text` with the path and the wrapper the body wrote before the binary
 
 
 class CqIssue(NamedTuple):
@@ -88,9 +89,12 @@ def _clean(token: str) -> str:
     return token
 
 
+def _typed_word(token: str) -> str:
+    return token.rsplit("$(", 1)[-1].rsplit("=", 1)[-1].strip("\"'()`")
+
+
 def _binary_of(token: str, binaries: tuple[str, ...]) -> str | None:
-    word = token.rsplit("$(", 1)[-1].rsplit("=", 1)[-1].strip("\"'()`")
-    word = word.rsplit("/", 1)[-1]
+    word = _typed_word(token).rsplit("/", 1)[-1]
     return word if word in binaries else None
 
 
@@ -120,7 +124,8 @@ def _calls_in(text: str, lineno: int, binaries: tuple[str, ...], inline: bool) -
             if token:
                 args.append(token)
         if args:
-            out.append(Call(lineno, binary, args, " ".join([binary, *args]), inline))
+            typed = " ".join([*tokens[:index], _typed_word(tokens[index]), *args])
+            out.append(Call(lineno, binary, args, " ".join([binary, *args]), inline, typed))
     return out
 
 

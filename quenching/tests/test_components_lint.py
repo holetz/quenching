@@ -589,18 +589,33 @@ class AgentGrantGap(unittest.TestCase):
                                                self.WHERE), [])
         self.assertEqual(_agent_grant_findings(body, "Bash, Read", self.WHERE), [])
 
-    def test_a_grant_on_the_installed_launcher_covers_the_bare_call(self):
-        body = "call `cq git worktree adopt --json` once"
+    def test_a_bare_call_granted_by_the_launcher_path_is_warned_once_with_what_to_type(self):
+        body = "call `cq git worktree adopt --json` once, then `cq git worktree adopt`"
         for launcher in (".agents/quenching/bin/cq", ".agents/quenching/bin/cq.cmd"):
-            self.assertEqual(_agent_grant_findings(body, f"Read, Bash({launcher} git worktree adopt:*)",
-                                                   self.WHERE), [], launcher)
+            found = _agent_grant_findings(body, f"Read, Bash({launcher} git worktree adopt:*)", self.WHERE)
+            self.assertEqual([("sk-agent-grant-gap", "warn")],
+                             [(f["code"], f["severity"]) for f in found], launcher)
+            self.assertIn(f"type `{launcher} git worktree adopt --json`", found[0]["message"])
+
+    def test_a_body_that_types_what_the_warning_asks_is_clean(self):
+        for launcher in (".agents/quenching/bin/cq", ".agents/quenching/bin/cq.cmd"):
+            self.assertEqual(_agent_grant_findings(
+                f"call `{launcher} git worktree adopt --json`",
+                f"Bash({launcher} git worktree adopt:*)", self.WHERE), [], launcher)
+
+    def test_a_warned_call_does_not_hide_a_sibling_verb_without_a_grant(self):
+        found = _agent_grant_findings("`cq git worktree adopt` and `cq git worktree slots`",
+                                      "Bash(.agents/quenching/bin/cq git worktree adopt:*)", self.WHERE)
+        self.assertEqual([("warn", "cq git worktree adopt"), ("error", "cq git worktree slots")],
+                         [(f["severity"], f["invocation"]) for f in found])
 
     def test_the_installed_launcher_covers_no_other_verb_and_no_other_path_counts(self):
         body = "call `cq git worktree adopt --json` once"
         for grant in (".agents/quenching/bin/cq git worktree slots", ".agents/quenching/bin/cqx git",
                       "tools/cq git worktree adopt", "x/.agents/quenching/bin/cq git worktree adopt"):
             found = _agent_grant_findings(body, f"Bash({grant}:*)", self.WHERE)
-            self.assertEqual([f["code"] for f in found], ["sk-agent-grant-gap"], grant)
+            self.assertEqual([(f["code"], f["severity"]) for f in found],
+                             [("sk-agent-grant-gap", "error")], grant)
 
     def test_a_line_that_says_the_agent_does_not_run_the_verb_is_clean(self):
         for body in ("The steward does not run `cq specs record`.",

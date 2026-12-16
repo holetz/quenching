@@ -48,8 +48,9 @@ and a command may invoke an agent as one step.
   grants. `cq components lint` reports the breach as `sk-agent-skill-widens` (spec 1365).
 - **A `cq` grant is written with the launcher's path once installed.** `cq deploy` turns
   `Bash(cq <verb>:*)` into `Bash(.agents/quenching/bin/cq <verb>:*)` and leaves the body's `cq <verb>`
-  as shorthand. `sk-agent-grant-gap` reads that one path (and its `.cmd` twin) as `cq`, and no other.
-  The harness still matches the typed command literally, so the agent types the path its grant shows.
+  as shorthand. The harness matches the typed command literally, so the agent types the path its grant
+  shows. `sk-agent-grant-gap` is a warning when only that spelling differs (the path or its `.cmd`
+  twin, for a user's agent and a shipped one alike), and an error when the command has no grant.
 - **`model`/`effort` pins** are cache-safe here (the agent owns its context) but follow the
   same policy as everywhere: mechanical extraction may run cheap; judgment — anything that
   gates a deletion, ranks, or authors — inherits the session's.
