@@ -124,6 +124,19 @@ class ToolchainResults(unittest.TestCase):
         self.assertEqual(1, len(drift))
         self.assertIn("pyproject.toml=>=3.11", drift[0]["message"])
 
+    def _codes(self, files: dict[str, str]) -> set[str]:
+        payload, _ = self._run(files)
+        return {item["code"] for item in payload["findings"]}
+
+    def test_a_tool_only_pyproject_needs_no_build_backend(self):
+        payload, code = self._run({"pyproject.toml": "[tool.ruff]\nline-length = 88\n"})
+        self.assertEqual((0, []), (code, payload["findings"]))
+
+    def test_a_project_without_backend_or_an_unreadable_manifest_is_still_accused(self):
+        for text in ("[project]\nname = 'demo'\n", "[project]\n", "[project\n"):
+            with self.subTest(text=text):
+                self.assertIn("tc-build-backend-missing", self._codes({"pyproject.toml": text}))
+
     def test_exact_pinned_python_dev_dependency_is_not_unpinned(self):
         payload, _ = self._run({
             "pyproject.toml": (

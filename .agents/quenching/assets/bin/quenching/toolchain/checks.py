@@ -162,6 +162,9 @@ def check_build_backend(inventory: ToolchainInventory) -> list[Finding]:
             continue
         if artifact.details.get("uvPackage") is False:
             continue
+        # An unreadable manifest stays accused: no other finding reports it.
+        if artifact.details.get("parse") == "ok" and not artifact.details.get("hasProject"):
+            continue
         findings.append(_finding("tc-build-backend-missing",
                                  "buildable pyproject.toml has no build backend", artifact.path))
     return findings
