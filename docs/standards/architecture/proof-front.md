@@ -134,13 +134,15 @@ The generated `tests/README.md` is checked separately from the layer contract. W
 layer is declared, `cq proof doctor` emits `pf-readme-stale` if the README block is absent or no
 longer matches the inventory; a target with no declared layers has no layer listing to keep fresh.
 
-## Doctor report size
+## Doctor and inventory report size
 
 The JSON of `cq proof doctor` opens with `ok`, `errors`, `warnings`, `omitted`, `gate` and
 `findings`, and stays under 50,000 compact characters so the MCP server's 60,000-character guard never
-cuts it. `errors` and `warnings` count every finding, shown or not.
+cuts it. `errors` and `warnings` count every finding, shown or not. `cq proof inventory` follows the
+same rules without a verdict or findings: it opens with `omitted` and `gate`.
 
 - Test modules come as `testModulesByLayer`, a count per layer.
+- `ci` takes its room before `fixtures` and `conftests`, which grow with the suite.
 - A list that does not fit loses its tail; `omitted` counts the items left out per list and `hint`
   names the call that reads them.
 - `--detail <list> --offset <n>` (`detail` and `offset` over MCP) returns one page of one list, with

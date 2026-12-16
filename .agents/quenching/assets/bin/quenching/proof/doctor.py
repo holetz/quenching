@@ -32,10 +32,15 @@ def doctor(root: str) -> tuple[dict | None, dict, int]:
 # Compact characters one JSON report may take, under the MCP server's 60,000-character cut.
 REPORT_BUDGET = 50_000
 NOTE_RESERVE = 1_000   # room for `omitted` and `hint`
-# The envelope's lists, in the order the budget is spent on them.
-DETAILS = ("findings", "layers", "fixtures", "conftests", "ci", "measuredRoots", "exclusions",
-           "sourceSurfaces", "testModules")
+# The envelope's lists, in the order the budget is spent on them: the ones that grow with the suite
+# come last, so they never push the CI out.
+DETAILS = ("findings", "layers", "ci", "measuredRoots", "exclusions", "sourceSurfaces",
+           "fixtures", "conftests", "testModules")
 HEAD = ("ok", "errors", "warnings")
+
+
+def _head(payload: dict) -> dict:
+    return {key: payload[key] for key in HEAD if key in payload}
 
 
 def _size(value: object) -> int:
@@ -57,7 +62,8 @@ def _hint(omitted: dict[str, int], read: dict[str, int]) -> str:
 
 
 def report(payload: dict) -> dict:
-    """The doctor's JSON: verdict and findings first, every list cut to the budget.
+    """The JSON of the doctor and of the inventory (which has no verdict and no findings): verdict
+    and findings first, every list cut to the budget.
 
     `testModules` becomes `testModulesByLayer`; whatever a list lost is counted in `omitted`, and
     `hint` names the call that reads it."""
@@ -65,10 +71,10 @@ def report(payload: dict) -> dict:
     rest = {key: value for key, value in payload.items()
             if key not in DETAILS and key not in (*HEAD, "gate")}
     rest["testModulesByLayer"] = dict(sorted(by_layer.items()))
-    head = {key: payload[key] for key in HEAD}
+    head = _head(payload)
     room = REPORT_BUDGET - NOTE_RESERVE - _size({**head, "gate": payload["gate"], **rest})
     lists, omitted = {}, {}
-    for name in DETAILS:
+    for name in (name for name in DETAILS if name in payload):
         kept = [] if name == "testModules" else _fitting(payload[name], room)
         if name != "testModules":
             lists[name] = kept
@@ -89,4 +95,4 @@ def detail_page(payload: dict, name: str, offset: int) -> dict:
     note = {"omitted": {name: left} if left else {}}
     if left:
         note["hint"] = _hint(note["omitted"], {name: offset + len(kept)})
-    return {**{key: payload[key] for key in HEAD}, **note, "offset": offset, name: kept}
+    return {**_head(payload), **note, "offset": offset, name: kept}
