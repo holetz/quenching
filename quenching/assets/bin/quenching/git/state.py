@@ -2,13 +2,14 @@
 the porcelain status, the staged paths, the stash entries and the remotes. One fixed argv, run with `audit.SAFE` under
 `audit._inert_env` — the repository's `filter.<x>` drivers blanked and the lazy fetch off — so a caller needs no `Bash(git …)` grant to read
 them. A REPORT only, exit 0 on any facts; a read that failed is an entry of `errors`
-(`complete: false`), never an empty list."""
+(`complete: false`), never an empty list. A path arrives as it is on disk, accents and spaces
+included; only one that is not UTF-8 keeps git's quoted form (`common.git.path_text`)."""
 from __future__ import annotations
 
 import os
 
 from quenching.common.output import emit, refuse
-from quenching.git.audit import _error, _inert_env, _lines, _run
+from quenching.git.audit import _error, _inert_env, _lines, _names, _run, _status
 
 
 def cmd_state(args) -> int:
@@ -30,8 +31,8 @@ def cmd_state(args) -> int:
         "ok": True,
         "root": top.strip(),
         "branch": "".join(_lines(cwd, "branch", "--show-current", env=env, errors=errors)) or None,
-        "status": _lines(cwd, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=all", env=env, errors=errors),
-        "staged": _lines(cwd, "diff", "--cached", "--name-only", env=env, errors=errors),
+        "status": _status(cwd, env, errors),
+        "staged": _names(cwd, "diff", "--cached", "--name-only", "-z", env=env, errors=errors),
         "stash": _lines(cwd, "stash", "list", env=env, errors=errors),
         "remotes": remotes,
         "errors": errors,

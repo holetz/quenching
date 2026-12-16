@@ -42,7 +42,7 @@ import posixpath
 import re
 import shlex
 import subprocess
-from quenching.common.git import git_timeout_s, _git_run
+from quenching.common.git import git_timeout_s, path_text, status_lines, _git_run
 from quenching.common.output import emit, refuse
 
 FILTER_KEY = re.compile(r"^filter\.(.+)\.(clean|smudge|process)$", re.S)
@@ -81,6 +81,25 @@ def _lines(cwd: str, *argv: str, env: dict[str, str] | None = None,
             errors.append(_error(argv, code, err))
         return []
     return [line for line in out.splitlines() if line]
+
+
+def _status(cwd: str, env: dict[str, str], errors: list[dict]) -> list[str]:
+    """The porcelain status, read with `-z`: one line per entry, its path as it is on disk."""
+    argv = ("status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=all")
+    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+    if code != 0:
+        errors.append(_error(argv, code, err))
+        return []
+    return status_lines(out)
+
+
+def _names(cwd: str, *argv: str, env: dict[str, str], errors: list[dict]) -> list[str]:
+    """The paths a `--name-only -z` read lists, each as it is on disk."""
+    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+    if code != 0:
+        errors.append(_error(argv, code, err))
+        return []
+    return [path_text(p) for p in out.split("\0") if p]
 
 
 def _paths(cwd: str, rng: str, env: dict[str, str], errors: list[dict]) -> list[str]:
@@ -1471,8 +1490,7 @@ def cmd_audit(args) -> int:
         "worktree": worktree,
         "base": {"ref": args.base, "sha": base},
         "branch": {"ref": args.branch, "sha": tip},
-        "status": _lines(worktree, "status", "--porcelain", "--untracked-files=normal",
-                         "--ignore-submodules=all", env=env, errors=errors),
+        "status": _status(worktree, env, errors),
         "stash": _lines(worktree, "stash", "list", env=env, errors=errors),
         "commits": _lines(worktree, "log", "--oneline", f"{base}..{tip}", env=env, errors=errors),
         "changed": [p for _h, p in raw if p] if raw is not None else _paths(worktree, f"{base}...{tip}", env, errors),

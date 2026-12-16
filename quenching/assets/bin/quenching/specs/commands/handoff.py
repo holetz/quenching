@@ -26,6 +26,7 @@ import unicodedata
 from datetime import date
 from pathlib import Path
 
+from quenching.common.git import _git_run, status_lines
 from quenching.common.io import write_text
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -94,9 +95,9 @@ def inflight(root: str) -> dict:
     """The git state a transcript cannot prove: dirt, unsent commits, stashes, other worktrees.
 
     A failed read leaves that field at its empty value; it never fails `facts`."""
-    status = _git(root, "status", "--porcelain=v1", "-b") or []
-    head = status[0] if status and status[0].startswith("## ") else ""
-    dirty = [line for line in status if not line.startswith("## ")]
+    code, out, _err = _git_run(root, "status", "--porcelain=v1", "-b", "-z", raw=True)
+    head, _, entries = out.partition("\0") if code == 0 else ("", "", "")
+    dirty = status_lines(entries)
     upstream, ahead = None, 0
     if "..." in head:
         upstream = head[3:].split("...", 1)[1].split(" [", 1)[0]

@@ -135,7 +135,7 @@ def _text(data: bytes | str | None) -> str:
 
 
 def _git_run(cwd: str, *argv: str, stdin: str | None = None,
-             env: dict[str, str] | None = None) -> tuple[int, str, str]:
+             env: dict[str, str] | None = None, raw: bool = False) -> tuple[int, str, str]:
     """Exit code, stdout AND stderr of one git command — the two halves `_git` throws away.
 
     A SIBLING of `_git`, never a change to it: every existing caller reads `""` as "this repo
@@ -150,7 +150,8 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
 
     `stdin` crosses the pipe as UTF-8 bytes: a text-mode pipe writes `\\n` as `os.linesep`, so on
     Windows `git mktree` would name the entry `lease.json\\r`. The output keeps the text-mode
-    contract (UTF-8, `errors="replace"`, `\\r\\n` and `\\r` read as `\\n`)."""
+    contract (UTF-8, `errors="replace"`, `\\r\\n` and `\\r` read as `\\n`), except the stdout of a
+    `raw` read: every byte of a `-z` path survives, an invalid one as a surrogate for `path_text`."""
     import subprocess
     if not os.path.isdir(cwd):
         return 127, "", f"not a directory: {cwd}"
@@ -158,8 +159,45 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
     try:
         out = subprocess.run(["git", *argv], capture_output=True, timeout=seconds, cwd=cwd,
                              input=None if stdin is None else stdin.encode("utf-8"), env=env)
-        return out.returncode, _text(out.stdout), _text(out.stderr)
+        text = out.stdout.decode("utf-8", "surrogateescape") if raw else _text(out.stdout)
+        return out.returncode, text, _text(out.stderr)
     except subprocess.TimeoutExpired:
         return 124, "", timeout_message(argv, seconds)
     except (OSError, ValueError, subprocess.SubprocessError) as e:   # noqa: BLE001
         return 127, "", str(e)
+
+
+_ESCAPES = {7: "a", 8: "b", 9: "t", 10: "n", 11: "v", 12: "f", 13: "r", 34: '"', 92: "\\"}
+
+
+def quote_path(path: str) -> str:
+    """`path` in git's own quoted form (`"caf\\351.md"`): one line of ASCII, nothing lost."""
+    return '"' + "".join(
+        "\\" + _ESCAPES[b] if b in _ESCAPES else chr(b) if 32 <= b < 127 else f"\\{b:03o}"
+        for b in path.encode("utf-8", "surrogateescape")) + '"'
+
+
+def path_text(path: str) -> str:
+    """How a payload writes a path of a `raw` read: as it is on disk, or quoted when it is not
+    UTF-8. A name that itself looks quoted is quoted too, so two files never share one text."""
+    looks_quoted = len(path) > 1 and path[0] == path[-1] == '"' and "\\" in path
+    if looks_quoted or any("\udc80" <= c <= "\udcff" for c in path):
+        return quote_path(path)
+    return path
+
+
+def status_records(out: str) -> list[tuple[str, str, str | None]]:
+    """`(XY, path, origin)` of each entry of a `raw` `status --porcelain -z`; `origin` only on a
+    rename or a copy, whose old path is the next NUL field."""
+    fields = iter(out.split("\0"))
+    return [(f[:2], f[3:], next(fields, "") if set(f[:2]) & {"R", "C"} else None)
+            for f in fields if f]
+
+
+def status_lines(out: str) -> list[str]:
+    """The same entries as porcelain lines (`XY path`, `R  old -> new`), each path by `path_text`.
+    A side of a rename that carries the arrow itself is quoted, so the line splits one way only."""
+    def side(path: str) -> str:
+        return quote_path(path) if " -> " in path else path_text(path)
+    return [f"{xy} {path_text(path)}" if old is None else f"{xy} {side(old)} -> {side(path)}"
+            for xy, path, old in status_records(out)]
