@@ -3,18 +3,40 @@ import io
 import json
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
 
 import _paths  # noqa: F401
-from quenching.components.commands.registry import cmd_registry
+from quenching.components.commands.registry import (LEGACY_REGISTRY_RELPATH, REGISTRY_RELPATH,
+                                                    cmd_registry)
 
 ZONE = "# Automation\n\n<!-- GENERATED:BEGIN -->\nold\n<!-- GENERATED:END -->\n"
+PRODUCT = pathlib.Path(__file__).resolve().parents[1]
+CQ = PRODUCT / "assets" / "bin" / "cq"
+MOLD = PRODUCT / "assets" / "templates" / "automation" / "registry.md"
+# every shipped text that tells a person or an agent where the registry lives
+TEXTS = ("skills/quenching-components/references/command-new.md",
+         "references/components-align/align.md",
+         "references/components-command-new/taxonomy.md",
+         "assets/templates/README.md",
+         "assets/templates/automation/registry.md",
+         "assets/templates/automation/skills-standard.md")
 
 
 def registry_path(base: pathlib.Path) -> pathlib.Path:
-    return base / "docs" / "documentation" / "reference" / "automation.md"
+    return base.joinpath(*REGISTRY_RELPATH)
+
+
+def legacy_path(base: pathlib.Path) -> pathlib.Path:
+    return base.joinpath(*LEGACY_REGISTRY_RELPATH)
+
+
+def put(path: pathlib.Path, text: str = ZONE) -> pathlib.Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 def target_in(parent: pathlib.Path) -> pathlib.Path:
@@ -35,22 +57,20 @@ def reindex(target: pathlib.Path, registry: str | None = None):
 
 class RegistryStaysInsideTheTargetRepo(unittest.TestCase):
     def test_an_ancestor_registry_outside_the_repo_is_never_rewritten(self):
-        parent = pathlib.Path(tempfile.mkdtemp())
-        target = target_in(parent)
-        ancestor = registry_path(parent)
-        ancestor.parent.mkdir(parents=True)
-        ancestor.write_text(ZONE, encoding="utf-8")
-        status, payload = reindex(target)
-        self.assertEqual(status, 1)
-        self.assertEqual(payload["findings"][0]["code"], "sk-no-registry")
-        self.assertEqual(ancestor.read_text(encoding="utf-8"), ZONE)
+        for place in (registry_path, legacy_path):
+            with self.subTest(place=place.__name__):
+                parent = pathlib.Path(tempfile.mkdtemp())
+                target = target_in(parent)
+                ancestor = put(place(parent))
+                status, payload = reindex(target)
+                self.assertEqual(status, 1)
+                self.assertEqual(payload["findings"][0]["code"], "sk-no-registry")
+                self.assertEqual(ancestor.read_text(encoding="utf-8"), ZONE)
 
     def test_a_registry_inside_the_repo_is_rewritten(self):
         parent = pathlib.Path(tempfile.mkdtemp())
         target = target_in(parent)
-        own = registry_path(target)
-        own.parent.mkdir(parents=True)
-        own.write_text(ZONE, encoding="utf-8")
+        own = put(registry_path(target))
         status, payload = reindex(target)
         self.assertEqual(status, 0)
         self.assertTrue(payload["changed"])
@@ -59,12 +79,50 @@ class RegistryStaysInsideTheTargetRepo(unittest.TestCase):
     def test_an_explicit_registry_outside_the_repo_still_holds(self):
         parent = pathlib.Path(tempfile.mkdtemp())
         target = target_in(parent)
-        outside = registry_path(parent)
-        outside.parent.mkdir(parents=True)
-        outside.write_text(ZONE, encoding="utf-8")
+        outside = put(registry_path(parent))
         status, payload = reindex(target, registry=str(outside))
         self.assertEqual(status, 0)
         self.assertIn("/x:y", outside.read_text(encoding="utf-8"))
+
+
+class WhereTheRegistryLives(unittest.TestCase):
+    def test_the_older_path_is_used_where_it_is_when_it_is_the_only_one(self):
+        target = target_in(pathlib.Path(tempfile.mkdtemp()))
+        legacy = put(legacy_path(target))
+        status, payload = reindex(target)
+        self.assertEqual((status, payload["changed"]), (0, True))
+        self.assertIn("/x:y", legacy.read_text(encoding="utf-8"))
+        self.assertFalse(registry_path(target).exists())
+
+    def test_with_both_the_declared_path_wins_and_the_older_one_is_untouched(self):
+        target = target_in(pathlib.Path(tempfile.mkdtemp()))
+        own, legacy = put(registry_path(target)), put(legacy_path(target))
+        status, _ = reindex(target)
+        self.assertEqual(status, 0)
+        self.assertIn("/x:y", own.read_text(encoding="utf-8"))
+        self.assertEqual(legacy.read_text(encoding="utf-8"), ZONE)
+
+    def test_every_text_names_the_path_the_tool_reads(self):
+        for text in TEXTS:
+            with self.subTest(text=text):
+                # the templates table writes its paths relative to `docs/`
+                relpath = REGISTRY_RELPATH[1:] if text.endswith("README.md") else REGISTRY_RELPATH
+                self.assertIn("/".join(relpath), (PRODUCT / text).read_text(encoding="utf-8"))
+
+    def test_the_mold_installed_where_the_remedy_says_closes_the_reindex(self):
+        target = target_in(pathlib.Path(tempfile.mkdtemp()))
+
+        def cq():
+            done = subprocess.run([sys.executable, str(CQ), "components", "registry", "reindex", "--json"],
+                                  cwd=target, capture_output=True, text=True, encoding="utf-8")
+            return done.returncode, json.loads(done.stdout)
+
+        status, payload = cq()
+        self.assertEqual(status, 1)
+        remedy = payload["findings"][0]["remedy"]
+        self.assertIn("/".join(REGISTRY_RELPATH), remedy)
+        put(registry_path(target), MOLD.read_text(encoding="utf-8"))
+        self.assertEqual([(s, p["changed"]) for s, p in (cq(), cq())], [(0, True), (0, False)])
 
 
 if __name__ == "__main__":
