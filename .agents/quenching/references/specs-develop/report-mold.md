@@ -139,7 +139,8 @@ because a figure with no source is one nobody can check.
 **`State` mixes two populations, and they are not interchangeable.** `sp-spec-complete`,
 `sp-spec-blocked` and `sp-spec-stale` are **prose-only codes** the agent computes from `tasks` and
 `Age`; `.agents/quenching/bin/cq specs` never emits them. A code the tool does emit is quoted, never invented; a
-prose-only code is never presented as tool output.
+prose-only code is never presented as tool output. `sp-task-malformed` is the tool's: quote it with
+the line it names.
 
 ### The findings table
 
