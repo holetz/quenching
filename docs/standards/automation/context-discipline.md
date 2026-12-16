@@ -275,7 +275,8 @@ boundary, and a build offers to stop there.
   `--self` of a `Bash` command, or the `self_marker` field of the `quenching` MCP call with that same
   verb, compared by equality (`find_self`, `session/commands/context.py`). A marker quoted in prose,
   in another tool or under another verb never counts. A refusal (`se-self-not-found`,
-  `se-self-ambiguous`) carries `cli`, the shell line that repeats the call and records the marker.
+  `se-self-ambiguous`) carries `cli`, the shell line that repeats the call and records the marker;
+  a marker with an apostrophe gets no `cli`, only the advice to use one without it.
 - **The tree-token ceiling is opt-in.** `/quenching-specs autopilot --max-tree-tokens <n>`
   has no default value; without it nothing is read. With it, before each launch the conductor
   reads `cq components session cost <session id> --json` (the conductor's own id, read from the shell; [session-evidence.md](session-evidence.md) §Which session is read when nobody names one) and compares, per model and
