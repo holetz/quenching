@@ -557,7 +557,7 @@ class MergeRecord(unittest.TestCase):
                 self.pr_answer("github", oid)
                 self.assertEqual(0, self.promote(self.pr_spec("merge.pr", "squash", SUBJECT))[0])
 
-    def test_the_fetch_the_message_asks_for_finds_the_head(self):
+    def test_the_reconcile_the_message_asks_for_fetches_the_head(self):
         self.git("push", "-q", "origin", WORK)
         self.merge("squash", subject="Retitled in the provider")
         other = os.path.join(self.tmp, "other")
@@ -572,11 +572,18 @@ class MergeRecord(unittest.TestCase):
                               text=True, encoding="utf-8", check=True, timeout=30).stdout.strip()
         self.pr_answer("github", head)
         spec_id = self.pr_spec("merge.pr")
-        self.assertEqual((2, "sp-not-merged"),
-                         (lambda c, p: (c, p["code"]))(*self.promote(spec_id)))
-        self.assertIn(f"git fetch origin {WORK}", self.promote(spec_id)[1]["message"])
-        self.git("fetch", "-q", "origin", WORK)
+        code, payload = self.promote(spec_id)
+        self.assertEqual((2, "sp-not-merged"), (code, payload["code"]), payload)
+        self.assertIn("cq specs reconcile --write", payload["message"])
         self.assert_archives(spec_id)
+
+    def test_a_head_gone_from_the_origin_closes_on_a_persons_word(self):
+        self.merge("squash", subject="Retitled in the provider")
+        self.pr_answer("github", "b" * 40)
+        spec_id = self.pr_spec("merge.pr")
+        row = self.refused_row(spec_id, f"compare {WORK} with what the PR merged")
+        self.assertNotIn("git fetch", row["why"])
+        self.assertEqual(0, self.promote(spec_id, force=True)[0])
 
     def test_the_pr_of_another_branch_is_refused(self):
         for subject in ("Not the subject in the base", SUBJECT):

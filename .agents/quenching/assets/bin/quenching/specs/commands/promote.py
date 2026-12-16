@@ -234,7 +234,7 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
                  if only_merge else info)
         pr = epic._pr_view(asked, epic._provider(root), root, 15) if number else None
         if pr:
-            refusal = _pr_refusal(info, git, (number, *pr), work_tip, base_ref, remote,
+            refusal = _pr_refusal(info, git, (number, *pr), work_tip, base_ref,
                                   only_merge=bool(only_merge), landed=landed)
             if refusal:
                 return False, refusal
@@ -254,7 +254,7 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
 
 
 def _pr_refusal(info: dict, git, pr: tuple, work_tip: str | None, base_ref: str | None,
-                remote: str, *, only_merge: bool, landed: bool) -> str:
+                *, only_merge: bool, landed: bool) -> str:
     """Why the recorded PR leaves the work unproven, or "" (epic 2541, D1). `pr` is
     `(number, state, head branch[, head commit])`; `landed` is the recorded subject in the base."""
     number, state, head = pr[:3]
@@ -284,8 +284,8 @@ def _pr_refusal(info: dict, git, pr: tuple, work_tip: str | None, base_ref: str 
             f"PR #{number} of the `merge` record merged, but "
             + (f"its head {oid[:9]} is not in this clone" if oid else "its head is not reported")
             + f", so what {work} holds beyond it is unknown",
-            f"fetch the branch (`git fetch {remote} {work}`) and run `cq specs reconcile --write`"
-            if oid else f"compare {work} with what the PR merged")
+            ("run `cq specs reconcile --write`, which fetches every branch; still unknown: " if oid
+             else "") + f"compare {work} with what the PR merged")
     return ""
 
 
