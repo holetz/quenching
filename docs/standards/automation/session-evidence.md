@@ -47,10 +47,16 @@ turn — the one the human is already looking at — is missing.
 - **The list of live sessions is whole; the text is not.** `session live` without `--cwd` shows every
   live session, but the pending question of one outside the current repository (`same_repository`)
   comes as `null` with `questionOmitted: true` (`session/commands/live.py`). `--cwd` and the
-  portal narrow the list to the worktrees of one repository and follow the same rule
-  (`read_live`, `session/live.py`): a session of another repository nested under them, a submodule
-  included, stays in the list with its question omitted. A `--cwd` outside any repository shows the
-  text of every session under it.
+  portal narrow the list to the folders of one repository's worktrees and apply the same test against
+  the directory named, the `--cwd` or the portal's root (`read_live`, `session/live.py`). Any other
+  repository found in those folders stays in the list with its question omitted: one nested there, a
+  submodule, or one created where a registered worktree used to be. Only a `--cwd` outside any
+  repository shows the text of every session under it.
+- **What git's files do not confirm is another repository.** `.git` and `commondir` are read as
+  bytes and decoded as the system spells paths, so a path that is not UTF-8 compares like any other;
+  an unreadable or invalid one omits the question and never takes the list down
+  (`session/worktrees.py`). A session file that recorded such a path with U+FFFD in place of the
+  byte no longer names the directory, and is not matched back to it.
 - **A flow always passes the id.** The MCP server does not inherit the harness's variable, so a flow
   that calls `session_digest`, `session_cost`, `session_context` or `session_list` about its own run passes
   `transcript=` with `$OPENCODE_SESSION_ID`, else `$CLAUDE_CODE_SESSION_ID`, read from the shell.
