@@ -23,7 +23,7 @@ from typing import NamedTuple
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session import pricing
 from quenching.session.commands.cost import _agent_type, _n, _requests, parse_instant
-from quenching.session.transcript import projects_root, resolve_project_dir
+from quenching.session.transcript import projects_root, ran_here, resolve_project_dir
 
 COLD_FLOOR = 5000
 COLD_SHARE = 0.5
@@ -134,14 +134,17 @@ def _claude_file(path: Path, role: str, agent: str, anomalies: list) -> list:
     return out
 
 
-def claude_files(directory: Path | None) -> tuple:
-    """(role, agent, path) for every main and subagent transcript in scope, the source, or why none."""
+def claude_files(directory: Path | None, named: bool = False) -> tuple:
+    """(role, agent, path) for every main and subagent transcript in scope, the source, or why none.
+
+    Without `named` (the caller asks for one session by its id) a directory's scope is its own
+    repository; a subagent belongs to the session that launched it."""
     if directory is None:
         root = projects_root()
         dirs = sorted(d for d in root.glob("*") if d.is_dir()) if root.is_dir() else []
         source = str(root)
     else:
-        found, how = resolve_project_dir(directory)
+        found, how = resolve_project_dir(directory, beyond=named)
         if found is None:
             return [], None, how
         dirs, source = [found], str(found)
@@ -149,12 +152,18 @@ def claude_files(directory: Path | None) -> tuple:
     for project in dirs:
         files += [("main", "main", main) for main in project.glob("*.jsonl")]
         files += [("subagent", bare(_agent_type(sub)), sub) for sub in project.glob("*/subagents/agent-*.jsonl")]
+    if directory is not None and not named:
+        own = {path.with_suffix(""): ran_here(path, directory) for role, _, path in files if role == "main"}
+        # A subagent whose main transcript is gone answers for itself.
+        files = [row for row in files if own.get(row[2].with_suffix("") if row[0] == "main" else
+                                                 row[2].parent.parent) or
+                 (row[0] != "main" and row[2].parent.parent not in own and ran_here(row[2], directory))]
     return files, source, None
 
 
-def claude_requests(directory: Path | None, anomalies: list) -> tuple:
+def claude_requests(directory: Path | None, anomalies: list, named: bool = False) -> tuple:
     """Every request under the project directories in scope; `directory` None means all of them."""
-    files, source, why = claude_files(directory)
+    files, source, why = claude_files(directory, named)
     reqs: list = []
     for role, agent, path in files:
         reqs += _claude_file(path, role, agent, anomalies)
@@ -590,7 +599,7 @@ def cmd_cache(args) -> int:
     sources: dict = {}
     unavailable: dict = {}
     if args.harness in ("all", "claude"):
-        found, source, why = claude_requests(directory, anomalies)
+        found, source, why = claude_requests(directory, anomalies, bool(getattr(args, "session", None)))
         reqs += found
         if source:
             sources["claude"] = source

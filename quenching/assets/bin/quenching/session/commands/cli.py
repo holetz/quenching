@@ -72,12 +72,14 @@ def add_subcommands(sub: argparse._SubParsersAction) -> argparse._SubParsersActi
     sp = sub.add_parser("list", help="every command a session ran, with its tool-call span")
     sp.add_argument("transcript", nargs="?",
                     help="path to a .jsonl transcript, or a session id; "
-                         "default: the most recent session for this cwd")
+                         "default: the most recent session for this cwd, never above its repository")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
     sp.set_defaults(func=cmd_list)
 
     dg = sub.add_parser("digest", help="one command's evidence: counts, redundant reads, corrections")
-    dg.add_argument("transcript", nargs="?", help="path to a .jsonl transcript, or a session id")
+    dg.add_argument("transcript", nargs="?", help="path to a .jsonl transcript, or a session id; "
+                                                 "default: the running session, else the most recent "
+                                                 "one for this cwd, never above its repository")
     dg.add_argument("--command", help="digest only this command (default: all of them)")
     dg.add_argument("--json", action="store_true", help="machine-readable output")
     dg.add_argument("--max-quote", type=int, default=200, metavar="N",
@@ -89,7 +91,7 @@ def add_subcommands(sub: argparse._SubParsersAction) -> argparse._SubParsersActi
     co = sub.add_parser("cost", help="what a session's subagents spent, per agent type, model and window")
     co.add_argument("transcript", nargs="?",
                     help="path to a .jsonl transcript, a session id, or a subagents/ directory; "
-                         "default: the most recent session for this cwd")
+                         "default: the most recent session for this cwd, never above its repository")
     scope = co.add_mutually_exclusive_group()
     scope.add_argument("--descendants-of", metavar="AGENT_ID",
                        help="count only agents launched, directly or not, by this agent (parentAgentId)")

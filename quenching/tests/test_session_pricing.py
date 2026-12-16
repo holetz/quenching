@@ -93,6 +93,9 @@ class CacheUsdAndSession(unittest.TestCase):
             assistant("a2", "2026-10-01T10:10:00Z", read=1_000_000)]) + "\n")
         (project / "chat-b.jsonl").write_text(json.dumps(
             assistant("b1", "2026-10-01T11:00:00Z", model="claude-opus-9", write=10)) + "\n")
+        for chat in project.glob("*.jsonl"):   # where each session started
+            with chat.open("a") as fh:
+                fh.write(json.dumps({"type": "system", "cwd": str(PROJECT)}) + "\n")
         patcher = mock.patch.dict(os.environ, {"QUENCHING_TRANSCRIPTS_ROOT": str(self.projects)})
         patcher.start()
         self.addCleanup(patcher.stop)

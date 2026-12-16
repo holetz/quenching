@@ -55,7 +55,7 @@ non-`cq`, non-`git` command is run.
   and reports `continue`. The count covers what the conductor and the returned reports show; what
   is in flight is declared `not measured`.
 - **The tree-token ceiling is opt-in and per model.** Only with `--max-tree-tokens <n>`, before each
-  launch the conductor reads `components_read(verb="session_cost")` (its default is the most recent session for this cwd, the conductor's own) and
+  launch the conductor reads `components_read(verb="session_cost")` with `transcript=<session id>` (`<session id>` is `$OPENCODE_SESSION_ID`, else `$CLAUDE_CODE_SESSION_ID`, read from the shell; neither set → not measured, and the report says so) and
   compares, per model, the measured tokens (`input + cacheRead + cacheWrite + output` of that
   model's `byModel` row) with `<n>`, never summing tiers. A model already at the ceiling, or with no
   margin (its measured total plus the largest measured total of a single agent of that model in the
@@ -272,9 +272,9 @@ Print: the launches used against `--max-launches` and the resumes it made; per e
 specs with their PRs; the human epic and its members; every decision
 this session took as the delegated owner; specs in flight at the deadline, as `continue` with their
 state; second stalls; and the tokens the run spent per model and agent type, read with
-`components_read(verb="session_cost")` and never summed across tiers; and the
+`components_read(verb="session_cost", transcript=<session id>)` and never summed across tiers; and the
 conductor's own `cq` share, `cqShell` against `cqMcp` and the `fellToShell` verbs, read from
-`components_read(verb="session_digest")`. The report ends on `report-mold.md` §The residual sheet,
+`components_read(verb="session_digest", transcript=<session id>)` (no id → skip both reads and say so). The report ends on `report-mold.md` §The residual sheet,
 printed ready since no human is in the run: every stall, `continue`, `needs-human` NOTE, open PR and
 owed cleanup is a `D<n>` with option A recommended and the exact next command, per
 [questions.md](.agents/quenching/references/specs-develop/questions.md) §The residual sheet.
