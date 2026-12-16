@@ -53,7 +53,10 @@
       send.disabled = off;
       if (r.ok) {
         notice.textContent = "Spec capturada" + (r.id ? " (#" + r.id + ")" : "") + ". Use Enviar para publicar.";
-        title.value = ""; problem.value = "";
+        /* What was typed while the request ran is a new draft, not the text just saved. */
+        for (const [el, sent] of [[title, body.title], [problem, body.problem], [size, body.complexity || ""]]) {
+          if (el.value === sent) el.value = "";
+        }
         return;
       }
       notice.textContent = refusal(r);
@@ -75,11 +78,18 @@
     const off = cfg.writable === false;
     let rows = data.specs.filter((s) => s.rank != null).sort((a, b) => a.rank - b.rank)
       .map((s) => ({ id: String(s.id), title: s.title }));
-    const original = rows.map((r) => r.id).join(",");
+    const orderOf = () => rows.map((r) => r.id).join(",");
+    let saved = orderOf();
     const list = h("ol", { class: "wr-rank" });
     const notice = h("p", { class: "wr-notice", role: "status" });
     const save = h("button", { type: "button", class: "primary", disabled: true }, "Salvar ordem");
 
+    /* `data-unsaved` keeps ui.js from redrawing over the moved rows. */
+    function mark() {
+      const changed = orderOf() !== saved;
+      save.disabled = off || !changed;
+      list.toggleAttribute("data-unsaved", changed);
+    }
     function move(i, d) {
       const j = i + d;
       if (j < 0 || j >= rows.length) return;
@@ -91,7 +101,7 @@
         h("span", { class: "wr-title" }, "#" + r.id + " " + r.title),
         h("button", { type: "button", class: "ghost", disabled: off || i === 0, "aria-label": "Subir #" + r.id, on: { click: () => move(i, -1) } }, "↑"),
         h("button", { type: "button", class: "ghost", disabled: off || i === rows.length - 1, "aria-label": "Descer #" + r.id, on: { click: () => move(i, 1) } }, "↓"))));
-      save.disabled = off || rows.map((r) => r.id).join(",") === original;
+      mark();
       if (focus != null) {
         const target = list.children[focus] && list.children[focus].querySelector("button:not(:disabled)");
         if (target) target.focus();
@@ -100,13 +110,15 @@
     save.addEventListener("click", async () => {
       save.disabled = true;
       notice.textContent = "Gravando a ordem…";
-      const r = await request(base(), "reorder", { order: rows.map((x) => x.id) });
+      const sent = rows.map((x) => x.id);
+      const r = await request(base(), "reorder", { order: sent });
+      if (r.ok) saved = sent.join(",");
+      mark();
       if (r.ok) {
         notice.textContent = r.written ? r.written + " spec(s) com nível novo. Use Enviar para publicar." : "A ordem já estava gravada.";
         return;
       }
       notice.textContent = refusal(r);
-      save.disabled = off;
     });
     paint();
     return h("section", { class: "view wr", "aria-label": "Reordenar" },

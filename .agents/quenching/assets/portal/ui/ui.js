@@ -7,9 +7,10 @@
     blocked: "Bloqueada", review: "Em revisão", archived: "Arquivada" };
   const ROW = 40, CARD = 72, LROW = 48;
   const FALLBACK_MS = 30000;
+  const HELD_MS = 5000;
 
   const state = { base: "", project: "", projects: [], recent: [], specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
-    conn: "init", cleanups: [] };
+    conn: "init", cleanups: [], turn: 0, held: null };
   const main = document.getElementById("main");
 
   function h(tag, attrs, ...kids) {
@@ -305,6 +306,8 @@
   }
 
   async function render() {
+    const turn = ++state.turn;
+    clearTimeout(state.held);
     for (const fn of state.cleanups.splice(0)) fn();
     const route = parseRoute();
     document.getElementById("help").setAttribute("href", "#/guide/" + encodeURIComponent(route.view));
@@ -315,10 +318,13 @@
     try {
       if (!state.specs) await loadSpecs();
       const fn = ROUTES[route.view] || extraView(route.view);
-      main.replaceChildren(fn ? await fn(route) : h("p", { class: "empty" }, "Visão desconhecida: " + route.view));
+      const drawn = fn ? await fn(route) : h("p", { class: "empty" }, "Visão desconhecida: " + route.view);
+      if (turn !== state.turn) return; /* a newer draw owns the page, and its form may already be in use */
+      main.replaceChildren(drawn);
       paintCompat();
       flushMounts();
     } catch (e) {
+      if (turn !== state.turn) return;
       main.replaceChildren(h("p", { class: "err", role: "alert" }, "Não foi possível ler: " + (e.message || e.code),
         h("button", { type: "button", class: "ghost", on: { click: render } }, "Tentar de novo")));
       paintCompat();
@@ -326,7 +332,34 @@
   }
   async function refresh() {
     try { await loadSpecs(); loadHuman().catch(() => {}); } catch (e) { return; }
-    render();
+    redraw();
+  }
+
+  /* ── unsaved edits ── */
+  /* The value a field was drawn with, or the one its page last saved (`data-saved`). */
+  function cleanValue(el) {
+    if (el.dataset.saved !== undefined) return el.dataset.saved;
+    if (el.tagName !== "SELECT") return el.defaultValue;
+    const options = [...el.options];
+    const first = options.find((o) => o.defaultSelected) || options[0];
+    return first ? first.value : "";
+  }
+  /* A focused field counts even when empty: redrawing it would drop the next keystrokes. What is not a
+     field (the order in Reordenar) marks itself with `data-unsaved`. */
+  function editing() {
+    if (main.querySelector("[data-unsaved]")) return true;
+    return [...main.querySelectorAll("input, textarea, select")].some((el) => el === document.activeElement ||
+      (el.type === "checkbox" ? el.checked !== el.defaultChecked : el.value !== cleanValue(el)));
+  }
+  /* An automatic redraw waits for the edit to be saved, erased or left; `render` is the human's own move. */
+  function redraw() {
+    clearTimeout(state.held);
+    if (!editing()) { render(); return; }
+    if (!document.getElementById("held")) {
+      main.prepend(h("p", { class: "meta", id: "held", role: "status" },
+        "Esta tela não se atualiza enquanto você edita. Ela volta a se atualizar quando você gravar ou apagar o texto, ou sair da página."));
+    }
+    state.held = setTimeout(redraw, HELD_MS);
   }
 
   /* ── live: SSE with a slow fallback ── */
@@ -336,7 +369,13 @@
     if (typeof EventSource === "undefined") { fallback(); return; }
     /* The central server's one stream, for every project: only the open project's change refreshes. */
     const es = new EventSource("/api/events");
-    es.addEventListener("hello", () => setConn("live"));
+    es.addEventListener("hello", () => {
+      setConn("live");
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+      refresh(); /* what changed while the stream was down sent no event */
+    });
     es.addEventListener("change", (ev) => {
       let who = null;
       try { who = JSON.parse(ev.data).project; } catch (e) { /* no payload: refresh */ }
