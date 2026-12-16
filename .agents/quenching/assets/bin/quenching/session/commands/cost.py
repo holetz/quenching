@@ -472,12 +472,12 @@ def cmd_cost(args) -> int:
     descendants_of = getattr(args, "descendants_of", None)
     marker = getattr(args, "self_marker", None)
     if marker:
-        from quenching.session.commands.context import find_self  # context imports this module
+        from quenching.session.commands.context import find_self, refuse_self  # context imports this module
         found, code = find_self(Path(str(directory.parent) + ".jsonl"), marker, "cost", subagents_only=True)
         if found is None:
-            return refuse({"code": code, "message":
-                           f"no single subagent transcript under {directory} carries `session cost --self {marker}`"},
-                          args.json)
+            options = ([f"--since={args.since}"] if since else []) + (["--usd"] if getattr(args, "usd", False) else [])
+            return refuse_self(args, code, f"no single subagent transcript under {directory} carries the marker "
+                               f"`{marker}` in a `session cost` call", "cost", args.transcript, *options)
         descendants_of = _agent_id(found)
     out = aggregate(directory, descendants_of, getattr(args, "nested", False), since,
                     getattr(args, "latest_orchestrator", False))
