@@ -13,6 +13,8 @@ import unittest
 from unittest.mock import patch
 
 import _paths  # noqa: F401
+from quenching.common.frontmatter import parse_frontmatter
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs import claims
 from quenching.specs.commands import claim, epic, promote, read, reconcile
@@ -678,6 +680,123 @@ class MergeRecord(unittest.TestCase):
                     if not merged:
                         self.merge("merge-commit")
                     self.assert_archives(spec_id)
+
+    # A spec reopened from the archive (spec 2543): nothing of its last delivery proves the next one.
+
+    def reopen(self, spec_id, code=0, **args):
+        got, out = self.run_verb(promote.cmd_promote, **{
+            "json": True, "spec": spec_id, "to": "plans", "outcome": None, "force": False,
+            "dry_run": False, **args})
+        self.assertEqual(code, got, out)
+        return json.loads(out) if args.get("json", True) else out
+
+    def rewrite(self, spec_id, old, new):
+        phase, text = self.backend.docs[spec_id]
+        self.assertIn(old, text)
+        self.backend.docs[spec_id] = (phase, text.replace(old, new, 1))
+
+    def archived(self, strategy="merge-commit", **kwargs):
+        self.merge(strategy)
+        spec_id = self.spec(strategy, RECORDS[strategy], **kwargs)
+        self.assert_archives(spec_id)
+        return spec_id
+
+    def front(self, spec_id):
+        return parse_frontmatter(self.backend.docs[spec_id][1])
+
+    def test_a_reopened_spec_waits_for_the_merge_of_the_redone_work(self):
+        for strategy, subject in RECORDS.items():
+            with self.subTest(strategy=strategy):
+                self.lease_repo(f"reopened-{strategy}")
+                self.pr_view.return_value = ("MERGED", WORK, self.git("rev-parse", WORK))
+                spec_id = self.archived(strategy, pr=True)
+                self.assertEqual(["outcome", "branch", "pr", "merge"],
+                                 self.reopen(spec_id)["retired"])
+                store = self.lease(spec_id)
+                self.assertEqual([], self.reconcile())
+                self.assertEqual(1, self.acquire(spec_id)[0])
+                redone = "plan/1-again"
+                self.git("switch", "-q", "-c", redone)
+                self.commit("again", "1.1 Again")
+                self.git("switch", "-q", "main")
+                self.rewrite(spec_id, "date: 2026-08-11\n",
+                             f"date: 2026-08-11\nbranch: {{base: main, work: {redone}}}\n")
+                self.assertEqual([], self.reconcile())
+                self.assertEqual((2, "sp-not-merged"),
+                                 (lambda c, p: (c, p["code"]))(*self.promote(spec_id)))
+                self.assertIn(str(spec_id), store.heads())
+                self.git("merge", "-q", "--no-ff", redone, "-m", "Again")
+                self.git("push", "-q", "origin", "main")
+                self.assert_archives(spec_id)
+
+    def test_the_retired_records_stay_readable_in_the_spec(self):
+        spec_id = self.archived("squash", pr=True)
+        self.rewrite(spec_id, "## Discoveries\n\n- none — fixture\n", "## Discoveries\n\n- an old line\n")
+        before = self.backend.docs[spec_id][1]
+        self.assertEqual(["outcome", "branch", "pr", "merge"],
+                         self.reopen(spec_id, dry_run=True)["retired"])
+        self.assertEqual(("archive", before), self.backend.docs[spec_id])
+        self.reopen(spec_id)
+        phase, text = self.backend.docs[spec_id]
+        self.assertEqual("plans", phase)
+        self.assertEqual({"title", "date"}, set(self.front(spec_id)))
+        self.assertIn("- an old line\n- reopened from the archive; records of the previous delivery: "
+                      f"outcome: done; branch: {{base: main, work: {WORK}}}; pr: {{number: 42}}; "
+                      f"merge: {{strategy: squash, subject: {SUBJECT}}}\n", text)
+        self.assertEqual(before[before.index("## Outcome"):], text[text.index("## Outcome"):])
+
+    def test_a_reopened_spec_with_nothing_to_redo_archives_again_as_the_message_says(self):
+        for open_task in (False, True):
+            with self.subTest(open_task=open_task):
+                self.repo(f"again-{open_task}")
+                spec_id = self.archived()
+                if open_task:
+                    self.open_task(spec_id)
+                step = self.reopen(spec_id)["next"]
+                self.assertEqual(open_task, f"cq specs task {spec_id} --check" in step)
+                self.assertIn(f"cq specs promote {spec_id} --to archive --outcome done`", step)
+                self.close_tasks(spec_id)
+                self.assertEqual(0, self.promote(spec_id)[0])
+                self.assertEqual("done", self.front(spec_id)["outcome"])
+
+    def test_an_abandoned_spec_keeps_the_records_of_the_work_to_resume(self):
+        for merged in (False, True):
+            with self.subTest(merged=merged):
+                self.repo(f"abandoned-{merged}")
+                if merged:
+                    self.merge("merge-commit")
+                spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+                self.assertEqual(0, self.run_verb(
+                    promote.cmd_promote, json=True, spec=spec_id, to="archive",
+                    outcome="abandoned", force=False, dry_run=False)[0])
+                got = self.reopen(spec_id)
+                self.assertEqual(["outcome", "branch", "merge"] if merged else ["outcome"],
+                                 got["retired"])
+                self.assertEqual(merged, "next" in got)
+                self.assertEqual(0 if merged else 2, self.promote(spec_id)[0])
+
+    def test_a_record_that_cannot_be_read_refuses_the_reopening(self):
+        spec_id = self.archived()
+        self.rewrite(spec_id, "  strategy: merge-commit\n",
+                     "  strategy: merge-commit\n  strategy: squash\n")
+        before = self.backend.docs[spec_id]
+        payload = self.reopen(spec_id, code=2)
+        self.assertEqual("sp-record-unreadable", payload["code"])
+        self.assertIn("the `merge` record", payload["message"])
+        self.assertEqual(before, self.backend.docs[spec_id])
+        self.rewrite(spec_id, "  strategy: squash\n", "")
+        self.reopen(spec_id)
+
+    def test_a_move_that_fails_is_repeated_with_nothing_lost(self):
+        spec_id = self.archived()
+        refusal = BackendRefusal({"ok": False, "code": "x", "message": "no"})
+        with patch.object(self.backend, "move_spec", side_effect=refusal), \
+                self.assertRaises(BackendRefusal):
+            self.reopen(spec_id)
+        self.assertIn(f"work: {WORK}", self.backend.docs[spec_id][1])
+        self.reopen(spec_id)
+        self.assertEqual("plans", self.phase(spec_id))
+        self.assertEqual(1, self.backend.docs[spec_id][1].count("reopened from the archive"))
 
 
 if __name__ == "__main__":

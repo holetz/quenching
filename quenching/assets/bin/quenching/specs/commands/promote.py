@@ -11,10 +11,12 @@ from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.read import _next_phase
 from quenching.specs.parse import PHASES
+from quenching.specs.parse.derive import derive_info
+from quenching.specs.parse.edit import upsert_section
 from quenching.specs.commands.epic import pr_states
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import open_items, parse_items
-from quenching.specs.parse.fields import set_frontmatter_key
+from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
 from quenching.specs.parse.text import body_after_frontmatter
@@ -313,6 +315,49 @@ def _merge_beside_tasks(info: dict, root: str, remote: str | None) -> tuple[str,
     return reason, " only once a person confirmed both"
 
 
+# What the last delivery leaves as its proof. `branch` is one: after a merge commit its tip is in the
+# base for good.
+DELIVERY_RECORDS = ("outcome", "branch", "pr", "merge")
+
+
+def _retire_delivery(info: dict, root: str, remote: str) -> tuple[str, list[str]]:
+    """`(text, names)` of a spec leaving the archive: the records of its last delivery go from the
+    frontmatter to one `## Discoveries` line, so they never prove the redone work (spec 2543).
+
+    A spec not closed as `done` whose work is not merged loses only its `outcome`: its other records
+    prove nothing, and name the work to resume."""
+    fm = info["frontmatter"]
+    names = [n for n in DELIVERY_RECORDS if fm.get(n)]
+    if fm.get("outcome") != "done" and not merge_evidence(info, root, remote)[0]:
+        names = [n for n in names if n == "outcome"]
+    if not names:
+        return info["text"], []
+    shown, text = [], info["text"]
+    for name in names:
+        value = fm[name]
+        if isinstance(value, dict):
+            value = "{" + ", ".join(f"{k}: {v}" for k, v in value.items()) + "}"
+        shown.append(f"{name}: " + " ".join(str(value).split()))
+        text = drop_frontmatter_record(text, name)
+    edited = derive_info(info, text)
+    section = edited["sections"].get("Discoveries")
+    prior = f"{section['body'].rstrip()}\n" if section and section["filled"] else "\n"
+    text, _ = upsert_section(edited, "Discoveries", f"## Discoveries\n{prior}- reopened from the "
+                             f"archive; records of the previous delivery: {'; '.join(shown)}\n")
+    return text, names
+
+
+def _reopened_exit(info: dict, backend, root: str) -> str:
+    """The two ways on from a spec whose delivery records were retired."""
+    sid, base = info["id"], record_of(info, "branch").get("base") or "<base>"
+    closing = f"`cq specs promote {sid} --to archive --outcome done`"
+    if open_tasks(info, backend, root)[0]:
+        closing = (f"check or descope each open task (`cq specs task {sid} --check <task>`, or "
+                   f"`--descope <task> --reason <why>`), then {closing}")
+    return (f"to redo the work, cut a new branch: `cq git worktree acquire --branch "
+            f"plan/{sid}-<new-name> --base {base} --spec {sid}`; with nothing to redo: {closing}")
+
+
 def cmd_promote(args, root: str, out: Emitter) -> int:
     """The one remaining transition: `plans/` -> `archive/`, closing a spec out.
 
@@ -387,7 +432,16 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
         out.emit(args.json, obj, "\n".join(human))
         return 2
 
-    outcome = None
+    outcome, text, retired = None, info["text"], []
+    if dest == "plans":
+        unreadable = unreadable_reason(info, "branch", "pr", "merge")
+        if unreadable:
+            message = f"cannot reopen '{info['id']}' — {unreadable}"
+            out.emit(args.json, {"ok": False, "code": "sp-record-unreadable", "id": info["id"],
+                                 "reason": unreadable, "message": message},
+                     f"refused: {message}")
+            return 2
+        text, retired = _retire_delivery(info, root, getattr(args, "remote", None) or "origin")
     if dest == "archive":
         outcome = args.outcome or "done"
         if outcome not in OUTCOMES:
@@ -460,9 +514,11 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
     if args.dry_run:
         out.emit(args.json,
                  {"ok": True, "dryRun": True, "id": info["id"], "from": info["folder"],
-                  "to": dest, "outcome": outcome, "warn": gates["warn"]},
+                  "to": dest, "outcome": outcome, "warn": gates["warn"],
+                  **({"retired": retired} if retired else {})},
                  f"dry-run: would promote {info['id']}: {info['folder']} → {dest}" +
-                 (f"  (outcome: {outcome})" if outcome else ""))
+                 (f"  (outcome: {outcome})" if outcome else "") +
+                 (f"  (to ## Discoveries: {', '.join(retired)})" if retired else ""))
         return 0
     # NO OCCUPIED-DESTINATION CHECK HERE ANY MORE. This verb used to join the DECLARED root
     # with `dest` and call `os.path.exists` on it — a question only a filesystem can answer,
@@ -478,6 +534,8 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
     # outcome on it.
     if outcome:
         backend.write_spec(info, set_frontmatter_key(info["text"], "outcome", outcome))
+    elif retired:
+        backend.write_spec(info, text)
     try:
         backend.move_spec(info, dest)
     except BackendRefusal as refusal:
@@ -489,12 +547,16 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
                                       f"'{info['id']}' and the spec did not move; re-run promote")
         raise
     failures = card_failures(backend)
+    step = _reopened_exit(info, backend, root) if set(retired) - {"outcome"} else ""
     out.emit(args.json,
              {"ok": True, "id": info["id"], "from": info["folder"], "to": dest,
               "outcome": outcome, "warn": gates["warn"],
+              **({"retired": retired} if retired else {}), **({"next": step} if step else {}),
               **({"cardFailures": failures} if failures else {})},
              f"promoted {info['id']}: {info['folder']} → {dest}" +
              (f"  (outcome: {outcome})" if outcome else "") +
+             (f"\n  moved to ## Discoveries: {', '.join(retired)}" if retired else "") +
+             (f"\n  {step}" if step else "") +
              ("".join(f"\n  warning: ## {h} is empty" for h in gates["warn"])) +
              card_warnings(failures))
     return 0
