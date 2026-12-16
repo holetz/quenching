@@ -35,9 +35,9 @@ def build_parser() -> argparse.ArgumentParser:
     for verb, default in PAGED_ALONE.items():
         details = [name for name in DETAILS if verb == "doctor" or name != "findings"]
         sub.choices[verb].add_argument("--detail", choices=details,
-                                       help="page through one list; replaces the report")
+                                       help="list to page; replaces the report")
         sub.choices[verb].add_argument("--offset", type=int, default=0, metavar="N",
-                                       help=f"items already read; alone, it pages `{default}`")
+                                       help=f"items read; alone, it pages `{default}`")
     readme = sub.add_parser("readme", help="write or check the generated proof README")
     mode = readme.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true", help="update the generated block")
