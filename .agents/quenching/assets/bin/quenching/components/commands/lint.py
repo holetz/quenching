@@ -291,14 +291,39 @@ def _grant_covers(command: str, prefixes: list[str]) -> bool:
 
 def _cq_call_findings(body: str, where: dict) -> list[dict]:
     """A `cq` call the parsers of the pillar it names would refuse — the verb that does not exist,
-    the required option left out, the flag nobody declared. One finding per call, at its line."""
+    the required option left out, the flag nobody declared. One finding per call, at its line.
+    A pillar whose module is not installed is a warning: the call may be right, and nothing here
+    can tell."""
     out = []
     for issue in check_cq_calls(body):
+        if issue.kind == "module-absent":
+            out.append(finding("sk-cq-module-absent", "warn", issue.detail, pillar=issue.pillar,
+                               module=issue.module, invocation=issue.call, line=issue.line, **where))
+            continue
         code = "sk-cq-unknown-verb" if issue.kind == "unknown-verb" else "sk-cq-flag"
         out.append(finding(code, "error",
                            f"`{issue.call}` at body line {issue.line}: {issue.detail}",
                            invocation=issue.call, line=issue.line, **where))
     return out
+
+
+def _fold_absent_modules(findings: list[dict]) -> list[dict]:
+    """One `sk-cq-module-absent` per pillar, at its first citation, counting the others."""
+    cited: dict[str, list[dict]] = {}
+    for f in findings:
+        if f["code"] == "sk-cq-module-absent":
+            cited.setdefault(f["pillar"], []).append(f)
+    for pillar, group in cited.items():
+        first = group[0]
+        more = f" (+{plural(len(group) - 1, 'other citation')})" if len(group) > 1 else ""
+        remedy = ("to check them, run from a quenching checkout `python3 quenching/assets/bin/cq deploy --target "
+                  f"<repo> --modules <the installed ones>,{first['module']} --write` (the list replaces the installed one)")
+        first.update(message=f"`{first['invocation']}` at body line {first['line']}{more}: `{pillar}` "
+                             f"belongs to module `{first['module']}`, which is not installed, so the "
+                             f"arguments were not checked — {remedy}",
+                     citations=len(group), remedy=remedy)
+    kept = {id(group[0]) for group in cited.values()}
+    return [f for f in findings if f["code"] != "sk-cq-module-absent" or id(f) in kept]
 
 
 def _granted_words(binary: str, args: list[str]) -> list[str]:
@@ -1241,7 +1266,7 @@ def cmd_lint(args, root: str) -> int:
         # A surface of agents alone is still a surface: its agents are checked, not refused.
         return report_findings(args.json, f"components lint — {base} (0 commands)",
                                {"root": base, "commandCount": 0},
-                               lint_agents(base, base), "command")
+                               _fold_absent_modules(lint_agents(base, base)), "command")
     if not commands:
         return report_findings(args.json, f"components lint — {base}",
                                {"root": base, "commandCount": 0},
@@ -1317,4 +1342,4 @@ def cmd_lint(args, root: str) -> int:
     summary = {"root": base, "commandCount": len(commands), "referenceCount": len(references)}
     if source:
         summary["deployed"] = deployed
-    return report_findings(args.json, header, summary, findings, "command")
+    return report_findings(args.json, header, summary, _fold_absent_modules(findings), "command")

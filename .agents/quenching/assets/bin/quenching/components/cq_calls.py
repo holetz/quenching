@@ -22,6 +22,10 @@ extractor skips the top-level parser's `--root <value>` before it reads the pill
 AN UNKNOWN PILLAR IS AN UNKNOWN VERB OF `cq`. A first word that is neither a pillar nor one of the
 commands the launcher answers before its parser (`deploy`, `doctor`, `modules`) is reported, never
 skipped: `cq session context` fails at argparse just like `cq specs shw`.
+
+A PILLAR OF A MODULE THIS TARGET DID NOT DEPLOY HAS NO PARSER TO ASK. The launcher answers whether it
+is present, as it does for the CLI, and the call is reported as unchecked, never as wrong. An
+installed pillar that fails to import still raises.
 """
 from __future__ import annotations
 
@@ -60,9 +64,11 @@ class Call(NamedTuple):
 
 class CqIssue(NamedTuple):
     line: int
-    kind: str  # "unknown-verb" | "flag"
+    kind: str  # "unknown-verb" | "flag" | "module-absent"
     call: str
     detail: str
+    pillar: str = ""
+    module: str = ""
 
 
 def _is_placeholder(token: str) -> bool:
@@ -157,13 +163,26 @@ def extract_calls(body: str, binaries: tuple[str, ...] = ("cq",)) -> list[Call]:
 
 
 @functools.lru_cache(maxsize=1)
-def _pillar_modules() -> tuple[dict[str, str], argparse.ArgumentParser]:
+def _launcher():
     path = os.path.join(_BIN_DIR, "cq")
     loader = importlib.machinery.SourceFileLoader("cq_entry", path)
     spec = importlib.util.spec_from_loader("cq_entry", loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
+    return module
+
+
+@functools.lru_cache(maxsize=1)
+def _pillar_modules() -> tuple[dict[str, str], argparse.ArgumentParser]:
+    module = _launcher()
     return {name: pillar.module for name, pillar in module.PILLARS.items()}, module.build_parser()
+
+
+@functools.lru_cache(maxsize=None)
+def _absent_module(pillar: str) -> str | None:
+    """The module that carries `pillar` when this installation did not deploy it, else None."""
+    launcher = _launcher()
+    return None if launcher.present(pillar) else launcher.module_owners().get(pillar, "?")
 
 
 @functools.lru_cache(maxsize=None)
@@ -236,7 +255,7 @@ def _check(parser: argparse.ArgumentParser, tokens: list[str], call: Call,
 
 
 def check_cq_calls(body: str) -> list[CqIssue]:
-    """Each `cq` call in `body` that no real parser would accept."""
+    """Each `cq` call in `body` that no real parser would accept, or that none here can check."""
     issues: list[CqIssue] = []
     pillars, top = _pillar_modules()
     for call in extract_calls(body, ("cq",)):
@@ -261,6 +280,12 @@ def check_cq_calls(body: str) -> list[CqIssue]:
             known = ", ".join(sorted({*pillars, *_LAUNCHER_COMMANDS}))
             issues.append(CqIssue(call.line, "unknown-verb", call.text,
                                   f"`{tokens[0]}` is not a verb of `cq` (known: {known})"))
+            continue
+        module = _absent_module(tokens[0])
+        if module:
+            issues.append(CqIssue(call.line, "module-absent", call.text,
+                                  f"`{tokens[0]}` belongs to module `{module}`, which is not installed",
+                                  tokens[0], module))
             continue
         issues.extend(_check(_pillar_parser(tokens[0]), tokens[1:], call, f"cq {tokens[0]}"))
     return issues
