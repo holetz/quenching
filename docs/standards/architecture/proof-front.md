@@ -4,7 +4,7 @@ title: Proof front
 description: The target repository's canonical verification surface — layered tests, explicit fixture reach, measured source roots, a coverage ratchet, order evidence and a CI gate
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/proof/**, quenching/references/proof-align/target-structure.md, quenching/references/proof-align/layer-contract.md, quenching/references/proof-align/gate-contract.md
 tags: [architecture, proof, tests, coverage, verification]
-timestamp: 2026-08-31
+timestamp: 2026-12-16
 audience: both
 authority: current
 source: spec 1065 (task 3.3) — the `proof` namespace and its shared-loader refusal boundary are implemented by the shipped cq proof route
@@ -137,8 +137,10 @@ longer matches the inventory; a target with no declared layers has no layer list
 ## Doctor and inventory report size
 
 The JSON of `cq proof doctor` opens with `ok`, `errors`, `warnings`, `omitted`, `gate` and
-`findings`, and stays under 50,000 compact characters so the MCP server's 60,000-character guard never
-cuts it. `errors` and `warnings` count every finding, shown or not. `cq proof inventory` follows the
+`findings`. Its lists are cut to keep it under 50,000 compact characters, below the MCP server's
+60,000-character guard. `gate` and the other fixed fields are never cut, so a target whose `gate`
+alone passes the guard still gets a truncated answer, with the totals, `omitted` and `hint` readable
+at its start; the lists are then read with `--detail`, whose pages carry no `gate`. `errors` and `warnings` count every finding, shown or not. `cq proof inventory` follows the
 same rules without a verdict or findings: it opens with `omitted` and `gate`.
 
 - Test modules come as `testModulesByLayer`, a count per layer.

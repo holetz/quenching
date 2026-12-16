@@ -6,7 +6,7 @@ resource: quenching/README.md
 tags:
   - tutorial
   - install
-timestamp: 2026-11-03
+timestamp: 2026-12-16
 audience: human
 authority: current
 source: quenching/README.md §The seven fronts, the non-converging axes, and the one align per front; command bodies under quenching/skills/; spec 2160
@@ -54,13 +54,21 @@ This writes `AGENTS.md` (only when absent), `.agents/skills/`, the vendored runt
 OpenCode by default (`--harness` narrows it). It never creates `CLAUDE.md`; Claude Code 2.1.277+ reads
 `AGENTS.md` directly. Deploy does not install `/docs/` — that is step 4. The contract is
 [deploy-mode.md](../standards/architecture/deploy-mode.md). Start Claude Code in the target once
-the files exist; every command is `/quenching-<front>-<verb>`.
+the files exist; every command is `/quenching-<vertical> <flow>`, such as `/quenching-specs create`.
 
 ### Stop or undo the installation
 
-The deploy manifest `.agents/.quenching-deploy.json` lists every file deploy owns: delete those
-and the manifest, or revert the commit that added them. That leaves the target's `/docs/` and
-`.agents/quenching.json` intact. Removing the surface is not a rollback of repository changes:
+See what would leave, then remove it:
+
+```bash
+.agents/quenching/bin/cq deploy --target . --remove          # the plan; exit 1 means there is something to remove
+.agents/quenching/bin/cq deploy --target . --remove --write
+```
+
+This also takes the quenching hooks out of `.claude/settings.json` and its server out of `.mcp.json`,
+which deleting the files by hand leaves behind, broken. Your own entries, `/docs/`, `AGENTS.md`,
+`.agents/quenching.json` and any deployed file you edited stay; what else to check is in
+[Uninstall or reverse](../how-to/adopt-quenching.md#uninstall-or-reverse). Removing the surface is not a rollback of repository changes:
 review the target's Git history and revert the commits that you want to undo. For a bad upgrade,
 deploy the previous release tag again.
 

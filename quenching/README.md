@@ -657,9 +657,13 @@ deploys `core` instead: the read verbs ship with it.
 Re-running `cq deploy --write` with a narrower `--modules` or `--harness` removes the dropped part
 of the surface. To remove all of it, run `cq deploy --target <repo> --remove` to see the plan, then
 `--remove --write`: it deletes every owned file that still holds the bytes deploy wrote, keeps and
-reports any file edited in the target, takes only its own hooks out of `.claude/settings.json`, and
-deletes the manifest. Reverting the commit that deployed the surface works too. Neither touches the target's `/docs/`,
-its own skills or `.agents/quenching.json`: those are repository-owned data and configuration. To
+reports any file edited in the target, takes only its own hooks out of `.claude/settings.json` and
+only its own server out of `.mcp.json`, `.codex/config.toml` and `opencode.json`, and deletes the
+manifest. It never touches the target's `/docs/`, its own skills, `AGENTS.md` or
+`.agents/quenching.json`: those are repository-owned data and configuration. Reverting the commit that
+deployed the surface works too, and also takes back the `AGENTS.md` and `.agents/quenching.json` that
+commit created. A clone whose `core.hooksPath` names `.agents/quenching/assets/githooks` runs
+`git config --unset core.hooksPath` afterwards, or git silently skips its own `.git/hooks`. To
 reverse an alignment, review and revert the target repository's own commits; removing the surface
 is not a data rollback. If an upgrade is the problem, deploy the previous release tag again.
 

@@ -6,7 +6,7 @@ resource: quenching/README.md
 tags:
   - how-to
   - align
-timestamp: 2026-11-03
+timestamp: 2026-12-16
 audience: human
 authority: current
 source: quenching/README.md §The seven fronts, the non-converging axes, and the one align per front; command bodies under quenching/skills/{quenching-knowledge,quenching-components,quenching-design,quenching-ops,quenching-proof,quenching-toolchain,quenching-delivery,quenching-align}/; spec 2160
@@ -45,17 +45,33 @@ keeps its modules, while `--modules core` narrows a wider install and deletes th
 `--modules` takes `core` (default), `all` or a comma list; `--harness` takes `claude`,
 `codex`, `opencode` or `none` (default: all three); `--runtime uvx` writes a pinned shim instead of vendoring the runtime. The
 target keeps `AGENTS.md` and `.agents/` as its source; `.agents/quenching/`, the generated skills in `.agents/skills/` and their `.claude/skills/`
-projection are generated, and every command is `/quenching-<front>-<verb>`. Deploy is installation, not
-alignment: run `/quenching-align knowledge` or `/quenching-align` after it. To upgrade, run the
+projection are generated, and every command is `/quenching-<vertical> <flow>`
+(`/quenching-specs create`). Deploy is installation, not alignment: run `/quenching-align knowledge` or `/quenching-align` after it. To upgrade, run the
 same deploy from a newer checkout or tag; `--check` reports drift. See
 [deploy-mode.md](../standards/architecture/deploy-mode.md).
 
 ## Uninstall or reverse
 
-Re-run deploy with a narrower `--modules` or `--harness` to drop part of the surface, or delete
-the files `.agents/.quenching-deploy.json` lists, and the manifest, to remove all of it. Neither
-removes the target's `/docs/` or `.agents/quenching.json` (or the legacy `.claude/quenching.json`);
-those files belong to the repository. If you need to undo an alignment, review the target's commits
+Re-run deploy with a narrower `--modules` or `--harness` to drop part of the surface. To remove all
+of it, see the plan first, then apply it:
+
+```bash
+.agents/quenching/bin/cq deploy --target . --remove          # the plan; exit 1 means there is something to remove
+.agents/quenching/bin/cq deploy --target . --remove --write
+```
+
+The `uvx … cq deploy --target . --remove` form of the install command does the same. Never delete the
+files by hand: the hooks in `.claude/settings.json` and the `quenching` server in `.mcp.json`,
+`.codex/config.toml` and `opencode.json` would stay and point at nothing. `--remove` takes those out
+and keeps your own entries.
+
+What stays belongs to the repository: `/docs/`, your own skills, `.agents/quenching.json` (or the
+legacy `.claude/quenching.json`), `AGENTS.md`, which still describes quenching until you edit it, and
+any deployed file you edited, which the output names as `kept`. If this clone activated the shipped
+git hooks, `git config core.hooksPath` prints `.agents/quenching/assets/githooks`: run
+`git config --unset core.hooksPath`, or git silently skips your own `.git/hooks`.
+
+If you need to undo an alignment, review the target's commits
 and use its normal Git revert workflow. Removing the surface is not a rollback of data it already
 wrote. For an upgrade regression, deploy the previous release tag again.
 

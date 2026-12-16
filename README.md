@@ -99,7 +99,7 @@ Deploy writes `AGENTS.md` (only when absent), `.agents/skills/` (the source of e
 `.agents/quenching/` and, with `claude`, the generated `.claude/skills/` projection. It does not create `CLAUDE.md` and does not run alignment; the
 target's own `/quenching-align knowledge` installs `/docs/` and converges the fronts.
 
-In the target, every command is `/quenching-<front>-<verb>` (`/quenching-specs create`,
+In the target, every command is `/quenching-<vertical> <flow>` (`/quenching-specs create`,
 `/quenching-align knowledge`, …), and the target carries its own `.agents/quenching/bin/cq`. To
 upgrade, run `cq deploy --target <repo> --write` again from a newer checkout or release tag: the
 target's recorded manifest keeps the selected modules, harnesses and runtime. The full contract is
