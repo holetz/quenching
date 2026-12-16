@@ -562,6 +562,12 @@
 
     ".agents/quenching/assets/bootstrap/bootstrap.py": "source",
 
+    ".agents/quenching/assets/checks/catalog-publication-check.py": "source",
+
+    ".agents/quenching/assets/checks/documentation-site-check.py": "source",
+
+    ".agents/quenching/assets/checks/zensical-capability-check.py": "source",
+
     ".agents/quenching/assets/githooks/commit-msg": "source",
 
     ".agents/quenching/assets/githooks/pre-commit": "source",

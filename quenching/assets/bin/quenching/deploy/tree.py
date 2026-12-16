@@ -76,7 +76,12 @@ FRONT_BY_MODULE = {
 }
 ASSETS_BY_MODULE = {
     "quenching-specs": ("assets/specs", "assets/portal"),
-    "quenching-knowledge": ("assets/knowledge", "assets/zensical"),
+    # The checkers the site flows run in the target, by name: the rest of `checks/` is this
+    # repository's own gate and fixtures.
+    "quenching-knowledge": ("assets/knowledge", "assets/zensical",
+                            "assets/checks/catalog-publication-check.py",
+                            "assets/checks/documentation-site-check.py",
+                            "assets/checks/zensical-capability-check.py"),
     "quenching-design": ("assets/design",),
     "quenching-opensource": ("assets/opensource",),
 }
@@ -151,10 +156,14 @@ def _add(tree: dict[str, tuple[bytes, int]], rel: str, data: bytes, mode: int = 
 
 
 def _add_tree(tree: dict, source: Path, rel: str, transform=None, exclude=IGNORE) -> None:
+    """`exclude` prunes the walk of a folder; a file named by the caller always ships."""
     root = source / rel
     if not root.exists():
         return
-    paths = [root] if root.is_file() else sorted(root.rglob("*"))
+    if root.is_file():
+        paths, exclude = [root], ()
+    else:
+        paths = sorted(root.rglob("*"))
     for path in paths:
         if not path.is_file() or _is_build(path) or any(part in exclude for part in path.parts):
             continue
