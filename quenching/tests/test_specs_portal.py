@@ -981,6 +981,56 @@ class SettingsWrite(PortalCase):
         self.assertEqual(list(above.iterdir()), [])
         self.assertFalse(self.project.exists())
 
+    CONFIRMED = {"key": "shared.ci.enforce", "layer": "project", "value": "off", "confirm": True}
+
+    def settings_of(self, portal, method):
+        body = json.dumps(self.CONFIRMED).encode() if method == "POST" else b""
+        status, _, out = portal.handle(method, "/api/settings", JSON if method == "POST" else AUTH,
+                                       body)
+        return status, json.loads(out)
+
+    def test_a_root_recreated_empty_is_refused_until_the_project_is_back(self):
+        config = pathlib.Path(".agents", "quenching.json")
+        for kind in ("git", "git and config", "config only", "subfolder"):
+            with self.subTest(kind=kind):
+                above = pathlib.Path(tempfile.mkdtemp(dir=self.tmp))
+                repo = above / "repo"
+                root = repo / "sub" if kind == "subfolder" else repo
+                root.mkdir(parents=True)
+                if kind != "config only":
+                    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+                if "config" in kind:
+                    (repo / ".agents").mkdir()
+                    (repo / config).write_text("{}\n", encoding="utf-8")
+                portal = portal_mod.Portal(str(root), TOKEN, False, "127.0.0.1", PORT)
+                self.assertEqual(self.settings_of(portal, "GET")[0], 200)
+                repo.rename(above / "away")
+                root.mkdir(parents=True)
+                for method in ("POST", "GET"):
+                    status, body = self.settings_of(portal, method)
+                    self.assertEqual((status, body.get("code")), (410, "sp-portal-root-missing"))
+                self.assertEqual([p for p in above.rglob("quenching.json")
+                                  if "away" not in p.parts], [])
+                self.assertEqual(list(root.iterdir()), [])
+                __import__("shutil").rmtree(repo)
+                (above / "away").rename(repo)
+                self.assertEqual(self.settings_of(portal, "GET")[0], 200)
+
+    def test_a_root_without_git_is_still_served(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bare, configured = pathlib.Path(tmp, "a", "bare"), pathlib.Path(tmp, "b", "configured")
+            bare.mkdir(parents=True)
+            (configured / ".agents").mkdir(parents=True)
+            file = configured / ".agents" / "quenching.json"
+            file.write_text("{}\n", encoding="utf-8")
+            for root in (bare, configured):
+                with self.subTest(root=root.name):
+                    portal = portal_mod.Portal(str(root), TOKEN, False, "127.0.0.1", PORT)
+                    for method in ("GET", "POST", "GET"):
+                        status, body = self.settings_of(portal, method)
+                        self.assertEqual(status, 200, body)
+            self.assertEqual(json.loads(file.read_text())["shared"]["ci"]["enforce"], "off")
+
     def test_without_confirm_it_is_a_preview_and_writes_nothing(self):
         status, body = self.set()
         self.assertEqual(status, 200, body)

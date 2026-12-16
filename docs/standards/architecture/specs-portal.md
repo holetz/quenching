@@ -206,8 +206,11 @@ The read payloads the page consumes are fixed field by field:
 - A POST request writes to the store through the CLI's own verb. On the git backend a write lands in the clone's local pending commit and reaches the remote only at the next sync point; a capture is a local write too, so every route, `/api/capture` included, stays local until a code push, a PR, `cq specs push` or `POST /api/push`. `cmd_serve` starts with `GIT_TERMINAL_PROMPT=0`, so a push without usable credentials fails with an error instead of blocking the server on a prompt. Every write route goes through the backend's write path, and with a card provider configured (`card: {provider: github}`) that path reaches `gh`: it creates the card on capture (`cmd_new` → `resolve_card_client`) and, through `_card_transitions` in the git backend at the sync, updates it when the `lifecycle_key` changed between the remote tip and the pushed commit (title, board state, phase, labels or tags). Which routes trigger it follows from that mechanism, not from a list. This describes what exists; it grants nothing new.
 - The portal's reads see the clone's pending writes: the backend's one-second tip memo holds the pending ref beside the remote tip, so a write made by another process of the clone is read once that memo and the portal's own snapshot TTL expire.
 - `GET /api/specs` rows carry `run`: the spec's `run` record (`state`, `verifier`, `date`), rebuilt field by field, or null. The `quenching:spec-runner` writes it through `cq specs record` at the end of its step (spec 1774, decision A: the orchestrator holds no write grant); `NOTE` and `TOKENS` never reach the store or the page. The card shows it as a chip and the drawer's records timeline lists it. It is a read of the same store: no route, no process.
-- A `/api/` call to a portal whose root folder is gone is `410 sp-portal-root-missing`, reads included:
-  this is what `cq specs serve` answers when the folder disappears while it runs.
+- A `/api/` call to a portal whose project is gone is `410 sp-portal-root-missing`, reads included:
+  this is what `cq specs serve` answers when the folder disappears, or is recreated empty, while it
+  runs. `Portal` records at start the nearest folder at or above the root holding `.git` or a
+  configuration file, and refuses while that marker is absent (a repository needs its `.git` back). A
+  root nothing marked at start is served while the folder exists, so `.git` is never required of it.
 - Static assets are read-only: any non-GET/HEAD method on them is a 405.
 - `GET /api/sessions` returns `generatedAt`, `windowMinutes` and, per session, exactly
   `sessionId`, `cwd`, `worktree` (`{path, branch, main}` or null), `state`, `status`,
