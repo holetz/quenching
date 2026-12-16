@@ -5,7 +5,8 @@ at the open of execute, orchestrate and conclude.
 
 It also deletes the build reservation (`refs/quenching/claims/<id>`) of every terminal spec —
 archived, or carrying an `outcome` or `merge` record — by compare-and-swap with the sha it read, so
-a lease re-acquired in between is never deleted. Reading the leases never fails the reconcile.
+a lease re-acquired in between is never deleted. A spec this run left to a person keeps its lease.
+Reading the leases never fails the reconcile.
 """
 from __future__ import annotations
 
@@ -118,10 +119,12 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
             "kept": [r for r in rows if r["action"] == "kept"]}
 
 
-def _release_terminal_claims(backend, root: str, remote: str, write: bool) -> dict:
+def _release_terminal_claims(backend, root: str, remote: str, write: bool,
+                             refused: set[str]) -> dict:
     """`{available, released}`: one row per lease of a terminal spec — `would-release` without
     `--write`, `released`, or `kept` with the reason, which is also the row of a lease whose spec
-    has a `merge` record that cannot be read. Git that cannot answer is `available: False`."""
+    has a `merge` record that cannot be read, or is in `refused`, the ids this run left to a
+    person. Git that cannot answer is `available: False`."""
     try:
         store = claims.Store(root, remote)
         heads = store.heads()
@@ -135,6 +138,9 @@ def _release_terminal_claims(backend, root: str, remote: str, write: bool) -> di
             unreadable = unreadable_reason(info, "merge") if info else None
             if unreadable:
                 rows.append({"spec": spec_id, "action": "kept", "why": unreadable})
+            continue
+        if spec_id in refused:
+            rows.append({"spec": spec_id, "action": "kept", "why": "the spec is not archived"})
             continue
         row = {"spec": spec_id, "action": "would-release", "why": ""}
         if write:
@@ -204,7 +210,9 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
             else:
                 row.update(action="needs-human", why=result["message"])
         rows.append(row)
-    leases = _release_terminal_claims(backend, root, remote, bool(args.write))
+    leases = _release_terminal_claims(
+        backend, root, remote, bool(args.write),
+        {str(row["id"]) for row in rows if row["action"] == "needs-human"})
     archived_slots = _release_archived_holders(backend, root, remote, bool(args.write))
     payload = {"ok": True, "remote": remote, "write": bool(args.write),
                "count": len(rows), "specs": rows, "claims": leases, "slots": archived_slots}

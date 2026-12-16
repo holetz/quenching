@@ -7,8 +7,9 @@ could not answer).
 from __future__ import annotations
 
 from quenching.specs import claims
+from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
-from quenching.specs.parse.records import terminal as is_terminal, unreadable_reason
+from quenching.specs.parse.records import unreadable_reason
 
 
 def _infos(root: str, ids: list[str]) -> dict:
@@ -24,9 +25,9 @@ def _infos(root: str, ids: list[str]) -> dict:
 
 
 def _terminal(root: str, ids: list[str]) -> dict[str, bool]:
-    """`{id: terminal}` (`records.terminal`). An id the store does not resolve is not terminal."""
+    """`{id: terminal}` (`promote.closed`). An id the store does not resolve is not terminal."""
     infos = _infos(root, ids)
-    return {str(i): is_terminal(infos.get(str(i))) for i in ids}
+    return {str(i): promote.closed(infos.get(str(i)), root) for i in ids}
 
 
 def _unreadable(root: str, ids: list[str]) -> dict[str, str]:

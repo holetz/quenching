@@ -14,7 +14,9 @@ from unittest.mock import patch
 
 import _paths  # noqa: F401
 from quenching.specs.backends.memory import MemoryBackend
-from quenching.specs.commands import epic, promote, reconcile
+from quenching.specs import claims
+from quenching.specs.commands import claim, epic, promote, read, reconcile
+from quenching.specs.commands import next as next_module
 from quenching.specs.commands.output import Emitter
 from test_specs_promote_gate import _document
 
@@ -247,6 +249,79 @@ class MergeRecord(unittest.TestCase):
         _, out = self.run_verb(reconcile.cmd_reconcile, json=False, write=False, remote="origin")
         self.assertIn("nothing merged is left unarchived; 1 with a merge record the git contradicts",
                       out)
+
+    def lease_repo(self, name):
+        """`repo`, with the readers of the leases on the same backend (spec 2542)."""
+        self.repo(name)
+        self.addCleanup(claims.invalidate)
+        for module in ("quenching.specs.backends", "quenching.specs.commands.next",
+                       "quenching.specs.commands.read"):
+            patch(f"{module}.open_backend", return_value=(self.backend, {})).start()
+
+    def lease(self, spec_id):
+        """A live lease of another machine on the origin."""
+        store = claims.Store(self.root)
+        made = store.make(claims.new_lease(str(spec_id), "other:s", None, 45, claims.now()))
+        self.assertTrue(store.swap(str(spec_id), made, None))
+        return store
+
+    def leases_after_reconcile(self, write=True):
+        _, out = self.run_verb(reconcile.cmd_reconcile, json=True, write=write, remote="origin")
+        return [(r["spec"], r["action"]) for r in json.loads(out)["claims"]["released"]]
+
+    def acquire(self, spec_id):
+        code, out = self.run_verb(claim.cmd_claim, json=True, claim_action="acquire",
+                                  claim_id=str(spec_id), remote="origin", session="s", label=None)
+        return code, json.loads(out)
+
+    def test_reconcile_keeps_the_lease_of_the_spec_it_refused(self):
+        for write in (True, False):
+            for strategy, subject in RECORDS.items():
+                with self.subTest(strategy=strategy, write=write):
+                    self.lease_repo(f"kept-{strategy}-{write}")
+                    spec_id = self.spec(strategy, subject)
+                    store = self.lease(spec_id)
+                    self.assertEqual([(str(spec_id), "kept")], self.leases_after_reconcile(write))
+                    self.assertIn(str(spec_id), store.heads())
+
+    def test_reconcile_keeps_the_lease_of_a_merged_spec_with_no_outcome(self):
+        self.lease_repo("no-outcome")
+        self.merge("merge-commit")
+        spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+        phase, text = self.backend.docs[spec_id]
+        self.backend.docs[spec_id] = (phase, text[:text.index("## Outcome")])
+        store = self.lease(spec_id)
+        self.assertEqual([(str(spec_id), "kept")], self.leases_after_reconcile())
+        self.assertIn(str(spec_id), store.heads())
+
+    def test_reconcile_releases_the_lease_of_a_closed_spec(self):
+        for strategy, subject in RECORDS.items():
+            with self.subTest(strategy=strategy):
+                self.lease_repo(f"closed-{strategy}")
+                self.merge(strategy)
+                spec_id = self.spec(strategy, subject)
+                store = self.lease(spec_id)
+                self.assertEqual([(str(spec_id), "released")], self.leases_after_reconcile())
+                self.assertEqual({}, store.heads())
+
+    def test_the_readers_respect_the_lease_of_a_contradicted_record(self):
+        for merged in (False, True):
+            with self.subTest(merged=merged):
+                self.lease_repo(f"readers-{merged}")
+                if merged:
+                    self.merge("merge-commit")
+                spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+                self.lease(spec_id)
+                _, out = self.run_verb(claim.cmd_claim, json=True, claim_action="list",
+                                       remote="origin", session="s")
+                self.assertEqual(not merged, json.loads(out)["claims"][0]["live"])
+                _, out = self.run_verb(next_module.cmd_next, json=True, front=True, spec=None)
+                self.assertEqual([] if merged else [spec_id], json.loads(out)["claimedExcluded"])
+                _, out = self.run_verb(read.cmd_status, json=True, spec=str(spec_id))
+                self.assertEqual(not merged, json.loads(out)["claim"]["live"])
+                code, payload = self.acquire(spec_id)
+                self.assertEqual((0, None) if merged else (1, "held"),
+                                 (code, payload.get("reason")), payload)
 
 
 if __name__ == "__main__":

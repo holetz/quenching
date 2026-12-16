@@ -15,7 +15,7 @@ from quenching.specs.commands.epic import pr_states
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import open_items, parse_items
 from quenching.specs.parse.fields import set_frontmatter_key
-from quenching.specs.parse.records import (record_of, sweep_owed, unreadable_evidence,
+from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import duplicate_headings, gate_report, section_state
@@ -152,6 +152,15 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
     if unmoved:
         return False, f"{work} has no commits of its own and no merged PR is recorded"
     return False, f"{work} is not in {remote}/{base} and no merged PR is recorded"
+
+
+def closed(info: dict | None, root: str) -> bool:
+    """`records.terminal` for a reader of leases: a `merge` record the git contradicts closes
+    nothing, so the build that holds the spec keeps it (spec 2542). Local refs only."""
+    if not terminal(info):
+        return False
+    return (info["phase"] == "archive" or bool(info["frontmatter"].get("outcome"))
+            or merge_evidence(info, root, fetch=False, ask_pr=False)[0])
 
 
 def cmd_promote(args, root: str, out: Emitter) -> int:
