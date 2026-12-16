@@ -36,8 +36,10 @@ re-verification is **this** skill.
   `do not publish` creates no nav entry, staged file or published link. A missing or stale derived route is reported to the planning or writing stage; this site-layer
   command never invents or rewrites Markdown.
 - **The nav is GENERATED, not maintained.** `knowledge_write(verb="nav", write=true)` generates the allowlisted
-  list in reading order, idempotent to the byte, so `--check` is a diff. A **title a human wrote survives regeneration untouched**; a missing one is derived
-  from the section's `index.md` H1.
+  list in reading order, idempotent to the byte, so `--check` is a diff. A **title a human wrote, of a section or of a page, survives regeneration untouched**; a missing
+  section title is derived from its `index.md` H1. An external link, a comment or the title of a page
+  that is gone has no place in the list: both modes refuse `nav-would-lose-text` (exit 2) with each
+  line. Show the human those lines; never delete them to get past the refusal.
 - **MERGE, never clobber.** A `zensical.toml` a human has customized is authoritative: add only the
   **missing required keys** (`docs_dir`, `navigation.indexes`, the nav entry), show the edit as a
   diff, and never remove or reorder a key you did not add. Preserve the target's dependency
@@ -119,7 +121,7 @@ the plugin cannot enumerate.
 | `site-skeleton-stub` | a mandatory route's page is byte-identical to the shipped skeleton's section descriptor, or carries only that descriptor's boilerplate | **REPORT** → `/quenching-knowledge documentation-write`; the route is not coverage |
 | `site-catalog-index-missing` | a catalog is incorrectly proposed as a Zensical route | **REPORT** → revise the map; keep raw catalog outside `site-source/` |
 | `site-catalog-lineage-missing` | a catalog fact is being curated without stable source lineage | **REPORT** → `/quenching-knowledge documentation-write`; do not stage raw detail |
-| `site-nav-absent` | the config declares no `nav` while the home has sections to order | **FIX** — write the list from the folder tree |
+| `site-nav-absent` | the config declares no `nav` while the home has sections to order | **FIX** — `knowledge_write(verb="nav", write=true)` inserts it under `[project]`; `nav-absent` (exit 2) → **REPORT** |
 | `site-nav-stale` | the `nav` names an entry that does not exist, or omits a page the home has | **FIX** — regenerate the list, keep every human title |
 | `site-feature-absent` | `navigation.indexes` missing while sections use `index.md` as landing page | **FIX** — add to `theme.features` |
 | `site-extension-absent` | a page uses a component syntax whose Markdown extension or Mermaid fence is absent | **FIX** — add the extension in the site layer |
