@@ -14,6 +14,7 @@ from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.edit import nested_heading
 from quenching.specs.parse.epics import parse_items
 from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, scalar_break
+from quenching.specs.parse.sections import versions_answer
 from quenching.specs.parse.text import split_lines
 from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, INLINE_META_RE, CHECKBOX_RE, COMMIT_SHA_RE,
                                          SUBJECT_RE, verify_pipe_masked)
@@ -342,6 +343,7 @@ def cmd_discover(args, root: str, out: Emitter) -> int:
     new_text, _ = upsert_section(info, "Discoveries", block)
     backend.write_spec(info, new_text)
     out.emit(args.json,
-             {"ok": True, "id": info["id"], "entry": args.text.strip()},
+             {"ok": True, "id": info["id"], "entry": args.text.strip(),
+              **versions_answer(args, info, new_text, "Discoveries", root)},
              f"recorded in ## Discoveries: {args.text.strip()}")
     return 0

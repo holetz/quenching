@@ -19,7 +19,8 @@ from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold
                                         unclosed_fence, upsert_section, whole_body,
                                         write_handoff_block)
 from quenching.specs.parse.handoff import current_handoff_section, parse_handoff
-from quenching.specs.parse.sections import section_state, stray_headings
+from quenching.specs.parse.sections import (section_state, section_version, stray_headings,
+                                            versions_answer)
 from quenching.specs.parse.tasks import TAIL_RE, parse_tasks, spec_label_tasks
 from quenching.specs.parse.text import body_after_frontmatter, strip_comments
 from quenching.specs.schema import canonical_headings, headings_for_moment, section_guidance
@@ -335,6 +336,20 @@ def _refuse_frozen_tasks(args, out: Emitter, ids: list[str]) -> int:
     return 2
 
 
+def _section_changed(info: dict, heading: str, expect: str, content: str,
+                     root: str) -> dict | None:
+    """The refusal of a write whose author read another text, with the text that is there now.
+    Judged on the `info` the write splices into, so the store's own compare-and-swap covers
+    whatever changes after it. Writing the very text already stored loses nothing and passes."""
+    current = section_version(info["sections"], heading, root)
+    if current in (expect, section_version({heading: {"body": content}}, heading, root)):
+        return None
+    return {"ok": False, "code": "sp-section-changed", "section": heading, "version": current,
+            "current": info["sections"].get(heading, {}).get("body", "").strip(),
+            "message": f"`## {heading}` changed after it was read; nothing was written",
+            "remedy": "read the current text, then write again with its version"}
+
+
 def cmd_section(args, root: str, out: Emitter) -> int:
     """Deterministic partial read/write of N sections — what makes lean agent context real.
 
@@ -396,6 +411,10 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         return _refuse_unclosed_fence(args, out, headings[0], opener)
     if scope and not content.strip() and not getattr(args, "clear", False):
         return _refuse_empty_body(args, out, headings)
+    expect = getattr(args, "expect", None)
+    if expect is not None and (refusal := _section_changed(info, headings[0], expect, content, root)):
+        out.emit(args.json, refusal, f"error: {refusal['message']}")
+        return 2
     if scope:
         new_text, action = write_handoff_block(info, scope, content)
         results = [{"heading": "Handoff", "action": action}]
@@ -414,6 +433,7 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         if len(results) == 1 else {"sections": results}
     out.emit(args.json,
              {"ok": True, "id": info["id"], **shape,
+              **versions_answer(args, info, new_text, headings[0], root),
               "scope": scope, "path": display_locator(info["path"], root)},
              "\n".join(f"{r['action']} ## {r['heading']}"
                        f"{f' ({scope})' if scope else ''} in "

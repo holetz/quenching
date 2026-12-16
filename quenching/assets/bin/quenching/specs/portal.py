@@ -77,7 +77,7 @@ from quenching.specs.parse.epics import (derive_epic, parse_items, presentation_
                                          split_ref)
 from quenching.specs.parse.fields import set_frontmatter_record
 from quenching.specs.parse.records import record_of, spec_records, unreadable_reason
-from quenching.specs.parse.sections import ready_report, section_state
+from quenching.specs.parse.sections import ready_report, section_state, section_version
 from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
 from quenching.specs.portal_settings import settings_payload, write_payload
@@ -540,7 +540,8 @@ class Portal:
             return _error(404, "sp-unknown-spec", f"no spec {spec_id}")
         records = spec_records(info["frontmatter"])
         sections = [{"heading": h, "state": section_state(info["sections"], h),
-                     "body": info["sections"].get(h, {}).get("body", "")}
+                     "body": info["sections"].get(h, {}).get("body", ""),
+                     "version": section_version(info["sections"], h, self.root)}
                     for h in canonical_headings()]
         tasks = [{k: t.get(k) for k in ("id", "text", "checked", "blocked", "state", "reason",
                                          "verify", "commit", "subject", "files")}
@@ -803,8 +804,14 @@ class Portal:
                 return v
         if not spec:
             return _error(400, "sp-portal-bad-input", "`spec` is required")
+        # The version the page read; absent from a client that does not send it (no check).
+        version = data.get("version")
+        if "version" in data and (not isinstance(version, str) or "," in heading):
+            return _error(400, "sp-portal-bad-input",
+                          "`version` is a string and goes with one `heading`")
         return self._verb(cmd_section, {"spec": spec, "heading": heading, "moment": None,
-                                        "write": True, "scope": None, "fold": None}, body + "\n")
+                                        "write": True, "scope": None, "fold": None,
+                                        "expect": version}, body + "\n")
 
     def _discovery(self, data: dict):
         spec, text = str(data.get("spec", "")).strip(), self._text(data, "text")
@@ -812,7 +819,7 @@ class Portal:
             return text
         if not spec:
             return _error(400, "sp-portal-bad-input", "`spec` is required")
-        return self._verb(cmd_discover, {"spec": spec, "text": text})
+        return self._verb(cmd_discover, {"spec": spec, "text": text, "expect": None})
 
     def _push(self, data: dict):
         """Publish every pending write in one gesture, the same verb the CLI runs. `--drop`

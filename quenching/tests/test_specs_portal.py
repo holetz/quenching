@@ -424,6 +424,75 @@ workItemType: epic
         self.assertEqual(status, 200, body)
         self.assertIn("- found a thing", self.backend.docs[1][1])
 
+    def version(self, heading, spec=1):
+        sections = self.get(f"/api/specs/{spec}?refresh=1")[1]["sections"]
+        return next(s["version"] for s in sections if s["heading"] == heading)
+
+    def save(self, version, body, heading="Problem"):
+        return self.post("section", {"spec": 1, "heading": heading, "body": body,
+                                     "version": version})
+
+    def test_two_writes_from_one_reading_keep_the_first_and_refuse_the_second(self):
+        read, answers = self.version("Problem"), []
+        people = [threading.Thread(target=lambda t=text: answers.append((t, self.save(read, t))))
+                  for text in ("From Ana.", "From Bia.")]
+        for person in people:
+            person.start()
+        for person in people:
+            person.join()
+        (kept, _), (_, (status, body)) = sorted(answers, key=lambda a: a[1][0])
+        self.assertEqual((409, "sp-section-changed"), (status, body["code"]))
+        self.assertEqual((kept, self.version("Problem")), (body["current"], body["version"]))
+        self.assertIn(kept, self.backend.docs[1][1])
+        self.assertEqual(200, self.save(body["version"], "Both.")[0])
+
+    def test_a_section_absent_when_read_is_created_once(self):
+        read = self.version("Proposal")
+        self.assertEqual("absent", read)
+        self.assertEqual(200, self.save(read, "First.", "Proposal")[0])
+        status, body = self.save(read, "Second.", "Proposal")
+        self.assertEqual((409, "First."), (status, body["current"]))
+        self.assertIn("First.", self.backend.docs[1][1])
+
+    def test_a_section_removed_after_it_was_read_is_refused_as_absent(self):
+        read = self.version("Problem")
+        phase, text = self.backend.docs[1]
+        self.backend.docs[1] = (phase, text.replace("## Problem\n\nSomething is wrong.\n\n", ""))
+        status, body = self.save(read, "Mine.")
+        self.assertEqual((409, "absent", ""), (status, body["version"], body["current"]))
+
+    def test_the_same_person_writes_again_with_the_version_of_the_answer(self):
+        version, other = self.version("Problem"), self.version("Tasks")
+        home = os.path.expanduser("~")
+        for text in ("One.", f"Two, in {home}/notes.", "Three.\n\n\n"):
+            status, body = self.save(version, text)
+            self.assertEqual((200, version), (status, body.get("previous")), body)
+            version = body["version"]
+            self.assertEqual(version, self.version("Problem"))
+        self.assertEqual(other, self.version("Tasks"))  # another section is another version
+
+    def test_repeating_a_write_whose_answer_was_lost_passes(self):
+        read = self.version("Problem")
+        self.assertEqual([200, 200], [self.save(read, "Mine.")[0] for _ in range(2)])
+
+    def test_a_discovery_answers_the_versions_it_left_and_reached(self):
+        read = self.version("Discoveries")
+        mine = self.post("discovery", {"spec": 1, "text": "mine"})[1]
+        self.assertEqual(("Discoveries", read), (mine["section"], mine["previous"]))
+        self.assertEqual(200, self.save(mine["version"], "- mine, better", "Discoveries")[0])
+        theirs = self.post("discovery", {"spec": 1, "text": "theirs"})[1]
+        self.assertNotEqual(mine["version"], theirs["previous"])
+
+    def test_a_client_without_a_version_writes_and_a_malformed_one_is_refused(self):
+        self.post("section", {"spec": 1, "heading": "Problem", "body": "Theirs."})
+        self.assertEqual(200, self.post("section", {"spec": 1, "heading": "Problem",
+                                                    "body": "Mine."})[0])
+        for version, heading in ((None, "Problem"), (3, "Problem"), ("x", "Problem,Tasks")):
+            with self.subTest(version=version, heading=heading):
+                status, body = self.save(version, "Other.", heading)
+                self.assertEqual((400, "sp-portal-bad-input"), (status, body["code"]))
+        self.assertIn("Mine.", self.backend.docs[1][1])
+
     def test_an_empty_section_body_is_refused_and_writes_nothing(self):
         before = self.backend.docs[1][1]
         status, body = self.post("section", {"spec": 1, "heading": "Problem", "body": ""})
@@ -809,6 +878,30 @@ class Publish(unittest.TestCase):
         self.assertEqual("sp-git-stale-write", body["code"])
         self.assertEqual([int(self.spec)], body["ids"])
         self.assertIn("--drop", body["remedy"])
+
+    def test_a_section_another_process_wrote_is_refused_and_its_text_stays(self):
+        portal = self.portal()
+
+        def problem():
+            detail = self.call(portal, "GET", f"specs/{self.spec}?refresh=1")[1]
+            return next(s for s in detail["sections"] if s["heading"] == "Problem")
+
+        def save(version, body):
+            return self.call(portal, "POST", "section", {"spec": self.spec, "heading": "Problem",
+                                                         "body": body, "version": version})
+        read = problem()["version"]
+        for text in ("Mine.", "Mine again."):
+            status, body = save(read, text)
+            self.assertEqual(200, status, body)
+            read = body["version"]
+        self.cli("section", self.spec, "Problem", "--write", "--json",
+                 stdin="## Problem\n\nFrom the agent.\n")
+        status, body = save(read, "Mine, late.")
+        self.assertEqual(409, status, body)
+        # Inside the store's one-second memo its own compare-and-swap is what refuses.
+        self.assertIn(body["code"], ("sp-section-changed", "sp-git-stale-write"))
+        self.assertEqual("From the agent.", self.cli(
+            "section", self.spec, "Problem", "--json")["body"].strip())
 
     def test_a_read_only_portal_refuses_the_push_and_leaves_the_local_write(self):
         portal = self.portal(read_only=True)
