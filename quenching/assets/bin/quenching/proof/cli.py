@@ -30,9 +30,9 @@ def build_parser() -> argparse.ArgumentParser:
                if isinstance(action, argparse._SubParsersAction))
     doctor = sub.choices["doctor"]
     doctor.add_argument("--detail", choices=DETAILS,
-                        help="print one list of the report instead of the report, a page at a time")
+                        help="page through one list; replaces the report")
     doctor.add_argument("--offset", type=int, default=0, metavar="N",
-                        help="skip the first N items of the `--detail` list (default list: findings)")
+                        help="items already read; alone, it pages the findings")
     readme = sub.add_parser("readme", help="write or check the generated proof README")
     mode = readme.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true", help="update the generated block")
