@@ -13,7 +13,7 @@ from unittest import mock
 
 import _paths  # noqa: F401
 from quenching.components.commands.cli import main as components_main
-from quenching.components.commands.registry import cmd_registry
+from quenching.components.commands.registry import REGISTRY_RELPATH, cmd_registry
 from quenching.config import main as config_main
 from quenching.knowledge import cli as knowledge_cli
 from quenching.ops.model import EntryPoint, Inventory, Router
@@ -114,7 +114,7 @@ class KeepEol(unittest.TestCase):
     def test_components_registry(self) -> None:
         self.git("init", "-q")
         self.put("commands/x/y.md", '---\ndescription: do it. Use for "run y".\n---\n\nBody.\n')
-        path = self.put("docs/documentation/reference/automation.md",
+        path = self.put("/".join(REGISTRY_RELPATH),
                         crlf("# A\n\n<!-- GENERATED:BEGIN -->\nold\n<!-- GENERATED:END -->\n"))
         self.assertEqual(self.quiet(cmd_registry, SimpleNamespace(registry=None, json=True),
                                     str(self.root)), 0)
