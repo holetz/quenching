@@ -4,7 +4,7 @@ title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
 resource: quenching/references/git/**, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-12-15
+timestamp: 2026-12-16
 audience: both
 authority: background
 source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
@@ -329,9 +329,11 @@ stands when any of these holds:
 - the work ref or the base is not in the clone, or the git cannot answer;
 - the work tip is in `<remote>/<base>` or in the local base (a local merge not pushed yet);
 - a base commit outside the work carries the recorded `subject` (a provider's ` (#n)` aside), or the
-  older record's `commit` is in the base;
+  older record's `commit` is in the base. A subject recorded as `X (9)` matches `X (#9)` only when 9 is
+  the recorded PR: another number is another work;
 - every commit of the work has a patch-equivalent in the base (`git cherry`);
-- the `pr:` record's PR reads merged;
+- the `pr:` record's PR reads merged, or, with no number there, the one in `merge.pr`, unless the
+  provider names another branch as its head;
 - it is a `squash` with neither `subject` nor `commit`, and no PR answers otherwise: nothing was
   recorded to look for.
 
@@ -339,6 +341,10 @@ Otherwise `promote` refuses and `reconcile` lists the spec as `needs-human`, bot
 merge it; `git fetch` a stale base; or, for a merge the git cannot recognise (a squash retitled in the
 provider with no `pr:` record), `cq specs promote <id> --to archive --outcome done --force` by a person who
 confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot>`.
+
+**With a task still open, the `reconcile` row never offers `--force`** (spec 2542): it says how many are
+open and how each closes (`cq specs task <id> --check <task>`, or `--descope <task> --reason <why>`).
+Once none is open, the next `reconcile` archives the spec or names the ways out above.
 
 **A record that is present and not read whole is a refusal, never an absence.** `unreadable_record` in
 `specs/parse/records.py` is the one definition, and it reads the document's lines, because a filled
