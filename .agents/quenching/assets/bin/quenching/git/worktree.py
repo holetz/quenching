@@ -14,7 +14,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
-from quenching.common.git import _git, _git_run
+from quenching.common.git import _git, _git_run, status_lines
 from quenching.common.config import load_config, namespace
 from quenching.common.output import FINDINGS, emit, refuse
 from quenching.common.paths import native_path
@@ -497,11 +497,12 @@ def _retire(args) -> int:
                        f"would delete: {', '.join(ignored)}; pass --discard-ignored to remove anyway")
         emit(args.json, payload, f"worktree {path} kept: {payload['message']}")
         return FINDINGS
-    code, out, _err = _git_run(path, *SAFE, "status", "--porcelain", "--untracked-files=all")
+    code, out, _err = _git_run(path, *SAFE, "status", "--porcelain", "-z", "--untracked-files=all",
+                               raw=True)
     if code != 0:
         return refuse({"code": "git-worktree-retire-status-failed",
                        "message": f"git status failed in {path}; nothing was removed"}, args.json)
-    dirty = [line[3:] for line in out.splitlines()]
+    dirty = [line[3:] for line in status_lines(out)]
     if dirty:
         payload.update(dirty=dirty, message=f"the worktree has changes that removal would refuse: "
                        f"{', '.join(dirty)}")
