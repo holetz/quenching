@@ -1612,6 +1612,50 @@ class Audit(RepoCase):
         self.assertEqual(payload["rewrites"]["head"], [])
         self.assertTrue([x for x in payload["reflog"]["head"] if x.startswith("commit (amend)")])
 
+    def _own_clone(self, *branch):
+        """A clone in place of the slot: its `HEAD` reflog starts with no checkout entry."""
+        self.wt = self.repo = os.path.join(self.tmp, "clone")
+        _run(self.tmp, "clone", "-q", *branch, os.path.join(self.tmp, "repo"), self.wt)
+        _run(self.wt, "config", "user.email", "test@example.com")
+        _run(self.wt, "config", "user.name", "Test")
+        _run(self.wt, "commit", "-q", "--allow-empty", "-m", "first")
+
+    def _head_rewrites(self):
+        return _cq_json(self.repo, *self._reflog_args())["rewrites"]["head"]
+
+    def test_head_rewrites_ignore_the_base_branchs_amend_in_a_clone(self):
+        self._own_clone()
+        self._amend_then(("checkout", "-q", "-b", "spec/1"))
+        self._commit_more()
+        self.assertEqual(self._head_rewrites(), [])
+        self.assertTrue(self._head_has("commit (amend)"))
+
+    def test_head_rewrites_ignore_the_first_branchs_amend_in_a_worktree(self):
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "branch", "-D", "spec/1")
+        self.wt = os.path.join(self.tmp, "wt2")
+        _run(self.repo, "worktree", "add", "-q", "-b", "previous", self.wt)
+        _run(self.wt, "commit", "-q", "--allow-empty", "-m", "previous spec")
+        self._amend_then(("checkout", "-q", "-b", "spec/1"))
+        self._commit_more()
+        self.assertEqual(self._head_rewrites(), [])
+
+    def test_head_rewrites_keep_the_audited_branchs_amend_in_a_clone(self):
+        self._own_clone("-b", "spec/1")
+        _run(self.wt, "branch", "-q", "main", "origin/main")
+        self._amend_then(("checkout", "-q", "--detach"), ("checkout", "-q", "spec/1"))
+        self._commit_more()
+        self.assertEqual(len([x for x in self._head_rewrites() if x.startswith("commit (amend)")]), 1)
+
+    def test_head_rewrites_keep_an_amend_before_an_orphan_switch_and_a_recreated_branch(self):
+        self._amend_then(("checkout", "-q", "--orphan", "other"), ("commit", "-q", "--allow-empty", "-m", "root"),
+                         ("branch", "-D", "spec/1"), ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue([x for x in self._head_rewrites() if x.startswith("commit (amend)")])
+
+    def test_head_rewrites_keep_an_amend_before_a_rename_and_a_recreated_branch(self):
+        self._amend_then(("branch", "-m", "spec/1", "renamed"), ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue([x for x in self._head_rewrites() if x.startswith("commit (amend)")])
+
     def test_head_reflog_keeps_a_reset_back_to_its_checkouts_sha(self):
         _run(self.wt, "checkout", "-q", "-b", "other")
         self._commit_more()
@@ -2195,6 +2239,14 @@ class VerifierScopeCheck(unittest.TestCase):
         self.assertIn("`conclude: <paths>`", check)
         self.assertLess(check.index("remove the payload's `concluded`"),
                         check.index("Compare the remaining paths"))
+
+
+class VerifierHistoryCheck(unittest.TestCase):
+    def test_check_7_states_the_audits_rule_for_head_rewrites(self):
+        text = (PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8")
+        check = " ".join(text.split("7. History:", 1)[1].split("8. Conclusion:", 1)[0].split())
+        self.assertIn("counts only amends, resets and rebases made on `<branch>`", check)
+        self.assertNotIn("counts only the moves since the last", check)
 
 
 class OrchestratorGrants(unittest.TestCase):
