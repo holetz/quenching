@@ -8,7 +8,7 @@ import type { PriceSource, Settings, Light } from './core/logic.ts'
 
 /** `fromStep`: the model a step ran on, in a chat where nobody picked one. */
 export type ModelRef = { id: string; providerID: string; fromStep?: true }
-export type Usage = { input: number; output: number; cache: { read: number; write: number } }
+export type Usage = { input: number; output: number; reasoning?: number; cache: { read: number; write: number } }
 export type Tone = 'success' | 'warning' | 'danger'
 export type View = { light: Light | 'none'; text: string; short: string; tone?: Tone; shouldPopup: boolean; implicit: boolean }
 
@@ -50,13 +50,17 @@ function ttlOf(s: Settings, native: unknown, prev: Rec | null): number {
   return ttlFromUsage(written ? 'auto' : s.ttlMinutes, u, prev?.ttlMin)
 }
 
-/** The record a finished step leaves: the next request re-sends everything this one saw. */
+/**
+ * The record a finished step leaves: the next request re-sends everything this one saw, plus its own
+ * reply. OpenCode counts the reasoning apart from `output`; both go back.
+ */
 export function applyStep(prev: Rec | null, step: { tokens: Usage; native?: unknown; at: number; model: string; window?: number }, s: Settings): Rec {
-  const prefix = step.tokens.input + step.tokens.cache.read + step.tokens.cache.write
+  const out = step.tokens.output + (step.tokens.reasoning ?? 0)
+  const prefix = step.tokens.input + step.tokens.cache.read + step.tokens.cache.write + out
   return {
     at: step.at,
     prefix,
-    out: step.tokens.output,
+    out,
     model: step.model,
     read: step.tokens.cache.read,
     write: step.tokens.cache.write,
