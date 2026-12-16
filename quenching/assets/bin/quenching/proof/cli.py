@@ -10,7 +10,8 @@ from quenching.common.front import build_parser as build_front_parser, resolve_r
 from quenching.common.output import emit, refuse
 from quenching.common.version import VERSION
 from quenching.controls.evaluate import owner_controls, summary_line
-from quenching.proof.doctor import doctor as run_doctor, inspect_proof
+from quenching.proof.doctor import (DETAILS, detail_page, doctor as run_doctor, inspect_proof,
+                                    report)
 from quenching.proof.inventory import build_inventory
 from quenching.proof.config import load_proof_config
 from quenching.proof.readme import readme_digest, readme_path, render_readme_document, write_readme
@@ -27,6 +28,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="store_true", help="print the proof pillar version")
     sub = next(action for action in parser._actions
                if isinstance(action, argparse._SubParsersAction))
+    doctor = sub.choices["doctor"]
+    doctor.add_argument("--detail", choices=DETAILS,
+                        help="print one list of the report instead of the report, a page at a time")
+    doctor.add_argument("--offset", type=int, default=0, metavar="N",
+                        help="skip the first N items of the `--detail` list (default list: findings)")
     readme = sub.add_parser("readme", help="write or check the generated proof README")
     mode = readme.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true", help="update the generated block")
@@ -60,6 +66,14 @@ def _human_doctor(payload: dict) -> str:
                      f"{finding['message']} ({finding['code']})")
     if not payload["findings"]:
         lines.append("  OK — no findings; the suite was not run.")
+    return "\n".join(lines)
+
+
+def _human_detail(payload: dict, name: str) -> str:
+    lines = [f"proof doctor — {name} from {payload['offset']} ({len(payload[name])} shown)"]
+    lines += [f"  {json.dumps(item, ensure_ascii=False)}" for item in payload[name]]
+    if payload["omitted"]:
+        lines.append(f"  {payload['omitted'][name]} {payload['hint']}")
     return "\n".join(lines)
 
 
@@ -147,11 +161,19 @@ def main(argv: list[str]) -> int:
         emit(as_json, data, _human_inventory(data))
         return 0
     if args.cmd == "doctor":
+        if args.offset < 0:
+            return refuse({"code": "pf-offset-negative",
+                           "message": "`--offset` counts items already read: 0 or more"}, as_json)
         payload, err, code = run_doctor(root)
         if err:
             return refuse(err, as_json)
         assert payload is not None
-        emit(as_json, payload, _human_doctor(payload))
+        if args.detail or args.offset:
+            name = args.detail or "findings"
+            page = detail_page(payload, name, args.offset)
+            emit(as_json, page, _human_detail(page, name))
+        else:
+            emit(as_json, report(payload), _human_doctor(payload))
         return code
     if args.cmd == "readme":
         inventory, err = build_inventory(root)
