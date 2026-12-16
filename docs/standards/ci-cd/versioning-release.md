@@ -4,7 +4,7 @@ title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the HUD plugin manifest, every Claude marketplace entry and the bundled cq identity — and the copies it regenerates before the release commit
 resource: quenching/assets/modules.json, .github/workflows/desktop-release.yml, quenching/VERSION, integrations/claude-hud/**, integrations/claude-vitrine/**, integrations/claude-cache/.claude-plugin/plugin.json, .claude-plugin/marketplace.json, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py
 tags: [release, versioning, lockstep, plugin, distribution]
-timestamp: 2026-11-29
+timestamp: 2026-12-16
 audience: both
 authority: current
 source: modularizar-specs-knowledge-components, one-entry-point, notice-installed-tool-version-drift, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, configurable-branch-strategy, spec 1634, spec 1635 (module extraction); Codex marketplace upgrade regression, 2026-10-22; spec 2125 (release redeploys the surface); spec 2160 (install only by deploy); spec 2168, spec 740; lineage in ADR 0004, 0013, 0017
@@ -28,7 +28,11 @@ where `.agents/.quenching-deploy.json` exists, the bundled
 `quenching/assets/bin/cq deploy --target . --write`, so the gate's deployed surface lockstep
 holds at the new version — and commits everything with the `CHANGELOG.md` entry, so
 `verify_repo.sh` is already green on the tag. A failed regeneration leaves the bump uncommitted and
-makes no commit or tag. The `/release` command runs `QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh`
+makes no commit or tag. A file that was ignored before the run and would enter the release commit,
+because regeneration rewrote the `.gitignore` that hid it, is refused (exit 2,
+`sp-release-git-failed`, `step: ignored-file`): the verb names every such path, undoes what it wrote
+and never leaves the file out of the commit in silence. The `/release` command runs
+`QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh`
 before the bump, so the surface-load checks are measured, not skipped.
 
 ## The version set
