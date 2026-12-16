@@ -403,13 +403,20 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
         # A project block already in place hides the global one already; adding the depth to it
         # hides nothing new.
         hidden, unreadable = mcpfiles.hidden_by_depth(current, env)
-        for path, keys in hidden.items():
+        if hidden:
             depth = None
-            warnings.append(
-                f"{mcpfiles.OPENCODE}: experimental.subagent_depth was not written — a project "
-                f"`experimental` block replaces the global one (anomalyco/opencode#60410), and "
-                f"{path} sets {', '.join(keys)}; add \"subagent_depth\": "
-                f"{mcpfiles.SUBAGENT_DEPTH} to that global block by hand")
+            withheld = (f"{mcpfiles.OPENCODE}: experimental.subagent_depth was not written — a "
+                        "project `experimental` block replaces the global one "
+                        "(anomalyco/opencode#60410), and ")
+            for path, held in mcpfiles.low_global_depths(env).items():
+                if held is not None:
+                    warnings.append(f"{withheld}{path} sets \"subagent_depth\": "
+                                    f"{json.dumps(held)}; raise it to {mcpfiles.SUBAGENT_DEPTH} "
+                                    "in that global block by hand")
+                elif path in hidden:
+                    warnings.append(f"{withheld}{path} sets {', '.join(hidden[path])}; add "
+                                    f"\"subagent_depth\": {mcpfiles.SUBAGENT_DEPTH} to that "
+                                    "global block by hand")
         warnings.extend(f"{path} could not be read as JSONC; experimental.subagent_depth was "
                         "written without checking which global keys it hides"
                         for path in unreadable if depth is not None)

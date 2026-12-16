@@ -291,7 +291,10 @@ out only that name.
 merge also writes:
 
 - `experimental.subagent_depth: 4`, the conductor → orchestrator → runner → child chain (OpenCode
-  defaults to 1). A higher project value stays.
+  defaults to 1). A higher project value stays. When the user's global config has other
+  `experimental` keys, the project block would hide them, so the depth is not written. The deploy
+  then warns only about a global file whose own depth is missing or below 4, naming the current
+  value when there is one.
 - `permission.external_directory` set to `allow` for exactly two patterns: the slots
   (`<parent>/<repo>-slot-*`) and the sibling store (`<primary>.*`). Both come from the git common
   directory, so a deploy run inside a slot writes the same patterns. They are written with `~/`
