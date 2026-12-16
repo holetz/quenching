@@ -670,6 +670,8 @@ class Portal:
             tree = next((w for path, w in reals
                          if real == path or real.startswith(path + os.sep)), None)
             out = {k: row.get(k) for k in SESSION_FIELDS}
+            if row.get("questionOmitted"):
+                out["questionOmitted"] = True
             out["worktree"] = {"path": tree["path"], "branch": tree["branch"],
                                "main": tree["main"]} if tree else None
             out["subagents"] = [{k: s.get(k) for k in SUBAGENT_FIELDS}

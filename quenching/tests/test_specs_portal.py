@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -625,6 +626,28 @@ class Security(PortalCase):
         js = (portal_mod.static_dir() / "ui" / "sessions.js").read_text(encoding="utf-8")
         self.assertIn('s.pendingTool ? h("span", { class: "chip" }, s.pendingTool) : null', js)
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_waiting_panel_says_when_the_question_was_omitted(self):
+        harness = r"""
+const fs = require("fs"), vm = require("vm");
+const base = { state: "waiting", cwd: "/r", pendingQuestion: null, activity: [], subagents: [] };
+const answers = { config: { sessions: true }, sessions: { ok: true, windowMinutes: 60, sessions: [
+  { ...base, sessionId: "a", questionOmitted: true }, { ...base, sessionId: "b" },
+  { ...base, sessionId: "c", pendingQuestion: "Qual?" }] } };
+const window = {}, quotes = [];
+const fetch = async (url) => ({ ok: true, json: async () => answers[url.split("/api/")[1]] });
+vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), { window, fetch });
+const h = (tag, attrs, ...kids) => { if (tag === "blockquote") quotes.push(kids.join("")); return tag; };
+window.QUIViews.sessions({}, { h, base: () => "" }).then(() => console.log(JSON.stringify(quotes)));
+"""
+        script = portal_mod.static_dir() / "ui" / "sessions.js"
+        done = subprocess.run(["node", "-e", harness, str(script)], capture_output=True, text=True,
+                              encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), [
+            "(texto omitido: a sessão é de outro repositório, dentro deste)",
+            "(esperando, sem texto de pergunta)", "Qual?"])
+
     def test_the_open_url_carries_the_nonce_and_never_the_token(self):
         server = portal_mod.make_server(self.tmp, token=TOKEN)
         self.addCleanup(server.server_close)
@@ -718,6 +741,7 @@ class Sessions(PortalCase):
                 "\n".join(json.dumps(e) for e in events) + "\n")
             return folder / sid / "subagents"
 
+        self.session = session
         sub = os.path.join(self.tmp, "sub")
         os.mkdir(sub)
         agents = session("1", "s-in", sub, [
@@ -762,6 +786,23 @@ class Sessions(PortalCase):
         self.assertEqual(row["subagents"][0]["agentType"], "quenching:spec-runner")
         self.assertEqual(len(row["activity"]), body["windowMinutes"])
         self.assertTrue(json.loads(self.on.handle("GET", "/api/config", AUTH)[2])["sessions"])
+
+    def test_the_question_of_a_nested_repository_is_omitted_and_the_session_stays(self):
+        nested = os.path.join(self.tmp, "vendor", "nested")
+        subprocess.run(["git", "init", "-q", nested], check=True)
+        self.session("3", "s-nested", nested, [
+            {"type": "assistant", "timestamp": "2026-01-01T00:00:00.000Z", "message": {"content": [
+                {"type": "tool_use", "id": "q2", "name": "AskUserQuestion",
+                 "input": {"questions": [{"question": self.SECRET}]}}]}}])
+        _, _, raw = self.on.handle("GET", "/api/sessions", AUTH)
+        self.assertNotIn(self.SECRET, raw.decode("utf-8"))
+        rows = {s["sessionId"]: s for s in json.loads(raw)["sessions"]}
+        self.assertEqual(set(rows), {"s-in", "s-nested"})
+        self.assertEqual(rows["s-in"]["pendingQuestion"], "Merge now?")
+        row = rows["s-nested"]
+        self.assertEqual(set(row), self.FIELDS | {"questionOmitted"})
+        self.assertEqual((row["pendingQuestion"], row["questionOmitted"], row["state"],
+                          row["pendingTool"]), (None, True, "waiting", "AskUserQuestion"))
 
     def test_an_unchanged_poll_is_a_304(self):
         _, headers, _ = self.on.handle("GET", "/api/sessions", AUTH)
