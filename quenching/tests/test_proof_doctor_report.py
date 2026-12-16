@@ -11,6 +11,7 @@ import _paths  # noqa: F401 — must precede the `quenching` import
 from quenching.mcp import catalog, grouped, server
 from quenching.proof import cli
 
+PLUGIN = Path(__file__).resolve().parents[1]
 MODULES = 1500
 
 
@@ -117,3 +118,14 @@ class TheDoctorReport(unittest.TestCase):
             code, out = run_cli(tmp, "--offset", "-1", "--json")
         self.assertEqual(2, code)
         self.assertEqual("pf-offset-negative", json.loads(out)["code"])
+
+
+class TheFlowsThatReadTheDoctor(unittest.TestCase):
+    def test_each_flow_reads_the_findings_left_out(self):
+        for path in ("references/proof-align/align.md",
+                     "skills/quenching-components/references/layer-new.md"):
+            with self.subTest(path):
+                text = (PLUGIN / path).read_text(encoding="utf-8")
+                self.assertIn("`omitted` names `findings`", text)
+                self.assertIn('detail="findings"', text)
+                self.assertIn("offset=<findings already", text)

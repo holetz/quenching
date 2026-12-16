@@ -38,6 +38,13 @@ run `proof inventory`, ask for confirmation, or write anything. When it exits `2
 refusal exactly as returned — including a missing configured proof root — and stop. The align never
 invents a proof root, a layer, a floor, or a runner.
 
+When `omitted` names `findings`, the payload carries only the first page: read the rest before
+classifying, adding the number already read to `offset` until `omitted` is empty.
+
+```text
+proof_read(verb="doctor", detail="findings", offset=<findings already read>, root="$TARGET_ROOT")
+```
+
 **Done when:** the clean case or a refusal has stopped without an inventory, or a non-clean probe
 has authorized the inventory stage below.
 
@@ -117,7 +124,7 @@ After edits, run the same probe again:
 proof_read(verb="doctor", root="$TARGET_ROOT")
 ```
 
-Distinguish remaining judgement residue from a failed structural convergence. Do not loop an empty
+Read every page of its findings as in step 1. Distinguish remaining judgement residue from a failed structural convergence. Do not loop an empty
 pass or broaden the plan.
 
 **Done when:** authorized bounded changes are applied, no judgement command has run, no target
