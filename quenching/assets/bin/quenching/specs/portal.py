@@ -55,6 +55,7 @@ from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+from quenching.common.config import CONFIG_FILES
 from quenching.common.dates import today
 from quenching.common.lent import borrow
 from quenching.common.output import OK
@@ -152,6 +153,22 @@ HUMAN_EPIC_MARK = "decidir com o humano"
 _STDIO_LOCK = threading.RLock()
 
 
+def _anchor(root: str) -> tuple[str, tuple[str, ...]] | None:
+    """`(folder, markers)`: the nearest folder at or above `root` that a verb would resolve to, and
+    the files any one of which keeps it that project. A repository stays one only by its `.git`.
+    None when nothing marks it: such a root is served for as long as the folder exists."""
+    here = os.path.abspath(root)
+    while True:
+        if os.path.exists(os.path.join(here, ".git")):
+            return here, (".git",)
+        if any(os.path.isfile(os.path.join(here, name)) for name in CONFIG_FILES):
+            return here, (".git", *CONFIG_FILES)
+        up = os.path.dirname(here)
+        if up == here:
+            return None
+        here = up
+
+
 class _SnapshotStore:
     """`read_specs` over the snapshot, so a self-reference resolves without a second read."""
 
@@ -171,6 +188,7 @@ class Portal:
                  host: str = "127.0.0.1", port: int = 0, nonce: str | None = None,
                  sessions: dict | None = None, chat: dict | None = None) -> None:
         self.root, self.token, self.read_only = root, token, read_only
+        self.anchor = _anchor(root)  # what made the root a project when the server started
         self.serve_cmd = "cq specs serve"  # the command the 401 names; the central door overrides
         self.sessions = sessions  # {"read"} lent by the session pillar under --sessions, else None
         self.chat = chat  # {"claude", "budget", "worktrees"} under --chat, else None
@@ -179,6 +197,16 @@ class Portal:
         self.host, self.port = host, port
         self.lock = threading.RLock()
         self._cache: dict | None = None
+
+    def root_missing(self) -> bool:
+        """Whether the root is gone, or was recreated without what made it a project: every verb
+        would then climb and act on the folder above it."""
+        if not os.path.isdir(self.root):
+            return True
+        if self.anchor is None:
+            return False
+        folder, markers = self.anchor
+        return not any(os.path.exists(os.path.join(folder, name)) for name in markers)
 
     # ── gates ────────────────────────────────────────────────────────────────────────────
     def allowed_hosts(self) -> set[str]:
@@ -281,6 +309,9 @@ class Portal:
             return _error(405, "sp-portal-method", "GET or POST only")
         if not self.check_token(headers):
             return _error(401, "sp-portal-token", "a valid token is required on every API call")
+        if self.root_missing():
+            return _error(410, "sp-portal-root-missing", f"the project at {self.root} is gone: put "
+                                                         "it back, or stop this server")
         route = path[len("/api/"):].strip("/")
         if write:
             ok, why = self.writes_enabled()
@@ -880,6 +911,13 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+def bind_refusal(host: str, port: int, exc: Exception) -> dict:
+    """The refusal of a server whose bind failed: a busy or forbidden port, or one out of range."""
+    return {"code": "sp-serve-bind", "exit": 2, "host": host, "port": port,
+            "message": f"cannot listen on {host} port {port}: {getattr(exc, 'strerror', None) or exc}"
+                       "; stop what holds it, or pass another --port (0 picks a free one)"}
+
+
 def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bool = False,
                 token: str | None = None, sessions: dict | None = None,
                 chat: dict | None = None):
@@ -1000,7 +1038,10 @@ def cmd_serve(args, root: str, out: Emitter) -> int:
     if refusal:
         return out.emit_err(args.json, refusal)
     read_only = bool(args.read_only)
-    server = make_server(root, host, args.port, read_only, sessions=sessions, chat=chat)
+    try:
+        server = make_server(root, host, args.port, read_only, sessions=sessions, chat=chat)
+    except (OSError, OverflowError) as exc:
+        return out.emit_err(args.json, bind_refusal(host, args.port, exc))
     portal = server.portal
     shown = "localhost" if host == "localhost" else host
     url = f"http://{shown if ':' not in shown else '[' + shown + ']'}:{portal.port}/" \

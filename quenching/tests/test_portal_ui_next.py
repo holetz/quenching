@@ -740,6 +740,8 @@ class IncompatibleProject(unittest.TestCase):
         js = read("switcher.js")
         self.assertIn('p.compatible === false ? h("span", { class: "sw-chip sw-bad"', js)
         self.assertIn("incompatível", js)
+        self.assertIn('p.missing ? h("span", { class: "sw-chip sw-bad"', js)
+        self.assertIn("pasta ausente", js)
         self.assertIn("var(--bad-tint)", read("switcher.css"))
 
     def test_the_central_server_reports_the_flag_the_page_reads(self):
