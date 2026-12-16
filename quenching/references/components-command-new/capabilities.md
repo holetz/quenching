@@ -209,7 +209,8 @@ no-match*. A hook that cannot state that line is not ready to install.
 **A handler whose script may not be installed guards its own absence.** `python3 <missing-file>`
 exits **2**, and exit 2 is the hook protocol's *error* code — on `PostToolUse` it feeds stderr
 back as a failure. Lead with the guard, and keep the checker's own exit code
-rather than swallowing it:
+rather than swallowing it. `<path>` starts at `$CLAUDE_PROJECT_DIR/`: a hook runs in the session's
+current directory, and a relative path makes the guard skip the check from any subfolder:
 
 ```yaml
 command: 'test -f "<path>" || exit 0; python3 "<path>"'

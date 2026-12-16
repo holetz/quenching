@@ -151,7 +151,9 @@ planned content and `bridge --write` exited 0.
 
 ### 8. OKF tail (bundle present)
 Create `/docs/project/automation.md` from `automation/registry.md` first if it is
-absent (it was in the plan). Then regenerate the zone:
+absent (it was in the plan) — unless the target's only registry is at the older path of
+[taxonomy.md](.agents/quenching/references/components-command-new/taxonomy.md) §The registry and its
+GENERATED zone: that one stays where it is, and nothing is created. Then regenerate the zone:
 ```text
 components_write(verb="registry_reindex")
 ```

@@ -62,9 +62,10 @@ DEFAULT_BUDGET: dict[str, dict[str, int]] = {
     # execute is 15_050: the two-ids rule returned to tool-resolution.md (2381), from which 2363
     # cut it only to fit 15_000.
     "flow": {"create": 15_000, "develop": 15_000, "execute": 15_050, "conclude": 15_000},
-    # `agent` is the whole projected definition of each agent (what a spawn pays as system prompt),
-    # keyed by the agent name without the `quenching-` prefix; the ceiling covers the largest
-    # projection across harnesses, measured at 8.5.0 plus a ~2% margin (2434).
+    # `agent` is the projected definition of each agent (what a spawn pays as system prompt) without
+    # its `tools:` line, a grant that grows with the target's `shared.mcp.mount`; keyed by the agent
+    # name without the `quenching-` prefix. The ceiling covers the largest projection across
+    # harnesses, measured at 8.5.0 plus a ~2% margin (2434).
     "agent": {"spec-orchestrator": 6_650, "spec-runner": 4_600, "spec-verifier": 4_400,
               "spec-reviewer": 1_150, "spec-scout": 500},
 }
@@ -186,12 +187,17 @@ def _agent_name(entry: Entry) -> str:
     return entry.name.removeprefix("quenching-")
 
 
+def _agent_chars(text: str) -> int:
+    """The definition without the frontmatter's one-line `tools:` grant, which is not prompt text."""
+    return len(re.sub(r"\A(---\n(?:(?!---$).*\n)*?)tools: .*\n", r"\1", text, count=1, flags=re.M))
+
+
 def measure_agents(agents: list[Entry]) -> dict[str, int]:
-    """Tokens of each visible agent definition, the whole projected file (the spawn's system prompt)."""
+    """Tokens of each visible agent definition (the spawn's system prompt), its `tools:` grant aside."""
     out: dict[str, int] = {}
     for entry in agents:
         if entry.path is not None:
-            out[_agent_name(entry)] = tokens(len(entry.path.read_text(encoding="utf-8", errors="replace")))
+            out[_agent_name(entry)] = tokens(_agent_chars(entry.path.read_text(encoding="utf-8", errors="replace")))
     return out
 
 
