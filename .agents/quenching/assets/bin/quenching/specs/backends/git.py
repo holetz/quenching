@@ -714,6 +714,11 @@ class GitBackend(SpecBackend):
                 exc.err["message"] += " — the card is created first, so no spec was written"
                 raise
             created_card = True
+        if client is not None and spec_id is not None and (adopting or created_card):
+            # The proof the spec owns a tracker item (`cards.spec_item` reads it): the store
+            # cannot tell a spec created with a card from one created before the card was on.
+            text = set_frontmatter_record(
+                text, "card", {"number": int(spec_id), "provider": client.provider})
         try:
             try:
                 locator = self._create(phase, text, spec_id, push)
@@ -723,7 +728,8 @@ class GitBackend(SpecBackend):
                 # The tracker's number is already a spec (a legacy archived one): the counter
                 # gives the spec its next free id and the `card` record keeps the number.
                 number = int(spec_id)
-                text = set_frontmatter_record(text, "card", {"number": number})
+                text = set_frontmatter_record(
+                    text, "card", {"number": number, "provider": client.provider})
                 locator = self._create(phase, text, None, push)
                 moved_id = int(locator.rsplit("/", 1)[1][:-3])
                 moved = derive_info({"id": moved_id, "phase": phase}, text)

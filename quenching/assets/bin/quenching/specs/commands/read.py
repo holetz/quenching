@@ -23,7 +23,7 @@ from quenching.specs.commands.output import Emitter, display_locator, front_fiel
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, parse_items)
-from quenching.specs.parse.records import spec_records, sweep_owed
+from quenching.specs.parse.records import spec_item, spec_records, sweep_owed
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS
@@ -335,6 +335,9 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         # every human-judgment record in one place and in schema order, so `conclude` and
         # `continue` read state instead of re-parsing the file
         "records": records,
+        # The tracker item the spec provably owns, or null (`cards.spec_item`): the one fact
+        # `pr-create` reads for `Closes #<n>` / `work_item`, never its own guess from `path`.
+        "item": spec_item(info, backend.name),
         "ready": ready,
         "sections": sections,
         "strays": stray_headings(info["sections"]),

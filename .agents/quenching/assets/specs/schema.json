@@ -17,10 +17,10 @@
 
     "records": {
       "card": {
-        "fields": ["number"],
+        "fields": ["number", "provider"],
         "writtenBy": "create",
         "writeOnce": true,
-        "why": "the tracker card a git-store spec projects onto, when its number is not the spec id: the card is created first and its number is the id, but a number the store already holds (a legacy archived spec) cannot be the id, so the spec takes the counter's next free id and the card number is kept here. Absent, the card number is the spec id. No derivation recovers it: the tracker never wrote the spec id anywhere the store reads."
+        "why": "the tracker card a git-store spec projects onto, when its number is not the spec id: the card is created first and its number is the id, but a number the store already holds (a legacy archived spec) cannot be the id, so the spec takes the counter's next free id and the card number is kept here. Since the capture stamps it for every spec that creates a card, it also carries the `provider` that created the item: it is the proof `specs status` reads as `item` for `Closes #<n>` / `work_item`. Absent (a spec captured before this, or with the card off), the card number is the spec id and no item is claimed. No derivation recovers it: the tracker never wrote the spec id anywhere the store reads."
       },
       "priority": {
         "fields": ["level", "criticality", "complexity", "date"],

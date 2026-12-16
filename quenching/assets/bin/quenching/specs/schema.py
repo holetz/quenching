@@ -56,7 +56,7 @@ DEFAULT_SCHEMA: dict = {
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
-            "card": {"fields": ["number"], "writtenBy": "create", "writeOnce": True},
+            "card": {"fields": ["number", "provider"], "writtenBy": "create", "writeOnce": True},
             "priority": {"fields": ["level", "criticality", "complexity", "date"],
                          "writtenBy": "triage", "writeOnce": False, "label": "spec:ranked",
                          "complexity": {"levels": ["low", "medium", "high", "xhigh"],

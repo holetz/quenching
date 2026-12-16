@@ -26,6 +26,7 @@ from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse import board_state_of, declared_tags, derive_labels, reconcile_label_set
 from quenching.specs.parse.epics import presentation_level
+from quenching.specs.parse.records import spec_item  # noqa: F401  (the card tests and callers read it here)
 from quenching.specs.parse.tasks import task_progress
 from quenching.specs.parse.text import strip_comments
 
