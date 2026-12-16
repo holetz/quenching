@@ -30,6 +30,16 @@ const cases = [
   ["status --json 2515", undefined],
   ['new x --title "a flag before --spec 999"', undefined],
   ["new x --title 'a flag before --spec 999'", undefined],
+  [`task --block 1.1 --reason 'don'\\''t use --spec 999' --spec 2515`, "command"],
+  [`task --block 1.1 --reason "use \\"cq --spec 999\\" here" --spec 2515`, "command"],
+  [`new x --title 'It'\\''s lost before --spec 999'`, undefined],
+  [`new x --title $'don\\'t use --spec 999'`, undefined],
+  [`new x --title \\"a flag before --spec 999\\"`, undefined],
+  [`list" "a flag before --spec 999`, undefined],
+  [`list # --spec 999`, undefined],
+  [`list --spec=999"x"`, undefined],
+  [`list --spec=999" x"`, undefined],
+  [`list \$(other --spec 999)`, undefined],
 ]
 for (const [args, kind] of cases) {
   const hits = parse(`cq specs ${args}`).hits

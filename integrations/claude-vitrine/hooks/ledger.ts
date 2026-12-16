@@ -29,9 +29,10 @@ export function parseCommand(command: string): { hits: { id: number; kind: Kind 
 
   while ((match = pattern.exec(command)) !== null) {
     const kind: Kind = writes(match[1] ?? '', match[2] ?? '') ? 'command' : 'read'
-    // The positional id first, then `--spec` after other flags; quoted text is skipped, so a title names no spec.
+    // The positional id first, then `--spec` after other flags; quoted text (with its escapes) is skipped,
+    // and a comment, a subshell or a quote of unclear nesting ends the search: no id rather than a wrong one.
     const id = /^\s+(?:--spec\s+)?(\d{3,})\b/.exec(match[2] ?? '')
-      ?? /^(?:[^"']|"[^"]*"|'[^']*')*?\s--spec(?:=|\s+)(\d{3,})\b/.exec(match[2] ?? '')
+      ?? /^(?:[^"'\\#$()`]|(?<=\S)#|\$(?!')|\\[^"]|(?<=[\s="'])(?:"(?!\s)(?:[^"\\]|\\.)*"|'(?!\s)[^']*')|\$'(?:[^'\\]|\\.)*')*?\s--spec(?:=|\s+)(\d{3,})(?=\)*(?:\s|$)|["'`)]+\s*$)/.exec(match[2] ?? '')
 
     if (!id) {
       continue

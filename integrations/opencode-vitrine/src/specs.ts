@@ -495,9 +495,10 @@ export function parse(command: string): { hits: { id: number; kind: Kind }[]; co
   let match: RegExpExecArray | null
   while ((match = pattern.exec(command)) !== null) {
     const kind: Kind = writes(match[1], match[2]) ? "command" : "read"
-    // O id posicional primeiro, depois `--spec` após outras flags; texto entre aspas é pulado e não nomeia spec.
+    // O id posicional primeiro, depois `--spec` após outras flags; texto entre aspas (com seus escapes) é
+    // pulado; comentário, subshell ou aspas de aninhamento incerto encerram a busca: nenhum id, nunca um id errado.
     const id = /^\s+(?:--spec\s+)?(\d{3,})\b/.exec(match[2])
-      ?? /^(?:[^"']|"[^"]*"|'[^']*')*?\s--spec(?:=|\s+)(\d{3,})\b/.exec(match[2])
+      ?? /^(?:[^"'\\#$()`]|(?<=\S)#|\$(?!')|\\[^"]|(?<=[\s="'])(?:"(?!\s)(?:[^"\\]|\\.)*"|'(?!\s)[^']*')|\$'(?:[^'\\]|\\.)*')*?\s--spec(?:=|\s+)(\d{3,})(?=\)*(?:\s|$)|["'`)]+\s*$)/.exec(match[2])
     if (!id) continue
     const value = Number(id[1])
     // O mesmo id em dois verbos do mesmo comando fica com o peso maior.
