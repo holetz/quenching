@@ -11,7 +11,6 @@ import os
 from quenching.common.config import load_config
 from quenching.common.io import write_text
 from quenching.specs import claims
-from quenching.specs.cards import spec_item
 from quenching.specs.areas import resolve_person, scope_matches, spec_scope
 from quenching.specs.backends import open_backend
 from quenching.specs.config import load_config as load_specs_config
@@ -24,7 +23,7 @@ from quenching.specs.commands.output import Emitter, display_locator, front_fiel
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, parse_items)
-from quenching.specs.parse.records import spec_records, sweep_owed
+from quenching.specs.parse.records import spec_item, spec_records, sweep_owed
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS
