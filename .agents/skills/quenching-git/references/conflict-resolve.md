@@ -63,10 +63,26 @@ human. A failure already present on the base is reported as such and is not this
 **Done when:** the gate is green, or the run has stopped uncommitted with the cause.
 
 ### 5. Conclude the operation
-A merge: `git commit` with the subject git prepared, adding a line per recorded trade-off. A
-rebase: `git rebase --continue`, and when the next commit stops on a conflict too, go back to
-step 1 for it, until the rebase ends. Never `--skip` a commit, never `--abort` on the human's
-behalf. Report the files resolved, each trade-off, the gate's outcome and the final `git status`.
+Every command here runs without an editor, with one limit: in an interactive rebase, a later `reword`
+or `squash!` still opens one, and with none available the rebase stops there; report it.
+
+A merge keeps the message git prepared:
+```bash
+git commit --no-edit --cleanup=strip
+```
+With trade-offs recorded: `git commit -m "<the prepared subject>" -m "<one line per trade-off>"`.
+
+A rebase commits under the replayed commit's own message and author, then continues
+(`git commit --no-edit` would put your name on it):
+```bash
+git commit -C REBASE_HEAD
+git rebase --continue
+```
+`nothing to commit` from the first means the resolution left no difference: run the second anyway,
+which drops that commit, and report it. A conflicted `fixup!` or `squash!` stays a commit of its own;
+say so. When the next commit stops on a conflict too, go back to step 1 for it, until the rebase ends.
+
+Never `--skip` a commit, never `--abort` on the human's behalf. Report the files resolved, each trade-off, the gate's outcome and the final `git status`.
 A published branch whose history a rebase rewrote belongs to `/quenching-git push`'s confirmed
 lease path; this flow does not publish. **Done when:** the operation has ended (`git status`
 reports none in progress), or it is stopped on a conflict that step 3 sent to the human.
