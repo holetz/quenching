@@ -75,6 +75,19 @@ def same_repository(where, cwd) -> bool:
     return common is not None and common == _common_dir(os.fspath(where))
 
 
+def foreign_to(cwds):
+    """`foreign(where)`: whether `where` is outside every repository of `cwds`. Each cwd is read
+    once, on the first question. When no cwd is in a repository, nothing is foreign."""
+    commons: set[str] | None = None
+
+    def foreign(where) -> bool:
+        nonlocal commons
+        if commons is None:
+            commons = {common for c in cwds if (common := _common_dir(os.fspath(c)))}
+        return bool(commons) and _common_dir(os.fspath(where)) not in commons
+    return foreign
+
+
 def _main_path(common: str, root: str) -> str | None:
     """The main checkout of a common dir: its parent when named `.git`, else `core.worktree`,
     else the checkout discovery started from when it holds the common dir itself."""

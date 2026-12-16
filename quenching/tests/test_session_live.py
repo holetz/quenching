@@ -261,6 +261,61 @@ class ForeignQuestionTest(unittest.TestCase):
         self.assertEqual((rows["other"]["pendingQuestion"], rows["other"]["questionOmitted"]),
                          (f"{SECRET} other?", False))
 
+    def _assert_nested_omitted(self, rows):
+        self.assertEqual(set(rows), {"own", "sub", "tree", "nested"})
+        for sid in ("own", "sub", "tree"):
+            self.assertEqual(rows[sid]["pendingQuestion"], f"{SECRET} {sid}?")
+            self.assertFalse(rows[sid].get("questionOmitted", False))
+        self.assertIsNone(rows["nested"]["pendingQuestion"])
+        self.assertIs(rows["nested"]["questionOmitted"], True)
+        self.assertEqual((rows["nested"]["state"], rows["nested"]["pendingTool"]),
+                         ("waiting", "AskUserQuestion"))
+
+    def test_an_explicit_cwd_omits_the_question_of_a_nested_repository(self):
+        for cwd in (self.repo, self.sub, self.tree):
+            with self.subTest(cwd=cwd):
+                self._assert_nested_omitted(self._rows(self.other, "--cwd", str(cwd)))
+        out = self._run(self.other, "--cwd", str(self.repo))
+        self.assertNotIn(f"{SECRET} nested?", out)
+        self.assertEqual(out.count("question omitted"), 1)
+
+    def test_an_explicit_cwd_on_the_nested_repository_shows_its_question(self):
+        rows = self._rows(self.repo, "--cwd", str(self.nested))
+        self.assertEqual({sid: (r["pendingQuestion"], r["questionOmitted"])
+                          for sid, r in rows.items()}, {"nested": (f"{SECRET} nested?", False)})
+
+    def test_an_explicit_cwd_outside_any_repository_shows_what_lies_under_it(self):
+        rows = self._rows(self.other, "--cwd", str(self.home / "work"))
+        self.assertIn("nested", rows)
+        for sid, row in rows.items():
+            self.assertEqual((row["pendingQuestion"], row["questionOmitted"]),
+                             (f"{SECRET} {sid}?", False))
+
+    def test_the_portal_reader_omits_the_question_of_a_nested_repository(self):
+        for here in (self.repo, self.tree):
+            with self.subTest(here=here):
+                live_rows, _ = portal.reader(self.root, self.root / "projects")(str(here))
+                self._assert_nested_omitted({r["sessionId"]: r for r in live_rows["sessions"]})
+
+    def test_a_worktree_that_lost_its_git_file_does_not_lift_the_omission(self):
+        (self.tree / ".git").unlink()
+        live_rows, trees = portal.reader(self.root, self.root / "projects")(str(self.repo))
+        self.assertIn(str(self.tree), [w["path"] for w in trees])
+        rows = {r["sessionId"]: r for r in live_rows["sessions"]}
+        self.assertEqual(rows["own"]["pendingQuestion"], f"{SECRET} own?")
+        self.assertIsNone(rows["nested"]["pendingQuestion"])
+
+    def test_each_worktree_is_resolved_once_and_only_for_a_pending_question(self):
+        with mock.patch("quenching.session.worktrees._common_dir", return_value="x") as common:
+            read_live(self.root, cwds=[str(self.repo), str(self.tree)])
+            self.assertEqual(common.call_count, 2 + 4)
+            for sid, cwd in (("own", self.repo), ("sub", self.sub), ("tree", self.tree),
+                             ("nested", self.nested)):
+                self._asking(sid, cwd, None)
+            common.reset_mock()
+            read_live(self.root, cwds=[str(self.repo), str(self.tree)])
+            common.assert_not_called()
+
     def test_the_text_output_says_the_question_was_omitted(self):
         out = self._run(self.repo)
         self.assertNotIn(f"{SECRET} other?", out)

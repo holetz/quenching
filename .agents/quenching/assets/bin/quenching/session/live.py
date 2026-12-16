@@ -11,6 +11,8 @@ Fixed output, per session:
   sessionId, pid, cwd, status, statusSince, lastEvent, state, pendingQuestion,
   subagents[{agentType, start, end, active}], activity[60] (events per minute, oldest first)
 `state` is `waiting` (pending question), `busy` or `idle`.
+A read narrowed by `cwds` drops the question of a session of another repository nested under them,
+and that row alone also carries `questionOmitted: true`.
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from quenching.session.transcript import encode_cwd
+from quenching.session.worktrees import foreign_to
 
 WINDOW_MINUTES = 60
 TAIL_BYTES = 512 * 1024
@@ -258,11 +261,13 @@ def _session_row(info: dict, projects: Path, now: datetime) -> dict:
 
 
 def read_live(claude_root, projects=None, now=None, cwds=None, alive=_alive) -> dict:
-    """The fixed-field view of every live session; `cwds` keeps only sessions under them."""
+    """The fixed-field view of every live session; `cwds` keeps only sessions under them, the
+    question of one of another repository omitted."""
     root = Path(claude_root)
     projects = Path(projects) if projects else root / "projects"
     now = now or datetime.now(timezone.utc)
     keep = [os.path.realpath(c) for c in cwds] if cwds is not None else None
+    foreign = foreign_to(keep or [])
     rows = []
     for path in sorted((root / "sessions").glob("*.json")):
         try:
@@ -276,5 +281,8 @@ def read_live(claude_root, projects=None, now=None, cwds=None, alive=_alive) -> 
             real = os.path.realpath(cwd) if isinstance(cwd, str) else None
             if real is None or not any(real == k or real.startswith(k + os.sep) for k in keep):
                 continue
-        rows.append(_session_row(info, projects, now))
+        row = _session_row(info, projects, now)
+        if row["pendingQuestion"] is not None and foreign(cwd):
+            row.update(pendingQuestion=None, questionOmitted=True)
+        rows.append(row)
     return {"generatedAt": _iso(now), "windowMinutes": WINDOW_MINUTES, "sessions": rows}
