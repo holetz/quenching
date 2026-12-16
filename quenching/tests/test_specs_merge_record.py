@@ -284,15 +284,15 @@ class MergeRecord(unittest.TestCase):
                     self.assertEqual([(str(spec_id), "kept")], self.leases_after_reconcile(write))
                     self.assertIn(str(spec_id), store.heads())
 
-    def test_reconcile_keeps_the_lease_of_a_merged_spec_with_no_outcome(self):
+    def test_reconcile_releases_the_lease_of_a_merged_spec_it_could_not_archive(self):
         self.lease_repo("no-outcome")
         self.merge("merge-commit")
         spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
         phase, text = self.backend.docs[spec_id]
         self.backend.docs[spec_id] = (phase, text[:text.index("## Outcome")])
         store = self.lease(spec_id)
-        self.assertEqual([(str(spec_id), "kept")], self.leases_after_reconcile())
-        self.assertIn(str(spec_id), store.heads())
+        self.assertEqual([(str(spec_id), "released")], self.leases_after_reconcile())
+        self.assertEqual({}, store.heads())
 
     def test_reconcile_releases_the_lease_of_a_closed_spec(self):
         for strategy, subject in RECORDS.items():

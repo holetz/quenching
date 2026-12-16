@@ -5,8 +5,8 @@ at the open of execute, orchestrate and conclude.
 
 It also deletes the build reservation (`refs/quenching/claims/<id>`) of every terminal spec —
 archived, or carrying an `outcome` or `merge` record — by compare-and-swap with the sha it read, so
-a lease re-acquired in between is never deleted. A spec this run left to a person keeps its lease.
-Reading the leases never fails the reconcile.
+a lease re-acquired in between is never deleted. A spec whose merge is not proven keeps its
+lease. Reading the leases never fails the reconcile.
 """
 from __future__ import annotations
 
@@ -120,11 +120,11 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
 
 
 def _release_terminal_claims(backend, root: str, remote: str, write: bool,
-                             refused: set[str]) -> dict:
+                             unproven: set[str]) -> dict:
     """`{available, released}`: one row per lease of a terminal spec — `would-release` without
     `--write`, `released`, or `kept` with the reason, which is also the row of a lease whose spec
-    has a `merge` record that cannot be read, or is in `refused`, the ids this run left to a
-    person. Git that cannot answer is `available: False`."""
+    has a `merge` record that cannot be read, or is in `unproven`, the ids whose merge the
+    records or the git do not prove. Git that cannot answer is `available: False`."""
     try:
         store = claims.Store(root, remote)
         heads = store.heads()
@@ -139,8 +139,8 @@ def _release_terminal_claims(backend, root: str, remote: str, write: bool,
             if unreadable:
                 rows.append({"spec": spec_id, "action": "kept", "why": unreadable})
             continue
-        if spec_id in refused:
-            rows.append({"spec": spec_id, "action": "kept", "why": "the spec is not archived"})
+        if spec_id in unproven:
+            rows.append({"spec": spec_id, "action": "kept", "why": "its merge is not proven"})
             continue
         row = {"spec": spec_id, "action": "would-release", "why": ""}
         if write:
@@ -179,6 +179,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
              "action": "needs-human", "why": _why(reason, promote.tasks_exit(info, backend, root))}
             for info in infos.values() if info and (reason := unreadable_evidence(info))]
     undecided = len(rows)
+    unproven = {str(row["id"]) for row in rows}
     contradicted = 0
     for info in isolated:
         merged, reason = promote.merge_evidence(info, root, remote, fetch=False)
@@ -186,6 +187,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
             if promote.merge_strategy(info) and not unreadable_evidence(info):
                 # Silence would strand a merge the git cannot recognise.
                 contradicted += 1
+                unproven.add(str(info["id"]))
                 rows.append({"id": info["id"], "title": info["frontmatter"].get("title") or "",
                              "work": record_of(info, "branch").get("work"), "reason": reason,
                              "action": "needs-human",
@@ -220,9 +222,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                 row.update(action="needs-human",
                            why=_why(refusal, promote.tasks_exit(info, backend, root)))
         rows.append(row)
-    leases = _release_terminal_claims(
-        backend, root, remote, bool(args.write),
-        {str(row["id"]) for row in rows if row["action"] == "needs-human"})
+    leases = _release_terminal_claims(backend, root, remote, bool(args.write), unproven)
     archived_slots = _release_archived_holders(backend, root, remote, bool(args.write))
     payload = {"ok": True, "remote": remote, "write": bool(args.write),
                "count": len(rows), "specs": rows, "claims": leases, "slots": archived_slots}
