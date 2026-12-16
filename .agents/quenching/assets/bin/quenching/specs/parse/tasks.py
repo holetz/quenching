@@ -29,11 +29,14 @@ TAIL_RE = re.compile(r"\s—\s*(?:spec|after|blocked|descoped)\s*:.*$", re.IGNOR
 # keys in either case, or a lowercase word with hyphens.
 INLINE_META_RE = re.compile(
     r"\s—\s*((?i:files|verify|spec|after|blocked|descoped)|[a-z][a-z-]*)\s*:\s*")
-# A task box under a list marker other than `-`: markdown renders it as a checkbox and
-# `CHECKBOX_RE` does not read it, so the task vanished from every count. The box must hold one
-# state and end there: `* [link](x)` and `* [x](url)` are ordinary list items.
-MALFORMED_TASK_RE = re.compile(r"^\s*(?:[*+]|\d{1,9}[.)])\s+\[[ xX!]\](?:\s|$)")
-MALFORMED_TASK_REMEDY = "write each task as `- [ ] <id> <title>`: replace the list marker with `- `"
+# A list marker followed by a task box, in any spelling. A line that matches this and not
+# `CHECKBOX_RE` is a task no counter reads: another marker (`* [ ] x`), an empty or padded box
+# (`- [] x`, `- [  ] x`), a missing space (`-[ ] x`, `- [ ]x`) or a box with no title. The box
+# holds nothing but spaces and one state; `[x](u)` and `[x][ref]` are links, `*[x]*` is emphasis.
+TASK_BOX_RE = re.compile(
+    r"^\s*(?!\*\[[^\]]*\]\*)(?:[-*+]|\d{1,9}[.)])\s*\[\s*[xX!]?\s*\](?![(\[])")
+MALFORMED_TASK_REMEDY = ("write each task as `- [ ] <id> <title>`: replace the list marker with `- `, "
+                         "put one space, `x` or `!` in the box and a space after it")
 TASK_ID_RE = re.compile(r"^(\d+(?:\.\d+)*)\b")
 # A composite's spec-item label (`S1`, `S2`…) written at the head of a TASK item. The label is
 # reserved for `— spec:` items; on a task it hides the id the commit subjects carry.
@@ -391,9 +394,8 @@ def parse_tasks(text: str) -> list[dict]:
 
 
 def malformed_tasks(text: str) -> list[dict]:
-    """The `## Tasks` lines of a spec document that carry a task box under `*`, `+`, `1.` or
-    `1)`, as `{line, text}` with a 1-based document line. `parse_tasks` reads none of them, so
-    each reader that reports work as finished asks this first. A fenced or commented example is
+    """The `## Tasks` lines of a spec document that carry a task box the grammar does not
+    read, as `{line, text}` with a 1-based document line. `parse_tasks` skips every one, so each reader that reports work as finished asks this first. A fenced or commented example is
     not a task."""
     tasks = parse_sections(mask_comments(text), compute_filled=False).get("Tasks")
     if not tasks:
@@ -408,7 +410,7 @@ def malformed_tasks(text: str) -> list[dict]:
                 fence = mark
             elif mark[0] == fence[0] and len(mark) >= len(fence):
                 fence = None
-        elif fence is None and MALFORMED_TASK_RE.match(line):
+        elif fence is None and TASK_BOX_RE.match(line) and not CHECKBOX_RE.match(line):
             out.append({"line": lineno, "text": line.strip()})
     return out
 
@@ -420,8 +422,8 @@ def malformed_tasks_error(info: dict, refused: str) -> dict | None:
         return None
     named = "; ".join(f"line {t['line']}: `{t['text']}`" for t in bad)
     return {"code": "sp-task-malformed", "exit": 2, "id": info.get("id"), "malformedTasks": bad,
-            "message": f"{refused} — {len(bad)} line(s) of ## Tasks carry a task box under a "
-                       f"marker that is not `-`, so they are not read as tasks ({named}); "
+            "message": f"{refused} — {len(bad)} line(s) of ## Tasks carry a task box "
+                       f"not written as `- [ ] `, so they are not read as tasks ({named}); "
                        f"{MALFORMED_TASK_REMEDY}"}
 
 

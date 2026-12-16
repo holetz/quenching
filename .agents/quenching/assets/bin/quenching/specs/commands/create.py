@@ -22,6 +22,7 @@ from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, spli
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_record,
                                           yaml_title_scalar)
 from quenching.specs.parse.sections import section_state
+from quenching.specs.parse.tasks import malformed_tasks_error
 from quenching.specs.schema import (DEFAULT_VERIFICATION, canonical_headings, capture_form,
                                     load_schema, section_guidance)
 
@@ -212,6 +213,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         if item["body"].strip() and section_state(cur["sections"], "Problem") != "filled":
             body, _ = upsert_section(cur, "Problem", f"## Problem\n\n{item['body'].strip()}\n")
         card_args = {"card": args.card}
+    if malformed := malformed_tasks_error({"text": body}, "nothing was written"):
+        return out.emit_err(args.json, malformed)
     if backend.name == "git":
         # A capture is a local pending write; the push belongs to the sync point, not to it.
         card_args["push"] = False

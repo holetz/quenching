@@ -472,7 +472,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
                       f"open — `--outcome done` refuses, `--outcome abandoned` does not")
             if gates.get("malformedTasks"):
                 print(f"  promote → {dest}/: {len(gates['malformedTasks'])} line(s) of ## Tasks "
-                      f"carry a task box under a marker that is not `-` — `--outcome done` "
+                      f"carry a task box not written as `- [ ] ` — `--outcome done` "
                       f"refuses; `cq specs validate --spec {obj['id']}` names them")
             if gates.get("unreadable"):
                 print(f"  promote → {dest}/: {gates['unreadable']}")

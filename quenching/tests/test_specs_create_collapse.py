@@ -91,6 +91,25 @@ class TheCollapsedCapture(_Workspace):
         self.assertEqual(info["sections"]["Problem"]["body"].strip(), "O problema.")
         self.assertNotIn("Overview", info["sections"])
 
+    def test_a_malformed_task_refuses_the_capture_and_writes_nothing(self):
+        for line in ("* [ ] 1.2 b", "- [] 1.2 b", "-[ ] 1.2 b", "- [ ]1.2 b"):
+            with self.subTest(line):
+                code, obj = self.run_new(
+                    stdin=f"## Problem\n\nx\n\n## Tasks\n\n- [ ] 1.1 a\n{line}\n")
+                self.assertEqual((code, obj.get("code")), (2, "sp-task-malformed"))
+                self.assertEqual(obj["malformedTasks"][0]["text"], line)
+                self.assertEqual(self.list_ids(), [])
+
+    def test_an_adopted_card_with_a_malformed_task_is_refused_too(self):
+        self.backend.read_card = lambda _ref: {"body": "x\n\n## Tasks\n\n- [] 1.1 a"}
+        code, obj = self.run_new(card="7")
+        self.assertEqual((code, obj.get("code")), (2, "sp-task-malformed"))
+        self.assertEqual(self.list_ids(), [])
+
+    def test_a_malformed_task_outside_tasks_does_not_refuse_the_capture(self):
+        code, obj = self.run_new(stdin="## Problem\n\n- [] citado\n\n## Tasks\n\n- [ ] 1.1 a\n")
+        self.assertEqual(code, 0, obj)
+
     def test_the_new_spec_id_is_reported_beside_the_locator(self):
         code, obj = self.run_new(stdin="## Problem\n\nO problema.\n")
         self.assertEqual(code, 0, obj)

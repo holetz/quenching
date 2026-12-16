@@ -463,7 +463,7 @@ def validate_spec(backend: SpecBackend, s: dict,
     for t in malformed_tasks(text):
         out.append(_finding("sp-task-malformed", "warn" if s["phase"] == "archive" else "error",
                             f"{where}: line {t['line']} of ## Tasks, `{t['text']}`, carries a "
-                            f"task box under a marker that is not `-` — it is not read as a task",
+                            f"task box not written as `- [ ] ` — it is not read as a task",
                             spec=spec_id, path=where, line=t["line"],
                             remedy=MALFORMED_TASK_REMEDY))
 

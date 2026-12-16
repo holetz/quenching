@@ -103,6 +103,17 @@ class Reconcile(unittest.TestCase):
         self.assertIn("1 of 1 tasks still open", row["why"])
         self.assertEqual(self.backend.docs[spec_id][0], "plans")
 
+    def test_a_malformed_task_needs_a_human_and_is_not_archived(self):
+        for line in ("* [ ] 1.2 Pending", "- [] 1.2 Pending", "-[ ] 1.2 Pending"):
+            with self.subTest(line):
+                spec_id = self.spec(tasks=f"- [x] 1.1 Done\n{line}\n")
+                row = next(r for r in self.run_reconcile(write=True)["specs"]
+                           if r["id"] == spec_id)
+                self.assertEqual(row["action"], "needs-human")
+                self.assertIn(line, row["why"])
+                self.assertIn("replace the list marker", row["why"])
+                self.assertEqual(self.backend.docs[spec_id][0], "plans")
+
     def test_fetch_happens_once_and_evidence_reuses_it(self):
         self.spec()
         self.spec()

@@ -1,6 +1,6 @@
-"""A task box under `*`, `+`, `1.` or `1)` in `## Tasks` (spec 2560).
+"""A task box under another marker, or a broken one, in `## Tasks` (spec 2560).
 
-The task grammar reads `- [ ]` alone, so the other markers vanished from every count: `validate`
+The task grammar reads `- [ ] title` alone, so every other spelling vanished from every count: `validate`
 conformed, `next` answered "all tasks complete" and `promote --outcome done` archived unfinished
 work. Each of them now refuses the line as `sp-task-malformed`."""
 import argparse
@@ -25,10 +25,14 @@ read_module = importlib.import_module("quenching.specs.commands.read")
 
 DONE = "### 1. A\n\n- [x] 1.1 a\n"
 BAD_LINES = ("* [ ] 1.2 b", "+ [ ] 1.3 c", "1. [ ] 1.4 d", "2) [ ] 1.5 e", "* [x] 1.6 f",
-             "+ [!] 1.7 g — blocked: h", "  * [ ] 1.8 i", "* [ ]")
+             "+ [!] 1.7 g — blocked: h", "  * [ ] 1.8 i", "* [ ]",
+             "- [] 1.9 j", "-[ ] 1.10 k", "- [  ] 1.11 l", "- [ ]1.12 m", "- [x]1.13 n", "-[x] 1.14 o",
+             "- [ x ] 1.15 p", "-  [ ] 1.16 q", "- [ ]", "  - [] 1.17 r", "*[ ] 1.18 s", "1.[] 1.19 t",
+             "- [!]1.20 u", "- [x]**1.21** v")
 BAD = DONE + "\n".join(BAD_LINES) + "\n"
 LEGAL = (DONE + "  * [link](x)\n  * [x](https://example.com)\n  1. passo\n  + [ab] nota\n"
-         "* [link](x)\n\n```\n* [ ] exemplo\n```\n\n<!--\n* [ ] comentado\n-->\n"
+         "* [link](x)\n- [link](u)\n- [x](u)\n- [x][ref]\n- [1]\n- [xx] nota\n- [!NOTE] nota\n"
+         "*[x]* nota\n-- [ ] nota\n\n```\n* [ ] exemplo\n- [] exemplo\n```\n\n<!--\n* [ ] comentado\n-->\n"
          "~~~~\n~~~\n1. [ ] exemplo\n~~~~\n")
 
 
