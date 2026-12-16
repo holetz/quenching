@@ -12,8 +12,7 @@ misfired and what the human had to fix. This command reads it back.
 
 **Counting is the extractor's job, never yours.** `.agents/quenching/bin/cq components session`
 reads the transcript JSONL and returns a bounded digest; you read the digest and judge it. It
-resolves the transcript itself (explicit path, bare session id, or the newest session for this
-cwd). Resolve `cq` per
+resolves an explicit path or a bare session id, and step 1 always passes one. Resolve `cq` per
 [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
 §Resolving the tool §Write the resolved path literally on every invocation, and branch on the
 **exit code** — 0 read clean · 1 read with an anomaly against it · 2 refusal — never on prose.
@@ -25,10 +24,12 @@ cwd). Resolve `cq` per
 ### 1. List what ran
 Split `$ARGUMENTS` first: at most one token names a transcript (a session id or a path), and
 any remainder names the command to analyse. Pass **only** the transcript token below, and
-carry the rest to step 2; nothing given → pass nothing and let the tool resolve this session.
+carry the rest to step 2; nothing given → pass this session's id, `$OPENCODE_SESSION_ID`, else
+`$CLAUDE_CODE_SESSION_ID`, read from the shell. Neither set → say so and stop: without an id the
+tool may answer with another conversation.
 
 ```text
-components_read(verb="session_list", transcript=<transcript-or-nothing>)
+components_read(verb="session_list", transcript=<transcript-or-session-id>)
 ```
 Exit 2 is a refusal carrying its reason — an absent transcript, an empty one, or a non-empty
 one that yielded no command. Show the reason and stop; a session that proved nothing is never
@@ -44,7 +45,7 @@ to the session opener.
 
 ### 3. Get its evidence
 ```text
-components_read(verb="session_digest", transcript=<transcript-or-nothing>, command=<chosen>)
+components_read(verb="session_digest", transcript=<transcript-or-session-id>, command=<chosen>)
 ```
 An unknown `--command` refuses with exit 2 and lists what the session did hold — reach step 2's
 question rather than repeating the call.

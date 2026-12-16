@@ -205,8 +205,11 @@ comes here.
 only**, as the last line of the body, right before §The next-step block. One read, once per report:
 
 ```text
-components_read(verb="session_context")
+components_read(verb="session_context", transcript=<session id>)
 ```
+
+`<session id>` is `$OPENCODE_SESSION_ID`, else `$CLAUDE_CODE_SESSION_ID`, read from the shell.
+Neither set → skip the read and print `Session: unmeasured — no session id`.
 
 ```
 Session: 212480 / 200000 (main) — 12480 over budget
@@ -223,7 +226,7 @@ The exit code decides the tone, never the line's presence:
 - **The stage end triggers the read; the number decides only the tone.** Nothing stops, nothing is
   asked that the command did not already ask, and nothing is recorded: the resumption trail stays
   `## Handoff`, `git log` and the recorded subjects.
-- **Over MCP, `se-no-live-session` (exit 2) is the server missing the harness's session variable,
+- **Over MCP, `se-no-live-session` (exit 2) is a call without the id,
   not an unmeasured session:** run the payload's `cli` once in the shell, which exports it, and
   its exit decides the line.
 - **An `autonomous` run prints no line** — it skips this mold whole, and a conductor's budget is
