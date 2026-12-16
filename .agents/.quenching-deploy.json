@@ -676,6 +676,8 @@
 
     ".agents/quenching/assets/opencode-guard/src/shell.ts": "source",
 
+    ".agents/quenching/assets/opensource/controls.json": "source",
+
     ".agents/quenching/assets/portal/ui/deploy.css": "source",
 
     ".agents/quenching/assets/portal/ui/deploy.js": "source",
