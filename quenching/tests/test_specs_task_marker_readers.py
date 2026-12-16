@@ -17,7 +17,7 @@ from quenching.specs.commands.output import Emitter
 from test_specs_promote_gate import _document
 
 MODULES = {name: importlib.import_module(f"quenching.specs.commands.{name}")
-           for name in ("epic", "next", "read")}
+           for name in ("epic", "estimate", "forecast", "granular", "next", "plan", "read")}
 BAD = "* [ ] 1.2 b"
 HALF = f"- [x] 1.1 a\n{BAD}\n"
 DONE = "- [x] 1.1 a\n"
@@ -115,6 +115,70 @@ class TheEpic(_Readers):
         code, obj = self.call(MODULES["epic"].cmd_epic, link_cmd="add", epic=epic, spec=self.open,
                               after=None, group=None, label=None)
         self.assertEqual((code, obj["code"]), (2, "sp-task-malformed"))
+
+
+class TheOtherVerbs(_Readers):
+    def front(self, **kw):
+        return self.call(MODULES["next"].cmd_next, spec=None, front=True, epic=None, **kw)
+
+    def test_the_front_names_the_code_and_never_calls_the_spec_complete(self):
+        sid = self.spec(HALF)
+        row = next(c for c in self.front()[1]["candidates"] if c["id"] == sid)
+        self.assertEqual(row["state"], "sp-task-malformed")
+        self.assertEqual((row["tasks"]["checked"], row["tasks"]["total"]), (1, 2))
+        self.assertLess(row["progress"], 1)
+        self.assertEqual(row["malformedTasks"][0]["text"], BAD)
+        self.assertIn("sp-task-malformed", row["reason"])
+        for table in (False, True):
+            text = self.front(as_json=False, table=table)[1]
+            self.assertIn("sp-task-malformed", text)
+            self.assertNotIn("sp-spec-complete", text)
+
+    def test_a_clean_spec_keeps_its_state_and_gains_no_field(self):
+        self.spec(DONE)
+        row = self.front()[1]["candidates"][0]
+        self.assertEqual(row["state"], "sp-spec-complete")
+        self.assertNotIn("malformedTasks", row)
+        self.assertNotIn("malformed", self.front(as_json=False)[1])
+
+    def test_list_counts_the_line_of_an_open_spec_only(self):
+        self.spec(HALF)
+        self.spec(HALF, "archive", "outcome: done\n")
+        args = dict(phase=None, full=True)
+        rows = self.call(MODULES["read"].cmd_list, **args)[1]["specs"]
+        got = {r["phase"]: (r["tasks"]["total"], "malformedTasks" in r) for r in rows}
+        self.assertEqual(got, {"plans": (2, True), "archive": (1, False)})
+        self.assertIn("1 malformed", self.call(MODULES["read"].cmd_list, as_json=False, **args)[1])
+
+    def test_show_maps_the_line(self):
+        sid = self.spec(HALF)
+        kw = dict(spec=sid, task=None, full=False)
+        self.assertEqual(self.call(MODULES["granular"].cmd_show, **kw)[1]["malformedTasks"][0]["text"], BAD)
+        self.assertIn(BAD, self.call(MODULES["granular"].cmd_show, as_json=False, **kw)[1])
+
+    def test_the_iteration_rows_count_the_line(self):
+        self.spec(HALF, fm="iteration: s1\n")
+        cfg = {"iterations": [{"id": "s1"}], "milestones": [], "teams": [], "areas": []}
+        with patch.object(MODULES["plan"], "spec_plan", return_value={"iteration": "s1", "milestone": None}), \
+                patch.object(MODULES["plan"], "spec_scope", return_value={"team": None}):
+            rows, _ = MODULES["plan"]._committed(self.root, "iteration", "s1", cfg, Emitter(), True)
+        self.assertEqual((rows[0]["tasks"]["total"], rows[0]["malformedTasks"][0]["text"]), (2, BAD))
+
+    def test_the_estimate_is_not_complete_over_the_line(self):
+        info = self.backend.read_spec(self.spec(HALF))[0]
+        est = MODULES["estimate"].estimate_build(info, self.root)
+        self.assertFalse(est["complete"])
+        self.assertEqual(est["malformedTasks"][0]["text"], BAD)
+
+    def test_the_epic_forecast_counts_the_unread_member(self):
+        member = self.spec("- [ ] 1.1 a\n")
+        epic = self.spec(f"- [ ] S1 One — spec: #{member}\n* [ ] S2 Two — spec: #9\n")
+        kw = dict(epic=epic, items=None, milestone=None, until=None, iteration=None, dues=False,
+                  due=None, trials=None, seed=1, team=None, area=None)
+        code, obj = self.call(MODULES["forecast"].cmd_forecast, **kw)
+        self.assertEqual((code, obj["target"]["items"]), (0, 2), obj)
+        self.assertIn("* [ ] S2 Two", obj["target"]["malformedTasks"][0]["text"])
+        self.assertIn("* [ ] S2 Two", self.call(MODULES["forecast"].cmd_forecast, as_json=False, **kw)[1])
 
 
 if __name__ == "__main__":

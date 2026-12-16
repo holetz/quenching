@@ -28,7 +28,8 @@ from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS
-from quenching.specs.parse.tasks import malformed_lines, malformed_tasks, spec_progress
+from quenching.specs.parse.tasks import (malformed_field, malformed_lines, malformed_tasks,
+                                         spec_progress)
 from quenching.specs.schema import canonical_headings, load_schema
 
 
@@ -213,6 +214,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "records": spec_records(info["frontmatter"]),
             "unreadable": unreadable,
             "tasks": {"checked": checked, "blocked": blocked, "total": task_total},
+            **malformed_field(info),
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
             **scope_row(spec_scope(info, cfg)),
@@ -238,6 +240,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             prog = (f"  {r['tasks']['checked']}/{r['tasks']['total']}"
                     if r["tasks"]["total"] else "")
             blk = f" · {r['tasks']['blocked']} blocked" if r["tasks"]["blocked"] else ""
+            if r.get("malformedTasks"):
+                blk += f" · {len(r['malformedTasks'])} malformed (sp-task-malformed)"
             oc = f" · {r['outcome']}" if r["outcome"] else ""
             un = f" · {r['unreadable']} (nothing derived)" if r["unreadable"] else ""
             team = f" · {r['team']}" if r["team"] else ""
