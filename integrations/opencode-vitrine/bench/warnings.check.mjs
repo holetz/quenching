@@ -37,4 +37,6 @@ const project = mkdtempSync(join(scratch, "project-"))
 writeFileSync(join(project, "opencode.jsonc"), '{ // c\n "mcp": { "quenching": { "command": ["python3", "cq", "mcp"], }, }, "experimental": { "subagent_depth": 4 } }')
 ok((await localWarnings(project)).length === 0, "localWarnings lê o opencode.jsonc do projeto")
 ok((await localWarnings(mkdtempSync(join(scratch, "empty-")))).length === 2, "localWarnings sem configuração dá dois avisos")
+// O passo do gate que roda este arquivo também confere o `parse`.
+await import("./parse.check.mjs")
 console.log("ok")
