@@ -14,6 +14,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.session.commands.cli import build_parser
 from quenching.session.transcript import encode_cwd
+from quenching.session.worktrees import same_repository
 
 SELECTORS = ("OPENCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID",
              "COPILOT_HOME", "QUENCHING_COPILOT_HOME", "XDG_DATA_HOME")
@@ -300,6 +301,16 @@ class DatabaseBoundary(Fixture):
     def test_opencode_outside_a_repository_reads_no_repository_beneath(self):
         self.opencode(("ses_other", self.repo))
         self.refused(self.above)
+
+    def test_an_unreadable_git_file_is_never_the_default_and_never_a_traceback(self):
+        nested = self.repo / "unreadable"
+        nested.mkdir()
+        for content in (b"gitdir: /x/proje\xe7o/.git/worktrees/v\n", b"gitdir: /a\0b\n"):
+            (nested / ".git").write_bytes(content)
+            with self.subTest(content):
+                self.assertFalse(same_repository(nested, self.repo))
+                self.assertFalse(same_repository(self.repo, nested))
+                self.assertTrue(same_repository(self.repo / "src", self.repo))
 
     def test_opencode_keeps_a_worktree_of_the_same_repository(self):
         self.opencode(("ses_wt", self.worktree(self.repo / ".claude" / "worktrees" / "wt")))

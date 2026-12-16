@@ -44,7 +44,8 @@ def _locked(worktree: str) -> bool:
     """Whether git holds a `locked` file for this linked worktree: its `.git` file points at the
     gitdir, read as a file, no process. The main checkout's `.git` is a directory: never locked."""
     try:
-        with open(os.path.join(worktree, ".git"), encoding="utf-8") as stream:
+        with open(os.path.join(worktree, ".git"), encoding="utf-8",
+                  errors="surrogateescape") as stream:
             first = stream.readline().strip()
     except OSError:
         return False

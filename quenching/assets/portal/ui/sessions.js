@@ -59,7 +59,8 @@
         waiting.length ? h("ul", { class: "wr-waiting" }, waiting.map((s) => h("li", {},
           h("strong", {}, label(s)), " ", h("span", { class: "meta" }, "desde " + since(s.statusSince || s.lastEvent)),
           s.pendingTool ? h("span", { class: "chip" }, s.pendingTool) : null,
-          h("blockquote", { class: "question" }, s.pendingQuestion || "(esperando, sem texto de pergunta)"))))
+          h("blockquote", { class: "question" }, s.pendingQuestion || (s.questionOmitted
+            ? "(texto omitido: a sessão é de outro repositório, dentro deste)" : "(esperando, sem texto de pergunta)")))))
           : h("p", { class: "empty" }, "Nenhuma sessão esperando por você.")),
       h("section", { class: "panel" },
         h("h3", {}, "Raias"),

@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-16
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546 and 2554; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554 and 2558; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -226,9 +226,13 @@ The read payloads the page consumes are fixed field by field:
   `sessionId`, `cwd`, `worktree` (`{path, branch, main}` or null), `state`, `status`,
   `statusSince`, `lastEvent`, `pendingQuestion` (the question texts of an unanswered
   `AskUserQuestion`, or `plan` for `ExitPlanMode`), `subagents[{agentType, start, end, active}]`
-  and `activity` (60 per-minute counts). Every row is rebuilt field by field, so a field Claude
-  Code adds tomorrow never reaches the page. It starts no process: the liveness check is a
-  signal 0, and worktrees are read from the git directory, not through `git`.
+  and `activity` (60 per-minute counts). A session with a pending question in a repository
+  other than the portal's, found in one of these folders, stays in the list with `pendingQuestion`
+  null and `questionOmitted: true`, which the Sessões view says in words; no other row carries the
+  field. Every row is rebuilt field by field, so a field Claude Code adds tomorrow never reaches the
+  page. It starts no process: the liveness check is a signal 0, and worktrees are read from the git
+  directory, not through `git`. A path that is not UTF-8 is answered with its bytes as `\udcXX`
+  escapes, and never as an error.
 
 ## The deploy route
 
