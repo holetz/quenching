@@ -4088,6 +4088,31 @@ class PrChecksVerb(RepoCase):
         proc = _cq(self.repo, "pr", "checks", "--url", f"{self.URL} --x", env=self.env)
         self.assertEqual(proc.returncode, 2, proc.stdout)
 
+    def test_a_number_reads_the_same_checks_as_its_url(self):
+        green = '[{"name":"gate","bucket":"pass"}]'
+        by_url = self._read(green)
+        env = {**self.env, "FAKE_GH_CHECKS": green,
+               "FAKE_GH_VIEW": json.dumps({"number": 42, "state": "OPEN", "url": self.URL,
+                                           "baseRefName": "main", "headRefName": "x"})}
+        proc = _cq(self.repo, "pr", "checks", "--number", "42", env=env)
+        self.assertEqual((proc.returncode, json.loads(proc.stdout)), (0, by_url))
+
+    def test_an_unreadable_number_is_an_error_and_reads_no_check(self):
+        proc = _cq(self.repo, "pr", "checks", "--number", "42",
+                   env={**self.env, "FAKE_GH_VIEW": ""})
+        payload = json.loads(proc.stdout)
+        self.assertEqual((proc.returncode, payload["ok"], payload["state"], payload["reason"]),
+                         (1, False, "error", "unreadable"))
+        self.assertNotIn('"checks"', self.log.read_text())
+
+    def test_neither_both_or_a_non_positive_number_is_refused_before_gh(self):
+        for argv, code in (((), "git-pr-target-invalid"),
+                           (("--url", self.URL, "--number", "42"), "git-pr-target-invalid"),
+                           (("--number", "0"), "git-pr-number-invalid")):
+            proc = _cq(self.repo, "pr", "checks", *argv, env=self.env)
+            self.assertEqual((proc.returncode, json.loads(proc.stdout)["code"]), (2, code), argv)
+        self.assertFalse(self.log.exists())
+
     def test_pr_merge_carries_the_same_explanation_when_there_is_no_check(self):
         env = {**self.env, "FAKE_GH_CHECKS": "", "FAKE_GH_CHECKS_RC": "1",
                "FAKE_GH_CHECKS_ERR": "no checks reported on the 'x' branch"}
@@ -4099,7 +4124,9 @@ class PrChecksVerb(RepoCase):
 
     def test_the_mcp_catalog_lists_it_as_a_read(self):
         from quenching.mcp import catalog
-        self.assertEqual(catalog.CATALOG["git_pr_checks"].cls, "read")
+        row = catalog.CATALOG["git_pr_checks"]
+        self.assertEqual(row.cls, "read")
+        self.assertIn("--number=42", catalog.argv(row, {"number": 42}, "/r")[0])
 
 
 class PullRequestVerbs(RepoCase):

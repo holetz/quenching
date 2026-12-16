@@ -418,6 +418,8 @@ class Writes(unittest.TestCase):
         payload, failed, _ = self.call("specs_record", {"spec": 1, "name": "approved",
                                                         "fields": {"by": "human"}})
         self.assertEqual(payload["code"], "mcp-bad-arguments")
+        self.assertIn("pass `by` beside `name`", payload["message"])
+        self.assertIn("orchestrator-forced", payload["message"])
         payload, failed, asked = self.call("specs_record", {"spec": 1, "name": "approved"},
                                            {"action": "accept", "content": {"confirm": True}})
         # the ready gate is unmet for this skeleton: refused before the human is even asked
