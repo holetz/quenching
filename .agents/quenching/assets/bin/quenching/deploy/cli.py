@@ -23,6 +23,7 @@ from quenching.components.commands import bridge as bridge_cmd
 from quenching.deploy import mcpfiles
 from quenching.deploy import settings as claude_settings
 from quenching.deploy import tree as deploy_tree
+from quenching.deploy.keep import keep_json, keep_lines
 
 LEGACY = (".claude/commands", ".claude/references", ".agents/.generated-from.json")
 GENERATED_ROOTS = (".agents/quenching/", ".agents/skills/quenching-", ".claude/skills/quenching-",
@@ -352,10 +353,10 @@ def _mcp_recorded(previous: dict | None) -> list[str]:
             if isinstance(files, dict) and rel in files]
 
 
-def _canonical_text(path: Path) -> str | None:
-    if not path.is_file():
-        return None
-    return path.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
+def _user_text(path: Path) -> str | None:
+    """A user's file as it is on disk, line endings included; `UnicodeDecodeError` when it is not
+    UTF-8, because a lossy read would be written back over the user's bytes."""
+    return path.read_bytes().decode("utf-8") if path.is_file() else None
 
 
 def _primary_checkout(target: Path) -> str | None:
@@ -439,7 +440,13 @@ def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None
         if not (_safe_relative(rel) and _contained(target, path)) or (path.exists() and not path.is_file()):
             warnings.append(f"{rel} is not a regular file inside the target; its MCP entry was not touched")
             continue
-        current = _canonical_text(path)
+        try:
+            on_disk = _user_text(path)
+        except UnicodeDecodeError:
+            warnings.append(f"{rel} is not valid UTF-8; its MCP entry was not touched — save it as "
+                            "UTF-8 and rerun the deploy")
+            continue
+        current = None if on_disk is None else on_disk.replace("\r\n", "\n")
         if rel in wanted and rel == mcpfiles.OPENCODE:
             base = mcpfiles.opencode_strip(current, recorded) if recorded and current else current
             reuse = keep_patterns or mcpfiles.carries(current, recorded)
@@ -474,7 +481,12 @@ def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None
         if new is None:
             warnings.append(mcpfiles.unmerged_warning(rel, current))
             continue
-        if new != current:
+        if new and on_disk is not None:
+            # The merge decided the content; the user's own lines go back as they were written.
+            # OpenCode applies the last permission that matches, so there the order is content.
+            new = (keep_lines(on_disk, new) if rel == mcpfiles.CODEX
+                   else keep_json(on_disk, new, "permission" if rel == mcpfiles.OPENCODE else ""))
+        if new != on_disk:
             files.append({"rel": rel, "text": new, "delete": new == ""})
     return {"files": files, "warnings": warnings, "opencode": opencode}
 
@@ -743,7 +755,10 @@ def _settings_merge(target: Path, built: dict, previous: dict | None,
     path = target / SETTINGS
     if path.exists() and not path.is_file():
         raise claude_settings.SettingsRefusal("the path is not a regular file")
-    current = path.read_text(encoding="utf-8") if path.is_file() else None
+    try:
+        current = _user_text(path)
+    except UnicodeDecodeError as exc:
+        raise claude_settings.SettingsRefusal(f"not valid UTF-8: {exc}") from exc
     keys = recorded.get("attribution") if recorded else []
     keys = keys if isinstance(keys, list) else []
     rules = recorded.get("permissions") if recorded else []
@@ -761,6 +776,8 @@ def _settings_merge(target: Path, built: dict, previous: dict | None,
                                    mcpjson_recorded=bool(recorded and recorded.get("mcpjson")),
                                    permissions=wanted_rules if wanted is not None else None,
                                    permissions_recorded=rules)
+    if current is not None and merged.text is not None:
+        merged.text = keep_json(current, merged.text)
     if wanted is not None:
         built["manifest"]["claudeSettings"]["attribution"] = sorted(merged.attribution)
         built["manifest"]["claudeSettings"]["mcpjson"] = merged.mcpjson
@@ -897,7 +914,8 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
         if pointer.is_file() and pointer.read_text(encoding="utf-8").strip() == "@AGENTS.md":
             pointer.unlink()
     (target / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
-    # `newline="\n"` on every text write: the deployed tree is LF on Windows too.
+    # `newline="\n"` on every text write: the deployed tree is LF on Windows too, and a merged
+    # user file goes out with the line endings its text already carries.
     (target / MANIFEST).write_text(dumps_hash_manifest(built["manifest"]),
                                    encoding="utf-8", newline="\n")
 

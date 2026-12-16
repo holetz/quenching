@@ -399,6 +399,11 @@ def hidden_by_depth(text: str | None, env: dict) -> tuple[dict[str, list[str]], 
     return {path: keys for path, keys in hidden.items() if keys}, unreadable
 
 
+def _lines(text: str | None) -> list[str]:
+    """The lines as TOML breaks them: `str.splitlines` would also cut a comment at U+2028 or U+0085."""
+    return text.removesuffix("\n").split("\n") if text else []
+
+
 def _block_ends(lines: list[str]) -> tuple[int, int] | None:
     """The span of the `[mcp_servers.quenching]` table and its subtables, if present."""
     head = f"mcp_servers.{NAME}"
@@ -530,7 +535,7 @@ def toml_merge(text: str | None, argv: list[str]) -> str | None:
     owned = {"command": f"command = {_toml_string(argv[0])}",
              "args": "args = [" + ", ".join(_toml_string(part) for part in argv[1:]) + "]"}
     values = {"command": argv[0], "args": list(argv[1:])}
-    lines = (text or "").splitlines()
+    lines = _lines(text)
     span = _block_ends(lines)
     if span is None:
         kept = lines
@@ -570,7 +575,7 @@ def unmerged_warning(rel: str, text: str | None) -> str:
 def toml_remove(text: str | None) -> str | None:
     if not _toml_ok(text):
         return None
-    lines = (text or "").splitlines()
+    lines = _lines(text)
     span = _block_ends(lines)
     if span is not None:
         lines = [*lines[:span[0]], *lines[span[1]:]]
