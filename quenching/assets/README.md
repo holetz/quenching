@@ -49,7 +49,7 @@ tests -k assets` exists to prove the two have not drifted — edit both or neith
 ### Payload applied per insert
 
 `templates/` — the molds. `/quenching-knowledge add` picks one by home → `type`,
-`/quenching-components harness-align` applies the `harness/` pair, the `/quenching-components` flows
+`/quenching-align components` applies the `harness/` pair, the `/quenching-components` flows
 family applies `automation/`. The mold's *content* reaches the target; the file itself never does.
 Inventory and stamp discipline: [templates/README.md](templates/README.md).
 
@@ -95,7 +95,7 @@ errors, 0 warnings**.
 
 ## How the commands use it
 
-- **`/quenching-knowledge align`** scaffolds the applicable homes from `knowledge/` (including the fixed
+- **`/quenching-align knowledge`** scaffolds the applicable homes from `knowledge/` (including the fixed
   `glossary.md` seed), stamps frontmatter with `templates/`, offers to wire `hooks/`
   (step 6) and stamps `zensical/` **once** (step 7).
 - **`/quenching-knowledge add`** picks a mold from `templates/` by home → `type`, updates the bundle's
@@ -105,10 +105,10 @@ errors, 0 warnings**.
   enrichment as a tail step; `/quenching-knowledge glossary-backfill` backfills it in bulk from a whole-bundle sweep.
 - **`/quenching-knowledge documentation-build`** owns `zensical/` after that first stamp: every install, config
   merge, nav regeneration and `zensical build --strict` verification is its.
-- **`/quenching-components harness-align`** applies the `templates/harness/` molds to rewrite a repo's `CLAUDE.md` /
+- **`/quenching-align components`** applies the `templates/harness/` molds to rewrite a repo's `CLAUDE.md` /
   `AGENTS.md` as thin pointers over the bundle, moving inlined knowledge into its home.
 - **`specs/`** is a seed no command copies any more — the specs front is provider-owned, and its align went with the local backend. `/quenching-specs` flows drive the cycle through `cq specs`, which reads `specs/schema.json` and stamps `specs/templates/spec.md`.
-- **`/quenching-components align`** offers to remove a legacy tool copy under a target's
+- **`/quenching-align components`** offers to remove a legacy tool copy under a target's
   `.claude/hooks/`; the `/quenching-components` flows minters apply `templates/automation/`.
 
 ## Install discipline

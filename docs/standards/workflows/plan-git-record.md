@@ -286,7 +286,7 @@ The route also decides **what confirms** the merge the record is stamped after:
 
 | Route | When `merge:` is stamped | Why not earlier |
 | --- | --- | --- |
-| local | after the merge command exits 0 | a run that stops in between would record a merge that never happened |
+| local | after the merge command exits 0 and `git branch --merged <base> --list <work>` prints the branch (a squash has only the exit code) | a run that stops in between would record a merge that never happened, and a command can exit 0 with the base unmoved |
 | pull request | after the provider reports the PR merged (`cq git pr merge` does it) | the PR can still stall or be closed, and the record is write-once — stamping early would burn the single write |
 
 A run interrupted between the merge and the stamp leaves a merged branch with no record, which

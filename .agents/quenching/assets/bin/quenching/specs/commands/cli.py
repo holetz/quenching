@@ -344,6 +344,8 @@ def _add_next_and_epic(sub) -> None:
     sp.add_argument("--epic", help="a spec ID: its member specs ready to run now — "
                                    "dependencies done, approved or ready, not blocked")
     sp.add_argument("--limit", type=int, help="with --epic: at most N ready specs")
+    sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
+                    help="with --epic: ready specs to skip")
     sp.add_argument("--autonomous", action="store_true",
                     help="with --epic: also list the members below approved whose dependencies "
                          "are done, as needsDevelop")
@@ -419,7 +421,7 @@ def _add_inspection(sub) -> None:
     add_spec(pad, False)
     pad.add_argument("--name", required=True)
     pad.add_argument("--from", dest="from_path", metavar="PATH",
-                     help="read the text from this file (`-` is stdin, the default)")
+                     help="read the text from this file; `-`, the default, is stdin")
     pad = add_json(asub.add_parser("rm", help="remove one artifact"))
     add_spec(pad, False)
     pad.add_argument("--name", required=True)

@@ -394,9 +394,10 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
 
 
 def cmd_next_epic(args, root: str, out: Emitter) -> int:
-    """`next --epic <id> [--limit N]` — the ready set: dependencies done, member approved or
+    """`next --epic <id> [--limit N] [--offset N]` — the ready set: dependencies done, member approved or
     ready, not blocked. In-flight members first, then the human's priority, then wave order."""
-    from quenching.specs.commands.next import _priority_rank   # next imports this module
+    from quenching.specs.commands.next import _priority_rank   # next and read import this module
+    from quenching.specs.commands.read import _window
     limit = getattr(args, "limit", None)
     if limit is not None and limit < 1:
         return _refuse(out, args, "sp-bad-limit", "--limit takes a positive number")
@@ -413,19 +414,19 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     ready = sorted(d["ready"] + develop, key=lambda i: (
         i["status"] != "in-progress", _priority_rank(i["member"]["frontmatter"].get("priority"))[0],
         i["group"], order[i["label"]]))
-    shown = ready[:limit] if limit else ready
+    shown, page = _window(ready, args)
     rows = [{**_row(i), "executing": i["status"] == "in-progress",
              "needsDevelop": i["status"] == "not-ready",
              "priority": i["member"]["frontmatter"].get("priority") or None} for i in shown]
     left = [i for i in d["items"] if i["status"] != "done"]
     obj = {"ok": True, "spec": info["id"], "level": presentation_level(info),
-           "count": len(rows), "readyTotal": len(ready),
+           "count": len(rows), "readyTotal": len(ready), **page,
            "remaining": len(left), "finished": not left and bool(d["items"]),
            "cycle": d["cycle"], "ready": rows}
     if args.json:
         print(json.dumps(obj, indent=2, ensure_ascii=False))
         return 0
-    if not rows:
+    if not ready:
         print(f"spec {info['id']}: nothing ready — {len(left)} item(s) remaining"
               if left else f"spec {info['id']}: every item is done")
         return 0

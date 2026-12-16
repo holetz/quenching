@@ -34,7 +34,7 @@ when the doc has to exist:
 | Moment | What it catches | Where it lands |
 | --- | --- | --- |
 | **emergent** — right after the branch review | a rule the work *revealed*: a `## Discoveries` line worth a doc, something the branch review surfaced | `done` — the **work branch**, in its own commit, so the rule ships with the code that proved it. `abandoned` — the checkout holding `<base>`, since there is no merge left to carry it there |
-| **distillation** — right after the archive move | the by-products that outlive the spec: a decision still in `## Design`, an understanding, a term, a follow-up | `done` — the **work branch** too, still before the merge. `abandoned` — the same checkout holding `<base>` as the row above |
+| **distillation** — once `## Outcome` is written | the by-products that outlive the spec: a decision still in `## Design`, an understanding, a term, a follow-up | `done` — the **work branch** too, still before the merge. `abandoned` — the same checkout holding `<base>` as the row above |
 
 **Both moments land in the same place: the work branch for `done`, so one merge carries everything;
 the checkout holding `<base>` for `abandoned`, because there is no merge to carry anything at all.**

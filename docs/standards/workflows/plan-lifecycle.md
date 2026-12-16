@@ -1,10 +1,10 @@
 ---
 type: standard
 title: Plan lifecycle contract
-description: The single-folder lifecycle — plans/ plus archive/ — the derived ready stage and the approved record, `conclude` archiving before the merge and what `## Outcome` asserts because of it, the rule that frontmatter records human judgments while the filesystem, git and section presence record everything else, `branch`/`pr`/`merge` split across `execute`-or-`git:branch`, `git:pr:create` and `git:merge` now that `conclude` writes neither of the last two, the append-only archive rule for facts that did not exist at the move — no longer all landing in the same run — and the moment a follow-up becomes a spec — definition parks it as a Discoveries line, close-out mints it
+description: The single-folder lifecycle — plans/ plus archive/ — the derived ready stage and the approved record, `conclude` archiving a `done` spec after its merge and what `## Outcome` asserts before it, the one way back from the archive (a reverted task), the rule that frontmatter records human judgments while the filesystem, git and section presence record everything else, `branch`/`pr`/`merge` split across `execute`-or-`git:branch`, `git:pr:create` and `git:merge` now that `conclude` writes neither of the last two, the append-only archive rule for facts that did not exist at the move, and the moment a follow-up becomes a spec — definition parks it as a Discoveries line, close-out mints it
 resource: quenching/assets/specs/schema.json, quenching/assets/bin/quenching/specs/**, quenching/skills/quenching-specs/**, quenching/skills/quenching-git/references/branch.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md, quenching/references/specs-develop/questions.md
 tags: [workflows, specs, lifecycle, stages, frontmatter, records, discoveries]
-timestamp: 2026-08-25
+timestamp: 2026-12-16
 audience: both
 authority: current
 source: specs-flow-consolidation, move-conclude-merge-last, retire-docs-log, derived-from-the-basename, evaluate-spec-creation-flow, rework-specs-isolate-flow; lineage in ADR 0004
@@ -26,7 +26,7 @@ superseded by this one.
 ## One active folder
 
 A spec spends its whole pre-archive life as an open spec (`specs/<id>.md` on the `quenching`
-branch) and moves exactly once, to `specs/archive/<id>.md`, when it closes; the phase is the
+branch) and moves once, to `specs/archive/<id>.md`, when it closes; the phase is the
 directory, never a frontmatter fact. The capture date is declared as `date:` in the frontmatter and
 never rewritten, and identity is the spec ID ([plan-artifacts.md](plan-artifacts.md) §One spec is
 one document). A card, when configured, closes with the archive.
@@ -37,62 +37,41 @@ one-line captures and fully designed specs (it was never an inbox, only "not bui
 fact the `backlog/ → ready/` `git mv` recorded that no derivation reproduces is *a human said go*,
 and that fact moved into frontmatter as `approved: {date, by}`.
 
-`promote` therefore has one hop, `plans/ → archive/`, and it is the only move a spec ever makes.
+`promote` therefore has one hop, `plans/ → archive/`, and one way back: `/quenching-git revert` of a
+task of an archived spec reopens the task and runs `cq specs promote <id> --to plans`, because no
+queue lists a task still open in the archive. `outcome`, `merge` and `pr` survive that return, so
+`reconcile` can archive the spec again once the task is checked, before the redone work is merged.
+
 Archiving as `done` refuses while `- [ ]` boxes remain (`--force` overrides); `abandoned` is
 always allowed, because open tasks are what closing out unbuilt work looks like.
 
-### `conclude` archives before the merge, and `## Outcome` asserts only what it delivered
+### A `done` spec is archived after its merge, and `## Outcome` asserts only what it delivered
 
-`/quenching-specs conclude` promotes to `archive/` — the one hop above — **before** any merge
-happens, not after. `## Outcome` is drafted and written at that same gate, so what it can honestly
-assert is bounded by what is true at that moment: for `done`, that the branch was **reviewed**,
-the emergent `/docs/` was **written**, the spec was **distilled**, and the pre-merge gate ran
-**green** — never that the work is merged, live on the base, or that a PR exists, because none of
-those are decided yet. The merge itself, and any PR, are facts of the git host from here on:
-`git log` on the base once it lands, `gh pr view` while it is open. A reader who needs to know
-whether an archived `done` spec actually reached the base reads git, the same way `cq specs next
---front` already reads git rather than a record to answer "is this spec in flight" — `## Outcome`
-was never the place that question was answered from.
+`/quenching-specs conclude` writes `## Outcome` before the PR or the merge and archives only after
+it, through `cq specs reconcile`; the gate and its evidence are
+[plan-git-record.md](plan-git-record.md) §A `done` spec is archived after its merge, never before.
+`abandoned` has no merge to wait for and is archived in the same run.
 
-<!-- rationale -->
-
-This is a deliberate narrowing from what `## Outcome` used to assert, and the trade it makes is
-named in [plan-git-record.md](plan-git-record.md) §What `conclude` hands off: nothing is lost,
-because the merge strategy and the PR — when a run for either happens — still land in `merge:`
-and `pr:`, readable off the very same archived spec once those records exist. `## Outcome` narrates
-the run that closed the spec; the two records narrate whatever ran after it.
+So what a `done` `## Outcome` can honestly assert is bounded by what is true when it is written:
+that the branch was **reviewed** and the emergent `/docs/` was **written** — never that the work is
+merged, live on the base, or that a PR exists. Those are the `merge:` and `pr:` records' to say, and
+the git host's.
 
 ### The archive is append-only, for facts that did not exist at the move
 
 `archive/` is history, and nothing revises it. The one thing that may be added is a fact that
 **came into being after the move** — which is not a revision of what the spec claimed, but a
-record of what happened to it. There are exactly three, and — unlike before `conclude` stopped
-short of the merge — they no longer share one writer or one run: the distillation line is
-`/quenching-specs conclude`'s own, made in the same run as the archive move; `merge:` and `pr:` are
-made later, by whichever of `/quenching-git merge` / `/quenching-git pr-create` the human runs next,
-onto the spec that command's own invocation names. All three still land only onto the spec being
-touched:
+record of what happened to it. The current order leaves none: the distillation's lines, `pr:` and
+`merge:` are all written before the archive. The rule stays for a spec archived earlier than its
+merge, by an older version, whose `merge:` or `pr:` is still missing.
 
-| Append | Written by | Why it cannot be written earlier |
-| --- | --- | --- |
-| the distillation's one line per minted doc, appended to `## Outcome` | `conclude`, same run as the archive move | `## Outcome` is drafted at the archive gate, before the distillation pass knows what it minted; the paths do not exist until the harvest runs |
-| `pr: {number, url, date}`, when a PR was opened | `git:pr:create`, a later, separate run | the number does not exist until `gh pr create` returns, which is after the archive move by construction. It is not `merge.pr` restated: the PR route stops at the open PR, so `merge` is not stamped until a later merge decision and this is the spec's only record of the PR — the fact would otherwise have no home anywhere |
-| `merge: {strategy, subject, pr}` | `git:merge`, a later, separate run | the subject names a merge commit that does not exist yet, and — when a PR came first — `pr` names a pull request that does not exist until it is opened; it is stamped after the merge is confirmed, in the spec store and never on the base |
-
-The shape of the test is what generalizes, not the count: an append is permitted only when the
-fact is **unavailable at promote time and unwritable anywhere else** — not that it lands in the
-same run as the promote. The distillation line qualifies on the second clause too — `/docs/log.md`
-used to carry that provenance, and with the log retired the archived spec is the only honest home
-left for "this doc came from this spec".
+An append is permitted only when the fact was **unavailable at promote time and unwritable anywhere
+else**. A spec reopened by a revert leaves the archive first, so the rule does not bind it.
 
 **A further exception is argued for, never assumed from the ones already here.** Precedents are how
 a bounded rule becomes an unbounded one; if a future run wants to write into `archive/`, the case is
-that the fact meets both clauses, not that the archive was already written to before. The `pr:`
-row is what that demand looks like when it is met: it was added by a spec that had to show the
-number is unavailable at promote time *and* that no other record could hold it, rather than
-pointing at the row above it. A spec other
-than the one being closed is never touched, and a spec archived by an earlier run is never
-revisited.
+that the fact meets both clauses, not that the archive was already written to before. A spec other
+than the one being closed is never touched.
 
 ## Frontmatter records human judgments; everything else is derived
 
@@ -160,11 +139,9 @@ record:
 <!-- rationale -->
 
 Read top to bottom, the table order is the order the table's own writers touch a spec still open —
-ranked, interrogated, approved, isolated (or explicitly not), reviewed, closed — but `pr:` and
-`merge:` no longer narrate a step *inside* that sequence. Both land later, in a separate run of
-`git:pr:create`/`git:merge` the human chooses on their own word, onto a spec `conclude` already
-archived; "PR opened" and "merged" are true facts about the spec's life, just no longer facts this
-table's own row order places before "closed". **Not** "built" —
+ranked, interrogated, approved, isolated (or explicitly not), reviewed, merged, closed — except
+`pr:`, opened after the review. `pr:` and `merge:` are written by `git:pr:create` and `git:merge`, separate runs the human chooses
+on their own word, and a local merge carries no `pr:` at all. **Not** "built" —
 `branch` narrates which work ref was resolved, taken (a worktree or a branch cut) or declined
 (`work` equal to `base`), never that the work finished; "built" is the derived stage `executing`
 (`stages.derived`, keyed off task state or a filled `## Handoff`), which a spec built in place
