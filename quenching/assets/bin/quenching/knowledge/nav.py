@@ -137,15 +137,11 @@ def build_nav(bundle_root: str) -> list:
     return nav
 
 
-def _fallback_title(section_rel: str) -> str:
-    return section_rel.split("/")[-1].replace("-", " ").title()
-
-
 def _title_for(bundle_root: str, section_rel: str, kept: dict[str, str]) -> str:
     if section_rel in kept:
         return kept[section_rel]
-    return derive_title(_read(os.path.join(bundle_root, section_rel, "index.md")),
-                        _fallback_title(section_rel))
+    fallback = section_rel.split("/")[-1].replace("-", " ").title()
+    return derive_title(_read(os.path.join(bundle_root, section_rel, "index.md")), fallback)
 
 
 def _toml_str(value: str) -> str:
@@ -224,9 +220,9 @@ class _ExistingNav:
         if into.setdefault(key, (title, line))[0] != title:
             self.lost.add(line)
 
-    def _items(self) -> tuple[str, bool]:
-        """Read up to the closing `]`; return the folder the entries share ("" when none) and
-        whether an `index.md` opens the list and so names it."""
+    def _items(self) -> str:
+        """Read up to the closing `]`; return the folder of the `index.md` that opens the list,
+        else the one every entry shares, else ""."""
         folders: list[str] = []
         opens_with_index = False
         while True:
@@ -247,9 +243,7 @@ class _ExistingNav:
             if not folders and found:
                 opens_with_index = posixpath.basename(found[0]) == "index.md"
             folders += [posixpath.dirname(path) for path in found]
-        if opens_with_index:
-            return folders[0], True
-        return (folders[0] if len(set(folders)) == 1 else ""), False
+        return folders[0] if opens_with_index or len(set(folders)) == 1 else ""
 
     def _table(self) -> list[str]:
         """Read up to the closing `}`; return the paths its entries stand for."""
@@ -262,10 +256,10 @@ class _ExistingNav:
             if (kind, value) in (("punct", "="), ("punct", ",")):
                 continue
             if (kind, value) == ("punct", "["):
-                folder, named = self._items()
+                folder = self._items()
                 if not folder:
                     self.lost.add(title_line)
-                elif named or title != _fallback_title(folder):
+                else:
                     self._keep(self.sections, folder, title, title_line)
                 found.append(folder)
             elif kind == "string" and self._tokens[self._at - 2][:2] == ("punct", "="):

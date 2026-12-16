@@ -146,6 +146,23 @@ class NavVerbKeepsHandWrittenTextTests(unittest.TestCase):
         code, payload = self.run_nav("--write")
         self.assertEqual((code, payload["dropped"]), (0, ["Vision"]))
 
+    def test_a_folder_named_title_is_kept_when_the_section_index_says_otherwise(self) -> None:
+        nav = self.written('[project]\nnav = [\n  { "How To" = [ "how-to/boleto.md" ] },\n]\n')
+        self.assertEqual(list(nav[1]), ["How To"])
+
+    def test_a_folder_named_title_of_a_removed_folder_is_reported_in_text_and_json(self) -> None:
+        config = '[project]\nnav = [\n  { "Runbooks" = [ "how-to/runbooks/a.md" ] },\n]\n'
+        for mode, code in (("--check", 1), ("--write", 0)):
+            with self.subTest(mode=mode):
+                self.config.write_text(config, encoding="utf-8")
+                exit_code, payload = self.run_nav(mode)
+                self.assertEqual((exit_code, payload["dropped"]), (code, ["Runbooks"]))
+                self.config.write_text(config, encoding="utf-8")
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    knowledge_cli.main(["nav", "--root", str(self.root), mode])
+                self.assertIn("Runbooks", out.getvalue())
+
     def test_an_absent_nav_is_a_finding_and_write_inserts_it(self) -> None:
         config = ('[project] # site\n  site_name = "Docs"\n\n[project.theme]\n  nav = [ "other" ]\n')
         self.config.write_text(config, encoding="utf-8")
