@@ -190,6 +190,10 @@ class MergeByRebase(Recipe):
         self.assertEqual("", self.proof())
         # A rerun before the conflict is resolved is refused, and the open rebase survives it.
         self.assertNotEqual(0, self.acquire().returncode)
+        # The declared limit: the refused run leaves one slot more, clean and unlocked.
+        extra = [path for path, lock in self.slots().items() if path != slot and not lock]
+        self.assertEqual(1, len(extra))
+        self.assertEqual("", self.git("status", "--short", cwd=extra[0]))
         self.assertIn("rebase in progress", self.git("status", cwd=slot))
         self.write("w", "both\n", cwd=slot)
         self.git("add", "w", cwd=slot)
@@ -204,6 +208,11 @@ class MergeByRebase(Recipe):
             got = self.line(command)
             self.assertEqual(0, got.returncode, got.stderr)
         self.assertEqual("work", self.proof())
+        self.git("switch", "-q", "-c", "next")
+        self.git("switch", "-q", "main")
+        taken = self.line(shlex.join([sys.executable, str(CQ), "git", "worktree", "acquire",
+                                      "--branch", "next", "--base", "main", "--json"]))
+        self.assertEqual(extra, [json.loads(taken.stdout)["path"]])
         self.assertEqual(0, self.release(slot).returncode)
         self.assertEqual("locked quenching: available", self.slots()[slot])
 

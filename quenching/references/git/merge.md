@@ -76,6 +76,9 @@ A conflict leaves the rebase open in that worktree, and a slot stays held: name 
 `/quenching-git conflict-resolve`, then run the merge again. The new run finds the branch in that
 worktree and takes no second slot.
 
+Known limit: a merge run again while that rebase is still open is refused, and the refusal can leave
+one more free slot behind, clean and without its lock. `worktree_acquire` takes it like any free slot.
+
 ### When there is no merge commit to name
 
 <!-- rules -->
