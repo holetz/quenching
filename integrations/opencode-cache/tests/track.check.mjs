@@ -51,6 +51,12 @@ ok(clearReset(compacted).resetBy === undefined, "the next reply clears the reset
 
 // implicit cache: reduced band, no countdown, no light that can expire
 ok(explicitCache({ id: "claude-opus-5-5", providerID: "anthropic" }) && !explicitCache({ id: "gpt-5", providerID: "openai" }), "only Claude routes have breakpoints")
+for (const id of ["opus", "sonnet", "haiku", "fable", "claude-sonnet-4-6"]) ok(explicitCache({ id, providerID: "claude-agent" }), `claude-agent/${id} is Claude`)
+ok(explicitCache({ id: "opus-5-5", providerID: "gateway" }) && !explicitCache({ id: "octopus", providerID: "gateway" }), "the family names Claude, as a whole word")
+const step = (id) => explicitCache({ id, providerID: "gateway", fromStep: true })
+for (const id of ["gpt-5", "openai/o3", "gpt-5-codex", "google/gemini-3-pro", "logs.riscos-deepseek-v4-1-flash"]) ok(!step(id), `a step on ${id}: implicit`)
+ok(step("opus") && step("team-model"), "a step on Claude, or on a name nobody knows, keeps the countdown")
+ok(!explicitCache({ id: "team-model", providerID: "gateway" }), "a picked model with an unknown name stays implicit")
 const reduced = view(first, 500 * MIN, DEFAULTS, W, priceOf, true)
 ok(reduced.implicit && reduced.light === "none" && reduced.tone === undefined && !reduced.shouldPopup && !/min|left|expired/i.test(reduced.text), "implicit: size and cost, never expired")
 ok(reduced.text.startsWith("ℹ️"), "implicit: the reduced mark")
