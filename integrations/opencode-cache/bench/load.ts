@@ -3,7 +3,7 @@
  * leituras do painel e um handoff, com um `cq` falso de latência. Falha (exit 1) quando o plugin
  * bloqueia o laço de eventos por mais de 50 ms, quando um hook devolve uma promessa, quando passa de
  * dois `cq` ao mesmo tempo, quando o estado de uma sessão sai errado ou quando a banda mostra uma
- * janela de contexto que não é a do modelo em uso ou um custo, uma cor
+ * janela de contexto que não é a do modelo em uso, uma contagem que não é a do seu cache ou um custo, uma cor
  * ou um aviso diferente do que ela mostrava antes de ler a lista de modelos.
  *
  *   npm run bench
@@ -154,8 +154,8 @@ async function host(model: unknown, kept = new Map<string, unknown>()) {
   const send = (type: string, data: object) => { pending.push({ type, data }); ring?.() }
   return {
     send, kept, rpc, stop: stop as () => void, changes: () => changed,
-    step: async (id: string, size = 50_000, native?: unknown) => {
-      send("session.step.started", { sessionID: "ses_w", model: { id, providerID: "fake", variant: "default" } })
+    step: async (id: string, size = 50_000, native?: unknown, providerID = "fake") => {
+      send("session.step.started", { sessionID: "ses_w", model: { id, providerID, variant: "default" } })
       await pause(5)
       send("session.step.ended", { sessionID: "ses_w", native, tokens: { input: size, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } })
       await pause()
@@ -297,6 +297,35 @@ const hides = (band: { text: string; short: string }, message: string) =>
     const seen = await run(id, size, minutes)
     check(JSON.stringify(seen) === JSON.stringify(BASE[key]), `${id} (${key}) difere de 9381bfbd6: ${JSON.stringify(seen)}`)
   }
+
+  // Sem modelo escolhido, o passo diz se há contagem e nunca traz custo: as faixas são as já gravadas
+  // para um modelo sem preço, com contagem (Claude ou nome desconhecido) ou reduzida (cache implícito).
+  const STEPS: [string, string[]][] = [
+    ["claude fora da tabela", ["claude-agent/opus", "claude-agent/sonnet", "claude-agent/fable", "anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5", "gateway/modelo-da-equipe"]],
+    ["gpt", ["openai/gpt-5", "google/gemini-3-pro", "gateway/team-deepseek-v4-1-flash"]],
+  ]
+  for (const [group, refs] of STEPS) for (const ref of refs) for (const size of [50_000, 150_000, 290_000]) for (const minutes of [60, 5]) {
+    const [providerID, id] = ref.split("/") as [string, string]
+    const kept = new Map<string, unknown>()
+    const h = await host({ list }, kept)
+    await h.step(id, size, ttl(minutes), providerID)
+    const key = `${group} ${size / 1000}K ${minutes}min`
+    const lates = [0, minutes - 4.5, minutes + 1]
+    const seen: string[] = []
+    for (const late of lates) seen.push(await at(h, late))
+    h.stop()
+    check(JSON.stringify(seen) === JSON.stringify(BASE[key]!.slice(1)), `passo em ${ref} (${key}): ${JSON.stringify(seen)}`)
+    const again = await host({ list }, kept)
+    check((await at(again, minutes + 1)) === seen[2], `passo em ${ref} (${key}): igual depois de reiniciar`)
+    again.stop()
+  }
+  // escolher `opus` de claude-agent não apaga mais a contagem
+  const h = await host({ list })
+  h.send("session.model.selected", { sessionID: "ses_w", model: { id: "opus", providerID: "claude-agent" } })
+  await h.step("opus", 150_000, ttl(60), "claude-agent")
+  const key = "claude fora da tabela 150K 60min"
+  for (const [late, index] of [[0, 1], [55.5, 2], [61, 3]] as const) check((await at(h, late)) === BASE[key]![index], `opus escolhido, ${late} min: ${await at(h, late)}`)
+  h.stop()
 }
 
 // ── 7. o fim ─────────────────────────────────────────────────────────────────
