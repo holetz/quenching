@@ -219,6 +219,41 @@ class DeliveryResults(unittest.TestCase):
             with self.subTest(steps):
                 self.assertEqual("error", self._job_findings(checkout + steps)["delivery-setup-missing"])
 
+    def test_a_runtime_inside_a_quoted_command_still_needs_setup(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        flagged = (
+            ('"echo hi && npm ci"', 'echo hi && npm ci'),
+            ("'cd web && pytest -q'", 'cd web && pytest -q'),
+            ('bash -c "cd x && npm ci"', 'bash -c "cd x && npm ci"'),
+            ("sh -ec 'cd x; npm ci'", "sh -ec 'cd x; npm ci'"),
+            ('"echo \\"a\\" && npm ci"', 'echo "a" && npm ci'),
+            ("'echo ''a b'' && npm ci'", "echo 'a b' && npm ci"),
+        )
+        for quoted, bare in flagged:
+            with self.subTest(quoted):
+                self.assertEqual("error", self._job_findings(
+                    checkout + "      - run: " + quoted + "\n")["delivery-setup-missing"])
+                self.assertEqual("error", self._job_findings(
+                    checkout + "      - run: " + bare + "\n")["delivery-setup-missing"])
+        payload, _ = self._run({".github/workflows/ci.yml": (
+            "on: push\njobs:\n  job:\n    steps:\n" + checkout + "      - run: \"echo hi && npm ci\"\n")})
+        self.assertEqual(["echo hi && npm ci"],
+                         payload["inventory"]["workflows"][0]["jobDetails"][0]["commands"])
+
+    def test_quoted_prose_and_shell_quotes_do_not_become_a_runtime(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        quiet = (
+            "\"echo 'npm ci'\"", "'echo \"a && npm ci\"'", "echo 'a; npm ci'", 'echo "npm ci; pytest"',
+            "bash -c 'echo npm ci'", 'sh -c "echo hi; echo bye"', "bash scripts/x.sh",
+            '"echo hi"', "bash -c",
+        )
+        for command in quiet:
+            with self.subTest(command):
+                self.assertNotIn("delivery-setup-missing", self._job_findings(
+                    checkout + "      - run: " + command + "\n"))
+        block = checkout + "      - run: |\n          'echo a; npm ci'\n"
+        self.assertNotIn("delivery-setup-missing", self._job_findings(block))
+
     def test_absent_is_explicit_not_applicable(self):
         payload, code = self._run({})
         self.assertEqual(0, code)

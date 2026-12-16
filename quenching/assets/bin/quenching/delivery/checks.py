@@ -78,13 +78,34 @@ def _parts(commands: tuple[str, ...]) -> list[str]:
     return [part for command in _logical(commands) for part in _split(command)]
 
 
+def _shell_c_parts(part: str) -> list[str]:
+    """The command parts inside the argument of ``bash -c`` / ``sh -c`` (``-ec`` and ``-lc`` too)."""
+    try:
+        words = shlex.split(part)
+    except ValueError:
+        return []
+    while words and re.match(r"^\w+=", words[0]):
+        words.pop(0)
+    if not words or words[0].rsplit("/", 1)[-1] not in ("bash", "sh", "zsh"):
+        return []
+    for index, word in enumerate(words[1:], 1):
+        if re.fullmatch(r"-[a-z]*c[a-z]*", word) and index + 1 < len(words):
+            return _split(words[index + 1])
+        if not word.startswith("-"):
+            break
+    return []
+
+
 def _runtime_words(commands: tuple[str, ...]) -> list[list[str]]:
     """The words of every command part whose first word is a language runtime or its package tool."""
     found: list[list[str]] = []
-    for part in _parts(commands):
+    pending = _parts(commands)
+    while pending:
+        part = pending.pop()
         words = [word for word in part.split() if not re.match(r"^\w+=", word)]
         if words and words[0].rsplit("/", 1)[-1] in _RUNTIME_COMMANDS:
             found.append(words)
+        pending.extend(_shell_c_parts(part))
     return found
 
 

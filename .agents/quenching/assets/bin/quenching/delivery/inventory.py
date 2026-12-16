@@ -1,6 +1,7 @@
 """Build the delivery front's static workflow inventory."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -236,6 +237,26 @@ def _download_dirs(lines: list[str]) -> tuple[str, ...]:
     return tuple(sorted(set(found)))
 
 
+def _unquote_scalar(value: str) -> str:
+    """The command a quoted inline YAML scalar holds; the shell never sees the scalar's own quotes.
+
+    Only a value that opens and closes with the same quote is a quoted scalar, and only when no bare
+    quote of that kind sits inside it; anything else (a plain scalar with shell quotes) is untouched.
+    """
+    if len(value) < 2 or value[0] != value[-1] or value[0] not in "'\"":
+        return value
+    inner = value[1:-1]
+    if value[0] == "'":
+        return inner.replace("''", "'") if "'" not in inner.replace("''", "") else value
+    if re.search(r'(?<!\\)(?:\\\\)*"', inner):
+        return value
+    try:
+        loaded = json.loads(value)
+    except ValueError:
+        return inner.replace('\\"', '"')
+    return loaded if isinstance(loaded, str) else value
+
+
 def _job(lines: list[str], name: str, kind: str) -> Job:
     actions = tuple(sorted(set(match.group(1) for line in lines
                                 if (match := re.search(r"\buses:\s*([^\s#]+)", line)))))
@@ -261,7 +282,7 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
             if re.fullmatch(r"[|>](?:[1-9][+-]?|[+-][1-9]?)?", value):
                 scalar_indent = key_indent
             elif value:
-                commands.append(value)
+                commands.append(_unquote_scalar(value))
             elif re.match(r"^\s*script:", line):
                 script_indent = key_indent
             continue
