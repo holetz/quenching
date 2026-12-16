@@ -87,8 +87,10 @@ never taken. At the ceiling it refuses `git-worktree-slots-full` and names every
 `waitMinutes`), and on `git-worktree-slots-timeout` (`needsHuman: true`) **stop and tell the human
 the limit was reached** — never fall back to a one-off worktree or a branch. A fetch that fails
 during the wait costs that lap only and a slot is never handed over on an older base; a wait that
-ends with the network still out exits `git-worktree-fetch-failed` (`needsHuman: true`, `lastError`),
-which means no network, not a full pool: tell the human that instead. The payload's `path`
+ends with the fetch still failing exits `git-worktree-fetch-failed` (`needsHuman: true`,
+`lastError`), not a full pool: quote `lastError` to the human, never a cause it does not name.
+`git-worktree-base-missing` exits at once, waiting or not: the remote answered and has no such
+base, so ask the human for the right one. The payload's `path`
 is the worktree from here on. `add` (`--path <path>` instead of a slot) cuts a one-off worktree
 only when the human asks for one by path.
 With an ID from step 2, pass `--spec`: the verb refuses (exit 2, nothing cut) a spec that does not

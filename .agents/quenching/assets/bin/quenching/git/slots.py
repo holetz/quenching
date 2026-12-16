@@ -232,7 +232,10 @@ def eol_drift(path: str, sample: int = EOL_SAMPLE) -> dict | None:
 
 def _fetch_base(cwd: str, remote: str, base: str) -> tuple[str | None, str, dict | None]:
     """`(sha, label, refusal)` of the base to switch from: the fetched remote base, or the local
-    one when the remote does not exist."""
+    one when the remote does not exist. A failed fetch asks the remote whether the base is still
+    there: only `ls-remote --exit-code`'s exit 2 — the remote answered, without the ref — proves it
+    gone (`git-worktree-base-missing`), in any git language; any other answer stays a fetch
+    failure, which `acquire --wait` waits out."""
     has_remote = remote_probe(cwd, remote)
     if has_remote is None:
         return None, "", {"code": "git-worktree-remote-unreadable",
@@ -247,6 +250,13 @@ def _fetch_base(cwd: str, remote: str, base: str) -> tuple[str | None, str, dict
             if code == 0 or not (".lock" in err or "bad object worktrees/" in err):
                 break
             time.sleep(0.2 * (attempt + 1))
+        # A fetch that timed out (124) is not asked again: the second call would hang as long.
+        if code not in (0, 124) and _git_run(cwd, *SAFE, "ls-remote", "--exit-code", "--heads",
+                                             "--", remote, f"refs/heads/{base}")[0] == 2:
+            return None, "", {"code": "git-worktree-base-missing", "base": base,
+                              "needsHuman": True,
+                              "message": f"{remote} answered and has no branch {base} (deleted, "
+                                         f"renamed or never pushed): {err.strip()}"}
         if code != 0:
             return None, "", {"code": "git-worktree-fetch-failed",
                               "message": f"git fetch {remote} {base} failed: {err.strip()}"}
@@ -573,8 +583,9 @@ def acquire(args) -> int:
         return refuse({"code": "git-worktree-fetch-failed", "max": cap["max"],
                        "holders": _holders(survey(cwd)), "needsHuman": True,
                        "lastError": last_error["message"],
-                       "message": "the wait timed out with no network: the base could not be "
-                                  "fetched, so no slot was taken (not a full pool); last error: "
+                       "message": "the wait timed out and the base could not be fetched, so no "
+                                  "slot was taken (network, access or remote, not a full pool); "
+                                  "last error: "
                                   + last_error["message"]}, args.json)
     if slot is None:
         code = "git-worktree-slots-timeout" if wait else "git-worktree-slots-full"
