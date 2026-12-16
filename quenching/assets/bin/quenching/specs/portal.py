@@ -81,7 +81,7 @@ from quenching.specs.parse.sections import ready_report, section_state, section_
 from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
 from quenching.specs.portal_settings import settings_payload, write_payload
-from quenching.specs.parse.tasks import task_progress
+from quenching.specs.parse.tasks import malformed_field, malformed_lines, spec_progress
 from quenching.specs.schema import canonical_headings
 
 TOKEN_HEADER = "X-Quenching-Token"
@@ -509,7 +509,7 @@ class Portal:
     def _stage(info: dict) -> str:
         if info["phase"] == "archive":
             return "archived"
-        if task_progress(info["tasks"])[1] > 0:
+        if spec_progress(info)[1] > 0 or info.get("malformed"):
             return "blocked"
         if info["frontmatter"].get("reviewed"):
             return "review"
@@ -518,7 +518,7 @@ class Portal:
 
     def _row(self, info: dict) -> dict:
         fm = info["frontmatter"]
-        checked, blocked, total = task_progress(info["tasks"])
+        checked, blocked, total = spec_progress(info)
         tags = fm.get("tags") or []
         locator = str(info.get("path") or "")
         card = fm.get("card") or fm.get("issue") or (locator if locator.startswith("http") else "")
@@ -554,7 +554,8 @@ class Portal:
         ready = ready_report(info) if info["phase"] == "plans" else None
         row = next(r for r in snap["rows"] if str(r["id"]) == spec_id)
         return _json(200, {"ok": True, "fetchedAt": snap["at"], "spec": row,
-                           "sections": sections, "tasks": tasks, "records": records,
+                           "sections": sections, "tasks": tasks, **malformed_field(info),
+                           "records": records,
                            "timeline": timeline, "ready": ready,
                            "executeCommand": f"/quenching-specs execute {info['id']}"})
 
@@ -575,11 +576,16 @@ class Portal:
                         "snippet": " ".join(text[lo:at + 90].split()) if at >= 0 else ""})
         return _json(200, {"ok": True, "query": q, "count": len(out), "results": out[:100]})
 
+    @staticmethod
+    def _is_epic(info: dict) -> bool:
+        """A member was read, or a malformed line names one: such an epic is shown, never hidden."""
+        return bool(parse_items(info)) or any("spec:" in t["text"] for t in info.get("malformed") or [])
+
     def _epics(self, snap: dict) -> dict:
         """Composition progress — every spec whose `## Tasks` names a member. The route keeps
         its historical name; the derivation no longer reads `workItemType: epic` or a `parent:`
         back-reference."""
-        epics = [i for i in snap["infos"].values() if parse_items(i)]
+        epics = [i for i in snap["infos"].values() if self._is_epic(i)]
         members, unreadable = self._members(snap, epics)
         rows = []
         for e in epics:
@@ -592,7 +598,8 @@ class Portal:
                          "children": [{"id": i["spec"], "title": i["title"],
                                        "stage": i["status"]} for i in derived["items"]],
                          "done": sum(1 for i in derived["items"] if i["status"] == "done"),
-                         "total": len(derived["items"])})
+                         "total": len(derived["items"]) + len(e.get("malformed") or []),
+                         **malformed_field(e)})
         return {"supported": bool(epics), "epics": rows}
 
     def _schedule(self, snap: dict) -> dict:
@@ -617,12 +624,13 @@ class Portal:
 
     def _human(self, snap: dict) -> dict:
         """What waits for the human, read from the snapshot alone: open members of the epics
-        titled `HUMAN_EPIC_MARK`, specs with a blocked task, and ready specs nobody approved."""
+        titled `HUMAN_EPIC_MARK`, specs with a blocked task or a malformed task
+        line, and ready specs nobody approved."""
         infos = snap["infos"]
         rows = {str(r["id"]): r for r in snap["rows"]}
         epics = [e for e in infos.values()
                  if HUMAN_EPIC_MARK in str(e["frontmatter"].get("title") or "").lower()
-                 and parse_items(e)
+                 and self._is_epic(e)
                  and e["phase"] != "archive"]
         members, unreadable = self._members(snap, epics)
         epic_members, seen = [], set()
@@ -652,6 +660,7 @@ class Portal:
                 continue
             reasons = [{"task": t.get("id"), "reason": t.get("reason") or ""}
                        for t in info["tasks"] if t.get("blocked")]
+            reasons += [{"task": None, "reason": line} for line in malformed_lines(info)]
             if reasons:
                 blocked.append({"id": info["id"], "title": row["title"], "stage": row["stage"],
                                 "reasons": reasons})

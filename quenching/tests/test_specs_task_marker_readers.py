@@ -7,6 +7,8 @@ import contextlib
 import importlib
 import io
 import json
+import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +16,9 @@ from unittest.mock import patch
 import _paths  # noqa: F401  — must precede the `quenching` import
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.output import Emitter
+from quenching.specs.portal import Portal
+from test_portal_ui_next import NODE, read
+from test_specs_portal import AUTH, PORT, TOKEN
 from test_specs_promote_gate import _document
 
 MODULES = {name: importlib.import_module(f"quenching.specs.commands.{name}")
@@ -179,6 +184,55 @@ class TheOtherVerbs(_Readers):
         self.assertEqual((code, obj["target"]["items"]), (0, 2), obj)
         self.assertIn("* [ ] S2 Two", obj["target"]["malformedTasks"][0]["text"])
         self.assertIn("* [ ] S2 Two", self.call(MODULES["forecast"].cmd_forecast, as_json=False, **kw)[1])
+
+
+class ThePortal(_Readers):
+    def get(self, route):
+        backends = importlib.import_module("quenching.specs.portal")
+        with patch.object(backends, "open_backend", return_value=(self.backend, None)):
+            status, _, body = Portal(self.root, TOKEN, False, "127.0.0.1", PORT).handle(
+                "GET", f"/api/{route}", AUTH)
+        self.assertEqual(status, 200, body)
+        return json.loads(body)
+
+    def test_the_board_the_detail_and_the_human_queue_show_the_line(self):
+        sid = self.spec(HALF)
+        row = self.get("specs")["specs"][0]
+        self.assertEqual((row["stage"], row["progress"]["checked"], row["progress"]["total"]),
+                         ("blocked", 1, 2))
+        self.assertEqual(self.get(f"specs/{sid}")["malformedTasks"][0]["text"], BAD)
+        human = self.get("human")
+        self.assertEqual((human["count"], human["blocked"][0]["id"]), (1, sid))
+        self.assertIn(BAD, human["blocked"][0]["reasons"][0]["reason"])
+
+    def test_the_epic_shows_the_line_even_when_no_member_was_read(self):
+        done = self.spec(DONE, "archive", "outcome: done\n")
+        line = "* [ ] S2 Two — spec: #9"
+        for tasks, want in ((f"- [ ] S1 One — spec: #{done}\n{line}\n", (1, 2)), (f"{line}\n", (0, 1))):
+            with self.subTest(tasks):
+                epic = self.spec(tasks, fm="title: Decidir com o humano\n")
+                got = next(e for e in self.get("epics")["epics"] if e["id"] == epic)
+                self.assertEqual((got["done"], got["total"]), want)
+                self.assertEqual(got["malformedTasks"][0]["text"], line)
+
+    def test_a_clean_or_archived_spec_gains_no_field(self):
+        clean, old = self.spec(DONE), self.spec(HALF, "archive", "outcome: done\n")
+        for sid in (clean, old):
+            self.assertNotIn("malformedTasks", self.get(f"specs/{sid}"))
+        self.assertEqual(self.get("human")["blocked"], [])
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_page_draws_each_line_and_nothing_without_one(self):
+        js = read("ui.js")
+        fn = re.search(r"  function malformed\(lines\) \{.*?\n  \}\n", js, re.S).group(0)
+        script = ("const h=(t,a,...k)=>k.flat().join(' ');" + fn + "console.log(JSON.stringify(["
+                  "malformed(undefined),malformed([]),malformed([{line:7,text:'* [ ] x'}])]));")
+        out = json.loads(subprocess.run([NODE, "-e", script], capture_output=True, text=True,
+                                        check=True, timeout=30).stdout)
+        self.assertEqual(out[:2], [None, None])
+        self.assertIn("linha 7: * [ ] x", out[2])
+        self.assertIn("malformed(r.malformedTasks)", js)
+        self.assertIn("malformed(e.malformedTasks)", js)
 
 
 if __name__ == "__main__":
