@@ -514,8 +514,6 @@
 
     ".agents/quenching/assets/bin/quenching/specs/parse/handoff.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/specs/parse/record_source.py": "source",
-
     ".agents/quenching/assets/bin/quenching/specs/parse/records.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/refs.py": "source",
