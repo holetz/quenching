@@ -100,9 +100,12 @@ on another tree passes `root`, a multi-section write passes `sections` to
 other than `by=human` passes `by`. `cq components lint` holds the form with `sk-cq-cli-citation` and `sk-mcp-unknown-tool` over
 the bodies `components/mcp_citations.py`'s `ENFORCED` names: every `quenching-*` skill and every
 shared reference, and the flow agents under `quenching/agents/`; an agent's `tools:` grants no raw `git`
-or `gh` for a verb a tool covers. An argument named twice in one call is `sk-mcp-unknown-tool`. A
-marker that claims `no MCP tool` exempts nothing: the catalog answers that. `align/tool-resolution.md`
-may spell the CLI, but a call there that names its `verb` is checked like any other.
+or `gh` for a verb a tool covers. Three checks run only on
+quenching's own source, never on a target, whose agents and references the user writes: an argument
+named twice in one call is `sk-mcp-unknown-tool` (a call that spans more than 40 lines is not
+checked); a marker that says only `no MCP tool`, or `no MCP tool for <thing>`, exempts nothing,
+because the catalog answers that, while a narrower reason (`no MCP tool publishes --table`) stands;
+and a call in `align/tool-resolution.md` that names its `verb` is checked like any other.
 
 | Class | Meaning | MCP annotation |
 | --- | --- | --- |

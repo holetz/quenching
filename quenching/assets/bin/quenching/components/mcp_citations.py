@@ -8,8 +8,11 @@ bodies `ENFORCED` names:
   `EXCEPTIONS` entry of `mcp/coverage.py`, or one no row publishes — is the CLI's by right.
 * `sk-mcp-unknown-tool` — a `<pillar>_<…>(` citation that is no call of the published catalog: the
   tool is one `<pillar>_<class>` (`read`, `write`, `external`) and its first argument names the verb,
-  `git_read(verb="state", …)`. A bare per-verb name (`git_state(`) is refused with the form to cite,
-  and so is a call that names one argument twice.
+  `git_read(verb="state", …)`. A bare per-verb name (`git_state(`) is refused with the form to cite.
+
+quenching's own source (`source=True`) is held to three more: a call that names one argument twice, a
+false `cli: no MCP tool` marker, and a verb of another class in `CLI_HOMES`. A target is not: its
+`agents/` and `references/` are the user's, and what the deploy installs was checked at the source.
 
 `ENFORCED` is a ratchet: every quenching skill, every shared reference and every flow agent under
 `agents/` is held to it, and the tuple stays as the one place a new body class would be added.
@@ -27,15 +30,18 @@ from quenching.mcp import catalog, coverage
 # through its `skills/quenching-` folder, and a target's own skill never is.
 ENFORCED = ("skills/quenching-", "references/", "agents/")
 
-# The one body whose job is to spell the CLI: the fallback of the convention itself. A call that
-# names its `verb` is still checked there; a bare name is its counter-example.
+# The one body whose job is to spell the CLI: the fallback of the convention itself. In the source, a
+# call there that names its `verb` is still checked; a bare name is its counter-example.
 CLI_HOMES = ("references/align/tool-resolution.md",)
 
 MARK = re.compile(r"(?:<!--\s*cli:\s*\S[^>]*-->|#\s*cli:\s*\S)")
 MARK_LINE = re.compile(r"^\s*<!--\s*cli:\s*\S[^>]*-->\s*$")
-# A marker claiming the verb has no tool exempts nothing: the catalog answers that.
-NO_TOOL = re.compile(r"<!--\s*cli:\s*no (?:MCP )?tool\b[^>]*-->|#\s*cli:\s*no (?:MCP )?tool\b.*",
-                     re.IGNORECASE)
+# A marker claiming the verb has no tool at all ("no MCP tool", "no tool for the README") exempts
+# nothing: the catalog answers that. A narrower reason ("no MCP tool publishes --table", "no tool in
+# the default server") is not that claim, and stands.
+_DENIES = (r"cli:\s*no (?:MCP )?tool"
+           r"(?:\s+for\b(?:(?!--\w|\b(?:server|flag|option|argument)\b)[^>\n])*?)?\s*\.?\s*")
+NO_TOOL = re.compile(rf"<!--\s*{_DENIES}-->|#\s*{_DENIES}$", re.IGNORECASE)
 # How many lines one call may span before its argument list is left unread.
 CALL_LINES = 40
 FENCE = re.compile(r"^\s*(```|~~~)")
@@ -101,17 +107,19 @@ def call_finding(name: str, rest: str) -> str | None:
 
 def repeated_argument(rest: str) -> str | None:
     """The first argument named twice in the call whose text after `(` is `rest`, or None. Names
-    nested in a list, an object or a string are values; a call that never closes is not read."""
+    nested in a list, an object or a string are values; a call that never closes is not read. A `'`
+    opens a string only where a value starts, so the apostrophe of `<the task's id>` is text."""
     seen: set[str] = set()
-    repeated, depth, quoted, start, i = None, 0, False, 0, 0
+    repeated, depth, quote, start, i = None, 0, "", 0, 0
     while i < len(rest):
         char = rest[i]
-        if quoted:
+        if quote:
             if char == "\\":
                 i += 1
-            quoted = char != '"'
-        elif char == '"':
-            quoted = True
+            elif char == quote:
+                quote = ""
+        elif char == '"' or char == "'" and rest[:i].rstrip()[-1:] in tuple("=,:([{"):
+            quote = char
         elif char in "([{":
             depth += 1
         elif char in ")]}":
@@ -161,14 +169,17 @@ def exempt_lines(lines: list[str]) -> set[int]:
     return out
 
 
-def findings(body: str, where: dict) -> list[dict]:
-    """The citation-form findings of one body; `where["path"]` decides whether it is enforced."""
+def findings(body: str, where: dict, source: bool = False) -> list[dict]:
+    """The citation-form findings of one body; `where["path"]` decides whether it is enforced, and
+    `source` whether it is quenching's own source, held to the stricter checks."""
     path = str(where.get("path", ""))
-    if not enforced(path):
-        return []
     home = cli_home(path)
+    if not enforced(path) or home and not source:
+        return []
     tools, call_re = tool_paths(), _tool_call_re()
-    lines = [NO_TOOL.sub("", line) for line in body.splitlines()]
+    lines = body.splitlines()
+    if source:
+        lines = [NO_TOOL.sub("", line) for line in lines]
     skip = exempt_lines(lines)
     out: list[dict] = []
     for index, line in enumerate(lines):
@@ -195,7 +206,7 @@ def findings(body: str, where: dict) -> list[dict]:
             if home and VERB_ARG.match(rest) is None:
                 continue
             why = call_finding(match.group(1), rest)
-            if why is None:
+            if why is None and source:
                 name = repeated_argument("\n".join([rest, *lines[index + 1:index + CALL_LINES]]))
                 why = name and f"`{match.group(1)}(` names the argument `{name}` twice"
             if why:

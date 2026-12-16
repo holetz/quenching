@@ -1,6 +1,10 @@
 """A body in an enforced front cites a `cq` verb as its MCP tool, never as the CLI."""
+import contextlib
+import io
+import json
 import pathlib
 import sys
+import tempfile
 import unittest
 
 try:
@@ -8,13 +12,42 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.components.commands import cli as components_cli
 from quenching.components import mcp_citations
 
 ENFORCED = "skills/quenching-specs/references/develop.md"
 
 
 def codes(body, path=ENFORCED):
-    return [f["code"] for f in mcp_citations.findings(body, {"command": "-", "path": path})]
+    return [f["code"] for f in mcp_citations.findings(body, {"command": "-", "path": path},
+                                                      source=True)]
+
+
+def lint(surface, files):
+    """`(exit, citation messages)` of `cq components lint <surface>` over a throwaway tree."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, text in files.items():
+            path = pathlib.Path(tmp, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = components_cli.main(["lint", str(pathlib.Path(tmp, surface)), "--json"])
+    return code, [f["message"] for f in json.loads(out.getvalue())["findings"]
+                  if f["code"] in ("sk-cq-cli-citation", "sk-mcp-unknown-tool")]
+
+
+FALSE_CLAIMS = ("cq proof readme --write <!-- cli: no MCP tool for the proof README -->",
+                "cq proof readme --write <!-- cli: no MCP tool -->",
+                'specs_read(verb="parallel", spec=3, spec="[--json]")')
+TRUE_CITATIONS = ("`cq specs next --table` <!-- cli: no MCP tool publishes --table -->",
+                  "`cq specs next --table` <!-- cli: no MCP tool for --table -->",
+                  "`cq knowledge validate` <!-- cli: no tool in the default server -->",
+                  """specs_write(verb="discover", spec=3, text='a, spec=4')""",
+                  """specs_write(verb="discover", spec=3, text='a ", spec=4')""",
+                  """specs_write(verb="task", spec=<the spec's id>, task=<the task's id>)""")
+AGENT = "---\nname: mine\ndescription: A user agent.\n---\n\n"
+COMMAND = "---\ndescription: Use when the user says \"run it\".\n---\n\n# Run\n"
 
 
 class CitationForm(unittest.TestCase):
@@ -100,7 +133,7 @@ class CitationForm(unittest.TestCase):
 
     def test_an_argument_named_twice_is_an_error(self):
         found = mcp_citations.findings('specs_read(verb="parallel", spec=<id>, spec="[--json]")',
-                                       {"command": "-", "path": ENFORCED})
+                                       {"command": "-", "path": ENFORCED}, source=True)
         self.assertEqual([f["code"] for f in found], ["sk-mcp-unknown-tool"])
         self.assertIn("`spec` twice", found[0]["message"])
         self.assertEqual(codes('specs_read(verb="status",\n  spec=1,\n  spec=2)'),
@@ -123,6 +156,23 @@ class CitationForm(unittest.TestCase):
                 self.assertEqual(codes(text), ["sk-cq-cli-citation"])
         self.assertEqual(codes("cq specs serve <!-- cli: no MCP tool -->"), [])
         self.assertEqual(codes("cq proof readme --write <!-- cli: fallback -->"), [])
+
+    def test_a_target_s_own_agents_and_references_get_no_source_only_error(self):
+        body = "\n\n".join(TRUE_CITATIONS + FALSE_CLAIMS)
+        for name in ("agents/mine.md", "references/mine.md", "references/align/tool-resolution.md"):
+            with self.subTest(name):
+                code, messages = lint(".claude", {".claude/commands/run.md": COMMAND,
+                                                  f".claude/{name}": AGENT + body})
+                self.assertEqual((code, messages), (0, []))
+
+    def test_the_source_flags_the_false_claims_and_accepts_the_true_citations(self):
+        tree = {"src/VERSION": "0", "src/assets/modules.json": "{}",
+                "src/commands/run.md": COMMAND}
+        for home in ("agents/mine.md", "references/mine.md"):
+            for text, count in [(t, 0) for t in TRUE_CITATIONS] + [(t, 1) for t in FALSE_CLAIMS]:
+                with self.subTest(home=home, text=text):
+                    _code, messages = lint("src", {**tree, f"src/{home}": AGENT + text})
+                    self.assertEqual(len(messages), count, messages)
 
     def test_the_convention_body_names_verbs_its_tools_serve(self):
         home = "references/align/tool-resolution.md"
