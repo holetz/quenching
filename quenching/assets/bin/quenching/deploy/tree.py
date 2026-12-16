@@ -13,6 +13,7 @@ import re
 import subprocess
 from pathlib import Path, PurePosixPath
 
+from quenching.common.config import config_name, config_path
 from quenching.common.deploy import dumps_hash_manifest, read_manifest
 from quenching.common.workspace import TASKS_PATH, snippet as workspace_snippet, tasks_snippet
 from quenching.common.version import VERSION
@@ -273,6 +274,7 @@ def _agents_md(target: Path, dirs: tuple[str, ...]) -> str:
     else:
         skills = ("- Skills: `.agents/skills/` (source; a target's own skill is authored "
                   "here).\n")
+    config = config_name(config_path(str(target)))
     interface = (
         "This repository uses quenching. The editable automation surface is `.agents/`; the\n"
         "Claude Code bridge under `.claude/skills/` is generated from it.\n\n"
@@ -282,7 +284,7 @@ def _agents_md(target: Path, dirs: tuple[str, ...]) -> str:
     return (
         "# AGENTS.md\n\n"
         + interface +
-        "- Configuration: [`.agents/quenching.json`](.agents/quenching.json).\n"
+        f"- Configuration: [`{config}`]({config}).\n"
         + knowledge + skills +
         "- Deployed runtime: `.agents/quenching/` (generated; do not edit).\n"
         "- Upgrade with `cq deploy --write` from a new quenching release; never edit a generated "

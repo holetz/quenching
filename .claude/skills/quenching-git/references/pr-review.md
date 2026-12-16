@@ -75,14 +75,19 @@ gh pr view <number> --json headRefOid -q .headRefOid
 az repos pr show --id <pr-id> --detect true --query lastMergeSourceCommit.commitId --output tsv
 # both — prints a branch only when the PR's head contains the fix
 git branch --all --contains <fix sha> --points-at <head sha>
+# both — an error, or no branch printed, means this clone does not know the head
+git branch --all --contains <head sha>
 ```
-No branch printed, or an error → resolve nothing for that fix: its thread stays open, and the
-report says the fix is only local and names `/quenching-git push`. Then, per
+No branch printed, or an error → resolve nothing for that fix: its thread stays open. When this clone
+knows the head, the report says the fix is only local and names `/quenching-git push`. When it does
+not, or the head could not be read, the report says the publication could not be confirmed and names
+`git fetch <the remote of the PR's branch>`, then this flow again. Then, per
 thread actually fixed whose commit is in the head:
 ```bash
 gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' -F id=<thread id>
 # azure-boards — `repository.url` comes from the PR JSON returned in step 1.
-az rest --method patch \
+# `--resource` is Azure DevOps' application id: `az rest` derives no token for this host.
+az rest --method patch --resource 499b84ac-1321-427f-aa17-267ca6975798 \
   --url "<repository.url>/pullRequests/<pr-id>/threads/<thread-id>?api-version=7.1" \
   --body '{"status":"fixed"}' --output json
 ```
@@ -92,8 +97,8 @@ every skipped or unpublished one is named in the report as still open.
 
 ### 5. Report
 State how many threads were unresolved at the start, how many were fixed and resolved, how many
-were skipped and why, how many fixes are only local, and the commit(s) that carried the fixes.
-**Done when:** all five are named.
+were skipped and why, how many fixes are only local, how many could not be confirmed, and the commit(s) that carried the
+fixes. **Done when:** all six are named.
 
 ## Invariants
 

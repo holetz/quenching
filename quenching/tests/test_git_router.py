@@ -43,6 +43,11 @@ class GitRouter(unittest.TestCase):
         text = " ".join(self.text.split())
         self.assertIn("`push`, `revert`, `cleanup` and `promote` run only on an explicit mention", text)
 
+    def test_only_push_may_be_called_by_a_running_flow(self):
+        text = " ".join(self.text.split())
+        self.assertIn("may call it; `push`'s own confirmation still applies", text)
+        self.assertIn("or, for `push` only, the running flow's reference calls it", text)
+
     def test_grant_is_the_union_of_the_flows(self):
         front = self.text.split("---")[1]
         granted = re.search(r"^allowed-tools: (.*)$", front, re.M).group(1)
