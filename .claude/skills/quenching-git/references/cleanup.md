@@ -67,7 +67,8 @@ selection; and **D4**, the archived slots to release. Each lists numbered choice
 
 - **D1 — local branches:** list the local branch groups and items. Option A (recommended) is the
   `recommended` subset when the report marks one, else `none`; never "all".
-- **D2 — remote branches:** list the branch groups and items from the fresh `manifest` (`kind: remote-branch`, `status: candidate`), with the same recommendation rule. Show each branch's exact destructive action
+- **D2 — remote branches:** list the branch groups and items from the fresh `remoteBranches`
+  list, or from the `remote-branch` candidates of the `manifest` when `listsCut` names that list, with the same recommendation rule. Show each branch's exact destructive action
   `git push <remote> --delete <branch>`, which `git_external(verb="prune", remote_branch=<branch>)`
   runs. A remote branch is never included in the local selection.
 - **D3 — worktrees:** list eligible (`candidate`) worktrees separately from branches; Option A
@@ -123,7 +124,7 @@ standing. **Done when:** every chosen slot is released, or its refusal is report
 ```text
 git_external(verb="prune", remote_branch=<branch>, remote=<remote>, expect_tip=<tip>, id=<id>)
 ```
-Run this only for a selected `remote-branch` candidate of the fresh `manifest`, after the separate remote
+Run this only for a selected item from the fresh `remoteBranches` list, or a `remote-branch` candidate of the `manifest` when that list was cut, after the separate remote
 confirmation. The command is an external write: report its exact remote/branch and its output. A
 refusal leaves the server branch standing; never retry with another command or infer success from a
 local remote-tracking ref. **Done when:** every selected remote branch was deleted, or its refusal
@@ -145,7 +146,7 @@ classes are named.
 - Never remove a live worktree without the owner's explicit inactivity confirmation, the displayed `id` and the approved tip.
 - Never offer `unregisteredWorktrees` for pruning: `git worktree remove` does not act on an
   unregistered directory, and this class carries no action.
-- Never delete a remote branch that `git_read(verb="stale")` did not report, in `remoteBranches` or as a `remote-branch` candidate of the `manifest`.
+- Never delete a remote branch that `git_read(verb="stale")` did not report in `remoteBranches`, or as a `remote-branch` candidate of the `manifest` when that list was cut.
 - Use only the selected remote (`origin` when omitted); a branch reported by another remote is not
   a candidate for this run.
 - Never pre-select "all" in the prune offer — every item is the human's own pick.
