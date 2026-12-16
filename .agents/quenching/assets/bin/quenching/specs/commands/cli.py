@@ -293,8 +293,8 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("--outcome", choices=list(OUTCOMES),
                     help="archive hop only (default: done)")
     sp.add_argument("--force", action="store_true",
-                    help="archive as done despite open tasks, or despite a merge record the "
-                         "git contradicts")
+                    help="archive as done despite open tasks, or despite a merge record or "
+                         "a merged PR the git does not back")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run")
 
     sp = add_json(sub.add_parser("reconcile", help="close every merged spec: archive it after the merge"))

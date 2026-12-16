@@ -391,7 +391,8 @@ class MergeRecord(unittest.TestCase):
                                           ("CLOSED", WORK, False), ("MERGED", "plan/9-y", False),
                                           (None, None, False)):
                 with self.subTest(pr=pr, state=state, head=head):
-                    calls = self.gh({"state": state, "headRefName": head} if state else None)
+                    calls = self.gh({"state": state, "headRefName": head,
+                                     "headRefOid": self.git("rev-parse", WORK)} if state else None)
                     spec_id = self.merge_pr_spec(pr)
                     code, payload = self.promote(spec_id)
                     self.assertEqual(0 if archives else 2, code, payload)
@@ -399,7 +400,8 @@ class MergeRecord(unittest.TestCase):
 
     def test_an_azure_pr_number_only_in_the_merge_record_is_asked(self):
         self.merge("squash", subject="Retitled in the provider")
-        calls = self.gh({"status": "completed", "sourceRefName": f"refs/heads/{WORK}"})
+        calls = self.gh({"status": "completed", "sourceRefName": f"refs/heads/{WORK}",
+                         "lastMergeSourceCommit": {"commitId": self.git("rev-parse", WORK)}})
         patch.object(epic, "_provider", return_value="azure-boards").start()
         self.assertEqual(0, self.promote(self.merge_pr_spec("42"))[0])
         self.assertIn("--id=42", calls[0])
@@ -430,6 +432,172 @@ class MergeRecord(unittest.TestCase):
     def test_a_backport_of_the_numbered_subject_is_another_commit(self):
         self.merge("squash", subject=f"{SUBJECT} (#9) (#50)")
         self.assertEqual(2, self.promote(self.merge_pr_spec("9", f"{SUBJECT} (9)"))[0])
+
+    # What a merged PR proves (epic 2541, D1): each rule with `pr` and with `merge.pr`, through the
+    # real `_pr_view` over a stubbed `gh` and a stubbed `az`.
+
+    def pr_answer(self, provider, oid, *, head=WORK, state="MERGED"):
+        """What the provider's CLI says of the recorded PR; an `oid` of None is not reported."""
+        if provider == "github":
+            answer = {"state": state, "headRefName": head, "headRefOid": oid}
+        else:
+            answer = {"status": {"MERGED": "completed", "OPEN": "active"}[state],
+                      "sourceRefName": f"refs/heads/{head}",
+                      "lastMergeSourceCommit": {"commitId": oid} if oid else None}
+        self.gh(answer)
+        patch.object(epic, "_provider", return_value=provider).start()
+
+    def pr_spec(self, record, strategy="squash", subject="Not the subject in the base"):
+        """A spec whose PR 42 is in `pr`, in `merge.pr`, or in `pr` with no `merge` record."""
+        if record == "merge.pr":
+            spec_id = self.merge_pr_spec("42", subject) if strategy == "squash" else None
+            if spec_id is None:
+                spec_id = self.spec(strategy, subject)
+                phase, text = self.backend.docs[spec_id]
+                self.backend.docs[spec_id] = (phase, text.replace(
+                    f"  strategy: {strategy}\n", f"  strategy: {strategy}\n  pr: 42\n", 1))
+            return spec_id
+        spec_id = self.spec(strategy, subject, pr=True)
+        if record == "pr alone":
+            phase, text = self.backend.docs[spec_id]
+            start, end = text.index("merge:\n"), text.index("pr:\n")
+            self.backend.docs[spec_id] = (phase, text[:start] + text[end:])
+        return spec_id
+
+    def grow(self, *names):
+        """Commits added to the work after its PR merged."""
+        self.git("switch", "-q", WORK)
+        for name in names:
+            self.commit(name, f"1.3 {name}")
+        self.git("switch", "-q", "main")
+
+    def pr_cases(self, records=("pr", "pr alone", "merge.pr")):
+        for provider in ("github", "azure-boards"):
+            for record in records:
+                yield provider, record
+
+    def refused_row(self, spec_id, *texts):
+        """Both verbs refuse, saying `texts`; returns the reconcile row."""
+        rows = self.reconcile()
+        self.assertEqual([(spec_id, "needs-human")], [(r["id"], r["action"]) for r in rows])
+        code, payload = self.promote(spec_id)
+        self.assertEqual((2, "sp-not-merged"), (code, payload["code"]), payload)
+        self.assertEqual("plans", self.phase(spec_id))
+        for text in (*texts, f"cq specs promote {spec_id} --to archive --outcome done --force"):
+            self.assertIn(text, rows[0]["why"])
+            self.assertIn(text, payload["message"])
+        return rows[0]
+
+    def test_commits_added_after_the_merged_pr_are_refused(self):
+        for strategy in ("squash", "rebase", "merge-commit"):
+            for provider, record in self.pr_cases():
+                with self.subTest(strategy=strategy, provider=provider, record=record):
+                    self.repo(f"after-{strategy}-{provider}-{record}")
+                    head = self.git("rev-parse", WORK)
+                    self.merge(strategy)
+                    self.grow("c", "d")
+                    self.pr_answer(provider, head)
+                    # The recorded subject IS in the base: it proves the PR, not what came later.
+                    spec_id = self.pr_spec(record, strategy, RECORDS[strategy])
+                    self.refused_row(spec_id, "PR #42", "2 commit(s) of its own",
+                                     f"cq git pr create --base main --head {WORK}",
+                                     f"--spec {spec_id}", "cq specs reconcile --write")
+                    code, payload = self.promote(spec_id, force=True)
+                    self.assertEqual(0, code, payload)
+
+    def test_the_new_pr_the_message_asks_for_closes_the_spec(self):
+        for provider, record in self.pr_cases():
+            with self.subTest(provider=provider, record=record):
+                self.repo(f"second-{provider}-{record}")
+                head = self.git("rev-parse", WORK)
+                self.merge("squash")
+                self.grow("c")
+                self.pr_answer(provider, head)
+                spec_id = self.pr_spec(record, "squash", SUBJECT)
+                self.refused_row(spec_id, "1 commit(s) of its own")
+                tip = self.git("rev-parse", WORK)
+                self.pr_answer(provider, tip, state="OPEN")  # the new PR, not merged yet
+                self.assertEqual(2, self.promote(spec_id)[0])
+                self.assertEqual("plans", self.phase(spec_id))
+                self.pr_answer(provider, tip)
+                self.assert_archives(spec_id)
+
+    def test_a_branch_at_or_behind_the_merged_head_or_deleted_archives(self):
+        for where in ("equal", "behind", "deleted"):
+            for provider, record in self.pr_cases():
+                with self.subTest(where=where, provider=provider, record=record):
+                    self.repo(f"{where}-{provider}-{record}")
+                    head = self.git("rev-parse", WORK)
+                    self.merge("squash", subject="Retitled in the provider")
+                    if where == "behind":
+                        self.git("branch", "-f", WORK, f"{WORK}~1")
+                    elif where == "deleted":
+                        self.git("branch", "-D", WORK)
+                    self.pr_answer(provider, head)
+                    self.assert_archives(self.pr_spec(record))
+
+    def test_an_unknown_head_proves_nothing_for_merge_pr_alone(self):
+        for oid, said in ((None, "its head is not reported"), ("b" * 40, "is not in this clone")):
+            for provider, record in self.pr_cases():
+                with self.subTest(oid=oid, provider=provider, record=record):
+                    self.repo(f"unknown-{oid}-{provider}-{record}")
+                    self.merge("squash", subject="Retitled in the provider")
+                    self.pr_answer(provider, oid)
+                    spec_id = self.pr_spec(record)
+                    if record == "merge.pr":
+                        self.refused_row(spec_id, said)
+                        self.assertEqual(0, self.promote(spec_id, force=True)[0])
+                    else:
+                        self.assert_archives(spec_id)
+
+    def test_an_unknown_head_leaves_the_subject_in_the_base_standing(self):
+        self.merge("squash")
+        for oid in (None, "b" * 40):
+            with self.subTest(oid=oid):
+                self.pr_answer("github", oid)
+                self.assertEqual(0, self.promote(self.pr_spec("merge.pr", "squash", SUBJECT))[0])
+
+    def test_the_fetch_the_message_asks_for_finds_the_head(self):
+        self.git("push", "-q", "origin", WORK)
+        self.merge("squash", subject="Retitled in the provider")
+        other = os.path.join(self.tmp, "other")
+        subprocess.run(["git", "clone", "-q", "-b", WORK, self.origin, other], check=True,
+                       timeout=30)
+        for args in (("config", "user.name", "Fixture"),
+                     ("config", "user.email", "fixture@example.test"),
+                     ("commit", "-q", "--allow-empty", "-m", "1.3 elsewhere"),
+                     ("push", "-q", "origin", WORK)):
+            subprocess.run(["git", *args], cwd=other, check=True, timeout=30)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=other, capture_output=True,
+                              text=True, encoding="utf-8", check=True, timeout=30).stdout.strip()
+        self.pr_answer("github", head)
+        spec_id = self.pr_spec("merge.pr")
+        self.assertEqual((2, "sp-not-merged"),
+                         (lambda c, p: (c, p["code"]))(*self.promote(spec_id)))
+        self.assertIn(f"git fetch origin {WORK}", self.promote(spec_id)[1]["message"])
+        self.git("fetch", "-q", "origin", WORK)
+        self.assert_archives(spec_id)
+
+    def test_the_pr_of_another_branch_is_refused(self):
+        for subject in ("Not the subject in the base", SUBJECT):
+            for provider, record in self.pr_cases():
+                with self.subTest(subject=subject, provider=provider, record=record):
+                    self.repo(f"other-{len(subject)}-{provider}-{record}")
+                    head = self.git("rev-parse", WORK)
+                    self.merge("squash")
+                    self.pr_answer(provider, head, head="plan/9-y")
+                    spec_id = self.pr_spec(record, "squash", subject)
+                    self.refused_row(spec_id, f"merged plan/9-y, not {WORK}",
+                                     f"cq specs record {spec_id} pr --set number=<n>")
+
+    def test_commits_the_base_already_has_are_not_the_works_own(self):
+        head = self.git("rev-parse", WORK)
+        self.merge("squash")
+        self.grow("c")
+        self.git("cherry-pick", WORK)
+        self.git("push", "-q", "origin", "main")
+        self.pr_answer("github", head)
+        self.assert_archives(self.pr_spec("pr", "squash", SUBJECT))
 
 
 if __name__ == "__main__":

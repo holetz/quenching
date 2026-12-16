@@ -180,19 +180,22 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
             for info in infos.values() if info and (reason := unreadable_evidence(info))]
     undecided = len(rows)
     unproven = {str(row["id"]) for row in rows}
-    contradicted = 0
+    contradicted = short = 0
     for info in isolated:
         merged, reason = promote.merge_evidence(info, root, remote, fetch=False)
         if not merged:
-            if promote.merge_strategy(info) and not unreadable_evidence(info):
+            recorded = bool(promote.merge_strategy(info))
+            if ((recorded or isinstance(reason, promote.PrRefusal))
+                    and not unreadable_evidence(info)):
                 # Silence would strand a merge the git cannot recognise.
-                contradicted += 1
+                contradicted += recorded
+                short += not recorded
                 unproven.add(str(info["id"]))
                 rows.append({"id": info["id"], "title": info["frontmatter"].get("title") or "",
                              "work": record_of(info, "branch").get("work"), "reason": reason,
                              "action": "needs-human",
                              "why": _why(reason, promote.merge_exit(
-                                 info, remote, promote.tasks_exit(info, backend, root)))})
+                                 info, remote, promote.tasks_exit(info, backend, root), reason))})
             continue
         fm = info["frontmatter"]
         row = {"id": info["id"], "title": fm.get("title") or "",
@@ -226,13 +229,15 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     archived_slots = _release_archived_holders(backend, root, remote, bool(args.write))
     payload = {"ok": True, "remote": remote, "write": bool(args.write),
                "count": len(rows), "specs": rows, "claims": leases, "slots": archived_slots}
-    merged_rows = len(rows) - undecided - contradicted
+    merged_rows = len(rows) - undecided - contradicted - short
     human = (f"reconcile — {merged_rows} merged spec(s) not archived" if merged_rows else
              "reconcile — nothing merged is left unarchived")
     if undecided:
         human += f"; {undecided} with a record that cannot be read"
     if contradicted:
         human += f"; {contradicted} with a merge record the git contradicts"
+    if short:
+        human += f"; {short} whose merged PR does not prove the work"
     for row in rows:
         human += (f"\n  {row['action']:<13} {row['id']}  {row['title']}  "
                   f"({row['why'] or row['reason']})")

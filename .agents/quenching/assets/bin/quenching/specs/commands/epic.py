@@ -68,18 +68,18 @@ def _provider(root: str | None) -> str | None:
 
 
 def _pr_view(member: dict, provider: str | None, root: str | None,
-             timeout: int, repo: str | None = None) -> tuple[str, str] | None:
-    """`(state, head branch)` of the member's PR as its provider reports it, or None. Azure is read
+             timeout: int, repo: str | None = None) -> tuple[str, str, str] | None:
+    """`(state, head branch, head commit)` of the member's PR as its provider reports it, or None. Azure is read
     with `az repos pr show --detect`, which resolves the organization from `root`'s origin; a
     member of another repository's store is read with `gh pr view --repo <owner>/<repo>`."""
     if repo:
         argv = ["gh", "pr", "view", _pr_target(member), "--repo", repo,
-                "--json", "state,headRefName"]
+                "--json", "state,headRefName,headRefOid"]
     elif provider == "azure-boards":
         argv = ["az", "repos", "pr", "show", f"--id={pr_number(member)}", "--detect=true",
                 "--output=json"]
     else:
-        argv = ["gh", "pr", "view", _pr_target(member), "--json", "state,headRefName"]
+        argv = ["gh", "pr", "view", _pr_target(member), "--json", "state,headRefName,headRefOid"]
     try:
         r = subprocess.run(spawn_argv(argv), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=root)
         got = json.loads(r.stdout) if r.returncode == 0 else {}
@@ -90,9 +90,12 @@ def _pr_view(member: dict, provider: str | None, root: str | None,
     if provider == "azure-boards":
         state = AZURE_PR_STATE.get(str(got.get("status") or "").strip().lower(), "")
         head = str(got.get("sourceRefName") or "").removeprefix("refs/heads/")
+        source = got.get("lastMergeSourceCommit")
+        commit = source.get("commitId") if isinstance(source, dict) else None
     else:
         state, head = str(got.get("state") or "").strip(), got.get("headRefName")
-    return (state, head) if state else None
+        commit = got.get("headRefOid")
+    return (state, head, str(commit or "")) if state else None
 
 
 def _merge_record_explains_the_head(member: dict, state: str) -> bool:
