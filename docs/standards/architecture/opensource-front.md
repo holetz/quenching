@@ -120,6 +120,9 @@ packages and the `opensource-controls` and `opensource-align` references as gene
 does not own `cq`: in a target that did not receive the module, `cq opensource` exits 2 naming the
 module to add with `cq deploy --modules`.
 
+The catalog follows its reader, not this module: every deploy that carries the `controls` package
+ships `assets/opensource/controls.json`, so each owner's `status` answers without this front.
+
 <!-- rationale -->
 
 Aggregating instead of measuring keeps one answer per control: the catalog gives every control
