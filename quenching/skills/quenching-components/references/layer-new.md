@@ -126,7 +126,8 @@ Report the layer name, purpose, reach, budget, required state, marker, fixture m
 moved or left in place, README digest, and the closing doctor payload. State whether the new layer
 is empty by design and state plainly that the target suite was not run.
 
-If a finding remains, distinguish the new layer's evidence from pre-existing residue and name
+When `omitted` names `findings`, read the rest with `detail="findings"` and `offset=<findings already
+read>` on the same call before reporting. If a finding remains, distinguish the new layer's evidence from pre-existing residue and name
 `/quenching-align proof` or the target owner's reviewed change that closes it. Do not call an empty
 new layer healthy; report its declared state and the command that owns the next decision.
 
