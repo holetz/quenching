@@ -25,8 +25,8 @@ step, or for one you just picked. With no limit known (a model declared with `0`
 not carry, a list that failed) the band shows only the chat's size. A custom model declared without
 `limit` shows 200K, because that is the limit OpenCode itself applies to it.
 
-For a model outside the price table, the cost comes from OpenCode's own prices, and only when input,
-cache read and cache write are all declared, in every tier. Otherwise the band shows no cost.
+Only the limit is read from OpenCode, never its prices: cost comes from quenching's price table, and a
+model outside it shows no cost.
 
 ## Auto-compaction (opt-in)
 

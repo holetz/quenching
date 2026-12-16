@@ -3,7 +3,8 @@
  * leituras do painel e um handoff, com um `cq` falso de latência. Falha (exit 1) quando o plugin
  * bloqueia o laço de eventos por mais de 50 ms, quando um hook devolve uma promessa, quando passa de
  * dois `cq` ao mesmo tempo, quando o estado de uma sessão sai errado ou quando a banda mostra uma
- * janela de contexto que não é a do modelo em uso ou um custo tirado de um preço incompleto.
+ * janela de contexto que não é a do modelo em uso ou um custo, uma cor
+ * ou um aviso diferente do que ela mostrava antes de ler a lista de modelos.
  *
  *   npm run bench
  */
@@ -153,10 +154,10 @@ async function host(model: unknown, kept = new Map<string, unknown>()) {
   const send = (type: string, data: object) => { pending.push({ type, data }); ring?.() }
   return {
     send, kept, rpc, stop: stop as () => void, changes: () => changed,
-    step: async (id: string, size = 50_000) => {
+    step: async (id: string, size = 50_000, native?: unknown) => {
       send("session.step.started", { sessionID: "ses_w", model: { id, providerID: "fake", variant: "default" } })
       await pause(5)
-      send("session.step.ended", { sessionID: "ses_w", tokens: { input: size, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } })
+      send("session.step.ended", { sessionID: "ses_w", native, tokens: { input: size, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } })
       await pause()
     },
     band: async () => (await rpc.state({ sessionID: "ses_w", directory })) as { text: string; short: string },
@@ -229,53 +230,73 @@ const hides = (band: { text: string; short: string }, message: string) =>
   hides(await old.band(), "um host sem ctx.model não derruba a banda")
   old.stop()
 }
+{
+  // o passo e o painel pedem a conversa ao mesmo tempo, com o storage ainda respondendo
+  const slow = Object.assign(new Map<string, unknown>(), { get: () => pause(20).then(() => undefined) })
+  const h = await host({ list: async () => listed({ menor: { context: 200_000 } }) }, slow)
+  h.send("session.step.started", { sessionID: "ses_w", model: { id: "menor", providerID: "fake" } })
+  await pause(5)
+  await h.band()
+  h.send("session.step.ended", { sessionID: "ses_w", tokens: { input: 50_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } })
+  await pause()
+  shows(await h.band(), "50K/200K", "duas leituras simultâneas não perdem o modelo do passo")
+  h.stop()
+}
 
-// ── 6. o preço do host ───────────────────────────────────────────────────────
+// ── 6. custo, cor e avisos não dependem do host ──────────────────────────────
 
-// O OpenCode 2.5.1 devolve 0 para o preço de cache que o modelo não declara (medido no host real).
+// A lista do host traz preços; a banda não os usa. O esperado é a saída do commit 9381bfbd6, anterior
+// à leitura da lista, para os mesmos eventos: depois da troca, da resposta, a 5 min do fim e no fim.
 {
   const price = (input: number, read: number, write: number, size?: number) => ({ ...(size ? { tier: { type: "context", size } } : {}), input, output: input * 5, cache: { read, write } })
+  const full = [price(2, 0.2, 2.5)]
   const costs: Record<string, unknown[]> = {
-    "claude-sem-cache": [price(3, 0, 0)],
-    "gpt-sem-cache": [price(3, 0, 0)],
-    "claude-sem-escrita": [price(3, 0.3, 0)],
-    "gpt-sem-escrita": [price(3, 0.3, 0)],
-    "claude-sem-leitura": [price(3, 0, 3.75)],
+    "claude-completo": full, "gpt-completo": full, "claude-opus-5-5": full,
+    "claude-sem-cache": [price(3, 0, 0)], "gpt-sem-cache": [price(3, 0, 0)],
+    "claude-sem-escrita": [price(3, 0.3, 0)], "gpt-sem-escrita": [price(3, 0.3, 0)],
     "claude-faixa-incompleta": [price(3, 0.3, 3.75), price(6, 0, 0, 200_000)],
-    "claude-gratis": [price(0, 0, 0)],
-    "claude-sem-preco": [],
-    "claude-completo": [price(3, 0.3, 3.75)],
-    "gpt-completo": [price(3, 0.3, 3.75)],
-    "claude-opus-5-5": [price(3, 0, 0)],
+    "claude-gratis": [price(0, 0, 0)], "claude-sem-preco": [],
   }
   const list = async () => ({ location: { directory }, data: Object.entries(costs).map(([id, cost]) => ({ id, modelID: id, providerID: "fake", name: id, cost, limit: { context: 1_000_000, output: 8_000 } })) })
-  /** A banda de uma conversa de 290K: logo depois da troca para `id` e depois da primeira resposta dele. */
-  const priced = async (id: string) => {
-    const h = await host({ list })
+  const ttl = (minutes: number) => ({ usage: { cache_creation: minutes === 60 ? { ephemeral_1h_input_tokens: 1000 } : { ephemeral_5m_input_tokens: 1000 } } })
+  const bare = (band: any) => `${band.shouldPopup ? "! " : ""}${band.text} | ${band.short}`.replace(/ · \d+K \/ 1M/, "").replace(/(\d+K) ?\/ ?1M/g, "$1")
+  /** A banda `late` minutos depois, sem esperar por eles. */
+  const at = async (h: Awaited<ReturnType<typeof host>>, late: number) => {
+    const now = Date.now
+    Date.now = () => now() + late * 60_000
+    try { return bare(await h.band()) } finally { Date.now = now }
+  }
+  const run = async (id: string, size: number, minutes: number) => {
+    const kept = new Map<string, unknown>()
+    const h = await host({ list }, kept)
     h.send("session.model.selected", { sessionID: "ses_w", model: { id: "outro", providerID: "fake" } })
-    await h.step("outro", 290_000)
+    await h.step("outro", size, ttl(minutes))
     h.send("session.model.selected", { sessionID: "ses_w", model: { id, providerID: "fake" } })
     await pause()
-    const switched = (await h.band()).text
-    await h.step(id, 290_000)
-    const replied = (await h.band()).text
+    const seen = [await at(h, 0)]
+    await h.step(id, size, ttl(minutes))
+    for (const late of [0, minutes - 4.5, minutes + 1]) seen.push(await at(h, late))
     h.stop()
-    return { switched, replied }
+    // um registro gravado por uma versão que lia preços não os traz de volta
+    const saved = kept.get("quenching-cache.ses_w") as { rec: object }
+    const again = await host({ list }, new Map([["quenching-cache.ses_w", { ...saved, rows: full, cost: full, rec: { ...saved.rec, price: full[0], cost: full } }]]))
+    await again.band()
+    await pause()
+    check((await at(again, minutes + 1)) === seen[3], `${id} ${size}: um registro restaurado mostra o mesmo custo`)
+    again.stop()
+    return seen
   }
-  const none = await priced("claude-sem-preco")
-  check(none.switched.startsWith("🔴") && none.switched.includes("much more") && !none.switched.includes("$"), `sem preço, a troca avisa pelo tamanho: ${none.switched}`)
-  for (const id of ["claude-sem-cache", "claude-sem-escrita", "claude-sem-leitura", "claude-faixa-incompleta", "claude-gratis"]) {
-    const band = await priced(id)
-    check(band.switched === none.switched && band.replied === none.replied, `preço incompleto (${id}) vale como nenhum: ${JSON.stringify(band)}`)
+  const BASE: Record<string, string[]> = JSON.parse(readFileSync(new URL("./base-bands.json", import.meta.url), "utf8"))
+  const groups: [string, string[]][] = [
+    ["claude fora da tabela", Object.keys(costs).filter((id) => id.startsWith("claude-") && id !== "claude-opus-5-5")],
+    ["gpt", Object.keys(costs).filter((id) => id.startsWith("gpt-"))],
+    ["claude da tabela", ["claude-opus-5-5"]],
+  ]
+  for (const [group, ids] of groups) for (const id of ids) for (const size of [50_000, 150_000, 290_000]) for (const minutes of [60, 5]) {
+    const key = `${group} ${size / 1000}K ${minutes}min`
+    const seen = await run(id, size, minutes)
+    check(JSON.stringify(seen) === JSON.stringify(BASE[key]), `${id} (${key}) difere de 9381bfbd6: ${JSON.stringify(seen)}`)
   }
-  for (const id of ["gpt-sem-cache", "gpt-sem-escrita"]) {
-    const band = await priced(id)
-    check(!band.switched.includes("$") && !band.replied.includes("$"), `preço incompleto (${id}) não mostra custo: ${JSON.stringify(band)}`)
-  }
-  const full = await priced("claude-completo")
-  check(full.switched.startsWith("🔴") && full.switched.includes("$1.09") && full.replied.includes("$0.09"), `preço completo continua com custo: ${JSON.stringify(full)}`)
-  check((await priced("gpt-completo")).replied.includes("$0.09"), "preço completo continua na banda reduzida")
-  check((await priced("claude-opus-5-5")).replied.includes("$"), "um modelo da tabela não depende do preço do host")
 }
 
 // ── 7. o fim ─────────────────────────────────────────────────────────────────
