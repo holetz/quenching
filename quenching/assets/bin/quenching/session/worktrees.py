@@ -66,6 +66,15 @@ def _common_dir(root: str) -> str | None:
     return os.path.realpath(value if os.path.isabs(value) else os.path.join(gitdir, value))
 
 
+def same_repository(where, cwd) -> bool:
+    """Whether a session that ran in `where` may be picked unasked from `cwd`: the same directory,
+    or one of the same repository. A repository nested under `cwd` is another project."""
+    if os.path.realpath(where) == os.path.realpath(cwd):
+        return True
+    common = _common_dir(os.fspath(cwd))
+    return common is not None and common == _common_dir(os.fspath(where))
+
+
 def _main_path(common: str, root: str) -> str | None:
     """The main checkout of a common dir: its parent when named `.git`, else `core.worktree`,
     else the checkout discovery started from when it holds the common dir itself."""

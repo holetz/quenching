@@ -323,7 +323,7 @@ def _copilot_asked(args) -> bool:
         return args.transcript in known
     if not copilot.wants_copilot(None, None):
         return False
-    return any(copilot.in_scope(row, Path.cwd().resolve()) for row in known.values())
+    return any(copilot.is_default(row, Path.cwd().resolve()) for row in known.values())
 
 
 def _copilot_rows(rows: list, agents: dict) -> tuple[list, list]:

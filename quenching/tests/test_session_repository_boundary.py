@@ -134,5 +134,72 @@ class ClaudeBoundary(Fixture):
         self.assertEqual(["my:cmd"], self.digested(plain))
 
 
+class DatabaseBoundary(Fixture):
+    """OpenCode and Copilot look beneath the directory, where another repository may be nested."""
+
+    def setUp(self):
+        super().setUp()
+        self.nested = self.repo / "vendor" / "lib"
+        (self.nested / ".git").mkdir(parents=True)
+
+    def opencode(self, *rows):
+        db = sqlite3.connect(self.db)
+        db.executescript("""
+            CREATE TABLE session_v2 (id TEXT, parent_id TEXT, agent TEXT, directory TEXT, time_updated INT);
+            CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INT, data TEXT);
+            CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INT, type TEXT, data TEXT);""")
+        for when, (sid, cwd) in enumerate(rows):
+            db.execute("INSERT INTO session_v2 VALUES (?, NULL, 'build', ?, ?)", (sid, str(cwd), when))
+            db.execute("INSERT INTO session_message VALUES (?, ?, 'assistant', 1, ?)", (sid, sid, json.dumps(
+                {"time": {"created": 1}, "content": [
+                    {"type": "tool", "id": sid, "name": "skill", "state": {"input": {"id": f"cmd-{sid}"}}}]})))
+        db.commit()
+        db.close()
+
+    def copilot(self, *rows):
+        from quenching.session import copilot
+        home = self.home / "copilot"
+        home.mkdir()
+        db = sqlite3.connect(home / copilot.STORE)
+        db.execute("CREATE TABLE sessions (id TEXT, cwd TEXT, created_at TEXT, updated_at TEXT)")
+        db.execute("CREATE TABLE assistant_usage_events (id INTEGER)")
+        for day, (sid, cwd) in enumerate(rows, 1):
+            stamp = f"2026-12-0{day}T10:00:00Z"
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", (sid, str(cwd), stamp, stamp))
+        db.commit()
+        db.close()
+        return copilot, home
+
+    def test_opencode_skips_a_newer_session_of_a_nested_repository(self):
+        self.opencode(("ses_mine", self.repo / "src"), ("ses_other", self.nested))
+        self.assertEqual(["cmd-ses_mine"], self.digested(self.repo))
+        self.assertEqual(["cmd-ses_other"], self.digested(self.repo, "ses_other"))
+
+    def test_opencode_with_only_a_nested_repository_is_no_transcript(self):
+        self.opencode(("ses_other", self.nested))
+        self.assertIn("pass the session id", self.refused(self.repo))
+
+    def test_opencode_outside_a_repository_reads_no_repository_beneath(self):
+        self.opencode(("ses_other", self.repo))
+        self.refused(self.above)
+
+    def test_opencode_keeps_a_worktree_of_the_same_repository(self):
+        self.opencode(("ses_wt", self.worktree(self.repo / ".claude" / "worktrees" / "wt")))
+        self.assertEqual(["cmd-ses_wt"], self.digested(self.repo))
+
+    def test_copilot_skips_a_newer_session_of_a_nested_repository(self):
+        copilot, home = self.copilot(("mine", self.repo / "src"), ("other", self.nested))
+        self.assertEqual("mine", copilot.resolve(home, None, self.repo)[0])
+        self.assertEqual("other", copilot.resolve(home, "other", self.repo)[0])
+
+    def test_a_copilot_client_with_only_a_nested_repository_leaves_the_answer_to_claude(self):
+        _, home = self.copilot(("other", self.nested))
+        self.transcript(self.repo, "mine", "my:cmd")
+        os.environ["COPILOT_HOME"] = str(home)
+        code, payload = self.run_in(self.repo, "cost")
+        self.assertEqual(0, code, payload)
+        self.assertIn("mine", payload["subagents"])
+
+
 if __name__ == "__main__":
     unittest.main()
