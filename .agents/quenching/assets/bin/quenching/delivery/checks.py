@@ -108,8 +108,11 @@ def _shell_c_parts(part: str) -> list[str]:
             break
         name = word.lstrip("-")
         if word.startswith("--") or (name in _SHELL_LONG and not letters):
-            if name in ("rcfile", "init-file"):
-                rest = rest[1:]
+            # bash takes the file only before any letter group; BusyBox `sh` ignores the long name, so
+            # the `-c` right after it still counts.
+            if (name in ("rcfile", "init-file") and not letters
+                    and rest and not rest[0].startswith(("-", "+"))):
+                rest.pop(0)
             continue
         letters = True
         command = command or "c" in word

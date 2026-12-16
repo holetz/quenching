@@ -253,7 +253,9 @@ class DeliveryResults(unittest.TestCase):
             "--noprofile --norc -euo pipefail -c", "-e -rcfile",
         )
         shells = [("bash", options) for options in groupings + bash_only]
-        shells += [("sh", options) for options in groupings]
+        # BusyBox `sh` ignores `--rcfile` and `--init-file`; the `-c` after them is its own option.
+        busybox = ("--rcfile -c", "--init-file -ec", "--rcfile -euo pipefail -c", "-c --rcfile")
+        shells += [("sh", options) for options in groupings + busybox]
         for shell, options in shells:
             with self.subTest(shell=shell, options=options):
                 self.assertEqual("error", self._job_findings(
