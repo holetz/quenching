@@ -26,7 +26,8 @@ from quenching.specs.parse.edit import unclosed_fence_at
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import (duplicate_headings, gate_report, parse_impact_standards, ready_report,
                                             section_spans, section_state, stray_headings)
-from quenching.specs.parse.tasks import (spec_label_tasks, _annotation, _files_bad_annotation, files_unreadable,
+from quenching.specs.parse.tasks import (MALFORMED_TASK_REMEDY, spec_label_tasks, _annotation, _files_bad_annotation,
+                                         files_unreadable, malformed_tasks,
                                          operational_entries, verify_pipe_masked)
 from quenching.specs.schema import (MERGE_ANCHORLESS_STRATEGIES, MERGE_NO_PR_STRATEGIES,
                                     MERGE_STRATEGIES, RECORD_NONE_RE, VERIFICATION_POLICIES,
@@ -457,6 +458,14 @@ def validate_spec(backend: SpecBackend, s: dict,
                             f"is {why}", spec=spec_id, path=where, task=ident, target=target,
                             remedy="point `(dropped → <id>)` at the live task that "
                                    "delivered the work"))
+
+    # The archive is never rewritten, so there the line is named and blocks nothing.
+    for t in malformed_tasks(text):
+        out.append(_finding("sp-task-malformed", "warn" if s["phase"] == "archive" else "error",
+                            f"{where}: line {t['line']} of ## Tasks, `{t['text']}`, carries a "
+                            f"task box under a marker that is not `-` — it is not read as a task",
+                            spec=spec_id, path=where, line=t["line"],
+                            remedy=MALFORMED_TASK_REMEDY))
 
     for t in spec_label_tasks(tasks):
         label = t["text"].split()[0]

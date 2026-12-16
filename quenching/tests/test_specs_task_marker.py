@@ -1,0 +1,87 @@
+"""A task box under `*`, `+`, `1.` or `1)` in `## Tasks` (spec 2560).
+
+The task grammar reads `- [ ]` alone, so the other markers vanished from every count: `validate`
+conformed, `next` answered "all tasks complete" and `promote --outcome done` archived unfinished
+work. Each of them now refuses the line as `sp-task-malformed`."""
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import
+from quenching.specs.commands.validate import validate_spec
+from quenching.specs.parse.tasks import malformed_tasks, parse_tasks
+from test_specs_section_write import SPEC, _Workspace
+
+DONE = "### 1. A\n\n- [x] 1.1 a\n"
+BAD_LINES = ("* [ ] 1.2 b", "+ [ ] 1.3 c", "1. [ ] 1.4 d", "2) [ ] 1.5 e", "* [x] 1.6 f",
+             "+ [!] 1.7 g — blocked: h", "  * [ ] 1.8 i", "* [ ]")
+BAD = DONE + "\n".join(BAD_LINES) + "\n"
+LEGAL = (DONE + "  * [link](x)\n  * [x](https://example.com)\n  1. passo\n  + [ab] nota\n"
+         "* [link](x)\n\n```\n* [ ] exemplo\n```\n\n<!--\n* [ ] comentado\n-->\n"
+         "~~~~\n~~~\n1. [ ] exemplo\n~~~~\n")
+
+
+def with_tasks(body):
+    return SPEC.rstrip("\n") + "\n\n## Tasks\n\n" + body
+
+
+class TheDetection(unittest.TestCase):
+    def test_each_marker_is_named_with_its_document_line(self):
+        text = with_tasks(BAD)
+        found = malformed_tasks(text)
+        self.assertEqual([t["text"] for t in found], [line.strip() for line in BAD_LINES])
+        lines = text.split("\n")
+        for t in found:
+            self.assertEqual(lines[t["line"] - 1].strip(), t["text"])
+
+    def test_they_are_refused_and_never_accepted_as_tasks(self):
+        self.assertEqual([t["id"] for t in parse_tasks(with_tasks(BAD))], ["1.1"])
+
+    def test_lists_links_fences_and_comments_are_legal(self):
+        self.assertEqual(malformed_tasks(with_tasks(LEGAL)), [])
+
+    def test_only_the_tasks_section_is_judged(self):
+        self.assertEqual(malformed_tasks(SPEC + "\n* [ ] fora\n"), [])
+
+
+class ValidateAndWrite(_Workspace):
+    def findings(self, phase):
+        s = {"id": 1, "folder": phase, "path": f"{phase}/1", "phase": phase}
+        return [f for f in validate_spec(self.backend, s, repo=None)
+                if f["code"] == "sp-task-malformed"]
+
+    def test_an_open_spec_errs_and_an_archived_one_only_warns(self):
+        self.write_spec(with_tasks(BAD))
+        for phase, severity in (("plans", "error"), ("archive", "warn")):
+            found = self.findings(phase)
+            self.assertEqual([f["severity"] for f in found], [severity] * len(BAD_LINES))
+            self.assertIn("`- `", found[0]["remedy"])
+
+    def test_a_legal_list_raises_nothing(self):
+        self.write_spec(with_tasks(LEGAL))
+        self.assertEqual(self.findings("plans"), [])
+
+    def test_the_write_refuses_and_leaves_the_spec(self):
+        for line in BAD_LINES:
+            with self.subTest(line):
+                code, obj = self.run_section(heading="Tasks", write=True, stdin=DONE + line + "\n")
+                self.assertEqual((code, obj["code"]), (2, "sp-task-malformed"))
+                self.assertIn("replace the list marker", obj["message"])
+                self.assertEqual(self.state("Tasks"), "absent")
+
+    def test_the_write_accepts_a_legal_list(self):
+        code, obj = self.run_section(heading="Tasks", write=True, stdin=LEGAL)
+        self.assertEqual(code, 0, obj)
+
+    def test_another_section_is_still_writable_beside_a_malformed_task(self):
+        self.write_spec(with_tasks(BAD))
+        code, obj = self.run_section(heading="Risks", write=True, stdin="- none — teste\n")
+        self.assertEqual(code, 0, obj)
+
+    def test_an_approved_spec_takes_the_correction(self):
+        self.write_spec(with_tasks(DONE + "* [ ] 1.2 b\n").replace(
+            "date: 2026-08-15\n", "date: 2026-08-15\napproved: {date: 2026-08-15, by: human}\n"))
+        code, obj = self.run_section(heading="Tasks", write=True, stdin=DONE + "- [ ] 1.2 b\n")
+        self.assertEqual(code, 0, obj)
+
+
+if __name__ == "__main__":
+    unittest.main()

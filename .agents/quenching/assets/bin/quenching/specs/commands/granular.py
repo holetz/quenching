@@ -21,7 +21,7 @@ from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold
 from quenching.specs.parse.handoff import current_handoff_section, parse_handoff
 from quenching.specs.parse.sections import (section_state, section_version, stray_headings,
                                             versions_answer)
-from quenching.specs.parse.tasks import TAIL_RE, parse_tasks, spec_label_tasks
+from quenching.specs.parse.tasks import TAIL_RE, malformed_tasks_error, parse_tasks, spec_label_tasks
 from quenching.specs.parse.text import body_after_frontmatter, strip_comments
 from quenching.specs.schema import canonical_headings, headings_for_moment, section_guidance
 
@@ -423,6 +423,9 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         if isinstance(spliced, int):
             return spliced
         new_text, results = spliced
+        if "Tasks" in headings and (malformed := malformed_tasks_error(
+                {**info, "text": new_text}, "nothing was written")):
+            return out.emit_err(args.json, malformed)
         if "Tasks" in headings and (bad := spec_label_tasks(parse_tasks(new_text))):
             return _refuse_label_shape(args, out, bad)
     backend.write_spec(info, new_text)
