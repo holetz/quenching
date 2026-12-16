@@ -4,7 +4,7 @@ title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
 resource: quenching/references/git/**, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-12-15
+timestamp: 2026-12-16
 audience: both
 authority: background
 source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
@@ -286,7 +286,7 @@ The route also decides **what confirms** the merge the record is stamped after:
 
 | Route | When `merge:` is stamped | Why not earlier |
 | --- | --- | --- |
-| local | after the merge command exits 0 | a run that stops in between would record a merge that never happened |
+| local | after the merge command exits 0 and `git branch --merged <base> --list <work>` prints the branch (a squash has only the exit code) | a run that stops in between would record a merge that never happened, and a command can exit 0 with the base unmoved |
 | pull request | after the provider reports the PR merged (`cq git pr merge` does it) | the PR can still stall or be closed, and the record is write-once — stamping early would burn the single write |
 
 A run interrupted between the merge and the stamp leaves a merged branch with no record, which

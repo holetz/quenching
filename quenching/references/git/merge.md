@@ -1,6 +1,6 @@
 # Merging a work branch home — the four strategies, and the caveats each carries
 
-The strategies `/quenching-git merge` offers once a spec's branch is reviewed and archived, what
+The strategies `/quenching-git merge` offers once a spec's branch is reviewed, what
 each buys and costs, and how the worktree that held the work comes down afterward. Read
 [conventions.md](.agents/quenching/references/git/conventions.md) first: the read-if-present
 rule and the two prohibitions bind here too.
@@ -15,8 +15,8 @@ rule and the two prohibitions bind here too.
 
 Offered by `/quenching-specs conclude`, never chosen for the human. State the trade in one line each.
 
-**Every one of them runs in the checkout that already holds the base**, located first and merged
-into in place:
+**Every merge runs in the checkout that already holds the base**, located first and merged
+into in place; only the rebase itself runs elsewhere (§Rebase runs where the branch is):
 
 ```bash
 git worktree list --porcelain                 # which checkout holds <base>
@@ -33,11 +33,51 @@ the main checkout, from the main checkout it names itself. When no checkout hold
 | --- | --- | --- | --- |
 | **merge commit** *(default)* | `git merge --no-ff plan/<id>-<handle>` | every per-task commit stays on the base branch and every recorded subject resolves from it | one extra commit, and the base branch's history carries the task-level detail |
 | **squash** | `git merge --squash plan/<id>-<handle>` then commit | one commit on the base branch; the spec reads as a single change | **the per-task commits live only on the branch** — deleting it leaves every recorded subject resolving to nothing |
-| **rebase** | `git rebase <base> plan/<id>-<handle>`, then fast-forward | linear history, per-task commits preserved | rewrites every commit it moves — but a subject is carried along by the rewrite, so the records survive it |
+| **rebase** | §Rebase runs where the branch is | linear history, per-task commits preserved | rewrites every commit it moves — but a subject is carried along by the rewrite, so the records survive it |
 | **fast-forward** | `git merge --ff-only plan/<id>-<handle>` | nothing is rewritten and nothing is added | only possible when the base has not moved |
 
 Whatever is chosen is recorded as `merge: {strategy, subject}` and stated in `## Outcome`, because
 a future reader resolving a task's subject needs to know which of these happened.
+
+**Prove the merge before recording it**, under every strategy but squash, whose branch never
+becomes an ancestor of the base. The command must print the branch; exit 0 alone proves nothing:
+
+```bash
+git branch --merged <base> --list <branch>
+```
+
+### Rebase runs where the branch is
+
+<!-- rules -->
+
+`git rebase <base> <branch>` in the base's checkout switches that checkout to the branch, and the
+fast-forward that follows answers `Already up to date.` while the base stays put; with the branch
+in a worktree it fails outright (exit 128). So rebase in the branch's own worktree and
+fast-forward in the base's checkout.
+
+The worktree list shows the branch in no checkout → take a slot for it first, and use the `path` it
+returns as `<the branch's worktree>`. Never a raw `git worktree add`: `shared.git.worktreeGuard`
+denies one outside the slots.
+
+```text
+git_write(verb="worktree_acquire", branch=<branch>, base=<base>, session=<session>)
+```
+
+A refusal (every slot held, a rebase of this branch still open in another worktree, a base the
+remote does not have) is reported with its message and stops the merge. Then, stopping at the first
+failure:
+
+```bash
+git -C <the branch's worktree> rebase <base>
+git -C <the base's checkout> merge --ff-only <branch>
+```
+
+A conflict leaves the rebase open in that worktree, and a slot stays held: name its path to
+`/quenching-git conflict-resolve`, then run the merge again. The new run finds the branch in that
+worktree and takes no second slot.
+
+Known limit: a merge run again while that rebase is still open is refused, and the refusal can leave
+one more free slot behind, clean and without its lock. `worktree_acquire` takes it like any free slot.
 
 ### When there is no merge commit to name
 
@@ -107,6 +147,7 @@ never removed: `specs_write(verb="reconcile", write=true)` releases it (detached
 caches kept) — see [isolation.md](isolation.md) §Worktrees are slots. When the spec was archived
 before the merge's own `reconcile` (an earlier `push` or `record` archived it), `reconcile` returns no
 row and the slot stays locked to the merged branch: `git_write(verb="worktree_release", path=<slot>, branch=<the merged branch>)` frees it, and refuses a slot
-another session took since.
+another session took since. The same call frees the slot a rebase took, which is locked under the
+branch's name instead of a spec id.
 `git_write(verb="worktree_retire")` is the wrong verb for a slot — it removes a worktree and refuses the slot's
 lock.
