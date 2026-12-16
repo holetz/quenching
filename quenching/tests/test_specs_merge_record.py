@@ -809,6 +809,32 @@ class MergeRecord(unittest.TestCase):
                     code, payload = self.promote(self.pr_spec("pr", "squash", SUBJECT))
                     self.assertEqual((2, text), (code, payload["reason"]))
 
+    def test_reconcile_keeps_the_lease_of_a_merge_record_with_no_strategy(self):
+        for merged in (False, True):
+            with self.subTest(merged=merged):
+                self.lease_repo(f"no-strategy-{merged}")
+                if merged:
+                    self.merge("merge-commit")
+                spec_id = self.spec("merge-commit", "A subject")
+                self.rewrite(spec_id, "  strategy: merge-commit\n", "")
+                self.lease(spec_id)
+                self.assertEqual([(str(spec_id), "released" if merged else "kept")],
+                                 self.leases_after_reconcile())
+
+    def test_reconcile_keeps_the_lease_when_the_provider_goes_silent_before_the_archive(self):
+        for open_task in (False, True):
+            with self.subTest(open_task=open_task):
+                self.lease_repo(f"silent-{open_task}")
+                self.merge("squash", subject="Retitled in the provider")
+                head = self.git("rev-parse", WORK)
+                self.pr_view.side_effect = [("MERGED", WORK, head), None]
+                spec_id = self.spec("squash", SUBJECT, pr=True)
+                if open_task:
+                    self.open_task(spec_id)
+                self.lease(spec_id)
+                self.assertEqual([(str(spec_id), "kept")], self.leases_after_reconcile())
+                self.assertEqual("plans", self.phase(spec_id))
+
 
 if __name__ == "__main__":
     unittest.main()
