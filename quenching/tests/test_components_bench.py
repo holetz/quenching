@@ -60,6 +60,22 @@ class Superficie(unittest.TestCase):
         self.assertIn("spec-runner", findings[0]["message"])
         self.assertEqual((findings[0]["tokens"], findings[0]["budget"]), (size, size - 1))
 
+    def test_superficie_agent_size_does_not_follow_the_pillars_the_target_mounts(self):
+        root = target()
+        agent = root / ".claude/agents/quenching-spec-runner.md"
+        head, body = "---\nname: quenching-spec-runner\n", "model: x\n---\ntools: prose stays\n" + "a" * 400
+
+        def size() -> int:
+            return bench.measure(root, ("claude",))[0]["harnesses"]["claude"]["agentTokens"]["spec-runner"]
+
+        write(agent, head + body)
+        bare = size()
+        self.assertEqual(bare, bench.tokens(len(head + body)))
+        for mounted in (3, 30):
+            write(agent, head + "tools: " + ", ".join(["mcp__quenching__specs_read"] * mounted) + "\n" + body)
+            self.assertEqual(size(), bare)
+        self.assertEqual(bench.DEFAULT_BUDGET["agent"]["spec-runner"], 4_600)
+
     def test_superficie_flow_ceiling_adds_router_flow_and_cited_sections(self):
         payload, _ = bench.measure(target(), ("claude",))
         row = payload["flows"]["develop"]
