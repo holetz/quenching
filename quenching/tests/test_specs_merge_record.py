@@ -1,0 +1,240 @@
+"""A `merge` record proves the merge only while the git does not contradict it (spec 2535).
+
+Real repositories with a bare origin on disk: the four strategies, merged and not merged, with and
+without the work ref, through `promote` and `reconcile`."""
+import argparse
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import _paths  # noqa: F401
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import epic, promote, reconcile
+from quenching.specs.commands.output import Emitter
+from test_specs_promote_gate import _document
+
+WORK = "plan/1-x"
+SUBJECT = "plan/1-x: merge (squash)"
+NONE = "none — no merge commit"
+RECORDS = {"merge-commit": "plan/1-x: merge (merge-commit)", "squash": SUBJECT,
+           "rebase": NONE, "fast-forward": NONE}
+
+
+class MergeRecord(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.addCleanup(patch.stopall)
+        self.pr_view = patch.object(epic, "_pr_view", return_value=None).start()
+        self.repo()
+
+    def repo(self, name="one"):
+        """`main` at origin, `plan/1-x` with two commits of its own, and an advanced base."""
+        self.root = os.path.join(self.tmp, name)
+        self.origin = self.root + "-origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", self.origin], check=True, timeout=30)
+        subprocess.run(["git", "init", "-q", "--initial-branch=main", self.root], check=True,
+                       timeout=30)
+        for key, value in (("user.name", "Fixture"), ("user.email", "fixture@example.test"),
+                           ("commit.gpgsign", "false")):
+            self.git("config", key, value)
+        self.git("remote", "add", "origin", self.origin)
+        self.commit("base", "Base")
+        self.git("push", "-q", "origin", "main")
+        self.git("switch", "-q", "-c", WORK)
+        self.commit("a", "1.1 A")
+        self.commit("b", "1.2 B")
+        self.git("switch", "-q", "main")
+        self.backend = MemoryBackend()
+        for module in (reconcile, promote):
+            patch.object(module, "open_backend", return_value=(self.backend, {})).start()
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.root, capture_output=True, text=True,
+                              encoding="utf-8", check=True, timeout=30).stdout.strip()
+
+    def commit(self, name, subject):
+        with open(os.path.join(self.root, name), "w", encoding="utf-8") as fh:
+            fh.write(f"{name}\n")
+        self.git("add", name)
+        self.git("commit", "-q", "-m", subject)
+
+    def merge(self, strategy, *, subject=None, push=True):
+        """Merge `plan/1-x` the way the provider does: the work ref is never rewritten."""
+        if strategy != "fast-forward":
+            self.commit("other", "Another spec")
+        if strategy == "merge-commit":
+            self.git("merge", "-q", "--no-ff", WORK, "-m", subject or RECORDS[strategy])
+        elif strategy == "squash":
+            self.git("merge", "-q", "--squash", WORK)
+            self.git("commit", "-q", "-m", subject or SUBJECT)
+        elif strategy == "rebase":
+            self.git("cherry-pick", f"main..{WORK}")
+        else:
+            self.git("merge", "-q", "--ff-only", WORK)
+        if push:
+            self.git("push", "-q", "origin", "main")
+
+    def spec(self, strategy, subject=None, *, pr=False):
+        record = f"merge:\n  strategy: {strategy}\n"
+        if subject:
+            record += f"  subject: {json.dumps(subject, ensure_ascii=False)}\n"
+        if pr:
+            record += "pr:\n  number: 42\n"
+        self.backend.create_spec("plans", _document("- [x] 1.1 Done\n").replace(
+            "date: 2026-08-11\n",
+            f"date: 2026-08-11\nbranch:\n  base: main\n  work: {WORK}\n{record}", 1))
+        return max(self.backend.docs)
+
+    def run_verb(self, verb, **args):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = verb(argparse.Namespace(**args), self.root, Emitter())
+        return code, buf.getvalue()
+
+    def promote(self, spec_id, force=False):
+        code, out = self.run_verb(promote.cmd_promote, json=True, spec=spec_id, to="archive",
+                                  outcome="done", force=force, dry_run=False)
+        return code, json.loads(out)
+
+    def reconcile(self, remote="origin"):
+        code, out = self.run_verb(reconcile.cmd_reconcile, json=True, write=True, remote=remote)
+        self.assertEqual(0, code, out)
+        return json.loads(out)["specs"]
+
+    def phase(self, spec_id):
+        return self.backend.docs[spec_id][0]
+
+    def assert_refused(self, spec_id):
+        rows = self.reconcile()
+        self.assertEqual([(spec_id, "needs-human")], [(r["id"], r["action"]) for r in rows])
+        self.assertEqual("plans", self.phase(spec_id))
+        code, payload = self.promote(spec_id)
+        self.assertEqual((2, "sp-not-merged"), (code, payload["code"]), payload)
+        self.assertEqual("plans", self.phase(spec_id))
+        for text in (rows[0]["why"], payload["message"]):
+            for step in ("cq specs reconcile --write", "git fetch origin main",
+                         f"cq specs promote {spec_id} --to archive --outcome done --force"):
+                self.assertIn(step, text)
+
+    def assert_archives(self, spec_id):
+        self.assertEqual(["archived"], [r["action"] for r in self.reconcile()])
+        self.assertEqual("archive", self.phase(spec_id))
+
+    def test_an_unmerged_branch_is_refused_under_every_strategy(self):
+        for strategy, subject in RECORDS.items():
+            with self.subTest(strategy=strategy):
+                self.repo(f"unmerged-{strategy}")
+                self.commit("other", "Another spec")
+                self.git("push", "-q", "origin", "main")
+                self.assert_refused(self.spec(strategy, subject))
+
+    def test_a_merged_branch_archives_under_every_strategy(self):
+        for strategy, subject in RECORDS.items():
+            with self.subTest(strategy=strategy):
+                self.repo(f"merged-{strategy}")
+                self.merge(strategy)
+                self.assert_archives(self.spec(strategy, subject))
+
+    def test_a_local_merge_not_pushed_archives_under_every_strategy(self):
+        for strategy, subject in RECORDS.items():
+            with self.subTest(strategy=strategy):
+                self.repo(f"local-{strategy}")
+                self.merge(strategy, push=False)
+                self.assert_archives(self.spec(strategy, subject))
+
+    def test_a_deleted_work_ref_leaves_the_record_standing(self):
+        for strategy, subject in RECORDS.items():
+            for merged in (True, False):
+                with self.subTest(strategy=strategy, merged=merged):
+                    self.repo(f"deleted-{strategy}-{merged}")
+                    if merged:
+                        self.merge(strategy)
+                    self.git("branch", "-D", WORK)
+                    self.assert_archives(self.spec(strategy, subject))
+
+    def test_the_merge_the_message_asks_for_closes_the_spec(self):
+        spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+        self.assert_refused(spec_id)
+        self.merge("merge-commit")
+        self.assert_archives(spec_id)
+
+    def test_an_offline_clone_closes_after_the_fetch_the_message_asks_for(self):
+        self.merge("merge-commit")
+        self.git("reset", "-q", "--hard", "HEAD~2")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("remote", "set-url", "origin", self.origin + ".gone")
+        spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+        self.assert_refused(spec_id)
+        self.git("remote", "set-url", "origin", self.origin)
+        self.git("fetch", "-q", "origin", "main")
+        self.assert_archives(spec_id)
+
+    def test_a_squash_under_another_subject_closes_on_a_persons_word(self):
+        self.merge("squash", subject="Retitled in the provider")
+        spec_id = self.spec("squash", SUBJECT)
+        self.assert_refused(spec_id)
+        code, payload = self.promote(spec_id, force=True)
+        self.assertEqual(0, code, payload)
+        self.assertEqual("archive", self.phase(spec_id))
+
+    def test_a_squash_the_provider_numbered_archives(self):
+        self.merge("squash", subject=f"{SUBJECT} (#42)")
+        self.assert_archives(self.spec("squash", SUBJECT))
+
+    def test_a_squash_subject_is_compared_whole_and_outside_the_work(self):
+        self.commit("other", f"Revert {SUBJECT}")
+        self.git("push", "-q", "origin", "main")
+        for subject in (SUBJECT, "1.1 A"):
+            with self.subTest(subject=subject):
+                spec_id = self.spec("squash", subject)
+                self.assertEqual((2, "sp-not-merged"),
+                                 (lambda c, p: (c, p["code"]))(*self.promote(spec_id)))
+
+    def test_the_pr_answers_for_the_record(self):
+        for state, archived in (("MERGED", True), ("OPEN", False)):
+            for subject in (SUBJECT, None):
+                with self.subTest(state=state, subject=subject):
+                    self.pr_view.return_value = (state, WORK)
+                    spec_id = self.spec("squash", subject, pr=True)
+                    self.assertEqual(0 if archived else 2, self.promote(spec_id)[0])
+
+    def test_the_older_commit_record_is_read(self):
+        self.merge("squash", subject="Retitled")
+        merged = self.git("rev-parse", "HEAD")
+        work = self.git("rev-parse", WORK)
+        for commit, code in ((merged, 0), (work, 2)):
+            with self.subTest(commit=commit):
+                spec_id = self.spec("squash")
+                phase, text = self.backend.docs[spec_id]
+                self.backend.docs[spec_id] = (phase, text.replace(
+                    "  strategy: squash\n", f"  strategy: squash\n  commit: {commit}\n", 1))
+                self.assertEqual(code, self.promote(spec_id)[0])
+
+    def test_a_record_with_nothing_to_look_for_stands(self):
+        self.assert_archives(self.spec("squash"))
+
+    def test_reconcile_judges_the_archive_on_its_own_remote(self):
+        self.git("remote", "rename", "origin", "upstream")
+        self.merge("merge-commit", push=False)
+        self.git("push", "-q", "upstream", "main")
+        self.git("reset", "-q", "--hard", "HEAD~2")
+        spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+        self.assertEqual(["archived"], [r["action"] for r in self.reconcile("upstream")])
+        self.assertEqual("archive", self.phase(spec_id))
+
+    def test_the_human_line_counts_the_contradicted_record_apart(self):
+        self.spec("rebase", NONE)
+        _, out = self.run_verb(reconcile.cmd_reconcile, json=False, write=False, remote="origin")
+        self.assertIn("nothing merged is left unarchived; 1 with a merge record the git contradicts",
+                      out)
+
+
+if __name__ == "__main__":
+    unittest.main()
