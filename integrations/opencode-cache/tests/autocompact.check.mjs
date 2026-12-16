@@ -37,6 +37,8 @@ ok(planAutoCompact(rec(), claude, { minutes: 60, minTokens: 0 }, 0) === null, "a
 ok(planAutoCompact(rec(), claude, { minutes: 1, minTokens: 0 }, 0) === null, "a lead shorter than the cancel window plans nothing")
 ok(planAutoCompact(rec({ prefix: 99_999 }), claude, on, 0) === null, "a prefix under the minimum is not worth the history")
 ok(planAutoCompact(rec(), { id: "gpt-5", providerID: "openai" }, on, 0) === null, "an implicit cache has no lifetime to beat")
+ok(planAutoCompact(rec(), { id: "opus", providerID: "claude-agent" }, on, 0)?.noticeIn === 55 * MIN, "a Claude named only by its family is compacted")
+ok(planAutoCompact(rec(), { id: "gpt-5", providerID: "openai", fromStep: true }, on, 0) === null, "an implicit cache known only by the step is not compacted")
 ok(planAutoCompact(reset(rec(), "compact"), claude, on, 0) === null, "a cache already reset is not compacted again")
 ok(planAutoCompact(null, claude, on, 0) === null, "no reply yet: nothing planned")
 

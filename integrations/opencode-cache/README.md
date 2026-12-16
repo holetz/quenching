@@ -18,15 +18,22 @@ repository declares. Derived from [cache-maxxing](https://github.com/5m0k3/cache
 | OpenCode TUI | the same band in the composer's top slot |
 
 Provider with **implicit** caching (OpenAI, Gemini, gateways with no breakpoints): a reduced band,
-size and next-message cost only, with no countdown and no expiry light.
+size and next-message cost only, with no countdown and no expiry light. Claude is recognised by
+`claude` in the model id, by its family (`opus`, `sonnet`, `haiku`, `fable`, `mythos`) or by the
+`claude-agent` provider.
+
+Most chats never pick a model, so the band asks the one the last step ran on. There, GPT, Codex, the
+o-series, Gemini and DeepSeek get the reduced band; a name the band does not know keeps the countdown,
+because a gateway may rename a Claude.
 
 The size after the slash (`208K / 1M`) is the context limit OpenCode reports for the model of the last
 step, or for one you just picked. With no limit known (a model declared with `0`, one the list does
 not carry, a list that failed) the band shows only the chat's size. A custom model declared without
 `limit` shows 200K, because that is the limit OpenCode itself applies to it.
 
-Only the limit is read from OpenCode, never its prices: cost comes from quenching's price table, and a
-model outside it shows no cost.
+Only the limit is read from OpenCode, never its prices: cost comes from quenching's price table, for a
+model you picked in the chat. A model outside the table, or one known only from the step, shows no
+cost: its id does not tell the speed, the region or the gateway's rate, and the number could be too low.
 
 ## Auto-compaction (opt-in)
 

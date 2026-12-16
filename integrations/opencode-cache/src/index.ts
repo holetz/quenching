@@ -29,6 +29,12 @@ const CHECKOUT_TTL_MS = 5 * 60_000
 /** quenching's own table only: a model outside it has no cost, and the band decides by size. */
 const tablePrice: PriceSource = (model, prefix) => priceOf(normModel(model), prefix)
 
+/**
+ * Who answers "does this chat's cache have a lifetime?". Never who prices it: a step's id does not
+ * tell the speed, the region or the gateway's rate, so cost reads `session.model` alone.
+ */
+const modelOf = (session: Session): ModelRef | undefined => session.model ?? (session.used && { ...session.used, fromStep: true })
+
 const modelKeyOf = (model: ModelRef) => `${model.providerID}/${model.id}`
 
 export default Plugin.define({
@@ -165,7 +171,7 @@ export default Plugin.define({
       const session = await sessionOf(sessionID)
       learnModels(sessionID)
       const { settings, words, lang } = await checkoutOf(directory)
-      const v = view(session.rec && { ...session.rec, window: windowOf(session) }, Date.now(), settings, words, tablePrice, !explicitCache(session.model))
+      const v = view(session.rec && { ...session.rec, window: windowOf(session) }, Date.now(), settings, words, tablePrice, !explicitCache(modelOf(session)))
       return {
         light: v.light, text: v.text, short: v.short, tone: v.tone ?? "", hidden: session.hidden, implicit: v.implicit, shouldPopup: v.shouldPopup,
         compactPending: session.auto === "pending", cancelLabel: autoWords(lang).cancel,
@@ -185,7 +191,7 @@ export default Plugin.define({
       const session = sessions.get(sessionID)
       if (session?.auto === "pending") session.auto = undefined
       const left = expiresIn(session?.rec ?? null, Date.now())
-      if (!session || left === null || !explicitCache(session.model)) return
+      if (!session || left === null || !explicitCache(modelOf(session))) return
       const timer = setTimeout(() => {
         timers.delete(sessionID)
         announce(sessionID)
@@ -218,7 +224,7 @@ export default Plugin.define({
       const checkout = directory ? checkouts.get(directory) : undefined
       const rec = session.rec
       if (!checkout || !rec || session.hidden || session.cancelledAt === rec.at) return
-      const plan = planAutoCompact(rec, session.model, checkout.auto, Date.now())
+      const plan = planAutoCompact(rec, modelOf(session), checkout.auto, Date.now())
       if (!plan) return
       const notice = setTimeout(() => {
         if (session.busy || session.rec?.at !== rec.at) return
