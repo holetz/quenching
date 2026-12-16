@@ -27,8 +27,8 @@ from quenching.common import access as client_access
 from quenching.common import workspace as workspace_settings
 from quenching.common.cache import cache_root
 from quenching.common.git import COMMAND_TIMEOUT_S, _git
-from quenching.common.config import (active_provider, detect_profile, load_config,
-                                     prepare_minimal_config,
+from quenching.common.config import (active_provider, config_name, config_path, detect_profile,
+                                     find_repo_root, load_config, prepare_minimal_config,
                                      write_minimal_config)
 from quenching.common.gitcache import untracked_cache_line, untracked_cache_report
 from quenching.common.io import read_text
@@ -179,7 +179,7 @@ def config_report(root: str) -> dict | None:
     return {"present": True, "missing": missing_keys(document, root)}
 
 
-def _config_line(config: dict | None) -> str | None:
+def _config_line(config: dict | None, path: str | None = None) -> str | None:
     if config is None:
         return None
     if config.get("refusal"):
@@ -187,7 +187,10 @@ def _config_line(config: dict | None) -> str | None:
     if not config["present"] and config.get("provider") not in (None, "file"):
         return f"config: served by the `{config['provider']}` provider — no document returned"
     if not config["present"]:
-        return "config: no .agents/quenching.json — `cq config init --write` seeds it"
+        name = config_name(path)
+        if path and os.path.isfile(path):
+            return f"config: {name} is not a JSON object — fix the file by hand"
+        return f"config: no {name} — `cq config init --write` seeds it"
     if config["missing"]:
         return (f"config: {len(config['missing'])} seeded key(s) missing "
                 f"({', '.join(config['missing'][:3])}{', …' if len(config['missing']) > 3 else ''})"
@@ -585,7 +588,7 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
     config = config_report(resolved_root)
     if config is not None:
         report = {**report, "config": config}
-        human += f"\n  {_config_line(config)}"
+        human += f"\n  {_config_line(config, config_path(find_repo_root(resolved_root)))}"
     workspace_report = workspace_settings.report(resolved_root)
     tasks_report = workspace_settings.tasks_report(resolved_root)
     if (workspace_report["state"] != "absent" or workspace_report["declared"]

@@ -80,9 +80,16 @@ def config_path(repo_root: str) -> str:
     return legacy if os.path.isfile(legacy) else os.path.join(repo_root, CONFIG_FILE)
 
 
-def config_name(path: str) -> str:
-    """The name a message gives the configuration file at `path`: the legacy one when it is that file."""
-    return CLAUDE_CONFIG_FILE if path.endswith(CLAUDE_CONFIG_FILE) else CONFIG_FILE
+def config_name(path: str | None) -> str:
+    """The name a message gives the configuration file at `path`: the legacy one when it is that file.
+    A provider other than `file` may answer with no path; the home is the name then."""
+    legacy = (posix_path(path) or "").endswith(posix_path(CLAUDE_CONFIG_FILE))
+    return CLAUDE_CONFIG_FILE if legacy else CONFIG_FILE
+
+
+def config_name_for(root: str) -> str:
+    """`config_name` of the file the repository holding `root` is read from."""
+    return config_name(config_path(find_repo_root(root)))
 
 
 def shadowed_config_path(repo_root: str) -> str | None:
@@ -158,7 +165,8 @@ def active_provider() -> tuple[ConfigProvider | None, dict | None]:
         "registered": sorted(_PROVIDERS),
         "message": f"{PROVIDER_ENV}={name} names no configuration provider; "
                    f"registered: {', '.join(sorted(_PROVIDERS))}",
-        "remedy": f"unset {PROVIDER_ENV} to read {CONFIG_FILE}, or name a registered provider",
+        "remedy": f"unset {PROVIDER_ENV} to read {CONFIG_FILE} (or {CLAUDE_CONFIG_FILE}, which wins "
+                  "while it exists), or name a registered provider",
     }
 
 
@@ -317,9 +325,9 @@ def _migration_refusal(path: str, obj: dict, legacy_keys: list[str]) -> dict | N
         "shape": shape,
         "keys": legacy_keys,
         "destinations": destinations,
-        "message": f"{CONFIG_FILE} uses {shape} legacy configuration: {moved}; "
+        "message": f"{config_name(path)} uses {shape} legacy configuration: {moved}; "
                    "the front refuses to read unscoped declarations",
-        "remedy": f"move every listed key into its destination namespace in {CONFIG_FILE}; "
+        "remedy": f"move every listed key into its destination namespace in {config_name(path)}; "
                   "do not mix flat and namespaced declarations",
     }
 

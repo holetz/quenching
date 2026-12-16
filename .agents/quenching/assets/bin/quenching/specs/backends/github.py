@@ -13,7 +13,7 @@ import time
 from quenching.common.cache import cache_path
 from quenching.common.git import COMMAND_TIMEOUT_S, _git
 from quenching.common.remote import github_slug, normalize_remote
-from quenching.common.config import CONFIG_FILE, find_repo_root
+from quenching.common.config import config_name_for, find_repo_root
 from quenching.common.io import read_text, write_text
 from quenching.common.leak import guard_store_write
 from quenching.specs.backends.azure import azure_predecessor_ids
@@ -1105,7 +1105,7 @@ class GitHubBackend(SpecBackend):
             # backend only without breaking the other (§Design), so the create proceeds
             # untyped and only says why.
             print(f"note: workItemType '{type_key}' has no `github` name declared in "
-                  f"{CONFIG_FILE} — no type applied to this issue", file=sys.stderr)
+                  f"{config_name_for(self.cwd)} — no type applied to this issue", file=sys.stderr)
         self._sync_parts(number, chunks)
         # A new issue is blocked by nothing yet: every wanted dependency is an add.
         wanted = azure_predecessor_ids(fresh["frontmatter"], number)

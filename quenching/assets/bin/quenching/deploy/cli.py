@@ -16,7 +16,7 @@ from quenching.common.deploy import MANIFEST, dumps_hash_manifest, read_manifest
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
 from quenching.common import workspace as workspace_settings
-from quenching.common.config import repository_document
+from quenching.common.config import config_name_for, repository_document
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge as bridge_cmd
@@ -1052,7 +1052,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     # already runs, or nothing does and the fallback has no better advice.
     if (declared_command or recorded_command or recorded_hooks) and harnesses \
             and (mcp or "claude" in harnesses):
-        unrunnable = mcpfiles.unrunnable_warning(hooks_python)
+        unrunnable = mcpfiles.unrunnable_warning(hooks_python, config_name_for(str(target)))
         if unrunnable:
             mcp_warnings.append(unrunnable)
     try:

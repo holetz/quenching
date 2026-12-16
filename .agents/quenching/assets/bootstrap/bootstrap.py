@@ -323,9 +323,11 @@ def plan_python() -> list[dict]:
                    f"{PYTHON_ENV}, so this script neither proposes nor sets it")
         if python_runs(prefix):
             return [action("python", "ok", f"`{shown}` runs; {ignored}")]
+        config = next((name for name in (".claude/quenching.json", ".agents/quenching.json")
+                       if (REPO / name).is_file()), ".agents/quenching.json")
         return [action("python", "manual", f"`{shown}` does not run here (the MCP server fails to "
                        f"start); {ignored}: declare a one-word `shared.mcp.command` in "
-                       "`.agents/quenching.json` and redeploy, or install a Python that "
+                       f"`{config}` and redeploy, or install a Python that "
                        f"`{shown}` reaches")]
     current = _user_variable() if WINDOWS else None
     current = current if current is not None else os.environ.get(PYTHON_ENV)

@@ -13,9 +13,10 @@ import shlex
 import sys
 
 from quenching.common.front import resolve_root
-from quenching.common.config import (CONFIG_FILE, LOCAL_CONFIG_FILE, config_path, posix_path,
+from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name_for, config_path,
                                       DEFAULT_PROVIDER, PROVIDER_ENV, active_provider,
-                                      find_repo_root, local_config_path, repository_document)
+                                      find_repo_root, local_config_path, posix_path,
+                                      repository_document)
 from quenching.common.git import _git
 from quenching.common.io import write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
@@ -84,7 +85,8 @@ def _file_only(verb: str, args) -> int | None:
         return None
     return refuse({
         "code": "cq-config-provider-not-file", "provider": provider.name,
-        "message": f"cq config {verb} works on {CONFIG_FILE}, and {PROVIDER_ENV}={provider.name} is active",
+        "message": f"cq config {verb} works on {config_name_for(resolve_root(args.root))}, and "
+                   f"{PROVIDER_ENV}={provider.name} is active",
         "remedy": f"unset {PROVIDER_ENV} to use the file, or change the configuration through {provider.name}",
     }, args.json)
 
@@ -115,7 +117,7 @@ def cmd_init(args) -> int:
     if os.path.isfile(path):
         return refuse({
             "code": "cq-config-present", "config": path,
-            "message": f"{CONFIG_FILE} already exists; init will not overwrite it",
+            "message": f"{config_name(path)} already exists; init will not overwrite it",
             "remedy": "run `cq config check` to list the seeded keys it lacks, and add them by hand",
         }, args.json)
     document = seed_document(root)
@@ -139,14 +141,14 @@ def cmd_check(args) -> int:
     if not os.path.isfile(path):
         return refuse({
             "code": "cq-config-absent", "config": path,
-            "message": f"{CONFIG_FILE} does not exist",
+            "message": f"{config_name(path)} does not exist",
             "remedy": "run `cq config init --write` to seed it",
         }, args.json)
     document = read_repository(root)
     if document is None:
         return refuse({
             "code": "cq-config-unparseable", "config": path,
-            "message": f"{CONFIG_FILE} is not a JSON object",
+            "message": f"{config_name(path)} is not a JSON object",
             "remedy": "fix the file by hand; check reads only a valid object",
         }, args.json)
     missing = missing_keys(document, root)

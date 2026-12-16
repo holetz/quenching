@@ -11,7 +11,7 @@ import time
 
 from quenching.common.cache import cache_path
 from quenching.common.git import COMMAND_TIMEOUT_S, _git
-from quenching.common.config import CONFIG_FILE, find_repo_root
+from quenching.common.config import config_name, config_name_for, find_repo_root
 from quenching.common.io import write_text
 from quenching.common.leak import guard_store_write
 from quenching.common.tools import spawn_argv
@@ -1394,8 +1394,8 @@ class AzureBoardsBackend(SpecBackend):
             raise BackendRefusal({
                 "code": "sp-az-no-team", "exit": 2,
                 "message": "backend 'azure-boards' needs `team` declared in "
-                           f"{CONFIG_FILE}'s `azurePlacement` to resolve the board's column "
-                           "field — a board belongs to a team, and this tool never guesses "
+                           f"{config_name_for(self.cwd)}'s `azurePlacement` to resolve the "
+                           "board's column field — a board belongs to a team, and this tool never guesses "
                            "which one. No spec was read or written",
             })
         listing = self._az_raw("listing the team's boards", "devops", "invoke",
@@ -1601,7 +1601,7 @@ def open_azure_backend(root: str) -> tuple[SpecBackend | None, dict]:
         return None, {
             "code": "sp-az-no-states", "exit": 2, "config": cfg["path"],
             "message": "backend 'azure-boards' needs the phase-to-state mapping declared in "
-                       f"{CONFIG_FILE} — add "
+                       f"{config_name(cfg['path'])} — add "
                        '`"azureStates": {"plans": "<your active state>", "archive": '
                        '"<your closed state>"}`; an Azure Boards state is defined by the '
                        "project's process, so this tool never guesses it. No spec was read "
@@ -1612,7 +1612,7 @@ def open_azure_backend(root: str) -> tuple[SpecBackend | None, dict]:
         return None, {
             "code": "sp-az-no-area", "exit": 2, "config": cfg["path"],
             "message": "backend 'azure-boards' needs `areaPath` declared in "
-                       f"{CONFIG_FILE}'s `azurePlacement` — add "
+                       f"{config_name(cfg['path'])}'s `azurePlacement` — add "
                        '`"azurePlacement": {"areaPath": "<Project>\\\\<Area>\\\\<Sub-area>"}`; '
                        "an Azure Boards area is defined by the project, and a guessed default "
                        "does not fail loudly — it writes to the wrong part of somebody else's "

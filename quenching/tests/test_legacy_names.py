@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 MARKDOWN_ROOTS = ("quenching/skills", "quenching/references")
@@ -31,6 +32,8 @@ PATTERNS = [re.compile(rf"legacy(?: root| pointer-only)?:?{GAP}`?{name}|{name}`?
 def _sources() -> list[Path]:
     listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", ASSETS],
                             capture_output=True, check=True, encoding="utf-8").stdout
+    if not listed:
+        raise AssertionError(f"`git ls-files -- {ASSETS}` lists nothing: no text would be read")
     markdown = [path for root in MARKDOWN_ROOTS for path in (REPO / root).rglob("*.md")]
     return sorted(markdown + [REPO / name for name in listed.split("\0") if name])
 
@@ -69,6 +72,12 @@ class LegacyNames(unittest.TestCase):
                 continue
             bad += [f"{path.relative_to(REPO)}:{line}" for line in _hits(text)]
         self.assertEqual(bad, [], "legacy names the current file: " + ", ".join(bad))
+
+    def test_an_untracked_tree_is_not_a_pass(self) -> None:
+        empty = subprocess.CompletedProcess([], 0, stdout="")
+        with mock.patch.object(subprocess, "run", return_value=empty), \
+                self.assertRaisesRegex(AssertionError, "lists nothing"):
+            _sources()
 
     def test_doctor_setup_names_the_file_it_uses(self) -> None:
         def doctor(*args: str) -> str:

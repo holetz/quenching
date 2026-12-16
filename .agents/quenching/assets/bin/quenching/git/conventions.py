@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 
 from quenching.common.frontmatter import parse_frontmatter
-from quenching.common.config import load_config, namespace
+from quenching.common.config import config_name_for, load_config, namespace
 from quenching.common.io import read_text
 from quenching.common.output import emit
 
@@ -81,7 +81,7 @@ def cmd_conventions(args) -> int:
     governs = "target" if docs else "defaults"
     lines = []
     if cfg["config"]:
-        lines.append("declared in .agents/quenching.json:")
+        lines.append(f"declared in {config_name_for(cwd)}:")
         lines += [f"  gitConventions.{key}: {value}"
                   for key, value in sorted(cfg["config"].items())]
     required = cfg["testRequired"]
