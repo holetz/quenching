@@ -612,6 +612,24 @@ class AgentGrantGap(unittest.TestCase):
             self.assertEqual([("sk-agent-grant-gap", "error")],
                              [(f["code"], f["severity"]) for f in found], typed)
 
+    def test_the_granted_launcher_is_clean_only_when_typed_character_by_character(self):
+        path = ".agents/quenching/bin/cq"
+        grant = f"{path} git worktree adopt"
+        exact = (grant, f"{grant} --json", f"{grant} && ls")
+        error = (f'{path} "git" worktree adopt --json', f"{path} git worktree 'adopt' --json",
+                 f"{path} git  worktree  adopt", f"{path}  git worktree adopt", f"{path} [git] worktree adopt",
+                 f"{grant}, then", f"{grant})", f"{grant};", f"OUT=$({grant})")
+        continued = (f"{path} \\\n  git worktree adopt", f"{path} git worktree \\\n  adopt",
+                     f"{grant} \\\n  --json")
+        table = [(typed, fenced, []) for typed in exact for fenced in (False, True)]
+        table += [(typed, fenced, ["error"]) for typed in error for fenced in (False, True)]
+        table += [(typed, True, ["error"]) for typed in continued]
+        for typed, fenced, expected in table:
+            with self.subTest(typed=typed, fenced=fenced):
+                body = f"```bash\n{typed}\n```" if fenced else f"run `{typed}` once"
+                found = _agent_grant_findings(body, f"Bash({grant}:*)", self.WHERE)
+                self.assertEqual(expected, [f["severity"] for f in found])
+
     def test_a_warned_call_does_not_hide_a_sibling_verb_without_a_grant(self):
         found = _agent_grant_findings("`cq git worktree adopt` and `cq git worktree slots`",
                                       "Bash(.agents/quenching/bin/cq git worktree adopt:*)", self.WHERE)

@@ -51,7 +51,6 @@ _DOUBLE_NEG_RE = re.compile(r"\b(?:never|do not|don't|does not|doesn't|cannot|ca
 _NO_RE = re.compile(r"\bno\s*$|\bno\s+(?:longer|more(?!\s+than\b))\b", re.IGNORECASE)  # bare `no` negates only right before the span; `no longer|more` negates the verb after it
 _NEGATION_REACH = 4  # words between a negation and the span it negates
 _SPLIT_RE = re.compile(r"\s*(?:&&|\|\||;|\s\|\s)\s*")
-_CAPTURE_RE = re.compile(r"^\w+=\$\(")
 _INLINE_RE = re.compile(r"`([^`\n]+)`")
 _BIN_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _WRAPPERS = ("python3", "python", "sudo", "exec")
@@ -65,9 +64,8 @@ class Call(NamedTuple):
     args: list[str]
     text: str
     inline: bool
-    typed: str = ""  # `text` with the binary as written (prompt, wrapper, path, quotes); empty when
-    #                  the line starts with another command
-    bare: bool = False  # `typed` starts with the binary alone
+    typed: str = ""  # the line or code span character by character, on the call that opens it
+    bare: bool = False  # the body typed the binary alone, and the line starts with it
 
 
 class CqIssue(NamedTuple):
@@ -100,7 +98,7 @@ def _binary_of(token: str, binaries: tuple[str, ...]) -> str | None:
 
 def _calls_in(text: str, lineno: int, binaries: tuple[str, ...], inline: bool) -> list[Call]:
     out: list[Call] = []
-    for part in _SPLIT_RE.split(text.strip()):
+    for position, part in enumerate(_SPLIT_RE.split(text.strip())):
         raw = part.strip()
         part = raw.lstrip("$ ").strip()
         if not part:
@@ -125,11 +123,9 @@ def _calls_in(text: str, lineno: int, binaries: tuple[str, ...], inline: bool) -
             if token:
                 args.append(token)
         if args:
-            head = raw[:len(raw) - len(part)] + " ".join(part.split()[:index + 1])
-            word = _CAPTURE_RE.sub("", head)
-            opens = _CAPTURE_RE.sub("", text.strip()).startswith(word + " ")
+            bare = raw.split()[0] == binary and text.strip().startswith(binary + " ")
             out.append(Call(lineno, binary, args, " ".join([binary, *args]), inline,
-                            " ".join([word, *args]) if opens else "", opens and head == binary))
+                            "" if position else text, bare))
     return out
 
 
@@ -157,7 +153,7 @@ def extract_calls(body: str, binaries: tuple[str, ...] = ("cq",)) -> list[Call]:
             continue
         if fenced and pending:
             lineno, stripped = pending[0], pending[1] + " " + stripped
-            line = stripped
+            line = " " + stripped  # joined, so no longer the text the body typed
             pending = None
         if not stripped:
             carried = ""
@@ -166,7 +162,7 @@ def extract_calls(body: str, binaries: tuple[str, ...] = ("cq",)) -> list[Call]:
             if stripped.endswith("\\"):
                 pending = (lineno, stripped[:-1].rstrip())
             elif not stripped.startswith("#"):
-                out.extend(_calls_in(stripped, lineno, binaries, False))
+                out.extend(_calls_in(line, lineno, binaries, False))
             continue
         for found in _INLINE_RE.finditer(line):
             if not _negated(line, found.start(), carried):
