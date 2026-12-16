@@ -31,7 +31,6 @@ from typing import NamedTuple
 from quenching.common.output import CliHelp
 from quenching.mcp import server
 from quenching.mcp.server import ToolArgs
-from quenching.security import PRE_PUSH_BY_CLI
 
 ROUTER_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), "cq")
@@ -485,7 +484,10 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
     actions = {a.dest: a for a in _arguments(verb)}
     unknown = sorted(set(args) - set(actions))
     if unknown:
-        hint = f"; {PRE_PUSH_BY_CLI}" if row.path == ("leak",) and "pre_push" in unknown else ""
+        hint = ""
+        if row.path == ("leak",) and "pre_push" in unknown:
+            from quenching.security import PRE_PUSH_BY_CLI   # a module a deploy may leave out
+            hint = f"; {PRE_PUSH_BY_CLI}"
         raise ToolArgs(f"unknown argument(s): {', '.join(unknown)}{hint}")
     if row.source and _no_file(args.get(row.source), root):
         raise ToolArgs(f"`{row.source}` is required: a tool call has no stdin, so write the text to "
