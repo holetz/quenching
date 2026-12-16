@@ -13,7 +13,8 @@ def reader(claude_root: Path, projects: Path):
     """`read(root) -> (live, worktrees)` over one Claude root, for the portal's projection."""
     def read(root: str) -> tuple[dict, list[dict]]:
         trees = list_worktrees(root) or [{"path": root, "branch": None, "main": True}]
-        live = read_live(claude_root, projects=projects, cwds=[w["path"] for w in trees])
+        live = read_live(claude_root, projects=projects, cwds=[w["path"] for w in trees],
+                         asked=root)
         return live, trees
     return read
 

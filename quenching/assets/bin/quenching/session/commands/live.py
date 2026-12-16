@@ -1,7 +1,8 @@
 """`live` — the live Claude Code sessions, fixed fields only (see `quenching.session.live`).
 
-Every row gains `questionOmitted`: without `--cwd`, the pending question of a session outside the
-current repository is dropped, so no text of another project enters the caller's context."""
+Every row gains `questionOmitted`: the pending question of a session outside the current repository,
+or outside the one `--cwd` names, is dropped, so no text of another project enters the caller's
+context."""
 from __future__ import annotations
 
 import json
@@ -22,11 +23,12 @@ def _projects(configured, root: Path) -> Path:
 
 
 def _omit_foreign_questions(rows: list[dict], here: str | None) -> None:
-    """Null the question of each session outside `here`'s repository; None omits nothing."""
+    """Null the question of each session outside `here`'s repository; None keeps what
+    `read_live` already omitted."""
     for row in rows:
         omit = (here is not None and row["pendingQuestion"] is not None
                 and not same_repository(row["cwd"], here))
-        row["questionOmitted"] = omit
+        row["questionOmitted"] = omit or row.get("questionOmitted", False)
         if omit:
             row["pendingQuestion"] = None
 
@@ -40,7 +42,8 @@ def cmd_live(args) -> int:
     cwds = None
     if args.cwd:
         cwds = [row["path"] for row in list_worktrees(args.cwd)] or [args.cwd]
-    out = read_live(root, projects=_projects(configured, root), cwds=cwds)
+    out = read_live(root, projects=_projects(configured, root), cwds=cwds,
+                    asked=args.cwd)
     _omit_foreign_questions(out["sessions"], None if args.cwd else os.getcwd())
     out["ok"] = True
     if args.json:
