@@ -66,7 +66,7 @@ def _rows(pillar: str, cls: str, *paths: str) -> dict[str, Row]:
 
 CATALOG: dict[str, Row] = {
     **_rows("components", "read", "read", "lint", "doctor", "session list", "session digest",
-            "session cost", "session cache", "session context", "session live"),
+            "session cost", "session cache", "session context", "session live", "session memory"),
     **_rows("components", "write", "registry reindex"),
     # Reads the target and builds its `ciclo` fixture in the temp area: nothing lands in the target.
     **_rows("components", "read", "bench"),
