@@ -13,8 +13,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.session.commands.cli import build_parser
 from quenching.session.commands.live import cmd_live
-from quenching.session import live
+from quenching.session import live, portal
 from quenching.session.live import read_live
 from quenching.session.transcript import encode_cwd
 
@@ -156,6 +157,9 @@ class LiveTest(unittest.TestCase):
             {"type": "tool_use", "id": "q", "name": "AskUserQuestion",
              "input": {"questions": [{"question": "Pick?"}]}}]}}]
         self._session(os.getpid(), "s1", self.repo, "busy", waiting)
+        here = mock.patch("os.getcwd", return_value=self.repo)
+        here.start()
+        self.addCleanup(here.stop)
         elsewhere = self.root / "elsewhere"
         elsewhere.mkdir()
 
@@ -170,6 +174,106 @@ class LiveTest(unittest.TestCase):
             self.assertEqual(run(only_root)["pendingQuestion"], "Pick?")
         explicit = {**only_root, "QUENCHING_TRANSCRIPTS_ROOT": str(elsewhere)}
         self.assertIsNone(run(explicit)["pendingQuestion"])
+
+
+class ForeignQuestionTest(unittest.TestCase):
+    """Without `--cwd`, the list stays whole and the question of another repository is omitted."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.root = self.home / "claude"
+        self.repo = self.home / "work" / "repo"
+        self.other = self.home / "work" / "other"
+        self.nested = self.repo / "vendor" / "nested"
+        self.sub = self.repo / "src"
+        self.tree = self.home / "slot"
+        for path in (self.repo, self.other, self.nested):
+            (path / ".git").mkdir(parents=True)
+        self.sub.mkdir()
+        self.tree.mkdir()
+        entry = self.repo / ".git" / "worktrees" / "slot"
+        entry.mkdir(parents=True)
+        (entry / "commondir").write_text("../..\n")
+        (entry / "gitdir").write_text(f"{self.tree / '.git'}\n")
+        (self.tree / ".git").write_text(f"gitdir: {entry}\n")
+        env = mock.patch.dict(os.environ, {
+            "HOME": str(self.home), "USERPROFILE": str(self.home),
+            "QUENCHING_CLAUDE_ROOT": str(self.root)})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("QUENCHING_TRANSCRIPTS_ROOT", None)
+        self.addCleanup(os.chdir, os.getcwd())
+        for sid, cwd in (("own", self.repo), ("sub", self.sub), ("tree", self.tree),
+                         ("nested", self.nested), ("other", self.other)):
+            self._asking(sid, cwd, {"name": "AskUserQuestion", "input": {
+                "questions": [{"question": f"{SECRET} {sid}?"}]}})
+
+    def _asking(self, sid, cwd, tool):
+        _write(self.root / "sessions" / f"{sid}.json", [
+            {"pid": os.getpid(), "sessionId": sid, "cwd": str(cwd), "status": "idle"}])
+        events = [{"type": "assistant", "timestamp": _ts(1), "message": {"content": [
+            {"type": "tool_use", "id": "q", **tool}]}}] if tool else []
+        _write(self.root / "projects" / encode_cwd(cwd) / f"{sid}.jsonl", events)
+
+    def _run(self, here, *argv):
+        os.chdir(here)
+        args = build_parser().parse_args(["live", *argv])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(args.func(args), 0)
+        return out.getvalue()
+
+    def _rows(self, here, *argv):
+        return {r["sessionId"]: r for r in json.loads(self._run(here, "--json", *argv))["sessions"]}
+
+    def test_the_list_is_whole_and_only_the_foreign_question_is_omitted(self):
+        for here in (self.repo, self.sub, self.tree):
+            with self.subTest(here=here):
+                rows = self._rows(here)
+                self.assertEqual(set(rows), {"own", "sub", "tree", "nested", "other"})
+                for sid in ("own", "sub", "tree"):
+                    self.assertEqual(rows[sid]["pendingQuestion"], f"{SECRET} {sid}?")
+                    self.assertIs(rows[sid]["questionOmitted"], False)
+                for sid in ("nested", "other"):
+                    self.assertIsNone(rows[sid]["pendingQuestion"])
+                    self.assertIs(rows[sid]["questionOmitted"], True)
+                    self.assertEqual((rows[sid]["state"], rows[sid]["pendingTool"]),
+                                     ("waiting", "AskUserQuestion"))
+                    self.assertNotIn(SECRET, json.dumps(rows[sid]))
+
+    def test_outside_a_repository_only_the_exact_directory_shows_its_question(self):
+        rows = self._rows(self.home / "work")
+        self.assertEqual({sid for sid, r in rows.items() if r["questionOmitted"]}, set(rows))
+        self._asking("loose", self.home / "work", {"name": "ExitPlanMode", "input": {}})
+        row = self._rows(self.home / "work")["loose"]
+        self.assertEqual((row["pendingQuestion"], row["questionOmitted"]), ("plan", False))
+
+    def test_a_foreign_session_with_no_question_omits_nothing(self):
+        self._asking("other", self.other, None)
+        row = self._rows(self.repo)["other"]
+        self.assertEqual((row["pendingQuestion"], row["questionOmitted"], row["state"]),
+                         (None, False, "idle"))
+
+    def test_an_explicit_cwd_shows_that_repository(self):
+        rows = self._rows(self.repo, "--cwd", str(self.other))
+        self.assertEqual(set(rows), {"other"})
+        self.assertEqual((rows["other"]["pendingQuestion"], rows["other"]["questionOmitted"]),
+                         (f"{SECRET} other?", False))
+
+    def test_the_text_output_says_the_question_was_omitted(self):
+        out = self._run(self.repo)
+        self.assertNotIn(f"{SECRET} other?", out)
+        self.assertIn(f"{SECRET} own?", out)
+        self.assertEqual(out.count("question omitted: outside this repository"), 2)
+        self.assertIn("5 live session(s)", out)
+
+    def test_the_portal_reader_keeps_its_rows(self):
+        os.chdir(self.other)
+        live_rows, _ = portal.reader(self.root, self.root / "projects")(str(self.repo))
+        rows = {r["sessionId"]: r for r in live_rows["sessions"]}
+        self.assertEqual(rows["own"]["pendingQuestion"], f"{SECRET} own?")
+        self.assertEqual(set(rows["own"]), FIELDS)
 
 
 if __name__ == "__main__":
