@@ -281,6 +281,73 @@ class ContextTests(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             run("--self", "1632", "--agent", "w1")
 
+    def mcp_call(self, stamp, *, path, name="mcp__quenching__components_read", **inp):
+        """Append a recorded MCP call, the way Claude Code writes an in-flight tool use."""
+        record = {"type": "assistant", "timestamp": stamp, "message": {
+            "id": f"mcp-{stamp}", "usage": usage(5, [5]),
+            "content": [{"type": "tool_use", "name": name, "input": inp}]}}
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(record) + "\n")
+
+    def live(self, project):
+        return session_env(CLAUDE_CODE_SESSION_ID="live", QUENCHING_TRANSCRIPTS_ROOT=str(project.parent))
+
+    def test_self_marker_of_an_mcp_call_selects_the_caller(self):
+        """Two orchestrators with their own markers, one transcript each, whichever path they took."""
+        project, main, agents = self.self_session()
+        self.mcp_call("2026-12-16T10:00:00Z", path=agents["w1"], verb="session_context",
+                      self_marker="orchestrator-1", transcript="live")
+        self.mcp_call("2026-12-16T10:05:00Z", path=agents["w2"], verb="session_context",
+                      self_marker="orchestrator-2", transcript="live")
+        with self.live(project):
+            self.assertEqual(run("--self", "orchestrator-1")[1]["transcript"], str(agents["w1"]))
+            self.assertEqual(run("--self", "orchestrator-2")[1]["transcript"], str(agents["w2"]))
+            self.assertEqual(run("--self", "orchestrator")[1]["code"], "se-self-not-found")
+            self.call("2026-12-16T10:09:00Z", "cq components session context --self orchestrator-1", path=main)
+            self.assertEqual(run("--self", "orchestrator-1")[1]["transcript"], str(main))
+            self.mcp_call("2026-12-16T10:10:00Z", path=agents["w1"], self_marker="orchestrator-1",
+                          name="mcp__quenching__components_session_context")
+            self.assertEqual(run("--self", "orchestrator-1")[1]["transcript"], str(agents["w1"]))
+
+    def test_marker_outside_the_call_field_never_counts(self):
+        """Quoted in text, in another tool, under another verb or in another field: not a call."""
+        project, main, agents = self.self_session()
+        quoted = 'components_read(verb="session_context", self_marker="orchestrator-1") --self orchestrator-1'
+        self.mcp_call("2026-12-16T10:00:00Z", path=agents["w1"], name="Agent", prompt=quoted)
+        self.mcp_call("2026-12-16T10:01:00Z", path=agents["w1"], name="mcp__other__components_read",
+                      verb="session_context", self_marker="orchestrator-1")
+        self.mcp_call("2026-12-16T10:02:00Z", path=agents["w1"], verb="session_cost", self_marker="orchestrator-1")
+        self.mcp_call("2026-12-16T10:03:00Z", path=agents["w1"], verb="session_context", transcript=quoted)
+        self.write(request("a", usage(1, [1])), {"type": "assistant", "timestamp": "2026-12-16T10:04:00Z",
+                   "message": {"id": "t", "usage": usage(1, [1]), "content": [{"type": "text", "text": quoted}]}},
+                   path=agents["w2"])
+        with self.live(project):
+            self.assertEqual(run("--self", "orchestrator-1")[1]["code"], "se-self-not-found")
+
+    def test_unfound_marker_refusal_names_a_shell_line_that_recovers(self):
+        project, main, agents = self.self_session()
+        for marker in ("orchestrator-1", "a b"):
+            with self.live(project):
+                code, data = run("live", "--self", marker)
+                self.assertEqual((code, data["code"]), (2, "se-self-not-found"))
+                self.call("2026-12-16T10:00:00Z", data["cli"], path=agents["w1"])
+                self.assertEqual(run("live", "--self", marker)[1]["transcript"], str(agents["w1"]))
+
+    def test_over_budget_orchestrator_is_measured_through_the_mcp_server(self):
+        from quenching.mcp.cli import surface
+        project, main, agents = self.self_session()
+        agents["w1"].with_suffix(".meta.json").write_text('{"agentType":"quenching-specs:spec-orchestrator"}')
+        self.write(request("big", usage(160000, [160000])), path=agents["w1"])
+        args = {"verb": "session_context", "self_marker": "orchestrator-1", "transcript": "live"}
+        self.mcp_call("2026-12-16T10:00:00Z", path=agents["w1"], **args)
+        root = self.base / "checkout"
+        root.mkdir()
+        with self.live(project):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID")
+            data, failed = surface().call_tool("components_read", args, str(root), None)
+        self.assertFalse(failed, data)
+        self.assertEqual((data["peakContext"], data["budget"], data["exceeded"]), (160000, 150000, True))
+
     def test_bare_session_id_resolves_from_a_sibling_worktree(self):
         root = self.base / "projects"
         target = self.write(request("main", usage(7, [7])), path=root / "-home-checkout" / "live.jsonl")

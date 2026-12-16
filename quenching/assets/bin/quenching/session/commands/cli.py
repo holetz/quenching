@@ -102,7 +102,7 @@ def add_subcommands(sub: argparse._SubParsersAction) -> argparse._SubParsersActi
                             "(they run one at a time): the window is resolved here, no clock needed")
     scope.add_argument("--self", dest="self_marker", metavar="MARKER",
                        help="count only the descendants of the calling orchestrator: the subagent "
-                            "transcript whose latest call carries `session cost --self MARKER`")
+                            "transcript whose latest `session cost` call carries MARKER")
     co.add_argument("--since", metavar="ISO8601",
                     help="count only requests at or after this instant (an orchestrator's own window "
                          "when several share the session)")
@@ -143,8 +143,8 @@ def add_subcommands(sub: argparse._SubParsersAction) -> argparse._SubParsersActi
     who = cx.add_mutually_exclusive_group()
     who.add_argument("--agent", metavar="AGENT_ID", help="select this session's subagent transcript; on OpenCode, the child session id")
     who.add_argument("--self", dest="self_marker", metavar="MARKER",
-                     help="select the caller's own transcript: the one whose latest call carries "
-                          "`session context --self MARKER`")
+                     help="select the caller's own transcript: the one whose latest "
+                          "`session context` call carries MARKER")
     cx.add_argument("--json", action="store_true", help="machine-readable output")
     cx.set_defaults(func=cmd_context)
     lv = sub.add_parser("live", help="live sessions and sub-agents, fixed fields only")

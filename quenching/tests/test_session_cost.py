@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import shutil
 import pathlib
 import tempfile
@@ -266,6 +267,22 @@ class SelfWindowTests(unittest.TestCase):
 
     def test_unknown_marker_refuses(self):
         self.assertEqual(run("--json", "--self", "orchestrator-nobody", str(self.sub))[0], 2)
+
+    def test_mcp_call_gives_each_orchestrator_its_own_window(self):
+        for aid, ts in (("orc1", "2026-10-12T01:00:00Z"), ("orc2", "2026-10-12T03:00:00Z")):
+            block = {"type": "tool_use", "name": "mcp__quenching__components_read", "input": {
+                "verb": "session_cost", "transcript": "sess", "self_marker": f"orchestrator-{aid}"}}
+            write(self.sub / f"agent-{aid}.jsonl",
+                  [{"type": "assistant", "timestamp": ts, "message": {"content": [block]}}])
+        self.assertEqual(self.window("orchestrator-orc1"), ({"opus"}, {"w1"}))
+        self.assertEqual(self.window("orchestrator-orc2"), ({"sonnet"}, {"w2"}))
+
+    def test_unknown_marker_refusal_names_the_shell_line(self):
+        code, out = run("--json", "--usd", "--since", "2026-10-12T00:00:00Z", "--self", "orchestrator-x", str(self.sub))
+        self.assertEqual(code, 2)
+        self.assertEqual(shlex.split(json.loads(out)["cli"]),
+                         ["cq", "components", "session", "cost", str(self.sub), "--json",
+                          "--since=2026-10-12T00:00:00Z", "--usd", "--self", "orchestrator-x"])
 
     def test_marker_carried_by_two_with_the_same_stamp_refuses(self):
         write(self.sub / "agent-orc2.jsonl", [self.call("orc1", "2026-10-12T01:00:00Z")])
