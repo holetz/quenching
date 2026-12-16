@@ -250,7 +250,8 @@ class DeliveryResults(unittest.TestCase):
         bash_only = (
             "-O extglob -c", "+O extglob -c", "-eO extglob -o pipefail -c", "--rcfile f -c",
             "--init-file f -euo pipefail -c", "-rcfile f -c", "--norc -c", "-norc -c", "-login -c",
-            "--noprofile --norc -euo pipefail -c", "-e -rcfile",
+            "--noprofile --norc -euo pipefail -c", "-e -rcfile", "--rcfile - -c", "--rcfile -- -c",
+            "--init-file - -c", "--init-file -- -c",
         )
         shells = [("bash", options) for options in groupings + bash_only]
         # BusyBox `sh` ignores `--rcfile` and `--init-file`; the `-c` after them is its own option.

@@ -109,9 +109,9 @@ def _shell_c_parts(part: str) -> list[str]:
         name = word.lstrip("-")
         if word.startswith("--") or (name in _SHELL_LONG and not letters):
             # bash takes the file only before any letter group; BusyBox `sh` ignores the long name, so
-            # the `-c` right after it still counts.
+            # the `-c` right after it still counts. Only `-` and `--` are dash words bash takes there.
             if (name in ("rcfile", "init-file") and not letters
-                    and rest and not rest[0].startswith(("-", "+"))):
+                    and rest and (rest[0] in ("-", "--") or not rest[0].startswith(("-", "+")))):
                 rest.pop(0)
             continue
         letters = True
