@@ -17,10 +17,11 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.members import origin_url, own_repo, read_members
+from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
-from quenching.specs.parse.epics import (derive_epic, group_titles, local_key, member_key,
-                                         next_label, parse_items, presentation_level,
-                                         pr_number, render_item, split_ref)
+from quenching.specs.parse.epics import (composition_edges, derive_epic, group_titles, is_remote,
+                                         local_key, member_key, next_label, parse_items,
+                                         presentation_level, pr_number, render_item, split_ref)
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.sections import parse_sections
@@ -250,6 +251,27 @@ def cmd_epic(args, root: str, out: Emitter) -> int:
     return _link_add(args, root, out)
 
 
+def _closing_cycle(backend, composite_id: str, spec_id: str, member: dict,
+                   self_repo: str | None) -> list[str] | None:
+    """The composition cycle that listing `spec_id` in `composite_id` would close, or `None`.
+
+    Only the new edge leaves the composite, so a cycle already in the store refuses nothing it
+    does not take part in. Reads one level of local members per `read_specs` call, starting from
+    the `member` already in hand: a spec with no member costs no read."""
+    if is_remote(spec_id):
+        return None
+    edges = {composite_id: [spec_id]}
+    level = {spec_id: member}
+    while level:
+        found = composition_edges(level, self_repo)
+        edges.update(found)
+        missing = sorted({m for ids in found.values() for m in ids} - set(edges))
+        # An id the store lacks keeps an empty entry, so it is never asked for twice.
+        edges.update({m: [] for m in missing})
+        level = backend.read_specs(missing) if missing else {}
+    return find_cycle_through(edges, composite_id)
+
+
 def _link_add(args, root: str, out: Emitter) -> int:
     # The group becomes a `### N.` heading line: a break would forge the lines after it.
     bad = scalar_break(args.group or "")
@@ -295,6 +317,10 @@ def _link_add(args, root: str, out: Emitter) -> int:
         return _refuse(out, args, "sp-link-unknown-dependency",
                        f"--after names no item of spec {composite_id}: "
                        f"{', '.join(unknown)}", unknown=unknown)
+    cycle = _closing_cycle(backend, composite_id, spec_id, member, mine)
+    if cycle:
+        return _refuse(out, args, "sp-link-member-cycle",
+                       f"composition cycle {' -> '.join(cycle)}", cycle=cycle)
     title = str(member["frontmatter"].get("title") or "").strip() or f"Spec {spec_id}"
     text = insert_item(composite, render_item(label, title, spec_id, after), args.group)
     backend.write_spec(composite, text)

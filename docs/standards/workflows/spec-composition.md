@@ -4,7 +4,7 @@ title: Spec composition contract
 description: Any spec may list other specs as members of its `## Tasks` — one item grammar for a task and a member, composition derived from the document and never declared, the three levels derived from the waves (story, feature, epic), the member's state read from its own document and never ticked, the `link add` and `link remove` verbs with their `epic add` alias, cross-repository members read-only, the tracker card that keeps one work-item type and links members as predecessors, and the `sp-link-*` findings validate raises
 resource: quenching/assets/bin/quenching/specs/parse/epics.py, quenching/assets/bin/quenching/specs/parse/tasks.py, quenching/assets/bin/quenching/specs/parse/derive.py, quenching/assets/bin/quenching/specs/members.py, quenching/assets/bin/quenching/specs/commands/epic.py, quenching/assets/bin/quenching/specs/cards.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/portal.py, quenching/assets/bin/quenching/specs/commands/validate.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/specs/schema.json
 tags: [workflows, specs, composition, orchestration]
-timestamp: 2026-11-21
+timestamp: 2026-12-16
 audience: both
 authority: current
 source: spec 2137 (spec composition); retired with epics.md (spec 2137, 2026-11-01)
@@ -109,7 +109,9 @@ The composite's `## Tasks` is the single place an edge lives. The member writes 
   item with the title read from the member, in one write, and is idempotent — the repair for a
   half-written link. An unknown member is `sp-unknown-id`; a label that is taken or not a plain
   token is `sp-link-bad-label`; an `after:` naming no item is `sp-link-unknown-dependency`; a spec
-  linking itself is `sp-link-self`.
+  linking itself is `sp-link-self`; a member that would close a composition cycle is `sp-link-member-cycle`
+  (exit 2, nothing written), with the path in `cycle`. Only the new item is judged: a cycle already in the store blocks neither
+  `link remove` nor a link that does not close one, and another repository's store is never followed.
 - `cq specs link remove <composite> <spec>` drops the item, and reports `changed: false` when it was
   not listed. It refuses (`sp-epic-move-dependents`, nothing written) while another item of the
   composite waits `after` the one being removed.
@@ -188,7 +190,8 @@ Errors: `sp-link-missing-member` (the id names no spec in a store that was read)
 `sp-link-item-unlinked` (an item that looks like a spec item and names nothing),
 `sp-link-duplicate-label`, `sp-link-duplicate-member`, `sp-link-unknown-dependency`,
 `sp-link-cycle` (an `after:` cycle inside one document) and `sp-link-member-cycle` (a document-level
-loop across composites, reported once). On a task's own `after:`: `sp-after-unknown` (a label that
+loop across composites, reported once; `link add` refuses to close one, so what is left is an item
+written by `create`, by `section --write` or by two machines at once). On a task's own `after:`: `sp-after-unknown` (a label that
 names neither a task id nor a spec item of the document, one per task and label, with its line) and
 `sp-after-cycle` (a loop between tasks, reported once with its path). Warnings:
 `sp-link-member-unreadable` (a cross-repository member's store could not be read — a network failure is not a defect of the composition),
