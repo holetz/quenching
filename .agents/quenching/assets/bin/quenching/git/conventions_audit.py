@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 
+from quenching.common.config import config_name_for
 from quenching.common.git import _git_run
 from quenching.common.output import emit, refuse
 from quenching.git.audit import SAFE, _inert_env
@@ -53,7 +54,7 @@ def run_audit(args, declared) -> int:
     if not isinstance(declared, list) or not [p for p in declared if isinstance(p, str) and p]:
         return refuse({"code": f"{code}-no-patterns",
                        "message": "no `shared.git.subjectPatterns` declared: declare the regexes "
-                                  "a commit subject must match in `.agents/quenching.json` "
+                                  f"a commit subject must match in `{config_name_for(cwd)}` "
                                   "(`shared.git.subjectPatterns`), then run the audit again"},
                       args.json)
     patterns = []

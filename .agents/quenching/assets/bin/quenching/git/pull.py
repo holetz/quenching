@@ -34,6 +34,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
+from quenching.common.config import config_name_for
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _branch_ok
@@ -285,7 +286,7 @@ def ci_refusal(args, payload: dict, state: str, head: str | None = None,
         message = ci.proof_message(mode, state, scopes)
     elif reason == "no-checks" and getattr(args, "allow_no_checks", False):
         message = ("--allow-no-checks no longer relaxes the exigence: declare shared.ci.enforce "
-                   "in the project layer (.agents/quenching.json)")
+                   f"in the project layer ({config_name_for(os.getcwd())})")
     return reason, message
 
 

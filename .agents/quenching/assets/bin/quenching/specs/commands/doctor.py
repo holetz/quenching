@@ -8,7 +8,7 @@ the end and report, never to refuse."""
 from __future__ import annotations
 
 import json
-from quenching.common.config import repository_document
+from quenching.common.config import config_name, repository_document
 from quenching.config.schema import unknown_leaves
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import open_azure_backend
@@ -139,21 +139,22 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     # exist so that silence cannot happen; neither is an error, because a workspace with a
     # malformed config is still a workspace and every other command still works.
     cfg = load_config(root)
+    name = config_name(cfg.get("path"))
     if cfg["unparseable"]:
         findings.append(_finding("sp-config-unparseable", "warn",
-                                 f"{CONFIG_FILE} is not valid JSON: {cfg['unparseable']}",
+                                 f"{name} is not valid JSON: {cfg['unparseable']}",
                                  path=CONFIG_FILE,
-                                 remedy=f"fix the JSON, or remove {CONFIG_FILE} — an absent "
+                                 remedy=f"fix the JSON, or remove {name} — an absent "
                                         f"config declares nothing and is not a finding"))
     for key in cfg["unknownKeys"]:
         findings.append(_finding("sp-config-unknown-key", "warn",
-                                 f"{CONFIG_FILE} declares `{key}`, which nothing reads",
+                                 f"{name} declares `{key}`, which nothing reads",
                                  path=CONFIG_FILE, key=key,
                                  remedy=f"the recognised key(s): {', '.join(CONFIG_KEYS)}"))
     document = repository_document(root)[0]
     for key in unknown_leaves(document) if isinstance(document, dict) else []:
         findings.append(_finding("sp-config-unknown-leaf", "warn",
-                                 f"{CONFIG_FILE} declares `{key}`, which nothing reads — "
+                                 f"{name} declares `{key}`, which nothing reads — "
                                  f"its default applies",
                                  path=CONFIG_FILE, key=key,
                                  remedy="compare it with the keys `cq config schema` lists, "
@@ -168,10 +169,10 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
         extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
                                  remedy=f"fix `specs.{issue['key']}` in the store branch's "
-                                        f"quenching.json (or {CONFIG_FILE})", **extra))
+                                        f"quenching.json (or {name})", **extra))
     if cfg["unknownBackend"]:
         findings.append(_finding("sp-config-unknown-backend", "warn",
-                                 f"{CONFIG_FILE} declares backend `{cfg['unknownBackend']}`, "
+                                 f"{name} declares backend `{cfg['unknownBackend']}`, "
                                  f"which is not supported and will be refused — no backend "
                                  f"is in effect",
                                  path=CONFIG_FILE, backend=cfg["unknownBackend"],
@@ -186,7 +187,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     # already wrong in a real project. `doctor` is the middle the Open Decision asked for.
     if cfg["backend"] in UNPROVED_BACKENDS:
         findings.append(_finding("sp-backend-unproved", "warn",
-                                 f"{CONFIG_FILE} declares backend `{cfg['backend']}`, which "
+                                 f"{name} declares backend `{cfg['backend']}`, which "
                                  f"ships without ever having been run against a real target "
                                  f"— its writes are unproved",
                                  path=CONFIG_FILE, backend=cfg["backend"],
@@ -206,7 +207,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                   "set `backend: git` as it says")
         if inferred:
             remedy = ("run `cq specs migrate --to git` to preview the move, then `--write`; "
-                      f"either way, declare `backend: git` in {CONFIG_FILE} so the store is "
+                      f"either way, declare `backend: git` in {name} so the store is "
                       "chosen, not inferred")
         findings.append(_finding("sp-backend-deprecated", "warn",
                                  f"backend `{cfg['backend']}`{origin} is deprecated: the spec "
@@ -222,9 +223,9 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     if cfg["legacyPath"]:
         findings.append(_finding("sp-config-legacy-location", "warn",
                                  f"`/.specs/{LEGACY_CONFIG_FILE}` is still on disk and is no "
-                                 f"longer read — the plugin's config is {CONFIG_FILE}",
+                                 f"longer read — the plugin's config is {name}",
                                  path=f".specs/{LEGACY_CONFIG_FILE}",
-                                 remedy=f"move its keys into {CONFIG_FILE} and delete it; "
+                                 remedy=f"move its keys into {name} and delete it; "
                                         f"whatever it declares is doing nothing today"))
 
     # A slot is reused, so `acquire` runs the setup again over a tree that already holds what
@@ -237,7 +238,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
         if not setup_idempotent(find_repo_root(root) or root):
             findings.append(_finding(
                 "sp-config-setup-idempotence", "warn",
-                f"{CONFIG_FILE} declares `worktreeSetup`, which `cq git worktree acquire` runs "
+                f"{name} declares `worktreeSetup`, which `cq git worktree acquire` runs "
                 "on every acquire of a reused slot — it must be idempotent",
                 path=CONFIG_FILE, command=cfg["worktreeSetup"],
                 remedy="make the setup safe to run over a slot that already holds its "
@@ -288,7 +289,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                              path=str(row["id"]),
                                              tag=row["tag"],
                                              remedy="add the tag to `tagCatalog` in "
-                                                    f"{CONFIG_FILE}, or remove it from the "
+                                                    f"{name}, or remove it from the "
                                                     f"work item"))
                 elif row["kind"] == "dates":
                     findings.append(_finding("sp-az-dates-missing", "warn",
