@@ -66,6 +66,12 @@ deterministic 95% may share a matcher with a `prompt` rung for the judgment tail
   the repos that never installed it. Lead with the guard, and keep the checker's own exit code:
   `test -f "<path>" || exit 0; python3 "<path>"`. A missing handler must be a **no-op**, never a
   finding about the handler.
+- **The wired path starts at `$CLAUDE_PROJECT_DIR`, in both halves of the guard and inside double
+  quotes.** A hook runs in the session's current directory: from a subfolder a `./` path makes the
+  guard skip the check in silence, and without the guard it exits 2 and blocks the tool on
+  `PreToolUse`. The proof of a wiring runs the wired command from the root **and** from a subfolder;
+  running the script alone does not exercise the path. `quenching/tests/test_hook_mold.py` holds the
+  shipped mold to this rule.
 
 ## A stable prompt prefix
 
