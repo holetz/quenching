@@ -14,6 +14,8 @@ import unittest
 from unittest.mock import patch
 
 import _paths  # noqa: F401  — must precede the `quenching` import
+from quenching.git import pull
+from quenching.specs import cards
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.output import Emitter
 from quenching.specs.portal import Portal
@@ -22,7 +24,8 @@ from test_specs_portal import AUTH, PORT, TOKEN
 from test_specs_promote_gate import _document
 
 MODULES = {name: importlib.import_module(f"quenching.specs.commands.{name}")
-           for name in ("epic", "estimate", "forecast", "granular", "next", "plan", "read")}
+           for name in ("delegate", "epic", "estimate", "forecast", "granular", "next", "plan",
+                        "read")}
 BAD = "* [ ] 1.2 b"
 HALF = f"- [x] 1.1 a\n{BAD}\n"
 DONE = "- [x] 1.1 a\n"
@@ -233,6 +236,35 @@ class ThePortal(_Readers):
         self.assertIn("linha 7: * [ ] x", out[2])
         self.assertIn("malformed(r.malformedTasks)", js)
         self.assertIn("malformed(e.malformedTasks)", js)
+
+
+class WhatLeavesTheMachine(_Readers):
+    def body(self, sid):
+        with patch.object(pull, "open_backend", return_value=(self.backend, None)):
+            return pull._spec_body(str(sid))
+
+    def test_the_pull_request_body_never_claims_all_done(self):
+        body = self.body(self.spec(HALF))
+        self.assertIn("1/2 tasks checked", body)
+        self.assertIn(BAD, body)
+        self.assertIn("0/1 tasks checked", self.body(self.spec(f"{BAD}\n")))
+        self.assertTrue(self.body(self.spec(DONE)).endswith("1/1 tasks checked."))
+
+    def test_the_card_counts_the_line(self):
+        def card(tasks):
+            info = self.backend.read_spec(self.spec(tasks))[0]
+            return cards.render_card_body(cards.card_state(info), None, "x")
+        self.assertIn("Tasks 1/2 (1 malformed, sp-task-malformed)", card(HALF))
+        self.assertIn("Tasks 1/1 · phase", card(DONE))
+
+    def test_delegate_refuses_before_any_request(self):
+        module = MODULES["delegate"]
+        sid = self.spec(HALF, fm="approved: {by: human}\nbranch: {base: main, work: plan/1-x}\n")
+        with patch.object(module, "_gh_agent_task") as gh, patch.object(module, "_git") as git:
+            code, obj = self.call(module.cmd_delegate, spec=sid, send=True)
+        self.assertEqual((code, obj["code"]), (2, "sp-task-malformed"))
+        gh.assert_not_called()
+        git.assert_not_called()
 
 
 if __name__ == "__main__":

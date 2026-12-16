@@ -28,6 +28,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, display_locator
 from quenching.specs.config import load_config
 from quenching.specs.parse.records import unreadable_reason
+from quenching.specs.parse.tasks import malformed_tasks_error
 
 CUSTOM_AGENT = "quenching-spec-runner"
 SPEC_SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -126,6 +127,9 @@ def cmd_delegate(args, root: str, out: Emitter) -> int:
                         f"spec {spec_id} is not approved; develop stamps `approved:` before "
                         f"a delegation",
                         remedy=f"run `/quenching-specs develop {spec_id}` or approve it first")
+    # The brief counts and orders the tasks that were read: an unread one would never be sent.
+    if bad := malformed_tasks_error(info, "the spec was not delegated"):
+        return out.emit_err(args.json, bad)
     branch = fm.get("branch") or {}
     work = str(branch.get("work") or "").strip() if isinstance(branch, dict) else ""
     base = str(branch.get("base") or "").strip() if isinstance(branch, dict) else ""
