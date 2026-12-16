@@ -133,5 +133,74 @@ class StateAuditAndHistory(PathCase):
             self.assertEqual(got["paths"], sorted(set(plain.splitlines())))
 
 
+class OtherReads(PathCase):
+    def test_ignored_entries_arrive_unquoted_and_a_shared_link_is_still_a_link(self):
+        from quenching.git.ignored import ignored_entries
+        self.write(".gitignore", "*.local\npasta é/\nligação\n")
+        names = [f"{n}.local" for n in ODD]
+        for name in names:
+            self.write(name)
+        self.write("pasta é/nota.txt")
+        self.write(b"caf\xe9.local")
+        os.symlink(self.tmp, os.path.join(self.repo, "ligação"))
+        self.assertEqual(sorted(ignored_entries(self.repo)),
+                         sorted([*names, "pasta é/", '"caf\\351.local"']))
+
+    def test_an_ignored_folder_with_an_accent_is_classified_like_an_ascii_one(self):
+        from quenching.git.ignored import classify, declared_regenerable, ignored_entries
+        self.write(".gitignore", "saída/\nout/\n*.x\n")
+        for folder in ("saída", "out"):
+            self.write(f"{folder}/node_modules/dep.js")
+            self.write(f"{folder}/trabalho.txt")
+            self.write(f"{folder}/node_modules\\meu.txt")     # one file, not a cache folder
+        self.write("node_modules\\meu.x")
+        got = classify(self.repo, ignored_entries(self.repo), declared_regenerable({}))
+        self.assertEqual(sorted(got[0]), ["out/node_modules/dep.js", "saída/node_modules/dep.js"])
+        self.assertEqual(sorted(got[1]), sorted(
+            ["node_modules\\meu.x", "out/node_modules\\meu.txt", "out/trabalho.txt",
+             "saída/node_modules\\meu.txt", "saída/trabalho.txt"]))
+
+    def test_retire_names_the_dirty_paths_it_kept(self):
+        remote = os.path.join(self.tmp, "origin.git")
+        self.git("init", "-q", "--bare", "-b", "main", remote, cwd=self.tmp)
+        self.git("remote", "add", "origin", remote)
+        self.git("push", "-q", "origin", "main")
+        tree = os.path.join(self.tmp, "wt")
+        self.git("worktree", "add", "-q", "-b", "plan/1-x", tree)
+        for name in ODD:
+            self.write(name, root=tree)
+        self.git("mv", "a.txt", "nova é.txt", cwd=tree)
+        got = self.cq("git", "worktree", "retire", "--path", tree, "--branch", "plan/1-x",
+                      "--base", "main")
+        self.assertEqual(sorted(got["dirty"]), sorted([*ODD, "a.txt -> nova é.txt"]))
+        self.assertTrue(os.path.isdir(tree))
+
+    def test_the_handoff_lists_every_dirty_path_and_keeps_the_ahead_count(self):
+        from quenching.specs.commands.handoff import inflight
+        for name in ODD:
+            self.write(name)
+        self.git("mv", "a.txt", "nova é.txt")
+        got = inflight(self.repo)
+        self.assertEqual(sorted(got["dirty"]),
+                         sorted([*(f"?? {n}" for n in ODD), "R  a.txt -> nova é.txt"]))
+        self.assertEqual(got["ahead"], 1)
+
+    def test_a_refused_release_restores_and_removes_exactly_what_it_wrote(self):
+        from quenching.specs.release import dirty_paths, rollback_release
+        self.write("decisão.md", "antes\n")
+        self.write(".gitignore", "dupla.md\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base")
+        self.write("decisão.md", "depois\n")
+        self.write("dupla.md", "ignored work the old arrow split would have removed\n")
+        for name in ODD[1:]:
+            self.write(name)
+        self.assertEqual(sorted(dirty_paths(self.repo)), sorted(ODD))
+        self.assertEqual(rollback_release(self.repo, None), [])
+        self.assertEqual(dirty_paths(self.repo), [])
+        self.assertEqual(pathlib.Path(self.repo, "decisão.md").read_text(encoding="utf-8"), "antes\n")
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "dupla.md")))
+
+
 if __name__ == "__main__":
     unittest.main()

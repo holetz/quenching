@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from quenching.common.git import _git, _git_run
+from quenching.common.git import _git_run, path_text, status_records
 from quenching.common.io import read_text, write_text
 from quenching.common.modules import distribution_findings, load_manifest, release_artifacts
 
@@ -121,12 +121,8 @@ _REGENERATE_STEPS = (
 
 def dirty_paths(repo: str) -> list[str]:
     """Paths `git status --porcelain` reports, untracked ones included."""
-    paths = []
-    for line in _git(repo, "status", "--porcelain", "--untracked-files=all").splitlines():
-        path = line[3:].split(" -> ")[-1].strip().strip('"')
-        if path:
-            paths.append(path)
-    return paths
+    code, out, _err = _git_run(repo, "status", "--porcelain", "-z", "--untracked-files=all", raw=True)
+    return [path_text(path) for _xy, path, _old in status_records(out if code == 0 else "")]
 
 
 def rollback_release(repo: str, changelog: bytes | None) -> list[str]:
