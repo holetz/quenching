@@ -14,7 +14,7 @@ from quenching.specs.commands.epic import pr_states
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import open_items, parse_items
 from quenching.specs.parse.fields import set_frontmatter_key
-from quenching.specs.parse.records import sweep_owed
+from quenching.specs.parse.records import sweep_owed, unreadable_reason
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import duplicate_headings, gate_report, section_state
 from quenching.specs.schema import OUTCOMES, canonical_headings
@@ -29,10 +29,23 @@ def isolated(info: dict) -> bool:
     return bool(work) and work != str(rec.get("base") or "").strip()
 
 
+def unreadable_evidence(info: dict) -> str | None:
+    """Why the records that say whether the work merged cannot answer, or None when they can. A
+    `branch` with no `work` names no ref to look for, so it answers nothing either."""
+    reason = unreadable_reason(info, "branch", "merge", "pr")
+    branch = info["frontmatter"].get("branch")
+    if reason is None and branch and not str(branch.get("work") or "").strip():
+        reason = f"the `branch` record names no `work`: {branch}"
+    return reason
+
+
 def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool = True,
                    ask_pr: bool = True) -> tuple[bool, str]:
     """The store is the quenching ref: an archive is visible at once while its PR can still stall.
     `fetch=False` and `ask_pr=False` keep the answer offline, for a caller that already fetched."""
+    unreadable = unreadable_evidence(info)
+    if unreadable:
+        return False, unreadable
     if not isolated(info):
         return True, "no isolated work ref"
     rec = info["frontmatter"]["branch"]
@@ -194,6 +207,15 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
                      f"'{info['id']}'\n" +
                      "\n".join(f"  [{t['state']}] {t['text'][:70]}" for t in open_tasks[:8]) +
                      "\n  pass --force to archive anyway, or --outcome abandoned")
+            return 2
+
+        unreadable = (unreadable_evidence(info) or unreadable_reason(info, "approved", "swept")
+                      if outcome == "done" else None)
+        if unreadable:
+            message = f"cannot archive '{info['id']}' as done — {unreadable}"
+            out.emit(args.json, {"ok": False, "code": "sp-record-unreadable", "id": info["id"],
+                                 "reason": unreadable, "message": message},
+                     f"refused: {message}")
             return 2
 
         if outcome == "done" and sweep_owed(info["frontmatter"]):

@@ -27,6 +27,7 @@ from quenching.common.git import _git
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, display_locator
 from quenching.specs.config import load_config
+from quenching.specs.parse.records import unreadable_reason
 
 CUSTOM_AGENT = "quenching-spec-runner"
 SPEC_SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -116,6 +117,9 @@ def cmd_delegate(args, root: str, out: Emitter) -> int:
             "code": "sp-unknown-id", "exit": 2, "id": spec_id,
             "message": f"no spec with id '{spec_id}'"})
 
+    unreadable = unreadable_reason(info, "approved", "branch")
+    if unreadable:
+        return _refusal(out, args, "sp-record-unreadable", f"spec {spec_id}: {unreadable}")
     fm = info.get("frontmatter") or {}
     if not fm.get("approved"):
         return _refusal(out, args, "sp-delegate-approved",

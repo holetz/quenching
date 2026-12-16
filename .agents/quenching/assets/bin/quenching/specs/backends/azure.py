@@ -24,6 +24,7 @@ from quenching.specs.config import (AZ_DEFAULT_DISCOVERY_TAG, announce_unproved,
                                     resolve_work_item_type)
 from quenching.specs.iterations import azure_iteration_paths, native_iteration_path
 from quenching.specs.parse.deps import deps_of
+from quenching.specs.parse.records import record_of
 from quenching.specs.parse import (FIELD_KEYS, PHASES, board_state_of,
                                    carry_forward_fields, declared_tags, derive_info,
                                    derive_labels, strip_frontmatter_keys, tags_outside_catalog)
@@ -1227,8 +1228,8 @@ class AzureBoardsBackend(SpecBackend):
         backend already reads back, so the alternative would be `$expand=relations` on every
         load; comparing the document to itself is what makes one attempt per real change cost
         nothing on every OTHER write."""
-        old_branch = (old_info["frontmatter"].get("branch") or {}).get("work")
-        new_branch = (fresh["frontmatter"].get("branch") or {}).get("work")
+        old_branch = record_of(old_info, "branch").get("work")
+        new_branch = record_of(fresh, "branch").get("work")
         if new_branch and new_branch != old_branch:
             self._link_artifact(item_id, "branch", new_branch)
         old_subjects = {t.get("id"): t.get("subject") for t in old_info["tasks"]}

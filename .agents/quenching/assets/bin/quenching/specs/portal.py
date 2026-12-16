@@ -75,7 +75,7 @@ from quenching.specs.parse.deps import schedule
 from quenching.specs.parse.epics import (derive_epic, parse_items, presentation_level,
                                          split_ref)
 from quenching.specs.parse.fields import set_frontmatter_record
-from quenching.specs.parse.records import spec_records
+from quenching.specs.parse.records import record_of, spec_records, unreadable_reason
 from quenching.specs.parse.sections import ready_report, section_state
 from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
@@ -842,8 +842,10 @@ class Portal:
             if rerr:
                 return _json(_status_for(rerr), {"ok": False, **{k: v for k, v in rerr.items()
                                                                  if k != "exit"}})
-            current = info["frontmatter"].get("priority")
-            current = dict(current) if isinstance(current, dict) else {}
+            unreadable = unreadable_reason(info, "priority")
+            if unreadable:
+                return _error(409, "sp-record-unreadable", f"spec {spec_id}: {unreadable}")
+            current = record_of(info, "priority")
             if str(current.get("level", "")) == str(level):
                 continue
             merged = {**current, "level": str(level), "date": today()}

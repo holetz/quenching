@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 
+from quenching.specs.parse.records import unreadable_record
 from quenching.specs.parse.refs import is_remote, local_key, member_key, split_ref
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import SPEC_REF_RE, TAIL_RE, task_progress
@@ -118,7 +119,8 @@ def member_state(member: dict | None, pr_state: str | None = None,
                  looked_up: bool = False) -> str:
     """`missing`, `done`, `unmerged` (archived `done` whose PR is explicitly not `MERGED`),
     `unverified` (archived `done` with a `pr:` record whose state the caller tried and failed to
-    read), `dropped` (archived without `done`), `blocked` or `open`. `pr_state` is the member's
+    read, or whose `pr:` record itself cannot be read), `dropped` (archived without `done`),
+    `blocked` or `open`. `pr_state` is the member's
     PR state when the caller could read it; `looked_up` says the caller tried at all. A caller
     that never looked keeps `done`; one that looked and got nothing never claims a delivery."""
     if member is None:
@@ -126,6 +128,8 @@ def member_state(member: dict | None, pr_state: str | None = None,
     if member["phase"] == "archive":
         if str(member["frontmatter"].get("outcome", "")).strip() != "done":
             return "dropped"
+        if unreadable_record(member, "pr") is not None:
+            return "unverified"
         if pr_number(member) and pr_state and pr_state.upper() != "MERGED":
             return "unmerged"
         if pr_number(member) and looked_up and not pr_state:

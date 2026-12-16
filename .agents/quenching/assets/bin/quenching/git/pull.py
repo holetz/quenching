@@ -45,7 +45,7 @@ from quenching.specs.commands.output import Emitter, read_one
 from quenching.git.pr import normalize_azure_pull_request
 from quenching.git.push import _specs_note, boards_gate
 from quenching.specs.commands.push import sync_store
-from quenching.specs.parse.records import sweep_owed
+from quenching.specs.parse.records import record_of, sweep_owed, unreadable_reason
 from quenching.specs.config import find_repo_root, load_config
 
 PR_URL = re.compile(r"https://[A-Za-z0-9.-]+/[\w.-]+/[\w.-]+/pull/(\d+)")
@@ -218,6 +218,9 @@ def _stamp_merge(spec: str, number: int, url: str, subject: str | None = None) -
         info, err2 = (None, err) if err else read_one(backend, spec, quiet)
         if err2 or not info:
             return {"ok": False, "message": (err2 or {}).get("message", "no such spec")}
+        unreadable = unreadable_reason(info, "merge")
+        if unreadable:
+            return {"ok": False, "message": unreadable}
         present = (info.get("frontmatter") or {}).get("merge")
         if present:
             return {"ok": True, "stamped": False, "value": present}
@@ -425,8 +428,11 @@ def _spec_vs_head(spec: str, head: str, *, by_name: bool = True,
         return {"code": "git-pr-spec-unknown",
                 "message": f"--spec {spec} does not resolve: "
                            f"{(err2 or {}).get('message', 'no such spec')}"}
-    work = ((info.get("frontmatter") or {}).get("branch") or {}).get("work")
     sid = str(info["id"])
+    unreadable = unreadable_reason(info, "branch", *(("approved", "swept") if sweep else ()))
+    if unreadable:
+        return {"code": "git-pr-spec-record-unreadable", "message": f"spec {sid}: {unreadable}"}
+    work = record_of(info, "branch").get("work")
     if work:
         owned = work == head
     elif by_name:

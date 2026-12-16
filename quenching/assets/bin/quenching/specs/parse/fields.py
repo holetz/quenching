@@ -269,6 +269,23 @@ def _place_record(text: str, key: str, rec: dict) -> str:
     return "".join(lines[:close] + new_lines + lines[close:])
 
 
+def frontmatter_source(text: str, key: str) -> str:
+    """What the document holds under ONE top-level key, every copy of it and its continuation
+    lines joined by spaces, unparsed; a value that is only a comment is no content. Empty when
+    the key is absent or blank."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return ""
+    close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
+    out: list[str] = []
+    for i in range(1, close):
+        if _top_level_key(lines[i]) == key:
+            inline = lines[i].split(":", 1)[1].strip()
+            out += ["" if inline.startswith("#") else inline,
+                    *(ln.strip() for ln in lines[i + 1:_continuation_end(lines, i, close)])]
+    return " ".join(p for p in out if p)
+
+
 def drop_frontmatter_record(text: str, key: str) -> str:
     """`text` without ONE top-level record, its continuation lines included; unchanged when the
     record is absent. Every other line is preserved as authored."""

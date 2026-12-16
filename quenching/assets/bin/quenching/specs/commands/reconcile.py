@@ -22,6 +22,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
+from quenching.specs.parse.records import record_of, unreadable_reason
 from quenching.specs.parse.sections import section_state
 
 
@@ -86,7 +87,12 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
         info = infos.get((slot["holder"] or {}).get("spec") or "")
         if not info or info.get("phase") != "archive":
             continue
-        base = ((info.get("frontmatter") or {}).get("branch") or {}).get("base")
+        unreadable = unreadable_reason(info, "branch")
+        if unreadable:
+            rows.append({"path": slot["path"], "slot": slot["n"], "spec": str(info["id"]),
+                         "action": "kept", "blockers": [unreadable]})
+            continue
+        base = record_of(info, "branch").get("base")
         if not base:
             try:
                 base = slots._default_base(root, remote)
@@ -157,7 +163,12 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     except (OSError, subprocess.SubprocessError):
         pass
-    rows = []
+    # Whether an unreadable record's work merged is unknown: a row, never a silent skip.
+    rows = [{"id": info["id"], "title": info["frontmatter"].get("title") or "",
+             "work": record_of(info, "branch").get("work"), "reason": reason,
+             "action": "needs-human", "why": reason}
+            for info in infos.values() if info and (reason := promote.unreadable_evidence(info))]
+    undecided = len(rows)
     for info in isolated:
         merged, reason = promote.merge_evidence(info, root, remote, fetch=False)
         if not merged:
@@ -188,8 +199,11 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     archived_slots = _release_archived_holders(backend, root, remote, bool(args.write))
     payload = {"ok": True, "remote": remote, "write": bool(args.write),
                "count": len(rows), "specs": rows, "claims": leases, "slots": archived_slots}
-    human = (f"reconcile — {len(rows)} merged spec(s) not archived" if rows else
+    merged_rows = len(rows) - undecided
+    human = (f"reconcile — {merged_rows} merged spec(s) not archived" if merged_rows else
              "reconcile — nothing merged is left unarchived")
+    if undecided:
+        human += f"; {undecided} with a record that cannot be read"
     for row in rows:
         human += (f"\n  {row['action']:<13} {row['id']}  {row['title']}  "
                   f"({row['why'] or row['reason']})")

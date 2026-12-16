@@ -4,7 +4,13 @@ onto — the `spec:` rendering, what the document itself declared, and the catal
 Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
+import re
+
+from quenching.specs.parse.fields import frontmatter_source
 from quenching.specs.schema import load_schema
+
+# Records once stamped as a bare date (`approved: 2026-07-27`); archived specs still carry them.
+DATED_RECORDS = ("approved", "refined", "reviewed")
 
 
 def record_keys(schema: dict | None = None) -> list[str]:
@@ -24,6 +30,39 @@ def spec_records(fm: dict, schema: dict | None = None) -> dict:
     Reading the frontmatter top to bottom narrates the spec's history in order, so the
     order here is the schema's, not the file's."""
     return {k: (fm.get(k) or None) for k in record_keys(schema)}
+
+
+def unreadable_record(info: dict, name: str) -> str | None:
+    """The raw content of a record the document holds and the parser could not turn into fields,
+    or None when the record is readable or absent.
+
+    Unreadable is not absent: a gate that takes one for the other answers "nothing recorded" about
+    a fact it failed to read (spec 2519). A blank key and `{}` hold nothing, so they are absent."""
+    fm = info.get("frontmatter") or {}
+    value = fm.get(name)
+    if name not in fm or (isinstance(value, dict) and value):
+        return None
+    if name in DATED_RECORDS and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(value)):
+        return None
+    raw = frontmatter_source(info.get("text") or "", name) or str(value or "")
+    return None if raw.replace(" ", "") in ("", "{}") else raw
+
+
+def unreadable_reason(info: dict, *names: str) -> str | None:
+    """The sentence naming the first of `names` that cannot be read, with its content, or None."""
+    for name in names:
+        raw = unreadable_record(info, name)
+        if raw is not None:
+            shown = raw if len(raw) <= 160 else raw[:159] + "…"
+            return (f"the `{name}` record is present but cannot be read: `{shown}` — correct that "
+                    f"line in the spec's document")
+    return None
+
+
+def record_of(info: dict, name: str) -> dict:
+    """The record's fields, empty when it is absent or unreadable."""
+    rec = (info.get("frontmatter") or {}).get(name)
+    return rec if isinstance(rec, dict) else {}
 
 
 def spec_item(info: dict, backend: str) -> dict | None:
