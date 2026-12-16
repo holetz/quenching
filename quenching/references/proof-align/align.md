@@ -124,8 +124,8 @@ After edits, run the same probe again:
 proof_read(verb="doctor", root="$TARGET_ROOT")
 ```
 
-Read every page of its findings as in step 1. Distinguish remaining judgement residue from a failed structural convergence. Do not loop an empty
-pass or broaden the plan.
+Read every page of its findings as in step 1. Distinguish remaining judgement residue from a failed
+structural convergence. Do not loop an empty pass or broaden the plan.
 
 **Done when:** authorized bounded changes are applied, no judgement command has run, no target
 suite has run, and the closing probe has been executed.
