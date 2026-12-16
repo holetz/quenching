@@ -79,7 +79,10 @@ specs_write(verb="promote", spec=<id>, to="plans")
 ```
 
 The first write removes the task's stale `subject:`/`commit:` anchor and records the reason
-in `## Discoveries`. If either write fails, report the backend failure and which of the two landed;
+in `## Discoveries`. The second moves the records of the previous delivery (`outcome`, `branch`, `pr`,
+`merge`) from the frontmatter to `## Discoveries` (only `outcome` when the merge is not proven), and
+refuses, naming the line to correct, when one
+of them cannot be read. If either write fails, report the backend failure and which of the two landed;
 do not claim the spec is reopened. A direct `commit:<ref>` revert has no task record to update. **Done when:**
 the new revert SHA and subject are verified and, when applicable, the task reopening is confirmed,
 the spec is in `plans/`, or the conflict/failure is reported without a recovery action.
@@ -88,8 +91,10 @@ the spec is in `plans/`, or the conflict/failure is reported without a recovery 
 
 State the original target, new revert commit, branch, whether a mainline was used, files affected,
 and, for a task selector, the `--uncheck --reason` write to `## Discoveries`. When the spec came back from
-the archive, say so, and that its old `merge` and `pr` records stay: once the task is checked again,
-`reconcile` can archive the spec before the redone work is merged. For a direct commit selector, state that no spec record was selected. In either case no remote was changed. Name
+the archive, say so, name the records the second write reports in `retired`, and repeat its `next`.
+Over a proven merge, the redone work goes on a new branch, recorded before the first commit, and archives
+only after its own merge; with nothing to redo, the open task is checked or descoped and
+`promote` is the next step, naming whatever is still missing. Over an unproven one, the work resumes on the branch already recorded. For a direct commit selector, state that no spec record was selected. In either case no remote was changed. Name
 `/quenching-git push` only as a later human action; do not invoke it. **Done when:** the compensating
 commit or the unchanged conflict state is fully reported.
 

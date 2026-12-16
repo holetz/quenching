@@ -39,8 +39,18 @@ and that fact moved into frontmatter as `approved: {date, by}`.
 
 `promote` therefore has one hop, `plans/ → archive/`, and one way back: `/quenching-git revert` of a
 task of an archived spec reopens the task and runs `cq specs promote <id> --to plans`, because no
-queue lists a task still open in the archive. `outcome`, `merge` and `pr` survive that return, so
-`reconcile` can archive the spec again once the task is checked, before the redone work is merged.
+queue lists a task still open in the archive. That return moves `outcome`, `branch`, `pr` and `merge`,
+with their values, to one line of `## Discoveries` (spec 2543): they prove the previous delivery, never
+the redone work, which is cut on a new branch and archives after its own merge. `branch` goes too because
+the tip of a merge commit stays in the base for good. With nothing to redo, the next step is
+`cq specs promote <id> --to archive --outcome done`, which names whatever is still missing (open tasks, the
+sweep). Without a proven merge
+(abandoned, closed with `--force`, a commit added after the merged PR, or a provider that does not answer
+about the recorded PR) only `outcome` goes: the other records name the work to resume and keep its merge
+gate. Accepted limit: after a proven delivery, work redone with no new `branch` record is archived by a
+direct `promote` with no merge check, like any spec without isolation; execute records the branch, and the
+reopening message asks for it before the first commit. A `branch`, `pr`
+or `merge` that cannot be read refuses the return until the line is corrected.
 
 Archiving as `done` refuses while `- [ ]` boxes remain (`--force` overrides); `abandoned` is
 always allowed, because open tasks are what closing out unbuilt work looks like.

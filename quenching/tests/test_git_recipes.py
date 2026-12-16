@@ -353,27 +353,42 @@ class CommitIncremental(Recipe):
 
 class RevertOfAnArchivedSpec(Recipe):
     def cq(self, *args, stdin=None):
-        got = subprocess.run([sys.executable, str(CQ), "specs", *args], cwd=self.root,
+        return self.tool("specs", *args, stdin=stdin)
+
+    def tool(self, *args, stdin=None):
+        got = subprocess.run([sys.executable, str(CQ), *args], cwd=self.root,
                              capture_output=True, text=True, encoding="utf-8", env=self.env,
                              input=stdin or "", timeout=60)
         self.assertEqual(0, got.returncode, got.stdout + got.stderr)
         return got.stdout
 
-    def test_the_reopened_task_is_back_in_the_queue(self):
+    def reopened(self, *, isolated=False):
+        """Spec 1 archived as done, then taken through `revert.md` with the real CLI."""
         origin = os.path.join(self.tmp, "origin.git")
         self.git("init", "-q", "--bare", origin)
         self.git("remote", "add", "origin", origin)
         self.commit(".agents/quenching.json", '{"backend": "git"}', "Config")
+        self.git("push", "-q", "origin", "main")
+        if isolated:
+            self.git("switch", "-q", "-c", "plan/1-x")
         self.commit("work", "work\n", "plan/1-x: 1.1 A")
+        if isolated:
+            self.git("switch", "-q", "main")
+            self.git("merge", "-q", "--no-ff", "plan/1-x", "-m", "plan/1-x: merge (merge-commit)")
         self.git("push", "-q", "origin", "main")
         self.cq("new", "x", "--title", "X")
         for heading, body in (("Problem", "p"), ("Outcome", "o"), ("Tasks", "- [ ] 1.1 A")):
             self.cq("section", "1", heading, "--write", stdin=body + "\n")
         self.cq("task", "1", "--check", "1.1", "--subject", "plan/1-x: 1.1 A")
+        if isolated:
+            self.cq("record", "1", "branch", "--set", "base=main", "--set", "work=plan/1-x")
+            self.cq("record", "1", "merge", "--set", "strategy=merge-commit",
+                    "--set", "subject=plan/1-x: merge (merge-commit)")
         self.cq("promote", "1", "--to", "archive", "--outcome", "done")
         flow = (FLOWS / "revert.md").read_text(encoding="utf-8")
         revert = re.search(r"`(git revert <target>[^`]*)`", flow)[1]
-        got = self.line(revert.replace("<target>", "HEAD"))
+        target = self.git("log", "--grep=plan/1-x: 1.1 A", "--fixed-strings", "--format=%H")
+        got = self.line(revert.replace("<target>", target.strip()))
         self.assertEqual(0, got.returncode, got.stderr)
         writes = re.findall(r'^specs_write\(verb="(\w+)", (.*)\)$', flow, flags=re.M)
         for verb, fields in writes:
@@ -381,11 +396,43 @@ class RevertOfAnArchivedSpec(Recipe):
                 self.assertIn('action="uncheck"', fields)
                 self.cq("task", "1", "--uncheck", "1.1", "--reason", "reverted by HEAD")
             else:
-                self.cq(verb, "1", "--to", re.search(r'to="(\w+)"', fields)[1])
+                got = json.loads(self.cq(
+                    verb, "1", "--to", re.search(r'to="(\w+)"', fields)[1], "--json"))
+        return got
+
+    def test_the_reopened_task_is_back_in_the_queue(self):
+        self.reopened()
         status = json.loads(self.cq("status", "1", "--json"))
         self.assertEqual(("plans", 0), (status["phase"], status["tasks"]["checked"]))
         self.assertIn("1", [str(s["id"]) for s in json.loads(
             self.cq("list", "--json", "--phase", "plans"))["specs"]])
+
+    def reconcile(self):
+        return [(str(r["id"]), r["action"]) for r in json.loads(
+            self.cq("reconcile", "--write", "--json"))["specs"]]
+
+    def commands(self, text):
+        return [c.removeprefix("cq ").split() for c in re.findall(r"`(cq [^`]+)`", text)]
+
+    def test_the_redone_work_archives_only_after_its_own_merge(self):
+        acquire = self.commands(self.reopened(isolated=True)["next"])[0]
+        slot = json.loads(self.tool(*[a.replace("<new-name>", "again") for a in acquire],
+                                    "--session", "s", "--json"))["path"]
+        self.git("-C", slot, "commit", "-q", "--allow-empty", "-m", "plan/1-again: 1.1 A")
+        self.cq("task", "1", "--check", "1.1", "--subject", "plan/1-again: 1.1 A")
+        self.assertEqual([], self.reconcile())
+        self.git("merge", "-q", "--no-ff", "plan/1-again", "-m", "plan/1-again: merge")
+        self.git("push", "-q", "origin", "main")
+        self.assertEqual([("1", "archived")], self.reconcile())
+        self.assertIn("work: plan/1-x", self.cq("section", "1", "Discoveries"))
+
+    def test_with_nothing_to_redo_the_printed_commands_archive_again(self):
+        got = self.reopened(isolated=True)["next"]
+        check, close = (c for c in self.commands(got) if c[:2] in (["specs", "task"], ["specs", "promote"]))
+        self.tool(*[a.replace("<task>", "1.1") for a in check])
+        self.assertEqual([], self.reconcile())
+        self.tool(*close)
+        self.assertEqual("archive", json.loads(self.cq("status", "1", "--json"))["phase"])
 
     def test_the_revert_runs_without_an_editor(self):
         flow = (FLOWS / "revert.md").read_text(encoding="utf-8")

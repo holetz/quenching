@@ -185,6 +185,8 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
         merged, reason = promote.merge_evidence(info, root, remote, fetch=False)
         if not merged:
             recorded = bool(promote.merge_strategy(info))
+            if info["frontmatter"].get("merge"):  # one with no `strategy` gets no row below
+                unproven.add(str(info["id"]))
             if ((recorded or isinstance(reason, promote.PrRefusal))
                     and not unreadable_evidence(info)):
                 # Silence would strand a merge the git cannot recognise.
@@ -220,6 +222,9 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                 row["action"] = "archived"
                 row["slot"] = _release_slot(root, fm["branch"], remote)
             else:
+                # The provider went silent in between; `unmerged` says it beside the open tasks.
+                if result.get("code") == "sp-not-merged" or result.get("unmerged"):
+                    unproven.add(str(info["id"]))
                 refusal = ("merged" if result.get("code") == "sp-open-tasks"  # it offers `--force`
                            else result["message"])
                 row.update(action="needs-human",

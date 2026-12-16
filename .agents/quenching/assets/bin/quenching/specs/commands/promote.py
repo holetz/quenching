@@ -11,10 +11,12 @@ from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.read import _next_phase
 from quenching.specs.parse import PHASES
+from quenching.specs.parse.derive import derive_info
+from quenching.specs.parse.edit import upsert_section
 from quenching.specs.commands.epic import pr_states
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import open_items, parse_items
-from quenching.specs.parse.fields import set_frontmatter_key
+from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
 from quenching.specs.parse.text import body_after_frontmatter
@@ -51,11 +53,15 @@ class PrRefusal(str):
         return self
 
 
+class Unanswered(str):
+    """The reason of a `merge` record that stands while the provider says nothing of its PR."""
+
+
 def merge_exit(info: dict, remote: str = "origin", tasks: str = "", reason: str = "") -> str:
     """The ways out of a `merge` record the git contradicts: the record is write-once, so a merge
     the git cannot recognise closes only on a person's word. `tasks` is `tasks_exit`: with work
     still open, that comes first and `--force` is not offered. A `PrRefusal` names its own step."""
-    base = record_of(info, "branch").get("base")
+    base = record_of(info, "branch").get("base") or "<base>"
     if tasks:
         return (f"{tasks}: it archives once the merge is in {remote}/{base} (`git fetch {remote} "
                 f"{base}` when that copy is stale) and otherwise names the next step; given up: "
@@ -240,12 +246,13 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
                 return False, refusal
             if pr[0] == "MERGED":
                 return True, f"PR #{number} merged"
+    stands = Unanswered("merge record") if number and not pr else "merge record"
     if landed:
-        return True, "merge record"
+        return True, stands
     if strategy:
         if (strategy not in SELF_EVIDENT and not pr
                 and not (_recorded_subject(merge) or merge.get("commit"))):
-            return True, "merge record"
+            return True, stands
         return False, (f"the `merge` record says `{strategy}`, but {work} has commits that are not "
                        f"in {remote}/{base} and nothing there shows that merge")
     if unmoved:
@@ -260,10 +267,13 @@ def _pr_refusal(info: dict, git, pr: tuple, work_tip: str | None, base_ref: str 
     number, state, head = pr[:3]
     oid = pr[3] if len(pr) > 3 else ""
     branch = info["frontmatter"]["branch"]
-    work, base = str(branch["work"]).strip(), str(branch.get("base") or "").strip()
+    work, base = str(branch["work"]).strip(), str(branch.get("base") or "").strip() or "<base>"
     if state != "MERGED":
         # The squash of an earlier PR may be in the base while this one still carries the rest.
-        return f"PR #{number} of {work} is still open" if landed and state == "OPEN" else ""
+        if not landed or state != "OPEN":
+            return ""
+        return (f"PR #{number} of {work} is still open" if head in ("", None, work) else
+                f"PR #{number}, recorded for {work}, is still open and comes from {head}")
     if head and head != work:
         return PrRefusal(
             f"PR #{number} merged {head}, not {work}",
@@ -311,6 +321,73 @@ def _merge_beside_tasks(info: dict, root: str, remote: str | None) -> tuple[str,
     if unreadable_evidence(info) or not (merge_strategy(info) or isinstance(reason, PrRefusal)):
         return reason, " (it waives the open tasks, never the merge)"
     return reason, " only once a person confirmed both"
+
+
+# What the last delivery leaves as its proof. `branch` is one: after a merge commit its tip is in the
+# base for good.
+DELIVERY_RECORDS = ("outcome", "branch", "pr", "merge")
+
+
+def _retire_delivery(info: dict, root: str, remote: str) -> tuple[str, list[str], str]:
+    """`(text, names, unproven)` of a spec leaving the archive: the records of its last delivery go
+    from the frontmatter to one `## Discoveries` line, so they never prove the redone work (spec
+    2543).
+
+    Without a proven merge (`unproven` says why), whatever the `outcome`, only `outcome` goes: the
+    other records name the work to resume and keep its merge gate. A silent provider proves nothing."""
+    fm = info["frontmatter"]
+    names = [n for n in DELIVERY_RECORDS if fm.get(n)]
+    merged, reason = merge_evidence(info, root, remote)
+    unproven = "" if merged else reason
+    if isinstance(reason, Unanswered):
+        unproven = f"the provider did not answer about PR #{merge_pr(info) or epic.pr_number(info)}"
+    if unproven:
+        names = [n for n in names if n == "outcome"]
+    if not names:
+        return info["text"], [], unproven
+    shown, text = [], info["text"]
+    for name in names:
+        value = fm[name]
+        if isinstance(value, dict):
+            value = "{" + ", ".join(f"{k}: {v}" for k, v in value.items()) + "}"
+        shown.append(f"{name}: " + " ".join(str(value).split()))
+        text = drop_frontmatter_record(text, name)
+    edited = derive_info(info, text)
+    section = edited["sections"].get("Discoveries")
+    prior = f"{section['body'].rstrip()}\n" if section and section["filled"] else "\n"
+    text, _ = upsert_section(edited, "Discoveries", f"## Discoveries\n{prior}- reopened from the "
+                             f"archive; records of the previous delivery: {'; '.join(shown)}\n")
+    return text, names, unproven
+
+
+def _unmerged_step(info: dict, remote: str, reason: str, tasks: str = "") -> str:
+    """The way out of an unproven merge. Where no record claims one, `--force` is not offered."""
+    if tasks or merge_strategy(info) or isinstance(reason, PrRefusal):
+        return merge_exit(info, remote, tasks, reason)
+    return ("write ## Outcome, open the PR, and archive after the merge "
+            "(cq specs reconcile)")
+
+
+def _reopened_exit(info: dict, backend, root: str, remote: str, unproven: str) -> str:
+    """The ways on from a reopened spec. "Nothing to redo" is offered only over a proven merge, as the
+    next step: `promote` itself names what its other gates still miss."""
+    sid, base = info["id"], record_of(info, "branch").get("base") or "<base>"
+    work = str(record_of(info, "branch").get("work") or "").strip()
+    if unproven and not work:
+        return (f"the merge is not proven ({unproven}), so its records stay; before resuming, add the "
+                f"missing `work` to that record in the spec's document")
+    if unproven:
+        step = _unmerged_step(info, remote, unproven, tasks_exit(info, backend, root))
+        return (f"the merge of {work} is not proven ({unproven}), so its "
+                f"records stay and the work resumes on that branch; {step}")
+    closing = f"`cq specs promote {sid} --to archive --outcome done`"
+    if open_tasks(info, backend, root)[0]:
+        closing = (f"check or descope each open task (`cq specs task {sid} --check <task>`, or "
+                   f"`--descope <task> --reason <why>`), then {closing}")
+    return (f"to redo the work, cut and record a new branch before the first commit: `cq git "
+            f"worktree acquire --branch plan/{sid}-<new-name> --base {base} --spec {sid}` (with no "
+            f"`branch` record, `promote` does not check the merge); with nothing to redo, the next step "
+            f"is: {closing}, which names whatever is still missing (open tasks, the sweep)")
 
 
 def cmd_promote(args, root: str, out: Emitter) -> int:
@@ -387,7 +464,17 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
         out.emit(args.json, obj, "\n".join(human))
         return 2
 
-    outcome = None
+    outcome, text, retired, unproven = None, info["text"], [], ""
+    remote = getattr(args, "remote", None) or "origin"
+    if dest == "plans":
+        unreadable = unreadable_reason(info, "branch", "pr", "merge")
+        if unreadable:
+            message = f"cannot reopen '{info['id']}' — {unreadable}"
+            out.emit(args.json, {"ok": False, "code": "sp-record-unreadable", "id": info["id"],
+                                 "reason": unreadable, "message": message},
+                     f"refused: {message}")
+            return 2
+        text, retired, unproven = _retire_delivery(info, root, remote)
     if dest == "archive":
         outcome = args.outcome or "done"
         if outcome not in OUTCOMES:
@@ -402,7 +489,7 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
         # `[!]`, which remains open and still refuses a `done` archive.
         still, total_items = open_tasks(info, backend, root)
         if outcome == "done" and still and not args.force:
-            unproven, waives = _merge_beside_tasks(info, root, getattr(args, "remote", None))
+            unproven, waives = _merge_beside_tasks(info, root, remote)
             out.emit(args.json,
                      {"ok": False, "code": "sp-open-tasks", "id": info["id"],
                       "open": len(still), "total": total_items,
@@ -440,14 +527,11 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
             return 2
 
         if outcome == "done":
-            remote = getattr(args, "remote", None) or "origin"
             merged, reason = merge_evidence(info, root, remote)
             recorded = bool(merge_strategy(info)) or isinstance(reason, PrRefusal)
             if not merged and not (recorded and args.force):
                 branch = info["frontmatter"]["branch"]
-                step = (merge_exit(info, remote, reason=reason) if recorded else
-                        "write ## Outcome, open the PR, and archive after the merge "
-                        "(cq specs reconcile)")
+                step = _unmerged_step(info, remote, reason)
                 message = (f"cannot archive '{info['id']}' as done before its work is merged — "
                            f"{reason}; {step}")
                 out.emit(args.json,
@@ -460,9 +544,11 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
     if args.dry_run:
         out.emit(args.json,
                  {"ok": True, "dryRun": True, "id": info["id"], "from": info["folder"],
-                  "to": dest, "outcome": outcome, "warn": gates["warn"]},
+                  "to": dest, "outcome": outcome, "warn": gates["warn"],
+                  **({"retired": retired} if retired else {})},
                  f"dry-run: would promote {info['id']}: {info['folder']} → {dest}" +
-                 (f"  (outcome: {outcome})" if outcome else ""))
+                 (f"  (outcome: {outcome})" if outcome else "") +
+                 (f"  (to ## Discoveries: {', '.join(retired)})" if retired else ""))
         return 0
     # NO OCCUPIED-DESTINATION CHECK HERE ANY MORE. This verb used to join the DECLARED root
     # with `dest` and call `os.path.exists` on it — a question only a filesystem can answer,
@@ -476,8 +562,12 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
     # The outcome is stamped BEFORE the hop, so the document that moves already carries it —
     # a backend whose move is not atomic must never be able to land an archived spec with no
     # outcome on it.
+    step = (_reopened_exit(info, backend, root, remote, unproven)
+            if unproven or set(retired) - {"outcome"} else "")  # before any write: it may fail
     if outcome:
         backend.write_spec(info, set_frontmatter_key(info["text"], "outcome", outcome))
+    elif retired:
+        backend.write_spec(info, text)
     try:
         backend.move_spec(info, dest)
     except BackendRefusal as refusal:
@@ -492,9 +582,12 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
     out.emit(args.json,
              {"ok": True, "id": info["id"], "from": info["folder"], "to": dest,
               "outcome": outcome, "warn": gates["warn"],
+              **({"retired": retired} if retired else {}), **({"next": step} if step else {}),
               **({"cardFailures": failures} if failures else {})},
              f"promoted {info['id']}: {info['folder']} → {dest}" +
              (f"  (outcome: {outcome})" if outcome else "") +
+             (f"\n  moved to ## Discoveries: {', '.join(retired)}" if retired else "") +
+             (f"\n  {step}" if step else "") +
              ("".join(f"\n  warning: ## {h} is empty" for h in gates["warn"])) +
              card_warnings(failures))
     return 0

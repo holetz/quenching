@@ -378,6 +378,8 @@ never judged.
 
 `promote --outcome done` refuses on an unreadable `branch`, `merge`, `pr`, `approved` or `swept`, and
 on a `branch` that names no `work` (`sp-record-unreadable`, exit 2, not waived by `--force`);
+`promote --to plans` refuses on an unreadable `branch`, `merge` or `pr`
+([plan-lifecycle.md](plan-lifecycle.md) §One active folder);
 `reconcile` lists the spec as `needs-human`; `record` neither prints nor overwrites it; `cq git pr
 create`, the merge stamp and `delegate` refuse; a composite's member is `unverified`; `find` names it
 on a miss; `status` reports it under `promote.unreadable`; and `validate` reports an error. An
