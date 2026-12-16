@@ -1,5 +1,7 @@
 """`cq components session memory` names the memory of the current repository, never another's."""
 import json
+import pathlib
+import re
 import unittest
 
 from test_session_repository_boundary import Fixture  # its import puts the package on the path
@@ -88,6 +90,22 @@ class Memory(Fixture):
         before = sorted((str(p), p.stat().st_mtime_ns) for p in self.projects.rglob("*"))
         self.ask(self.app)
         self.assertEqual(before, sorted((str(p), p.stat().st_mtime_ns) for p in self.projects.rglob("*")))
+
+
+class OneRule(unittest.TestCase):
+    def test_no_shipped_text_spells_the_project_folder_by_hand(self):
+        shipped = pathlib.Path(__file__).resolve().parents[1]
+        copies = re.compile(r"projects/<(?:encoded-)?(?:cwd|target)>/memory|chr\(92\) ?\+ ?\"/:\.\"|projects/<target>")
+        for top in ("skills", "references", "agents"):
+            for path in (shipped / top).rglob("*.md"):
+                with self.subTest(path.name):
+                    self.assertIsNone(copies.search(path.read_text(encoding="utf-8")))
+
+    def test_the_flow_deletes_nothing_from_an_unproven_folder_without_a_person(self):
+        flow = (pathlib.Path(__file__).resolve().parents[1]
+                / "skills/quenching-knowledge/references/import-memory.md").read_text(encoding="utf-8")
+        self.assertIn('components_read(verb="session_memory")', flow)
+        self.assertIn("se-memory-unconfirmed", flow.split("## Invariants")[1])
 
 
 if __name__ == "__main__":
