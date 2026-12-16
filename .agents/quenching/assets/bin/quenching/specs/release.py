@@ -155,6 +155,15 @@ def untracked_files(repo: str, rules: list[str]) -> dict[str, tuple[int, int, in
             for rel in out.split("\0") if rel}
 
 
+def newly_tracked(repo: str, before: dict[str, tuple[int, int, int] | None]) -> list[str]:
+    """The paths of `before`, untracked when the run started, that the index now holds: raw, with
+    no final `/`, since the index names a nested repository `dir`."""
+    code, out, err = _git_run(repo, "ls-files", "-z", raw=True)
+    if code != 0:
+        raise OSError(f"git ls-files failed: {err.strip()}")
+    return sorted({rel.rstrip("/") for rel in before} & set(out.split("\0")))
+
+
 def rollback_release(repo: str, changelog: bytes | None,
                      before: dict[str, tuple[int, int, int] | None] | None = None,
                      rules: list[str] | None = None) -> list[str]:

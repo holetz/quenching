@@ -294,6 +294,71 @@ class ReleaseRollbackKeepsUserFiles(CmdReleaseCommit):
         self.assertIs(self.refused()["partial"], False)
         self.assertFalse(self.exists("*.txt") or self.exists("sub/x") or self.exists("sub/.gitignore"))
 
+    def lose_the_rule(self, rule, body=""):
+        """The deploy rewrites a committed .gitignore that held one more rule."""
+        self.install_deploy_stub(manifest=True, body=f"open('.agents/.gitignore', 'w').write('')\n{body}")
+        self.commit_file(".agents/.gitignore", rule)
+
+    def refused_naming(self, paths):
+        head, index = self.git("rev-parse", "HEAD"), self.git("ls-files")
+        code, payload = self._release_payload()
+        self.assertEqual((code, payload.get("step"), payload.get("paths"), payload.get("partial")),
+                         (2, "ignored-file", paths, False), payload)
+        for path in paths:
+            self.assertIn(path, payload["message"])
+        self.assertEqual((self.git("rev-parse", "HEAD"), self.git("ls-files"), self.git("tag")),
+                         (head, index, ""))
+        self.assertEqual(self.text("quenching/VERSION").strip(), "9.9.9")
+
+    def test_a_file_that_was_ignored_never_enters_the_release_commit(self):
+        self.lose_the_rule("*.local\n.env\n")
+        names = [".agents/.env", ".agents/[a].local", ".agents/é.local"]
+        for name in names:
+            self.put(name, "secret")
+        self.refused_naming(names)
+        self.assertEqual([self.text(n) for n in names], ["secret"] * 3)
+        self.assertEqual(self.text(".agents/.gitignore"), "*.local\n.env\n")
+        self.assertEqual(self.git("status", "--porcelain"), " M CHANGELOG.md\n")
+        # the way out the message names
+        os.makedirs(os.path.join(self.tmp, ".git", "info"), exist_ok=True)
+        self.put(".git/info/exclude", "*.local\n.env\n")
+        self.assertEqual(self.release(), 0)
+        self.assertFalse(set(names) & set(self.git("ls-files", "-z").split("\0")))
+        self.assertEqual([self.text(n) for n in names], ["secret"] * 3)
+
+    def test_an_ignored_cache_and_an_ignored_repository_are_refused_too(self):
+        self.lose_the_rule("__pycache__/\nnested/\n")
+        for folder in ("__pycache__", "nested"):
+            os.mkdir(os.path.join(self.tmp, ".agents", folder))
+        self.put(".agents/__pycache__/a.pyc", "cache")
+        nested = os.path.join(self.tmp, ".agents", "nested")
+        self.git("init", "-q", nested)
+        self.git("-C", nested, "-c", "user.name=T", "-c", "user.email=t@example.com",
+                 "commit", "-q", "--allow-empty", "-m", "x")
+        self.git("config", "diff.ignoreSubmodules", "all")
+        self.refused_naming([".agents/__pycache__/a.pyc", ".agents/nested"])
+        self.assertTrue(self.exists(".agents/nested/.git") and self.exists(".agents/__pycache__/a.pyc"))
+
+    def test_a_file_the_release_creates_still_enters_the_commit(self):
+        self.lose_the_rule("*.local\n", "open('.agents/new.local', 'w').write('g')\n")
+        self.put("hidden.txt", "user")
+        os.makedirs(os.path.join(self.tmp, ".git", "info"), exist_ok=True)
+        self.put(".git/info/exclude", "hidden.txt\n")
+        self.assertEqual(self.release(), 0)
+        tracked = self.git("ls-files").split("\n")
+        self.assertIn(".agents/new.local", tracked)
+        self.assertNotIn("hidden.txt", tracked)
+
+    def test_a_new_changelog_enters_the_commit_unless_a_rule_hid_it(self):
+        self.git("rm", "-q", "--cached", "CHANGELOG.md")
+        self.git("commit", "-q", "-m", "untrack")
+        self.install_deploy_stub(manifest=True, body="open('.gitignore', 'w').write('')\n")
+        self.commit_file(".gitignore", "CHANGELOG.md\n")
+        self.refused_naming(["CHANGELOG.md"])
+        self.commit_file(".gitignore", "")
+        self.assertEqual(self.release(), 0)
+        self.assertIn("CHANGELOG.md", self.git("ls-files").split("\n"))
+
     def test_a_tree_git_cannot_read_is_refused_before_any_write(self):
         self.put(".git/index", "broken")
         code, payload = self._release_payload()
