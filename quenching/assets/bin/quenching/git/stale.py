@@ -584,9 +584,9 @@ def _compact(report: dict) -> dict:
     because `prune` decides on it. Over budget, the informative fields go first (each action's `argv`,
     `heldSlots`, `worktrees`, `groups`), then the preserved branch rows from the end of the
     manifest (`preservedCut` counts them by kind and by block reason), and only then the candidate
-    branch rows; `omitted`, `manifestMissing` and `manifestComplete` say what is not there, so a cut
-    manifest is never read as complete. Worktree and slot rows, `unrecognized`, `workarea` and blockers
-    are never cut; when that part alone passes the budget it is emitted whole with `overBudget: true`."""
+    branch rows (`candidatesCut` counts them by kind); `omitted`, `manifestMissing` and `manifestComplete` say what is not there, so a cut
+    manifest is never read as complete. Worktree and slot rows, `unrecognized`, `workarea`
+    and blockers are never cut; when that part alone passes the budget it is emitted whole with `overBudget: true`."""
     out = dict(report)
     for key in ("worktrees", "heldSlots"):
         out[key] = [{k: v for k, v in row.items() if k != "ignored"} for row in report[key]]
@@ -594,6 +594,7 @@ def _compact(report: dict) -> dict:
     out["dateSource"] = DATE_SOURCE
     out["manifest"] = [_slim_entry(e) for e in report["manifest"]]
     out["manifestMissing"], out["manifestComplete"], omitted = 0, True, []
+    out["overBudget"] = False  # the key is part of the payload the budget measures
     if _size(out) > COMPACT_BUDGET:
         for e in out["manifest"]:
             if e.get("action"):
@@ -605,9 +606,11 @@ def _compact(report: dict) -> dict:
             omitted.append(key)
     out["omitted"] = omitted
     rows = out["manifest"]
-    # Preserved branch rows fall first: they are what cleanup only reports, so their blockers are
-    # kept as a count per reason. A candidate falls only once none is left, and every cut is declared.
+    # Preserved branch rows fall first: cleanup only reports them, so their blockers are kept as a
+    # count per reason. A candidate falls only once none is left, and then with an exact count.
+    # Both summaries join the payload at the first cut, so the loop counts their size.
     cut = {"count": 0, "kinds": {}, "reasons": {}}
+    candidates_cut = {"count": 0, "kinds": {}}
     for status in ("preserved", "candidate"):
         while _size(out) > COMPACT_BUDGET:
             at = next((i for i in range(len(rows) - 1, -1, -1)
@@ -618,12 +621,16 @@ def _compact(report: dict) -> dict:
             out["manifestMissing"] += 1
             out["manifestComplete"] = False
             if status == "preserved":
+                out["preservedCut"] = cut
                 cut["count"] += 1
                 cut["kinds"][row["kind"]] = cut["kinds"].get(row["kind"], 0) + 1
                 for why in row["reasons"]:
                     cut["reasons"][why] = cut["reasons"].get(why, 0) + 1
-    if cut["count"]:
-        out["preservedCut"] = cut
+            else:
+                out["candidatesCut"] = candidates_cut
+                candidates_cut["count"] += 1
+                kinds = candidates_cut["kinds"]
+                kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
     out["overBudget"] = _size(out) > COMPACT_BUDGET
     return out
 

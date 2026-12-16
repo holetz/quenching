@@ -220,13 +220,13 @@ class Assessment(RepoCase):
                 self.assertNotIn("ignored", e)
 
     @classmethod
-    def _preserved_and_candidates(cls, kept, candidates):
+    def _preserved_and_candidates(cls, kept, candidates, pad=0):
         """`kept` preserved local branches ahead of `candidates` removable remote ones."""
         from quenching.git.stale import DATE_SOURCE
         report = cls._synthetic_report(candidates, 0)
         tip = "b" * 40
         rows = [{"id": f"branch:{n:012d}", "kind": "branch", "scope": "local",
-                 "ref": f"plan/{n}-a-kept-branch-with-a-long-name", "tip": tip,
+                 "ref": f"plan/{n}-a-kept-branch-with-a-long-name" + "x" * pad, "tip": tip,
                  "tipDate": "2026-12-01T10:00:00-03:00", "dateSource": DATE_SOURCE,
                  "status": "preserved", "reasons": ["open-pr" if n % 2 else "unmerged-commits"],
                  "action": None, "recommended": False} for n in range(kept)]
@@ -266,9 +266,52 @@ class Assessment(RepoCase):
         self.assertEqual(out["preservedCut"]["count"], 20)
         self.assertEqual([e for e in out["manifest"] if e["kind"] == "branch"], [])
         self.assertGreater(out["manifestMissing"], 20)
+        self.assertEqual(out["candidatesCut"]["count"], out["manifestMissing"] - 20)
+        self.assertEqual(out["candidatesCut"]["kinds"], {"remote-branch": out["candidatesCut"]["count"]})
         self.assertFalse(out["overBudget"])
         self.assertGreater(len(out["manifest"]), 0)
         self.assertEqual(COMPACT_BUDGET, 50_000)
+
+    def test_the_cut_summary_counts_against_the_budget_at_every_edge(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        cut_seen = 0
+        for pad in range(0, 120):
+            out = _compact(self._preserved_and_candidates(300, 30, pad))
+            size = len(dump(out))
+            cut_seen += "preservedCut" in out
+            self.assertLessEqual(size, COMPACT_BUDGET, pad)
+            self.assertFalse(out["overBudget"], pad)
+        self.assertGreater(cut_seen, 0)
+
+    def test_candidates_alone_over_the_budget_are_pruned_run_after_run_with_exact_counts(self):
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        rows = self._synthetic_report(700, 0)["manifest"]
+        remaining = {e["id"] for e in rows}
+        self.assertEqual(len(remaining), 700)
+        runs = 0
+        while remaining:
+            report = self._synthetic_report(700, 0)
+            report["manifest"] = [e for e in rows if e["id"] in remaining]
+            out = _compact(report)
+            runs += 1
+            shown = {e["id"] for e in out["manifest"]}
+            self.assertTrue(shown, runs)
+            self.assertLessEqual(len(dump(out)), COMPACT_BUDGET, runs)
+            self.assertFalse(out["overBudget"], runs)
+            self.assertEqual(out["manifestMissing"], len(remaining) - len(shown))
+            if out["manifestMissing"]:
+                self.assertFalse(out["manifestComplete"])
+                self.assertEqual(out["candidatesCut"]["count"], out["manifestMissing"])
+                self.assertNotIn("preservedCut", out)
+            else:
+                self.assertTrue(out["manifestComplete"])
+                self.assertNotIn("candidatesCut", out)
+            self.assertTrue(shown <= remaining)
+            remaining -= shown
+            self.assertLess(runs, 20)
+        self.assertGreater(runs, 1)
 
     def test_informative_fields_stay_when_the_whole_fits(self):
         from quenching.git.stale import _compact

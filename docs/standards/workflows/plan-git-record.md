@@ -448,7 +448,7 @@ branch merged only into `<remote>/<base>` — a PR merged through `gh` moves no 
 into the local base stays with `not-in-remote-base`. A remote branch is listed only when reachable
 from both bases.
 
-`cq git stale --json` is lean by default: the result lists plus `counts` of the rest, with `full: false`. `--full` (`full=true` on the MCP tool) adds the assessed `worktrees`, `heldSlots`, `groups` and the complete `manifest`, which `cleanup` requires. With `--full`, `cq git stale` also assesses registered linked worktrees and prints a complete `manifest`: every
+`cq git stale --json` is lean by default: the result lists plus `counts` of the rest, with `full: false`. `--full` (`full=true` on the MCP tool) adds the assessed `worktrees`, `heldSlots`, `groups` and the complete `manifest`, which `cleanup` requires. Over 50 000 compact characters the manifest loses, in this order, its `preserved` branch rows (`preservedCut` counts them by kind and by block reason) and only then its candidate branch rows (`candidatesCut` counts them by kind); `manifestMissing` declares both, and both counts weigh on the budget. A worktree or slot row, `unrecognized` and `workarea` are never cut, and when that part alone passes the budget the payload is emitted whole with `overBudget: true`. With `--full`, `cq git stale` also assesses registered linked worktrees and prints a complete `manifest`: every
 local branch, remote branch and worktree, candidate or preserved, with a stable `id` (derived from
 the kind and the exact ref or canonical path), the observed `tip`, its `tipDate` (the tip's committer
 date, `git show -s --format=%cI`, never creation or last use; `null` with a named source when
