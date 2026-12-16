@@ -131,6 +131,17 @@ def dump(document) -> str:
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
+# __KEEP__
+
+
+def write_document(path: Path, document) -> None:
+    """`document` written to `path`; a file already there keeps every line that did not change."""
+    text = dump(document)
+    if path.is_file():
+        text = keep_json(path.read_bytes().decode("utf-8"), text)  # noqa: F821 - embedded above by the deploy
+    path.write_bytes(text.encode("utf-8"))
+
+
 def action(item: str, state: str, detail: str, writes=(), apply=None, snippet: str | None = None) -> dict:
     return {"item": item, "state": state, "detail": detail, "writes": [str(w) for w in writes],
             "apply": apply, "snippet": snippet}
@@ -352,7 +363,7 @@ def opencode_files() -> list[Path]:
 def _edit_json(path: Path, mutate) -> None:
     document, _strict, _error = read_document(path)
     mutate(document)
-    path.write_text(dump(document), encoding="utf-8", newline="\n")
+    write_document(path, document)
 
 
 def plan_opencode_depth() -> list[dict]:
@@ -415,7 +426,7 @@ def plan_opencode_plugin(checkout: str | None) -> list[dict]:
         doc = read_document(target)[0] if target.is_file() else {}
         listed = doc.get("plugins") if isinstance(doc.get("plugins"), list) else []
         doc["plugins"] = [*listed, entry]
-        target.write_text(dump(doc), encoding="utf-8", newline="\n")
+        write_document(target, doc)
     return [action("opencode-plugin", "todo", f"list the vitrine in {target}: {entry}", [target], apply)]
 
 
@@ -534,7 +545,7 @@ def plan_vscode() -> list[dict]:
             doc = read_document(target)[0] if target.is_file() else {}
             doc["chat.agent.maxRequests"] = MAX_REQUESTS
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(dump(doc), encoding="utf-8", newline="\n")
+            write_document(target, doc)
         out.append(action("vscode-settings", "todo", f"set chat.agent.maxRequests to {MAX_REQUESTS} in {target}",
                           [target], apply))
     code = shutil.which("code")
