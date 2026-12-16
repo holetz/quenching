@@ -5,6 +5,7 @@ nothing, drift in an owned key is repaired, and a file that does not parse is re
 import json
 import pathlib
 import sys
+import tempfile
 import tomllib
 import unittest
 from unittest import mock
@@ -166,6 +167,36 @@ class TheTomlEntry(unittest.TestCase):
         self.assertNotIn("old", entry)
         self.assertEqual(2, entry["mine"])
 
+    def test_a_trailing_comment_survives_the_new_value(self):
+        text = ('[mcp_servers.quenching]\ncommand = "python"  # my note\n'
+                'args = ["x"]\t# another\nmine = 1\n')
+        out = self.merged(text)
+        self.assertIn('command = "python3"  # my note\n', out)
+        self.assertIn('\t# another\n', out)
+        self.assertEqual("python3", tomllib.loads(out)["mcp_servers"]["quenching"]["command"])
+        self.assertEqual(1, tomllib.loads(out)["mcp_servers"]["quenching"]["mine"])
+
+    def test_a_hash_inside_a_string_is_not_a_comment(self):
+        text = ("[mcp_servers.quenching]\ncommand = 'py#thon'\n"
+                'args = ["a#b", "q\\"#"]  # note # more\n')
+        out = self.merged(text)
+        self.assertIn('command = "python3"\n', out)
+        self.assertNotIn("py#thon", out)
+        self.assertIn(" # note # more\n", out)
+        self.assertNotIn("a#b", out)
+        entry = tomllib.loads(out)["mcp_servers"]["quenching"]
+        self.assertEqual(ARGV[1:], entry["args"])
+
+    def test_a_multiline_value_keeps_the_comment_after_its_closing_bracket(self):
+        text = '[mcp_servers.quenching]\ncommand = "python3"\nargs = [\n  "a",\n]  # closes\n'
+        out = self.merged(text)
+        self.assertIn(f'args = {json.dumps(ARGV[1:])}  # closes\n', out)
+
+    def test_an_equal_value_with_a_comment_is_byte_identical(self):
+        text = ('[mcp_servers.quenching]\ncommand = "python3"  # c\n'
+                'args = [".agents/quenching/assets/bin/cq", "mcp"]  # a\n')
+        self.assertEqual(text, self.merged(text))
+
     def test_the_entry_in_a_form_that_cannot_be_edited_is_refused(self):
         self.assertIsNone(self.merged('[mcp_servers]\nquenching = { command = "x", args = [] }\n'))
 
@@ -179,6 +210,38 @@ class TheTomlEntry(unittest.TestCase):
         self.assertIn("# my codex config", out)
         self.assertEqual({"command": "o"}, tomllib.loads(out)["mcp_servers"]["other"])
         self.assertEqual("", mcpfiles.removed(mcpfiles.CODEX, self.merged(None)))
+
+
+class TheWarningForAFileItCannotMerge(unittest.TestCase):
+    def warnings(self, rel, text):
+        from quenching.deploy import cli
+        with tempfile.TemporaryDirectory() as tmp:
+            target = pathlib.Path(tmp)
+            (target / rel).parent.mkdir(parents=True, exist_ok=True)
+            (target / rel).write_text(text, encoding="utf-8")
+            out = cli._mcp_merge(target, {rel: ARGV}, None, env={})
+            self.assertEqual([], out["files"])
+            self.assertEqual(text, (target / rel).read_text(encoding="utf-8"))
+            return out["warnings"]
+
+    def test_a_valid_toml_in_an_unsupported_form_names_the_table_to_edit(self):
+        for text in ('[mcp_servers]\nquenching = { command = "x", args = [] }\n',
+                     '[mcp_servers]\nquenching.command = "x"\n',
+                     'mcp_servers.quenching.command = "x"\n'):
+            with self.subTest(text=text):
+                [warning] = self.warnings(mcpfiles.CODEX, text)
+                self.assertIn("valid TOML", warning)
+                self.assertNotIn("not valid", warning)
+                self.assertIn("[mcp_servers.quenching]", warning)
+
+    def test_a_broken_toml_is_called_invalid(self):
+        [warning] = self.warnings(mcpfiles.CODEX, "[mcp_servers.quenching\ncommand = 1")
+        self.assertIn("not valid TOML", warning)
+        self.assertNotIn("[mcp_servers.quenching]", warning)
+
+    def test_the_json_files_keep_their_warning(self):
+        [warning] = self.warnings(mcpfiles.CLAUDE, "[1]")
+        self.assertIn("is not a file this deploy can merge", warning)
 
 
 if __name__ == "__main__":

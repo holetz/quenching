@@ -451,6 +451,25 @@ def _value_end(lines: list[str], index: int) -> int:
     return len(lines)
 
 
+def _trailing_comment(line: str) -> str:
+    """The comment that ends `line` with the blank run before it, or "" (a `#` inside a string is not one)."""
+    quote = ""
+    escaped = False
+    for at, char in enumerate(line):
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote == '"':
+                escaped = True
+            elif char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return line[len(line[:at].rstrip()):]
+    return ""
+
+
 def _entry_of(text: str) -> dict | None:
     try:
         entry = tomllib.loads(text).get("mcp_servers", {}).get(NAME)
@@ -495,7 +514,8 @@ def _write_keys(lines: list[str], header: int, stop: int, owned: dict[str, str],
         if key in owned and key not in seen:
             seen.add(key)
             held = _entry_of("\n".join(["[mcp_servers.quenching]", *body[index:last]])) or {}
-            out.extend(body[index:last] if held.get(key) == values[key] else [owned[key]])
+            out.extend(body[index:last] if held.get(key) == values[key]
+                       else [owned[key] + _trailing_comment(body[last - 1])])
         index = last
     missing = [owned[key] for key in owned if key not in seen]
     return [*missing, *out]
@@ -532,6 +552,19 @@ def toml_merge(text: str | None, argv: list[str]) -> str | None:
     if entry is None or entry.get("command") != values["command"] or entry.get("args") != values["args"]:
         return None
     return result
+
+
+def unmerged_warning(rel: str, text: str | None) -> str:
+    """Why `merged` returned None for `rel`: a valid `.codex/config.toml` is only a form this merge
+    cannot edit, and the table the user must edit is named; anything else is not a file it can read."""
+    if rel == CODEX and _toml_ok(text):
+        return (f"{rel} is valid TOML, but its {NAME} entry is an inline table or dotted keys, a form this "
+                f"deploy cannot edit in place; the file was not touched — write it as a "
+                f"[mcp_servers.{NAME}] table with the `command` and `args` the deploy plans")
+    if rel == CODEX:
+        return f"{rel} is not valid TOML; its MCP entry was not touched — fix the file and rerun the deploy"
+    return (f"{rel} is not a file this deploy can merge (JSON object or valid TOML); its MCP entry was "
+            "not touched — add the quenching server by hand")
 
 
 def toml_remove(text: str | None) -> str | None:
