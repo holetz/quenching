@@ -2,7 +2,7 @@
 type: standard
 title: Agent communication
 description: The two languages a repo declares for what its agents write — the conversation tag on the root harness line, and an artifact language declared by a standard or the artifactLanguage config key — and the conduct contract that holds whether or not either is declared
-resource: /docs/**, /.specs/**
+resource: /docs/**
 tags: [agents, language, communication, harness]
 generated: { by: quenching/6.13.0, at: 2026-07-30T00:00:00Z }
 audience: both
@@ -30,7 +30,7 @@ Language: pt-BR — the contract is /docs/standards/agents/communication.md
 ```
 
 That line carries **a value and a citation, and nothing else**. It never paraphrases the rule below:
-a harness file that restates a standard is precisely the drift `/quenching-components harness-align` exists to remove,
+a harness file that restates a standard is precisely the drift `/quenching-align components` exists to remove,
 while a value plus a pointer is not a restatement. It carries **one** value — a second configuration
 key on that line is a defect, not a feature.
 
@@ -66,8 +66,7 @@ Two exclusions, and only two:
 
 1. **The canonical structure.** Folder names, file slugs, frontmatter keys, enum values, the `type`
    vocabulary and the parsed `##` headings stay canonical English, so they stay greppable across
-   repos. That rule is not this doc's — it belongs to
-   [../naming/command-surface.md](../naming/command-surface.md), and this doc only names it as its
+   repos. That rule is not this doc's — it belongs to the plugin, and this doc only names it as its
    own boundary.
 2. **This plugin's own command surface.** Every body under `quenching/skills/**` is
    English whatever a target repo declares. **Their output is not.** A question a command asks and a

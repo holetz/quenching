@@ -369,9 +369,9 @@ def global_config_paths(env: dict) -> list[str]:
     return [*paths, *(os.path.join(home, "opencode", name) for name in GLOBAL_NAMES)]
 
 
-def global_experimental(env: dict) -> tuple[dict[str, list[str]], list[str]]:
-    """`({path: experimental keys}, unreadable paths)` across the user's config files."""
-    found: dict[str, list[str]] = {}
+def _global_blocks(env: dict) -> tuple[dict[str, dict], list[str]]:
+    """`({path: experimental block}, unreadable paths)` across the user's config files."""
+    found: dict[str, dict] = {}
     unreadable: list[str] = []
     for path in global_config_paths(env):
         if not os.path.isfile(path):
@@ -384,8 +384,21 @@ def global_experimental(env: dict) -> tuple[dict[str, list[str]], list[str]]:
             continue
         experimental = document.get("experimental") if isinstance(document, dict) else None
         if isinstance(experimental, dict) and experimental:
-            found[path] = sorted(experimental)
+            found[path] = experimental
     return found, unreadable
+
+
+def global_experimental(env: dict) -> tuple[dict[str, list[str]], list[str]]:
+    """`({path: experimental keys}, unreadable paths)` across the user's config files."""
+    found, unreadable = _global_blocks(env)
+    return {path: sorted(block) for path, block in found.items()}, unreadable
+
+
+def low_global_depths(env: dict) -> dict[str, object]:
+    """The `subagent_depth` of each global `experimental` block where it is missing (None) or below
+    what the deploy needs: the files the user still has to edit."""
+    return {path: block.get("subagent_depth") for path, block in _global_blocks(env)[0].items()
+            if _depth_wanted(block.get("subagent_depth"), SUBAGENT_DEPTH)}
 
 
 def hidden_by_depth(text: str | None, env: dict) -> tuple[dict[str, list[str]], list[str]]:
