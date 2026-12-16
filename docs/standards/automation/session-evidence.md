@@ -25,10 +25,25 @@ command that ran in it, so a finding can carry a count and a quoted turn instead
 
 One JSONL file per session, at `~/.claude/projects/<cwd-slug>/<session-id>.jsonl` — the same tree
 `/quenching-knowledge import-memory` already drains `memory/` from. `resolve_transcript`
-(`session/transcript.py:40`) takes an explicit path, a bare session id, or resolves the newest file for the
-current `cwd` by encoding it with the same `encode_cwd` charset (`session/transcript.py:14`) that convention
+(`session/transcript.py`) takes an explicit path, a bare session id, or resolves the newest file for the
+current `cwd` by encoding it with the same `encode_cwd` charset that convention
 already uses. The file is readable while its own session is still running; only the in-flight
 turn — the one the human is already looking at — is missing.
+
+## Which session is read when nobody names one
+
+- **The automatic choice never leaves the current repository.** It looks at the `cwd`, climbs to the
+  checkout's root and, for a worktree inside the main checkout, ends at that one
+  (`repository_dirs`, `session/transcript.py`). Above it there is no transcript: the refusal says to
+  pass the session id. Outside a repository only the exact directory counts.
+- **The OpenCode and Copilot stores obey it downwards too:** a session of another repository nested
+  under the `cwd` is never the default (`same_repository`, `session/worktrees.py`).
+- **An explicit id or path reads any session**, of any project.
+- **A flow always passes the id.** The MCP server does not inherit the harness's variable, so a flow
+  that calls `session_digest`, `session_cost`, `session_context` or `session_list` about its own run passes
+  `transcript=` with `$OPENCODE_SESSION_ID`, else `$CLAUDE_CODE_SESSION_ID`, read from the shell.
+  With neither set it skips the read and says so: inside one repository the newest session may still
+  be another conversation. `quenching/tests/test_session_id_in_flows.py` holds the flows to it.
 
 ## The two entry forms
 
