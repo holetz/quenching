@@ -393,7 +393,7 @@ def run_nav(argv: list[str]) -> int:
     _declare_nav(parser)
     args = parser.parse_args(argv)
 
-    from quenching.knowledge.nav import NavUnclosedError, generate
+    from quenching.knowledge.nav import NavAbsentError, NavLossError, NavUnclosedError, generate, has_nav
 
     bundle = _rooted(args.root, args.bundle)
     config = _rooted(args.root, args.config)
@@ -401,32 +401,41 @@ def run_nav(argv: list[str]) -> int:
         return refuse({"code": "nav-no-bundle", "message": f"{bundle} is not a directory"},
                       args.json)
 
+    dropped: list[str] = []
     try:
-        current, desired = generate(bundle, config)
+        current, desired = generate(bundle, config, dropped)
     except NavUnclosedError as error:
         return refuse({"code": "nav-unclosed", "message": f"{config}: {error}"}, args.json)
+    except NavAbsentError as error:
+        return refuse({"code": "nav-absent", "message": f"{config}: {error}"}, args.json)
+    except NavLossError as error:
+        return refuse({"code": "nav-would-lose-text", "message": f"{config}: {error}",
+                       "lines": [{"line": n, "text": text} for n, text in error.lines]}, args.json)
     if not current:
         return refuse({"code": "nav-config-unreadable",
                        "message": f"{config} is missing or unreadable"}, args.json)
 
-    stale = current != desired
+    stale, present = current != desired, has_nav(current)
     if stale and args.write:
         with open(config, "w", encoding="utf-8") as handle:
             handle.write(desired)
     payload = {"ok": not stale or args.write,
                "mode": "write" if args.write else "check",
                "config": config, "bundle": bundle,
-               "changed": bool(stale and args.write),
+               "changed": bool(stale and args.write), "dropped": dropped,
                "findings": ([] if not stale or args.write else
-                            [{"path": config, "code": "site-nav-stale",
-                              "message": "the nav does not match the bundle tree — "
-                                         "run `cq knowledge nav --write`"}])}
+                            [{"path": config, "code": "site-nav-stale" if present else "site-nav-absent",
+                              "message": ("the nav does not match the bundle tree" if present else
+                                          "the config declares no nav")
+                                         + " — run `cq knowledge nav --write`"}])}
     if args.json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     elif args.write:
         print(f"knowledge nav — {'rewrote' if stale else 'already current:'} {config}")
     else:
-        print(f"knowledge nav — {'STALE' if stale else 'current'}: {config}")
+        print(f"knowledge nav — {('STALE' if present else 'ABSENT') if stale else 'current'}: {config}")
+    if dropped and not args.json:
+        print("  section titles dropped, their folder is not in the bundle: " + ", ".join(dropped))
     return FINDINGS if payload["findings"] else OK
 
 
