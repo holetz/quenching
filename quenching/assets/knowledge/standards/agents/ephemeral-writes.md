@@ -2,7 +2,7 @@
 type: standard
 title: Agent ephemeral writes
 description: Where an agent puts a file it creates — the three destinations, the one question that sorts them, and the session-start declaration that makes the durable-ignored path present before the first write
-resource: AGENTS.md, /docs/standards/agents/ephemeral-writes.md
+resource: AGENTS.md
 tags: [agents, files, ephemeral, scratchpad, harness]
 generated: { by: quenching/6.13.0, at: 2026-08-31T00:00:00Z }
 audience: both
