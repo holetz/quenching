@@ -1,4 +1,5 @@
-"""The size and the order of `cq proof doctor`'s report, on the CLI and through the MCP server."""
+"""The size and the order of the `cq proof doctor` and `cq proof inventory` reports, on the CLI and
+through the MCP server."""
 
 import contextlib
 import io
@@ -34,17 +35,17 @@ def target(root: Path, *, layered: bool, fixtures: bool = False) -> None:
         (home / f"test_module_number_{number:05}.py").write_text(body, encoding="utf-8")
 
 
-def run_cli(root: str, *args: str) -> tuple[int, str]:
+def run_cli(root: str, *args: str, verb: str = "doctor") -> tuple[int, str]:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        code = cli.main(["--root", root, "doctor", *args])
+        code = cli.main(["--root", root, verb, *args])
     return code, out.getvalue()
 
 
-def run_mcp(root: str, **args) -> dict:
+def run_mcp(root: str, verb: str = "doctor", **args) -> dict:
     surface = grouped.GroupedSurface(catalog.surface())
     reply = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-        "name": "proof_read", "arguments": {"verb": "doctor", **args}}}, root, None, surface)
+        "name": "proof_read", "arguments": {"verb": verb, **args}}}, root, None, surface)
     return json.loads(reply["result"]["content"][0]["text"])
 
 
@@ -118,6 +119,44 @@ class TheDoctorReport(unittest.TestCase):
             code, out = run_cli(tmp, "--offset", "-1", "--json")
         self.assertEqual(2, code)
         self.assertEqual("pf-offset-negative", json.loads(out)["code"])
+
+
+class TheInventoryReport(unittest.TestCase):
+    def test_the_gate_and_the_ci_reach_the_agent_whatever_the_suite_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target(Path(tmp), layered=True, fixtures=True)
+            workflows = Path(tmp, ".github", "workflows")
+            workflows.mkdir(parents=True)
+            (workflows / "ci.yml").write_text("run: pytest tests\n", encoding="utf-8")
+            code, out = run_cli(tmp, "--json", verb="inventory")
+            payload = run_mcp(tmp, "inventory")
+            self.assertFalse(payload.get("truncated"))
+            self.assertEqual((0, payload), (code, json.loads(out)))
+            self.assertLess(len(server.dump(payload)), server.MAX_CHARS)
+            self.assertEqual(["omitted", "hint", "gate"], list(payload)[:3])
+            self.assertEqual(["unit"], payload["gate"]["markers"])
+            self.assertEqual([".github/workflows/ci.yml"], [item["path"] for item in payload["ci"]])
+            self.assertLessEqual({"cost", "config", "layers", "measuredRoots"}, set(payload))
+            self.assertNotIn("testModules", payload)
+            self.assertEqual({"unit": MODULES}, payload["testModulesByLayer"])
+            self.assertEqual({"fixtures", "testModules"}, set(payload["omitted"]))
+            for name in payload["omitted"]:
+                with self.subTest(name):
+                    shown = len(payload.get(name, ()))
+                    self.assertEqual(MODULES, payload["omitted"][name] + shown)
+                    self.assertIn(f"`--detail {name} --offset {shown}`", payload["hint"])
+                    whole = read_all(lambda **args: run_mcp(tmp, "inventory", **args), name)
+                    self.assertEqual(MODULES, len({item["path"] for item in whole}))
+
+    def test_the_text_counts_the_modules_and_an_offset_alone_pages_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target(Path(tmp), layered=True)
+            _, out = run_cli(tmp, verb="inventory")
+            code, page = run_cli(tmp, "--offset", "1", verb="inventory")
+            refused, _ = run_cli(tmp, "--offset", "-1", verb="inventory")
+        self.assertIn(f"test modules: {MODULES}", out)
+        self.assertEqual((0, 2), (code, refused))
+        self.assertIn("proof inventory — testModules from 1 ", page)
 
 
 class TheFlowsThatReadTheDoctor(unittest.TestCase):
