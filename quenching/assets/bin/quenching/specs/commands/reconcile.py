@@ -5,7 +5,8 @@ at the open of execute, orchestrate and conclude.
 
 It also deletes the build reservation (`refs/quenching/claims/<id>`) of every terminal spec —
 archived, or carrying an `outcome` or `merge` record — by compare-and-swap with the sha it read, so
-a lease re-acquired in between is never deleted. Reading the leases never fails the reconcile.
+a lease re-acquired in between is never deleted. A spec whose merge is not proven keeps its
+lease. Reading the leases never fails the reconcile.
 """
 from __future__ import annotations
 
@@ -118,10 +119,12 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
             "kept": [r for r in rows if r["action"] == "kept"]}
 
 
-def _release_terminal_claims(backend, root: str, remote: str, write: bool) -> dict:
+def _release_terminal_claims(backend, root: str, remote: str, write: bool,
+                             unproven: set[str]) -> dict:
     """`{available, released}`: one row per lease of a terminal spec — `would-release` without
     `--write`, `released`, or `kept` with the reason, which is also the row of a lease whose spec
-    has a `merge` record that cannot be read. Git that cannot answer is `available: False`."""
+    has a `merge` record that cannot be read, or is in `unproven`, the ids whose merge the
+    records or the git do not prove. Git that cannot answer is `available: False`."""
     try:
         store = claims.Store(root, remote)
         heads = store.heads()
@@ -136,6 +139,9 @@ def _release_terminal_claims(backend, root: str, remote: str, write: bool) -> di
             if unreadable:
                 rows.append({"spec": spec_id, "action": "kept", "why": unreadable})
             continue
+        if spec_id in unproven:
+            rows.append({"spec": spec_id, "action": "kept", "why": "its merge is not proven"})
+            continue
         row = {"spec": spec_id, "action": "would-release", "why": ""}
         if write:
             try:
@@ -147,6 +153,10 @@ def _release_terminal_claims(backend, root: str, remote: str, write: bool) -> di
                 row["why"] = "" if moved else "the lease moved since it was read"
         rows.append(row)
     return {"available": True, "scope": store.scope, "released": rows}
+
+
+def _why(*parts: str) -> str:
+    return "; ".join(p for p in parts if p)
 
 
 def cmd_reconcile(args, root: str, out: Emitter) -> int:
@@ -166,27 +176,35 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     # Whether an unreadable record's work merged is unknown: a row, never a silent skip.
     rows = [{"id": info["id"], "title": info["frontmatter"].get("title") or "",
              "work": record_of(info, "branch").get("work"), "reason": reason,
-             "action": "needs-human", "why": reason}
+             "action": "needs-human", "why": _why(reason, promote.tasks_exit(info, backend, root))}
             for info in infos.values() if info and (reason := unreadable_evidence(info))]
     undecided = len(rows)
-    contradicted = 0
+    unproven = {str(row["id"]) for row in rows}
+    contradicted = short = 0
     for info in isolated:
         merged, reason = promote.merge_evidence(info, root, remote, fetch=False)
         if not merged:
-            if promote.merge_strategy(info) and not unreadable_evidence(info):
+            recorded = bool(promote.merge_strategy(info))
+            if ((recorded or isinstance(reason, promote.PrRefusal))
+                    and not unreadable_evidence(info)):
                 # Silence would strand a merge the git cannot recognise.
-                contradicted += 1
+                contradicted += recorded
+                short += not recorded
+                unproven.add(str(info["id"]))
                 rows.append({"id": info["id"], "title": info["frontmatter"].get("title") or "",
                              "work": record_of(info, "branch").get("work"), "reason": reason,
                              "action": "needs-human",
-                             "why": f"{reason}; {promote.merge_exit(info, remote)}"})
+                             "why": _why(reason, promote.merge_exit(
+                                 info, remote, promote.tasks_exit(info, backend, root), reason))})
             continue
         fm = info["frontmatter"]
         row = {"id": info["id"], "title": fm.get("title") or "",
                "work": fm["branch"]["work"], "reason": reason,
                "action": "would-archive", "why": ""}
         if section_state(info["sections"], "Outcome") != "filled":
-            row.update(action="needs-human", why="merged but ## Outcome is not written")
+            row.update(action="needs-human",
+                       why=_why("merged but ## Outcome is not written",
+                                promote.tasks_exit(info, backend, root)))
         elif args.write:
             close_args = argparse.Namespace(json=True, spec=info["id"], to="archive",
                                             outcome="done", force=False, dry_run=False,
@@ -202,19 +220,24 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                 row["action"] = "archived"
                 row["slot"] = _release_slot(root, fm["branch"], remote)
             else:
-                row.update(action="needs-human", why=result["message"])
+                refusal = ("merged" if result.get("code") == "sp-open-tasks"  # it offers `--force`
+                           else result["message"])
+                row.update(action="needs-human",
+                           why=_why(refusal, promote.tasks_exit(info, backend, root)))
         rows.append(row)
-    leases = _release_terminal_claims(backend, root, remote, bool(args.write))
+    leases = _release_terminal_claims(backend, root, remote, bool(args.write), unproven)
     archived_slots = _release_archived_holders(backend, root, remote, bool(args.write))
     payload = {"ok": True, "remote": remote, "write": bool(args.write),
                "count": len(rows), "specs": rows, "claims": leases, "slots": archived_slots}
-    merged_rows = len(rows) - undecided - contradicted
+    merged_rows = len(rows) - undecided - contradicted - short
     human = (f"reconcile — {merged_rows} merged spec(s) not archived" if merged_rows else
              "reconcile — nothing merged is left unarchived")
     if undecided:
         human += f"; {undecided} with a record that cannot be read"
     if contradicted:
         human += f"; {contradicted} with a merge record the git contradicts"
+    if short:
+        human += f"; {short} whose merged PR does not prove the work"
     for row in rows:
         human += (f"\n  {row['action']:<13} {row['id']}  {row['title']}  "
                   f"({row['why'] or row['reason']})")

@@ -15,7 +15,7 @@ from quenching.specs.commands.epic import pr_states
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import open_items, parse_items
 from quenching.specs.parse.fields import set_frontmatter_key
-from quenching.specs.parse.records import (record_of, sweep_owed, unreadable_evidence,
+from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import duplicate_headings, gate_report, section_state
@@ -41,20 +41,101 @@ def merge_strategy(info: dict) -> str:
 SELF_EVIDENT = ("merge-commit", "fast-forward", "rebase")
 
 
-def merge_exit(info: dict, remote: str = "origin") -> str:
+class PrRefusal(str):
+    """Why a merged PR does not prove this work; `step` is its way out. `--force` reaches it."""
+    step = ""
+
+    def __new__(cls, reason: str, step: str):
+        self = super().__new__(cls, reason)
+        self.step = step
+        return self
+
+
+def merge_exit(info: dict, remote: str = "origin", tasks: str = "", reason: str = "") -> str:
     """The ways out of a `merge` record the git contradicts: the record is write-once, so a merge
-    the git cannot recognise closes only on a person's word."""
+    the git cannot recognise closes only on a person's word. `tasks` is `tasks_exit`: with work
+    still open, that comes first and `--force` is not offered. A `PrRefusal` names its own step."""
     base = record_of(info, "branch").get("base")
+    if tasks:
+        return (f"{tasks}: it archives once the merge is in {remote}/{base} (`git fetch {remote} "
+                f"{base}` when that copy is stale) and otherwise names the next step; given up: "
+                f"`cq specs promote {info['id']} --to archive --outcome abandoned`")
+    force = f"`cq specs promote {info['id']} --to archive --outcome done --force`"
+    if isinstance(reason, PrRefusal):
+        return f"{reason.step}; a person who confirmed nothing is missing closes it with {force}"
     return (f"not merged yet: merge it, then run `cq specs reconcile --write`; already merged: run "
             f"`git fetch {remote} {base}` and retry, and if it is still refused a person who "
-            f"confirmed the merge closes it with `cq specs promote {info['id']} --to archive "
-            f"--outcome done --force`")
+            f"confirmed the merge closes it with {force}")
 
 
-def _landed(git, merge: dict, work_tip: str, base_ref: str) -> bool:
-    """Whether `base_ref` shows the recorded merge of a tip it does not contain: the commit of an
-    older `{strategy, commit}` record, a commit with the recorded subject (a provider's ` (#n)`
-    aside), or a patch-equivalent of every commit of the work. A git that fails denies nothing."""
+def open_tasks(info: dict, backend, root: str) -> tuple[list[dict], int]:
+    """`(open, total)`: what `done` still waits for. A composite's spec items are never ticked:
+    what is open is what the members have not finished, beside its own ordinary tasks."""
+    still = [t for t in info["tasks"] if not t["checked"]]
+    ids = [i["spec"] for i in parse_items(info) if i["spec"]]
+    if ids:
+        members, unreadable = read_members(backend, ids, root)
+        still += [{"id": i["label"], "text": f"{i['label']} {i['title']}", "state": i["status"],
+                   "spec": i["spec"]}
+                  for i in open_items(info, members, pr_states(members, root), unreadable)]
+    return still, len(info["tasks"]) + len(ids)
+
+
+def tasks_exit(info: dict, backend, root: str) -> str:
+    """How many tasks of a spec `reconcile` refused are open and how each closes, or "". It never
+    offers `--force`: that would archive as done what nobody finished. A member of a composite is
+    named, never offered a tick: its state is derived, and `cq specs task` refuses it."""
+    still, total = open_tasks(info, backend, root)
+    if not still:
+        return ""
+    task = f"cq specs task {info['id']}"
+    members = [t for t in still if t.get("spec")]
+    steps = []
+    if len(members) < len(still):
+        steps.append(f"check each finished one (`{task} --check <task>`) or descope it "
+                     f"(`{task} --descope <task> --reason <why>`)")
+    if members:
+        named = ", ".join(f"{t['text']} (spec {t['spec']}, {t['state']})" for t in members)
+        steps.append(f"close the open member(s) {named} by archiving each as done or abandoned")
+    return (f"{len(still)} of {total} tasks still open: {' and '.join(steps)}, then run "
+            f"`cq specs reconcile --write`")
+
+
+def _carries(git, work_tip: str, base_ref: str) -> bool:
+    """Whether `base_ref` holds the whole work: the tip, or a patch-equivalent of every commit. A
+    git that fails denies nothing."""
+    ancestor = git("merge-base", "--is-ancestor", work_tip, base_ref)
+    if ancestor is None or ancestor.returncode != 1:
+        return True
+    cherry = git("cherry", base_ref, work_tip)
+    if cherry is None or cherry.returncode != 0:
+        return True
+    marks = cherry.stdout.splitlines()
+    return bool(marks) and all(mark.startswith("-") for mark in marks)
+
+
+def _own_commits(git, head: str, work_tip: str, base_ref: str | None) -> int | None:
+    """How many commits of the work are neither in the PR's `head` nor, by content, in the base;
+    None when `head` is unknown or not in this clone."""
+    if not re.fullmatch(r"[0-9a-fA-F]{7,64}", head):
+        return None
+    known = git("cat-file", "-e", f"{head}^{{commit}}")
+    if known is None or known.returncode != 0:
+        return None
+    span = (["--cherry-pick", "--right-only", f"{base_ref}...{work_tip}"] if base_ref
+            else [work_tip])
+    counted = git("rev-list", "--count", *span, "--not", head)
+    return int(counted.stdout) if counted is not None and counted.returncode == 0 else None
+
+
+def _landed(git, info: dict, work_tip: str, base_ref: str) -> bool:
+    """Whether `base_ref` shows the recorded merge of a work it does not carry whole: the commit of
+    an older `{strategy, commit}` record, or a commit with the recorded subject (a provider's
+    ` (#n)` aside). It says nothing of a commit added to the work after that merge.
+
+    A subject recorded as `X (9)` matches the provider's `X (#9)` only when 9 is the recorded PR:
+    another number is another work (spec 2542)."""
+    merge = record_of(info, "merge")
     commit = str(merge.get("commit") or "").strip()
     if re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
         found = git("merge-base", "--is-ancestor", commit, base_ref)
@@ -62,16 +143,24 @@ def _landed(git, merge: dict, work_tip: str, base_ref: str) -> bool:
             return True
     subject = _recorded_subject(merge)
     if subject:
+        number = epic.pr_number(info) or merge_pr(info)
+        numbered = (f"{subject.removesuffix(f'({number})')}(#{number})"
+                    if number and subject.endswith(f" ({number})") else subject)
         log = git("log", "--format=%s", f"{work_tip}..{base_ref}")
         if log is not None and log.returncode == 0 and any(
-                subject in (line, re.sub(r" \(#\d+\)$", "", line))
+                line == numbered or subject in (line, re.sub(r" \(#\d+\)$", "", line))
                 for line in log.stdout.splitlines()):
             return True
-    cherry = git("cherry", base_ref, work_tip)
-    if cherry is None or cherry.returncode != 0:
-        return True  # the git did not answer, so it contradicts nothing
-    marks = cherry.stdout.splitlines()
-    return bool(marks) and all(mark.startswith("-") for mark in marks)
+    return False
+
+
+def merge_pr(info: dict) -> str | None:
+    """The PR number only the `merge` record carries (`merge.pr`, a number or a URL); None when the
+    `pr` record already names one."""
+    if epic.pr_number(info):
+        return None
+    found = re.search(r"(\d+)$", str(record_of(info, "merge").get("pr") or "").strip())
+    return found.group(1) if found else None
 
 
 def _recorded_subject(merge: dict) -> str:
@@ -126,23 +215,33 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
         resolved = git("rev-parse", "--verify", f"{ref}^{{commit}}")
         if resolved is not None and resolved.returncode == 0:
             base_refs.append(ref)
+    landed = False
     if strategy:
         # The local base counts here: a local merge is recorded before its push.
-        for ref in base_refs:
-            ancestor = git("merge-base", "--is-ancestor", work_tip, ref)
-            if ancestor is None or ancestor.returncode != 1 or _landed(git, merge, work_tip, ref):
-                return True, "merge record"
-        if not base_refs:
+        if not base_refs or any(_carries(git, work_tip, ref) for ref in base_refs):
             return True, "merge record"
+        landed = any(_landed(git, info, work_tip, ref) for ref in base_refs)
     base_ref = base_refs[0] if base_refs else None
     if work_tip and base_ref and not unmoved and not strategy:
         ancestor = git("merge-base", "--is-ancestor", work_tip, base_ref)
         if ancestor is not None and ancestor.returncode == 0:
             return True, f"work ref is in {base_ref}"
-    number = epic.pr_number(info) if ask_pr else None
-    pr = epic._pr_view(info, epic._provider(root), root, 15) if number else None
-    if pr and pr[0] == "MERGED":
-        return True, f"PR #{number} merged"
+    number = pr = None
+    if ask_pr:
+        only_merge = merge_pr(info)
+        number = only_merge or epic.pr_number(info)
+        asked = ({**info, "frontmatter": {**info["frontmatter"], "pr": {"number": only_merge}}}
+                 if only_merge else info)
+        pr = epic._pr_view(asked, epic._provider(root), root, 15) if number else None
+        if pr:
+            refusal = _pr_refusal(info, git, (number, *pr), work_tip, base_ref,
+                                  only_merge=bool(only_merge), landed=landed)
+            if refusal:
+                return False, refusal
+            if pr[0] == "MERGED":
+                return True, f"PR #{number} merged"
+    if landed:
+        return True, "merge record"
     if strategy:
         if (strategy not in SELF_EVIDENT and not pr
                 and not (_recorded_subject(merge) or merge.get("commit"))):
@@ -152,6 +251,66 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
     if unmoved:
         return False, f"{work} has no commits of its own and no merged PR is recorded"
     return False, f"{work} is not in {remote}/{base} and no merged PR is recorded"
+
+
+def _pr_refusal(info: dict, git, pr: tuple, work_tip: str | None, base_ref: str | None,
+                *, only_merge: bool, landed: bool) -> str:
+    """Why the recorded PR leaves the work unproven, or "" (epic 2541, D1). `pr` is
+    `(number, state, head branch[, head commit])`; `landed` is the recorded subject in the base."""
+    number, state, head = pr[:3]
+    oid = pr[3] if len(pr) > 3 else ""
+    branch = info["frontmatter"]["branch"]
+    work, base = str(branch["work"]).strip(), str(branch.get("base") or "").strip()
+    if state != "MERGED":
+        # The squash of an earlier PR may be in the base while this one still carries the rest.
+        return f"PR #{number} of {work} is still open" if landed and state == "OPEN" else ""
+    if head and head != work:
+        return PrRefusal(
+            f"PR #{number} merged {head}, not {work}",
+            f"record this work's own PR (`cq specs record {info['id']} pr --set number=<n>`) and "
+            f"run `cq specs reconcile --write`")
+    if not work_tip:
+        return ""
+    own = _own_commits(git, oid, work_tip, base_ref)
+    if own:
+        return PrRefusal(
+            f"PR #{number} merged {work} at {oid[:9]}, and the branch has {own} commit(s) of its "
+            f"own after that",
+            f"deliver them in a new PR (`cq git push --branch {work}`, then `cq git pr create "
+            f"--base {base} --head {work} --title <title> --spec {info['id']}`) and run "
+            f"`cq specs reconcile --write` after its merge")
+    if own is None and only_merge and not landed:
+        return PrRefusal(
+            f"PR #{number} of the `merge` record merged, but "
+            + (f"its head {oid[:9]} is not in this clone" if oid else "its head is not reported")
+            + f", so what {work} holds beyond it is unknown",
+            ("run `cq specs reconcile --write`, which fetches every branch; still unknown: " if oid
+             else "") + f"compare {work} with what the PR merged")
+    return ""
+
+
+def closed(info: dict | None, root: str) -> bool:
+    """`records.terminal` for a reader of leases: a `merge` record the git contradicts closes
+    nothing, so the build that holds the spec keeps it (spec 2542). Local refs only."""
+    if not terminal(info):
+        return False
+    return (info["phase"] == "archive" or bool(info["frontmatter"].get("outcome"))
+            or merge_evidence(info, root, fetch=False, ask_pr=False)[0])
+
+
+def _merge_beside_tasks(info: dict, root: str, remote: str | None) -> tuple[str, str]:
+    """`(what the merge lacks, what `--force` then does)` for the refusal over open tasks, both ""
+    when the merge is proven. With nothing recorded the git is not asked: `--force` stops there."""
+    if not isolated(info):
+        return "", ""
+    if not (merge_strategy(info) or merge_pr(info) or epic.pr_number(info)):
+        return "", " (it waives the open tasks, never a missing merge)"
+    merged, reason = merge_evidence(info, root, remote or "origin")
+    if merged:
+        return "", ""
+    if unreadable_evidence(info) or not (merge_strategy(info) or isinstance(reason, PrRefusal)):
+        return reason, " (it waives the open tasks, never the merge)"
+    return reason, " only once a person confirmed both"
 
 
 def cmd_promote(args, root: str, out: Emitter) -> int:
@@ -241,29 +400,23 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
         # `task --descope` deliberately closes its box as `[x] … — descoped: …` and writes
         # the reason into `## Outcome`; it is therefore a truthful closed task here, unlike
         # `[!]`, which remains open and still refuses a `done` archive.
-        open_tasks = [t for t in info["tasks"] if not t["checked"]]
-        ids = [i["spec"] for i in parse_items(info) if i["spec"]]
-        total_items = len(info["tasks"]) + len(ids)
-        if ids:
-            # A composite's spec items are never ticked: what is open is what the members have
-            # not finished. Ordinary tasks in the same document stay in the count.
-            members, unreadable = read_members(backend, ids, root)
-            open_tasks += [{"id": i["label"], "text": f"{i['label']} {i['title']}",
-                            "state": i["status"]}
-                           for i in open_items(info, members, pr_states(members, root),
-                                               unreadable)]
-        if outcome == "done" and open_tasks and not args.force:
+        still, total_items = open_tasks(info, backend, root)
+        if outcome == "done" and still and not args.force:
+            unproven, waives = _merge_beside_tasks(info, root, getattr(args, "remote", None))
             out.emit(args.json,
                      {"ok": False, "code": "sp-open-tasks", "id": info["id"],
-                      "open": len(open_tasks), "total": total_items,
+                      "open": len(still), "total": total_items,
                       "openTasks": [{"id": t["id"], "text": t["text"], "state": t["state"]}
-                                    for t in open_tasks],
-                      "message": f"{len(open_tasks)} of {total_items} tasks still open — "
-                             f"pass --force, or --outcome abandoned"},
-                     f"refused: {len(open_tasks)} of {total_items} tasks still open in "
+                                    for t in still],
+                      **({"unmerged": unproven} if unproven else {}),
+                      "message": f"{len(still)} of {total_items} tasks still open"
+                             + (f", and {unproven}" if unproven else "")
+                             + f" — pass --force{waives}, or --outcome abandoned"},
+                     f"refused: {len(still)} of {total_items} tasks still open in "
                      f"'{info['id']}'\n" +
-                     "\n".join(f"  [{t['state']}] {t['text'][:70]}" for t in open_tasks[:8]) +
-                     "\n  pass --force to archive anyway, or --outcome abandoned")
+                     "\n".join(f"  [{t['state']}] {t['text'][:70]}" for t in still[:8]) +
+                     (f"\n  and {unproven}" if unproven else "") +
+                     f"\n  pass --force to archive anyway{waives}, or --outcome abandoned")
             return 2
 
         unreadable = (unreadable_evidence(info) or unreadable_reason(info, "approved", "swept")
@@ -289,10 +442,10 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
         if outcome == "done":
             remote = getattr(args, "remote", None) or "origin"
             merged, reason = merge_evidence(info, root, remote)
-            recorded = bool(merge_strategy(info))
+            recorded = bool(merge_strategy(info)) or isinstance(reason, PrRefusal)
             if not merged and not (recorded and args.force):
                 branch = info["frontmatter"]["branch"]
-                step = (merge_exit(info, remote) if recorded else
+                step = (merge_exit(info, remote, reason=reason) if recorded else
                         "write ## Outcome, open the PR, and archive after the merge "
                         "(cq specs reconcile)")
                 message = (f"cannot archive '{info['id']}' as done before its work is merged — "

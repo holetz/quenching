@@ -22,7 +22,6 @@ from quenching.common.output import CQArgumentParser, OK, fold_option, refuse
 from quenching.common.version import VERSION
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
-from quenching.specs.commands.claim import add_parser as add_claim_parser
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
 from quenching.specs.commands.handoff import add_parser as add_handoff_parser
 from quenching.specs.commands.output import Emitter
@@ -294,8 +293,8 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("--outcome", choices=list(OUTCOMES),
                     help="archive hop only (default: done)")
     sp.add_argument("--force", action="store_true",
-                    help="archive as done despite open tasks, or despite a merge record the "
-                         "git contradicts")
+                    help="archive as done despite open tasks, or despite a merge record or "
+                         "a merged PR the git does not back")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run")
 
     sp = add_json(sub.add_parser("reconcile", help="close every merged spec: archive it after the merge"))
@@ -619,6 +618,24 @@ def _add_migrate_export_serve(sub) -> None:
                     help="the dollar ceiling of one chat question (default: 0.50)")
 
 
+def _claim_parser(sub, add_json) -> None:
+    sp = sub.add_parser("claim", help="a build's reservation of a spec on the origin "
+                                      "(refs/quenching/claims/<id>, compare-and-swap)")
+    csub = sp.add_subparsers(dest="claim_action", required=True)
+    for action, text in (("acquire", "reserve the spec; a live lease of another machine is exit 1"),
+                         ("renew", "push the expiry forward; only the holder's machine"),
+                         ("release", "delete the lease; only the holder's machine"),
+                         ("take", "replace a live lease of another machine (a human's call)"),
+                         ("list", "every lease, with live, mine, expired and terminal")):
+        cp = add_json(csub.add_parser(action, help=text))
+        if action != "list":
+            cp.add_argument("claim_id", metavar="ID", help="the spec id")
+        cp.add_argument("--remote", default="origin")
+        cp.add_argument("--session", help="the session id (default: the client's $…SESSION_ID)")
+        if action in ("acquire", "take", "renew"):
+            cp.add_argument("--label", help="an optional label the user declares; never inferred")
+
+
 def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     p = CQArgumentParser(prog="cq specs",
                          description="deterministic trail for the specs front")
@@ -645,7 +662,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
     _add_next_and_epic(sub)
     _add_inspection(sub)
     _add_migrate_export_serve(sub)
-    add_claim_parser(sub, add_json)
+    _claim_parser(sub, add_json)
     # The role override (spec 756): every verb the role policy guards carries it.
     for verb in roles.OVERRIDE_VERBS:
         sub.choices[verb].add_argument(
