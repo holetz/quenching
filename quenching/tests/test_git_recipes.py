@@ -234,8 +234,10 @@ class CommitIncremental(Recipe):
     FLOW = FLOWS / "commit-incremental.md"
     OPERATION = re.compile(r"merging|rebas|cherry-pick", re.I)
 
-    def flow(self, *groups):
-        """Run step 4 over `groups` of paths: the stop's `(operation, paths)`, or None at the end."""
+    def flow(self, *groups, moved_from=()):
+        """Run step 4 over `groups` of paths: the stop's `(operation, paths)`, or None at the end.
+
+        `moved_from` are the old paths of a `git mv` whose new path is in the first group."""
         for number, paths in enumerate(groups, 1):
             commands = recipe(self.FLOW, "### 4. Confirm", **{
                 "path-1> <path-2": shlex.join(paths), "resolved subject": f"Group {number}"})
@@ -246,7 +248,7 @@ class CommitIncremental(Recipe):
                 self.assertEqual([0] * first, [got.returncode for got in out])
                 operation = bool(out) and bool(self.OPERATION.search(out[0].stdout))
                 staged = {row.split("\t")[1] for row in out[1].stdout.splitlines()} if out else set()
-                foreign = sorted(staged - set(paths))
+                foreign = sorted(staged - set(paths) - set(moved_from))
                 if operation or foreign:
                     self.assertEqual(before, self.state())
                     return operation, sorted(staged) if operation else foreign
@@ -316,6 +318,14 @@ class CommitIncremental(Recipe):
         self.git("mv", "old", "moved")
         self.edit("f")
         self.assertEqual((False, ["moved", "old"]), self.flow(["f"], ["old", "moved"]))
+
+    def test_a_git_mv_in_the_first_group_goes_on_as_one_rename(self):
+        self.git("mv", "old", "moved")
+        self.edit("f")
+        self.assertIn("the old path of a `git mv` belongs to the group",
+                      section_of(self.FLOW, "### 4. Confirm"))
+        self.assertIsNone(self.flow(["moved"], ["f"], moved_from=["old"]))
+        self.assertEqual([("Group 1", ["moved", "old"]), ("Group 2", ["f"])], self.log())
 
     def test_an_open_operation_stops_even_with_everything_in_the_first_group(self):
         self.git("config", "status.short", "true")
