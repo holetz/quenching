@@ -418,8 +418,9 @@ def _w_record(args: dict) -> list[str]:
     by = _approved_by(args)
     if name == "approved":
         if args.get("fields") is not None:
-            raise ToolArgs("`approved` takes no fields: the server writes date and `by` "
-                           "(human after the human confirms)")
+            raise ToolArgs("`approved` takes no `fields`: pass `by` beside `name` "
+                           f"({', '.join(APPROVED_BY)}; default human, asked through the client); "
+                           "the server writes the date")
         return ["record", _id(args, "spec", True), name,
                 "--set", f"date={date.today().isoformat()}", "--set", f"by={by}",
                 *_override(args)]

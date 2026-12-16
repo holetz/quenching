@@ -137,9 +137,23 @@ def explain_none(err: str) -> tuple[str, str]:
 
 def _checks_read(args) -> int:
     """Read-only: `state` green|red|skipped|pending|none|error for a PR's checks, their names,
-    and why `none`; a GitHub pull URL reads `gh`, an Azure web URL its policies through `az`."""
+    and why `none`; a GitHub pull URL reads `gh`, an Azure web URL its policies through `az`.
+    A number is resolved to its URL first, by the read `pr view` makes."""
     from quenching.git.azure_pull import AZURE_PR_URL, checks_azure
 
+    number = getattr(args, "number", None)
+    if (args.url is None) == (number is None):
+        return refuse({"code": "git-pr-target-invalid",
+                       "message": "pass exactly one of `url` or `number`"}, args.json)
+    if number is not None:
+        if number < 1:
+            return refuse(NUMBER_INVALID, args.json)
+        pr = _read_pr(number)
+        if not pr["ok"]:
+            emit(args.json, {**pr, "state": "error", "checks": []},
+                 f"PR #{number} unreadable: {pr['message']}")
+            return FINDINGS
+        args.url = pr["url"]
     azure = AZURE_PR_URL.fullmatch(args.url or "")
     if not azure and not PR_URL.fullmatch(args.url or ""):
         return refuse({"code": "git-pr-url-invalid",
@@ -727,29 +741,27 @@ def _probe(args) -> int:
     return OK
 
 
-def _show(args) -> int:
-    """Read-only: the PR's `state` (`MERGED`/`OPEN`/`CLOSED`), `base` and `head` on its provider."""
-    if args.number < 1:
-        return refuse({"code": "git-pr-number-invalid",
-                       "message": "--number must be positive"}, args.json)
+NUMBER_INVALID = {"code": "git-pr-number-invalid", "message": "--number must be positive"}
+
+
+def _read_pr(number: int) -> dict:
+    """One PR's `url`, `state` (`MERGED`/`OPEN`/`CLOSED`), `base` and `head` on its provider;
+    `ok: false` with the provider's message when it cannot be read."""
     provider = _provider()
     if provider == "azure-boards":
-        code, out, err = _az("repos", "pr", "show", f"--id={args.number}", "--detect=true",
+        code, out, err = _az("repos", "pr", "show", f"--id={number}", "--detect=true",
                              "--output=json")
     else:
         provider = "github"
-        code, out, err = _gh("pr", "view", str(args.number), "--json",
+        code, out, err = _gh("pr", "view", str(number), "--json",
                              "number,state,baseRefName,headRefName,url")
     try:
         data = json.loads(out) if code == 0 else None
     except json.JSONDecodeError:
         data = None
     if not isinstance(data, dict):
-        message = (err or out).strip() or "the provider returned no pull request"
-        emit(args.json, {"ok": False, "provider": provider, "number": args.number,
-                         "reason": "unreadable", "message": message},
-             f"PR #{args.number} unreadable: {message}")
-        return FINDINGS
+        return {"ok": False, "provider": provider, "number": number, "reason": "unreadable",
+                "message": (err or out).strip() or "the provider returned no pull request"}
     if provider == "azure-boards":
         state = AZURE_PR_STATE.get(str(data.get("status") or "").lower(), "")
         base, head = data.get("targetRefName"), data.get("sourceRefName")
@@ -759,9 +771,20 @@ def _show(args) -> int:
             data.get("headRefName")
         url = data.get("url")
     base, head = (str(ref or "").removeprefix("refs/heads/") for ref in (base, head))
-    payload = {"ok": True, "provider": provider, "number": args.number, "url": url,
-               "state": state, "base": base, "head": head}
-    emit(args.json, payload, f"PR #{args.number} {state}: {head} -> {base} {url or ''}".rstrip())
+    return {"ok": True, "provider": provider, "number": number, "url": url,
+            "state": state, "base": base, "head": head}
+
+
+def _show(args) -> int:
+    """Read-only: what `_read_pr` reads, printed."""
+    if args.number < 1:
+        return refuse(NUMBER_INVALID, args.json)
+    pr = _read_pr(args.number)
+    if not pr["ok"]:
+        emit(args.json, pr, f"PR #{args.number} unreadable: {pr['message']}")
+        return FINDINGS
+    emit(args.json, pr, f"PR #{args.number} {pr['state']}: {pr['head']} -> {pr['base']} "
+                        f"{pr['url'] or ''}".rstrip())
     return OK
 
 

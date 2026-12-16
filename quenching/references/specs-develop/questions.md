@@ -251,9 +251,9 @@ it informs the calculation and never replaces it. Absent reads as `high`.
 
 | Calculation | Track | Who answers | Stamp |
 | --- | --- | --- | --- |
-| no decision depends on the human | **simple** | the session composes everything from evidence and **announces** what it will do before it does | `approved --set by=session` |
-| at least one decision depends on the human | **complex** | the session asks **in batches**, one round at a time, then decides | `approved --set by=human-in-context` |
-| `autonomous` declared | **declared autonomy** | the session, from evidence, asking nobody | `approved --set by=orchestrator-forced` |
+| no decision depends on the human | **simple** | the session composes everything from evidence and **announces** what it will do before it does | `name="approved", by="session"` |
+| at least one decision depends on the human | **complex** | the session asks **in batches**, one round at a time, then decides | `name="approved", by="human-in-context"` |
+| `autonomous` declared | **declared autonomy** | the session, from evidence, asking nobody | `name="approved", by="orchestrator-forced"` |
 
 **Batches.** A round carries the questions whose answers do not change one another, each with the
 session's recommendation (§1). Questions that depend on a previous answer wait for the next round.
