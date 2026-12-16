@@ -124,6 +124,95 @@ class ToolchainResults(unittest.TestCase):
         self.assertEqual(1, len(drift))
         self.assertIn("pyproject.toml=>=3.11", drift[0]["message"])
 
+    def _drift(self, declared: str, pin: str) -> list[str]:
+        """The drift messages of a Node (`node `-prefixed) or Python declaration beside its pin."""
+        if declared.startswith("node "):
+            files = {"package.json": json.dumps({"name": "demo", "engines": {"node": declared[5:]}}),
+                     ".nvmrc": pin + "\n"}
+        else:
+            files = {"pyproject.toml": f"[project]\nname = 'demo'\nrequires-python = '{declared}'\n",
+                     ".python-version": pin + "\n"}
+        payload, _ = self._run(files)
+        return [item["message"] for item in payload["findings"] if item["code"] == "tc-runtime-drift"]
+
+    def test_a_pin_the_declaration_accepts_is_not_runtime_drift(self):
+        for declared, pin in (
+                ("node 20.x", "v20.11.0"), ("node 20", "20.11.0"), ("node 20.11.0", "20"),
+                ("node ^20.0.0", "20.11.0"), ("node ~20.1", "20.1.4"), ("node >=20.10", "20"),
+                ("node >=18 <21", "20.11.0"), ("node 18 - 20", "20.11.0"),
+                ("node ^18 || ^20", "20.11.0"), ("node 18.x || 20.x", "20"), ("node *", "20"),
+                ("node >=20", "lts/-1"), ("node <21", "20"),
+                ("<4,>=3.10", "3.12.4"), (">=3.10,<4", "3.12.4"), ("~=3.10", "3.12"),
+                ("==3.12.*", "3.12.4"), ("!=3.11.0,>=3.10", "3.12"), (">=3.10", "cpython-3.12.4")):
+            with self.subTest(declared=declared, pin=pin):
+                self.assertEqual([], self._drift(declared, pin))
+
+    def test_a_pin_the_declaration_surely_refuses_is_still_runtime_drift(self):
+        for declared, pin in (
+                ("node 20.x", "v18.19.0"), ("node 18", "20.11.0"), ("node 20.10.0", "20.11.0"),
+                ("node ^20.0.0", "18.19.0"), ("node >=18 <21", "16"), ("node >=20", "v18"),
+                ("<4,>=3.10", "3.9.18"), (">=3.10,<4", "3.9"), ("~=3.10", "3.9"),
+                ("==3.12.*", "3.11.2"), (">=3.10", "pypy3.9-7.3.16"), (">=3.14", "3.13.0rc1")):
+            with self.subTest(declared=declared, pin=pin):
+                self.assertEqual(1, len(self._drift(declared, pin)))
+
+    def test_a_single_major_range_is_compared_by_its_major_only(self):
+        for declared, pin, drifts in (
+                ("^18", "20", 1), ("^18.17.0", "v20.11.0", 1), ("~18.17", "20.11.0", 1),
+                ("~18", "20", 1), ("18.x", "20.11.0", 1), ("^20", "18", 1), ("~20.1", "18", 1),
+                ("^20", "20.11", 0), ("^20.5.0", "20.3.0", 0), ("~20.1", "20.4", 0),
+                ("20.x", "20", 0), ("^18 || ^20", "22", 0), ("18 - 20", "22", 0), ("<18", "20", 0)):
+            with self.subTest(declared=declared, pin=pin):
+                self.assertEqual(drifts, len(self._drift("node " + declared, pin)))
+
+    def test_a_comment_or_virtualenv_suffix_does_not_hide_the_pin(self):
+        for declared, pin, drifts in (
+                ("node >=20", "v18.19.0 # lts", 1), ("node ^20", "18 # a || b", 1),
+                (">=3.10", "3.9.18 # x", 1), (">=3.10", "3.9.18/envs/app", 1),
+                ("node >=20", "v20.11.0 # lts", 0), (">=3.10", "3.12.4/envs/app", 0),
+                ("node >=20", "lts/iron # 18", 0), ("node >=20", "^18 # x", 0), (">=3.10", "app", 0)):
+            with self.subTest(declared=declared, pin=pin):
+                self.assertEqual(drifts, len(self._drift(declared, pin)))
+
+    def test_the_drift_message_quotes_both_declarations_as_written(self):
+        self.assertEqual(["runtime declarations disagree: package.json=^20.0.0, .nvmrc=v18.19.0"],
+                         self._drift("node ^20.0.0", "v18.19.0"))
+
+    def test_two_manifest_floors_that_differ_are_still_runtime_drift(self):
+        for other, expected in ((">=3.8", True), (">=3", True), (">=3.10", False), (">=3.10,<4", False)):
+            with self.subTest(other=other):
+                codes = self._codes({
+                    "pyproject.toml": "[project]\nname = 'demo'\nrequires-python = '>=3.10'\n",
+                    "setup.cfg": f"[options]\npython_requires = {other}\n",
+                })
+                self.assertEqual(expected, "tc-runtime-drift" in codes)
+
+    def test_the_command_says_ok_on_a_correct_project(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = pathlib.Path(raw)
+            (root / "pyproject.toml").write_text("[tool.ruff]\nline-length = 88\n", encoding="utf-8")
+            (root / "package.json").write_text(
+                '{"name":"demo","engines":{"node":"^20.0.0"}}\n', encoding="utf-8")
+            (root / ".nvmrc").write_text("20.11.0\n", encoding="utf-8")
+            run = subprocess.run(
+                [sys.executable, str(CQ), "--root", raw, "toolchain", "doctor"],
+                capture_output=True, text=True, check=False)
+            self.assertEqual(0, run.returncode, run.stdout + run.stderr)
+            self.assertIn("OK — no findings", run.stdout)
+
+    def _codes(self, files: dict[str, str]) -> set[str]:
+        payload, _ = self._run(files)
+        return {item["code"] for item in payload["findings"]}
+
+    def test_a_tool_only_pyproject_needs_no_build_backend(self):
+        payload, code = self._run({"pyproject.toml": "[tool.ruff]\nline-length = 88\n"})
+        self.assertEqual((0, []), (code, payload["findings"]))
+
+    def test_a_project_without_backend_or_an_unreadable_manifest_is_still_accused(self):
+        for text in ("[project]\nname = 'demo'\n", "[project]\n", "[project\n"):
+            with self.subTest(text=text):
+                self.assertIn("tc-build-backend-missing", self._codes({"pyproject.toml": text}))
+
     def test_exact_pinned_python_dev_dependency_is_not_unpinned(self):
         payload, _ = self._run({
             "pyproject.toml": (
