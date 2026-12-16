@@ -2,8 +2,10 @@
    registrar uma descoberta e aprovar. Cada ação chama o verbo do CLI que o portal já expõe —
    POST /api/section, /api/discovery e /api/approve — com o cookie do portal e sem guardar token.
    Script próprio, carregado antes do ui.js: registra window.QUIViews.detailActions(spec, {h, api,
-   base}), que o ui.js chama ao fim do detalhe e que devolve o painel (ou null). A aprovação é só
-   do servidor: ele checa o gate `ready` e carimba `by=human`; a recusa lista o que falta. */
+   base, sections}), que o ui.js chama ao fim do detalhe e que devolve o painel (ou null). A aprovação é só
+   do servidor: ele checa o gate `ready` e carimba `by=human`; a recusa lista o que falta.
+   A seção vai com a versão que a tela leu: se ela mudou, o servidor recusa, o texto digitado fica e
+   o atual aparece com um botão próprio para gravar no lugar dele. */
 (function () {
   "use strict";
   const APPROVABLE = ["captured", "ready"];
@@ -38,16 +40,37 @@
 
     const heading = h("select", { id: "act-heading", disabled: off },
       (cfg.headings || []).map((name) => h("option", { value: name }, name)));
+    /* What this page read of each section, moved by the answers of its own writes. */
+    const versions = {};
+    for (const s of ctx.sections || []) versions[s.heading] = s.version;
+    const current = h("div", { class: "wr-current" });
+    heading.addEventListener("change", () => current.replaceChildren());
+
     const body = h("textarea", { id: "act-body", rows: 6, disabled: off });
     const saveSection = h("button", { type: "button", class: "primary", disabled: off }, "Gravar seção");
-    saveSection.addEventListener("click", async () => {
-      saveSection.disabled = true; say("Gravando a seção…");
-      const sent = { spec: id, heading: heading.value, body: body.value };
+    async function save() {
+      saveSection.disabled = heading.disabled = true; say("Gravando a seção…");
+      current.replaceChildren();
+      const sent = { spec: id, heading: heading.value, body: body.value, version: versions[heading.value] };
       const r = await request(base(), "section", sent);
-      saveSection.disabled = off;
+      saveSection.disabled = heading.disabled = off;
       if (r.ok) { heading.dataset.saved = sent.heading; body.dataset.saved = sent.body; } /* ui.js may redraw again */
+      else delete body.dataset.saved; /* a refused text is unsaved, even one an earlier write saved */
+      if (r.ok) versions[sent.heading] = r.version;
+      if (r.code === "sp-section-changed") { showCurrent(r); return; }
       say(r.ok ? "Seção gravada. Use Enviar para publicar." : refusal(r));
-    });
+    }
+    saveSection.addEventListener("click", save);
+
+    /* Writing over it is a button of its own: a repeated click on "Gravar seção" is refused again. */
+    function showCurrent(r) {
+      const over = h("button", { type: "button", class: "ghost" }, "Gravar no lugar do atual");
+      over.addEventListener("click", () => { versions[r.section] = r.version; return save(); });
+      current.replaceChildren(h("h4", {}, "Texto atual de " + r.section),
+        h("pre", {}, r.current || "(a seção está vazia ou não existe mais)"), over);
+      say("Recusado: a seção " + r.section + " mudou depois que esta tela a leu, e nada foi gravado. O seu texto continua no campo. " +
+        "Junte a ele o que precisar do texto atual, abaixo, e use “Gravar no lugar do atual”.");
+    }
 
     const note = h("input", { type: "text", id: "act-note", maxlength: 500, disabled: off });
     const saveNote = h("button", { type: "button", class: "primary", disabled: off }, "Registrar descoberta");
@@ -56,6 +79,8 @@
       const sent = note.value;
       const r = await request(base(), "discovery", { spec: id, text: sent });
       saveNote.disabled = off;
+      /* Only from the version this page holds: one's own discovery never hides another person's. */
+      if (r.ok && versions[r.section] === r.previous) versions[r.section] = r.version;
       if (r.ok && note.value === sent) note.value = ""; /* typed while the request ran: a new draft */
       say(r.ok ? "Descoberta registrada." : refusal(r));
     });
@@ -78,7 +103,7 @@
       h("div", { class: "wr-actions" }, saveSection),
       h("label", { for: "act-note" }, "Descoberta"), note,
       h("div", { class: "wr-actions" }, saveNote, approve),
-      notice);
+      notice, current);
   }
 
   window.QUIViews = window.QUIViews || {};

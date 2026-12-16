@@ -4,10 +4,13 @@ computed over them.
 Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
+import hashlib
 import re
 
+from quenching.common.leak import normalize_paths
 from quenching.specs.parse.text import (BULLET_RE, FENCE_RE, HEADING_RE, PLACEHOLDER_RE,
-                                        STANDARD_PATH_RE, SUBHEADING_RE, has_real_content, split_lines,
+                                        STANDARD_PATH_RE, SUBHEADING_RE, body_after_frontmatter,
+                                        has_real_content, split_lines,
                                         strip_comments)
 from quenching.specs.schema import canonical_headings, load_schema, phase_spec
 
@@ -116,6 +119,26 @@ def section_state(sections: dict, heading: str) -> str:
     if heading not in sections:
         return "absent"
     return "filled" if sections[heading]["filled"] else "empty"
+
+
+def section_version(sections: dict, heading: str, root: str) -> str:
+    """What one section said when it was read, as a token a later write can compare; `absent`
+    is a version too. Paths are normalized as the store normalizes them, so what the store
+    itself rewrites is never taken for somebody's edit."""
+    if heading not in sections:
+        return "absent"
+    body = normalize_paths(sections[heading]["body"], root).strip()
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+
+
+def versions_answer(args, info: dict, new_text: str, heading: str, root: str) -> dict:
+    """The versions a write left and reached, for the portal alone: it is the one caller that
+    sets `expect`, so the command line's answer is unchanged."""
+    if not hasattr(args, "expect"):
+        return {}
+    return {"section": heading, "previous": section_version(info["sections"], heading, root),
+            "version": section_version(parse_sections(body_after_frontmatter(new_text)),
+                                       heading, root)}
 
 
 def stray_headings(sections: dict, schema: dict | None = None) -> list[str]:

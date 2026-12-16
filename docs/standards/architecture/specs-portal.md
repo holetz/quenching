@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-16
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744 and 2546; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546 and 2554; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -152,8 +152,18 @@ The read payloads the page consumes are fixed field by field:
   carries `id, title, phase, stage, date, summary, priority, rank, complexity, progress{checked,
   blocked, total}, subject, tags, assignee, run`; nothing else reaches the page.
 - `GET /api/specs/<id>` answers `{spec, sections, tasks, records, timeline, ready, executeCommand}`.
-  `sections` are `{heading, state, body}` with `state` in `present|absent`; `tasks` carry
+  `sections` are `{heading, state, body, version}` with `state` in `filled|empty|absent`; `tasks` carry
   `checked, blocked, reason, verify, commit`; `ready` is `{ok, missing[]}`.
+- **The section version.** `version` is a digest of one section's text, without its outer blank
+  space and with its paths normalized as the store writes them (`absent` for a section that does not
+  exist). `POST /api/section` takes it back as `version` and refuses `409 sp-section-changed`, writing
+  nothing, when the stored section is another; the refusal carries `section`, `current` (the stored
+  text) and its `version`. The check runs on the read the write itself splices into, so the store's
+  compare-and-swap covers a change made after it. Another section's change never refuses, and a text
+  equal to the stored one passes. The answers of `/api/section` and `/api/discovery` carry `section`,
+  `previous` and `version`, so one page's successive writes follow one another. A body with no
+  `version` is written unchecked; one that is not a string, or beside a comma-separated `heading`, is
+  `400 sp-portal-bad-input`. `cq specs section --write` takes no version.
 - `GET /api/epics` answers `{supported, epics[]}`. The route keeps its historical name; a row is
   one composite — any spec whose `## Tasks` names a member — and carries `id, title, level, items[],
   groups[], cycle, criticalPath, children[], done, total`; an item carries `{label, title, spec,
@@ -365,6 +375,10 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
 - **Detail actions (M7).** `ui/detail.js` registers `detailActions(spec, {h, api, base})`, which `ui.js`
   calls at the end of the detail and appends: a section write (`POST /api/section`), a discovery
   (`POST /api/discovery`) and, for a `captured` or `ready` spec, "Aprovar" (`POST /api/approve`). The
+  section goes with the version the page read (§Routes, the section version). On `sp-section-changed`
+  the typed text stays, the stored one is shown below it, and only the button "Gravar no lugar do
+  atual" writes over it: "Gravar seção" keeps sending the version first read, so a repeated click is
+  refused again. A discovery moves the page's version only when its `previous` is the one held. The
   script never says who approved: the server checks the `ready` gate (`sp-portal-not-ready` lists what is
   missing) and stamps `by=human`.
 - **Sessões and Chat (M7).** `ui/sessions.js` registers `sessions` (`#/sessions`, `GET /api/sessions`)
