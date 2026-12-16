@@ -109,18 +109,22 @@ def static_dir() -> Path | None:
     return None
 
 
+def _encoded(obj: dict, **options) -> bytes:
+    """`obj` as UTF-8 JSON. A path that is not UTF-8 carries a lone surrogate, written as the JSON
+    escape `\\udcXX`, so the page reads and sends back the same path."""
+    return json.dumps(obj, ensure_ascii=False, **options).encode("utf-8", "backslashreplace")
+
+
 def _json(status: int, obj: dict) -> tuple[int, dict, bytes]:
     return status, {"Content-Type": "application/json; charset=utf-8",
-                    "Cache-Control": "no-store"}, \
-        json.dumps(obj, ensure_ascii=False).encode("utf-8")
+                    "Cache-Control": "no-store"}, _encoded(obj)
 
 
 def _validated(headers: dict, obj: dict, volatile: str = "fetchedAt") -> tuple[int, dict, bytes]:
     """A list read with a change token: the ETag hashes the content without `volatile` (which
     moves on every rebuild), and a matching `If-None-Match` is a body-less 304."""
     stable = {k: v for k, v in obj.items() if k != volatile}
-    etag = '"' + hashlib.sha256(json.dumps(
-        stable, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:32] + '"'
+    etag = '"' + hashlib.sha256(_encoded(stable, sort_keys=True)).hexdigest()[:32] + '"'
     if etag in [t.strip() for t in headers.get("if-none-match", "").split(",")]:
         return 304, {"ETag": etag, "Cache-Control": "no-store"}, b""
     status, out, body = _json(200, obj)

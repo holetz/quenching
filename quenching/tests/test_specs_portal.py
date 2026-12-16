@@ -804,6 +804,61 @@ class Sessions(PortalCase):
         self.assertEqual((row["pendingQuestion"], row["questionOmitted"], row["state"],
                           row["pendingTool"]), (None, True, "waiting", "AskUserQuestion"))
 
+    def _latin1_worktree(self):
+        """A linked worktree of `tmp` in a folder whose name is not UTF-8, with a waiting session."""
+        path = os.fsencode(tempfile.mkdtemp(prefix="quenching-latin-")) + b"/proje\xe7o"
+        self.addCleanup(shutil.rmtree, os.path.dirname(path), True)
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        for argv in (["commit", "-q", "--allow-empty", "-m", "x"],
+                     ["worktree", "add", "-q", "--detach", path]):
+            subprocess.run(["git", "-C", self.tmp, *argv], check=True, env=env)
+        cwd = os.fsdecode(path)
+        self.session("4", "s-latin", cwd, [
+            {"type": "assistant", "timestamp": "2026-01-01T00:00:00.000Z", "message": {"content": [
+                {"type": "tool_use", "id": "q3", "name": "ExitPlanMode", "input": {}}]}}])
+        return cwd
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux keeps a name that is not UTF-8")
+    def test_a_worktree_on_a_path_that_is_not_utf8_is_answered_and_round_trips(self):
+        from quenching.portal import serve as serve_mod
+        from quenching.session.worktrees import list_worktrees
+        cwd = self._latin1_worktree()
+        status, headers, raw = self.on.handle("GET", "/api/sessions", AUTH)
+        self.assertEqual(status, 200)
+        row = {s["sessionId"]: s for s in json.loads(raw)["sessions"]}["s-latin"]
+        self.assertEqual((row["cwd"], row["worktree"]["path"], row["pendingQuestion"]),
+                         (cwd, cwd, "plan"))
+        again = self.on.handle("GET", "/api/sessions", {**AUTH, "If-None-Match": headers["ETag"]})
+        self.assertEqual(again[0], 304)
+        central = serve_mod.Central(portal_mod, list_worktrees, [{"name": "p", "path": self.tmp}],
+                                    TOKEN, host="127.0.0.1", port=PORT,
+                                    sessions=self.on.sessions)
+        status, _, raw = central.handle("GET", "/api/projects", AUTH)
+        self.assertEqual(status, 200)
+        self.assertIn(cwd, [w["path"] for w in json.loads(raw)["projects"][0]["worktrees"]])
+        self.assertEqual(central.handle("GET", "/p/p/api/sessions", AUTH)[0], 200)
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux keeps a name that is not UTF-8")
+    def test_the_mcp_server_answers_a_path_that_is_not_utf8(self):
+        cwd = self._latin1_worktree()
+        calls = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                     "protocolVersion": "2025-06-18", "capabilities": {},
+                     "clientInfo": {"name": "t", "version": "1"}}},
+                 *({"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {
+                     "name": "components_read",
+                     "arguments": {"verb": "session_live", "cwd": self.tmp}}} for n in (2, 3))]
+        cq = pathlib.Path(portal_mod.__file__).resolve().parents[2] / "cq"
+        done = subprocess.run(
+            [sys.executable, str(cq), "mcp", "--root", self.tmp], capture_output=True, text=True,
+            encoding="utf-8", timeout=60, input="".join(json.dumps(c) + "\n" for c in calls),
+            env={**os.environ, "HOME": str(self.claude), "QUENCHING_CLAUDE_ROOT": str(self.claude)})
+        answers = {m["id"]: m for m in map(json.loads, done.stdout.splitlines()) if "id" in m}
+        self.assertEqual(set(answers), {1, 2, 3}, done.stderr)
+        for n in (2, 3):
+            payload = json.loads(answers[n]["result"]["content"][0]["text"])
+            self.assertIn(cwd, [s["cwd"] for s in payload["sessions"]])
+
     def test_an_unchanged_poll_is_a_304(self):
         _, headers, _ = self.on.handle("GET", "/api/sessions", AUTH)
         again = self.on.handle("GET", "/api/sessions", {**AUTH, "If-None-Match": headers["ETag"]})

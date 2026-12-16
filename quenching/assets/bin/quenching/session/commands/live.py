@@ -42,7 +42,8 @@ def cmd_live(args) -> int:
     cwds = None
     if args.cwd:
         cwds = [row["path"] for row in list_worktrees(args.cwd)] or [args.cwd]
-    out = read_live(root, projects=_projects(configured, root), cwds=cwds)
+    out = read_live(root, projects=_projects(configured, root), cwds=cwds,
+                    asked=args.cwd)
     _omit_foreign_questions(out["sessions"], None if args.cwd else os.getcwd())
     out["ok"] = True
     if args.json:
