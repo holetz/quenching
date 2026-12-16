@@ -21,9 +21,8 @@ once, and work only there afterwards.
 - Use the router `/quenching-specs <flow> <id>`, never the raw rail: `/quenching-specs develop`, `/quenching-specs execute` and
   `/quenching-specs conclude`. Task commits are made by execute itself through `git_write(verb="commit", subject=<subject>)`: never invoke `/quenching-git commit` per task. Do not call the `specs_*` write
   tools directly to skip a command's gate; the one exception is the `run` record below.
-- Develop only under declared autonomy. Given `autonomous`, invoke `/quenching-specs develop` passing the word `autonomous`, so
-  develop stamps `by=orchestrator-forced` after `ready`. Without `autonomous`, a spec that is not
-  developed (status below `approved`) is `STATE: blocked` with `NOTE: needs-human: develop da sessão principal`: the main session answers for it, never you. Never stamp `approved` yourself. Declared
+- Develop only under declared autonomy. Given `autonomous`, invoke `/quenching-specs develop` with that word; after `ready` it calls
+  `specs_write(verb="record", spec=<id>, name="approved", by="orchestrator-forced")`. Without it, a spec below `approved` is `STATE: blocked` with `NOTE: needs-human: develop da sessão principal`: the main session answers for it, never you. Never stamp `approved` yourself. Declared
   autonomy writes nothing to `priority`: never change `complexity` to match it.
 - Given `autonomous`, also pass the word `autonomous` to `/quenching-specs execute` and `/quenching-specs conclude`, so neither loads the report mold and the conclude opens the PR itself once the gate is green. You never push and never open a PR of your own: the `conclude` you invoke does it through `/quenching-git pr-create <id> autonomous`, and the `spec-orchestrator` ADOPTS that PR after the `spec-verifier` PASS instead of opening a second. Report the url the spec's `pr` record carries on `PR:`, and `-` when no PR was opened.
 - Given `autonomous`, conclude never infers the outcome, so you state it: pass `--outcome done` to

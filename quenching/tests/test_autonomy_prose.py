@@ -47,5 +47,16 @@ class AutonomyProseTests(unittest.TestCase):
         self.assertIn("right before `TaskStop`, read the mtime and the child check **again**", body)
         self.assertIn("write both readings (time, mtime, child present) in the round record", body)
 
+    def test_the_autonomous_stamp_and_the_epic_read_are_cited_with_their_arguments(self):
+        """2545: a body that names only `by=` or only the verb costs a refused call."""
+        stamp = 'specs_write(verb="record", spec=<id>, name="approved", by="orchestrator-forced")'
+        for rel in ("quenching/skills/quenching-specs/references/develop.md",
+                    "quenching/agents/spec-runner.md"):
+            self.assertIn(stamp, text(rel), rel)
+        self.assertNotIn("approved --set", text("quenching/references/specs-develop/questions.md"))
+        self.assertIn('specs_read(verb="epic_progress", epic=<id>)',
+                      text("quenching/agents/spec-orchestrator.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

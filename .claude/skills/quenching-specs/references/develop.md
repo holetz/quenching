@@ -47,8 +47,8 @@ on recommendations inside a question; step 7 carries the explicit-none rule and 
   as resolved by evidence, dependent on the human, or very costly to undo. None depends on the
   human: simple track, the session composes everything, announces what it will do and stamps
   `by=session`. Some do: complex track, questions in batches, then `by=human-in-context`. A conductor running
-  `--autonomous` declares **autonomy**: the same composition, no questions and no refine, stamp
-  `by=orchestrator-forced`; it writes nothing to `priority`, so `complexity` on disk stays what it
+  `--autonomous` declares **autonomy**: the same composition, no questions and no refine, stamped
+  with `specs_write(verb="record", spec=<id>, name="approved", by="orchestrator-forced")`; it writes nothing to `priority`, so `complexity` on disk stays what it
   was.
 - **Nothing shortens a stage that runs.** The same axes, lenses and gate symptoms are worked on
   every track, and what changes is who answers them.
