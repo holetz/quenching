@@ -80,6 +80,7 @@ ASSETS_BY_MODULE = {
     "quenching-design": ("assets/design",),
     "quenching-opensource": ("assets/opensource",),
 }
+CONTROLS_CATALOG = "assets/opensource/controls.json"
 MARKDOWN_DIRS = ("references", "assets/templates", "assets/knowledge", "assets/zensical",
                  "assets/design", "assets/opensource", "assets/specs")
 IGNORE = {"__pycache__", "tests", "evals", "checks"}
@@ -563,6 +564,9 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     if runtime == "vendor":
         for package in packages:
             whole("assets/bin/quenching/" + package)
+        if "controls" in packages:
+            # The evaluator behind the modules' `status` reads the catalog the opensource front owns.
+            _add_tree(tree, source, CONTROLS_CATALOG)
         # quenching_launch.py is the wheel entry point only (the build maps it to launch.py);
         # the vendored target runs the generated bin/cq, so a clone and a uvx deploy write the same tree.
         _add_tree(tree, source, "assets/bin/cq")
