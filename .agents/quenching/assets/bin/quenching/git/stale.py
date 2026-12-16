@@ -602,10 +602,11 @@ def _compact(report: dict) -> dict:
     manifest (`preservedCut` counts them by kind and by block reason), then the rows of
     `CUTTABLE_LISTS` (`listsCut` counts them by list), and only then the candidate branch rows
     (`candidatesCut` counts them by kind); `omitted`, `manifestMissing` and `manifestComplete` say what
-    is not there, so a cut manifest is never read as complete. The last candidate branch row stays
-    whenever the rest fits, so a repeated cleanup always advances. Worktree and slot rows,
+    is not there, so a cut manifest is never read as complete. The candidate branch row with
+    the shortest text always stays, so a repeated cleanup always advances. Worktree and slot rows,
     `unrecognized`, `workarea` and blockers are never cut. `overBudget: true` means nothing else
-    may fall and the payload still passes the budget; the cuts above were made and are declared."""
+    may fall and the payload still passes the budget; the cuts above were made and are declared, and
+    the payload is reordered by `_act_first`."""
     out = dict(report)
     for key in ("worktrees", "heldSlots"):
         out[key] = [{k: v for k, v in row.items() if k != "ignored"} for row in report[key]]
@@ -660,12 +661,20 @@ def _compact(report: dict) -> dict:
 
         _shed(out, out[key], range(len(out[key])), list_out)
     candidates = cuttable("candidate")
-    _shed(out, rows, candidates[1:], candidate_out)
-    # The last candidate stays unless the uncuttable part passes the budget without it.
-    if candidates and _size(out) - _size(rows[candidates[0]]) - 1 > COMPACT_BUDGET:
-        _shed(out, rows, candidates[:1], candidate_out)
+    # One candidate always stays, the one with the shortest row, so a cleanup always has a target.
+    spare = min(candidates, key=lambda i: _size(rows[i]), default=None)
+    _shed(out, rows, [i for i in candidates if i != spare], candidate_out)
     out["overBudget"] = _size(out) > COMPACT_BUDGET
-    return out
+    return _act_first(out) if out["overBudget"] else out
+
+
+def _act_first(out: dict) -> dict:
+    """The same payload with what a reader acts on ahead of what cannot be cut: the counts and flags,
+    then the manifest with its candidates first (branches before the rest), then the two worktree
+    lists. The MCP guard keeps only the head of an over-long answer."""
+    out["manifest"].sort(key=lambda e: (e["status"] != "candidate", e["kind"] not in CUTTABLE_KINDS))
+    last = ("manifest", "orphanWorktrees", UNREGISTERED_WORKTREES_KEY)
+    return {**{k: v for k, v in out.items() if k not in last}, **{k: out[k] for k in last if k in out}}
 
 
 def _lean(report: dict) -> dict:

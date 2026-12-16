@@ -461,9 +461,46 @@ class Assessment(RepoCase):
         self.assertEqual(len(worktrees), 12)
         self.assertTrue(all(len(e["ignored"]["unrecognized"]) == 400 for e in worktrees))
         self.assertTrue(all(len(e["ignored"]["workarea"]) == 3 for e in worktrees))
-        self.assertEqual(out["manifestMissing"], 5)
+        self.assertEqual(out["manifestMissing"], 4)
         self.assertFalse(out["manifestComplete"])
         self.assertEqual(out["omitted"], ["action.argv", "heldSlots", "worktrees", "groups"])
+
+    def test_the_shortest_candidate_survives_the_mcp_guard_when_the_rest_passes_the_budget(self):
+        from quenching.git.stale import _compact
+        from quenching.mcp.server import MAX_CHARS, dump, guard
+        report = self._synthetic_report(5, 12, paths=400)
+        report["manifest"] = report["manifest"][5:] + report["manifest"][:5]
+        report["manifest"][-2]["ref"] = "origin/b"
+        report["unregisteredWorktrees"] = [{"path": "/w" + "x" * 900, "branch": None, "size": 1}] * 80
+        out = _compact(report)
+        self.assertGreater(len(dump(out)), MAX_CHARS)
+        self.assertTrue(out["overBudget"])
+        shown = [e for e in out["manifest"] if e["status"] == "candidate"]
+        self.assertEqual([e["ref"] for e in shown], ["origin/b"])
+        self.assertEqual(out["candidatesCut"]["count"], 4)
+        self.assertEqual(len(out["unregisteredWorktrees"]), 80)
+        cut = guard(out, "")
+        self.assertTrue(cut["truncated"])
+        for part in (dump(shown[0]), '"overBudget":true', '"manifestMissing":4', '"candidatesCut":'):
+            self.assertIn(part, cut["text"])
+
+    def test_1500_undeclared_files_do_not_hide_the_candidate_from_the_mcp_tool(self):
+        from quenching.mcp import catalog
+        self._exclude("*.tmp")
+        _merged_branch(self.repo, "merged-branch-with-a-longer-name")
+        _merged_branch(self.repo, "m")
+        path = self._worktree()
+        for n in range(1500):
+            pathlib.Path(path, f"um-arquivo-ignorado-sem-declaracao-{n:04d}.tmp").touch()
+        with NO_PRS:
+            answer, _error = catalog.call("git_stale", {"full": True}, self.repo)
+        self.assertTrue(answer["truncated"])
+        head = answer["text"]
+        self.assertIn('"overBudget":true', head)
+        row = json.JSONDecoder().raw_decode(head, head.index('"manifest":[') + len('"manifest":['))[0]
+        self.assertEqual((row["ref"], row["status"]), ("m", "candidate"))
+        code, said = _prune(self.repo, branch="m", expect_tip=row["tip"], id=row["id"])
+        self.assertEqual(code, 0, said)
 
     def test_a_manifest_that_fits_is_declared_complete(self):
         from quenching.git.stale import _compact
