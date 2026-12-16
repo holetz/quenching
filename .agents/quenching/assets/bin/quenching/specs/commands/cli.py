@@ -420,7 +420,7 @@ def _add_inspection(sub) -> None:
     add_spec(pad, False)
     pad.add_argument("--name", required=True)
     pad.add_argument("--from", dest="from_path", metavar="PATH",
-                     help="read the text from this file (`-` is stdin, the default)")
+                     help="read the text from this file; `-`, the default, is stdin")
     pad = add_json(asub.add_parser("rm", help="remove one artifact"))
     add_spec(pad, False)
     pad.add_argument("--name", required=True)

@@ -89,6 +89,11 @@ citation. A parameter that would move a row out of its class is hidden from the 
 reclassifying it: `specs_artifact_read` takes no `out`, and `specs_handoff_write` takes no `push`,
 which stays with `specs_push` — an `external` verb, published under `specs_external`.
 
+**A call has no stdin.** A verb whose default source is stdin names in its row (`source`) the
+argument the tool requires instead: `specs_artifact_write` refuses a call without `from_path`, or
+with `-`, before the verb runs. An option that only reads stdin is hidden: `security_leak` takes no
+`pre_push`, whose scan of an empty list would answer clean.
+
 **Citation form.** A body cites a covered verb as the call it makes: the unprefixed published tool,
 `verb` first, then the verb's `inputSchema` argument names — `specs_read(verb="status", spec=<id>)`
 — never as `cq <pillar> <verb>` nor by the logical name alone

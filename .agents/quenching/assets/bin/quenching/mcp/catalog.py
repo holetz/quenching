@@ -56,6 +56,7 @@ class Row(NamedTuple):
     destructive: bool = False
     hidden: frozenset = frozenset()   # parser dests the tool never publishes
     open_world: bool = False          # a read row whose verb reads the remote: `openWorldHint`
+    source: str | None = None         # the dest the tool requires: the CLI's default is stdin
 
 
 def _rows(pillar: str, cls: str, *paths: str) -> dict[str, Row]:
@@ -119,7 +120,9 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "context"),
     # `--out` would write a file from a read tool: the artifact comes back in the payload.
     "specs_artifact_read": Row("specs", ("artifact", "read"), "read", hidden=frozenset({"out"})),
-    **_rows("specs", "write", "reconcile", "tags", "verification", "artifact write"),
+    **_rows("specs", "write", "reconcile", "tags", "verification"),
+    # A call has no stdin: without its source the verb would store an empty text.
+    "specs_artifact_write": Row("specs", ("artifact", "write"), "write", source="from_path"),
     # `--push` would publish from a write tool: publishing stays `specs_push`'s.
     "specs_handoff_write": Row("specs", ("handoff", "write"), "write",
                                hidden=frozenset({"push"})),
@@ -136,7 +139,8 @@ CATALOG: dict[str, Row] = {
     **_rows("ops", "read", "inventory"),
     **_rows("proof", "read", "inventory"),
     **_rows("design", "write", "align", "genre new"),
-    **_rows("security", "read", "leak"),
+    # `--pre-push` reads the commits from stdin: a call has none, and the scan of nothing is clean.
+    "security_leak": Row("security", ("leak",), "read", hidden=frozenset({"pre_push"})),
     # The verbs `references/**` cites beyond the skill and agent bodies.
     **_rows("specs", "read", "doctor", "schedule"),
     **_rows("specs", "write", "title", "depends"),
@@ -186,6 +190,7 @@ class Verb(NamedTuple):
     fixed: dict[str, str]        # positional dest -> the value the verb path fills in
     help: str
     hidden: frozenset = frozenset()
+    source: str | None = None
 
 
 def _subparsers(parser: argparse.ArgumentParser):
@@ -216,7 +221,8 @@ def resolve(row: Row, parser: argparse.ArgumentParser | None = None) -> Verb:
     for dest, word in fixed.items():
         own = _own_help(next(a for a in parser._actions if a.dest == dest), word)
         help_text = own or help_text
-    return Verb(parser, fixed, help_text or parser.description or "", row.hidden)
+    return Verb(parser, fixed, help_text or parser.description or "", row.hidden,
+                row.source)
 
 
 # A sub-verb of a shared parser documents itself in the help text: the positional's help names each
@@ -311,7 +317,7 @@ def schema(verb: Verb) -> dict:
     out = {"type": "object",
            "properties": {**{a.dest: _property(a, verb.fixed) for a in actions}, "root": server.ROOT},
            "additionalProperties": False}
-    required = [a.dest for a in actions if _required(a)]
+    required = [a.dest for a in actions if _required(a) or a.dest == verb.source]
     if required:
         out["required"] = required
     return out
@@ -470,6 +476,9 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
     unknown = sorted(set(args) - set(actions))
     if unknown:
         raise ToolArgs(f"unknown argument(s): {', '.join(unknown)}")
+    if row.source and args.get(row.source) in (None, "", "-"):
+        raise ToolArgs(f"`{row.source}` is required: a tool call has no stdin, so write the text to "
+                       "a file and pass its path")
     by_cwd = row.pillar in ROOT_BY_CWD
     head = ["--root", root] if router().PILLARS[row.pillar].takes_root and not by_cwd else []
     out = [*head, row.pillar, *row.path]
