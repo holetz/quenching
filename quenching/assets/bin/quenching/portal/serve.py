@@ -21,7 +21,7 @@ import time
 from urllib.parse import quote, unquote, urlsplit
 
 from quenching.common.lent import borrow
-from quenching.common.output import OK, emit, refuse
+from quenching.common.output import OK, emit, emit_err, refuse
 from quenching.common.version import VERSION
 from quenching.portal import compat, registry
 from quenching.portal.registry import PortalRefusal
@@ -174,10 +174,12 @@ class Central:
 
     def _row(self, project: dict) -> dict:
         root = project["path"]
-        trees = self.list_worktrees(root) or [{"path": root, "branch": None, "main": True}]
+        missing = _missing(root)
+        trees = (None if missing else self.list_worktrees(root)) or [
+            {"path": root, "branch": None, "main": True}]
         return {"name": project["name"], "path": root,
                 "prefix": f"{PREFIX}{quote(project['name'], safe='')}",
-                "missing": _missing(root),
+                "missing": missing,
                 **{k: v for k, v in compat.check(root).items() if k != "offer"},
                 "worktrees": [{**{k: w.get(k) for k in ("path", "branch", "main")},
                                "slot": bool(SLOT.search(os.path.basename(w["path"]))),
@@ -430,7 +432,10 @@ def cmd_serve(args) -> int:
         return refuse({k: v for k, v in refusal.items() if k != "exit"}, as_json)
     central = Central(specs, worktrees.list_worktrees, projects, secrets.token_urlsafe(24),
                       bool(args.read_only), args.host, sessions=sessions, chat=chat, warm=warm)
-    server = make_central_server(central, args.host, args.port)
+    try:
+        server = make_central_server(central, args.host, args.port)
+    except (OSError, OverflowError) as exc:
+        return emit_err(as_json, specs.bind_refusal(args.host, args.port, exc))
     port = server.server_address[1]
     shown = args.host if ":" not in args.host else f"[{args.host}]"
     url = f"http://{shown}:{port}/?nonce={central.nonce}"

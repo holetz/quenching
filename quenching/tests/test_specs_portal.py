@@ -1,5 +1,7 @@
 """The local spec portal, offline: handlers over the memory fake, and the security gates."""
 
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -567,6 +569,19 @@ class Security(PortalCase):
         self.assertEqual(len(opened), 1)
         self.assertNotIn(TOKEN, opened[0])
         self.assertIn(f"nonce={server.portal.nonce}", opened[0])
+
+    def test_a_busy_port_is_a_refusal_with_json_and_exit_2(self):
+        from quenching.specs.commands.output import Emitter
+        from test_portal_serve import busy_port
+        port = busy_port(self)
+        args = mock.Mock(host="127.0.0.1", port=port, read_only=False, json=True, open=False,
+                         sessions=False, chat=False, chat_budget_usd=None)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = portal_mod.cmd_serve(args, self.tmp, Emitter())
+        body = json.loads(out.getvalue())
+        self.assertEqual((code, body["code"], body["port"]), (2, "sp-serve-bind", port))
+        self.assertIn("--port", body["message"])
 
     def test_the_page_needs_the_token_but_assets_do_not(self):
         self.assertEqual(self.portal.handle("GET", "/", HOST)[0], 401)

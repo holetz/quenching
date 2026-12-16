@@ -884,6 +884,13 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+def bind_refusal(host: str, port: int, exc: Exception) -> dict:
+    """The refusal of a server whose bind failed: a busy or forbidden port, or one out of range."""
+    return {"code": "sp-serve-bind", "exit": 2, "host": host, "port": port,
+            "message": f"cannot listen on {host} port {port}: {getattr(exc, 'strerror', None) or exc}"
+                       "; stop what holds it, or pass another --port (0 picks a free one)"}
+
+
 def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bool = False,
                 token: str | None = None, sessions: dict | None = None,
                 chat: dict | None = None):
@@ -1004,7 +1011,10 @@ def cmd_serve(args, root: str, out: Emitter) -> int:
     if refusal:
         return out.emit_err(args.json, refusal)
     read_only = bool(args.read_only)
-    server = make_server(root, host, args.port, read_only, sessions=sessions, chat=chat)
+    try:
+        server = make_server(root, host, args.port, read_only, sessions=sessions, chat=chat)
+    except (OSError, OverflowError) as exc:
+        return out.emit_err(args.json, bind_refusal(host, args.port, exc))
     portal = server.portal
     shown = "localhost" if host == "localhost" else host
     url = f"http://{shown if ':' not in shown else '[' + shown + ']'}:{portal.port}/" \
