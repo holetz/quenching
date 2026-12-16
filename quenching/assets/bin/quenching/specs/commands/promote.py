@@ -103,6 +103,15 @@ def _landed(git, merge: dict, work_tip: str, base_ref: str) -> bool:
     return bool(marks) and all(mark.startswith("-") for mark in marks)
 
 
+def merge_pr(info: dict) -> str | None:
+    """The PR number only the `merge` record carries (`merge.pr`, a number or a URL); None when the
+    `pr` record already names one."""
+    if epic.pr_number(info):
+        return None
+    found = re.search(r"(\d+)$", str(record_of(info, "merge").get("pr") or "").strip())
+    return found.group(1) if found else None
+
+
 def _recorded_subject(merge: dict) -> str:
     """The subject that names a merge commit, empty when absent or an explicit none."""
     subject = str(merge.get("subject") or "").strip()
@@ -168,8 +177,15 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
         ancestor = git("merge-base", "--is-ancestor", work_tip, base_ref)
         if ancestor is not None and ancestor.returncode == 0:
             return True, f"work ref is in {base_ref}"
-    number = epic.pr_number(info) if ask_pr else None
-    pr = epic._pr_view(info, epic._provider(root), root, 15) if number else None
+    number = pr = None
+    if ask_pr:
+        only_merge = merge_pr(info)
+        number = only_merge or epic.pr_number(info)
+        asked = ({**info, "frontmatter": {**info["frontmatter"], "pr": {"number": only_merge}}}
+                 if only_merge else info)
+        pr = epic._pr_view(asked, epic._provider(root), root, 15) if number else None
+        if only_merge and pr and pr[0] == "MERGED" and pr[1] and pr[1] != work:
+            pr = None  # another branch's PR proves nothing about this work
     if pr and pr[0] == "MERGED":
         return True, f"PR #{number} merged"
     if strategy:

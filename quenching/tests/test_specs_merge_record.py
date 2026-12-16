@@ -359,6 +359,60 @@ class MergeRecord(unittest.TestCase):
         self.close_tasks(spec_id)
         self.assert_archives(spec_id)
 
+    def gh(self, answer):
+        """The real `_pr_view` over a stubbed `gh`: the calls it made, and nothing else spawned."""
+        patch.stopall()
+        for module in (reconcile, promote):
+            patch.object(module, "open_backend", return_value=(self.backend, {})).start()
+        run, calls = subprocess.run, []
+
+        def spawn(argv, *args, **kwargs):
+            if os.path.basename(argv[0]).startswith("git"):
+                return run(argv, *args, **kwargs)
+            calls.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0 if answer else 1, json.dumps(answer), "")
+
+        patch.object(epic, "spawn_argv", side_effect=lambda argv: argv).start()
+        patch.object(epic.subprocess, "run", side_effect=spawn).start()
+        return calls
+
+    def merge_pr_spec(self, pr, subject=SUBJECT):
+        """A squash spec whose PR number is in the `merge` record alone."""
+        spec_id = self.spec("squash", subject)
+        phase, text = self.backend.docs[spec_id]
+        self.backend.docs[spec_id] = (phase, text.replace(
+            "  strategy: squash\n", f"  strategy: squash\n  pr: {pr}\n", 1))
+        return spec_id
+
+    def test_a_pr_number_only_in_the_merge_record_is_asked(self):
+        self.merge("squash", subject="Retitled in the provider")
+        for pr in ("42", "https://github.com/o/r/pull/42"):
+            for state, head, archives in (("MERGED", WORK, True), ("OPEN", WORK, False),
+                                          ("CLOSED", WORK, False), ("MERGED", "plan/9-y", False),
+                                          (None, None, False)):
+                with self.subTest(pr=pr, state=state, head=head):
+                    calls = self.gh({"state": state, "headRefName": head} if state else None)
+                    spec_id = self.merge_pr_spec(pr)
+                    code, payload = self.promote(spec_id)
+                    self.assertEqual(0 if archives else 2, code, payload)
+                    self.assertEqual(["gh", "pr", "view", "42"], calls[0][:4])
+
+    def test_an_azure_pr_number_only_in_the_merge_record_is_asked(self):
+        self.merge("squash", subject="Retitled in the provider")
+        calls = self.gh({"status": "completed", "sourceRefName": f"refs/heads/{WORK}"})
+        patch.object(epic, "_provider", return_value="azure-boards").start()
+        self.assertEqual(0, self.promote(self.merge_pr_spec("42"))[0])
+        self.assertIn("--id=42", calls[0])
+
+    def test_the_pr_record_comes_before_the_merge_record(self):
+        self.merge("squash", subject="Retitled in the provider")
+        calls = self.gh({"state": "OPEN", "headRefName": WORK})
+        spec_id = self.merge_pr_spec("42")
+        phase, text = self.backend.docs[spec_id]
+        self.backend.docs[spec_id] = (phase, text.replace("merge:\n", "pr: {number: 7}\nmerge:\n", 1))
+        self.assertEqual(2, self.promote(spec_id)[0])
+        self.assertEqual("7", calls[0][3])
+
 
 if __name__ == "__main__":
     unittest.main()
