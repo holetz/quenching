@@ -163,7 +163,9 @@ For "preparing specs, epics and tracks per team and per person without a PO":
 The weekly briefing, for a team (`team=<id>`) or the person asking (`person="@me"`):
 
 1. **What changed** — the snapshot's `activity` (`byKind`, `byActor`, `recent`); drill with
-   `specs_read(verb="activity", since="7d", team=<id>)`.
+   `specs_read(verb="activity", since="7d", team=<id>, limit=50)`. `omitted` above zero → the
+   briefing says the list covers only the newest `count` events of the period and takes its totals
+   from the snapshot.
 2. **What is aging** — `specs_read(verb="flow")` aging rows with `flag` `over-sle` or `near-sle`,
    each with `ageDays` against `sleDays`.
 3. **What is at risk** — the dues not on track, the expedite count against its limit, the current

@@ -242,13 +242,23 @@ def _row(event: dict) -> dict:
     return {"actor": None, "via": None, "fields": [], "team": None, "area": None, **event}
 
 
+def _older_hint(rows: list[dict], omitted: int) -> str:
+    """How to read what `limit` left out. `until` is inclusive, so the older page repeats the
+    events of its edge second and misses none."""
+    page = f"`--until {rows[0]['at']}` reads the older page, " if rows else ""
+    return (f"{omitted} older event(s) left out: {page}`--limit {len(rows) + omitted}` returns "
+            "the whole period (over MCP, an answer above the size ceiling loses its newest end)")
+
+
 def activity_payload(root: str, *, since: str | None = DEFAULT_SINCE, until: str | None = None,
                      spec=None, actor: str | None = None, team: str | None = None,
                      area: str | None = None, kind: str | None = None,
                      limit: int | None = None, now: datetime | None = None) -> tuple[dict, dict]:
     """`(payload, refusal)` — the one reader `cq specs activity`, the MCP tool and the portal
-    share: `{ok, since, until, count, skipped, events}`, oldest first, `limit` keeping the
-    newest. `actor` is a person id, a handle or `@me`, resolved as the other person filters."""
+    share: `{ok, since, until, count, omitted, skipped, events}`, oldest first. `limit` keeps the
+    newest; `count` is what came back, `omitted` the older events left out, with a `hint` when
+    there are any. Without `limit` the period comes whole, which is what `specs context`
+    counts. `actor` is a person id, a handle or `@me`, resolved as the other person filters."""
     from quenching.specs.backends import open_backend
     from quenching.specs.backends.base import BackendRefusal
     now = now or now_utc()
@@ -287,7 +297,11 @@ def activity_payload(root: str, *, since: str | None = DEFAULT_SINCE, until: str
                                    "directory matches this identity — set QUENCHING_ACTOR"}
     rows = filter_events(events, since=low, until=high, spec=spec, actor=actor, team=team,
                          area=area, kind=kind, members=members)
+    matched = len(rows)
     if limit is not None and limit >= 0:
         rows = rows[len(rows) - limit:] if limit < len(rows) else rows
-    return {"ok": True, "since": low, "until": high, "count": len(rows), "skipped": skipped,
+    omitted = matched - len(rows)
+    return {"ok": True, "since": low, "until": high, "count": len(rows),
+            "omitted": omitted, "skipped": skipped,
+            **({"hint": _older_hint(rows, omitted)} if omitted else {}),
             "events": [_row(e) for e in rows]}, {}

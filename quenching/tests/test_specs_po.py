@@ -82,6 +82,11 @@ class Playbooks(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, body)
 
+    def test_the_cadence_review_bounds_the_feed_and_says_when_it_is_incomplete(self):
+        body = section(PLAYBOOKS, "Cadence review")
+        self.assertRegex(body, r'specs_read\(verb="activity"[^)]*limit=\d+\)')
+        self.assertIn("`omitted` above zero", body)
+
     def test_no_hour_estimate_and_percentiles_in_plain_words(self):
         body = section(PLAYBOOKS, "Deadlines")
         self.assertIn("Explain the percentiles in plain words", body)

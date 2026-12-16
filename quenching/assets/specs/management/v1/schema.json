@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.8.0",
+  "x-version": "1.9.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -428,7 +428,7 @@
     },
     "activity": {
       "type": "object",
-      "description": "The management activity feed (`cq specs activity`, spec 755): the events between `since` and `until`, oldest first; `skipped` counts the stored lines that were not events.",
+      "description": "The management activity feed (`cq specs activity`, spec 755): the events between `since` and `until`, oldest first; `skipped` counts the stored lines that were not events; `omitted` counts the older events `limit` left out, and `hint`, present when there are any, says how to read them.",
       "required": ["schema", "version", "kind", "ok", "count", "events"],
       "properties": {
         "schema": {"const": "management/v1"},
@@ -438,6 +438,8 @@
         "since": {"type": ["string", "null"]},
         "until": {"type": ["string", "null"]},
         "count": {"type": "integer"},
+        "omitted": {"type": "integer"},
+        "hint": {"type": "string"},
         "skipped": {"type": "integer"},
         "events": {"type": "array", "items": {"$ref": "#/$defs/event"}}
       },
