@@ -25,6 +25,8 @@ from quenching.specs.parse.epics import (composition_edges, derive_epic, group_t
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.sections import parse_sections
+from quenching.specs.parse.tasks import (malformed_field, malformed_lines,
+                                         malformed_tasks_error)
 from quenching.specs.parse.text import HEADING_RE, mask_comments, split_lines
 
 LABEL_RE = re.compile(r"^[A-Za-z0-9][\w.-]*$")
@@ -297,6 +299,10 @@ def _link_add(args, root: str, out: Emitter) -> int:
     member = got.get(spec_id)
     if member is None:
         return _refuse(out, args, "sp-unknown-id", f"no spec with id '{spec_id}'", id=spec_id)
+    # The next free label is read off the items, so an unread one would be given twice.
+    if composite.get("malformed"):
+        return out.emit_err(args.json, malformed_tasks_error(
+            composite, f"nothing was added to '{composite_id}'"))
     items = parse_items(composite)
     mine = own_repo(origin_url(root))
     existing = next((i for i in items
@@ -364,11 +370,13 @@ def _row(i: dict) -> dict:
 
 def composition_view(info: dict, derived: dict) -> dict:
     """The derived block a composite's status carries: level, progress, waves, members, the
-    held items with their reasons, and the critical path. Pure projection of `derived`."""
+    held items with their reasons, and the critical path. Pure projection of `derived`. A
+    malformed line of the composite counts in the total and is named in `malformedTasks`."""
     items = derived["items"]
     done = sum(1 for i in items if i["status"] == "done")
     blocked = [{**_row(i), "reasons": [t["reason"] or t["text"] for t in i["member"]["tasks"]
-                                       if t["blocked"]] if i["member"] else []}
+                                       if t["blocked"]] + malformed_lines(i["member"])
+                if i["member"] else []}
                for i in items if i["status"] in HELD]
     for b, i in zip(blocked, [i for i in items if i["status"] in HELD]):
         if i["status"] == "unreadable":
@@ -379,11 +387,11 @@ def composition_view(info: dict, derived: dict) -> dict:
             b["reasons"] = [unreadable_reason(i["member"], "branch", "merge", "pr")
                             or f"PR #{pr_number(i['member'])} state could not be read"]
     return {"level": presentation_level(info),
-            "progress": {"done": done, "total": len(items), "blocked": len(blocked),
+            "progress": {"done": done, "total": len(items) + len(info.get("malformed") or []), "blocked": len(blocked),
                          "ready": len(derived["ready"])},
             "groups": derived["groups"], "items": [_row(i) for i in items],
             "blocked": blocked, "criticalPath": derived["criticalPath"],
-            "cycle": derived["cycle"]}
+            "cycle": derived["cycle"], **malformed_field(info)}
 
 
 def cmd_epic_status(args, root: str, out: Emitter) -> int:
@@ -412,6 +420,8 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
               + (f", {g['blocked']} blocked" if g["blocked"] else ""))
     for b in blocked:
         print(f"  [{b['status']}] {b['label']} spec {b['spec']}: {'; '.join(b['reasons'])}")
+    for line in malformed_lines(info):
+        print(f"  {line}")
     if d["cycle"]:
         print(f"  cycle: {' -> '.join(d['cycle'])}")
     elif d["criticalPath"]:
@@ -444,20 +454,25 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     rows = [{**_row(i), "executing": i["status"] == "in-progress",
              "needsDevelop": i["status"] == "not-ready",
              "priority": i["member"]["frontmatter"].get("priority") or None} for i in shown]
-    left = [i for i in d["items"] if i["status"] != "done"]
+    unread = malformed_lines(info)
+    left = sum(1 for i in d["items"] if i["status"] != "done") + len(unread)
     obj = {"ok": True, "spec": info["id"], "level": presentation_level(info),
            "count": len(rows), "readyTotal": len(ready), **page,
-           "remaining": len(left), "finished": not left and bool(d["items"]),
-           "cycle": d["cycle"], "ready": rows}
+           "remaining": left, "finished": not left and bool(d["items"]),
+           "cycle": d["cycle"], "ready": rows, **malformed_field(info)}
     if args.json:
         print(json.dumps(obj, indent=2, ensure_ascii=False))
         return 0
     if not ready:
-        print(f"spec {info['id']}: nothing ready — {len(left)} item(s) remaining"
+        print(f"spec {info['id']}: nothing ready — {left} item(s) remaining"
               if left else f"spec {info['id']}: every item is done")
+        for line in unread:
+            print(f"  {line}")
         return 0
     print(f"spec {info['id']}: {len(rows)} of {len(ready)} ready to run")
     for r in rows:
         print(f"  {r['label']:<5} spec {r['spec']:<8} {r['title']}"
               + ("  (in progress)" if r["executing"] else ""))
+    for line in unread:
+        print(f"  {line}")
     return 0
