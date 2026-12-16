@@ -17,8 +17,9 @@ git_read(verb="stale", remote=<remote>, full=true)
 The `full` emission fits the MCP guard (50 000 compact characters): `dateSource` is stated once at the top level, and when the whole
 does not fit the informative fields go first — `omitted` lists them (`action.argv`, `heldSlots`, `worktrees`, `groups`; an omitted
 `groups` means grouping the candidates yourself from the manifest rows), then the preserved `branch` rows from the end of the
-`manifest` (`preservedCut` counts them by kind and by block reason), and only then the candidate `branch` and `remote-branch` rows (`candidatesCut` counts them by kind). **`manifestComplete: false` means `manifestMissing` rows are not in hand**: say how many, offer for pruning only the rows
-shown, never read the manifest as the complete list, and tell the human that pruning what is shown and running cleanup again shows the rest. Worktree and slot rows, `unrecognized` and `workarea` paths and blockers are never cut. **`overBudget: true` means that uncuttable part alone passed the budget** and the payload is whole but over the MCP guard: if the call returns truncated or fails, use the CLI instead of the MCP: `cq git stale --full --json`. <!-- cli: fallback -->
+`manifest` (`preservedCut` counts them by kind and by block reason), then the rows of `staleBranches`, `remoteBranches` and `keptBranches`, in that order (`listsCut` counts them by list), and only then the candidate `branch` and `remote-branch` rows (`candidatesCut` counts them by kind). **`manifestComplete: false` means `manifestMissing` rows are not in hand**: say how many, offer for pruning only the rows
+shown, never read the manifest as the complete list, and tell the human that pruning what is shown and running cleanup again shows the rest. Worktree and slot rows, `unrecognized` and `workarea` paths and blockers are never cut. **`overBudget: true` means nothing else may fall and the payload still passes the budget**: the cuts above were made and are declared, so it is not whole. If the call returns truncated or fails, use the CLI instead of the MCP: `cq git stale --full --json`. <!-- cli: fallback -->
+When the rest fits, at least one `branch` or `remote-branch` candidate row is always shown; when the uncuttable part alone passes the budget, none may be. A name cut from a list or from the `manifest` is in `cq git stale --json` on the CLI, which lists every branch uncut. <!-- cli: fallback -->
 The report contains local `staleBranches` (removable), `keptBranches` (staying, with reasons), fetched `remoteBranches` from `<remote>`, registered
 `orphanWorktrees`, assessed `worktrees`, the `manifest` and its `groups`, and unregistered `unregisteredWorktrees` siblings with their path, branch and
 size. A branch is removable only when merged into both the base and the fetched `remoteBase`
@@ -66,8 +67,7 @@ selection; and **D4**, the archived slots to release. Each lists numbered choice
 
 - **D1 — local branches:** list the local branch groups and items. Option A (recommended) is the
   `recommended` subset when the report marks one, else `none`; never "all".
-- **D2 — remote branches:** list the branch groups and items from the fresh `remoteBranches`
-  list, with the same recommendation rule. Show each branch's exact destructive action
+- **D2 — remote branches:** list the branch groups and items from the fresh `manifest` (`kind: remote-branch`, `status: candidate`), with the same recommendation rule. Show each branch's exact destructive action
   `git push <remote> --delete <branch>`, which `git_external(verb="prune", remote_branch=<branch>)`
   runs. A remote branch is never included in the local selection.
 - **D3 — worktrees:** list eligible (`candidate`) worktrees separately from branches; Option A
@@ -123,7 +123,7 @@ standing. **Done when:** every chosen slot is released, or its refusal is report
 ```text
 git_external(verb="prune", remote_branch=<branch>, remote=<remote>, expect_tip=<tip>, id=<id>)
 ```
-Run this only for a selected item from the fresh `remoteBranches` list, after the separate remote
+Run this only for a selected `remote-branch` candidate of the fresh `manifest`, after the separate remote
 confirmation. The command is an external write: report its exact remote/branch and its output. A
 refusal leaves the server branch standing; never retry with another command or infer success from a
 local remote-tracking ref. **Done when:** every selected remote branch was deleted, or its refusal
@@ -145,7 +145,7 @@ classes are named.
 - Never remove a live worktree without the owner's explicit inactivity confirmation, the displayed `id` and the approved tip.
 - Never offer `unregisteredWorktrees` for pruning: `git worktree remove` does not act on an
   unregistered directory, and this class carries no action.
-- Never delete a remote branch that `git_read(verb="stale")` did not report in `remoteBranches`.
+- Never delete a remote branch that `git_read(verb="stale")` did not report, in `remoteBranches` or as a `remote-branch` candidate of the `manifest`.
 - Use only the selected remote (`origin` when omitted); a branch reported by another remote is not
   a candidate for this run.
 - Never pre-select "all" in the prune offer — every item is the human's own pick.

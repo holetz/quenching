@@ -313,6 +313,137 @@ class Assessment(RepoCase):
             self.assertLess(runs, 20)
         self.assertGreater(runs, 1)
 
+    @staticmethod
+    def _repo_report(merged, kept):
+        """What `stale_report` holds for `merged` branches with a remote copy and `kept` unmerged
+        ones: each branch sits in its name list and in the manifest."""
+        from quenching.git.stale import _groups, _manifest
+        merged_rows = [{"branch": b, "reasons": ["merged"]} for b in merged]
+        report = {"ok": True, "base": "develop", "remote": "origin", "prLookup": "ok",
+                  "staleBranches": merged_rows,
+                  "keptBranches": [{"branch": b, "reasons": ["unmerged-commits"]} for b in kept],
+                  "remoteBranches": [{"remote": "origin", **b} for b in merged_rows],
+                  "orphanWorktrees": [], "unregisteredWorktrees": []}
+        with mock.patch("quenching.git.stale._git", return_value="a" * 40 + "\n"):
+            manifest = _manifest("/repo", "origin", report, [], [])
+        report.update(worktrees=[], heldSlots=[], manifest=manifest, groups=_groups(manifest))
+        return report
+
+    def _clean_until_empty(self, merged, kept):
+        """Prune every candidate shown, rebuild the report, repeat; returns the rounds."""
+        from quenching.git.stale import COMPACT_BUDGET, _compact
+        from quenching.mcp.server import dump
+        local, remote, rounds = set(merged), set(merged), 0
+        while local or remote:
+            report = self._repo_report(sorted(local | remote), kept)
+            report["staleBranches"] = [b for b in report["staleBranches"] if b["branch"] in local]
+            report["remoteBranches"] = [b for b in report["remoteBranches"] if b["branch"] in remote]
+            report["manifest"] = [
+                e for e in report["manifest"] if e["status"] == "preserved"
+                or (e["ref"] in local if e["kind"] == "branch"
+                    else e["ref"].removeprefix("origin/") in remote)]
+            before = json.dumps(report)
+            out = _compact(report)
+            rounds += 1
+            self.assertEqual(json.dumps(report), before)
+            self.assertLessEqual(len(dump(out)), COMPACT_BUDGET, rounds)
+            self.assertFalse(out["overBudget"], rounds)
+            for key in ("staleBranches", "keptBranches", "remoteBranches"):
+                self.assertEqual(len(out[key]) + out.get("listsCut", {}).get(key, 0),
+                                 len(report[key]), key)
+            self.assertEqual(len(out["manifest"]) + out["manifestMissing"], len(report["manifest"]))
+            shown = [e for e in out["manifest"] if e["status"] == "candidate"]
+            self.assertEqual(len(shown) + out.get("candidatesCut", {}).get("count", 0),
+                             len(local) + len(remote))
+            self.assertTrue(shown, rounds)
+            for e in shown:
+                self.assertTrue(e["id"] and e["tip"] and e["reasons"] and e["action"]["cq"])
+                (local if e["kind"] == "branch" else remote).discard(
+                    e["ref"].removeprefix("origin/"))
+            self.assertLess(rounds, 30)
+        return rounds
+
+    def test_350_merged_branches_with_remote_copies_are_cleaned_to_zero(self):
+        merged = [f"plan/{n}-uma-branch-mergeada-com-nome-longo-de-spec" for n in range(350)]
+        self.assertGreater(self._clean_until_empty(merged, []), 1)
+
+    def test_600_kept_branches_never_hide_the_ten_merged_ones(self):
+        merged = [f"plan/{n}-mergeada" for n in range(10)]
+        kept = [f"plan/{n}-uma-branch-local-nao-mergeada-com-nome" for n in range(600)]
+        self.assertEqual(self._clean_until_empty(merged, kept), 1)
+
+    def test_the_lists_fall_after_the_preserved_rows_and_before_any_candidate(self):
+        from quenching.git.stale import _compact
+        merged = [f"plan/{n}-mergeada" for n in range(10)]
+        kept = [f"plan/{n}-uma-branch-local-nao-mergeada-com-nome" for n in range(600)]
+        out = _compact(self._repo_report(merged, kept))
+        self.assertEqual(out["preservedCut"]["count"], 600)
+        self.assertEqual((out["listsCut"]["staleBranches"], out["listsCut"]["remoteBranches"]),
+                         (10, 10))
+        self.assertTrue(0 < out["listsCut"]["keptBranches"] < 600)
+        self.assertNotIn("candidatesCut", out)
+        small = _compact(self._repo_report(merged, kept[:120]))
+        self.assertIn("preservedCut", small)
+        self.assertNotIn("listsCut", small)
+        self.assertEqual(len(small["keptBranches"]), 120)
+
+    def test_the_last_candidate_stays_at_every_edge_where_the_rest_fits(self):
+        """The uncuttable part grows until one candidate row no longer fits beside it."""
+        from quenching.git.stale import COMPACT_BUDGET, _compact, _size
+        over = 0
+        bare = _size(_compact(self._synthetic_report(0, 0)))
+        for room in range(600, 150, -7):
+            report = self._synthetic_report(3, 0)
+            report["orphanWorktrees"] = ["x" * (COMPACT_BUDGET - bare - room)]
+            report.update(worktrees=[], heldSlots=[], groups=[])
+            out = _compact(report)
+            self.assertTrue(out["manifest"], room)
+            self.assertEqual(len(out["manifest"]) + out["manifestMissing"], 3)
+            self.assertEqual(out["overBudget"], _size(out) > COMPACT_BUDGET)
+            if out["overBudget"]:
+                over += 1
+                self.assertEqual(len(out["manifest"]), 1)
+        self.assertGreater(over, 0)
+
+    def test_the_printed_actions_clean_a_real_repository_to_zero_round_by_round(self):
+        from quenching.git import stale
+        origin = os.path.join(self.tmp, "origin.git")
+        subprocess.run(["git", "init", "-q", "--bare", origin], check=True)
+        _run(self.repo, "remote", "add", "origin", origin)
+        for n in range(6):
+            _merged_branch(self.repo, f"merged-{n}")
+            _run(self.repo, "push", "-q", "origin", f"merged-{n}")
+        base = stale.branch_flow(self.repo)["base"]
+        for n in range(20):
+            _run(self.repo, "checkout", "-q", "-b", f"kept-{n}", base)
+            _run(self.repo, "commit", "-q", "--allow-empty", "-m", f"kept {n}")
+        _run(self.repo, "checkout", "-q", base)
+        _run(self.repo, "push", "-q", "origin", base)
+        rounds = pruned = 0
+        while True:
+            os.chdir(self.repo)
+            text = io.StringIO()
+            with NO_PRS, mock.patch.object(stale, "COMPACT_BUDGET", 2_000), \
+                    contextlib.redirect_stdout(text):
+                stale.cmd_stale(SimpleNamespace(json=True, remote=None, full=True))
+            out = json.loads(text.getvalue())
+            shown = [e for e in out["manifest"] if e["status"] == "candidate"]
+            if not shown:
+                break
+            rounds += 1
+            self.assertLess(rounds, 13)
+            for e in shown:
+                flags = dict(zip(e["action"]["cq"][3::2], e["action"]["cq"][4::2]))
+                code, said = _prune(self.repo, branch=flags.get("--branch"),
+                                    remote_branch=flags.get("--remote-branch"),
+                                    expect_tip=flags["--expect-tip"], id=e["id"])
+                self.assertEqual(code, 0, said)
+                pruned += 1
+        self.assertEqual(pruned, 12)
+        self.assertGreater(rounds, 1)
+        self.assertNotIn("candidatesCut", out)
+        self.assertEqual([b for b in stale._local_branches(self.repo) if b.startswith("merged-")], [])
+
     def test_informative_fields_stay_when_the_whole_fits(self):
         from quenching.git.stale import _compact
         out = _compact(self._synthetic_report(10, 1, paths=2))
