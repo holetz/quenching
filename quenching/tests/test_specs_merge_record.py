@@ -5,6 +5,7 @@ without the work ref, through `promote` and `reconcile`."""
 import argparse
 import contextlib
 import io
+import itertools
 import json
 import os
 import subprocess
@@ -831,6 +832,58 @@ class MergeRecord(unittest.TestCase):
             self.assertEqual(times, text.count("- reopened from the archive"))
             self.assertEqual(1, text.count(f"work: {WORK}"))
             self.assertEqual(0, self.promote(spec_id)[0])
+
+    def test_a_missing_field_of_any_record_never_breaks_the_reopening(self):
+        """Every mix of absent fields: it reopens, loses nothing, and the gate answers as before."""
+        self.commit("other", "Another spec")
+        self.git("push", "-q", "origin", "main")
+        branches = ("", "{base: main}", f"{{work: {WORK}}}", f"{{base: main, work: {WORK}}}",
+                    "{base: main, work: main}")
+        merges = ("", "{strategy: squash}", "{strategy: merge-commit}", "{subject: A subject}",
+                  "{pr: 42}", "{strategy: squash, pr: 42}")
+        prs = ("", "{date: 2026-12-16}", "{number: 42}")
+        for branch, merge, pr in itertools.product(branches, merges, prs):
+            for answer, open_task in ((None, False), (("MERGED", "plan/9-y", ""), True)):
+                with self.subTest(branch=branch, merge=merge, pr=pr, answer=answer):
+                    self.pr_view.return_value = answer
+                    given = {k: v for k, v in (("branch", branch), ("merge", merge), ("pr", pr)) if v}
+                    self.backend.create_spec("plans", _document("- [x] 1.1 Done\n").replace(
+                        "date: 2026-08-11\n", "date: 2026-08-11\n" + "".join(
+                            f"{k}: {v}\n" for k, v in given.items()), 1))
+                    spec_id = max(self.backend.docs)
+                    before = self.run_verb(promote.cmd_promote, json=True, spec=spec_id, to="archive",
+                                           outcome="done", force=False, dry_run=True)[0]
+                    if open_task:
+                        self.open_task(spec_id)
+                    self.assertEqual(0, self.run_verb(
+                        promote.cmd_promote, json=True, spec=spec_id, to="archive",
+                        outcome="abandoned", force=False, dry_run=False)[0])
+                    got = self.reopen(spec_id)
+                    phase, text = self.backend.docs[spec_id]
+                    self.assertEqual("plans", phase)
+                    for name, value in given.items():
+                        self.assertIn(f"{name}: {value}", text)
+                    self.assertNotIn("None", got.get("next", ""))
+                    step = got.get("next", "")
+                    silent = "the provider did not answer about PR #42" in step
+                    self.assertEqual(before == 0 and bool(given) and not silent,
+                                     "with nothing to redo" in step)
+                    self.close_tasks(spec_id)
+                    self.assertEqual(before, self.promote(spec_id)[0])
+
+    def test_nothing_to_redo_is_the_next_step_and_promote_names_the_missing_sweep(self):
+        self.merge("merge-commit")
+        spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+        self.rewrite(spec_id, "date: 2026-08-11\n", "date: 2026-08-11\napproved: {date: 2026-12-16, "
+                                                    "by: orchestrator-forced}\n")
+        self.assertEqual(0, self.run_verb(
+            promote.cmd_promote, json=True, spec=spec_id, to="archive", outcome="abandoned",
+            force=False, dry_run=False)[0])
+        step = self.reopen(spec_id)["next"]
+        self.assertIn(f"the next step is: `cq specs promote {spec_id} --to archive --outcome done`, "
+                      "which names whatever is still missing (open tasks, the sweep)", step)
+        self.assertEqual((2, "sp-unswept"),
+                         (lambda c, p: (c, p["code"]))(*self.promote(spec_id)))
 
     def test_a_record_that_cannot_be_read_refuses_the_reopening(self):
         spec_id = self.archived()

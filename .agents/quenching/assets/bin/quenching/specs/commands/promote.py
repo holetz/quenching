@@ -61,7 +61,7 @@ def merge_exit(info: dict, remote: str = "origin", tasks: str = "", reason: str 
     """The ways out of a `merge` record the git contradicts: the record is write-once, so a merge
     the git cannot recognise closes only on a person's word. `tasks` is `tasks_exit`: with work
     still open, that comes first and `--force` is not offered. A `PrRefusal` names its own step."""
-    base = record_of(info, "branch").get("base")
+    base = record_of(info, "branch").get("base") or "<base>"
     if tasks:
         return (f"{tasks}: it archives once the merge is in {remote}/{base} (`git fetch {remote} "
                 f"{base}` when that copy is stale) and otherwise names the next step; given up: "
@@ -267,7 +267,7 @@ def _pr_refusal(info: dict, git, pr: tuple, work_tip: str | None, base_ref: str 
     number, state, head = pr[:3]
     oid = pr[3] if len(pr) > 3 else ""
     branch = info["frontmatter"]["branch"]
-    work, base = str(branch["work"]).strip(), str(branch.get("base") or "").strip()
+    work, base = str(branch["work"]).strip(), str(branch.get("base") or "").strip() or "<base>"
     if state != "MERGED":
         # The squash of an earlier PR may be in the base while this one still carries the rest.
         if not landed or state != "OPEN":
@@ -369,12 +369,16 @@ def _unmerged_step(info: dict, remote: str, reason: str, tasks: str = "") -> str
 
 
 def _reopened_exit(info: dict, backend, root: str, remote: str, unproven: str) -> str:
-    """The ways on from a reopened spec. "Nothing to redo" is offered only over a proven merge: there
-    the plain `promote` passes."""
+    """The ways on from a reopened spec. "Nothing to redo" is offered only over a proven merge, as the
+    next step: `promote` itself names what its other gates still miss."""
     sid, base = info["id"], record_of(info, "branch").get("base") or "<base>"
+    work = str(record_of(info, "branch").get("work") or "").strip()
+    if unproven and not work:
+        return (f"the merge is not proven ({unproven}), so its records stay; before resuming, add the "
+                f"missing `work` to that record in the spec's document")
     if unproven:
         step = _unmerged_step(info, remote, unproven, tasks_exit(info, backend, root))
-        return (f"the merge of {record_of(info, 'branch')['work']} is not proven ({unproven}), so its "
+        return (f"the merge of {work} is not proven ({unproven}), so its "
                 f"records stay and the work resumes on that branch; {step}")
     closing = f"`cq specs promote {sid} --to archive --outcome done`"
     if open_tasks(info, backend, root)[0]:
@@ -382,7 +386,8 @@ def _reopened_exit(info: dict, backend, root: str, remote: str, unproven: str) -
                    f"`--descope <task> --reason <why>`), then {closing}")
     return (f"to redo the work, cut and record a new branch before the first commit: `cq git "
             f"worktree acquire --branch plan/{sid}-<new-name> --base {base} --spec {sid}` (with no "
-            f"`branch` record, `promote` does not check the merge); with nothing to redo: {closing}")
+            f"`branch` record, `promote` does not check the merge); with nothing to redo, the next step "
+            f"is: {closing}, which names whatever is still missing (open tasks, the sweep)")
 
 
 def cmd_promote(args, root: str, out: Emitter) -> int:
@@ -557,6 +562,8 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
     # The outcome is stamped BEFORE the hop, so the document that moves already carries it —
     # a backend whose move is not atomic must never be able to land an archived spec with no
     # outcome on it.
+    step = (_reopened_exit(info, backend, root, remote, unproven)
+            if unproven or set(retired) - {"outcome"} else "")  # before any write: it may fail
     if outcome:
         backend.write_spec(info, set_frontmatter_key(info["text"], "outcome", outcome))
     elif retired:
@@ -572,8 +579,6 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
                                       f"'{info['id']}' and the spec did not move; re-run promote")
         raise
     failures = card_failures(backend)
-    step = (_reopened_exit(info, backend, root, remote, unproven)
-            if unproven or set(retired) - {"outcome"} else "")
     out.emit(args.json,
              {"ok": True, "id": info["id"], "from": info["folder"], "to": dest,
               "outcome": outcome, "warn": gates["warn"],

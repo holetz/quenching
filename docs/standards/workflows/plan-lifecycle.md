@@ -42,8 +42,9 @@ task of an archived spec reopens the task and runs `cq specs promote <id> --to p
 queue lists a task still open in the archive. That return moves `outcome`, `branch`, `pr` and `merge`,
 with their values, to one line of `## Discoveries` (spec 2543): they prove the previous delivery, never
 the redone work, which is cut on a new branch and archives after its own merge. `branch` goes too because
-the tip of a merge commit stays in the base for good. With nothing to redo, the spec archives again with
-`cq specs promote <id> --to archive --outcome done` once no task is open. Without a proven merge
+the tip of a merge commit stays in the base for good. With nothing to redo, the next step is
+`cq specs promote <id> --to archive --outcome done`, which names whatever is still missing (open tasks, the
+sweep). Without a proven merge
 (abandoned, closed with `--force`, a commit added after the merged PR, or a provider that does not answer
 about the recorded PR) only `outcome` goes: the other records name the work to resume and keep its merge
 gate. Accepted limit: after a proven delivery, work redone with no new `branch` record is archived by a

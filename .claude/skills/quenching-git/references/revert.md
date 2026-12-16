@@ -93,8 +93,8 @@ State the original target, new revert commit, branch, whether a mainline was use
 and, for a task selector, the `--uncheck --reason` write to `## Discoveries`. When the spec came back from
 the archive, say so, name the records the second write reports in `retired`, and repeat its `next`.
 Over a proven merge, the redone work goes on a new branch, recorded before the first commit, and archives
-only after its own merge; with nothing to redo, the open task is checked or descoped and the spec is
-archived again. Over an unproven one, the work resumes on the branch already recorded. For a direct commit selector, state that no spec record was selected. In either case no remote was changed. Name
+only after its own merge; with nothing to redo, the open task is checked or descoped and
+`promote` is the next step, naming whatever is still missing. Over an unproven one, the work resumes on the branch already recorded. For a direct commit selector, state that no spec record was selected. In either case no remote was changed. Name
 `/quenching-git push` only as a later human action; do not invoke it. **Done when:** the compensating
 commit or the unchanged conflict state is fully reported.
 
