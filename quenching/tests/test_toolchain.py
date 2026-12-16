@@ -156,6 +156,15 @@ class ToolchainResults(unittest.TestCase):
             with self.subTest(declared=declared, pin=pin):
                 self.assertEqual(1, len(self._drift(declared, pin)))
 
+    def test_a_single_major_range_is_compared_by_its_major_only(self):
+        for declared, pin, drifts in (
+                ("^18", "20", 1), ("^18.17.0", "v20.11.0", 1), ("~18.17", "20.11.0", 1),
+                ("~18", "20", 1), ("18.x", "20.11.0", 1), ("^20", "18", 1), ("~20.1", "18", 1),
+                ("^20", "20.11", 0), ("^20.5.0", "20.3.0", 0), ("~20.1", "20.4", 0),
+                ("20.x", "20", 0), ("^18 || ^20", "22", 0), ("18 - 20", "22", 0), ("<18", "20", 0)):
+            with self.subTest(declared=declared, pin=pin):
+                self.assertEqual(drifts, len(self._drift("node " + declared, pin)))
+
     def test_the_drift_message_quotes_both_declarations_as_written(self):
         self.assertEqual(["runtime declarations disagree: package.json=^20.0.0, .nvmrc=v18.19.0"],
                          self._drift("node ^20.0.0", "v18.19.0"))
