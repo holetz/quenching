@@ -340,12 +340,19 @@ def _granted_words(binary: str, args: list[str]) -> list[str]:
     return words
 
 
+# `cq deploy` re-roots an agent's `Bash(cq …)` at the launcher it installs; a body keeps the bare `cq`.
+INSTALLED_CQ_RE = re.compile(r"\.agents/quenching/bin/cq(?:\.cmd)?(?= |$)")
+
+
 def _agent_grant_findings(body: str, tools: str, where: dict) -> list[dict]:
     """Every `cq`, `git` or `gh` an agent body tells it to run must sit under a `Bash(<prefix>:*)`
-    of its own `tools:` — the agent has no other grant to fall back on."""
+    of its own `tools:` — the agent has no other grant to fall back on. A grant on the installed
+    launcher covers the same verb the body spells `cq …`."""
     unrestricted, prefixes = _bash_grants({"allowed-tools": tools})
     if unrestricted:
         return []
+    prefixes = [INSTALLED_CQ_RE.sub("cq", p, count=1) if INSTALLED_CQ_RE.match(p) else p
+                for p in prefixes]
     out, flagged = [], set()
     for call in extract_calls(body, ("cq", "git", "gh")):
         if call.binary == "cq" and not any(not a.startswith("-") for a in call.args):

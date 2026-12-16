@@ -86,6 +86,11 @@ class DefaultDeploy(DeployedLint):
         new = {f["pillar"]: f["citations"] for f in found if f["code"] == "sk-cq-module-absent"}
         self.assertEqual((0, {"proof": 3, "ops": 1}), (code, new))
 
+    def test_the_agents_the_deploy_wrote_pass_the_lint_of_their_own_surface(self):
+        for path in (".claude", ".agents"):
+            with self.subTest(path=path):
+                self.assertEqual((0, []), self.lint(path))
+
     def test_an_agent_is_warned_too(self):
         path = self.target / ".claude/agents/meu.md"
         path.write_text("---\nname: meu\ndescription: d\ntools: Bash\n---\nRode `cq proof doctor`.\n",

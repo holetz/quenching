@@ -589,6 +589,19 @@ class AgentGrantGap(unittest.TestCase):
                                                self.WHERE), [])
         self.assertEqual(_agent_grant_findings(body, "Bash, Read", self.WHERE), [])
 
+    def test_a_grant_on_the_installed_launcher_covers_the_bare_call(self):
+        body = "call `cq git worktree adopt --json` once"
+        for launcher in (".agents/quenching/bin/cq", ".agents/quenching/bin/cq.cmd"):
+            self.assertEqual(_agent_grant_findings(body, f"Read, Bash({launcher} git worktree adopt:*)",
+                                                   self.WHERE), [], launcher)
+
+    def test_the_installed_launcher_covers_no_other_verb_and_no_other_path_counts(self):
+        body = "call `cq git worktree adopt --json` once"
+        for grant in (".agents/quenching/bin/cq git worktree slots", ".agents/quenching/bin/cqx git",
+                      "tools/cq git worktree adopt", "x/.agents/quenching/bin/cq git worktree adopt"):
+            found = _agent_grant_findings(body, f"Bash({grant}:*)", self.WHERE)
+            self.assertEqual([f["code"] for f in found], ["sk-agent-grant-gap"], grant)
+
     def test_a_line_that_says_the_agent_does_not_run_the_verb_is_clean(self):
         for body in ("The steward does not run `cq specs record`.",
                      "It skips the command's `cq specs record` stamp.",
