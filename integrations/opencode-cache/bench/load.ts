@@ -2,11 +2,12 @@
  * Carga sintética do plugin dentro de um host falso: 40 sessões, rajadas de `session.step.ended`,
  * leituras do painel e um handoff, com um `cq` falso de latência. Falha (exit 1) quando o plugin
  * bloqueia o laço de eventos por mais de 50 ms, quando um hook devolve uma promessa, quando passa de
- * dois `cq` ao mesmo tempo ou quando o estado de uma sessão sai errado.
+ * dois `cq` ao mesmo tempo, quando o estado de uma sessão sai errado ou quando a banda mostra uma
+ * janela de contexto que não é a do modelo em uso.
  *
  *   npm run bench
  */
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { monitorEventLoopDelay } from "node:perf_hooks"
@@ -124,7 +125,112 @@ check(handoff.ok && handoff.line === "Read the handoff" && opened[0] === "Read t
 check(cq.cqStats.peak <= cq.CQ_CONCURRENCY, `${cq.cqStats.peak} cq ao mesmo tempo (teto ${cq.CQ_CONCURRENCY})`)
 check(calls.filter((c) => c.startsWith("config show")).length <= 2, "as configurações do checkout são lidas uma vez, não por sessão")
 
-// ── 5. o fim ─────────────────────────────────────────────────────────────────
+// ── 5. a janela do modelo em uso ─────────────────────────────────────────────
+
+// A forma real do OpenCode 2.5.1: `ctx.model` só tem list/default/transform/reload, uma sessão criada
+// já com modelo emite `session.step.started` e nunca `session.model.selected`, e a lista traz `limit`.
+type Limit = { context?: number; input?: number; output?: number } | undefined
+const listed = (limits: Record<string, Limit>) => ({ location: { directory }, data: Object.entries(limits).map(([id, limit]) => ({ id, modelID: id, providerID: "fake", name: id, cost: [], limit })) })
+const pause = (ms = 30) => new Promise((done) => setTimeout(done, ms))
+
+async function host(model: unknown, kept = new Map<string, unknown>()) {
+  const rpc: Record<string, (input: unknown) => Promise<any>> = {}
+  const pending: unknown[] = []
+  let ring: (() => void) | undefined
+  let changed = 0
+  const stop = await plugin.setup({
+    ...ctx,
+    model,
+    rpc: { register: async (_c: unknown, impl: typeof rpc) => { Object.assign(rpc, impl); return { events: { emit: async (name: string) => { if (name === "changed") changed += 1 } } } } },
+    storage: { get: async (key: string) => kept.get(key), set: async (key: string, value: unknown) => { kept.set(key, structuredClone(value)) } },
+    event: { subscribe: (options?: { signal?: AbortSignal }) => ({ async *[Symbol.asyncIterator]() {
+      while (!options?.signal?.aborted) {
+        if (pending.length === 0) await new Promise<void>((done) => { ring = done; options?.signal?.addEventListener("abort", () => done(), { once: true }) })
+        while (pending.length > 0) yield pending.shift()
+      }
+    } }) },
+  } as never)
+  const send = (type: string, data: object) => { pending.push({ type, data }); ring?.() }
+  return {
+    send, kept, rpc, stop: stop as () => void, changes: () => changed,
+    step: async (id: string) => {
+      send("session.step.started", { sessionID: "ses_w", model: { id, providerID: "fake", variant: "default" } })
+      await pause(5)
+      send("session.step.ended", { sessionID: "ses_w", tokens: { input: 50_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } })
+      await pause()
+    },
+    band: async () => (await rpc.state({ sessionID: "ses_w", directory })) as { text: string; short: string },
+  }
+}
+const shows = (band: { text: string; short: string }, size: string, message: string) =>
+  check(band.text.includes(` ${size.replace("/", " / ")}`) && band.short.endsWith(size), `${message}: ${JSON.stringify([band.text, band.short])}`)
+const hides = (band: { text: string; short: string }, message: string) =>
+  check(!band.text.includes(" / ") && band.short.endsWith("50K"), `${message}: ${JSON.stringify([band.text, band.short])}`)
+
+{
+  let limits: Record<string, Limit> = { menor: { context: 200_000, output: 8_000 }, maior: { context: 1_000_000, output: 0 }, zero: { context: 0, output: 0 }, nenhum: undefined, vazio: {} }
+  let reads = 0
+  const h = await host({ list: async () => { reads += 1; return listed(limits) } })
+  await h.step("menor")
+  shows(await h.band(), "50K/200K", "a janela vem do limite do modelo do passo")
+  await h.rpc.handoff({ sessionID: "ses_w", directory, focus: "" })
+  const drafts = join(directory, ".quenching", "handoff")
+  check(readdirSync(drafts).some((name) => readFileSync(join(drafts, name), "utf8").includes("50000 tokens of a 200000 window")), "o handoff leva o tamanho da janela")
+  check(reads === 1, `uma leitura da lista serve a conversa inteira (${reads})`)
+  h.send("session.model.selected", { sessionID: "ses_w", model: { id: "maior", providerID: "fake" } })
+  await pause()
+  shows(await h.band(), "50K/1M", "trocar de modelo troca a janela antes do passo seguinte")
+  for (const id of ["zero", "nenhum", "vazio", "fora-da-lista"]) {
+    await h.step("maior")
+    shows(await h.band(), "50K/1M", "de volta ao modelo com limite")
+    await h.step(id)
+    hides(await h.band(), `sem limite conhecido (${id}) não há janela, nem a do modelo anterior`)
+  }
+  limits = { ...limits, menor: { context: 400_000 } }
+  h.send("model.updated", {})
+  await h.step("menor")
+  shows(await h.band(), "50K/400K", "model.updated faz ler a lista de novo")
+  h.stop()
+
+  // a conversa restaurada mostra a janela sem esperar um passo
+  const again = await host({ list: async () => listed(limits) }, h.kept)
+  await again.band()
+  await pause()
+  shows(await again.band(), "50K/400K", "depois de reiniciar, a janela volta sem passo novo")
+  again.stop()
+}
+{
+  let answer: () => void = () => undefined
+  const h = await host({ list: () => new Promise((done) => { answer = () => done(listed({ menor: { context: 200_000 } })) }) })
+  await h.step("menor")
+  hides(await h.band(), "a consulta lenta não segura a banda")
+  const before = h.changes()
+  answer()
+  await pause()
+  check(h.changes() > before, "a consulta que termina depois avisa o painel")
+  shows(await h.band(), "50K/200K", "a janela entra quando a consulta termina")
+  h.stop()
+}
+{
+  let broken = true
+  let reads = 0
+  const h = await host({ list: async () => { reads += 1; if (broken) throw new Error("host"); return listed({ menor: { context: 200_000 } }) } })
+  await h.step("menor")
+  const [quiet, asked] = [h.changes(), reads]
+  hides(await h.band(), "a consulta que falha deixa só o tamanho")
+  await pause()
+  check(h.changes() === quiet && reads <= asked + 1, "uma falha não avisa o painel: o aviso pediria o estado, que consultaria de novo")
+  broken = false
+  await h.step("menor")
+  shows(await h.band(), "50K/200K", "depois da falha, o passo seguinte consulta de novo")
+  h.stop()
+  const old = await host(undefined)
+  await old.step("menor")
+  hides(await old.band(), "um host sem ctx.model não derruba a banda")
+  old.stop()
+}
+
+// ── 6. o fim ─────────────────────────────────────────────────────────────────
 
 if (typeof cleanup === "function") await cleanup()
 rmSync(directory, { recursive: true, force: true })

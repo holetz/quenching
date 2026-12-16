@@ -18,12 +18,16 @@ import { AUTO_DEFAULTS, autoSettingsFrom, autoWords, planAutoCompact } from "./a
 import type { AutoCompact } from "./autocompact.ts"
 
 // `busy`, `auto` and `cancelledAt` live in memory only: a restart forgets a pending compaction.
-type Session = { rec: Rec | null; hidden: boolean; model?: ModelRef; busy?: boolean; auto?: "pending" | "compacting"; cancelledAt?: number }
+// `used` is the model of the last step; most chats never emit `session.model.selected`, which sets `model`.
+type Session = { rec: Rec | null; hidden: boolean; model?: ModelRef; used?: ModelRef; busy?: boolean; auto?: "pending" | "compacting"; cancelledAt?: number }
+type HostModel = { rows: HostCost[]; window?: number }
 type Checkout = { settings: Settings; words: Words; lang: Lang; auto: AutoCompact; at: number }
 
 const KEEP = "quenching-cache"
 const HAIKU = { id: "claude-haiku-5-5", providerID: "anthropic" }
 const CHECKOUT_TTL_MS = 5 * 60_000
+
+const modelKeyOf = (model: ModelRef) => `${model.providerID}/${model.id}`
 
 export default Plugin.define({
   id: "quenching-cache",
@@ -34,7 +38,9 @@ export default Plugin.define({
     const loading = new Map<string, Promise<Checkout>>()
     const timers = new Map<string, ReturnType<typeof setTimeout>>()
     const autoTimers = new Map<string, ReturnType<typeof setTimeout>[]>()
-    const hostCosts = new Map<string, HostCost[]>()
+    let hostModels = new Map<string, HostModel>()
+    let modelsFresh = false
+    let modelsReading: Promise<boolean> | undefined
     const stop = new AbortController()
 
     const rpc = await ctx.rpc.register(Cache, {
@@ -82,7 +88,7 @@ export default Plugin.define({
           },
           template: await core("handoff-template.md"),
           preamble: await core("handoff-brief.md"),
-          numbers: { tokens: session.rec?.prefix, window: session.rec?.window, model: session.rec?.model, bar: band.text },
+          numbers: { tokens: session.rec?.prefix, window: windowOf(session), model: session.rec?.model, bar: band.text },
         })
       },
       cancelCompact: async (input) => {
@@ -101,16 +107,16 @@ export default Plugin.define({
     })
 
     function remember(sessionID: string, session: Session): void {
-      void ctx.storage.set(`${KEEP}.${sessionID}`, { rec: session.rec, hidden: session.hidden, model: session.model ?? null } as never).catch(() => undefined)
+      void ctx.storage.set(`${KEEP}.${sessionID}`, { rec: session.rec, hidden: session.hidden, model: session.model ?? null, used: session.used ?? null } as never).catch(() => undefined)
     }
 
     async function sessionOf(sessionID: string): Promise<Session> {
       const known = sessions.get(sessionID)
       if (known) return known
       const stored = (await ctx.storage.get(`${KEEP}.${sessionID}`).catch(() => undefined)) as
-        | { rec?: Rec | null; hidden?: boolean; model?: ModelRef | null }
+        | { rec?: Rec | null; hidden?: boolean; model?: ModelRef | null; used?: ModelRef | null }
         | undefined
-      const session: Session = { rec: stored?.rec ?? null, hidden: stored?.hidden === true, model: stored?.model ?? undefined }
+      const session: Session = { rec: stored?.rec ?? null, hidden: stored?.hidden === true, model: stored?.model ?? undefined, used: stored?.used ?? undefined }
       sessions.set(sessionID, session)
       return session
     }
@@ -143,15 +149,25 @@ export default Plugin.define({
     }
 
     function priceFor(session: Session): PriceSource {
-      const rows = session.model ? hostCosts.get(`${session.model.providerID}/${session.model.id}`) : undefined
+      const rows = session.model ? hostModels.get(modelKeyOf(session.model))?.rows : undefined
       const host = hostPrice(rows)
       return (model, prefix) => priceOf(normModel(model), prefix) ?? host(model, prefix)
     }
 
+    /**
+     * Read when shown, never stored in the record: every directory has its own plugin instance, all of
+     * them see every event, and each one's model list answers only for its own directory.
+     */
+    function windowOf(session: Session): number | undefined {
+      const model = session.used ?? session.model
+      return model ? hostModels.get(modelKeyOf(model))?.window : undefined
+    }
+
     async function bandOf(sessionID: string, directory: string): Promise<BandView> {
       const session = await sessionOf(sessionID)
+      learnModels(sessionID)
       const { settings, words, lang } = await checkoutOf(directory)
-      const v = view(session.rec, Date.now(), settings, words, priceFor(session), !explicitCache(session.model))
+      const v = view(session.rec && { ...session.rec, window: windowOf(session) }, Date.now(), settings, words, priceFor(session), !explicitCache(session.model))
       return {
         light: v.light, text: v.text, short: v.short, tone: v.tone ?? "", hidden: session.hidden, implicit: v.implicit, shouldPopup: v.shouldPopup,
         compactPending: session.auto === "pending", cancelLabel: autoWords(lang).cancel,
@@ -236,19 +252,32 @@ export default Plugin.define({
       void Promise.resolve().then(work).catch(() => undefined)
     }
 
-    async function learnCost(model: ModelRef): Promise<void> {
-      const key = `${model.providerID}/${model.id}`
-      if (hostCosts.has(key)) return
-      hostCosts.set(key, [])
-      const lookup = (ctx as unknown as { model?: { get?: (ref: ModelRef) => Promise<unknown> } }).model?.get
-      const info = (await lookup?.call((ctx as unknown as { model: object }).model, model).catch(() => undefined)) as
-        | { cost?: { input?: number; cache?: { read?: number; write?: number }; tier?: { size?: number } }[] }
-        | undefined
-      const rows = (info?.cost ?? []).map((c) => ({ input: c.input ?? NaN, cacheRead: c.cache?.read ?? NaN, cacheWrite: c.cache?.write, above: c.tier?.size }))
-      hostCosts.set(key, rows)
+    /** The host's model list: prices and context limits. One read in flight; a failed one is asked again later. */
+    function readModels(): Promise<boolean> {
+      modelsReading ??= (async () => {
+        modelsFresh = true // before the read: a `model.updated` that lands during it asks again
+        const { data } = await ctx.model.list()
+        hostModels = new Map(data.map((m) => [modelKeyOf(m), {
+          rows: (m.cost ?? []).map((c) => ({ input: c.input ?? NaN, cacheRead: c.cache?.read ?? NaN, cacheWrite: c.cache?.write, above: c.tier?.size })),
+          // the host passes a declared 0 through: that is no known limit, not an empty window
+          window: Number.isFinite(m.limit?.context) && m.limit.context > 0 ? m.limit.context : undefined,
+        }]))
+        return true
+      })().catch(() => (modelsFresh = false)).finally(() => { modelsReading = undefined })
+      return modelsReading
+    }
+
+    /** Never awaited by the band; only a read that worked redraws it, or a failing host would loop. */
+    function learnModels(sessionID: string): void {
+      if (modelsFresh && !modelsReading) return
+      detach(async () => { if (await readModels()) announce(sessionID) })
     }
 
     async function onEvent(event: { type: string; data: Record<string, unknown> }): Promise<void> {
+      if (event.type === "model.updated") {
+        modelsFresh = false
+        return
+      }
       const sessionID = String(event.data.sessionID ?? "")
       if (!sessionID) return
       const session = await sessionOf(sessionID)
@@ -257,7 +286,13 @@ export default Plugin.define({
         const changedModel = session.model && (session.model.id !== next.id || session.model.providerID !== next.providerID)
         session.model = { id: next.id, providerID: next.providerID }
         if (changedModel && session.rec) session.rec = reset(session.rec, "model")
-        detach(() => learnCost(next))
+        session.used = session.model
+        learnModels(sessionID)
+      } else if (event.type === "session.step.started") {
+        const { id, providerID } = event.data.model as ModelRef
+        session.used = { id, providerID }
+        learnModels(sessionID)
+        return
       } else if (event.type === "session.compaction.ended") {
         const auto = session.auto === "compacting"
         session.auto = undefined
@@ -284,7 +319,7 @@ export default Plugin.define({
         const settings = directory ? (await checkoutOf(directory)).settings : DEFAULTS
         const tokens = event.data.tokens as { input: number; output: number; cache: { read: number; write: number } }
         const model = session.model?.id ?? session.rec?.model ?? ""
-        session.rec = applyStep(session.rec ? clearReset(session.rec) : null, { tokens, native: event.data.native, at: Date.now(), model, window: session.rec?.window }, settings)
+        session.rec = applyStep(session.rec ? clearReset(session.rec) : null, { tokens, native: event.data.native, at: Date.now(), model }, settings)
       } else return
       remember(sessionID, session)
       arm(sessionID)
@@ -294,7 +329,7 @@ export default Plugin.define({
     // The loop never blocks the service: a failed subscription ends quietly and the band stays at its last state.
     detach(async () => {
       const types = [
-        "session.step.ended", "session.compaction.ended", "session.compaction.failed", "session.model.selected",
+        "session.step.ended", "session.compaction.ended", "session.compaction.failed", "session.model.selected", "session.step.started", "model.updated",
         "session.execution.started", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted",
       ] as const
       for await (const event of ctx.event.subscribe({ types: [...types], signal: stop.signal })) {

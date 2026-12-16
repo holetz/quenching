@@ -20,6 +20,11 @@ repository declares. Derived from [cache-maxxing](https://github.com/5m0k3/cache
 Provider with **implicit** caching (OpenAI, Gemini, gateways with no breakpoints): a reduced band,
 size and next-message cost only, with no countdown and no expiry light.
 
+The size after the slash (`208K / 1M`) is the context limit OpenCode reports for the model of the last
+step, or for one you just picked. With no limit known (a model declared with `0`, one the list does
+not carry, a list that failed) the band shows only the chat's size. A custom model declared without
+`limit` shows 200K, because that is the limit OpenCode itself applies to it.
+
 ## Auto-compaction (opt-in)
 
 Off by default. With `shared.cache.autoCompactMinutes` above 0 (a machine key: set it in the local
