@@ -104,7 +104,13 @@ class TheCollapsedCapture(_Workspace):
         self.backend.read_card = lambda _ref: {"body": "x\n\n## Tasks\n\n- [] 1.1 a"}
         code, obj = self.run_new(card="7")
         self.assertEqual((code, obj.get("code")), (2, "sp-task-malformed"))
+        self.assertIn("send your own `## Problem` on stdin", obj["message"])
         self.assertEqual(self.list_ids(), [])
+
+    def test_a_fenced_example_inside_a_task_is_captured(self):
+        code, obj = self.run_new(stdin="## Problem\n\nx\n\n## Tasks\n\n- [ ] 1.1 a\n"
+                                       "      ```\n      * [ ] ex\n      ```\n")
+        self.assertEqual(code, 0, obj)
 
     def test_a_malformed_task_outside_tasks_does_not_refuse_the_capture(self):
         code, obj = self.run_new(stdin="## Problem\n\n- [] citado\n\n## Tasks\n\n- [ ] 1.1 a\n")

@@ -198,6 +198,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     # `defaultSubject` `open_azure_backend` applied when the backend was opened.
     if subject and subject.get("parent") and hasattr(backend, "parent_id"):
         backend.parent_id = subject["parent"]
+    if malformed := malformed_tasks_error({"text": body}, "nothing was written"):
+        return out.emit_err(args.json, malformed)
     card_args = {}
     if getattr(args, "card", None) is not None:
         if not hasattr(backend, "read_card"):
@@ -212,9 +214,11 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         cur = derive_info({"phase": "plans"}, body)
         if item["body"].strip() and section_state(cur["sections"], "Problem") != "filled":
             body, _ = upsert_section(cur, "Problem", f"## Problem\n\n{item['body'].strip()}\n")
+        if malformed := malformed_tasks_error({"text": body}, "nothing was written"):
+            malformed["message"] += ("; or send your own `## Problem` on stdin, which replaces "
+                                     "the text of the adopted item")
+            return out.emit_err(args.json, malformed)
         card_args = {"card": args.card}
-    if malformed := malformed_tasks_error({"text": body}, "nothing was written"):
-        return out.emit_err(args.json, malformed)
     if backend.name == "git":
         # A capture is a local pending write; the push belongs to the sync point, not to it.
         card_args["push"] = False

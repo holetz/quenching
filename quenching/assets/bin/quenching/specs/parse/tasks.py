@@ -35,6 +35,11 @@ INLINE_META_RE = re.compile(
 # holds nothing but spaces and one state; `[x](u)` and `[x][ref]` are links, `*[x]*` is emphasis.
 TASK_BOX_RE = re.compile(
     r"^\s*(?!\*\[[^\]]*\]\*)(?:[-*+]|\d{1,9}[.)])\s*\[\s*[xX!]?\s*\](?![(\[])")
+LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)")
+# A fence at any indent, or opened on a list item's own line (`  - ```). A backtick fence carries
+# no backtick after the mark: that is inline code.
+ITEM_FENCE_RE = re.compile(
+    r"^\s*(?P<item>(?:(?:[-*+]|\d{1,9}[.)])\s+)*)(?P<mark>`{3,}(?=[^`]*$)|~{3,})")
 MALFORMED_TASK_REMEDY = ("write each task as `- [ ] <id> <title>`: replace the list marker with `- `, "
                          "put one space, `x` or `!` in the box and a space after it")
 TASK_ID_RE = re.compile(r"^(\d+(?:\.\d+)*)\b")
@@ -393,25 +398,62 @@ def parse_tasks(text: str) -> list[dict]:
     return out
 
 
+def _indent(line: str) -> int:
+    line = line.expandtabs(4)
+    return len(line) - len(line.lstrip())
+
+
+def _fence_close(lines: list[str], at: int, items: list[int]) -> int | None:
+    """The index of the line that closes the fence opened at `lines[at]`; `at` itself when the
+    fence never closes, None when the line opens no fence. `items` holds the indents of the list
+    items open above it.
+
+    Within three spaces `FENCE_RE` decides, the rule `parse_sections` holds. Deeper, or on a list
+    item's own line, the fence belongs to that item: it ends at a bare mark, and a line back at
+    the item's indent before one means it was never closed."""
+    if m := FENCE_RE.match(lines[at]):
+        mark = m.group(1)
+        for i in range(at + 1, len(lines)):
+            m = FENCE_RE.match(lines[i])
+            if m and m.group(1)[0] == mark[0] and len(m.group(1)) >= len(mark):
+                return i
+        return at
+    m = ITEM_FENCE_RE.match(lines[at])
+    if not m:
+        return None
+    mark, indent = m.group("mark"), _indent(lines[at])
+    item = indent if m.group("item") else max((n for n in items if n < indent), default=0)
+    for i in range(at + 1, len(lines)):
+        line = lines[i].strip()
+        if line and _indent(lines[i]) <= item:
+            return at
+        if len(line) >= len(mark) and not line.strip(mark[0]):
+            return i
+    return at
+
+
 def malformed_tasks(text: str) -> list[dict]:
     """The `## Tasks` lines of a spec document that carry a task box the grammar does not
-    read, as `{line, text}` with a 1-based document line. `parse_tasks` skips every one, so each reader that reports work as finished asks this first. A fenced or commented example is
-    not a task."""
+    read, as `{line, text}` with a 1-based document line. `parse_tasks` skips every one, so
+    each reader that reports work as finished asks this first. A commented example is not a
+    task, nor one in a closed fence at any indent; a fence never closed hides nothing."""
     tasks = parse_sections(mask_comments(text), compute_filled=False).get("Tasks")
     if not tasks:
         return []
+    lines, first = tasks["lines"], tasks["lineno"] + 2
     out: list[dict] = []
-    fence: str | None = None
-    for lineno, line in enumerate(tasks["lines"], tasks["lineno"] + 2):
-        m = FENCE_RE.match(line)
-        if m:
-            mark = m.group(1)
-            if fence is None:
-                fence = mark
-            elif mark[0] == fence[0] and len(mark) >= len(fence):
-                fence = None
-        elif fence is None and TASK_BOX_RE.match(line) and not CHECKBOX_RE.match(line):
-            out.append({"line": lineno, "text": line.strip()})
+    items: list[int] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if LIST_ITEM_RE.match(line):
+            items = [n for n in items if n < _indent(line)] + [_indent(line)]
+        close = _fence_close(lines, i, items)
+        if close is not None:
+            i = close
+        elif TASK_BOX_RE.match(line) and not CHECKBOX_RE.match(line):
+            out.append({"line": first + i, "text": line.strip()})
+        i += 1
     return out
 
 

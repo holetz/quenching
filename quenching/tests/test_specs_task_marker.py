@@ -34,6 +34,24 @@ LEGAL = (DONE + "  * [link](x)\n  * [x](https://example.com)\n  1. passo\n  + [a
          "* [link](x)\n- [link](u)\n- [x](u)\n- [x][ref]\n- [1]\n- [xx] nota\n- [!NOTE] nota\n"
          "*[x]* nota\n-- [ ] nota\n\n```\n* [ ] exemplo\n- [] exemplo\n```\n\n<!--\n* [ ] comentado\n-->\n"
          "~~~~\n~~~\n1. [ ] exemplo\n~~~~\n")
+# A closed fence inside a task is an example at any indent, also when a sub-item opens it.
+FENCED = {
+    "4 spaces": "    ```\n    * [ ] ex\n    ```\n",
+    "6 spaces": "      ```sh\n      - [] ex\n      ```\n",
+    "a tab": "\t```\n\t* [ ] ex\n\t```\n",
+    "tilde": "    ~~~\n    * [ ] ex\n    ```\n    * [ ] ex\n    ~~~\n",
+    "longer mark": "    ````\n    ```\n    * [ ] ex\n    ```\n    ````\n",
+    "sub-item": "  - ```\n    * [ ] ex\n    ```\n",
+    "under a sub-item": "  - nota\n    ~~~\n    * [ ] ex\n\n    - [] ex\n    ~~~\n",
+}
+# Never closed, or no fence at all: the line after it is judged.
+UNCLOSED = {
+    "4 spaces": "    ```\n    ex\n",
+    "sub-item": "  - ```\n    ex\n",
+    "a later fence is not its close": "    ```\n    ex\n* [ ] 1.2 b\n- [x] 1.3 c\n    ```\n    ex\n    ```\n",
+    "column 0": "```\nex\n",
+    "inline code": "    ```ex```\n",
+}
 
 
 def with_tasks(body):
@@ -54,6 +72,26 @@ class TheDetection(unittest.TestCase):
 
     def test_lists_links_fences_and_comments_are_legal(self):
         self.assertEqual(malformed_tasks(with_tasks(LEGAL)), [])
+
+    def test_a_closed_fence_inside_a_task_hides_only_its_own_lines(self):
+        for label, fenced in FENCED.items():
+            with self.subTest(label):
+                self.assertEqual(malformed_tasks(with_tasks(DONE + fenced)), [])
+                for real in ("* [ ] 1.2 b", "  - [] 1.2 b"):
+                    found = malformed_tasks(with_tasks(DONE + fenced + real + "\n"))
+                    self.assertEqual([t["text"] for t in found], [real.strip()])
+
+    def test_a_fence_never_closed_hides_nothing(self):
+        for label, opened in UNCLOSED.items():
+            with self.subTest(label):
+                found = malformed_tasks(with_tasks(DONE + opened + "* [ ] 1.2 b\n"))
+                self.assertIn("* [ ] 1.2 b", [t["text"] for t in found])
+                if "later" in label:
+                    self.assertEqual(len(found), 2)
+
+    def test_a_mark_indented_inside_a_column_0_fence_does_not_close_it(self):
+        body = DONE + "```\n    ```\n* [ ] ex\n```\n"
+        self.assertEqual(malformed_tasks(with_tasks(body)), [])
 
     def test_only_the_tasks_section_is_judged(self):
         self.assertEqual(malformed_tasks(SPEC + "\n* [ ] fora\n"), [])
@@ -154,6 +192,14 @@ class TheVerbsThatCallWorkFinished(unittest.TestCase):
             self.assertEqual(code, 0, obj)
             self.assertEqual(obj["promote"]["ok"], accepted)
             self.assertEqual(self.promote(spec)[0] == 0, accepted)
+
+    def test_a_fenced_example_inside_a_task_blocks_no_verb(self):
+        for label, fenced in FENCED.items():
+            with self.subTest(label):
+                spec = self.spec("- [x] 1.1 a\n" + fenced)
+                code, obj = self.next(spec)
+                self.assertEqual((code, obj.get("action")), (0, "promote"), obj)
+                self.assertEqual(self.promote(spec)[0], 0)
 
     def test_a_legal_list_still_completes(self):
         code, obj = self.next(self.spec(LEGAL))
