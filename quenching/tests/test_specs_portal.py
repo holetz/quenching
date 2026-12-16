@@ -950,6 +950,22 @@ class SettingsWrite(PortalCase):
         return self.post("settings", {"key": "shared.ci.enforce", "layer": "project",
                                       "value": "off", **data})
 
+    def test_a_root_that_is_gone_is_refused_and_nothing_lands_above_it(self):
+        above = pathlib.Path(self.tmp, "above")
+        root = above / "gone"
+        root.mkdir(parents=True)
+        portal = portal_mod.Portal(str(root), TOKEN, False, "127.0.0.1", PORT)
+        root.rmdir()
+        data = {"key": "shared.ci.enforce", "layer": "project", "value": "off", "confirm": True}
+        for method, headers, body in (("POST", JSON, json.dumps(data).encode()), ("GET", AUTH, b"")):
+            with self.subTest(method=method):
+                status, _, out = portal.handle(method, "/api/settings", headers, body)
+                self.assertEqual((status, json.loads(out).get("code")),
+                                 (410, "sp-portal-root-missing"))
+                self.assertIn(str(root), json.loads(out)["message"])
+        self.assertEqual(list(above.iterdir()), [])
+        self.assertFalse(self.project.exists())
+
     def test_without_confirm_it_is_a_preview_and_writes_nothing(self):
         status, body = self.set()
         self.assertEqual(status, 200, body)

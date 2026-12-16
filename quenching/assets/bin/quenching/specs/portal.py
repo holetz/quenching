@@ -281,6 +281,10 @@ class Portal:
             return _error(405, "sp-portal-method", "GET or POST only")
         if not self.check_token(headers):
             return _error(401, "sp-portal-token", "a valid token is required on every API call")
+        if not os.path.isdir(self.root):
+            # Every verb would climb from a missing root and act on the folder above it.
+            return _error(410, "sp-portal-root-missing", f"the folder {self.root} is gone: put it "
+                                                         "back, or stop this server")
         route = path[len("/api/"):].strip("/")
         if write:
             ok, why = self.writes_enabled()

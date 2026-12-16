@@ -73,6 +73,7 @@
         on: { click: () => choose(p.name), mousemove: () => { if (active !== i) { active = i; mark(); } } } },
         h("span", { class: "sw-name" }, p.name,
           p.name === ui.current() ? h("span", { class: "sw-chip" }, "aberto") : null,
+          p.missing ? h("span", { class: "sw-chip sw-bad", title: "Não há mais repositório em " + p.path }, "pasta ausente") : null,
           recent.has(p.name) ? h("span", { class: "sw-chip" }, "recente") : null,
           p.compatible === false ? h("span", { class: "sw-chip sw-bad", title: "A parte maior da versão difere da do app; atualize pela página Módulos" },
             "incompatível " + (p.installedVersion || "")) : null),

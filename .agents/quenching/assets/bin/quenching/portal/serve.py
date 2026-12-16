@@ -53,6 +53,13 @@ def _locked(worktree: str) -> bool:
     return os.path.isfile(os.path.join(first[len("gitdir:"):].strip(), "locked"))
 
 
+def _missing(root: str) -> bool:
+    """Whether the registered repository is no longer at its path. The registry only takes main
+    roots, so a folder without `.git` is not the project: acting on it would climb to whatever
+    repository or folder is above."""
+    return not os.path.exists(os.path.join(root, ".git"))
+
+
 class Central:
     """The router over one `Portal` per project; `handle` has `Portal.handle`'s signature."""
 
@@ -131,6 +138,11 @@ class Central:
                 return error(404, "portal-unknown-project", f"no registered project {unquote(name)!r}")
             if not rest.startswith("api/"):
                 return error(404, "sp-portal-not-found", f"no such route: {path}")
+            if _missing(portal.root):
+                return error(410, "portal-project-missing",
+                             f"no git repository at {portal.root} any more: put the folder back, or "
+                             f'run `cq portal remove "{unquote(name)}"` and restart the portal',
+                             path=portal.root)
             if method == "POST" and rest.removeprefix("api/").strip("/") not in OPEN_ROUTES:
                 state = compat.check(portal.root)
                 if state["compatible"] is False:
@@ -165,6 +177,7 @@ class Central:
         trees = self.list_worktrees(root) or [{"path": root, "branch": None, "main": True}]
         return {"name": project["name"], "path": root,
                 "prefix": f"{PREFIX}{quote(project['name'], safe='')}",
+                "missing": _missing(root),
                 **{k: v for k, v in compat.check(root).items() if k != "offer"},
                 "worktrees": [{**{k: w.get(k) for k in ("path", "branch", "main")},
                                "slot": bool(SLOT.search(os.path.basename(w["path"]))),
@@ -242,12 +255,13 @@ class Central:
 
     def rebalance(self) -> None:
         """Open the index of the warm set and release every other one, so memory holds at most N
-        indexes. `warm_n == 0` keeps no policy at all: nothing is opened or released here."""
+        indexes. `warm_n == 0` keeps no policy at all: nothing is opened or released here. A
+        missing project is never opened: the backend kept for its root would be another one's."""
         if not self.warm_n:
             return
         keep = set(self._warm_set())
         for name, portal in list(self.portals.items()):
-            if name in keep:
+            if name in keep and not _missing(portal.root):
                 portal.warm()
             else:
                 portal.cool()
@@ -282,7 +296,8 @@ class Central:
         return None
 
     def _signatures(self) -> dict:
-        return {name: portal.change_token() for name, portal in self.portals.items()}
+        return {name: None if _missing(portal.root) else portal.change_token()
+                for name, portal in self.portals.items()}
 
     @staticmethod
     def _frame(event: str, data: dict) -> bytes:

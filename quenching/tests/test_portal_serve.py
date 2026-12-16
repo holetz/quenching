@@ -46,7 +46,7 @@ class CentralCase(unittest.TestCase):
         self.projects, self.backends = [], {}
         for name, titles in TITLES.items():
             root = self.tmp / name.replace(" ", "-")
-            root.mkdir()
+            (root / ".git").mkdir(parents=True)
             backend = MemoryBackend()
             for title in titles:
                 backend.create_spec("plans", DOC.format(title=title))
@@ -225,6 +225,72 @@ class Compatibility(CentralCase):
         self.assertEqual(self.write("beta b", "capture", {"title": "x", "problem": "y"})[0], 200)
         rows = {p["name"]: p for p in self.call("GET", "/api/projects")[1]["projects"]}
         self.assertIsNone(rows["beta b"]["compatible"])
+
+
+class MissingProject(CentralCase):
+    """A registered folder that is gone is refused: its verbs would act on the folder above."""
+    WRITE = {"key": "shared.ci.enforce", "layer": "project", "value": "required", "confirm": True}
+
+    def setUp(self):
+        super().setUp()
+        self.root = pathlib.Path(self.central.portals["alpha"].root)
+
+    def above(self):
+        return sorted(p.name for p in self.tmp.iterdir())
+
+    def test_a_confirmed_settings_write_never_lands_in_the_folder_above(self):
+        for recreated in (False, True):
+            with self.subTest(recreated=recreated):
+                shutil.rmtree(self.root)
+                if recreated:
+                    self.root.mkdir()
+                before = self.above()
+                status, body = self.call("POST", "/p/alpha/api/settings", JSON, self.WRITE)
+                self.assertEqual(self.above(), before)
+                self.assertEqual((status, body["code"]), (410, "portal-project-missing"), body)
+                self.assertEqual(body["path"], str(self.root))
+                self.assertIn(str(self.root), body["message"])
+                self.assertIn('cq portal remove "alpha"', body["message"])
+                self.root.mkdir(exist_ok=True)
+
+    def test_every_route_is_refused_and_the_other_project_still_answers(self):
+        shutil.rmtree(self.root)
+        for method, route in (("GET", "specs"), ("GET", "settings"), ("GET", "config"),
+                              ("POST", "deploy"), ("POST", "chat"), ("POST", "capture")):
+            with self.subTest(route=route):
+                status, body = self.call(method, f"/p/alpha/api/{route}",
+                                         JSON if method == "POST" else AUTH,
+                                         {} if method == "POST" else None)
+                self.assertEqual((status, body["code"]), (410, "portal-project-missing"), body)
+        self.assertEqual(self.call("GET", self.prefix("beta b") + "/api/specs")[0], 200)
+
+    def test_the_list_marks_it_and_a_folder_put_back_is_served_again(self):
+        def marks():
+            return {p["name"]: p["missing"]
+                    for p in self.call("GET", "/api/projects")[1]["projects"]}
+        self.assertEqual(marks(), {"alpha": False, "beta b": False})
+        away = self.tmp / "away"
+        self.root.rename(away)
+        self.assertEqual(marks(), {"alpha": True, "beta b": False})
+        away.rename(self.root)
+        self.assertEqual(marks(), {"alpha": False, "beta b": False})
+        self.assertEqual(self.call("GET", "/p/alpha/api/specs")[0], 200)
+
+    def test_warming_and_events_never_open_the_backend_of_a_missing_project(self):
+        shutil.rmtree(self.root)
+        opened = []
+        real = portal_mod.open_backend
+
+        def spy(root):
+            opened.append(root)
+            return real(root)
+        self.central.warm_n = 2
+        with mock.patch.object(portal_mod, "open_backend", spy), \
+                mock.patch.object(self.central, "recent", return_value=[]):
+            self.central.rebalance()
+            signatures = self.central._signatures()
+        self.assertEqual(set(opened), {self.central.portals["beta b"].root})
+        self.assertIsNone(signatures["alpha"])
 
 
 class Chat(CentralCase):
