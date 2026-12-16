@@ -36,7 +36,9 @@ model you picked in the chat. A model outside the table, or one known only from 
 cost: its id does not tell the speed, the region or the gateway's rate, and the number could be too low.
 
 The size and the cost count the last reply, reasoning included, because the next message sends it back.
-After a model switch the band reads "cache reset" and shows no cost until the new model replies.
+After a model switch the band reads "cache reset" and shows no cost until the new model replies, even
+when the old one was still answering: that reply is the old model's. A reply whose start the plugin did
+not see (it loaded halfway) has no known model, so it shows no cost and is never auto-compacted.
 
 ## Auto-compaction (opt-in)
 

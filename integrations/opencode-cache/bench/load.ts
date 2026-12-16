@@ -23,6 +23,7 @@ const check = (ok: boolean, message: string) => { if (!ok) failures.push(message
 
 const LATENCY = 60
 const calls: string[] = []
+let configured: { key: string; value: number }[] = []
 cq.setReadRunner(async (_launch, args) => {
   calls.push(args.join(" "))
   await new Promise((done) => setTimeout(done, LATENCY))
@@ -34,7 +35,7 @@ cq.setReadRunner(async (_launch, args) => {
     return { code: 0, stdout: JSON.stringify({ ok: true, locator: "quenching:specs/1/h.md", prompt: "Read the handoff" }), stderr: "" }
   }
   if (args[0] === "components") return { code: 0, stdout: JSON.stringify({ pricing: { sourceDate: "2026-11-01" }, rows: [{ model: "claude-opus-5-5", role: "main", requests: 3, hitRate: 0.9, cacheWrite: 1000, usd: 1.5 }] }), stderr: "" }
-  return { code: 0, stdout: JSON.stringify({ values: [] }), stderr: "" }
+  return { code: 0, stdout: JSON.stringify({ values: configured }), stderr: "" }
 })
 
 // ── o host falso ─────────────────────────────────────────────────────────────
@@ -139,10 +140,12 @@ async function host(model: unknown, kept = new Map<string, unknown>()) {
   const pending: unknown[] = []
   let ring: (() => void) | undefined
   let changed = 0
+  const heard: string[] = []
   const stop = await plugin.setup({
     ...ctx,
     model,
-    rpc: { register: async (_c: unknown, impl: typeof rpc) => { Object.assign(rpc, impl); return { events: { emit: async (name: string) => { if (name === "changed") changed += 1 } } } } },
+    session: { ...ctx.session, compact: async () => { heard.push("compact") } },
+    rpc: { register: async (_c: unknown, impl: typeof rpc) => { Object.assign(rpc, impl); return { events: { emit: async (name: string) => { if (name === "changed") changed += 1; else heard.push(name) } } } } },
     storage: { get: async (key: string) => kept.get(key), set: async (key: string, value: unknown) => { kept.set(key, structuredClone(value)) } },
     event: { subscribe: (options?: { signal?: AbortSignal }) => ({ async *[Symbol.asyncIterator]() {
       while (!options?.signal?.aborted) {
@@ -153,7 +156,7 @@ async function host(model: unknown, kept = new Map<string, unknown>()) {
   } as never)
   const send = (type: string, data: object) => { pending.push({ type, data }); ring?.() }
   return {
-    send, kept, rpc, stop: stop as () => void, changes: () => changed,
+    send, kept, rpc, heard, stop: stop as () => void, changes: () => changed,
     step: async (id: string, size = 50_000, native?: unknown, providerID = "fake") => {
       send("session.step.started", { sessionID: "ses_w", model: { id, providerID, variant: "default" } })
       await pause(5)
@@ -336,7 +339,8 @@ const hides = (band: { text: string; short: string }, message: string) =>
   const picked = { id: "claude-opus-5-5", providerID: "fake" }
   const h = await host({ list })
   h.send("session.model.selected", { sessionID: "ses_w", model: picked })
-  h.send("session.step.ended", { sessionID: "ses_w", tokens: reply })
+  h.send("session.step.started", { sessionID: "ses_w", assistantMessageID: "msg_1", model: picked })
+  h.send("session.step.ended", { sessionID: "ses_w", assistantMessageID: "msg_1", tokens: reply })
   await pause()
   // 100K lidos a $0.20 + 200K escritos a $8 por milhão
   check((await h.band()).text.includes("$1.62") && (await h.band()).text.includes("300K / 1M"), `a resposta e o raciocínio entram no custo: ${(await h.band()).text}`)
@@ -367,6 +371,96 @@ const hides = (band: { text: string; short: string }, message: string) =>
   await other.step("gpt-5", 150_000, undefined, "openai")
   check((await other.band()).text === "ℹ️ 150K", `o passo em outro modelo não usa a contagem nem o preço do escolhido: ${(await other.band()).text}`)
   other.stop()
+}
+
+// ── 6c. a troca de modelo que chega no meio de uma resposta ───────────────────
+
+// O OpenCode publica a escolha na hora e só a usa na próxima chamada: a resposta em curso termina no
+// modelo antigo. O relógio é falso: os timers longos do plugin ficam guardados e disparam em ordem.
+{
+  const A = { id: "claude-opus-5-5", providerID: "fake" }
+  const C = { id: "claude-fable-5-2", providerID: "fake" } // caro o bastante para o aviso de expiração disparar
+  const list = async () => listed({ [A.id]: { context: 1_000_000 }, [C.id]: { context: 1_000_000 } })
+  const tokens = { input: 0, output: 10_000, reasoning: 0, cache: { read: 0, write: 140_000 } }
+  const native = { usage: { cache_creation: { ephemeral_1h_input_tokens: 140_000 } } }
+  const sessionID = "ses_w"
+  type Host = Awaited<ReturnType<typeof host>>
+  const pick = (h: Host, model: object) => h.send("session.model.selected", { sessionID, model })
+  const start = (h: Host, assistantMessageID: string, model: object) => h.send("session.step.started", { sessionID, assistantMessageID, model })
+  const end = (h: Host, assistantMessageID: string) => h.send("session.step.ended", { sessionID, assistantMessageID, tokens, native })
+
+  /** Os eventos, a banda logo depois deles e o que o plugin disse ou fez em 61 minutos. */
+  const play = async (events: (h: Host) => void, kept?: Map<string, unknown>) => {
+    const [now, set, clear] = [Date.now, globalThis.setTimeout, globalThis.clearTimeout]
+    const long = new Map<unknown, { at: number; run: () => void }>()
+    let offset = 0
+    Date.now = () => now() + offset
+    globalThis.setTimeout = ((run: () => void, ms = 0) => {
+      if (ms <= 60_000) return set(run, ms)
+      const token = { unref: () => token }
+      long.set(token, { at: Date.now() + ms, run })
+      return token
+    }) as never
+    globalThis.clearTimeout = ((token: unknown) => { if (!long.delete(token)) clear(token as never) }) as never
+    configured = [{ key: "shared.cache.autoCompactMinutes", value: 5 }]
+    const h = await host({ list }, kept)
+    try {
+      await h.band()
+      events(h)
+      await pause()
+      const { text } = await h.band()
+      const until = Date.now() + 61 * 60_000
+      for (;;) {
+        const due = [...long].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0]
+        if (!due) break
+        long.delete(due[0])
+        offset += Math.max(0, due[1].at - Date.now())
+        due[1].run()
+        await pause()
+      }
+      return { text, heard: h.heard.join(" "), kept: h.kept }
+    } finally {
+      h.stop()
+      configured = []
+      Date.now = now
+      globalThis.setTimeout = set
+      globalThis.clearTimeout = clear
+    }
+  }
+  const says = (seen: { text: string; heard: string }) => JSON.stringify([seen.text, seen.heard])
+
+  const plain = await play((h) => { pick(h, A); start(h, "msg_1", A); end(h, "msg_1") })
+  check(/\$/.test(plain.text) && plain.heard === "compacting compact expired", `sem troca, há custo, compactação e aviso: ${says(plain)}`)
+
+  const changed: [string, (h: Host) => void][] = [
+    ["primeira resposta", (h) => { pick(h, A); start(h, "msg_1", A); pick(h, C); end(h, "msg_1") }],
+    ["segunda resposta", (h) => { pick(h, A); start(h, "msg_1", A); end(h, "msg_1"); start(h, "msg_2", A); pick(h, C); end(h, "msg_2") }],
+    ["modelo antigo nunca escolhido", (h) => { start(h, "msg_1", A); pick(h, C); end(h, "msg_1") }],
+  ]
+  for (const [name, events] of changed) {
+    const seen = await play(events)
+    check(!/\$/.test(seen.text), `troca no meio (${name}): sem o preço do novo sobre o cache do antigo: ${says(seen)}`)
+    check(/reset/.test(seen.text) && seen.text.includes("150K"), `troca no meio (${name}): a banda diz que o cache não é do novo: ${says(seen)}`)
+    check(!seen.heard.includes("expired"), `troca no meio (${name}): nenhum aviso de expiração: ${says(seen)}`)
+    check(!seen.heard.includes("compact"), `troca no meio (${name}): nenhuma compactação: ${says(seen)}`)
+  }
+
+  const next = await play((h) => { pick(h, A); start(h, "msg_1", A); pick(h, C); end(h, "msg_1"); start(h, "msg_2", C); end(h, "msg_2") })
+  check(/\$/.test(next.text) && next.heard === "compacting compact expired", `a resposta do novo modelo traz tudo de volta: ${says(next)}`)
+  const back = await play((h) => { pick(h, A); start(h, "msg_1", A); pick(h, C); pick(h, A); end(h, "msg_1") })
+  check(back.text === plain.text && back.heard === plain.heard, `trocar e voltar durante a resposta não muda nada: ${says(back)}`)
+
+  // o início não visto (plugin carregado no meio, ou de outra mensagem) não diz de quem é a resposta
+  for (const [name, events] of [
+    ["sem início", (h: Host) => { pick(h, A); end(h, "msg_1") }],
+    ["início de outra mensagem", (h: Host) => { pick(h, A); start(h, "msg_0", A); end(h, "msg_1") }],
+  ] as const) {
+    const seen = await play(events)
+    check(!/\$/.test(seen.text), `${name}: sem preço: ${says(seen)}`)
+    check(!seen.heard.includes("compact"), `${name}: sem compactação: ${says(seen)}`)
+    const again = await play((h) => pick(h, A), seen.kept)
+    check(!/\$/.test(again.text) && !again.heard.includes("compact"), `${name}: igual depois de reiniciar: ${says(again)}`)
+  }
 }
 
 // ── 7. o fim ─────────────────────────────────────────────────────────────────
