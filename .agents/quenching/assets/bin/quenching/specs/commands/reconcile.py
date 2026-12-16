@@ -155,6 +155,10 @@ def _release_terminal_claims(backend, root: str, remote: str, write: bool,
     return {"available": True, "scope": store.scope, "released": rows}
 
 
+def _why(*parts: str) -> str:
+    return "; ".join(p for p in parts if p)
+
+
 def cmd_reconcile(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
@@ -172,7 +176,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     # Whether an unreadable record's work merged is unknown: a row, never a silent skip.
     rows = [{"id": info["id"], "title": info["frontmatter"].get("title") or "",
              "work": record_of(info, "branch").get("work"), "reason": reason,
-             "action": "needs-human", "why": reason}
+             "action": "needs-human", "why": _why(reason, promote.tasks_exit(info, backend, root))}
             for info in infos.values() if info and (reason := unreadable_evidence(info))]
     undecided = len(rows)
     contradicted = 0
@@ -185,14 +189,17 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                 rows.append({"id": info["id"], "title": info["frontmatter"].get("title") or "",
                              "work": record_of(info, "branch").get("work"), "reason": reason,
                              "action": "needs-human",
-                             "why": f"{reason}; {promote.merge_exit(info, remote)}"})
+                             "why": _why(reason, promote.merge_exit(
+                                 info, remote, promote.tasks_exit(info, backend, root)))})
             continue
         fm = info["frontmatter"]
         row = {"id": info["id"], "title": fm.get("title") or "",
                "work": fm["branch"]["work"], "reason": reason,
                "action": "would-archive", "why": ""}
         if section_state(info["sections"], "Outcome") != "filled":
-            row.update(action="needs-human", why="merged but ## Outcome is not written")
+            row.update(action="needs-human",
+                       why=_why("merged but ## Outcome is not written",
+                                promote.tasks_exit(info, backend, root)))
         elif args.write:
             close_args = argparse.Namespace(json=True, spec=info["id"], to="archive",
                                             outcome="done", force=False, dry_run=False,
@@ -208,7 +215,10 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                 row["action"] = "archived"
                 row["slot"] = _release_slot(root, fm["branch"], remote)
             else:
-                row.update(action="needs-human", why=result["message"])
+                refusal = ("merged" if result.get("code") == "sp-open-tasks"  # it offers `--force`
+                           else result["message"])
+                row.update(action="needs-human",
+                           why=_why(refusal, promote.tasks_exit(info, backend, root)))
         rows.append(row)
     leases = _release_terminal_claims(
         backend, root, remote, bool(args.write),

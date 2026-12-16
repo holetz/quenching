@@ -41,14 +41,43 @@ def merge_strategy(info: dict) -> str:
 SELF_EVIDENT = ("merge-commit", "fast-forward", "rebase")
 
 
-def merge_exit(info: dict, remote: str = "origin") -> str:
+def merge_exit(info: dict, remote: str = "origin", tasks: str = "") -> str:
     """The ways out of a `merge` record the git contradicts: the record is write-once, so a merge
-    the git cannot recognise closes only on a person's word."""
+    the git cannot recognise closes only on a person's word. `tasks` is `tasks_exit`: with work
+    still open, that comes first and `--force` is not offered."""
     base = record_of(info, "branch").get("base")
+    if tasks:
+        return (f"{tasks}: it archives once the merge is in {remote}/{base} (`git fetch {remote} "
+                f"{base}` when that copy is stale) and otherwise names the next step; given up: "
+                f"`cq specs promote {info['id']} --to archive --outcome abandoned`")
     return (f"not merged yet: merge it, then run `cq specs reconcile --write`; already merged: run "
             f"`git fetch {remote} {base}` and retry, and if it is still refused a person who "
             f"confirmed the merge closes it with `cq specs promote {info['id']} --to archive "
             f"--outcome done --force`")
+
+
+def open_tasks(info: dict, backend, root: str) -> tuple[list[dict], int]:
+    """`(open, total)`: what `done` still waits for. A composite's spec items are never ticked:
+    what is open is what the members have not finished, beside its own ordinary tasks."""
+    still = [t for t in info["tasks"] if not t["checked"]]
+    ids = [i["spec"] for i in parse_items(info) if i["spec"]]
+    if ids:
+        members, unreadable = read_members(backend, ids, root)
+        still += [{"id": i["label"], "text": f"{i['label']} {i['title']}", "state": i["status"]}
+                  for i in open_items(info, members, pr_states(members, root), unreadable)]
+    return still, len(info["tasks"]) + len(ids)
+
+
+def tasks_exit(info: dict, backend, root: str) -> str:
+    """How many tasks of a spec `reconcile` refused are open and how each closes, or "". It never
+    offers `--force`: that would archive as done what nobody finished."""
+    still, total = open_tasks(info, backend, root)
+    if not still:
+        return ""
+    task = f"cq specs task {info['id']}"
+    return (f"{len(still)} of {total} tasks still open: check each finished one (`{task} --check "
+            f"<task>`) or descope it (`{task} --descope <task> --reason <why>`), then run "
+            f"`cq specs reconcile --write`")
 
 
 def _landed(git, merge: dict, work_tip: str, base_ref: str) -> bool:
@@ -250,28 +279,18 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
         # `task --descope` deliberately closes its box as `[x] … — descoped: …` and writes
         # the reason into `## Outcome`; it is therefore a truthful closed task here, unlike
         # `[!]`, which remains open and still refuses a `done` archive.
-        open_tasks = [t for t in info["tasks"] if not t["checked"]]
-        ids = [i["spec"] for i in parse_items(info) if i["spec"]]
-        total_items = len(info["tasks"]) + len(ids)
-        if ids:
-            # A composite's spec items are never ticked: what is open is what the members have
-            # not finished. Ordinary tasks in the same document stay in the count.
-            members, unreadable = read_members(backend, ids, root)
-            open_tasks += [{"id": i["label"], "text": f"{i['label']} {i['title']}",
-                            "state": i["status"]}
-                           for i in open_items(info, members, pr_states(members, root),
-                                               unreadable)]
-        if outcome == "done" and open_tasks and not args.force:
+        still, total_items = open_tasks(info, backend, root)
+        if outcome == "done" and still and not args.force:
             out.emit(args.json,
                      {"ok": False, "code": "sp-open-tasks", "id": info["id"],
-                      "open": len(open_tasks), "total": total_items,
+                      "open": len(still), "total": total_items,
                       "openTasks": [{"id": t["id"], "text": t["text"], "state": t["state"]}
-                                    for t in open_tasks],
-                      "message": f"{len(open_tasks)} of {total_items} tasks still open — "
+                                    for t in still],
+                      "message": f"{len(still)} of {total_items} tasks still open — "
                              f"pass --force, or --outcome abandoned"},
-                     f"refused: {len(open_tasks)} of {total_items} tasks still open in "
+                     f"refused: {len(still)} of {total_items} tasks still open in "
                      f"'{info['id']}'\n" +
-                     "\n".join(f"  [{t['state']}] {t['text'][:70]}" for t in open_tasks[:8]) +
+                     "\n".join(f"  [{t['state']}] {t['text'][:70]}" for t in still[:8]) +
                      "\n  pass --force to archive anyway, or --outcome abandoned")
             return 2
 

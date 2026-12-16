@@ -323,6 +323,42 @@ class MergeRecord(unittest.TestCase):
                 self.assertEqual((0, None) if merged else (1, "held"),
                                  (code, payload.get("reason")), payload)
 
+    def refusal_with_open_tasks(self, spec_id, total=3, still=2):
+        """The `why` of a refused spec once `still` of its `total` tasks are open."""
+        phase, text = self.backend.docs[spec_id]
+        boxes = "".join(f"- [{'x' if n >= still else ' '}] 1.{n + 1} T{n}\n" for n in range(total))
+        self.backend.docs[spec_id] = (phase, text.replace("- [x] 1.1 Done\n", boxes))
+        rows = self.reconcile()
+        self.assertEqual([(spec_id, "needs-human")], [(r["id"], r["action"]) for r in rows])
+        self.assertEqual("plans", self.phase(spec_id))
+        why = rows[0]["why"]
+        self.assertIn(f"{still} of {total} tasks still open", why)
+        self.assertNotIn("--force", why)
+        for step in (f"cq specs task {spec_id} --check", f"cq specs task {spec_id} --descope",
+                     "cq specs reconcile --write"):
+            self.assertIn(step, why)
+        return why
+
+    def close_tasks(self, spec_id):
+        phase, text = self.backend.docs[spec_id]
+        self.backend.docs[spec_id] = (phase, text.replace("- [ ]", "- [x]"))
+
+    def test_a_contradicted_record_with_open_tasks_never_suggests_force(self):
+        spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+        why = self.refusal_with_open_tasks(spec_id)
+        self.assertIn(f"cq specs promote {spec_id} --to archive --outcome abandoned", why)
+        self.close_tasks(spec_id)
+        self.assert_refused(spec_id)
+        self.merge("merge-commit")
+        self.assert_archives(spec_id)
+
+    def test_a_merged_spec_with_open_tasks_never_suggests_force(self):
+        self.merge("merge-commit")
+        spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+        self.refusal_with_open_tasks(spec_id)
+        self.close_tasks(spec_id)
+        self.assert_archives(spec_id)
+
 
 if __name__ == "__main__":
     unittest.main()
