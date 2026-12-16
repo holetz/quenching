@@ -71,13 +71,13 @@ short of the merge — they no longer share one writer or one run: the distillat
 `/quenching-specs conclude`'s own, made in the same run as the archive move; `merge:` and `pr:` are
 made later, by whichever of `/quenching-git merge` / `/quenching-git pr-create` the human runs next,
 onto the spec that command's own invocation names. All three still land only onto the spec being
-touched, and none of them after the merge:
+touched:
 
 | Append | Written by | Why it cannot be written earlier |
 | --- | --- | --- |
 | the distillation's one line per minted doc, appended to `## Outcome` | `conclude`, same run as the archive move | `## Outcome` is drafted at the archive gate, before the distillation pass knows what it minted; the paths do not exist until the harvest runs |
 | `pr: {number, url, date}`, when a PR was opened | `git:pr:create`, a later, separate run | the number does not exist until `gh pr create` returns, which is after the archive move by construction. It is not `merge.pr` restated: the PR route stops at the open PR, so `merge` is not stamped until a later merge decision and this is the spec's only record of the PR — the fact would otherwise have no home anywhere |
-| `merge: {strategy, subject, pr}` | `git:merge`, a later, separate run | the subject names a merge commit that does not exist yet, and — when a PR came first — `pr` names a pull request that does not exist until it is opened; stamping any of it *after* the merge would mean a write on the base branch, the exact thing the merge-last ordering exists to prevent |
+| `merge: {strategy, subject, pr}` | `git:merge`, a later, separate run | the subject names a merge commit that does not exist yet, and — when a PR came first — `pr` names a pull request that does not exist until it is opened; it is stamped after the merge is confirmed, in the spec store and never on the base |
 
 The shape of the test is what generalizes, not the count: an append is permitted only when the
 fact is **unavailable at promote time and unwritable anywhere else** — not that it lands in the
