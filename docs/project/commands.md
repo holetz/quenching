@@ -76,7 +76,7 @@ commands share is explained in [The spec lifecycle](../documentation/spec-lifecy
 | `/quenching-specs create` | ONE spec, ONE call, ONE closing screen — a sentence becomes `## Problem` and `summary:`; a plan file becomes every section it actually supports. |
 | `/quenching-specs develop` | Compose + refine in one pass: takes the spec to a closed ready set, argues with it, ends at the approval close. Records `refined:`; never edits code. |
 | `/quenching-specs execute` | Builds `## Tasks` one verified commit at a time — clean tree, inline worktree cut from the base, `verify:` under the spec's policy, code and tick in ONE commit. |
-| `/quenching-specs conclude` | Closes a spec out, **merging last**: branch review, emergent `/docs/`, archive (`outcome:`), distillation, `merge:` stamp — then the merge, and nothing after it. |
+| `/quenching-specs conclude` | Closes a spec out, **merging last**: branch review, emergent `/docs/`, distillation — then the merge, its `merge:` stamp and the archive (`outcome:`). |
 | `/quenching-specs improve` | Typed only. Maps relevant improvement opportunities with evidence, settles the owner's decisions, and turns the approved plan into an epic of member specs. |
 | `/quenching-specs orchestrate` | Launches the `orchestrator` agent over an epic or a list of specs: waves, at most 3 workers, accepted only on a verifier PASS. |
 | `/quenching-specs handoff` | Compacts the current conversation into a handoff stored beside its spec on the `quenching` branch, and closes with the next session's opening prompt. |

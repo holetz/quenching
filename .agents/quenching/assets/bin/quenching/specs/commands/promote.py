@@ -1,6 +1,7 @@
 """`promote` — the one remaining transition, `plans/` -> `archive/`."""
 from __future__ import annotations
 
+import re
 import subprocess
 
 from quenching.specs.backends import open_backend
@@ -14,10 +15,11 @@ from quenching.specs.commands.epic import pr_states
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import open_items, parse_items
 from quenching.specs.parse.fields import set_frontmatter_key
-from quenching.specs.parse.records import sweep_owed, unreadable_evidence, unreadable_reason
+from quenching.specs.parse.records import (record_of, sweep_owed, unreadable_evidence,
+                                           unreadable_reason)
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import duplicate_headings, gate_report, section_state
-from quenching.specs.schema import OUTCOMES, canonical_headings
+from quenching.specs.schema import OUTCOMES, RECORD_NONE_RE, canonical_headings
 
 
 def isolated(info: dict) -> bool:
@@ -29,10 +31,62 @@ def isolated(info: dict) -> bool:
     return bool(work) and work != str(rec.get("base") or "").strip()
 
 
+def merge_strategy(info: dict) -> str:
+    """The strategy the `merge` record names, empty when there is no such record."""
+    return str(record_of(info, "merge").get("strategy") or "").strip().lower()
+
+
+# What each of these leaves in the base is checkable without a recorded subject: the tip itself, or
+# its patches. A squash, or a strategy no list knows, may leave nothing to look for.
+SELF_EVIDENT = ("merge-commit", "fast-forward", "rebase")
+
+
+def merge_exit(info: dict, remote: str = "origin") -> str:
+    """The ways out of a `merge` record the git contradicts: the record is write-once, so a merge
+    the git cannot recognise closes only on a person's word."""
+    base = record_of(info, "branch").get("base")
+    return (f"not merged yet: merge it, then run `cq specs reconcile --write`; already merged: run "
+            f"`git fetch {remote} {base}` and retry, and if it is still refused a person who "
+            f"confirmed the merge closes it with `cq specs promote {info['id']} --to archive "
+            f"--outcome done --force`")
+
+
+def _landed(git, merge: dict, work_tip: str, base_ref: str) -> bool:
+    """Whether `base_ref` shows the recorded merge of a tip it does not contain: the commit of an
+    older `{strategy, commit}` record, a commit with the recorded subject (a provider's ` (#n)`
+    aside), or a patch-equivalent of every commit of the work. A git that fails denies nothing."""
+    commit = str(merge.get("commit") or "").strip()
+    if re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
+        found = git("merge-base", "--is-ancestor", commit, base_ref)
+        if found is not None and found.returncode == 0:
+            return True
+    subject = _recorded_subject(merge)
+    if subject:
+        log = git("log", "--format=%s", f"{work_tip}..{base_ref}")
+        if log is not None and log.returncode == 0 and any(
+                subject in (line, re.sub(r" \(#\d+\)$", "", line))
+                for line in log.stdout.splitlines()):
+            return True
+    cherry = git("cherry", base_ref, work_tip)
+    if cherry is None or cherry.returncode != 0:
+        return True  # the git did not answer, so it contradicts nothing
+    marks = cherry.stdout.splitlines()
+    return bool(marks) and all(mark.startswith("-") for mark in marks)
+
+
+def _recorded_subject(merge: dict) -> str:
+    """The subject that names a merge commit, empty when absent or an explicit none."""
+    subject = str(merge.get("subject") or "").strip()
+    return "" if RECORD_NONE_RE.match(subject) else subject
+
+
 def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool = True,
                    ask_pr: bool = True) -> tuple[bool, str]:
     """The store is the quenching ref: an archive is visible at once while its PR can still stall.
-    `fetch=False` and `ask_pr=False` keep the answer offline, for a caller that already fetched."""
+    `fetch=False` and `ask_pr=False` keep the answer offline, for a caller that already fetched.
+
+    A `merge` record answers unless the git contradicts it (spec 2535): it may have been stamped by
+    a run that stopped before the merge. Where the git cannot tell, the record stands."""
     unreadable = unreadable_evidence(info)
     if unreadable:
         return False, unreadable
@@ -41,9 +95,7 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
     rec = info["frontmatter"]["branch"]
     work = str(rec["work"]).strip()
     base = str(rec.get("base") or "").strip()
-    merge = info["frontmatter"].get("merge")
-    if isinstance(merge, dict) and str(merge.get("strategy") or "").strip():
-        return True, "merge record"
+    merge, strategy = record_of(info, "merge"), merge_strategy(info)
 
     def git(*args):
         try:
@@ -60,6 +112,8 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
         if resolved is not None and resolved.returncode == 0:
             work_tip, work_ref = resolved.stdout.strip(), ref
             break
+    if strategy and not work_tip:
+        return True, "merge record"
     unmoved = False
     if work_ref == f"refs/heads/{work}":
         # A branch just cut, or one that only fast-forwarded, is an ancestor of the base like a
@@ -67,21 +121,34 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
         # reclaim's own rule. A remote-only ref was pushed, so it is judged by ancestry alone.
         from quenching.git.slots import has_own_work
         unmoved = not has_own_work(root, work)
-    base_ref = None
+    base_refs = []
     for ref in (f"refs/remotes/{remote}/{base}", f"refs/heads/{base}"):
         resolved = git("rev-parse", "--verify", f"{ref}^{{commit}}")
         if resolved is not None and resolved.returncode == 0:
-            base_ref = ref
-            break
-    if work_tip and base_ref and not unmoved:
+            base_refs.append(ref)
+    if strategy:
+        # The local base counts here: a local merge is recorded before its push.
+        for ref in base_refs:
+            ancestor = git("merge-base", "--is-ancestor", work_tip, ref)
+            if ancestor is None or ancestor.returncode != 1 or _landed(git, merge, work_tip, ref):
+                return True, "merge record"
+        if not base_refs:
+            return True, "merge record"
+    base_ref = base_refs[0] if base_refs else None
+    if work_tip and base_ref and not unmoved and not strategy:
         ancestor = git("merge-base", "--is-ancestor", work_tip, base_ref)
         if ancestor is not None and ancestor.returncode == 0:
             return True, f"work ref is in {base_ref}"
     number = epic.pr_number(info) if ask_pr else None
-    if number:
-        pr = epic._pr_view(info, epic._provider(root), root, 15)
-        if pr and pr[0] == "MERGED":
-            return True, f"PR #{number} merged"
+    pr = epic._pr_view(info, epic._provider(root), root, 15) if number else None
+    if pr and pr[0] == "MERGED":
+        return True, f"PR #{number} merged"
+    if strategy:
+        if (strategy not in SELF_EVIDENT and not pr
+                and not (_recorded_subject(merge) or merge.get("commit"))):
+            return True, "merge record"
+        return False, (f"the `merge` record says `{strategy}`, but {work} has commits that are not "
+                       f"in {remote}/{base} and nothing there shows that merge")
     if unmoved:
         return False, f"{work} has no commits of its own and no merged PR is recorded"
     return False, f"{work} is not in {remote}/{base} and no merged PR is recorded"
@@ -220,12 +287,16 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
             return 2
 
         if outcome == "done":
-            merged, reason = merge_evidence(info, root)
-            if not merged:
+            remote = getattr(args, "remote", None) or "origin"
+            merged, reason = merge_evidence(info, root, remote)
+            recorded = bool(merge_strategy(info))
+            if not merged and not (recorded and args.force):
                 branch = info["frontmatter"]["branch"]
+                step = (merge_exit(info, remote) if recorded else
+                        "write ## Outcome, open the PR, and archive after the merge "
+                        "(cq specs reconcile)")
                 message = (f"cannot archive '{info['id']}' as done before its work is merged — "
-                           f"{reason}; write ## Outcome, open the PR, and archive after the "
-                           "merge (cq specs reconcile)")
+                           f"{reason}; {step}")
                 out.emit(args.json,
                          {"ok": False, "code": "sp-not-merged", "id": info["id"],
                           "work": branch.get("work"), "base": branch.get("base"),

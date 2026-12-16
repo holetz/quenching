@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 4803097e50325ca4b092c2ac816aeae157163dd3cdd7ae66a3ea27b423703420 -->
+<!-- source_sha256: 4116c49679da25f58550b06c225142d857708b50e2fbcb0e1335d0abc79c03ba -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -112,8 +112,8 @@
 <!-- explicit glossary abbr fallback: Lease (standards/workflows/spec-claims.md) -->
 *[Measured surface]: the declared set of source roots a verification gate actually measures, with an unmeasured shipped root reported as drift rather than hidden behind an honest percentage.
 *[measured surface]: the declared set of source roots a verification gate actually measures, with an unmeasured shipped root reported as drift rather than hidden behind an honest percentage.
-*[Merge record]: the merge: {strategy, subject, pr} frontmatter entry stamped by /quenching-specs conclude, write-once, on the work branch before the merge — which is what makes the merge that command's last action and leaves nothing to be committed to the base after it.
-*[merge record]: the merge: {strategy, subject, pr} frontmatter entry stamped by /quenching-specs conclude, write-once, on the work branch before the merge — which is what makes the merge that command's last action and leaves nothing to be committed to the base after it.
+*[Merge record]: the merge: {strategy, subject, pr} frontmatter entry stamped by /quenching-git merge, write-once, after the merge is confirmed, in the spec store. It proves the merge only while the git does not contradict it.
+*[merge record]: the merge: {strategy, subject, pr} frontmatter entry stamped by /quenching-git merge, write-once, after the merge is confirmed, in the spec store. It proves the merge only while the git does not contradict it.
 *[Module]: the unit of assets/modules.json that cq deploy --modules installs: one vertical or one front, named with the quenching- prefix; core is specs,git,knowledge,components.
 *[module]: the unit of assets/modules.json that cq deploy --modules installs: one vertical or one front, named with the quenching- prefix; core is specs,git,knowledge,components.
 *[Mold]: the fixed shape (frontmatter keys and sections) a kind of file is minted from; shared molds keep several fronts consistent.

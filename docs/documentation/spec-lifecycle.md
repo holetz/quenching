@@ -65,11 +65,10 @@ does not.
 
 ## Why the merge is last
 
-Version 4.2.0 states the invariant that reordered the close: **nothing is written after the
-thing it describes.** The branch review, the durable knowledge, the archive, the distillation
-and the `merge:` stamp all land on the work branch — and only then does the merge happen, so
-one merge carries the spec's entire footprint and nothing is ever committed to the base after
-it. The task→commit anchor is the commit's *subject*, known before the commit exists, which is
+Version 4.2.0 states the invariant that reordered the close: **nothing is committed to the
+base after the merge.** The branch review, the durable knowledge and the distillation land on the
+work branch, and only then does the merge happen, so one merge carries the spec's entire footprint.
+The `merge:` stamp and the archive follow the confirmed merge, in the spec store. The task→commit anchor is the commit's *subject*, known before the commit exists, which is
 what lets each task's box tick land in the same commit as its code — and lets the record
 survive a rebase, since a subject outlives a rewritten sha.
 
@@ -93,8 +92,8 @@ is why the operating model calls the fronts mutually feeding.
       `cq specs` is the only door (uniform `--json`, exit `0`/`1`/`2`).
     - Records = human judgments (`priority refined approved branch reviewed merge outcome`);
       `ready` is derived, never written.
-    - Order at close: review → distill into `/docs/standards/` → archive → `merge:`
-      stamp → merge LAST; nothing lands on base afterwards.
+    - Order at close: review → distill into `/docs/standards/` → merge → `merge:`
+      stamp → archive; nothing lands on base after the merge.
     - Ranked front: `cq specs next --front --table`.
 
 **Next:** run one for real — [Drive a spec from idea to merge](../how-to/drive-a-spec.md).

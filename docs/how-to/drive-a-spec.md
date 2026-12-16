@@ -78,13 +78,14 @@ detour. The command stops at the last commit — closing is a different decision
 
 ## 4. Close — `/quenching-specs conclude`
 
-Closing is where the plugin is most opinionated: **nothing is written after the thing it
-describes, so the merge is last.** On the work branch, in order: the whole-branch review
+Closing is where the plugin is most opinionated: **nothing is committed to the
+base after the merge.** On the work branch, in order: the whole-branch review
 (`reviewed:`), the durable knowledge the work earned — written into `/docs/standards/`,
 honestly authority-graded — the archive with `outcome: done` (open boxes refuse unless forced)
-or `abandoned` (always allowed), one distillation pass, any release obligations your standards
-attach to the merge, and the `merge: {strategy, subject, pr}` stamp. Only then the merge
-itself, by the route you chose: local, or a pull request. Nothing lands on the base after it.
+or `abandoned` (always allowed), one distillation pass, and any release obligations your standards
+attach to the merge. Only then the merge itself, by the route you chose: local, or a pull
+request. The `merge: {strategy, subject, pr}` stamp follows it, in the spec store: nothing lands on
+the base after the merge.
 
 !!! success "You should end with"
     - the spec archived on the `quenching` branch with `outcome: done`, its card closed;

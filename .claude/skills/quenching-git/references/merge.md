@@ -62,7 +62,7 @@ merge command exits 0, or the run has stopped on its failure.
 ```text
 specs_write(verb="record", spec=<id>, name="merge", fields={"strategy": "<strategy>", "subject": "<the merge commit's subject, or 'none — <why>' under fast-forward/rebase>"})
 ```
-Write-once — a record already present is read, never overwritten. No ID → nothing to stamp.
+Only after step 3 exited 0. Write-once — a record already present is read, never overwritten. No ID → nothing to stamp.
 A local merge is not a sync point of the git spec store, so the stamp stays in the clone's pending
 commit; send it, with every other pending write, in the same call:
 ```text
@@ -73,7 +73,8 @@ the merge:
 ```text
 specs_write(verb="reconcile", write=true)
 ```
-A `needs-human` row (`## Outcome` not written, a task still open) is reported and never forced.
+A `needs-human` row (`## Outcome` not written, a task still open, a `merge` record the git
+contradicts) is reported with its `why` and never forced.
 Then bring the local base up to the remote with `git_write(verb="refresh")`: fast-forward only, it keeps uncommitted
 changes and switches no branch, and a `diverged` or `merge-refused` result is reported, never forced.
 **Done when:** the record is stamped and pushed and the spec archived or its `needs-human` row
