@@ -165,6 +165,37 @@ class TheGateTestsThePureCacheAndVitrineTests(unittest.TestCase):
                 self.assertIn(f'skip_step "quenching-{band} tests (node)" "$INTEGRATIONS_SKIP_REASON"', self._block(band))
 
 
+class TheGateTypechecksTheOpencodeVitrine(unittest.TestCase):
+    """The affected scope may skip the typecheck, as the steps beside it; the full gate runs it."""
+
+    TEXT = SCRIPT.read_text(encoding="utf-8")
+
+    def _run_block(self, run_integrations, installed=True):
+        start = self.TEXT.index("# The OpenCode vitrine is TypeScript")
+        block = self.TEXT[start:self.TEXT.index("# The warnings bench", start)]
+        with tempfile.TemporaryDirectory() as tmp:
+            if installed:
+                pathlib.Path(tmp, "integrations", "opencode-vitrine", "node_modules").mkdir(parents=True)
+            program = (
+                'set -Eeuo pipefail\nnpx() { :; }\n'
+                'run_check() { echo "RUN $*"; }\nskip_step() { echo "SKIP $1: $2"; }\n'
+                f'RUN_INTEGRATIONS={run_integrations}\nINTEGRATIONS_SKIP_REASON="no integrations/"\n{block}'
+            )
+            run = subprocess.run([_tools.bash(), "-c", program], cwd=tmp, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout
+
+    def test_the_affected_scope_skips_it_with_the_reason_of_the_steps_beside_it(self):
+        self.assertEqual(self._run_block(0), "SKIP opencode-vitrine typecheck: no integrations/\n")
+
+    def test_the_full_gate_and_a_diff_in_integrations_run_it(self):
+        self.assertEqual(self._run_block(1), "RUN opencode-vitrine typecheck npx --prefix integrations/opencode-vitrine "
+                                             "tsc --noEmit -p integrations/opencode-vitrine\n")
+
+    def test_without_node_modules_the_full_gate_says_so(self):
+        self.assertIn("SKIPPED: integrations/opencode-vitrine/node_modules is absent", self._run_block(1, installed=False))
+
+
 class TheGateTestsTheOpencodeGuard(unittest.TestCase):
     """quenching-guard is typechecked and runs the shared hooks corpus in the gate, and the CI installs it."""
 
