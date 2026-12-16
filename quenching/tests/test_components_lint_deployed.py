@@ -121,6 +121,32 @@ class DefaultDeploy(DeployedLint):
     def test_a_user_agent_granted_git_hooks_by_cq_cmd_is_warned(self):
         self.warned(".agents/quenching/bin/cq.cmd", "git hooks")
 
+    def refused(self, typed: str, launcher: str = ".agents/quenching/bin/cq") -> None:
+        self.agent(f"Bash({launcher} git worktree adopt:*)", f"Rode `{typed} git worktree adopt --json`.")
+        code, gaps = self.gaps("meu")
+        self.assertEqual((1, ["error"]), (code, [severity for severity, _ in gaps]))
+
+    def test_another_path_to_cq_is_an_error(self):
+        self.refused("tools/cq")
+
+    def test_an_absolute_path_that_ends_like_the_launcher_is_an_error(self):
+        self.refused("/opt/.agents/quenching/bin/cq")
+
+    def test_the_launcher_path_behind_dot_slash_is_an_error(self):
+        self.refused("./.agents/quenching/bin/cq")
+
+    def test_python3_before_the_source_cq_is_an_error(self):
+        self.refused("python3 quenching/assets/bin/cq")
+
+    def test_python3_before_the_launcher_is_an_error(self):
+        self.refused("python3 .agents/quenching/bin/cq")
+
+    def test_sudo_before_cq_is_an_error(self):
+        self.refused("sudo cq")
+
+    def test_the_launcher_typed_under_a_cq_cmd_grant_is_an_error(self):
+        self.refused(".agents/quenching/bin/cq", ".agents/quenching/bin/cq.cmd")
+
     def test_a_user_agent_with_no_grant_for_the_command_is_still_an_error(self):
         for tools in ("Read", "Bash(.agents/quenching/bin/cq git hooks:*)"):
             with self.subTest(tools=tools):

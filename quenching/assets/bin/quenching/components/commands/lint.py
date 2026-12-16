@@ -347,8 +347,8 @@ INSTALLED_CQ_RE = re.compile(r"\.agents/quenching/bin/cq(?:\.cmd)?(?= |$)")
 def _agent_grant_findings(body: str, tools: str, where: dict) -> list[dict]:
     """Every `cq`, `git` or `gh` an agent body tells it to run must sit under a `Bash(<prefix>:*)`
     of its own `tools:` — the agent has no other grant to fall back on. A grant on the installed
-    launcher for a command the body spells another way is a warning: the grant exists, and the
-    harness matches what the agent types."""
+    launcher for a command the body types as bare `cq …` is a warning: the grant exists, and the
+    harness matches what the agent types. Any other spelling is an error."""
     unrestricted, prefixes = _bash_grants({"allowed-tools": tools})
     if unrestricted:
         return []
@@ -363,13 +363,13 @@ def _agent_grant_findings(body: str, tools: str, where: dict) -> list[dict]:
             continue
         spelled = next((p for p in launchers
                         if _grant_covers(call.text, [INSTALLED_CQ_RE.sub("cq", p, count=1)])), None)
-        if spelled:
+        if spelled and call.bare:
             if (form, spelled) not in flagged:
                 flagged.add((form, spelled))
                 path = INSTALLED_CQ_RE.match(spelled).group()
                 remedy = f"tell the agent to type `{path}{call.text[len('cq'):]}`"
                 out.append(finding("sk-agent-grant-gap", "warn",
-                                   f"`{call.typed}` at body line {call.line} is granted only as "
+                                   f"`{call.text}` at body line {call.line} is granted only as "
                                    f"`{spelled}`, and the harness matches the typed command "
                                    "literally — " + remedy,
                                    tool=form, invocation=call.text, line=call.line, remedy=remedy,

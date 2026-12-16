@@ -51,6 +51,7 @@ _DOUBLE_NEG_RE = re.compile(r"\b(?:never|do not|don't|does not|doesn't|cannot|ca
 _NO_RE = re.compile(r"\bno\s*$|\bno\s+(?:longer|more(?!\s+than\b))\b", re.IGNORECASE)  # bare `no` negates only right before the span; `no longer|more` negates the verb after it
 _NEGATION_REACH = 4  # words between a negation and the span it negates
 _SPLIT_RE = re.compile(r"\s*(?:&&|\|\||;|\s\|\s)\s*")
+_CAPTURE_RE = re.compile(r"^\w+=\$\(")
 _INLINE_RE = re.compile(r"`([^`\n]+)`")
 _BIN_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _WRAPPERS = ("python3", "python", "sudo", "exec")
@@ -64,7 +65,9 @@ class Call(NamedTuple):
     args: list[str]
     text: str
     inline: bool
-    typed: str = ""  # `text` with the path and the wrapper the body wrote before the binary
+    typed: str = ""  # `text` with the binary as written (prompt, wrapper, path, quotes); empty when
+    #                  the line starts with another command
+    bare: bool = False  # `typed` starts with the binary alone
 
 
 class CqIssue(NamedTuple):
@@ -89,19 +92,17 @@ def _clean(token: str) -> str:
     return token
 
 
-def _typed_word(token: str) -> str:
-    return token.rsplit("$(", 1)[-1].rsplit("=", 1)[-1].strip("\"'()`")
-
-
 def _binary_of(token: str, binaries: tuple[str, ...]) -> str | None:
-    word = _typed_word(token).rsplit("/", 1)[-1]
+    word = token.rsplit("$(", 1)[-1].rsplit("=", 1)[-1].strip("\"'()`")
+    word = word.rsplit("/", 1)[-1]
     return word if word in binaries else None
 
 
 def _calls_in(text: str, lineno: int, binaries: tuple[str, ...], inline: bool) -> list[Call]:
     out: list[Call] = []
     for part in _SPLIT_RE.split(text.strip()):
-        part = part.strip().lstrip("$ ").strip()
+        raw = part.strip()
+        part = raw.lstrip("$ ").strip()
         if not part:
             continue
         try:
@@ -124,8 +125,11 @@ def _calls_in(text: str, lineno: int, binaries: tuple[str, ...], inline: bool) -
             if token:
                 args.append(token)
         if args:
-            typed = " ".join([*tokens[:index], _typed_word(tokens[index]), *args])
-            out.append(Call(lineno, binary, args, " ".join([binary, *args]), inline, typed))
+            head = raw[:len(raw) - len(part)] + " ".join(part.split()[:index + 1])
+            word = _CAPTURE_RE.sub("", head)
+            opens = _CAPTURE_RE.sub("", text.strip()).startswith(word + " ")
+            out.append(Call(lineno, binary, args, " ".join([binary, *args]), inline,
+                            " ".join([word, *args]) if opens else "", opens and head == binary))
     return out
 
 

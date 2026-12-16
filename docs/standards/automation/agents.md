@@ -49,8 +49,9 @@ and a command may invoke an agent as one step.
 - **A `cq` grant is written with the launcher's path once installed.** `cq deploy` turns
   `Bash(cq <verb>:*)` into `Bash(.agents/quenching/bin/cq <verb>:*)` and leaves the body's `cq <verb>`
   as shorthand. The harness matches the typed command literally, so the agent types the path its grant
-  shows. `sk-agent-grant-gap` is a warning when only that spelling differs (the path or its `.cmd`
-  twin, for a user's agent and a shipped one alike), and an error when the command has no grant.
+  shows. `sk-agent-grant-gap` is a warning when the grant names that path (or its `.cmd` twin) and the
+  body types bare `cq …`, for a user's agent and a shipped one alike. Another path, a `sudo` or
+  `python3` before it, or a command with no grant is an error.
 - **`model`/`effort` pins** are cache-safe here (the agent owns its context) but follow the
   same policy as everywhere: mechanical extraction may run cheap; judgment — anything that
   gates a deletion, ranks, or authors — inherits the session's.

@@ -603,6 +603,15 @@ class AgentGrantGap(unittest.TestCase):
                 f"call `{launcher} git worktree adopt --json`",
                 f"Bash({launcher} git worktree adopt:*)", self.WHERE), [], launcher)
 
+    def test_only_a_bare_cq_is_warned_and_any_other_spelling_is_an_error(self):
+        path = ".agents/quenching/bin/cq"
+        verb = "git worktree adopt"
+        for typed in (f"OUT=$(cq {verb})", f"$(cq {verb})", f"$ cq {verb}", f"cd x && cq {verb}",
+                      f"cd x && {path} {verb}", f"OUT={path} {verb}", f"$ {path} {verb}", f'"{path}" {verb}', f'"cq" {verb}'):
+            found = _agent_grant_findings(f"```bash\n{typed}\n```", f"Bash({path} {verb}:*)", self.WHERE)
+            self.assertEqual([("sk-agent-grant-gap", "error")],
+                             [(f["code"], f["severity"]) for f in found], typed)
+
     def test_a_warned_call_does_not_hide_a_sibling_verb_without_a_grant(self):
         found = _agent_grant_findings("`cq git worktree adopt` and `cq git worktree slots`",
                                       "Bash(.agents/quenching/bin/cq git worktree adopt:*)", self.WHERE)
