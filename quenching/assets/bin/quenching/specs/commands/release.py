@@ -4,14 +4,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from quenching.common.git import _git, _git_run, origin_head_branch
+from quenching.common.git import _git, _git_run, origin_head_branch, path_text
 from quenching.common.config import infer_release_branch, load_config
 from quenching.common.modules import distribution_findings, load_manifest
 from quenching.git.ignored import declared_regenerable
 from quenching.specs.commands.output import Emitter
 from quenching.specs.release import (
-    SEMVER_RE, bump_release_artifacts, dirty_paths, regenerate_copies, repo_release_artifacts, rollback_release,
-    untracked_files,
+    SEMVER_RE, bump_release_artifacts, dirty_paths, newly_tracked, regenerate_copies, repo_release_artifacts,
+    rollback_release, untracked_files,
 )
 
 
@@ -69,7 +69,8 @@ def cmd_release(args, root: str, out: Emitter) -> int:
 
     rules = declared_regenerable(cfg)
     try:
-        dirty = [p for p in dirty_paths(repo) if p != "CHANGELOG.md"]
+        changed = dirty_paths(repo)
+        dirty = [p for p in changed if p != "CHANGELOG.md"]
         before = untracked_files(repo, rules)
     except OSError as exc:
         return out.emit_err(args.json, {"code": "sp-release-git-failed", "exit": 2, "step": "status",
@@ -119,6 +120,18 @@ def cmd_release(args, root: str, out: Emitter) -> int:
     code, _, err = _git_run(repo, "add", "-A")
     if code != 0:
         return refuse("sp-release-git-failed", f"git add failed: {err}", step="add")
+    # Untracked at the start and yet not dirty means ignored: regeneration may have dropped the rule
+    # that hid it, and the push would publish it.
+    try:
+        exposed = [path_text(p) for p in newly_tracked(repo, before)
+                   if p != "CHANGELOG.md" or p not in changed]
+    except OSError as exc:
+        return refuse("sp-release-git-failed", str(exc), step="index")
+    if exposed:
+        return refuse("sp-release-git-failed",
+                      "ignored before this run, these would enter the release commit: "
+                      + ", ".join(exposed) + "; move them out of the repository or list them in "
+                      ".git/info/exclude, then release again", step="ignored-file", paths=exposed)
     subject = f"release: {result['oldVersion']} -> {new_version}"
     # The branch protection githooks let only a release write the primary directly.
     env = {**os.environ, "QUENCHING_RELEASE": "1"}
