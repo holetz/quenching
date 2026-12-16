@@ -15,7 +15,7 @@ from pathlib import Path
 
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session.model import bare_agent
-from quenching.session.transcript import resolve_project_dir, resolve_transcript
+from quenching.session.transcript import own_sessions, resolve_project_dir, resolve_transcript
 
 UNKNOWN = "unknown"
 
@@ -28,9 +28,10 @@ def subagents_dir(arg: str | None) -> tuple[Path | None, str]:
             sub = p / "subagents"
             return (sub if sub.is_dir() else p), "explicit directory"
     if not arg:
-        project, _ = resolve_project_dir(Path.cwd().resolve())
+        cwd = Path.cwd().resolve()
+        project, _ = resolve_project_dir(cwd)
         if project is not None:
-            live = sorted(f.stem for f in project.glob("*.jsonl") if (f.with_suffix("") / "subagents").is_dir())
+            live = sorted(f.stem for f in own_sessions(project, cwd) if (f.with_suffix("") / "subagents").is_dir())
             if len(live) > 1:
                 return None, ("several sessions have subagents here, pass the session id of the one to "
                               "cost: " + ", ".join(live))
@@ -323,7 +324,7 @@ def _copilot_asked(args) -> bool:
         return args.transcript in known
     if not copilot.wants_copilot(None, None):
         return False
-    return any(copilot.in_scope(row, Path.cwd().resolve()) for row in known.values())
+    return any(copilot.is_default(row, Path.cwd().resolve()) for row in known.values())
 
 
 def _copilot_rows(rows: list, agents: dict) -> tuple[list, list]:

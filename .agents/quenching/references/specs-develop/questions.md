@@ -552,7 +552,8 @@ track — parks a finding that the workflow, a skill, a reference, the structure
 around the spec is the constraint as ONE `## Discoveries` line carrying `path:line` and the
 consequence. A cost finding is one kind of it, and it carries a counted figure — tokens, round
 trips or whole-file reads — read from `components_read(verb="session_context")` or
-`components_read(verb="session_cost")`, never from the pass's recollection. Parking is not an offer and
+`components_read(verb="session_cost")`, each with this session's id as `transcript=` (no id, no
+figure), never from the pass's recollection. Parking is not an offer and
 mints nothing.
 
 **Runs when** `## Discoveries` holds a line with no resolution on it — stage 0 of the pass, before

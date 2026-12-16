@@ -286,6 +286,7 @@ class SessionChoiceTests(unittest.TestCase):
         self.proj.mkdir(parents=True)
         for sid, out in (("sessA", 3), ("sessB", 9)):
             (self.proj / f"{sid}.jsonl").write_text("{}\n")
+            write(self.proj / f"{sid}.jsonl", [{"type": "system", "cwd": str(self.cwd)}])
             sub = self.proj / sid / "subagents"
             sub.mkdir(parents=True)
             write(sub / "agent-1.jsonl", [rec(sid, "opus", out)])

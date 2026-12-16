@@ -233,7 +233,7 @@ def _facts(args, root: str, out: Emitter) -> int:
         path = label
     else:
         sid = args.session or os.environ.get("CLAUDE_CODE_SESSION_ID")
-        path, how = resolve_transcript(args.transcript or sid, Path(root))
+        path, how = resolve_transcript(args.transcript or sid, Path(root).resolve())
         if path is None:
             return out.emit_err(args.json, {"code": "sp-handoff-no-transcript", "exit": 2,
                                             "message": f"no transcript to read facts from: {how}"})
