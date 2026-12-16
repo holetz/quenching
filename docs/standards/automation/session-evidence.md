@@ -36,6 +36,11 @@ turn — the one the human is already looking at — is missing.
   checkout's root and, for a worktree inside the main checkout, ends at that one
   (`repository_dirs`, `session/transcript.py`). Above it there is no transcript: the refusal says to
   pass the session id. Outside a repository only the exact directory counts.
+- **The folder name does not prove the repository; the transcript's `cwd` does.** `a.b` and `a/b` share one
+  folder, so a transcript counts only when the first `cwd` it records is of the current repository
+  (`ran_here`, `session/transcript.py`): a subdirectory, a linked worktree and a symbolic link of it
+  are. One that records no `cwd` is not confirmed and is never the default. A reader that lists the
+  folder itself (`cost`, `cache`, `components status`) applies the same test.
 - **The OpenCode and Copilot stores obey it downwards too:** a session of another repository nested
   under the `cwd` is never the default (`same_repository`, `session/worktrees.py`).
 - **An explicit id or path reads any session**, of any project.

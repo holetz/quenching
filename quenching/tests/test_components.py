@@ -169,6 +169,8 @@ class ComponentsStatusUsage(unittest.TestCase):
         folder.mkdir(parents=True)
         (folder / "s1.jsonl").write_text(
             "\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+        with (folder / "s1.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "system", "cwd": str(pathlib.Path(root).resolve())}) + "\n")
 
     @staticmethod
     def _call(uuid: str, when, skill: str, args: str | None = None) -> dict:

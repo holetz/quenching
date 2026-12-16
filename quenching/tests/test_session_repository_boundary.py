@@ -50,12 +50,22 @@ class Fixture(unittest.TestCase):
             {"type": "assistant", "uuid": sid, "attributionSkill": command, "message": {
                 "content": [{"type": "tool_use", "name": "Bash", "input": {"command": "x"}}]}}) + "\n",
             encoding="utf-8")
+        main = project / f"{sid}.jsonl"
+        main.write_text(json.dumps({"type": "system", "cwd": str(cwd)}) + "\n"
+                        + main.read_text(encoding="utf-8"), encoding="utf-8")
         sub = project / sid / "subagents"
         sub.mkdir(parents=True)
         (sub / "agent-1.jsonl").write_text(json.dumps(
             {"type": "assistant", "timestamp": "2026-12-01T10:00:00Z", "message": {
                 "id": sid, "model": "opus", "usage": {"input_tokens": 1, "output_tokens": 2}}}) + "\n",
             encoding="utf-8")
+
+    def started_in(self, cwd, sid, where):
+        """Rewrite where the session in `cwd`'s folder says it started; None records nothing."""
+        path = self.projects / encode_cwd(cwd) / f"{sid}.jsonl"
+        rest = path.read_text(encoding="utf-8").split("\n", 1)[1]
+        head = {"type": "system"} if where is None else {"type": "system", "cwd": str(where)}
+        path.write_text(json.dumps(head) + "\n" + rest, encoding="utf-8")
 
     def worktree(self, path):
         """A linked worktree of `repo` at `path`, as git writes it."""
@@ -132,6 +142,114 @@ class ClaudeBoundary(Fixture):
         self.refused(plain)
         self.transcript(plain, "mine", "my:cmd")
         self.assertEqual(["my:cmd"], self.digested(plain))
+
+
+class SharedFolder(Fixture):
+    """`a.b` and `a/b` are two repositories whose transcripts Claude Code keeps in one folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.dotted, self.nested = self.home / "a.b", self.home / "a" / "b"
+        for repo in (self.dotted, self.nested):
+            (repo / ".git").mkdir(parents=True)
+        self.assertEqual(encode_cwd(self.dotted), encode_cwd(self.nested))
+
+    def handoff(self, root):
+        from quenching.specs.commands import cli
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--root", str(root), "handoff", "facts", "--json"])
+        return code, json.loads(out.getvalue())
+
+    def age(self, cwd, sid, when):
+        os.utime(self.projects / encode_cwd(cwd) / f"{sid}.jsonl", (when, when))
+
+    def test_the_other_repository_alone_is_no_transcript(self):
+        self.transcript(self.nested, "other", "other:cmd")
+        for verb in ("digest", "list", "cost"):
+            with self.subTest(verb=verb):
+                self.assertIn("pass the session id", self.refused(self.dotted, verb))
+        for extra in ((), ("--inflow",)):
+            with self.subTest(verb="cache", extra=extra):
+                code, payload = self.run_in(self.dotted, "cache", "--harness", "claude", *extra)
+                self.assertEqual((2, "se-no-usage"), (code, payload.get("code")), payload)
+                self.assertIn("pass the session id", payload["unavailable"]["claude"])
+        with self.subTest(verb="handoff facts"):
+            code, payload = self.handoff(self.dotted)
+            self.assertEqual((2, "sp-handoff-no-transcript"), (code, payload.get("code")), payload)
+            self.assertIn("pass the session id", payload["message"])
+
+    def test_the_own_session_is_found_behind_a_newer_one_of_the_other(self):
+        self.transcript(self.dotted, "mine", "my:cmd")
+        self.transcript(self.nested, "other", "other:cmd")
+        self.age(self.dotted, "mine", 1_000_000_000)
+        self.assertEqual(["my:cmd"], self.digested(self.dotted))
+        code, payload = self.run_in(self.dotted, "cost")
+        self.assertEqual(0, code, payload)
+        self.assertIn("mine", payload["subagents"])
+        _, payload = self.run_in(self.dotted, "cache", "--harness", "claude")
+        self.assertEqual([1], [row["sessions"] for row in payload["rows"]])
+        code, payload = self.handoff(self.dotted)
+        self.assertEqual(0, code, payload)
+        self.assertTrue(payload["transcript"].endswith("mine.jsonl"))
+
+    def test_the_skill_usage_counts_only_the_own_sessions(self):
+        from quenching.components.commands.cli import collect_skill_use
+        self.transcript(self.dotted, "mine", "my:cmd")
+        self.transcript(self.nested, "other", "other:cmd")
+        self.assertEqual(1, collect_skill_use(str(self.dotted))[1]["claude"])
+
+    def test_a_transcript_that_names_no_directory_is_not_chosen(self):
+        self.transcript(self.dotted, "mute", "mute:cmd")
+        self.started_in(self.dotted, "mute", None)
+        self.assertIn("pass the session id", self.refused(self.dotted))
+        self.assertEqual(["mute:cmd"], self.digested(self.dotted, "mute"))
+
+    def test_the_explicit_id_still_reads_the_other_repository(self):
+        self.transcript(self.nested, "other", "other:cmd")
+        self.assertEqual(["other:cmd"], self.digested(self.dotted, "other"))
+        _, payload = self.run_in(self.dotted, "cache", "--harness", "claude", "--session", "other")
+        self.assertEqual([1], [row["sessions"] for row in payload["rows"]])
+
+    def test_a_shared_folder_does_not_hide_the_session_of_the_checkout(self):
+        sub = self.repo / "x.y"
+        sub.mkdir()
+        self.transcript(self.repo, "mine", "my:cmd")
+        self.transcript(sub, "other", "other:cmd")
+        (self.repo / "x" / "y" / ".git").mkdir(parents=True)
+        self.started_in(sub, "other", self.repo / "x" / "y")
+        self.assertEqual(["my:cmd"], self.digested(sub))
+
+    def test_the_session_that_started_elsewhere_in_the_repository_is_its_own(self):
+        linked = self.worktree(self.home / "linked")
+        alias = self.home / "alias"
+        try:
+            alias.symlink_to(self.repo, target_is_directory=True)
+        except OSError:
+            alias = self.repo
+        self.transcript(self.repo, "mine", "my:cmd")
+        for where in (self.repo / "src" / "deep", linked, alias, alias / "src"):
+            with self.subTest(where=where.name):
+                self.started_in(self.repo, "mine", where)
+                self.assertEqual(["my:cmd"], self.digested(self.repo))
+                self.assertEqual(["my:cmd"], self.digested(alias / "src"))
+
+    def test_entering_another_repository_later_does_not_disown_the_session(self):
+        self.transcript(self.repo, "mine", "my:cmd")
+        with (self.projects / encode_cwd(self.repo) / "mine.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "system", "cwd": str(self.dotted)}) + "\n")
+        self.assertEqual(["my:cmd"], self.digested(self.repo))
+
+    def test_names_that_differ_only_in_case_do_not_hide_each_other(self):
+        upper, lower = self.home / "Case", self.home / "case"
+        (upper / ".git").mkdir(parents=True)
+        if lower.exists():
+            self.skipTest("case-insensitive file system")
+        (lower / ".git").mkdir(parents=True)
+        self.transcript(upper, "up", "up:cmd")
+        self.transcript(lower, "low", "low:cmd")
+        self.assertEqual(["up:cmd"], self.digested(upper))
+        self.assertEqual(["low:cmd"], self.digested(lower))
 
 
 class DatabaseBoundary(Fixture):
