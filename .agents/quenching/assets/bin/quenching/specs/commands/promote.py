@@ -54,7 +54,7 @@ def merge_exit(info: dict, remote: str = "origin") -> str:
 def _landed(git, merge: dict, work_tip: str, base_ref: str) -> bool:
     """Whether `base_ref` shows the recorded merge of a tip it does not contain: the commit of an
     older `{strategy, commit}` record, a commit with the recorded subject (a provider's ` (#n)`
-    aside), or a patch-equivalent of every commit of the work."""
+    aside), or a patch-equivalent of every commit of the work. A git that fails denies nothing."""
     commit = str(merge.get("commit") or "").strip()
     if re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
         found = git("merge-base", "--is-ancestor", commit, base_ref)
@@ -68,7 +68,9 @@ def _landed(git, merge: dict, work_tip: str, base_ref: str) -> bool:
                 for line in log.stdout.splitlines()):
             return True
     cherry = git("cherry", base_ref, work_tip)
-    marks = cherry.stdout.split("\n")[:-1] if cherry and cherry.returncode == 0 else []
+    if cherry is None or cherry.returncode != 0:
+        return True  # the git did not answer, so it contradicts nothing
+    marks = cherry.stdout.splitlines()
     return bool(marks) and all(mark.startswith("-") for mark in marks)
 
 

@@ -232,9 +232,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   verification gate actually measures, with an unmeasured shipped root reported as drift rather than
   hidden behind an honest percentage.
 - [**Merge record**](standards/workflows/plan-git-record.md) — the `merge: {strategy, subject, pr}`
-  frontmatter entry stamped by `/quenching-specs conclude`, write-once, **on the work branch before
-  the merge** — which is what makes the merge that command's last action and leaves nothing to be
-  committed to the base after it.
+  frontmatter entry stamped by `/quenching-git merge`, write-once, **after the merge is confirmed**,
+  in the spec store. It proves the merge only while the git does not contradict it.
 - [**Module**](standards/architecture/install-profiles.md) — the unit of `assets/modules.json` that
   `cq deploy --modules` installs: one vertical or one front, named with the `quenching-` prefix;
   `core` is `specs,git,knowledge,components`.

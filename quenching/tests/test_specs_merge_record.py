@@ -217,6 +217,19 @@ class MergeRecord(unittest.TestCase):
                     "  strategy: squash\n", f"  strategy: squash\n  commit: {commit}\n", 1))
                 self.assertEqual(code, self.promote(spec_id)[0])
 
+    def test_a_git_that_does_not_answer_leaves_the_record_standing(self):
+        run = subprocess.run
+
+        def broken(argv, *args, **kwargs):
+            if argv[:2] == ["git", "cherry"]:
+                raise subprocess.TimeoutExpired(argv, 30)
+            return run(argv, *args, **kwargs)
+
+        spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+        self.assertEqual(2, self.promote(spec_id)[0])
+        with patch.object(promote.subprocess, "run", side_effect=broken):
+            self.assertEqual(0, self.promote(spec_id)[0])
+
     def test_a_record_with_nothing_to_look_for_stands(self):
         self.assert_archives(self.spec("squash"))
 

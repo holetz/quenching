@@ -290,7 +290,8 @@ The route also decides **what confirms** the merge the record is stamped after:
 | pull request | after the provider reports the PR merged (`cq git pr merge` does it) | the PR can still stall or be closed, and the record is write-once — stamping early would burn the single write |
 
 A run interrupted between the merge and the stamp leaves a merged branch with no record, which
-ancestry or the PR still proves; a local squash has neither, so stamp it then. A record over an unmerged branch is refused, below.
+ancestry or the PR still proves; a local squash has neither, so stamp it then. A record over an
+unmerged branch is refused, below.
 
 ### What `conclude` hands off
 
@@ -311,7 +312,8 @@ times in two repositories (1518, 1028798, 1030888) before this rule.
 `cq specs promote --to archive --outcome done` refuses (`sp-not-merged`, exit 2) while the
 `branch` record names a work ref distinct from its base and none of these holds: the work tip is an
 ancestor of `origin/<base>` and carries commits of its own, a `merge:` record names a strategy the
-git does not contradict (below), or the `pr:` record's PR reads merged (the squash case, where ancestry fails). A branch just cut from
+git does not contradict (below), or the `pr:` record's PR reads merged (the squash case, where
+ancestry fails). A branch just cut from
 the base, or one that only fast-forwarded to it (`git merge --ff-only`, a `cq git sync` with no
 work), is an ancestor of it too, so ancestry counts for a local ref only when its reflog holds an
 entry that moved it by commit, cherry-pick or revert; a local ref without one, or with an empty or
@@ -418,7 +420,7 @@ names itself.
 **When no checkout holds the base, the run stops without merging.** It names the base it wanted,
 says nothing has it checked out, and names the fix — check the base out, or add a worktree of it.
 It never manufactures a temporary checkout. This costs nothing, because `merge:` is stamped
-*before* the merge: the run resumes with no record falsified.
+only *after* the merge: the run resumes with no record falsified.
 
 ## A worktree is removed after a successful merge, and never forced
 
