@@ -240,6 +240,44 @@ class DeliveryResults(unittest.TestCase):
         self.assertEqual(["echo hi && npm ci"],
                          payload["inventory"]["workflows"][0]["jobDetails"][0]["commands"])
 
+    def test_the_command_of_shell_c_is_found_after_options_that_take_a_value(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        groupings = (
+            "-c", "-ec", "-lc", "-euo pipefail -c", "-euxo pipefail -c", "-eu -o pipefail -c",
+            "-o errexit -o pipefail -c", "-oo errexit pipefail -c", "+o posix -c", "-euoc pipefail",
+            "-ceuo pipefail", "-c -e", "-c -o pipefail", "-c --", "-o pipefail -c -",
+        )
+        bash_only = (
+            "-O extglob -c", "+O extglob -c", "-eO extglob -o pipefail -c", "--rcfile f -c",
+            "--init-file f -euo pipefail -c", "-rcfile f -c", "--norc -c", "-norc -c", "-login -c",
+            "--noprofile --norc -euo pipefail -c", "-e -rcfile", "--rcfile - -c", "--rcfile -- -c",
+            "--init-file - -c", "--init-file -- -c",
+        )
+        shells = [("bash", options) for options in groupings + bash_only]
+        # BusyBox `sh` ignores `--rcfile` and `--init-file`; the `-c` after them is its own option.
+        busybox = ("--rcfile -c", "--init-file -ec", "--rcfile -euo pipefail -c", "-c --rcfile")
+        shells += [("sh", options) for options in groupings + busybox]
+        for shell, options in shells:
+            with self.subTest(shell=shell, options=options):
+                self.assertEqual("error", self._job_findings(
+                    checkout + f"      - run: {shell} {options} \"cd x && npm ci\"\n"
+                ).get("delivery-setup-missing"))
+                self.assertNotIn("delivery-setup-missing", self._job_findings(
+                    checkout + f"      - run: {shell} {options} \"echo 'npm ci; pytest'\"\n"))
+
+    def test_a_script_file_or_an_option_value_is_not_the_command_of_shell_c(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        quiet = (
+            "bash -euo pipefail x.sh", "bash -euo pipefail x.sh -c 'npm ci'", "bash -login x.sh -c 'npm ci'",
+            "bash --rcfile npm x.sh", "bash -O extglob x.sh 'npm ci'", "bash -euo pipefail -c",
+            "bash -euo pipefail -c 'echo hi' npm", "bash -- x.sh -c 'npm ci'", "bash -restricted 'npm ci'",
+            "echo bash -euo pipefail -c 'npm ci'",
+        )
+        for command in quiet:
+            with self.subTest(command):
+                self.assertNotIn("delivery-setup-missing", self._job_findings(
+                    checkout + "      - run: " + command + "\n"))
+
     def test_quoted_prose_and_shell_quotes_do_not_become_a_runtime(self):
         checkout = "      - uses: actions/checkout@v4\n"
         quiet = (
