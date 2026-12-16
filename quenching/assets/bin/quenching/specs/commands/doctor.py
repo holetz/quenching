@@ -139,7 +139,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     # exist so that silence cannot happen; neither is an error, because a workspace with a
     # malformed config is still a workspace and every other command still works.
     cfg = load_config(root)
-    name = config_name(cfg["path"])
+    name = config_name(cfg.get("path"))
     if cfg["unparseable"]:
         findings.append(_finding("sp-config-unparseable", "warn",
                                  f"{name} is not valid JSON: {cfg['unparseable']}",
