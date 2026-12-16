@@ -134,6 +134,18 @@ The generated `tests/README.md` is checked separately from the layer contract. W
 layer is declared, `cq proof doctor` emits `pf-readme-stale` if the README block is absent or no
 longer matches the inventory; a target with no declared layers has no layer listing to keep fresh.
 
+## Doctor report size
+
+The JSON of `cq proof doctor` opens with `ok`, `errors`, `warnings`, `omitted`, `gate` and
+`findings`, and stays under 50,000 compact characters so the MCP server's 60,000-character guard never
+cuts it. `errors` and `warnings` count every finding, shown or not.
+
+- Test modules come as `testModulesByLayer`, a count per layer.
+- A list that does not fit loses its tail; `omitted` counts the items left out per list and `hint`
+  names the call that reads them.
+- `--detail <list> --offset <n>` (`detail` and `offset` over MCP) returns one page of one list, with
+  its own `omitted` and `hint`. A consumer has the whole of a list only when `omitted` does not name it.
+
 ## Fixture reach
 
 Every shared fixture declares the furthest state it may touch. The closed enumeration is:

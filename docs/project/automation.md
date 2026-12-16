@@ -67,7 +67,7 @@ target suite. Its five subcommands share the proof root and expose JSON payloads
 | Subcommand | Purpose |
 | --- | --- |
 | `cq proof inventory [--json]` | Walk test modules, layers, fixtures, gates, CI definitions, and measured source roots. |
-| `cq proof doctor [--json]` | Run static proof checks and report typed findings. |
+| `cq proof doctor [--detail <list>] [--offset <n>] [--json]` | Run static proof checks and report typed findings, verdict and findings first. The JSON counts in `omitted` what did not fit; `--detail` reads one list (`testModules`, `findings`, …) page by page. |
 | `cq proof status [--json]` | Summarize layers, fixture health, coverage floors, CI, and findings. |
 | `cq proof readme [--check\|--write] [--json]` | Check or regenerate the generated proof README. |
 | `cq proof ratchet check [--json]` / `raise [--json]` | Check or advance coverage floors from an existing coverage artifact. |
