@@ -149,7 +149,8 @@ def add_subcommands(sub: argparse._SubParsersAction) -> argparse._SubParsersActi
     cx.set_defaults(func=cmd_context)
     lv = sub.add_parser("live", help="live sessions and sub-agents, fixed fields only")
     lv.add_argument("--cwd", metavar="PATH",
-                    help="keep only sessions inside this repository's worktrees")
+                    help="keep only sessions inside this repository's worktrees; default: every "
+                         "session, the pending question omitted outside the current repository")
     lv.add_argument("--json", action="store_true", help="machine-readable output")
     lv.set_defaults(func=cmd_live)
     return sub
