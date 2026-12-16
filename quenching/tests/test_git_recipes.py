@@ -1,4 +1,4 @@
-"""The command blocks of the git flows, run as written (spec 2540).
+"""The command blocks of the git flows, run as written (specs 2540 and 2544).
 
 Each test reads the fenced commands from the flow's own text, fills the `<placeholders>` and runs
 them in a throwaway repository, with an editor that always fails and no terminal. The shell guard,
@@ -228,6 +228,127 @@ class MergeByRebase(Recipe):
         flow = (FLOWS / "merge.md").read_text(encoding="utf-8")
         self.assertLess(flow.index("git branch --merged <base> --list <branch>"),
                         flow.index('name="merge"'))
+
+
+class CommitIncremental(Recipe):
+    FLOW = FLOWS / "commit-incremental.md"
+    OPERATION = re.compile(r"merging|rebas|cherry-pick", re.I)
+
+    def flow(self, *groups, moved_from=()):
+        """Run step 4 over `groups` of paths: the stop's `(operation, paths)`, or None at the end.
+
+        `moved_from` are the old paths of a `git mv` whose new path is in the first group."""
+        for number, paths in enumerate(groups, 1):
+            commands = recipe(self.FLOW, "### 4. Confirm", **{
+                "path-1> <path-2": shlex.join(paths), "resolved subject": f"Group {number}"})
+            first = next(i for i, c in enumerate(commands) if c.startswith("git add"))
+            if number == 1:
+                before = self.state()
+                out = [self.line(command) for command in commands[:first]]
+                self.assertEqual([0] * first, [got.returncode for got in out])
+                operation = bool(out) and bool(self.OPERATION.search(out[0].stdout))
+                staged = {row.split("\t")[1] for row in out[1].stdout.splitlines()} if out else set()
+                foreign = sorted(staged - set(paths) - set(moved_from))
+                if operation or foreign:
+                    self.assertEqual(before, self.state())
+                    return operation, sorted(staged) if operation else foreign
+            for command in commands[first:]:
+                got = self.line(command)
+                self.assertEqual(0, got.returncode, f"{command}: {got.stdout}{got.stderr}")
+        return None
+
+    def state(self):
+        return self.git("rev-parse", "HEAD"), self.git("ls-files", "--stage")
+
+    def log(self):
+        return [(self.git("log", "-1", "--format=%s", rev), self.paths(rev)) for rev in
+                self.git("rev-list", "--reverse", "HEAD").split()[1:]]
+
+    def edit(self, *names):
+        for name in names:
+            self.write(name, f"{name} changed\n")
+
+    def test_files_staged_for_two_groups_stop_before_the_first_add(self):
+        self.edit("f", "gone")
+        self.git("add", "f", "gone")
+        self.assertEqual((False, ["gone"]), self.flow(["f"], ["gone"]))
+        self.assertEqual([], self.log())
+
+    def test_files_staged_only_for_the_second_group_stop_too(self):
+        self.edit("f", "gone")
+        self.git("add", "gone")
+        self.assertEqual((False, ["gone"]), self.flow(["f"], ["gone"]))
+
+    def test_the_way_on_the_stop_names_keeps_an_untrack_and_a_mode_bit(self):
+        self.edit("f")
+        self.git("rm", "-q", "--cached", "gone")
+        self.git("config", "core.fileMode", "false")
+        self.git("update-index", "--chmod=+x", "old")
+        self.assertEqual((False, ["gone", "old"]), self.flow(["f"], ["gone", "old"]))
+        self.assertIn('`/quenching-git commit "<subject>"`', section_of(self.FLOW, "### 4. Confirm"))
+        got = self.line(shlex.join([sys.executable, str(CQ), "git", "commit", "--subject", "Staged",
+                                    "--json"]))
+        self.assertEqual(0, got.returncode, got.stdout + got.stderr)
+        self.assertIsNone(self.flow(["f"]))
+        self.assertEqual([("Staged", ["gone", "old"]), ("Group 1", ["f"])], self.log())
+        self.assertEqual("", self.git("ls-files", "gone"))
+        self.assertTrue(self.git("ls-files", "--stage", "old").startswith("100755"))
+        self.assertEqual("?? gone", self.git("status", "--short"))
+
+    def test_files_staged_only_for_the_first_group_go_on(self):
+        self.edit("f", "gone")
+        self.git("add", "f")
+        self.assertIsNone(self.flow(["f"], ["gone"]))
+        self.assertEqual([("Group 1", ["f"]), ("Group 2", ["gone"])], self.log())
+
+    def test_nothing_staged_goes_on(self):
+        self.edit("f", "gone", "new")
+        self.assertIsNone(self.flow(["f", "new"], ["gone"]))
+        self.assertEqual([("Group 1", ["f", "new"]), ("Group 2", ["gone"])], self.log())
+        self.assertEqual("", self.git("status", "--short"))
+
+    def test_an_untrack_git_reads_as_a_rename_is_listed_by_its_own_path(self):
+        self.git("rm", "-q", "--cached", "old")
+        self.write("old.example", "one\ntwo\nthree\n")
+        self.git("add", "old.example")
+        self.assertIn("R100", self.git("diff", "--cached", "--name-status"))
+        self.assertEqual((False, ["old"]), self.flow(["old.example"], ["old"]))
+
+    def test_a_git_mv_in_another_group_is_listed_by_both_paths(self):
+        self.git("mv", "old", "moved")
+        self.edit("f")
+        self.assertEqual((False, ["moved", "old"]), self.flow(["f"], ["old", "moved"]))
+
+    def test_a_git_mv_in_the_first_group_goes_on_as_one_rename(self):
+        self.git("mv", "old", "moved")
+        self.edit("f")
+        self.assertIn("the old path of a `git mv` belongs to the group",
+                      section_of(self.FLOW, "### 4. Confirm"))
+        self.assertIsNone(self.flow(["moved"], ["f"], moved_from=["old"]))
+        self.assertEqual([("Group 1", ["moved", "old"]), ("Group 2", ["f"])], self.log())
+
+    def test_an_open_operation_stops_even_with_everything_in_the_first_group(self):
+        self.git("config", "status.short", "true")
+        self.git("switch", "-q", "-c", "work")
+        self.commit("f", "w\n", "1.1 W")
+        self.git("switch", "-q", "main")
+        self.commit("f", "theirs\n", "Another spec")
+        for operation, start in (("merge", ["merge", "work"]), ("cherry-pick", ["cherry-pick", "work"]),
+                                 ("rebase", ["rebase", "main", "work"])):
+            with self.subTest(operation=operation):
+                self.assertEqual(1, self.run_(["git", *start]).returncode)
+                self.write("f", "both\n")
+                self.git("add", "f")
+                self.assertEqual((True, ["f"]), self.flow(["f"]))
+                self.git(operation, "--abort")
+                self.git("switch", "-q", "main")
+
+    def test_a_rebase_stopped_with_no_conflict_stops_the_flow(self):
+        self.commit("f", "next\n", "Next")
+        self.assertEqual(1, self.run_(["git", "rebase", "--exec", "false", "HEAD~1"]).returncode)
+        self.assertNotEqual(0, self.run_(["git", "rev-parse", "-q", "--verify", "REBASE_HEAD"]).returncode)
+        self.edit("gone")
+        self.assertEqual((True, []), self.flow(["gone"]))
 
 
 class RevertOfAnArchivedSpec(Recipe):
