@@ -413,6 +413,24 @@ class MergeRecord(unittest.TestCase):
         self.assertEqual(2, self.promote(spec_id)[0])
         self.assertEqual("7", calls[0][3])
 
+    def test_a_subject_number_matches_only_as_the_recorded_pr(self):
+        self.merge("squash", subject=f"{SUBJECT} (#9)")
+        for subject, pr, archives in ((f"{SUBJECT} (9)", "9", True), (f"{SUBJECT} (9)", "8", False),
+                                      (f"{SUBJECT} (8)", "8", False), (f"{SUBJECT} (8)", "9", False),
+                                      ("Another title (9)", "9", False), ("(9)", "9", False)):
+            with self.subTest(subject=subject, pr=pr):
+                code, payload = self.promote(self.merge_pr_spec(pr, subject))
+                self.assertEqual(0 if archives else 2, code, payload)
+        self.assertEqual(2, self.promote(self.spec("squash", f"{SUBJECT} (9)"))[0])
+
+    def test_a_subject_number_matches_the_pr_record_too(self):
+        self.merge("squash", subject=f"{SUBJECT} (#42)")
+        self.assertEqual(0, self.promote(self.spec("squash", f"{SUBJECT} (42)", pr=True))[0])
+
+    def test_a_backport_of_the_numbered_subject_is_another_commit(self):
+        self.merge("squash", subject=f"{SUBJECT} (#9) (#50)")
+        self.assertEqual(2, self.promote(self.merge_pr_spec("9", f"{SUBJECT} (9)"))[0])
+
 
 if __name__ == "__main__":
     unittest.main()

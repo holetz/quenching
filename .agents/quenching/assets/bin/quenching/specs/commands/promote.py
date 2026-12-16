@@ -80,10 +80,14 @@ def tasks_exit(info: dict, backend, root: str) -> str:
             f"`cq specs reconcile --write`")
 
 
-def _landed(git, merge: dict, work_tip: str, base_ref: str) -> bool:
+def _landed(git, info: dict, work_tip: str, base_ref: str) -> bool:
     """Whether `base_ref` shows the recorded merge of a tip it does not contain: the commit of an
     older `{strategy, commit}` record, a commit with the recorded subject (a provider's ` (#n)`
-    aside), or a patch-equivalent of every commit of the work. A git that fails denies nothing."""
+    aside), or a patch-equivalent of every commit of the work. A git that fails denies nothing.
+
+    A subject recorded as `X (9)` matches the provider's `X (#9)` only when 9 is the recorded PR:
+    another number is another work (spec 2542)."""
+    merge = record_of(info, "merge")
     commit = str(merge.get("commit") or "").strip()
     if re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
         found = git("merge-base", "--is-ancestor", commit, base_ref)
@@ -91,9 +95,12 @@ def _landed(git, merge: dict, work_tip: str, base_ref: str) -> bool:
             return True
     subject = _recorded_subject(merge)
     if subject:
+        number = epic.pr_number(info) or merge_pr(info)
+        numbered = (f"{subject.removesuffix(f'({number})')}(#{number})"
+                    if number and subject.endswith(f" ({number})") else subject)
         log = git("log", "--format=%s", f"{work_tip}..{base_ref}")
         if log is not None and log.returncode == 0 and any(
-                subject in (line, re.sub(r" \(#\d+\)$", "", line))
+                line == numbered or subject in (line, re.sub(r" \(#\d+\)$", "", line))
                 for line in log.stdout.splitlines()):
             return True
     cherry = git("cherry", base_ref, work_tip)
@@ -168,7 +175,7 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
         # The local base counts here: a local merge is recorded before its push.
         for ref in base_refs:
             ancestor = git("merge-base", "--is-ancestor", work_tip, ref)
-            if ancestor is None or ancestor.returncode != 1 or _landed(git, merge, work_tip, ref):
+            if ancestor is None or ancestor.returncode != 1 or _landed(git, info, work_tip, ref):
                 return True, "merge record"
         if not base_refs:
             return True, "merge record"
