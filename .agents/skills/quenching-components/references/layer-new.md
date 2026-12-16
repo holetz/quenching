@@ -34,6 +34,14 @@ Set `TARGET_ROOT` to the supplied root, or `.` when it is omitted. Read the curr
 proof_read(verb="inventory", root="$TARGET_ROOT")
 ```
 
+When `layers` is not empty, step 2's proposal needs every module path, which the payload only counts.
+Read them, adding the number already read to `offset` until `omitted` is empty; page `fixtures` the
+same way if `omitted` names it.
+
+```text
+proof_read(verb="inventory", detail="testModules", offset=<modules already read>, root="$TARGET_ROOT")
+```
+
 Refuse if the proof root is missing, the layer name already exists, the name is empty or unsafe as
 a directory/marker, or the target uses a non-pytest runner. Do not create a layer to repair an
 unrelated finding, and do not infer a layer from existing test directories.

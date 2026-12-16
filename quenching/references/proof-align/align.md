@@ -59,7 +59,10 @@ proof_read(verb="inventory", root="$TARGET_ROOT")
 Read `proof-align/bands.md`, `proof-align/gate-contract.md`, `proof-align/layer-contract.md`, and
 the target structure reference as the contracts for classifying the returned evidence. Use the
 doctor payload as the finding source and the inventory payload as the test, fixture, layer, gate,
-CI, and measured-surface source; do not rediscover the tree with another walk.
+CI, and measured-surface source; do not rediscover the tree with another walk. Test modules come
+counted in `testModulesByLayer`, and the findings name the paths. A list `omitted` names is not whole:
+only when a closure needs it, page it with `detail=<list>` and `offset=<items already read>` on the
+same call, until `omitted` is empty.
 
 **Done when:** the declared proof root, layers, test modules, fixtures, gate, CI definitions,
 measured roots, and finding evidence are in hand.
