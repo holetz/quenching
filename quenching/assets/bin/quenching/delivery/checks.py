@@ -78,8 +78,20 @@ def _parts(commands: tuple[str, ...]) -> list[str]:
     return [part for command in _logical(commands) for part in _split(command)]
 
 
+# The long names bash also accepts behind one dash, before any letter group; read letter by letter,
+# `-login` would take a value.
+_SHELL_LONG = frozenset({
+    "debug", "debugger", "dump-po-strings", "dump-strings", "help", "init-file", "login", "noediting",
+    "noprofile", "norc", "posix", "pretty-print", "protected", "rcfile", "restricted", "verbose", "version",
+})
+
+
 def _shell_c_parts(part: str) -> list[str]:
-    """The command parts inside the argument of ``bash -c`` / ``sh -c`` (``-ec`` and ``-lc`` too)."""
+    """The command parts inside the argument of ``bash -c`` / ``sh -c``, in any option grouping.
+
+    As in bash, ``c`` only announces the command: it is the first word after every option and its
+    value (``-euo pipefail -c``, ``-euoc pipefail``, ``-c -e``).
+    """
     try:
         words = shlex.split(part)
     except ValueError:
@@ -88,12 +100,25 @@ def _shell_c_parts(part: str) -> list[str]:
         words.pop(0)
     if not words or words[0].rsplit("/", 1)[-1] not in ("bash", "sh", "zsh"):
         return []
-    for index, word in enumerate(words[1:], 1):
-        if re.fullmatch(r"-[a-z]*c[a-z]*", word) and index + 1 < len(words):
-            return _split(words[index + 1])
-        if not word.startswith("-"):
+    rest = words[1:]
+    command = letters = False
+    while rest and rest[0].startswith(("-", "+")):
+        word = rest.pop(0)
+        if word in ("-", "--"):
             break
-    return []
+        name = word.lstrip("-")
+        if word.startswith("--") or (name in _SHELL_LONG and not letters):
+            if name in ("rcfile", "init-file"):
+                rest = rest[1:]
+            continue
+        letters = True
+        command = command or "c" in word
+        # An option name has no dash or space, and the last word after `c` stays the command: a line
+        # the shell would reject keeps its finding.
+        for _ in range(word.count("o") + word.count("O")):
+            if len(rest) > command and re.fullmatch(r"[^\s+-]\S*", rest[0]):
+                rest.pop(0)
+    return _split(rest[0]) if command and rest else []
 
 
 def _runtime_words(commands: tuple[str, ...]) -> list[list[str]]:
