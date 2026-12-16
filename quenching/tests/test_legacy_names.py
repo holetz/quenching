@@ -7,8 +7,11 @@ side must name the old file, never the current one.
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -66,6 +69,22 @@ class LegacyNames(unittest.TestCase):
                 continue
             bad += [f"{path.relative_to(REPO)}:{line}" for line in _hits(text)]
         self.assertEqual(bad, [], "legacy names the current file: " + ", ".join(bad))
+
+    def test_doctor_setup_names_the_file_it_uses(self) -> None:
+        def doctor(*args: str) -> str:
+            done = subprocess.run([sys.executable, str(REPO / "quenching/assets/bin/cq"), "doctor", *args],
+                                  capture_output=True, encoding="utf-8")
+            return " ".join((done.stdout + done.stderr).split())
+
+        self.assertIn("preview a minimal .agents/quenching.json", doctor("--help"))
+        with tempfile.TemporaryDirectory() as root:
+            for folder in (".agents", ".claude"):  # the legacy file wins once it exists
+                config = Path(root, folder, "quenching.json")
+                config.parent.mkdir()
+                config.write_text("{}", encoding="utf-8")
+                refusal = json.loads(doctor("--root", root, "--setup", "--json"))
+                for key in ("message", "remedy"):
+                    self.assertIn(str(Path(folder, "quenching.json")), refusal[key])
 
 
 if __name__ == "__main__":
