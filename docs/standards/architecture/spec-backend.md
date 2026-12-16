@@ -320,7 +320,9 @@ therefore cheap to write and never cheap to hide: it is visible in `git ls-tree`
   because an ID is digits. Writing the same name replaces it, which is how a later handoff of the
   same session supersedes the earlier one. A body over 1 MiB of UTF-8 is `sp-artifact-too-large`.
 - **The body never travels in an argument.** `cq specs artifact write` reads it from stdin or
-  `--from <path>`, so a handoff never lands in a shell history or a process listing. Bytes that are
+  `--from <path>`, so a handoff never lands in a shell history or a process listing. An empty stdin is a missing
+  source and refuses `sp-artifact-empty` with nothing written; an empty file named by `--from` is
+  stored. The MCP tool requires `from_path`, because a call has no stdin. Bytes that are
   not UTF-8 are `sp-artifact-binary`, refused by the CLI before the store is touched; a blob a human
   committed by hand that is not UTF-8 refuses on read with the same code rather than a traceback.
   The write passes the same leak guard as the document.

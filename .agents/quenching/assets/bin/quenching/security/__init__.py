@@ -74,10 +74,18 @@ def main(argv: list[str]) -> int:
     return 0 if payload["ok"] else 2
 
 
+# Said to a tool caller too, which has no stdin to hand the refs over.
+PRE_PUSH_BY_CLI = (
+    "the pre-push scan runs only on the command line: "
+    "`cq security leak --pre-push --generic-only --remote origin`, with one line per pushed ref on "
+    "stdin, `<local ref> <local sha> <remote ref> <remote sha>` (full shas; the remote sha of a new "
+    "branch is 40 zeros)")
+
+
 def _leak(args: argparse.Namespace, root: str, as_json: bool) -> int:
     if not (args.staged or args.pre_push or args.all):
         return refuse({"code": "leak-mode-missing",
-                       "message": "`leak` needs one of --staged, --pre-push or --all"}, as_json)
+                       "message": f"`leak` needs --staged or --all; {PRE_PUSH_BY_CLI}"}, as_json)
     try:
         pats = leak.patterns(generic_only=args.generic_only)
     except leak.DenylistMissing as missing:

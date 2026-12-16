@@ -227,6 +227,11 @@ class Argv(unittest.TestCase):
         with self.assertRaises(server.ToolArgs):
             catalog.argv(catalog.CATALOG["git_preflight"], {"probe_claims": True}, "/r")
 
+    def test_an_option_that_only_reads_stdin_is_not_published(self):
+        props = catalog.schema(catalog.resolve(catalog.CATALOG["security_leak"]))["properties"]
+        self.assertNotIn("pre_push", props)
+        self.assertIn("staged", props)
+
     def test_a_specs_row_runs_under_the_router_root(self):
         cmd, as_json = catalog.argv(catalog.CATALOG["specs_validate"], {"spec": "3"}, "/repo")
         self.assertEqual(cmd, ["--root", "/repo", "specs", "validate", "--spec=3", "--json"])

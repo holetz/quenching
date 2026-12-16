@@ -103,7 +103,7 @@ class Deploy(unittest.TestCase):
         document = json.loads(status.stdout)
         self.assertEqual((0, 5), (document["commands"], document["generated"]))
         template = (self.target / ".agents/quenching/assets/templates/harness/agents-root.md").read_text()
-        self.assertIn("quenching-knowledge-add", template)
+        self.assertIn("`/quenching-knowledge add`", template)
         self.assertNotIn("quenching-align:knowledge:add", template)
         check, again = self.run_deploy("--modules", "core", "--check")
         self.assertEqual((0, []), (check, again["changes"]))

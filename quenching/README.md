@@ -393,7 +393,7 @@ CLI's; the server holds no store logic.
 | `status` | `spec` | one spec's sections, stage, tasks and gates |
 | `show` | `spec`, `tasks` (ids, at most 20) | the map, or only the named tasks |
 | `section` | `spec`, `headings` or `moment`, `scope` | the named sections only |
-| `next` | `spec` or `epic` (neither: the ranked front), `limit`, `autonomous` (with `epic`) | the next action, the epic's ready members (with `autonomous`, also those to develop first), or the front, paged |
+| `next` | `spec` or `epic` (neither: the ranked front), `limit`, `offset`, `autonomous` (with `epic`) | the next action, the epic's ready members (with `autonomous`, also those to develop first) or the front, both paged |
 | `epic_progress` | `epic` | one epic's progress |
 
 Write verbs (`specs_write`) run the same CLI verbs, in the same process, and add no store logic:

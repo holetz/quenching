@@ -431,6 +431,9 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                 "code": "sp-epic-conflict", "exit": 2,
                 "message": "--epic is its own question; drop --spec/--front"})
         return cmd_next_epic(args, root, out)
+    if getattr(args, "offset", None) is not None:
+        return out.emit_err(args.json, {
+            "code": "sp-bad-offset", "exit": 2, "message": "--offset pages --epic only"})
     if args.front:
         return _next_front(args, root, out)
     if not args.spec:

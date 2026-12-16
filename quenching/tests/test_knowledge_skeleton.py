@@ -18,7 +18,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.deploy.cli import main as deploy_main
-from test_deploy_advice import dead_flows
+from test_deploy_advice import PLUGIN, dead_flows
 
 INSTALLED = ".agents/quenching/assets/knowledge"
 
@@ -47,6 +47,14 @@ class TheInstalledSkeleton(unittest.TestCase):
 
     def test_every_flow_it_names_exists(self):
         dead = [f"{path.name} {name}" for path in sorted((self.target / "docs").rglob("*.md"))
+                for name in dead_flows(path.read_text(encoding="utf-8"))]
+        self.assertEqual([], dead)
+
+    def test_every_flow_the_installed_molds_name_exists(self):
+        molds = sorted((self.target / ".agents/quenching/assets/templates").rglob("*.md"))
+        self.assertGreater(len(molds), 10)
+        # The README that describes them stays in the plugin: no deploy installs it.
+        dead = [f"{path.name} {name}" for path in [*molds, PLUGIN / "assets/README.md"]
                 for name in dead_flows(path.read_text(encoding="utf-8"))]
         self.assertEqual([], dead)
 
