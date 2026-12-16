@@ -730,6 +730,7 @@ class MergeRecord(unittest.TestCase):
                 self.assert_archives(spec_id)
 
     def test_the_retired_records_stay_readable_in_the_spec(self):
+        self.pr_view.return_value = ("MERGED", WORK, self.git("rev-parse", WORK))
         spec_id = self.archived("squash", pr=True)
         self.rewrite(spec_id, "## Discoveries\n\n- none — fixture\n", "## Discoveries\n\n- an old line\n")
         before = self.backend.docs[spec_id][1]
@@ -772,8 +773,64 @@ class MergeRecord(unittest.TestCase):
                 got = self.reopen(spec_id)
                 self.assertEqual(["outcome", "branch", "merge"] if merged else ["outcome"],
                                  got["retired"])
-                self.assertEqual(merged, "next" in got)
+                self.assertEqual(not merged, "is not proven" in got["next"])
                 self.assertEqual(0 if merged else 2, self.promote(spec_id)[0])
+
+    def assert_reopens_unproven(self, spec_id, why):
+        """Closed with `--force` over a refused merge, then reopened: the gate answers as before."""
+        row = self.refused_row(spec_id, why)
+        front = self.front(spec_id)
+        self.assertEqual(0, self.promote(spec_id, force=True)[0])
+        got = self.reopen(spec_id)
+        self.assertEqual(row, self.refused_row(spec_id, why))
+        self.assertEqual(front, self.front(spec_id))
+        self.assertEqual(["outcome"], got["retired"])
+        self.assertIn(f"the merge of {WORK} is not proven ({row['reason']})", got["next"])
+        self.assertNotIn("nothing to redo", got["next"])
+        self.assertNotIn("--outcome done`", got["next"])
+
+    def test_a_spec_forced_closed_without_its_merge_reopens_with_its_gate(self):
+        for strategy, subject in RECORDS.items():
+            with self.subTest(strategy=strategy):
+                self.repo(f"forced-{strategy}")
+                spec_id = self.spec(strategy, subject)
+                self.assert_reopens_unproven(spec_id, "nothing there shows that merge")
+                self.merge(strategy)
+                self.assert_archives(spec_id)
+
+    def test_a_commit_added_after_the_merged_pr_keeps_the_gate_of_the_reopened_spec(self):
+        for provider, record in self.pr_cases():
+            with self.subTest(provider=provider, record=record):
+                self.repo(f"forced-after-{provider}-{record}")
+                head = self.git("rev-parse", WORK)
+                self.merge("squash")
+                self.grow("c")
+                self.pr_answer(provider, head)
+                self.assert_reopens_unproven(self.pr_spec(record, "squash", SUBJECT),
+                                             "1 commit(s) of its own")
+
+    def test_a_silent_provider_proves_nothing_to_the_reopening(self):
+        head = self.git("rev-parse", WORK)
+        self.merge("squash")
+        self.grow("c")
+        self.pr_view.return_value = ("MERGED", WORK, head)
+        spec_id = self.spec("squash", SUBJECT, pr=True)
+        self.assertEqual(0, self.promote(spec_id, force=True)[0])
+        self.pr_view.return_value = None
+        got = self.reopen(spec_id)
+        self.assertEqual(["outcome"], got["retired"])
+        self.assertIn("is not proven (the provider did not answer about PR #42)", got["next"])
+        self.pr_view.return_value = ("MERGED", WORK, head)
+        self.refused_row(spec_id, "1 commit(s) of its own")
+
+    def test_a_spec_reopened_twice_keeps_both_deliveries_readable(self):
+        spec_id = self.archived()
+        for times in (1, 2):
+            self.reopen(spec_id)
+            text = self.backend.docs[spec_id][1]
+            self.assertEqual(times, text.count("- reopened from the archive"))
+            self.assertEqual(1, text.count(f"work: {WORK}"))
+            self.assertEqual(0, self.promote(spec_id)[0])
 
     def test_a_record_that_cannot_be_read_refuses_the_reopening(self):
         spec_id = self.archived()
