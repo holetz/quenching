@@ -31,6 +31,7 @@ from typing import NamedTuple
 from quenching.common.output import CliHelp
 from quenching.mcp import server
 from quenching.mcp.server import ToolArgs
+from quenching.security import PRE_PUSH_BY_CLI
 
 ROUTER_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), "cq")
@@ -466,6 +467,15 @@ def _coerce(action: argparse.Action, value):
     return one(value)
 
 
+def _no_file(source, root: str) -> bool:
+    """Whether `source` names no file: absent, `-`, or a device or pipe such as `/dev/stdin`, which
+    is the server's own protocol stream. A path that does not exist is the verb's to refuse."""
+    if source in (None, "", "-"):
+        return True
+    path = os.path.join(root, source) if isinstance(source, str) else ""
+    return os.path.exists(path) and not os.path.isfile(path)
+
+
 def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
     """`(cq argv, answers in JSON)` for one call. Raises `ToolArgs` on any argument the schema
     does not admit; nothing in `args` is passed through unchecked."""
@@ -475,10 +485,11 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
     actions = {a.dest: a for a in _arguments(verb)}
     unknown = sorted(set(args) - set(actions))
     if unknown:
-        raise ToolArgs(f"unknown argument(s): {', '.join(unknown)}")
-    if row.source and args.get(row.source) in (None, "", "-"):
+        hint = f"; {PRE_PUSH_BY_CLI}" if row.path == ("leak",) and "pre_push" in unknown else ""
+        raise ToolArgs(f"unknown argument(s): {', '.join(unknown)}{hint}")
+    if row.source and _no_file(args.get(row.source), root):
         raise ToolArgs(f"`{row.source}` is required: a tool call has no stdin, so write the text to "
-                       "a file and pass its path")
+                       "a regular file and pass its path")
     by_cwd = row.pillar in ROOT_BY_CWD
     head = ["--root", root] if router().PILLARS[row.pillar].takes_root and not by_cwd else []
     out = [*head, row.pillar, *row.path]
