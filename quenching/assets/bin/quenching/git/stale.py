@@ -551,6 +551,10 @@ COMPACT_BUDGET = 50_000
 # Only these rows may be cut: a worktree or slot row carries the blockers and the unrecognized
 # ignored paths, so it is never cut. Within them, preserved rows go before candidates.
 CUTTABLE_KINDS = ("remote-branch", "branch")
+# The three name lists fall after the preserved rows and before the candidate rows. The first two
+# repeat candidate rows still in the manifest; `keptBranches` goes last, the only names left of
+# the branches that stay.
+CUTTABLE_LISTS = ("staleBranches", "remoteBranches", "keptBranches")
 
 
 def _size(payload: dict) -> int:
@@ -578,15 +582,31 @@ def _slim_entry(e: dict) -> dict:
     return row
 
 
+def _shed(out: dict, rows: list[dict], at: list[int] | range, declare) -> None:
+    """Pop the rows of `rows` at the ascending positions `at`, last first, until `out` fits. Each
+    pass pops what covers the measured excess and measures again, because `declare` grows the
+    payload; it never pops a row that cutting one by one would have kept."""
+    at = list(at)
+    while at and (excess := _size(out) - COMPACT_BUDGET) > 0:
+        while at and excess > 0:
+            row = rows.pop(at.pop())
+            excess -= _size(row) + 1
+            declare(row)
+
+
 def _compact(report: dict) -> dict:
     """The `--full` emission: the regenerable content grouped, `ignored` once on the manifest entry,
     the date provenance once, and the whole under `COMPACT_BUDGET`. `stale_report` stays complete,
     because `prune` decides on it. Over budget, the informative fields go first (each action's `argv`,
     `heldSlots`, `worktrees`, `groups`), then the preserved branch rows from the end of the
-    manifest (`preservedCut` counts them by kind and by block reason), and only then the candidate
-    branch rows (`candidatesCut` counts them by kind); `omitted`, `manifestMissing` and `manifestComplete` say what is not there, so a cut
-    manifest is never read as complete. Worktree and slot rows, `unrecognized`, `workarea`
-    and blockers are never cut; when that part alone passes the budget it is emitted whole with `overBudget: true`."""
+    manifest (`preservedCut` counts them by kind and by block reason), then the rows of
+    `CUTTABLE_LISTS` (`listsCut` counts them by list), and only then the candidate branch rows
+    (`candidatesCut` counts them by kind); `omitted`, `manifestMissing` and `manifestComplete` say what
+    is not there, so a cut manifest is never read as complete. The candidate branch row with
+    the shortest text always stays, so a repeated cleanup always advances. Worktree and slot rows,
+    `unrecognized`, `workarea` and blockers are never cut. `overBudget: true` means nothing else
+    may fall and the payload still passes the budget; the cuts above were made and are declared, and
+    the payload is reordered by `_act_first`."""
     out = dict(report)
     for key in ("worktrees", "heldSlots"):
         out[key] = [{k: v for k, v in row.items() if k != "ignored"} for row in report[key]]
@@ -607,32 +627,54 @@ def _compact(report: dict) -> dict:
     out["omitted"] = omitted
     rows = out["manifest"]
     # Preserved branch rows fall first: cleanup only reports them, so their blockers are kept as a
-    # count per reason. A candidate falls only once none is left, and then with an exact count.
-    # Both summaries join the payload at the first cut, so the loop counts their size.
+    # count per reason. A candidate falls only once no preserved row and no list is left.
+    # Each summary joins the payload at its first cut, so its own size counts.
     cut = {"count": 0, "kinds": {}, "reasons": {}}
     candidates_cut = {"count": 0, "kinds": {}}
-    for status in ("preserved", "candidate"):
-        while _size(out) > COMPACT_BUDGET:
-            at = next((i for i in range(len(rows) - 1, -1, -1)
-                       if rows[i]["kind"] in CUTTABLE_KINDS and rows[i]["status"] == status), None)
-            if at is None:
-                break
-            row = rows.pop(at)
-            out["manifestMissing"] += 1
-            out["manifestComplete"] = False
-            if status == "preserved":
-                out["preservedCut"] = cut
-                cut["count"] += 1
-                cut["kinds"][row["kind"]] = cut["kinds"].get(row["kind"], 0) + 1
-                for why in row["reasons"]:
-                    cut["reasons"][why] = cut["reasons"].get(why, 0) + 1
-            else:
-                out["candidatesCut"] = candidates_cut
-                candidates_cut["count"] += 1
-                kinds = candidates_cut["kinds"]
-                kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
+
+    def cuttable(status: str) -> list[int]:
+        return [i for i, e in enumerate(rows)
+                if e["kind"] in CUTTABLE_KINDS and e["status"] == status]
+
+    def declare(summary: dict, key: str, row: dict) -> None:
+        out["manifestMissing"] += 1
+        out["manifestComplete"] = False
+        out[key] = summary
+        summary["count"] += 1
+        summary["kinds"][row["kind"]] = summary["kinds"].get(row["kind"], 0) + 1
+
+    def preserved_out(row: dict) -> None:
+        declare(cut, "preservedCut", row)
+        for why in row["reasons"]:
+            cut["reasons"][why] = cut["reasons"].get(why, 0) + 1
+
+    def candidate_out(row: dict) -> None:
+        declare(candidates_cut, "candidatesCut", row)
+
+    _shed(out, rows, cuttable("preserved"), preserved_out)
+    for key in CUTTABLE_LISTS:
+        out[key] = list(report.get(key, ()))
+
+        def list_out(_row: dict, key: str = key) -> None:
+            lists = out.setdefault("listsCut", {})
+            lists[key] = lists.get(key, 0) + 1
+
+        _shed(out, out[key], range(len(out[key])), list_out)
+    candidates = cuttable("candidate")
+    # One candidate always stays, the one with the shortest row, so a cleanup always has a target.
+    spare = min(candidates, key=lambda i: _size(rows[i]), default=None)
+    _shed(out, rows, [i for i in candidates if i != spare], candidate_out)
     out["overBudget"] = _size(out) > COMPACT_BUDGET
-    return out
+    return _act_first(out) if out["overBudget"] else out
+
+
+def _act_first(out: dict) -> dict:
+    """The same payload with what a reader acts on ahead of what cannot be cut: the counts and flags,
+    then the manifest with its candidates first (branches before the rest), then the two worktree
+    lists. The MCP guard keeps only the head of an over-long answer."""
+    out["manifest"].sort(key=lambda e: (e["status"] != "candidate", e["kind"] not in CUTTABLE_KINDS))
+    last = ("manifest", "orphanWorktrees", UNREGISTERED_WORKTREES_KEY)
+    return {**{k: v for k, v in out.items() if k not in last}, **{k: out[k] for k in last if k in out}}
 
 
 def _lean(report: dict) -> dict:
