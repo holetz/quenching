@@ -52,6 +52,16 @@ UNCLOSED = {
     "column 0": "```\nex\n",
     "inline code": "    ```ex```\n",
 }
+# `REAL` is open work that a later fence must not swallow.
+LATER_FENCE = {
+    "6 spaces": "      ```\n      make a\n  * [ ] REAL\n      ```\n      make b\n      ```\n",
+    "4 spaces": "    ```\n    make a\n  - [] REAL\n    ```\n    make b\n    ```\n",
+    "sub-item": "  - ```\n    make a\n  * [ ] REAL\n    ```\n    make b\n    ```\n",
+    "a mark left of the item": "    ```\n    ex\n ```\n  ````\n   - [] REAL\n````\nex\n````\n",
+    "a mark too deep to close": "    ```\n        ```\n    ```\n    make\n\n    1. [ ] REAL\n    ````\n",
+    "an item deeper than the fence": "\n\t1. nota\n      ~~~\n        - [ ]REAL\n      ~~~\n",
+    "a mark that is only text": "\t1. nota\n      - ```\n        - [] REAL\n        ```\n",
+}
 
 
 def with_tasks(body):
@@ -88,6 +98,12 @@ class TheDetection(unittest.TestCase):
                 self.assertIn("* [ ] 1.2 b", [t["text"] for t in found])
                 if "later" in label:
                     self.assertEqual(len(found), 2)
+
+    def test_a_later_fence_does_not_hide_open_work(self):
+        for label, body in LATER_FENCE.items():
+            with self.subTest(label):
+                found = " ".join(t["text"] for t in malformed_tasks(with_tasks(DONE + body)))
+                self.assertIn("REAL", found)
 
     def test_a_mark_indented_inside_a_column_0_fence_does_not_close_it(self):
         body = DONE + "```\n    ```\n* [ ] ex\n```\n"
@@ -192,6 +208,14 @@ class TheVerbsThatCallWorkFinished(unittest.TestCase):
             self.assertEqual(code, 0, obj)
             self.assertEqual(obj["promote"]["ok"], accepted)
             self.assertEqual(self.promote(spec)[0] == 0, accepted)
+
+    def test_promote_refuses_open_work_between_two_fences(self):
+        for label, body in LATER_FENCE.items():
+            with self.subTest(label):
+                spec = self.spec("- [x] 1.1 a\n" + body)
+                for code, obj in (self.next(spec), self.promote(spec)):
+                    self.assertEqual((code, obj.get("code")), (2, "sp-task-malformed"))
+                    self.assertIn("indented at least as far as the fence", obj["message"])
 
     def test_a_fenced_example_inside_a_task_blocks_no_verb(self):
         for label, fenced in FENCED.items():
