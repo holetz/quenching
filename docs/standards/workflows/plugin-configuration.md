@@ -277,7 +277,7 @@ An absent block or key declares nothing, and nothing is judged. Unlike a limit r
 `setting`, a malformed value never falls back to a default: the identity gate fails closed with
 exit 2, because a typo that silently disabled it would defeat the declaration. It is read through
 the merged envelope, so a user layer may hold a machine-wide list and the repository's own key
-replaces it whole. `cq config seed` does not emit it. What reads it, and where it refuses, is owned
+replaces it whole. `cq config init` does not emit it. What reads it, and where it refuses, is owned
 by [security-pillar.md](../architecture/security-pillar.md) §The identity allowlist.
 
 ## The `shared.git` and `shared.ci` blocks
@@ -305,7 +305,7 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
   inheritance never relaxes the primary.
 
 `shared.ci` is read raw from the repository document, never the merged envelope: no user or local
-layer can widen what merges. `cq config seed` emits neither block.
+layer can widen what merges. `cq config init` emits neither block.
 
 ## The `shared.git.protectBranches` key
 
@@ -390,7 +390,7 @@ The key is read through `repository_document`, not through the merged envelope: 
 belongs to the repository. A key of the wrong shape, an unknown leaf, a mount outside `all` and
 `specs` or a `cliFallback` that is not a boolean refuses with `ct-deploy-mcp` before anything is written. A declared key requires `--runtime vendor`,
 because the `uvx` runtime does not carry the vendored entry point; without a declaration that
-runtime registers nothing and warns. `cq config seed` does not emit the key: absence is the
+runtime registers nothing and warns. `cq config init` does not emit the key: absence is the
 default. See [deploy-mode.md](../architecture/deploy-mode.md#mcp-registration).
 
 ## The `shared.projections` block
