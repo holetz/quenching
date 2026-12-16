@@ -262,6 +262,19 @@ multi-line array does not. `--check` reports a merge
 that would change a file as `mcp` drift; selecting fewer harnesses, or `--remove`, takes the entry
 out of the files it left and deletes a file only when nothing else remains in it.
 
+**A merge changes the entry, never the file around it.** `deploy/keep.py` writes every merge back over
+the user's own text, in `.mcp.json`, `.codex/config.toml`, `opencode.json` and
+`.claude/settings.json`: a line the merge did not change keeps its bytes, with its line ending,
+indentation and inline arrays; a new line takes the file's predominant ending (LF on a tie). Line
+endings, formatting and key order are therefore no drift, and an entry already in the file stays
+where the user has it. The order counts only under `permission` in `opencode.json`, where the last
+rule that matches applies: the deploy moves its own rules back after one the user added below them.
+`--remove` follows the same rule; what it does not give back is the end of `.codex/config.toml` (a
+missing final line break, or blank lines after the last content), an object that was empty before
+the entry, which leaves with it, and the added `$schema`, which stays. A file the deploy writes
+whole stays LF. A file that is not valid UTF-8 is never rewritten: a warning names the MCP file, and
+`.claude/settings.json` refuses the deploy (`ct-deploy-settings`). The per-user bootstrap embeds the same module for the global JSON it edits.
+
 **The runtime.** The command points at the vendored entry point, which a `uvx` runtime omits: with
 a declared `shared.mcp` that runtime refuses (`ct-deploy-mcp`); without one it registers nothing
 and warns.
