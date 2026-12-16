@@ -94,9 +94,11 @@ matches. Without a worktree, `--worktree` is the base checkout itself.
    fast-forward, decided by the audit from the commit graph and never from the entry's message, so
    a ref moved by hand with no message, or with a forged one, is listed like any other.
    The creation of the branch and of the worktree is the oldest reflog entry and is never listed.
-   A reused slot's `HEAD` reflog holds the previous branch's life: `rewrites.head` counts only the moves
-   since the last `checkout: moving from <x> to <branch>`, so that switch is no rewrite, unless it
-   throws the branch's own commits away: `checkout --detach; branch -D <branch>; checkout -b <branch> <older>`
+   `HEAD`'s reflog spans branches: before the last `checkout: moving from <x> to <branch>`,
+   `rewrites.head` counts only amends, resets and rebases made on `<branch>` (per the older checkout, else
+   the next one's `<x>`; also listed when an orphan or a rename hid the switch), so that switch is no
+   rewrite, unless it throws the branch's own commits away:
+   `checkout --detach; branch -D <branch>; checkout -b <branch> <older>`
    lists `(discards n commit(s) of <branch>)`, decided from the commits `HEAD` made while on the branch.
    Commits made on a detached `HEAD` have no owner, so only `ancestry` covers them.
    A listed `rebase` is accepted only when the worker's NOTE says `/quenching-git sync` ran; any

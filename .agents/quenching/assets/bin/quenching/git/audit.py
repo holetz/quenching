@@ -272,10 +272,17 @@ def _since_switch(entries: list[list[str]], branch: str, held: set[str]) -> list
 
 def _on_branch(entries: list[list[str]], i: int, branch: str) -> bool:
     """Whether the old-part rewrite at `i` happened on `branch`: the nearest older `checkout: moving`
-    entry moved onto it, or none precedes it (a worktree starts on its own branch)."""
+    entry moved onto it; with none older, the next newer one leaves it. `checkout --orphan` and
+    `branch -m` change the branch with no checkout entry, so a root commit or a rename of `branch`
+    before that newer checkout keeps the rewrite: its `from` no longer names where it happened."""
     for _sha, subject in entries[i + 1:]:
         if subject.startswith("checkout: moving"):
             return subject.endswith(f" to {branch}")
+    for _sha, subject in reversed(entries[:i]):
+        if subject.startswith(("commit (initial)", f"Branch: renamed refs/heads/{branch} to ")):
+            return True
+        if subject.startswith("checkout: moving"):
+            return subject.startswith(f"checkout: moving from {branch} to ")
     return True
 
 
@@ -385,7 +392,7 @@ def _rewrites(cwd: str, ref: str, env: dict[str, str] | None = None,
     older sha, so it is never one. Each item reads `<subject or (no reflog message)> <old>..<new>`.
     With `branch`, `ref` is `HEAD` and the whole reflog counts, so an old amend, reset or rebase
     stays; at or before the last switch onto that branch (`_since_switch`) only the amend, reset and
-    rebase entries count: the rest moves `HEAD` between unrelated tips and is no rewrite."""
+    rebase entries made on it (`_on_branch`) count: the rest is no rewrite, or another branch's."""
     entries = [(line.split(" ", 1) + [""])[:2]
                for line in _lines(cwd, "reflog", "show", "--format=%H %gs", ref, env=env, cache=cache)]
     boundary = len(entries)
