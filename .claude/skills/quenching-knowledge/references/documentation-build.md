@@ -37,7 +37,8 @@ re-verification is **this** skill.
   command never invents or rewrites Markdown.
 - **The nav is GENERATED, not maintained.** `knowledge_write(verb="nav", write=true)` generates the allowlisted
   list in reading order, idempotent to the byte, so `--check` is a diff. A **title a human wrote, of a section or of a page, survives regeneration untouched**; a missing
-  section title is derived from its `index.md` H1. An external link, a comment or the title of a page
+  section title is derived from its `index.md` H1. A section generated with no `index.md` that gains one
+  later keeps its old title; to use the H1, delete the section's entry from `nav` and regenerate. An external link, a comment or the title of a page
   that is gone has no place in the list: both modes refuse `nav-would-lose-text` (exit 2) with each
   line. Show the human those lines; never delete them to get past the refusal.
 - **MERGE, never clobber.** A `zensical.toml` a human has customized is authoritative: add only the

@@ -119,6 +119,16 @@ class NavVerbKeepsHandWrittenTextTests(unittest.TestCase):
         self.assertEqual(nav[1], {"Receitas": ["how-to/index.md", "how-to/boleto.md",
                                                {"CI/CD": ["how-to/ci-cd/deploy.md"]}]})
 
+    def test_a_section_that_gains_an_index_takes_its_h1_once_its_entry_is_deleted(self) -> None:
+        index = self.root / "docs/how-to/index.md"
+        text = index.read_text(encoding="utf-8")
+        index.unlink()
+        self.assertEqual(list(self.written("[project]\nnav = []\n")[1]), ["How To"])
+        generated = self.config.read_text(encoding="utf-8")
+        index.write_text(text, encoding="utf-8")
+        self.assertEqual(list(self.written(generated)[1]), ["How To"])
+        self.assertEqual(list(self.written('[project]\nnav = [\n  "index.md",\n]\n')[1]), ["Guias"])
+
     def test_text_with_no_place_in_the_list_is_refused_by_line(self) -> None:
         for entry in ('{ "Blog" = "https://blog.example" },', '"https://blog.example/post.md",',
                       '# falta o guia de estorno', '"index.md", # capa',
