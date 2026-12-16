@@ -19,6 +19,7 @@ from quenching.specs.parse.epics import open_items, parse_items
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
+from quenching.specs.parse.tasks import malformed_tasks_error
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import duplicate_headings, gate_report, section_state
 from quenching.specs.schema import OUTCOMES, RECORD_NONE_RE, canonical_headings
@@ -482,6 +483,11 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
                                  "message": f"--outcome must be one of {', '.join(OUTCOMES)}"},
                      f"error: --outcome must be one of {', '.join(OUTCOMES)}")
             return 2
+        # A task no reader counts cannot be waived as an open one: `--force` does not reach it.
+        malformed = (malformed_tasks_error(info, f"cannot archive '{info['id']}' as done")
+                     if outcome == "done" else None)
+        if malformed:
+            return out.emit_err(args.json, malformed)
         # An abandoned spec is EXPECTED to have open tasks — refusing there would make
         # every abandonment a forced promote. Only `done` has to be true.
         # `task --descope` deliberately closes its box as `[x] … — descoped: …` and writes

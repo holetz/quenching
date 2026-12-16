@@ -190,6 +190,16 @@ writes — and **refuses while `- [ ]` boxes remain when the outcome is `done`**
 `--force`); `abandoned` is always allowed, because open tasks are exactly what closing out unbuilt
 work looks like.
 
+A task is written `- [ ] <title>` and nothing else. In `## Tasks`, a box under another marker (`*`,
+`+`, `1.`, `1)`) or a broken one (`- [] x`, `-[ ] x`, `- [  ] x`, `- [ ]x`, a box with no title) is
+read by no counter, so it is `sp-task-malformed`: `specs new`, `section --write`, `next` and
+`promote --outcome done` refuse it with exit 2, `--force` included, and `validate` reports it as an
+error in `plans/` and as a warning in `archive/`, which is never rewritten. A box holds only spaces,
+`x`, `X` or `!`: a link (`* [link](x)`, `- [x](u)`, `- [x][ref]`), `- [1]` and a commented example
+are legal, and so is one in a closed fence at any indent. A fence never closed hides
+nothing, and neither does one with a line indented less than its opening mark: indent the example at
+least as far as the fence.
+
 The authorization to build is **not** a promote: it is the `approved` record, per
 [plan-lifecycle.md](plan-lifecycle.md) §`ready` is derived, and `approved` names whose word it is.
 
