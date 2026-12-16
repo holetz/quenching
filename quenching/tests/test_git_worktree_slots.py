@@ -592,6 +592,90 @@ class WaitSurvivesNetworkLoss(SlotRepo):
         self.assertEqual(fetch.call_count, 1)
 
 
+class WaitTellsADeletedBaseFromNoNetwork(SlotRepo):
+    """The same wait with the real fetch against a real origin: only a base the remote confirms it
+    does not have ends the wait early."""
+
+    LAPS = 6
+
+    def setUp(self):
+        super().setUp()
+        self.config({"min": 1, "max": 1, "waitMinutes": 1, "pollSeconds": 1})
+        self.held = self.run_verb("acquire", branch="plan/1-x")[1]["path"]
+
+    def delete_base(self):
+        _git(self.origin, "update-ref", "-d", "refs/heads/main")
+
+    def cut_network(self):
+        os.rename(self.origin, self.origin + ".down")
+
+    def restore_network(self):
+        os.rename(self.origin + ".down", self.origin)
+
+    def wait(self, *events):
+        """Run the wait with `events[n]` happening during the n-th sleep; `self.laps` counts them."""
+        pending = iter(events)
+        sleep = mock.Mock(side_effect=lambda _s: next(pending, lambda: None)())
+        ticks = iter([0] * (self.LAPS + 1))
+        clock = mock.Mock(wraps=slots.time, sleep=sleep,
+                          monotonic=mock.Mock(side_effect=lambda: next(ticks, 61)))
+        with mock.patch.object(slots, "time", clock):
+            got = self.run_verb("acquire", branch="plan/9-new", wait=True, timeout_minutes=1)
+        self.laps = sleep.call_count
+        return got
+
+    def test_a_base_deleted_during_the_wait_is_refused_on_that_lap(self):
+        code, out = self.wait(lambda: None, self.delete_base)
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-worktree-base-missing")
+        self.assertEqual(self.laps, 2)
+        self.assertTrue(out["needsHuman"])
+        self.assertIn("no branch main", out["message"])
+        self.assertNotIn("network", out["message"])
+
+    def test_an_unreachable_origin_that_comes_back_still_takes_the_slot(self):
+        def back_with_a_free_slot():
+            self.restore_network()
+            self.assertEqual(self.run_verb("release", path=self.held)[0], 0)
+
+        code, out = self.wait(self.cut_network, lambda: None, back_with_a_free_slot)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["path"], self.held)
+        self.assertEqual(self.laps, 3)
+
+    def test_an_unreachable_origin_waits_to_the_deadline_and_quotes_the_last_error(self):
+        code, out = self.wait(self.cut_network)
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-worktree-fetch-failed")
+        self.assertGreater(self.laps, 2)
+        self.assertIn("origin", out["lastError"])
+        self.assertIn(out["lastError"], out["message"])
+        self.assertNotIn("no network", out["message"])
+
+    def test_a_base_deleted_while_the_network_is_out_is_refused_once_it_answers(self):
+        def back_without_the_base():
+            self.restore_network()
+            self.delete_base()
+
+        code, out = self.wait(self.cut_network, lambda: None, back_without_the_base)
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-worktree-base-missing")
+        self.assertEqual(self.laps, 3)
+
+    def test_a_fetch_that_timed_out_is_never_read_as_a_deleted_base(self):
+        ran = []
+
+        def run(cwd, *argv, **kw):
+            ran.append(argv)
+            return (124, "", "timed out") if "fetch" in argv else (2, "", "")
+
+        with mock.patch.object(slots, "_git_run", run), \
+                mock.patch.object(slots, "remote_probe", mock.Mock(return_value=True)):
+            refusal = slots._fetch_base(self.main, "origin", "main")[2]
+        self.assertEqual(refusal["code"], "git-worktree-fetch-failed")
+        self.assertFalse(any("ls-remote" in argv for argv in ran))
+
+
 class CleanupKeepsTheFloor(SlotRepo):
     def test_free_slots_up_to_min_are_preserved_and_the_rest_are_candidates(self):
         from quenching.git.stale import stale_report
