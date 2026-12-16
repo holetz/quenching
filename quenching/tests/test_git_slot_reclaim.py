@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -259,6 +260,56 @@ class StaleReportsHeldSlots(ReclaimRepo):
         self.assertEqual(row["reasons"], ["claims-unreadable"])
         again = next(e for e in self.report({"5": "approved"})["manifest"] if e["ref"] == parked)
         self.assertEqual(again["status"], "candidate")
+
+    def push_lease(self, spec, files):
+        """A claim ref on `origin` whose tree holds `files` (`{name: text}`), as a writer would push."""
+        from quenching.specs import claims
+        def plumb(*argv, text=None, env=None):
+            return subprocess.run(["git", *argv], cwd=self.main, input=text, env=env,
+                                  capture_output=True, text=True, check=True).stdout.strip()
+
+        entries = "".join(f"100644 blob {plumb('hash-object', '-w', '--stdin', text=text)}\t{name}\n"
+                          for name, text in files.items())
+        tree = plumb("mktree", text=entries)
+        sha = plumb("commit-tree", tree, "-m", "claim", env={**os.environ, **claims.IDENTITY})
+        _git(self.main, "push", "-q", "origin", f"+{sha}:{claims.CLAIMS}{spec}")
+        claims.invalidate()
+
+    def parked_row(self, parked, remote="origin"):
+        with mock.patch("quenching.git.stale._open_pr_heads", return_value=set()), \
+                mock.patch.object(slots, "spec_phases", return_value={"5": "approved"}), \
+                mock.patch.object(slots, "processes_in", return_value=[]):
+            report = stale_report(self.main, remote)
+        return next(e for e in report["manifest"] if e["ref"] == parked)
+
+    def test_the_reservation_is_read_from_origin_whatever_remote_the_cleanup_names(self):
+        parked = os.path.realpath(self.held("5", own=False))
+        other = pathlib.Path(self.main).parent / "upstream.git"
+        _git(self.main, "init", "-q", "--bare", str(other))
+        _git(self.main, "remote", "add", "upstream", str(other))
+        _git(self.main, "fetch", "-q", "upstream")
+        expires = "2999-01-01T00:00:00Z"
+        self.push_lease("5", {"lease.json": json.dumps({"spec": "5", "holder": "m:s",
+                                                          "expires": expires})})
+        for remote in ("origin", "upstream"):
+            row = self.parked_row(parked, remote)
+            self.assertEqual(row["status"], "preserved", remote)
+            self.assertIn("holder-claimed", row["reasons"], remote)
+
+    def test_a_corrupt_or_absent_lease_is_unreadable_not_expired(self):
+        parked = os.path.realpath(self.held("5", own=False))
+        self.assertEqual(self.parked_row(parked)["status"], "candidate")
+        for files in ({"lease.json": "{not json"}, {"other.txt": "x\n"}, {"lease.json": "{}"}):
+            self.push_lease("5", files)
+            row = self.parked_row(parked)
+            self.assertEqual(row["status"], "preserved", files)
+            self.assertEqual(row["reasons"], ["claims-unreadable"], files)
+
+    def test_reclaim_evidence_has_no_optimistic_default_for_the_claims(self):
+        import inspect
+        for name in ("claimed", "claims_readable"):
+            self.assertIs(inspect.signature(slots.reclaim_evidence).parameters[name].default,
+                          inspect.Parameter.empty)
 
     def test_an_archived_holder_is_a_slot_candidate_and_a_live_one_is_preserved(self):
         done = os.path.realpath(self.held("7"))

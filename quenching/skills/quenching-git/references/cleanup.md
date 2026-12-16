@@ -16,8 +16,8 @@ git_read(verb="stale", remote=<remote>, full=true)
 `full=true` is required: without it the report omits `worktrees`, `heldSlots`, `manifest` and `groups`, and carries only their `counts`.
 The `full` emission fits the MCP guard (50 000 compact characters): `dateSource` is stated once at the top level, and when the whole
 does not fit the informative fields go first — `omitted` lists them (`action.argv`, `heldSlots`, `worktrees`, `groups`; an omitted
-`groups` means grouping the candidates yourself from the manifest rows), then `branch` and `remote-branch` rows from the end of the
-`manifest`. **`manifestComplete: false` means `manifestMissing` rows are not in hand**: say how many, offer for pruning only the rows
+`groups` means grouping the candidates yourself from the manifest rows), then the preserved `branch` rows from the end of the
+`manifest` (`preservedCut` counts them by kind and by block reason), and only then the candidate `branch` and `remote-branch` rows (`candidatesCut` counts them by kind). **`manifestComplete: false` means `manifestMissing` rows are not in hand**: say how many, offer for pruning only the rows
 shown, never read the manifest as the complete list, and tell the human that pruning what is shown and running cleanup again shows the rest. Worktree and slot rows, `unrecognized` and `workarea` paths and blockers are never cut. **`overBudget: true` means that uncuttable part alone passed the budget** and the payload is whole but over the MCP guard: if the call returns truncated or fails, use the CLI instead of the MCP: `cq git stale --full --json`. <!-- cli: fallback -->
 The report contains local `staleBranches` (removable), `keptBranches` (staying, with reasons), fetched `remoteBranches` from `<remote>`, registered
 `orphanWorktrees`, assessed `worktrees`, the `manifest` and its `groups`, and unregistered `unregisteredWorktrees` siblings with their path, branch and

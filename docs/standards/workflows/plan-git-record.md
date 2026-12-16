@@ -448,7 +448,7 @@ branch merged only into `<remote>/<base>` — a PR merged through `gh` moves no 
 into the local base stays with `not-in-remote-base`. A remote branch is listed only when reachable
 from both bases.
 
-`cq git stale --json` is lean by default: the result lists plus `counts` of the rest, with `full: false`. `--full` (`full=true` on the MCP tool) adds the assessed `worktrees`, `heldSlots`, `groups` and the complete `manifest`, which `cleanup` requires. With `--full`, `cq git stale` also assesses registered linked worktrees and prints a complete `manifest`: every
+`cq git stale --json` is lean by default: the result lists plus `counts` of the rest, with `full: false`. `--full` (`full=true` on the MCP tool) adds the assessed `worktrees`, `heldSlots`, `groups` and the complete `manifest`, which `cleanup` requires. Over 50 000 compact characters the manifest loses, in this order, its `preserved` branch rows (`preservedCut` counts them by kind and by block reason) and only then its candidate branch rows (`candidatesCut` counts them by kind); `manifestMissing` declares both, and both counts weigh on the budget. A worktree or slot row, `unrecognized` and `workarea` are never cut, and when that part alone passes the budget the payload is emitted whole with `overBudget: true`. With `--full`, `cq git stale` also assesses registered linked worktrees and prints a complete `manifest`: every
 local branch, remote branch and worktree, candidate or preserved, with a stable `id` (derived from
 the kind and the exact ref or canonical path), the observed `tip`, its `tipDate` (the tip's committer
 date, `git show -s --format=%cI`, never creation or last use; `null` with a named source when
@@ -470,7 +470,7 @@ A worktree slot held under a quenching lock is reported apart, as `kind: slot` i
 and with its evidence in `heldSlots`, never as `kind: worktree`. It is a `candidate` with reason
 `archived-holder` only with every piece of evidence in favour: the spec its lock names is in
 `archive` — or is not archived but its HEAD is no commit of that spec (subject `plan/<id>-…`), so
-a parked spec with no work of its own, whose lock is older than 60 minutes and which has no live claim (a remote whose claims cannot be read keeps it `preserved`, `claims-unreadable`; a repository with no remote reads its local claims), gives the slot back, with reason `parked-holder` instead of `archived-holder` — its HEAD is contained in the already fetched `<remote>/<base>`, its porcelain is clean,
+a parked spec with no work of its own, whose lock is older than 60 minutes and which has no live claim (the claims are always read from `origin`, the remote `specs next` reads, whatever `--remote` the cleanup got; claims that cannot be read, or a `lease.json` that is absent, corrupt or empty, keep it `preserved`, `claims-unreadable`; a repository with no remote reads its local claims), gives the slot back, with reason `parked-holder` instead of `archived-holder` — its HEAD is contained in the already fetched `<remote>/<base>`, its porcelain is clean,
 no ignored content sits outside the regenerable class (`.quenching/handoff/`
 excepted, because the release carries it to the main checkout), and `/proc` shows no process with
 its cwd inside it. Any missing or contrary fact keeps it `preserved` with a named blocker

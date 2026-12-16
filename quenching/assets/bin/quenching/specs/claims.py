@@ -245,13 +245,18 @@ def snapshot(root: str, remote: str = "origin") -> dict:
 
     One fetch (`--prune`) mirrors `refs/quenching/claims/*` into `refs/quenching/remote-claims/*`
     and the rest is local. A repository that git cannot read answers `available: False` with no
-    leases: reading the reservations never fails the caller."""
+    leases: reading the reservations never fails the caller.
+
+    `unreadable` lists the ids whose `lease.json` is absent, corrupt or empty: `Store.lease` answers
+    `{}` for them, which `view` reads as expired, so a chooser that must not free what it cannot read
+    (`cq git stale`) asks this list instead."""
     key = (os.path.abspath(root), remote)
     taken = _TAKEN.get(key)
     if key in _SNAPSHOTS and taken is not None and time.monotonic() - taken < SNAPSHOT_TTL:
         return _SNAPSHOTS[key]
     me = existing_machine(root)
-    snap = {"available": False, "scope": None, "me": me, "at": now(), "leases": {}}
+    snap = {"available": False, "scope": None, "me": me, "at": now(), "leases": {},
+            "unreadable": []}
     try:
         store = Store(root, remote)
         if store.scope == "local":
@@ -266,7 +271,8 @@ def snapshot(root: str, remote: str = "origin") -> dict:
                 if ref.startswith(REMOTE_CLAIMS):
                     found[ref[len(REMOTE_CLAIMS):]] = (sha, store.lease(sha))
         snap.update(available=True, scope=store.scope,
-                    leases={i: lease for i, (_, lease) in found.items()})
+                    leases={i: lease for i, (_, lease) in found.items()},
+                    unreadable=sorted(i for i, (_, lease) in found.items() if not lease))
     except ClaimError:
         pass
     _SNAPSHOTS[key] = snap

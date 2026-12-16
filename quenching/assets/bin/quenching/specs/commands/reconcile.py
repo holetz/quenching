@@ -94,7 +94,8 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
                 rows.append({"path": slot["path"], "slot": slot["n"], "spec": str(info["id"]),
                              "action": "kept", "blockers": [exc.err["message"]]})
                 continue
-        evidence = slots.reclaim_evidence(root, slot, remote, base, rules, "archive")
+        evidence = slots.reclaim_evidence(root, slot, remote, base, rules, "archive",
+                                          frozenset(), True)  # archive: claims are not consulted
         row = {"path": slot["path"], "slot": slot["n"], "spec": str(info["id"]),
                "action": "would-release", "blockers": evidence["blockers"]}
         if evidence["blockers"]:
