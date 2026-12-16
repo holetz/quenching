@@ -42,8 +42,10 @@
     const saveSection = h("button", { type: "button", class: "primary", disabled: off }, "Gravar seção");
     saveSection.addEventListener("click", async () => {
       saveSection.disabled = true; say("Gravando a seção…");
-      const r = await request(base(), "section", { spec: id, heading: heading.value, body: body.value });
+      const sent = { spec: id, heading: heading.value, body: body.value };
+      const r = await request(base(), "section", sent);
       saveSection.disabled = off;
+      if (r.ok) { heading.dataset.saved = sent.heading; body.dataset.saved = sent.body; } /* ui.js may redraw again */
       say(r.ok ? "Seção gravada. Use Enviar para publicar." : refusal(r));
     });
 
@@ -51,9 +53,10 @@
     const saveNote = h("button", { type: "button", class: "primary", disabled: off }, "Registrar descoberta");
     saveNote.addEventListener("click", async () => {
       saveNote.disabled = true; say("Gravando a descoberta…");
-      const r = await request(base(), "discovery", { spec: id, text: note.value });
+      const sent = note.value;
+      const r = await request(base(), "discovery", { spec: id, text: sent });
       saveNote.disabled = off;
-      if (r.ok) note.value = "";
+      if (r.ok && note.value === sent) note.value = ""; /* typed while the request ran: a new draft */
       say(r.ok ? "Descoberta registrada." : refusal(r));
     });
 

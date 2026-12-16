@@ -1,0 +1,307 @@
+"""The automatic refresh never redraws over an unsaved edit (spec 2546).
+
+The real `ui.js`, `write.js` and `detail.js` run in node over a small DOM, with the clock, the
+network and the event stream in the test's hands. No socket opens.
+"""
+
+import pathlib
+import shutil
+import subprocess
+import sys
+import unittest
+
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.specs import portal as portal_mod
+
+UI = pathlib.Path(portal_mod.static_dir()) / "ui"
+NODE = shutil.which("node")
+
+HARNESS = r"""
+const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const [dir, body, hash, stream] = process.argv.slice(1);
+
+class El {
+  constructor(tag) { this.tagName = tag.toUpperCase(); this.attrs = {}; this.kids = []; this.parent = null;
+    this.on = {}; this.style = {}; this.dataset = {}; this.classList = { toggle() {}, add() {} }; }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  removeAttribute(k) { delete this.attrs[k]; }
+  toggleAttribute(k, on) { if (on) this.attrs[k] = ""; else delete this.attrs[k]; }
+  set className(v) { this.attrs.class = v; }
+  set disabled(v) { this.toggleAttribute("disabled", v); }
+  get disabled() { return "disabled" in this.attrs; }
+  get type() { return this.attrs.type || ""; }
+  set textContent(v) { this.kids = [String(v)]; }
+  get textContent() { return this.kids.map((k) => (k instanceof El ? k.textContent : k)).join(""); }
+  append(...ks) { for (const k of ks) { if (k instanceof El) k.parent = this; this.kids.push(k); } }
+  prepend(k) { k.parent = this; this.kids.unshift(k); }
+  replaceChildren(...ks) { for (const k of this.kids) if (k instanceof El) k.parent = null; this.kids = []; this.append(...ks); }
+  remove() { this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
+  get children() { return this.kids.filter((k) => k instanceof El); }
+  all() { return this.children.flatMap((k) => [k, ...k.all()]); }
+  querySelectorAll(sel) {
+    const parts = sel.split(",").map((s) => s.trim());
+    return this.all().filter((e) => parts.some((p) => p === "button:not(:disabled)" ? e.tagName === "BUTTON" && !e.disabled
+      : p[0] === "[" ? p.slice(1, -1) in e.attrs : e.tagName === p.toUpperCase()));
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  get options() { return this.all().filter((e) => e.tagName === "OPTION"); }
+  get defaultSelected() { return "selected" in this.attrs; }
+  get defaultValue() { return this.tagName === "TEXTAREA" ? this.textContent : this.attrs.value || ""; }
+  get value() {
+    if (this.typed !== undefined) return this.typed;
+    if (this.tagName === "OPTION") return this.attrs.value;
+    if (this.tagName !== "SELECT") return this.defaultValue;
+    const o = this.options.find((x) => x.defaultSelected) || this.options[0];
+    return o ? o.value : "";
+  }
+  set value(v) { this.typed = String(v); }
+  addEventListener(ev, fn) { (this.on[ev] = this.on[ev] || []).push(fn); }
+  fire(ev) { return Promise.all((this.on[ev] || []).map((fn) => fn({ preventDefault() {}, target: this }))); }
+  focus() { document.activeElement = this; }
+}
+
+const page = new El("body");
+const shell = {};
+for (const id of ["main", "conn", "conn-text", "human-count", "project-name", "help"]) {
+  shell[id] = new El("div"); shell[id].setAttribute("id", id); page.append(shell[id]);
+}
+const main = shell.main;
+const document = { activeElement: page, createElement: (t) => new El(t), addEventListener() {},
+  getElementById: (id) => page.all().find((e) => e.attrs.id === id) || null, querySelectorAll: () => [] };
+
+/* The server: `replies[route]` is what it answers, `hold(route)` keeps the answer until released. */
+const calls = [], held = {};
+const spec = { id: "7", title: "Sete", stage: "captured", progress: { checked: 0, total: 0 }, rank: 1 };
+const replies = { specs: { specs: [spec, { ...spec, id: "8", title: "Oito", rank: 2 }], stages: [] }, human: { count: 0 },
+  config: { ok: true, writable: true, headings: ["Problem", "Proposal"] },
+  "specs/7": { spec, sections: [], tasks: [] },
+  capture: { ok: true, id: 9 }, section: { ok: true }, discovery: { ok: true }, reorder: { ok: true, written: 2 } };
+function hold(route) { let free; held[route] = new Promise((r) => { free = r; }); return () => { delete held[route]; free(); }; }
+async function fetch(url, opts) {
+  const route = url.replace(/^.*?\/api\//, "");
+  calls.push({ route, body: opts && opts.body ? JSON.parse(opts.body) : null });
+  if (held[route]) await held[route];
+  const data = replies[route];
+  return { ok: !!data && data.ok !== false, status: data ? 200 : 404, json: async () => data || { ok: false } };
+}
+
+const clock = { now: 0, next: 1, jobs: new Map() };
+const later = (every) => (fn, ms) => { const id = clock.next++; clock.jobs.set(id, { fn, at: clock.now + ms, every: every ? ms : 0 }); return id; };
+const clear = (id) => clock.jobs.delete(id);
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+async function pass(ms) {
+  const end = clock.now + ms;
+  for (;;) {
+    const due = [...clock.jobs].filter(([, j]) => j.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+    if (!due) break;
+    const [id, job] = due;
+    clock.now = job.at;
+    if (job.every) job.at += job.every; else clock.jobs.delete(id);
+    job.fn();
+    await settle();
+  }
+  clock.now = end;
+}
+
+let es = null;
+class EventSource {
+  constructor() { this.on = {}; es = this; }
+  addEventListener(ev, fn) { this.on[ev] = fn; }
+  emit(ev, data) { this.on[ev]({ data: JSON.stringify(data || {}) }); return settle(); }
+}
+const location = { hash, search: "", href: "http://127.0.0.1/" };
+const win = { on: {}, addEventListener(ev, fn) { this.on[ev] = fn; }, dispatchEvent() {},
+  QMarkdown: { render: () => new El("div") }, QVList: { mount() {} } };
+const ctx = vm.createContext({ window: win, document, location, fetch, URLSearchParams, URL, console,
+  setTimeout: later(false), setInterval: later(true), clearTimeout: clear, clearInterval: clear,
+  ...(stream === "sse" ? { EventSource } : {}) });
+for (const f of ["write.js", "detail.js", "ui.js"]) vm.runInContext(fs.readFileSync(dir + "/" + f, "utf8"), ctx);
+
+const $ = (id) => document.getElementById(id);
+const button = (text) => main.all().find((e) => e.tagName === "BUTTON" && e.textContent === text);
+const reads = () => calls.filter((c) => c.route === "specs").length;
+const change = () => es.emit("change", {});
+const go = (to) => { location.hash = to; win.on.hashchange(); return settle(); };
+const submit = () => main.all().find((e) => e.tagName === "FORM").fire("submit");
+(async () => { await settle(); await eval("(async () => {" + body + "})()"); })()
+  .then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class AutomaticRefresh(unittest.TestCase):
+    def run_page(self, body, page="#/capture", stream="sse"):
+        done = subprocess.run([NODE, "-e", HARNESS, str(UI), body, page, stream],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_without_an_edit_the_page_is_redrawn(self):
+        self.run_page("""
+            const before = $("cap-title"), n = reads();
+            await change();
+            assert.equal(reads(), n + 1);
+            assert.ok($("cap-title") && $("cap-title") !== before);
+            assert.equal($("held"), null);
+        """)
+
+    def test_a_change_event_keeps_the_typed_text_reads_the_data_and_says_so(self):
+        self.run_page("""
+            $("cap-title").value = "T"; $("cap-problem").value = "P";
+            const n = reads();
+            await change(); await change();
+            assert.equal(reads(), n + 2);
+            assert.equal($("cap-title").value, "T"); assert.equal($("cap-problem").value, "P");
+            assert.equal(main.all().filter((e) => e.attrs.id === "held").length, 1);
+            await pass(60000);
+            assert.equal($("cap-problem").value, "P");
+        """)
+
+    def test_the_timer_of_a_server_without_events_keeps_the_typed_text(self):
+        self.run_page("""
+            $("cap-problem").value = "P";
+            const n = reads();
+            await pass(95000);
+            assert.equal(reads(), n + 3);
+            assert.equal($("cap-problem").value, "P");
+        """, stream="none")
+
+    def test_a_focused_empty_field_keeps_its_focus_until_it_is_left(self):
+        self.run_page("""
+            const field = $("cap-title");
+            field.focus();
+            await change();
+            assert.equal($("cap-title"), field);
+            document.activeElement = page;
+            await pass(5000);
+            assert.ok($("cap-title") !== field);
+            assert.equal($("held"), null);
+        """)
+
+    def test_an_erased_text_and_a_saved_one_let_the_page_redraw(self):
+        for name, act in (("erased", '$("cap-title").value = "";'),
+                          ("saved", '$("cap-problem").value = "P"; $("cap-size").value = "low"; await submit();')):
+            with self.subTest(name):
+                self.run_page("""
+                    const field = $("cap-title");
+                    field.value = "T";
+                    await change();
+                    %s
+                    await pass(5000);
+                    assert.ok($("cap-title") !== field);
+                    assert.equal($("cap-title").value, "");
+                """ % act)
+
+    def test_a_refused_capture_keeps_the_text(self):
+        self.run_page("""
+            replies.capture = { ok: false, code: "x", message: "não" };
+            $("cap-title").value = "T"; $("cap-problem").value = "P";
+            await submit(); await change(); await pass(60000);
+            assert.equal($("cap-title").value, "T"); assert.equal($("cap-problem").value, "P");
+        """)
+
+    def test_text_typed_while_the_capture_runs_is_a_new_draft(self):
+        self.run_page("""
+            $("cap-title").value = "T"; $("cap-problem").value = "P";
+            const free = hold("capture"), sent = submit();
+            $("cap-problem").value = "P e o próximo";
+            free(); await sent; await change(); await pass(60000);
+            assert.equal($("cap-title").value, ""); assert.equal($("cap-problem").value, "P e o próximo");
+        """)
+
+    def test_the_detail_keeps_the_section_the_heading_and_the_discovery(self):
+        for field, text in (("act-body", "texto"), ("act-heading", "Proposal"), ("act-note", "achado")):
+            with self.subTest(field):
+                self.run_page("""
+                    $("%s").value = "%s";
+                    await change(); await pass(60000);
+                    assert.equal($("%s").value, "%s");
+                """ % (field, text, field, text), page="#/spec/7")
+
+    def test_a_saved_section_redraws_and_a_pending_discovery_still_holds(self):
+        self.run_page("""
+            const body = $("act-body");
+            body.value = "texto"; $("act-heading").value = "Proposal"; $("act-note").value = "achado";
+            await button("Gravar seção").fire("click");
+            await change(); await pass(5000);
+            assert.equal($("act-note").value, "achado");
+            await button("Registrar descoberta").fire("click");
+            await pass(5000);
+            assert.ok($("act-body") !== body);
+            assert.equal($("act-body").value, "");
+        """, page="#/spec/7")
+
+    def test_text_typed_while_the_detail_saves_is_a_new_draft(self):
+        self.run_page("""
+            $("act-body").value = "um"; $("act-note").value = "a";
+            const a = hold("section"), b = hold("discovery");
+            const sent = [button("Gravar seção").fire("click"), button("Registrar descoberta").fire("click")];
+            $("act-body").value = "um dois"; $("act-note").value = "a b";
+            a(); b(); await Promise.all(sent); await change(); await pass(60000);
+            assert.equal($("act-body").value, "um dois"); assert.equal($("act-note").value, "a b");
+        """, page="#/spec/7")
+
+    def test_the_moved_order_stays_until_it_is_saved(self):
+        self.run_page("""
+            const first = () => main.all().find((e) => e.tagName === "LI").textContent;
+            const list = main.all().find((e) => e.tagName === "OL");
+            await main.all().find((e) => e.attrs["aria-label"] === "Descer #7").fire("click");
+            await change(); await pass(60000);
+            assert.match(first(), /#8/);
+            replies.reorder = { ok: false, code: "x", message: "não" };
+            await button("Salvar ordem").fire("click"); await change(); await pass(5000);
+            assert.match(first(), /#8/);
+            assert.equal(button("Salvar ordem").disabled, false);
+            replies.reorder = { ok: true, written: 2 };
+            await button("Salvar ordem").fire("click"); await pass(5000);
+            assert.deepEqual(calls.filter((c) => c.route === "reorder").pop().body, { order: ["8", "7"] });
+            assert.ok(main.all().find((e) => e.tagName === "OL") !== list);
+        """, page="#/reorder")
+
+    def test_a_late_draw_never_replaces_the_form_in_use(self):
+        self.run_page("""
+            const free = hold("config");
+            await change();
+            delete held.config;
+            await change();
+            $("cap-title").value = "T";
+            free(); await settle();
+            assert.equal($("cap-title").value, "T");
+        """)
+
+    def test_leaving_the_page_draws_the_new_one_at_once(self):
+        self.run_page("""
+            $("cap-title").value = "T";
+            await change(); await go("#/reorder");
+            assert.equal($("cap-title"), null); assert.equal($("held"), null);
+            assert.ok(button("Salvar ordem"));
+        """)
+
+    def test_the_timer_stops_when_the_stream_returns_after_one_read(self):
+        self.run_page("""
+            let n = reads();
+            es.onerror(); await pass(30000);
+            assert.equal(reads(), n + 1);
+            n = reads();
+            await es.emit("hello");
+            assert.equal(reads(), n + 1);
+            await pass(120000);
+            assert.equal(reads(), n + 1);
+            es.onerror(); await pass(30000);
+            assert.equal(reads(), n + 2);
+        """)
+
+    def test_the_first_hello_reads_nothing_again(self):
+        self.run_page("""
+            const n = reads();
+            await es.emit("hello"); await pass(120000);
+            assert.equal(reads(), n);
+        """)
+
+
+if __name__ == "__main__":
+    unittest.main()
