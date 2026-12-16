@@ -488,6 +488,9 @@ const writes = (verb: string, rest: string) =>
   WRITE.has(verb) || (verb === "section" && /(?:^|\s)--write\b/.test(rest)) ||
   (verb === "delegate" && /(?:^|\s)--send\b/.test(rest))
 
+/** Se o que vem depois de `text` é mesmo um comando: sem aspas abertas, escape, heredoc ou comentário na linha. */
+const plain = (text: string) => !/["'\\]|<<|#.*$/.test(text.replace(/"[^"'\\#\n]*"|'[^"'\\#\n]*'/g, ""))
+
 /** As specs que um comando `cq` nomeia, cada uma com o peso do verbo que a nomeou. */
 export function parse(command: string): { hits: { id: number; kind: Kind }[]; commit: boolean } {
   const hits = new Map<number, Kind>()
@@ -495,10 +498,10 @@ export function parse(command: string): { hits: { id: number; kind: Kind }[]; co
   let match: RegExpExecArray | null
   while ((match = pattern.exec(command)) !== null) {
     const kind: Kind = writes(match[1], match[2]) ? "command" : "read"
-    // O id posicional primeiro, depois `--spec` após outras flags; texto entre aspas (com seus escapes) é
-    // pulado; comentário, subshell ou aspas de aninhamento incerto encerram a busca: nenhum id, nunca um id errado.
+    const before = [command.slice(0, match.index), match[0].slice(0, match[0].length - match[2].length)]
+    // O id logo após o verbo, senão um `--spec` adiante só com texto simples antes dele; na dúvida, nenhum id.
     const id = /^\s+(?:--spec\s+)?(\d{3,})\b/.exec(match[2])
-      ?? /^(?:[^"'\\#$()`]|(?<=\S)#|\$(?!')|\\[^"]|(?<=[\s="'])(?:"(?!\s)(?:[^"\\]|\\.)*"|'(?!\s)[^']*')|\$'(?:[^'\\]|\\.)*')*?\s--spec(?:=|\s+)(\d{3,})(?=\)*(?:\s|$)|["'`)]+\s*$)/.exec(match[2])
+      ?? (before.every(plain) ? /^[^"'\\#$()`]*?\s--spec(?:=|\s+)(\d{3,})\b(?!["'])/.exec(match[2]) : null)
     if (!id) continue
     const value = Number(id[1])
     // O mesmo id em dois verbos do mesmo comando fica com o peso maior.

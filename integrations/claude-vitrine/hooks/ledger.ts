@@ -21,6 +21,9 @@ const writes = (verb: string, rest: string) => WRITE.has(verb) || (verb === 'sec
 /** MCP tools of the `quenching` server that only read; any other `specs_*` tool writes. */
 const READ_TOOLS = new Set(['list', 'status', 'show', 'section', 'next', 'epic_progress'])
 
+/** Whether what follows `text` is surely a command: no open quote, escape, heredoc, or comment on its line. */
+const plain = (text: string) => !/["'\\]|<<|#.*$/.test(text.replace(/"[^"'\\#\n]*"|'[^"'\\#\n]*'/g, ''))
+
 /** The specs a `cq` command names, each with the weight of the verb that named it. */
 export function parseCommand(command: string): { hits: { id: number; kind: Kind }[]; commit: boolean } {
   const hits = new Map<number, Kind>()
@@ -29,10 +32,10 @@ export function parseCommand(command: string): { hits: { id: number; kind: Kind 
 
   while ((match = pattern.exec(command)) !== null) {
     const kind: Kind = writes(match[1] ?? '', match[2] ?? '') ? 'command' : 'read'
-    // The positional id first, then `--spec` after other flags; quoted text (with its escapes) is skipped,
-    // and a comment, a subshell or a quote of unclear nesting ends the search: no id rather than a wrong one.
+    const before = [command.slice(0, match.index), match[0].slice(0, match[0].length - (match[2] ?? '').length)]
+    // The id right after the verb, else a later `--spec` with only plain text before it; in doubt, no id.
     const id = /^\s+(?:--spec\s+)?(\d{3,})\b/.exec(match[2] ?? '')
-      ?? /^(?:[^"'\\#$()`]|(?<=\S)#|\$(?!')|\\[^"]|(?<=[\s="'])(?:"(?!\s)(?:[^"\\]|\\.)*"|'(?!\s)[^']*')|\$'(?:[^'\\]|\\.)*')*?\s--spec(?:=|\s+)(\d{3,})(?=\)*(?:\s|$)|["'`)]+\s*$)/.exec(match[2] ?? '')
+      ?? (before.every(plain) ? /^[^"'\\#$()`]*?\s--spec(?:=|\s+)(\d{3,})\b(?!["'])/.exec(match[2] ?? '') : null)
 
     if (!id) {
       continue

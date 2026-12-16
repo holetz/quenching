@@ -27,15 +27,15 @@ test('`--spec` names the spec in any position; the number of another flag and qu
     ['next --limit 200 --spec 2515', 'read'],
     ['task --check 1.1 --spec 2515', 'command'],
     ['task --spec 2515 --check 1.1', 'command'],
-    ['task --block 1.1 --reason "see --spec 999" --spec 2515', 'command'],
+    ['task --block 1.1 --reason "see --spec 999" --spec 2515', undefined],
     ['discover 2515 "about --spec 999"', 'command'],
     ['status --spec 2515 && cq specs task --check 1.1 --spec 2515', 'command'],
     ['list --limit 200', undefined],
     ['status --json 2515', undefined],
     ['new x --title "a flag before --spec 999"', undefined],
     ['new x --title \'a flag before --spec 999\'', undefined],
-    [`task --block 1.1 --reason 'don'\\''t use --spec 999' --spec 2515`, 'command'],
-    [`task --block 1.1 --reason "use \\"cq --spec 999\\" here" --spec 2515`, 'command'],
+    [`task --block 1.1 --reason 'don'\\''t use --spec 999' --spec 2515`, undefined],
+    [`task --block 1.1 --reason "use \\"cq --spec 999\\" here" --spec 2515`, undefined],
     [`new x --title 'It'\\''s lost before --spec 999'`, undefined],
     [`new x --title $'don\\'t use --spec 999'`, undefined],
     [`new x --title \\"a flag before --spec 999\\"`, undefined],
@@ -45,9 +45,24 @@ test('`--spec` names the spec in any position; the number of another flag and qu
     [`list --spec=999" x"`, undefined],
     [`list \$(other --spec 999)`, undefined],
   ]
+  // Whole commands: what comes before `cq` decides whether the text is a command at all.
+  const whole: typeof cases = [
+    [`cd "$ROOT" && cq specs section --heading Problem --write --spec 2515`, 'command'],
+    [`cq --root "$ROOT" specs task --check 1.1 --spec 2515`, 'command'],
+    [`# marca a tarefa\ncq specs task --check 1.1 --spec 2515`, 'command'],
+    [`git commit -m "fix cq specs task --check 1.1 --spec 999"`, undefined],
+    [`git commit -m 'fix cq specs task --check 1.1 --spec 999'`, undefined],
+    [`git commit -m "fix \\"cq specs task --check 1.1 --spec 999\\""`, undefined],
+    [`git commit -m 'don'\\''t use cq specs task --check 1.1 --spec 999'`, undefined],
+    [`git commit -m "don't" -m 'cq specs task --check 1.1 --spec 999'`, undefined],
+    [`cq git commit --subject "cq specs task --check 1.1 --spec 999"`, undefined],
+    [`cq git commit --subject "fix specs task --check 1.1 --spec 999"`, undefined],
+    [`ls # cq specs task --check 1.1 --spec 999`, undefined],
+    [`cat <<EOF\ncq specs task --check 1.1 --spec 999\nEOF`, undefined],
+  ]
 
-  for (const [args, kind] of cases) {
-    expect({ args, hits: parseCommand(`cq specs ${args}`).hits }).toEqual({ args, hits: kind ? [{ id: 2515, kind }] : [] })
+  for (const [command, kind] of [...cases.map(([args, kind]) => [`cq specs ${args}`, kind] as const), ...whole]) {
+    expect({ command, hits: parseCommand(command).hits }).toEqual({ command, hits: kind ? [{ id: 2515, kind }] : [] })
   }
 })
 
