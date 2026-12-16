@@ -119,7 +119,9 @@ automation surface navigable the same way the repo is.
 <!-- rules -->
 The registry at `docs/project/automation.md` (`type: project`,
 stamped from `assets/templates/automation/registry.md`) is the bundle's authoritative
-listing of the local automation surface.
+listing of the local automation surface. A target whose only registry is the older
+`docs/documentation/reference/automation.md` keeps it: the tool reads that path when the first is
+absent, and no command moves it.
 
 **`components_write(verb="registry_reindex")` owns the zone's format.** The row shape, the column
 order, the sort, and the placeholders are the tool's. To see the current shape, run the
