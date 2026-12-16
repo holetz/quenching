@@ -44,6 +44,10 @@ turn — the one the human is already looking at — is missing.
 - **The OpenCode and Copilot stores obey it downwards too:** a session of another repository nested
   under the `cwd` is never the default (`same_repository`, `session/worktrees.py`).
 - **An explicit id or path reads any session**, of any project.
+- **The list of live sessions is whole; the text is not.** `session live` without `--cwd` shows every
+  live session, but the pending question of one outside the current repository (`same_repository`)
+  comes as `null` with `questionOmitted: true` (`session/commands/live.py`). `--cwd` shows the text of
+  the repository it names. The portal filters by project and is untouched.
 - **A flow always passes the id.** The MCP server does not inherit the harness's variable, so a flow
   that calls `session_digest`, `session_cost`, `session_context` or `session_list` about its own run passes
   `transcript=` with `$OPENCODE_SESSION_ID`, else `$CLAUDE_CODE_SESSION_ID`, read from the shell.
