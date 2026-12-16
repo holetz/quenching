@@ -3,7 +3,7 @@
  * leituras do painel e um handoff, com um `cq` falso de latência. Falha (exit 1) quando o plugin
  * bloqueia o laço de eventos por mais de 50 ms, quando um hook devolve uma promessa, quando passa de
  * dois `cq` ao mesmo tempo, quando o estado de uma sessão sai errado ou quando a banda mostra uma
- * janela de contexto que não é a do modelo em uso.
+ * janela de contexto que não é a do modelo em uso ou um custo tirado de um preço incompleto.
  *
  *   npm run bench
  */
@@ -153,10 +153,10 @@ async function host(model: unknown, kept = new Map<string, unknown>()) {
   const send = (type: string, data: object) => { pending.push({ type, data }); ring?.() }
   return {
     send, kept, rpc, stop: stop as () => void, changes: () => changed,
-    step: async (id: string) => {
+    step: async (id: string, size = 50_000) => {
       send("session.step.started", { sessionID: "ses_w", model: { id, providerID: "fake", variant: "default" } })
       await pause(5)
-      send("session.step.ended", { sessionID: "ses_w", tokens: { input: 50_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } })
+      send("session.step.ended", { sessionID: "ses_w", tokens: { input: size, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } })
       await pause()
     },
     band: async () => (await rpc.state({ sessionID: "ses_w", directory })) as { text: string; short: string },
@@ -230,7 +230,55 @@ const hides = (band: { text: string; short: string }, message: string) =>
   old.stop()
 }
 
-// ── 6. o fim ─────────────────────────────────────────────────────────────────
+// ── 6. o preço do host ───────────────────────────────────────────────────────
+
+// O OpenCode 2.5.1 devolve 0 para o preço de cache que o modelo não declara (medido no host real).
+{
+  const price = (input: number, read: number, write: number, size?: number) => ({ ...(size ? { tier: { type: "context", size } } : {}), input, output: input * 5, cache: { read, write } })
+  const costs: Record<string, unknown[]> = {
+    "claude-sem-cache": [price(3, 0, 0)],
+    "gpt-sem-cache": [price(3, 0, 0)],
+    "claude-sem-escrita": [price(3, 0.3, 0)],
+    "gpt-sem-escrita": [price(3, 0.3, 0)],
+    "claude-sem-leitura": [price(3, 0, 3.75)],
+    "claude-faixa-incompleta": [price(3, 0.3, 3.75), price(6, 0, 0, 200_000)],
+    "claude-gratis": [price(0, 0, 0)],
+    "claude-sem-preco": [],
+    "claude-completo": [price(3, 0.3, 3.75)],
+    "gpt-completo": [price(3, 0.3, 3.75)],
+    "claude-opus-5-5": [price(3, 0, 0)],
+  }
+  const list = async () => ({ location: { directory }, data: Object.entries(costs).map(([id, cost]) => ({ id, modelID: id, providerID: "fake", name: id, cost, limit: { context: 1_000_000, output: 8_000 } })) })
+  /** A banda de uma conversa de 290K: logo depois da troca para `id` e depois da primeira resposta dele. */
+  const priced = async (id: string) => {
+    const h = await host({ list })
+    h.send("session.model.selected", { sessionID: "ses_w", model: { id: "outro", providerID: "fake" } })
+    await h.step("outro", 290_000)
+    h.send("session.model.selected", { sessionID: "ses_w", model: { id, providerID: "fake" } })
+    await pause()
+    const switched = (await h.band()).text
+    await h.step(id, 290_000)
+    const replied = (await h.band()).text
+    h.stop()
+    return { switched, replied }
+  }
+  const none = await priced("claude-sem-preco")
+  check(none.switched.startsWith("🔴") && none.switched.includes("much more") && !none.switched.includes("$"), `sem preço, a troca avisa pelo tamanho: ${none.switched}`)
+  for (const id of ["claude-sem-cache", "claude-sem-escrita", "claude-sem-leitura", "claude-faixa-incompleta", "claude-gratis"]) {
+    const band = await priced(id)
+    check(band.switched === none.switched && band.replied === none.replied, `preço incompleto (${id}) vale como nenhum: ${JSON.stringify(band)}`)
+  }
+  for (const id of ["gpt-sem-cache", "gpt-sem-escrita"]) {
+    const band = await priced(id)
+    check(!band.switched.includes("$") && !band.replied.includes("$"), `preço incompleto (${id}) não mostra custo: ${JSON.stringify(band)}`)
+  }
+  const full = await priced("claude-completo")
+  check(full.switched.startsWith("🔴") && full.switched.includes("$1.09") && full.replied.includes("$0.09"), `preço completo continua com custo: ${JSON.stringify(full)}`)
+  check((await priced("gpt-completo")).replied.includes("$0.09"), "preço completo continua na banda reduzida")
+  check((await priced("claude-opus-5-5")).replied.includes("$"), "um modelo da tabela não depende do preço do host")
+}
+
+// ── 7. o fim ─────────────────────────────────────────────────────────────────
 
 if (typeof cleanup === "function") await cleanup()
 rmSync(directory, { recursive: true, force: true })

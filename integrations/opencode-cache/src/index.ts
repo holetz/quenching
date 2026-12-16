@@ -27,6 +27,15 @@ const KEEP = "quenching-cache"
 const HAIKU = { id: "claude-haiku-5-5", providerID: "anthropic" }
 const CHECKOUT_TTL_MS = 5 * 60_000
 
+/**
+ * The host reports a cache price nobody declared as 0, per tier. One gap drops the whole model: a
+ * cost that leaves part of the bill out reads as cheap and silences the expiry warning.
+ */
+function pricesOf(cost: readonly { input: number; cache: { read: number; write: number }; tier?: { size: number } }[] | undefined): HostCost[] {
+  const rows = (cost ?? []).map((c) => ({ input: c.input, cacheRead: c.cache?.read, cacheWrite: c.cache?.write, above: c.tier?.size }))
+  return rows.every((r) => r.input > 0 && r.cacheRead > 0 && r.cacheWrite > 0) ? rows : []
+}
+
 const modelKeyOf = (model: ModelRef) => `${model.providerID}/${model.id}`
 
 export default Plugin.define({
@@ -258,7 +267,7 @@ export default Plugin.define({
         modelsFresh = true // before the read: a `model.updated` that lands during it asks again
         const { data } = await ctx.model.list()
         hostModels = new Map(data.map((m) => [modelKeyOf(m), {
-          rows: (m.cost ?? []).map((c) => ({ input: c.input ?? NaN, cacheRead: c.cache?.read ?? NaN, cacheWrite: c.cache?.write, above: c.tier?.size })),
+          rows: pricesOf(m.cost),
           // the host passes a declared 0 through: that is no known limit, not an empty window
           window: Number.isFinite(m.limit?.context) && m.limit.context > 0 ? m.limit.context : undefined,
         }]))
