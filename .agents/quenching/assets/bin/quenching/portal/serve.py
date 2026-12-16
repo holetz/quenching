@@ -21,7 +21,7 @@ import time
 from urllib.parse import quote, unquote, urlsplit
 
 from quenching.common.lent import borrow
-from quenching.common.output import OK, emit, refuse
+from quenching.common.output import OK, emit, emit_err, refuse
 from quenching.common.version import VERSION
 from quenching.portal import compat, registry
 from quenching.portal.registry import PortalRefusal
@@ -51,6 +51,13 @@ def _locked(worktree: str) -> bool:
     if not first.startswith("gitdir:"):
         return False
     return os.path.isfile(os.path.join(first[len("gitdir:"):].strip(), "locked"))
+
+
+def _missing(root: str) -> bool:
+    """Whether the registered repository is no longer at its path. The registry only takes main
+    roots, so a folder without `.git` is not the project: acting on it would climb to whatever
+    repository or folder is above."""
+    return not os.path.exists(os.path.join(root, ".git"))
 
 
 class Central:
@@ -131,6 +138,11 @@ class Central:
                 return error(404, "portal-unknown-project", f"no registered project {unquote(name)!r}")
             if not rest.startswith("api/"):
                 return error(404, "sp-portal-not-found", f"no such route: {path}")
+            if _missing(portal.root):
+                return error(410, "portal-project-missing",
+                             f"no git repository at {portal.root} any more: put the folder back, or "
+                             f'run `cq portal remove "{unquote(name)}"` and restart the portal',
+                             path=portal.root)
             if method == "POST" and rest.removeprefix("api/").strip("/") not in OPEN_ROUTES:
                 state = compat.check(portal.root)
                 if state["compatible"] is False:
@@ -162,9 +174,12 @@ class Central:
 
     def _row(self, project: dict) -> dict:
         root = project["path"]
-        trees = self.list_worktrees(root) or [{"path": root, "branch": None, "main": True}]
+        missing = _missing(root)
+        trees = (None if missing else self.list_worktrees(root)) or [
+            {"path": root, "branch": None, "main": True}]
         return {"name": project["name"], "path": root,
                 "prefix": f"{PREFIX}{quote(project['name'], safe='')}",
+                "missing": missing,
                 **{k: v for k, v in compat.check(root).items() if k != "offer"},
                 "worktrees": [{**{k: w.get(k) for k in ("path", "branch", "main")},
                                "slot": bool(SLOT.search(os.path.basename(w["path"]))),
@@ -242,12 +257,13 @@ class Central:
 
     def rebalance(self) -> None:
         """Open the index of the warm set and release every other one, so memory holds at most N
-        indexes. `warm_n == 0` keeps no policy at all: nothing is opened or released here."""
+        indexes. `warm_n == 0` keeps no policy at all: nothing is opened or released here. A
+        missing project is never opened: the backend kept for its root would be another one's."""
         if not self.warm_n:
             return
         keep = set(self._warm_set())
         for name, portal in list(self.portals.items()):
-            if name in keep:
+            if name in keep and not _missing(portal.root):
                 portal.warm()
             else:
                 portal.cool()
@@ -282,7 +298,8 @@ class Central:
         return None
 
     def _signatures(self) -> dict:
-        return {name: portal.change_token() for name, portal in self.portals.items()}
+        return {name: None if _missing(portal.root) else portal.change_token()
+                for name, portal in self.portals.items()}
 
     @staticmethod
     def _frame(event: str, data: dict) -> bytes:
@@ -415,7 +432,10 @@ def cmd_serve(args) -> int:
         return refuse({k: v for k, v in refusal.items() if k != "exit"}, as_json)
     central = Central(specs, worktrees.list_worktrees, projects, secrets.token_urlsafe(24),
                       bool(args.read_only), args.host, sessions=sessions, chat=chat, warm=warm)
-    server = make_central_server(central, args.host, args.port)
+    try:
+        server = make_central_server(central, args.host, args.port)
+    except (OSError, OverflowError) as exc:
+        return emit_err(as_json, specs.bind_refusal(args.host, args.port, exc))
     port = server.server_address[1]
     shown = args.host if ":" not in args.host else f"[{args.host}]"
     url = f"http://{shown}:{port}/?nonce={central.nonce}"

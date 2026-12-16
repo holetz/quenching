@@ -405,6 +405,16 @@ class Verbs(Base):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             parser.parse_args(["sync", "serve", "--secret", "x"])
 
+    def test_serve_refuses_a_busy_port(self):
+        from test_portal_serve import busy_port
+        out = io.StringIO()
+        args = Namespace(sync_cmd="serve", json=True, host="127.0.0.1", port=busy_port(self))
+        with mock.patch.dict(os.environ, {sync_cmd.ENV_SECRET: SECRET}), \
+                mock.patch.object(sync_cmd, "open_backend", return_value=(self.backend, {})), \
+                contextlib.redirect_stdout(out):
+            code = sync_cmd.cmd_sync(args, ".", Emitter())
+        self.assertEqual((2, "sp-serve-bind"), (code, json.loads(out.getvalue())["code"]))
+
     def test_the_secret_is_matched_in_constant_time_form_only(self):
         self.assertTrue(sync_cmd.secret_ok(basic(SECRET), SECRET))
         self.assertFalse(sync_cmd.secret_ok(basic(""), SECRET))
