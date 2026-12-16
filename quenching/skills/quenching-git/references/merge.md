@@ -86,22 +86,26 @@ changes and switches no branch, and a `diverged` or `merge-refused` result is re
 reported (with an ID), or explicitly skipped (without one).
 
 ### 5. Remove the worktree, only after a verified merge
-Only when a **separate** worktree holds the merged branch (in step 1's list, or the temporary one
-step 3 cut) and step 3 is done. A **slot** (`../<repo>-slot-<n>`) is never removed here: step 4's
+Only when a **separate** worktree holds the merged branch (in step 1's list, or the slot step 3
+took) and step 3 is done. A **slot** (`../<repo>-slot-<n>`) is never removed here: step 4's
 `reconcile` already released it (its row's `slot`), and a slot it could not release stays held
 with the reason reported. A slot still locked to the merged branch with **no** `reconcile` row
-(the spec was archived by an earlier write, so `reconcile` had nothing to do) is released here —
+(no ID, or a spec archived by an earlier write), or whose lock names the branch instead of a spec id
+(a rebase took it, in this run or in the one a conflict stopped), is released here —
 never `git_write(verb="worktree_retire")`, which removes worktrees and refuses a locked slot:
 ```text
-git_write(verb="worktree_release", path=<the slot path>)
+git_write(verb="worktree_release", path=<the slot path>, branch=<the merged branch>)
 ```
 Any other worktree:
 ```bash
 git -C <the base's checkout> worktree remove <the worktree path>
 ```
 **Never `--force`.** `git worktree remove` refuses a tree holding modified or untracked files on its
-own; report the refusal and leave the worktree standing. Never deletes the branch itself. **Done when:** the worktree is removed, refused with
-its own error reported, or the step was skipped because there was none to remove.
+own; report the refusal and leave the worktree standing. This flow never deletes the branch itself,
+but releasing a slot does when the remote base (with no remote, the local one) already contains it:
+report the release's `branchDeleted`. A release refused, or exiting 1, leaves the slot held: report
+its message. **Done when:** the worktree is removed or its slot released, refused with its own error
+reported, or the step was skipped because there was none to remove.
 
 ### 6. Report
 State the strategy, the merge commit (or the explicit none) and **which layer governed its

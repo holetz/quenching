@@ -55,22 +55,26 @@ fast-forward that follows answers `Already up to date.` while the base stays put
 in a worktree it fails outright (exit 128). So rebase in the branch's own worktree and
 fast-forward in the base's checkout.
 
-The worktree list shows the branch in no checkout → cut a temporary worktree first, and use its
-path as `<the branch's worktree>`:
+The worktree list shows the branch in no checkout → take a slot for it first, and use the `path` it
+returns as `<the branch's worktree>`. Never a raw `git worktree add`: `shared.git.worktreeGuard`
+denies one outside the slots.
 
-```bash
-git worktree add <the base's checkout>-rebase <branch>
+```text
+git_write(verb="worktree_acquire", branch=<branch>, base=<base>, session=<session>)
 ```
 
-Then, stopping at the first failure:
+A refusal (every slot held, a rebase of this branch still open in another worktree, a base the
+remote does not have) is reported with its message and stops the merge. Then, stopping at the first
+failure:
 
 ```bash
 git -C <the branch's worktree> rebase <base>
 git -C <the base's checkout> merge --ff-only <branch>
 ```
 
-A conflict leaves the rebase open in that worktree: name its path to `/quenching-git
-conflict-resolve`, then run the merge again.
+A conflict leaves the rebase open in that worktree, and a slot stays held: name its path to
+`/quenching-git conflict-resolve`, then run the merge again. The new run finds the branch in that
+worktree and takes no second slot.
 
 ### When there is no merge commit to name
 
@@ -140,6 +144,7 @@ never removed: `specs_write(verb="reconcile", write=true)` releases it (detached
 caches kept) — see [isolation.md](isolation.md) §Worktrees are slots. When the spec was archived
 before the merge's own `reconcile` (an earlier `push` or `record` archived it), `reconcile` returns no
 row and the slot stays locked to the merged branch: `git_write(verb="worktree_release", path=<slot>, branch=<the merged branch>)` frees it, and refuses a slot
-another session took since.
+another session took since. The same call frees the slot a rebase took, which is locked under the
+branch's name instead of a spec id.
 `git_write(verb="worktree_retire")` is the wrong verb for a slot — it removes a worktree and refuses the slot's
 lock.
