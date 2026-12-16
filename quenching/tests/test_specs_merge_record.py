@@ -798,6 +798,17 @@ class MergeRecord(unittest.TestCase):
         self.assertEqual("plans", self.phase(spec_id))
         self.assertEqual(1, self.backend.docs[spec_id][1].count("reopened from the archive"))
 
+    def test_the_open_pr_of_another_branch_is_named_by_its_own_branch(self):
+        self.merge("squash")
+        for provider in ("github", "azure-boards"):
+            for head, text in (("plan/9-y", f"PR #42, recorded for {WORK}, is still open and comes "
+                                            "from plan/9-y"),
+                               (WORK, f"PR #42 of {WORK} is still open")):
+                with self.subTest(provider=provider, head=head):
+                    self.pr_answer(provider, None, head=head, state="OPEN")
+                    code, payload = self.promote(self.pr_spec("pr", "squash", SUBJECT))
+                    self.assertEqual((2, text), (code, payload["reason"]))
+
 
 if __name__ == "__main__":
     unittest.main()

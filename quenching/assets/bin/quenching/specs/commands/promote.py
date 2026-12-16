@@ -265,7 +265,10 @@ def _pr_refusal(info: dict, git, pr: tuple, work_tip: str | None, base_ref: str 
     work, base = str(branch["work"]).strip(), str(branch.get("base") or "").strip()
     if state != "MERGED":
         # The squash of an earlier PR may be in the base while this one still carries the rest.
-        return f"PR #{number} of {work} is still open" if landed and state == "OPEN" else ""
+        if not landed or state != "OPEN":
+            return ""
+        return (f"PR #{number} of {work} is still open" if head in ("", None, work) else
+                f"PR #{number}, recorded for {work}, is still open and comes from {head}")
     if head and head != work:
         return PrRefusal(
             f"PR #{number} merged {head}, not {work}",
