@@ -16,6 +16,8 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 
+from test_specs_release import CmdReleaseCommit
+
 CQ = str(pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq")
 ODD = ["decisão.md", "com espaço.md", 'diz "oi".md', '"todo entre aspas"', "tab\taqui.md",
        "quebra\nde linha.md", "retorno\rde carro.md", "\ninicio.md", " ", "fim ", "barra\\n.md",
@@ -200,6 +202,110 @@ class OtherReads(PathCase):
         self.assertEqual(dirty_paths(self.repo), [])
         self.assertEqual(pathlib.Path(self.repo, "decisão.md").read_text(encoding="utf-8"), "antes\n")
         self.assertTrue(os.path.exists(os.path.join(self.repo, "dupla.md")))
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "only Linux stores every one of these names")
+class ReleaseRollbackKeepsUserFiles(CmdReleaseCommit):
+    """A refused `cq specs release` never deletes a file that was there before it ran."""
+
+    def put(self, name, text):
+        with open(os.path.join(os.fsencode(self.tmp), os.fsencode(name)), "wb") as handle:
+            handle.write(text.encode())
+
+    def text(self, name):
+        with open(os.path.join(os.fsencode(self.tmp), os.fsencode(name)), "rb") as handle:
+            return handle.read().decode()
+
+    def exists(self, name):
+        return os.path.lexists(os.path.join(os.fsencode(self.tmp), os.fsencode(name)))
+
+    def commit_file(self, name, text):
+        self.put(name, text)
+        self.git("add", "-f", name)
+        self.git("commit", "-q", "-m", name)
+
+    def failing_hook(self, body=""):
+        folder = os.path.join(self.tmp, ".git", "hooks")
+        os.makedirs(folder, exist_ok=True)
+        self.put(".git/hooks/pre-commit", f"#!{sys.executable}\nimport os\n{body}\nraise SystemExit(1)\n")
+        os.chmod(os.path.join(folder, "pre-commit"), 0o755)
+        self.git("config", "core.hooksPath", folder)
+
+    def refused(self):
+        code, payload = self._release_payload()
+        self.assertEqual((code, payload["code"]), (2, "sp-release-git-failed"), payload)
+        return payload
+
+    def test_the_deploy_rewrites_a_gitignore_that_hid_user_files(self):
+        self.install_deploy_stub(manifest=True, body="open('.agents/.gitignore', 'w').write('')\n"
+                                                     "open('gerado é.txt', 'w').write('g')\n")
+        self.commit_file(".agents/.gitignore", "*.local\n")
+        names = [".agents/é.local", ".agents/plain.local", ".agents/[a].local"]
+        for name in names:
+            self.put(name, "user")
+        self.failing_hook()
+        self.assertIs(self.refused()["partial"], False)
+        self.assertEqual([self.text(n) for n in names], ["user"] * 3)
+        self.assertFalse(self.exists("gerado é.txt"))
+        self.assertEqual(self.git("status", "--porcelain"), " M CHANGELOG.md\n")
+
+    def test_the_hook_empties_the_root_gitignore(self):
+        self.commit_file(".gitignore", "user*\n")
+        for name in ("user é.txt", "user.txt"):
+            self.put(name, "user")
+        self.failing_hook("open('.gitignore', 'w').close()")
+        self.assertIs(self.refused()["partial"], False)
+        self.assertEqual([self.text("user é.txt"), self.text("user.txt")], ["user"] * 2)
+        self.assertEqual(self.git("status", "--porcelain"), " M CHANGELOG.md\n")
+
+    def test_a_generated_name_that_is_not_utf8_is_not_mistaken_for_the_user_file(self):
+        self.commit_file(".gitignore", '"caf*\n')
+        self.put('"caf\\351.md"', "user")
+        self.failing_hook("open(b'caf\\xe9.md', 'w').close()")
+        self.assertIs(self.refused()["partial"], False)
+        self.assertEqual(self.text('"caf\\351.md"'), "user")
+        self.assertFalse(self.exists(b"caf\xe9.md"))
+
+    def test_a_user_file_survives_an_index_the_rollback_cannot_reset(self):
+        self.commit_file(".gitignore", "user*\n")
+        self.put("user.txt", "user")
+        self.failing_hook("open('.gitignore', 'w').close(); os.system('git add user.txt')\n"
+                          "open('.git/index.lock', 'w').close()")
+        self.assertIs(self.refused()["partial"], True)
+        self.assertEqual(self.text("user.txt"), "user")
+
+    def test_what_the_rollback_cannot_undo_is_reported(self):
+        self.commit_file(".gitignore", "*.local\n")
+        for name in ("gone é.local", "new.local", "same.local"):
+            self.put(name, "user")
+        self.failing_hook("os.remove('gone é.local'); open('new.local', 'w').write('other text')\n"
+                          "open('made.local', 'w').close()")
+        payload = self.refused()
+        self.assertIs(payload["partial"], True)
+        self.assertEqual(sorted(payload["rollbackFailures"]), [
+            "ignored file created during the run, kept: made.local",
+            "untracked file deleted during the run, not recoverable here: gone é.local",
+            "untracked file rewritten during the run, not recoverable here: new.local"])
+        self.assertEqual(self.text("same.local"), "user")
+
+    def test_a_generated_name_that_reads_as_a_pattern_is_removed(self):
+        self.failing_hook("open('*.txt', 'w').close(); os.mkdir('sub')\n"
+                          "open('sub/.gitignore', 'w').write('x\\n'); open('sub/x', 'w').close()")
+        self.assertIs(self.refused()["partial"], False)
+        self.assertFalse(self.exists("*.txt") or self.exists("sub/x") or self.exists("sub/.gitignore"))
+
+    def test_a_tree_git_cannot_read_is_refused_before_any_write(self):
+        self.put(".git/index", "broken")
+        code, payload = self._release_payload()
+        self.assertEqual((code, payload["code"], payload["step"]),
+                         (2, "sp-release-git-failed", "status"), payload)
+        self.assertEqual(self.text("quenching/VERSION").strip(), "9.9.9")
+
+
+# Inherited for its repository and helpers only: its own tests run in test_specs_release.py.
+for _name in [n for n in dir(CmdReleaseCommit) if n.startswith("test_")]:
+    setattr(ReleaseRollbackKeepsUserFiles, _name, None)
+del CmdReleaseCommit
 
 
 if __name__ == "__main__":

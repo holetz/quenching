@@ -7,9 +7,11 @@ from pathlib import Path
 from quenching.common.git import _git, _git_run, origin_head_branch
 from quenching.common.config import infer_release_branch, load_config
 from quenching.common.modules import distribution_findings, load_manifest
+from quenching.git.ignored import declared_regenerable
 from quenching.specs.commands.output import Emitter
 from quenching.specs.release import (
     SEMVER_RE, bump_release_artifacts, dirty_paths, regenerate_copies, repo_release_artifacts, rollback_release,
+    untracked_files,
 )
 
 
@@ -65,7 +67,13 @@ def cmd_release(args, root: str, out: Emitter) -> int:
                                                f"bump must be committed on the primary "
                                                f"branch so the release tag carries it"})
 
-    dirty = [p for p in dirty_paths(repo) if p != "CHANGELOG.md"]
+    rules = declared_regenerable(cfg)
+    try:
+        dirty = [p for p in dirty_paths(repo) if p != "CHANGELOG.md"]
+        before = untracked_files(repo, rules)
+    except OSError as exc:
+        return out.emit_err(args.json, {"code": "sp-release-git-failed", "exit": 2, "step": "status",
+                                        "partial": False, "message": f"{exc}; nothing was written"})
     if dirty:
         return out.emit_err(args.json, {"code": "sp-release-dirty", "exit": 2, "paths": dirty,
                                         "message": "the tree has changes besides CHANGELOG.md "
@@ -81,7 +89,7 @@ def cmd_release(args, root: str, out: Emitter) -> int:
     def refuse(code: str, message: str, **extra) -> int:
         """Exit 2 AFTER undoing what this run wrote, so a re-run starts from the entry state;
         when the undo itself fails the payload says `partial: true` and names what is left."""
-        failures = rollback_release(repo, changelog)
+        failures = rollback_release(repo, changelog, before, rules)
         if failures:
             extra.update(partial=True, rollbackFailures=failures)
             message += " — rollback incomplete, the tree is partially altered: " + "; ".join(failures)

@@ -62,6 +62,12 @@ def _parts(path: str) -> list[str]:
     return posixpath.normpath(path.replace("\\", "/").strip("/")).split("/")
 
 
+def literal(name: str) -> str:
+    """`name` as `is_regenerable` must read it. The rules read `\\` as a separator (Windows); on
+    POSIX it is a character of the name, and the file `node_modules\\x` is nobody's cache."""
+    return name if os.sep == "\\" else name.replace("\\", "\0")
+
+
 def is_regenerable(entry: str, rules: list[str]) -> bool:
     """Whether an ignored entry is covered by one of `rules`, with gitignore's slash semantics.
 
@@ -173,11 +179,6 @@ def classify(path: str, entries: list[str], rules: list[str]) -> tuple[list[str]
     deploy writes, still intact, is regenerable too (`_is_workspace_seed`), and so is a root gate log
     (`_is_gate_log`)."""
     regenerable, unrecognized = [], []
-
-    def literal(name: str) -> str:
-        # The rules read `\` as a separator (Windows); on POSIX it is a character of the name, and
-        # the file `node_modules\x` is nobody's cache.
-        return name if os.sep == "\\" else name.replace("\\", "\0")
 
     def covered(name: str) -> bool:
         name = literal(name)
