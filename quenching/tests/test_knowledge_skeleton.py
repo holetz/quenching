@@ -1,4 +1,4 @@
-"""The `/docs/` skeleton the deploy ships passes its own gate once copied."""
+"""The `/docs/` skeleton the deploy ships passes its own gate once copied, and names live flows."""
 from __future__ import annotations
 
 import contextlib
@@ -18,6 +18,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.deploy.cli import main as deploy_main
+from test_deploy_advice import dead_flows
 
 INSTALLED = ".agents/quenching/assets/knowledge"
 
@@ -43,6 +44,11 @@ class TheInstalledSkeleton(unittest.TestCase):
                               encoding="utf-8")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertEqual([], json.loads(done.stdout))
+
+    def test_every_flow_it_names_exists(self):
+        dead = [f"{path.name} {name}" for path in sorted((self.target / "docs").rglob("*.md"))
+                for name in dead_flows(path.read_text(encoding="utf-8"))]
+        self.assertEqual([], dead)
 
 
 if __name__ == "__main__":
