@@ -168,3 +168,11 @@ class TheFlowsThatReadTheDoctor(unittest.TestCase):
                 self.assertIn("`omitted` names `findings`", text)
                 self.assertIn('detail="findings"', text)
                 self.assertIn("offset=<findings already", text)
+
+    def test_the_mint_asks_for_the_modules_and_the_align_reads_the_summary(self):
+        mint = (PLUGIN / "skills/quenching-components/references/layer-new.md").read_text(
+            encoding="utf-8")
+        align = (PLUGIN / "references/proof-align/align.md").read_text(encoding="utf-8")
+        self.assertIn('proof_read(verb="inventory", detail="testModules", offset=', mint)
+        self.assertIn("`testModulesByLayer`", align)
+        self.assertIn("A list `omitted` names is not whole", align)
