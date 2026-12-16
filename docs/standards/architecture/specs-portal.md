@@ -86,8 +86,14 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   by `list_worktrees`, never through `git`. Registry entries that resolve to the same git common dir
   collapse into the first (a registered worktree is its repository's worktree, not a project), and
   each worktree carries `slot` (its folder is named `<repo>-slot-<n>`) and `locked` (git's `locked`
-  file exists for it), read as files. It also carries `compatible`, `installedVersion` and
-  `version` (§The version block);
+  file exists for it), read as files. It also carries `missing` (below), and `compatible`,
+  `installedVersion` and `version` (§The version block);
+- a project is `missing` when its registered path holds no `.git`: the folder was deleted, unmounted,
+  or recreated empty. Every verb resolves its repository by climbing, so it would read and write the
+  folder above. Every `/p/<name>/api/` route, reads included, is therefore refused before the version
+  block with `410 portal-project-missing`, naming the path and `cq portal remove`; the project is not
+  warmed and emits no `change`. The check is one file test per request, so a folder put back is
+  served again with no restart;
 - `GET /api/projects` also returns `recent`, the served names by recent use. `POST /api/recent
   {project}` marks one as used (an unknown name is a 404 `portal-unknown-project`) and `POST
   /api/projects {path}` registers the repository holding a folder (`registry.add`; a non-repository is
@@ -127,6 +133,10 @@ replaced atomically) once bound: `schemaVersion`, `pid`, `host`, `port`, `token`
 it only when a TCP connect to `host:port` succeeds (never a signal to the `pid`, which is destructive
 on Windows), and `cq portal info [--json]` prints it, refusing `portal-not-running` (exit 2) otherwise.
 The desktop shell and `cq app open` read this file.
+
+A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
+`host`, `port`, the reason and the way out, under `cq portal serve`, `cq specs serve` and
+`cq specs sync serve` (`specs/portal.py`'s `bind_refusal`). No discovery file is written.
 
 ## Routes
 
@@ -196,6 +206,8 @@ The read payloads the page consumes are fixed field by field:
 - A POST request writes to the store through the CLI's own verb. On the git backend a write lands in the clone's local pending commit and reaches the remote only at the next sync point; a capture is a local write too, so every route, `/api/capture` included, stays local until a code push, a PR, `cq specs push` or `POST /api/push`. `cmd_serve` starts with `GIT_TERMINAL_PROMPT=0`, so a push without usable credentials fails with an error instead of blocking the server on a prompt. Every write route goes through the backend's write path, and with a card provider configured (`card: {provider: github}`) that path reaches `gh`: it creates the card on capture (`cmd_new` → `resolve_card_client`) and, through `_card_transitions` in the git backend at the sync, updates it when the `lifecycle_key` changed between the remote tip and the pushed commit (title, board state, phase, labels or tags). Which routes trigger it follows from that mechanism, not from a list. This describes what exists; it grants nothing new.
 - The portal's reads see the clone's pending writes: the backend's one-second tip memo holds the pending ref beside the remote tip, so a write made by another process of the clone is read once that memo and the portal's own snapshot TTL expire.
 - `GET /api/specs` rows carry `run`: the spec's `run` record (`state`, `verifier`, `date`), rebuilt field by field, or null. The `quenching:spec-runner` writes it through `cq specs record` at the end of its step (spec 1774, decision A: the orchestrator holds no write grant); `NOTE` and `TOKENS` never reach the store or the page. The card shows it as a chip and the drawer's records timeline lists it. It is a read of the same store: no route, no process.
+- A `/api/` call to a portal whose root folder is gone is `410 sp-portal-root-missing`, reads included:
+  this is what `cq specs serve` answers when the folder disappears while it runs.
 - Static assets are read-only: any non-GET/HEAD method on them is a 405.
 - `GET /api/sessions` returns `generatedAt`, `windowMinutes` and, per session, exactly
   `sessionId`, `cwd`, `worktree` (`{path, branch, main}` or null), `state`, `status`,
