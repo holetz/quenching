@@ -43,14 +43,18 @@ class Advice(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.target = pathlib.Path(tmp.name) / "target"
+        self.home = pathlib.Path(tmp.name)
         self.config = pathlib.Path(tmp.name) / "xdg" / "opencode"
         self.config.mkdir(parents=True)
-        subprocess.run(["git", "init", "-q", str(self.target)], check=True)
         env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.config.parent),
                                            "OPENCODE_CONFIG": ""})
         env.start()
         self.addCleanup(env.stop)
+        self.fresh_target()
+
+    def fresh_target(self) -> None:
+        self.target = pathlib.Path(tempfile.mkdtemp(dir=self.home, prefix="target-"))
+        subprocess.run(["git", "init", "-q", str(self.target)], check=True)
 
     def warnings(self, modules: str = "specs") -> list[str]:
         out = io.StringIO()
@@ -66,6 +70,8 @@ class TheGlobalDepth(Advice):
         for name, experimental in files.items():
             (self.config / f"opencode.{name}").write_text(
                 json.dumps({"experimental": experimental}), encoding="utf-8")
+        # A second deploy reuses the depth the first one recorded and derives no warning.
+        self.fresh_target()
         found = [w for w in self.warnings() if "subagent_depth" in w]
         self.assertNotIn("experimental", json.loads((self.target / "opencode.json").read_text()))
         return found
