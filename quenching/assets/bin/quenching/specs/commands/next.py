@@ -32,7 +32,7 @@ from quenching.specs.parse import derive_info, spec_handle
 from quenching.specs.parse.derive import derive_stage
 from quenching.specs.parse.epics import (derive_composition, has_links, parse_items,
                                          task_after_problems)
-from quenching.specs.parse.records import spec_records
+from quenching.specs.parse.records import spec_records, terminal, unreadable_evidence
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, operational_entries,
                                          task_progress)
@@ -341,12 +341,16 @@ def _next_front(args, root: str, out: Emitter) -> int:
     claim_snap = claims.snapshot(root)
     include_claimed = getattr(args, "include_claimed", False)
     claimed_excluded = []
+    unreadable_excluded = []
     for c in cands:
         c = dict(c)
         info = c.pop("_info")
-        fm = info["frontmatter"]
-        c["claim"] = claims.reading(claim_snap, c["id"],
-                                    bool(fm.get("outcome") or fm.get("merge")))
+        unreadable = unreadable_evidence(info)
+        if unreadable:
+            # Whether this work already merged is unknown, so it is named and not offered.
+            unreadable_excluded.append({"id": c["id"], "reason": unreadable})
+            continue
+        c["claim"] = claims.reading(claim_snap, c["id"], terminal(info))
         if c["claim"] and c["claim"]["live"] and not c["claim"]["mine"] and not include_claimed:
             # Another machine is building it: a chooser that offered it would start a second run.
             claimed_excluded.append(c["id"])
@@ -376,13 +380,15 @@ def _next_front(args, root: str, out: Emitter) -> int:
            "mergedNotArchived": merged_not_archived,
            "claimsAvailable": claim_snap["available"],
            "claimedExcluded": claimed_excluded,
+           "unreadableExcluded": unreadable_excluded,
            **({"scope": flt} if flt else {}),
            "candidates": ranked}
     if args.json:
         print(json.dumps(obj, indent=2, ensure_ascii=False))
         return 0
+    left_out = "".join(f"\n  {u['id']} left out: {u['reason']}" for u in unreadable_excluded)
     if not ranked:
-        print(f"no active specs under {root} — nothing to continue")
+        print(f"no active specs under {root} — nothing to continue{left_out}")
         return 0
     order = getattr(args, "order", "rank")
     print(f"specs front — {len(ranked)} active, ranked by {order}")
@@ -397,6 +403,8 @@ def _next_front(args, root: str, out: Emitter) -> int:
     if claimed_excluded:
         print(f"\n  {len(claimed_excluded)} reserved by another machine, left out "
               f"({', '.join(str(i) for i in claimed_excluded)}) — `--include-claimed` lists them")
+    if left_out:
+        print(left_out)
     if merged_not_archived:
         print(f"\n  {len(merged_not_archived)} merged but not archived — run "
               "`cq specs reconcile --write`")

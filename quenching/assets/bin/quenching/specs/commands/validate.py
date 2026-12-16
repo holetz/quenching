@@ -21,6 +21,7 @@ from quenching.specs.parse.deps import dep_findings, deps_of, find_cycle, find_c
 from quenching.specs.parse.epics import (composition_cycle, composition_findings,
                                          deprecation_findings, has_links, is_remote,
                                          parse_items, task_after_problems)
+from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.edit import unclosed_fence_at
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import (duplicate_headings, gate_report, parse_impact_standards, ready_report,
@@ -256,6 +257,14 @@ def validate_spec(backend: SpecBackend, s: dict,
                                    "see /docs/standards/code/frontmatter-parser.md"))
 
     schema = load_schema()
+    for name, rspec in schema.get("frontmatter", {}).get("records", {}).items():
+        reason = (unreadable_reason(info, name)
+                  if name != "note" and rspec.get("fields") else None)
+        if reason:
+            out.append(_finding("sp-record-unreadable", "error", f"{where}: {reason}",
+                                spec=spec_id, path=where, key=name,
+                                remedy=f"rewrite `{name}:` in the document as "
+                                       f"`{{{', '.join(f'{f}: …' for f in rspec['fields'])}}}`"))
     for key in schema.get("frontmatter", {}).get("required", []):
         if not str(fm.get(key, "")).strip():
             out.append(_finding("sp-missing-frontmatter", "error",

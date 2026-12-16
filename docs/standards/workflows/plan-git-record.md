@@ -4,10 +4,10 @@ title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
 resource: quenching/references/git/**, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-11-29
+timestamp: 2026-12-15
 audience: both
 authority: background
-source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
+source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
 maintainer: quenching
 ---
 
@@ -322,6 +322,28 @@ of its own`. A remote-only ref has no local reflog and is judged by ancestry alo
 same guard the slot reclaim applies — both call `has_own_work` in `quenching/git/slots.py` (specs
 2235, 2241). `--force` waives open tasks only; it never reaches
 this refusal. `--outcome abandoned` has nothing to wait for and is not checked.
+
+**A record that is present and not read whole is a refusal, never an absence.** `unreadable_record` in
+`specs/parse/records.py` is the one definition, and it reads the document's lines, because a filled
+value may be the last of two copies. A record is unreadable when:
+
+- the parser returned no fields for it, or the key appears twice;
+- a field repeats, a map part has no key, or a line beneath it was not read;
+- it is indented under a key it does not belong to, or stands outside the fence the parser reads;
+- its key is quoted, capitalised or has no colon, or its fields follow it without indentation.
+
+A blank key, `{}` and a comment alone hold nothing and read as absent; a bare date in `approved`,
+`refined` or `reviewed` is the older form and stays readable. Text under `|` or `>` is prose and is
+never judged.
+
+`promote --outcome done` refuses on an unreadable `branch`, `merge`, `pr`, `approved` or `swept`, and
+on a `branch` that names no `work` (`sp-record-unreadable`, exit 2, not waived by `--force`);
+`reconcile` lists the spec as `needs-human`; `record` neither prints nor overwrites it; `cq git pr
+create`, the merge stamp and `delegate` refuse; a composite's member is `unverified`; `find` names it
+on a miss; `status` reports it under `promote.unreadable`; and `validate` reports an error. An
+unreadable `merge` never closes a spec: the reservation stays with its holder
+([spec-claims.md](spec-claims.md) §Choosers). The fix is to correct the line in the spec's document
+(spec 2519).
 
 The close is one verb, `cq specs reconcile --write`: it finds every spec of the front whose work is
 merged and archives as `done` each one carrying `## Outcome`, through `promote`'s own gate; one

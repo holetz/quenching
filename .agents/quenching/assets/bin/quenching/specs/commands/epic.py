@@ -22,6 +22,7 @@ from quenching.specs.parse.epics import (derive_epic, group_titles, local_key, m
                                          next_label, parse_items, presentation_level,
                                          pr_number, render_item, split_ref)
 from quenching.specs.parse.fields import scalar_break
+from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.sections import parse_sections
 from quenching.specs.parse.text import HEADING_RE, mask_comments, split_lines
 
@@ -346,7 +347,8 @@ def composition_view(info: dict, derived: dict) -> dict:
         elif i["status"] == "unmerged":
             b["reasons"] = [f"PR #{pr_number(i['member'])} is {i['prState']}"]
         elif i["status"] == "unverified":
-            b["reasons"] = [f"PR #{pr_number(i['member'])} state could not be read"]
+            b["reasons"] = [unreadable_reason(i["member"], "branch", "merge", "pr")
+                            or f"PR #{pr_number(i['member'])} state could not be read"]
     return {"level": presentation_level(info),
             "progress": {"done": done, "total": len(items), "blocked": len(blocked),
                          "ready": len(derived["ready"])},
