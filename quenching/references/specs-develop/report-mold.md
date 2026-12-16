@@ -101,7 +101,7 @@ the flag existed.
 | `Complexity` | `records.priority.complexity` — how much a human must be in the loop | the spec was never ranked |
 | `Records` | which of the seven are set | none is |
 | `Age` | `next --front[].ageDays`, **or** days since `list[].date` | never |
-| `State` | `sp-spec-blocked`, `sp-spec-complete`, the branch fact, `sp-spec-stale` with the age, else `—` | nothing to say |
+| `State` | `sp-task-malformed`, `sp-spec-blocked`, `sp-spec-complete`, the branch fact, `sp-spec-stale` with the age, else `—` | nothing to say |
 
 ```
 | Spec | Summary | Stage | Tasks | Priority | Complexity | Age | State |
