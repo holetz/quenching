@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-08
+timestamp: 2026-12-16
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; spec 656; spec 2349
+source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; spec 656; spec 2349; spec 2516
 maintainer: quenching
 ---
 
@@ -41,7 +41,9 @@ The file sits in the target repository's generic layer, beside `.agents/skills/`
 
 Whoever writes (`cq config init`, `cq doctor --setup`) writes the file that was read, so a legacy
 target is never split across two files. Every other module resolves the path through
-`common/config`, never by literal. A leftover `/.specs/config.json` is diagnostic residue and is
+`common/config`, never by literal. A message names the file that was read, or the one to create when
+there is none, through `config_name(path)` or `config_name_for(root)`; the JSON `path` and `config`
+fields that carry the constant keep their value. A leftover `/.specs/config.json` is diagnostic residue and is
 never merged with this file.
 
 There is no per-front configuration file. One repository file and one namespace owner keep a
