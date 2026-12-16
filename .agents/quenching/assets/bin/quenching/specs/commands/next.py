@@ -34,7 +34,7 @@ from quenching.specs.parse.epics import (derive_composition, has_links, parse_it
                                          task_after_problems)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
 from quenching.specs.parse.sections import ready_report
-from quenching.specs.parse.tasks import (_files_bad_annotation, operational_entries,
+from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_tasks_error, operational_entries,
                                          task_progress)
 from quenching.specs.schema import load_schema
 
@@ -468,6 +468,9 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                               + " to reach the ready gate"}
             out.emit(args.json, obj, obj["message"])
             return 0
+        # Read as no task at all, such a line would leave the ladder at "all tasks complete".
+        if malformed := malformed_tasks_error(info, f"no next action for '{info['id']}'"):
+            return out.emit_err(args.json, malformed)
         # A composite needs its member states before deciding which tasks are ready: a task
         # may wait `after:` a spec item (`- [ ] 2.1 Wire — after: S2`).
         derived = None

@@ -28,7 +28,7 @@ from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS
-from quenching.specs.parse.tasks import task_progress
+from quenching.specs.parse.tasks import malformed_tasks, task_progress
 from quenching.specs.schema import canonical_headings, load_schema
 
 
@@ -325,12 +325,13 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     if gates and dest == "archive":
         gates["openTasks"] = [{"id": t["id"], "text": t["text"], "state": t["state"]}
                               for t in info["tasks"] if not t["checked"]]
+        gates["malformedTasks"] = malformed_tasks(info["text"])
         gates["unswept"] = sweep_owed(info["frontmatter"])
         # `promote --outcome done` refuses a record it cannot read (`sp-record-unreadable`).
         gates["unreadable"] = (unreadable_evidence(info)
                                or unreadable_reason(info, "approved", "swept"))
-        gates["ok"] = (gates["ok"] and not gates["openTasks"] and not gates["unswept"]
-                       and not gates["unreadable"])
+        gates["ok"] = (gates["ok"] and not gates["openTasks"] and not gates["malformedTasks"]
+                       and not gates["unswept"] and not gates["unreadable"])
     ready = ready_report(info) if info["phase"] == "plans" else None
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
                 for h in canonical_headings()]
@@ -469,6 +470,10 @@ def cmd_status(args, root: str, out: Emitter) -> int:
             if gates.get("openTasks"):
                 print(f"  promote → {dest}/: {len(gates['openTasks'])} of {total} tasks still "
                       f"open — `--outcome done` refuses, `--outcome abandoned` does not")
+            if gates.get("malformedTasks"):
+                print(f"  promote → {dest}/: {len(gates['malformedTasks'])} line(s) of ## Tasks "
+                      f"carry a task box under a marker that is not `-` — `--outcome done` "
+                      f"refuses; `cq specs validate --spec {obj['id']}` names them")
             if gates.get("unreadable"):
                 print(f"  promote → {dest}/: {gates['unreadable']}")
             if gates.get("unswept"):

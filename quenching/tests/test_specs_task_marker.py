@@ -3,12 +3,25 @@
 The task grammar reads `- [ ]` alone, so the other markers vanished from every count: `validate`
 conformed, `next` answered "all tasks complete" and `promote --outcome done` archived unfinished
 work. Each of them now refuses the line as `sp-task-malformed`."""
+import argparse
+import contextlib
+import importlib
+import io
+import json
 import unittest
+from unittest.mock import patch
 
 import _paths  # noqa: F401  — must precede the `quenching` import
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.validate import validate_spec
 from quenching.specs.parse.tasks import malformed_tasks, parse_tasks
+from test_specs_promote_gate import _document
 from test_specs_section_write import SPEC, _Workspace
+
+next_module = importlib.import_module("quenching.specs.commands.next")
+promote_module = importlib.import_module("quenching.specs.commands.promote")
+read_module = importlib.import_module("quenching.specs.commands.read")
 
 DONE = "### 1. A\n\n- [x] 1.1 a\n"
 BAD_LINES = ("* [ ] 1.2 b", "+ [ ] 1.3 c", "1. [ ] 1.4 d", "2) [ ] 1.5 e", "* [x] 1.6 f",
@@ -81,6 +94,66 @@ class ValidateAndWrite(_Workspace):
             "date: 2026-08-15\n", "date: 2026-08-15\napproved: {date: 2026-08-15, by: human}\n"))
         code, obj = self.run_section(heading="Tasks", write=True, stdin=DONE + "- [ ] 1.2 b\n")
         self.assertEqual(code, 0, obj)
+
+
+class TheVerbsThatCallWorkFinished(unittest.TestCase):
+    """`next`, `promote` and `status` over a spec whose only READ task is checked."""
+
+    def setUp(self):
+        self.backend = MemoryBackend()
+        for module in (next_module, promote_module, read_module):
+            p = patch.object(module, "open_backend", return_value=(self.backend, {}))
+            p.start()
+            self.addCleanup(p.stop)
+
+    def spec(self, tasks):
+        self.backend.create_spec("plans", _document(tasks))
+        return max(self.backend.docs)
+
+    def call(self, verb, **kw):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = verb(argparse.Namespace(json=True, **kw), ".", Emitter())
+        return code, json.loads(buf.getvalue())
+
+    def next(self, spec):
+        return self.call(next_module.cmd_next, spec=spec, front=False)
+
+    def promote(self, spec, **kw):
+        return self.call(promote_module.cmd_promote, **{
+            "spec": spec, "to": "archive", "outcome": "done", "force": False, "dry_run": True, **kw})
+
+    def test_next_refuses_instead_of_calling_the_spec_complete(self):
+        for line in BAD_LINES:
+            with self.subTest(line):
+                code, obj = self.next(self.spec("- [x] 1.1 a\n" + line + "\n"))
+                self.assertEqual((code, obj["code"]), (2, "sp-task-malformed"))
+                self.assertEqual(obj["malformedTasks"][0]["text"], line.strip())
+
+    def test_promote_done_refuses_and_force_does_not_waive(self):
+        for line in BAD_LINES:
+            for kw in ({}, {"force": True}, {"dry_run": False}):
+                with self.subTest(line, **kw):
+                    spec = self.spec("- [x] 1.1 a\n" + line + "\n")
+                    code, obj = self.promote(spec, **kw)
+                    self.assertEqual((code, obj["code"]), (2, "sp-task-malformed"))
+                    self.assertEqual(self.backend.docs[spec][0], "plans")
+
+    def test_abandoned_is_still_allowed(self):
+        code, obj = self.promote(self.spec(BAD), outcome="abandoned")
+        self.assertEqual(code, 0, obj)
+
+    def test_status_agrees_with_promote(self):
+        for tasks, accepted in ((BAD, False), (LEGAL, True)):
+            spec = self.spec(tasks)
+            code, obj = self.call(read_module.cmd_status, spec=spec)
+            self.assertEqual(code, 0, obj)
+            self.assertEqual(obj["promote"]["ok"], accepted)
+            self.assertEqual(self.promote(spec)[0] == 0, accepted)
+
+    def test_a_legal_list_still_completes(self):
+        code, obj = self.next(self.spec(LEGAL))
+        self.assertEqual((code, obj["action"]), (0, "promote"))
 
 
 if __name__ == "__main__":
