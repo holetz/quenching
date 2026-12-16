@@ -32,7 +32,7 @@ from quenching.specs.parse import derive_info, spec_handle
 from quenching.specs.parse.derive import derive_stage
 from quenching.specs.parse.epics import (derive_composition, has_links, parse_items,
                                          task_after_problems)
-from quenching.specs.parse.records import spec_records, terminal, unreadable_evidence
+from quenching.specs.parse.records import spec_records, unreadable_evidence
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, operational_entries,
                                          task_progress)
@@ -350,7 +350,9 @@ def _next_front(args, root: str, out: Emitter) -> int:
             # Whether this work already merged is unknown, so it is named and not offered.
             unreadable_excluded.append({"id": c["id"], "reason": unreadable})
             continue
-        c["claim"] = claims.reading(claim_snap, c["id"], terminal(info))
+        c["claim"] = claims.reading(
+            claim_snap, c["id"],
+            str(c["id"]) in claim_snap["leases"] and promote.closed(info, root))
         if c["claim"] and c["claim"]["live"] and not c["claim"]["mine"] and not include_claimed:
             # Another machine is building it: a chooser that offered it would start a second run.
             claimed_excluded.append(c["id"])

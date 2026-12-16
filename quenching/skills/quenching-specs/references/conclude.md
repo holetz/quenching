@@ -25,7 +25,7 @@ spec is **archived** and its worktree released (step 8).
 folder inside the PR: an archive is visible to every reader the moment it is written, while the PR
 it describes can still stall, fail its checks or be closed. `specs_write(verb="promote", spec=<id>, to="archive",
 outcome="done")` refuses while the work ref is not in `origin/<base>`; the CLI's `--force` reaches
-that refusal only over a `merge` record the git contradicts, and only a person passes it. The post-merge close is one verb, `specs_write(verb="reconcile", write=true)`, and every route to a
+that refusal only over a `merge` record or a merged PR the git does not back, and only a person passes it. The post-merge close is one verb, `specs_write(verb="reconcile", write=true)`, and every route to a
 merge ends in it: this command resumed after the merge, `/quenching-git merge`, the
 `spec-orchestrator` after `git_external(verb="pr_merge")`, and the reconciliation at the open of
 `/quenching-specs execute`, `orchestrate` and this command.

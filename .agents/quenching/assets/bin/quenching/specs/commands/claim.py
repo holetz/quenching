@@ -7,8 +7,9 @@ could not answer).
 from __future__ import annotations
 
 from quenching.specs import claims
+from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
-from quenching.specs.parse.records import terminal as is_terminal, unreadable_reason
+from quenching.specs.parse.records import unreadable_reason
 
 
 def _infos(root: str, ids: list[str]) -> dict:
@@ -24,9 +25,9 @@ def _infos(root: str, ids: list[str]) -> dict:
 
 
 def _terminal(root: str, ids: list[str]) -> dict[str, bool]:
-    """`{id: terminal}` (`records.terminal`). An id the store does not resolve is not terminal."""
+    """`{id: terminal}` (`promote.closed`). An id the store does not resolve is not terminal."""
     infos = _infos(root, ids)
-    return {str(i): is_terminal(infos.get(str(i))) for i in ids}
+    return {str(i): promote.closed(infos.get(str(i)), root) for i in ids}
 
 
 def _unreadable(root: str, ids: list[str]) -> dict[str, str]:
@@ -129,21 +130,3 @@ def _reread(store, spec_id, me, root) -> dict | None:
     if sha is None:
         return None
     return claims.view(lease, me, claims.now(), _terminal(root, [spec_id]).get(spec_id, False))
-
-
-def add_parser(sub, add_json) -> None:
-    sp = sub.add_parser("claim", help="a build's reservation of a spec on the origin "
-                                      "(refs/quenching/claims/<id>, compare-and-swap)")
-    csub = sp.add_subparsers(dest="claim_action", required=True)
-    for action, text in (("acquire", "reserve the spec; a live lease of another machine is exit 1"),
-                         ("renew", "push the expiry forward; only the holder's machine"),
-                         ("release", "delete the lease; only the holder's machine"),
-                         ("take", "replace a live lease of another machine (a human's call)"),
-                         ("list", "every lease, with live, mine, expired and terminal")):
-        cp = add_json(csub.add_parser(action, help=text))
-        if action != "list":
-            cp.add_argument("claim_id", metavar="ID", help="the spec id")
-        cp.add_argument("--remote", default="origin")
-        cp.add_argument("--session", help="the session id (default: the client's $…SESSION_ID)")
-        if action in ("acquire", "take", "renew"):
-            cp.add_argument("--label", help="an optional label the user declares; never inferred")

@@ -23,7 +23,7 @@ from quenching.specs.commands.output import Emitter, display_locator, front_fiel
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, parse_items)
-from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed, terminal,
+from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
                                            unreadable_evidence, unreadable_reason)
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
@@ -273,6 +273,14 @@ def _no_fetch_refusal(args, root: str, backend) -> dict | None:
     return None
 
 
+def _claim(info: dict, root: str) -> dict | None:
+    from quenching.specs.commands.promote import closed  # `promote` imports this module
+
+    snap = claims.snapshot(root)
+    return claims.reading(snap, info["id"],
+                          str(info["id"]) in snap["leases"] and closed(info, root))
+
+
 def cmd_status(args, root: str, out: Emitter) -> int:
     if getattr(args, "epic", None):
         if args.spec:
@@ -363,9 +371,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         "path": display_locator(info["path"], root),
         "pending": _pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
-        "claim": None if no_fetch else claims.reading(
-            claims.snapshot(root), info["id"],
-            terminal(info)),
+        "claim": None if no_fetch else _claim(info, root),
     }
     if comp:
         obj["level"] = comp.pop("level")

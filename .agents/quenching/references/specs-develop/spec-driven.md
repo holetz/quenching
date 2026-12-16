@@ -70,7 +70,7 @@ The store owns the locator and lifecycle transition. `promote` archives the docu
 `quenching` branch and closes the card; it moves nothing on the code branches. Because that ref is
 read by everyone the moment it is written, a `done` spec is archived only **after its work is
 merged** — `promote --outcome done` refuses while the work ref is not in `origin/<base>`, `--force`
-included, and `specs_write(verb="reconcile", write=true)` is the post-merge close every route to a merge runs.
+reaching only a recorded merge the git does not back, and `specs_write(verb="reconcile", write=true)` is the post-merge close every route to a merge runs.
 `## Outcome` is written before the PR; the archive follows the merge. What does not change is anything a command can
 observe through `.agents/quenching/bin/cq specs`.
 

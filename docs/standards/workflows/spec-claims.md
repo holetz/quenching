@@ -4,7 +4,7 @@ title: Spec claims contract
 description: A build reserves its spec with a lease on the `origin` (`refs/quenching/claims/<id>`, compare-and-swap by push), so two machines never build the same spec — only execute acquires, it renews per task, conclude, a blocked or failed runner and the autopilot's round end release, the reconcile deletes terminal leases, an expired lease frees itself, and taking a live one is the human's call
 resource: quenching/assets/bin/quenching/specs/claims.py, quenching/assets/bin/quenching/specs/commands/claim.py, quenching/assets/bin/quenching/specs/commands/reconcile.py, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-specs/references/autopilot.md, quenching/agents/spec-runner.md, quenching/agents/spec-orchestrator.md
 tags: [workflows, specs, claims, lease, autonomy]
-timestamp: 2026-12-15
+timestamp: 2026-12-16
 audience: both
 authority: current
 source: epic 404 (specs 405, 406, 407), reservation of specs across machines; epic 749 (spec 752), claim versus responsible person
@@ -38,7 +38,11 @@ backends, it never enters the store's history, and it never conflicts with a doc
 - **Validity, not vigilance.** A lease expires `shared.autonomy.claimMinutes` (45) after its last
   renewal, with a 2-minute clock tolerance; a dead holder frees the spec when it expires.
 - **Terminal.** A lease of an archived spec, or one carrying an `outcome` or `merge` record, is
-  ignored by every reader.
+  ignored by every reader. A `merge` record the git contradicts
+  ([plan-git-record.md](plan-git-record.md) §A `done` spec is archived after its merge, never before)
+  ends nothing: the lease stays live for `acquire`, `next --front` and `status`, and
+  `reconcile --write` reports it as `kept` (spec 2542). The readers ask only the local refs, so a
+  clone without the work ref, or whose base is stale, answers from what it has.
 
 The verb is `cq specs claim acquire|renew|release|take|list <id>`: exit 0 ok, 1 held by another
 machine or the compare-and-swap lost, 2 git could not answer.
