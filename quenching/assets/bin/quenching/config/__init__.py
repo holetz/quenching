@@ -18,7 +18,7 @@ from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name
                                       find_repo_root, local_config_path, posix_path,
                                       repository_document)
 from quenching.common.git import _git
-from quenching.common.io import write_text
+from quenching.common.io import keep_eol, write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
 from quenching.common.version import VERSION
 from quenching.config.effective import effective
@@ -244,7 +244,8 @@ def cmd_set(args) -> int:
     excluded = None
     if changed and not dry_run:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        write_text(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+        text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+        write_text(path, keep_eol(path, text))
         if args.layer == "local":
             excluded = _exclude_local(repo)
     payload = {"ok": True, "key": args.key, "layer": args.layer, "path": posix_path(path),

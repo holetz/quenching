@@ -27,6 +27,7 @@ import textwrap
 from pathlib import Path
 
 from quenching.common.deploy import generated_skills, read_manifest
+from quenching.common.io import keep_eol
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.commands.bridge import MANIFEST as BRIDGE_MANIFEST
@@ -364,7 +365,7 @@ def apply(plan: Plan) -> None:
         if path.name == "SKILL.md" and path.parent.parent == repo / SKILLS:
             new = with_name(new, path.parent.name)
         if new != text:
-            path.write_text(new, encoding="utf-8")
+            path.write_text(keep_eol(path, new), encoding="utf-8", newline="")
             _git(repo, "add", "--", path.relative_to(repo).as_posix())
 
 
@@ -450,7 +451,7 @@ def _rewrite_citations(repo: Path, family: str, members: list[str], flows: list[
                 new = re.sub(r"(?<![\w/.:-])" + re.escape(form) + r"(?![\w:-])",
                              f"/{family} {flow}", new)
         if new != text:
-            path.write_text(new, encoding="utf-8")
+            path.write_text(keep_eol(path, new), encoding="utf-8", newline="")
             _git(repo, "add", "--", rel)
 
 
@@ -482,8 +483,8 @@ def apply_router(repo: Path, entry: dict) -> None:
                 _git(repo, "mv", "--", rel, dst)
                 paths[rel] = dst
             reference = repo / f"{home}/references/{flow}.md"
-            reference.write_text(_flow_frontmatter(reference.read_text(encoding="utf-8")),
-                                 encoding="utf-8")
+            flow_text = _flow_frontmatter(reference.read_text(encoding="utf-8"))
+            reference.write_text(keep_eol(reference, flow_text), encoding="utf-8", newline="")
             _git(repo, "add", "--", reference.relative_to(repo).as_posix())
             leftover = repo / src
             while leftover != repo / SKILLS and leftover.is_dir() and not any(leftover.iterdir()):

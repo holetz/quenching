@@ -13,7 +13,7 @@ import json
 import os
 import pathlib
 
-from quenching.common.io import read_text
+from quenching.common.io import keep_eol, read_text
 from quenching.common.output import finding, report_findings
 from quenching.components.surface import _quoted_phrases, load_surface, plural, rel
 
@@ -104,7 +104,7 @@ def cmd_registry(args, root: str) -> int:
     new = f"{text[:begin + len(ZONE_BEGIN)]}\n{render_registry_zone(rows)}\n{text[end:]}"
     changed = new != text
     if changed:
-        pathlib.Path(path).write_text(new, encoding="utf-8")
+        pathlib.Path(path).write_text(keep_eol(path, new), encoding="utf-8", newline="")
     payload = {"ok": True, "path": rel(path, root), "changed": changed, "rows": len(rows)}
     if args.json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
