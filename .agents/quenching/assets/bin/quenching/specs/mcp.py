@@ -205,7 +205,8 @@ def _next(args: dict) -> list[str]:
     if scope and (epic or spec):
         raise ToolArgs("`team`, `area`, `owner` and `assignee` narrow the front only")
     if epic:
-        return ["next", "--epic", epic, "--limit", str(_page(args)[0]),
+        limit, offset = _page(args)
+        return ["next", "--epic", epic, "--limit", str(limit), "--offset", str(offset),
                 *(["--autonomous"] if args.get("autonomous") else [])]
     if spec:
         return ["next", "--spec", spec]
