@@ -41,7 +41,8 @@ backends, it never enters the store's history, and it never conflicts with a doc
   ignored by every reader. A `merge` record the git contradicts
   ([plan-git-record.md](plan-git-record.md) §A `done` spec is archived after its merge, never before)
   ends nothing: the lease stays live for `acquire`, `next --front` and `status`, and
-  `reconcile --write` reports it as `kept` (spec 2542). The readers ask only the local refs, so a
+  `reconcile --write` reports it as `kept` (spec 2542), with or without a `strategy` in the record, and
+  also when `promote` finds the merge unproven in the same run (spec 2543). The readers ask only the local refs, so a
   clone without the work ref, or whose base is stale, answers from what it has.
 
 The verb is `cq specs claim acquire|renew|release|take|list <id>`: exit 0 ok, 1 held by another
