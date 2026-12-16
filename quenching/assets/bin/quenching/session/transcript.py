@@ -8,14 +8,9 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
-# Claude Code encodes a project's cwd by replacing \ / : . with '-'. chr(92) IS the
-# backslash, spelled this way so no quoting layer can eat the escape. Same rule as
-# /quenching-knowledge import-memory uses to find `memory/` — one encoding, not two.
-PUNCT = set(chr(92) + "/:.")
+from quenching.common.paths import claude_project_name, claude_project_names
 
-
-def encode_cwd(path) -> str:
-    return "".join("-" if c in PUNCT else c for c in str(path))
+encode_cwd = claude_project_name
 
 
 def projects_root() -> Path:
@@ -62,8 +57,8 @@ def started_in(transcript: Path) -> str | None:
 
 
 def ran_here(transcript: Path, cwd: Path) -> bool:
-    """Whether a transcript is of `cwd`'s repository. The folder name does not say: `a.b` and `a/b`
-    share one. A transcript that records no directory is not confirmed."""
+    """Whether a transcript is of `cwd`'s repository. The folder name does not say: `a.b`, `a_b`
+    and `a/b` share one. A transcript that records no directory is not confirmed."""
     from quenching.session.worktrees import same_repository  # circular at module level
     where = started_in(transcript)
     return where is not None and same_repository(where, cwd)
@@ -73,6 +68,19 @@ def own_sessions(project: Path, cwd: Path) -> Iterator[Path]:
     """The sessions in `project` that ran in `cwd`'s repository, newest first."""
     files = sorted(project.glob("*.jsonl"), key=lambda f: f.stat().st_mtime, reverse=True)
     return (f for f in files if ran_here(f, cwd))
+
+
+def project_dirs(root: Path):
+    """`folders(path)`: the existing folders of `path` under `root`, the current spelling first."""
+    # .lower(): a Windows drive letter's case is not stable (c:\ vs C:\); the rest is exact.
+    # An exact name wins, so two projects that differ only in case never hide each other.
+    dirs = [d for d in root.glob("*") if d.is_dir()]
+    have = {d.name.lower(): d for d in dirs} | {d.name: d for d in dirs}
+
+    def folders(path) -> list[Path]:
+        hits = (have.get(name) or have.get(name.lower()) for name in claude_project_names(path))
+        return list(dict.fromkeys(hit for hit in hits if hit))
+    return folders
 
 
 def resolve_project_dir(cwd: Path, beyond: bool = False) -> tuple[Path | None, str]:
@@ -86,18 +94,13 @@ def resolve_project_dir(cwd: Path, beyond: bool = False) -> tuple[Path | None, s
     root = projects_root()
     if not root.is_dir():
         return None, f"no transcript root at {root}"
-    # .lower(): a Windows drive letter's case is not stable (c:\ vs C:\); the rest is exact.
-    # An exact name wins, so two projects that differ only in case never hide each other.
-    dirs = [d for d in root.glob("*") if d.is_dir()]
-    have = {d.name.lower(): d for d in dirs} | {d.name: d for d in dirs}
+    folders = project_dirs(root)
     unconfirmed = None
     for p in (cwd, *cwd.parents) if beyond else repository_dirs(cwd):
-        hit = have.get(encode_cwd(p)) or have.get(encode_cwd(p).lower())
-        if hit is None:
-            continue
-        if beyond or next(own_sessions(hit, cwd), None) is not None:
-            return hit, "exact" if p == cwd else f"ancestor {p}"
-        unconfirmed = unconfirmed or hit
+        for hit in folders(p):
+            if beyond or next(own_sessions(hit, cwd), None) is not None:
+                return hit, "exact" if p == cwd else f"ancestor {p}"
+            unconfirmed = unconfirmed or hit
     if unconfirmed:
         return None, f"no transcript in {unconfirmed} is confirmed as of {cwd}'s repository; {NAME_IT}"
     return None, f"no transcript directory for {cwd} inside its repository; {NAME_IT}"
