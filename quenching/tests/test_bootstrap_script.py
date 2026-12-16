@@ -12,6 +12,10 @@ import tempfile
 import unittest
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+
+from quenching.deploy import bootstrap  # noqa: E402
+
 TEMPLATE = PLUGIN_ROOT / "assets" / "bootstrap" / "bootstrap.py"
 POSIX = os.name != "nt"
 
@@ -27,10 +31,9 @@ class Machine:
         self.bin = root / "bin"
         for folder in (self.home, self.repo / ".quenching" / "bootstrap", self.bin):
             folder.mkdir(parents=True)
-        config = json.dumps({"version": version, "harnesses": harnesses, "vscode": vscode})
         self.script = self.repo / ".quenching" / "bootstrap" / "bootstrap.py"
-        self.script.write_text(TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", config),
-                               encoding="utf-8")
+        rendered = bootstrap.files(PLUGIN_ROOT, version, harnesses, vscode)
+        self.script.write_bytes(rendered[bootstrap.SCRIPT][0])
         self.launcher_dir = self.home / ".local" / "bin"
         self.on_path = [str(self.launcher_dir)]
         self.calls = root / "calls.txt"
@@ -133,6 +136,37 @@ class TheBootstrapScript(unittest.TestCase):
         document = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual({"todo": True, "subagent_depth": 4}, document["experimental"])
         self.assertEqual(1, len(list((machine.repo / ".quenching").rglob("*opencode.json"))))
+
+    def test_the_global_files_keep_their_own_lines(self):
+        """Only the key the item sets is new: CRLF, LF and mixed endings, tabs and inline arrays stay."""
+        for ending, other in (("\r\n", "\r\n"), ("\n", "\n"), ("\r\n", "\n")):
+            machine = self.machine(["opencode"], vscode=True)
+            package = machine.repo / "integrations" / "opencode-vitrine"
+            (package / "dist").mkdir(parents=True)
+            (package / "package.json").write_text("{}", encoding="utf-8")
+            opencode = machine.home / ".config" / "opencode" / "opencode.json"
+            code = machine.home / ".config" / "Code" / "User" / "settings.json"
+            if os.name == "nt" or sys.platform == "darwin":
+                code = None  # the user settings live elsewhere there; `opencode.json` covers the edit
+            before = (f'{{{ending}\t"list": ["a", "b"],{other}\t"experimental": {{{ending}'
+                      f'\t\t"todo": true{ending}\t}}{ending}}}{ending}')
+            for path in filter(None, (opencode, code)):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(before.encode("utf-8"))
+            machine.run("--write")
+            listed = json.dumps(str(package))
+            self.assertEqual(
+                before.replace(f'true{ending}\t}}{ending}',
+                               f'true,{ending}\t\t"subagent_depth": 4{ending}\t}},{ending}'
+                               f'\t"plugins": [{ending}\t\t{listed}{ending}\t]{ending}'),
+                opencode.read_bytes().decode("utf-8"))
+            if code:
+                self.assertEqual(
+                    before.replace(f'\t}}{ending}}}', f'\t}},{ending}\t"chat.agent.maxRequests": 100{ending}}}'),
+                    code.read_bytes().decode("utf-8"))
+            written = opencode.read_bytes()
+            machine.run("--write")
+            self.assertEqual(written, opencode.read_bytes())
 
     def test_a_global_config_with_comments_is_manual_and_untouched(self):
         machine = self.machine(["opencode"])
