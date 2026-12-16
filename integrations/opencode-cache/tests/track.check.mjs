@@ -21,7 +21,8 @@ const model = "claude-opus-5-5"
 
 // the prefix the next request re-sends is everything this one saw
 const first = applyStep(null, { tokens: usage(100, 200_000, 8_000), at: 0, model, window: 1_000_000 }, DEFAULTS)
-ok(first.prefix === 208_100, "prefix = input + cache read + cache write")
+ok(first.prefix === 208_600, "prefix = input + cache read + cache write + last output")
+ok(applyStep(null, { tokens: { ...usage(100, 200_000, 8_000), reasoning: 1_500 }, at: 0, model }, DEFAULTS).prefix === 210_100, "the reasoning, counted apart from output, is in the prefix")
 ok(first.out === 500 && first.read === 200_000 && first.write === 8_000, "out, read and write are carried")
 ok(first.ttlMin === 60, "no native split and ttl auto: the 1h default")
 
@@ -60,9 +61,9 @@ ok(!explicitCache({ id: "team-model", providerID: "gateway" }), "a picked model 
 const reduced = view(first, 500 * MIN, DEFAULTS, W, priceOf, true)
 ok(reduced.implicit && reduced.light === "none" && reduced.tone === undefined && !reduced.shouldPopup && !/min|left|expired/i.test(reduced.text), "implicit: size and cost, never expired")
 ok(reduced.text.startsWith("ℹ️"), "implicit: the reduced mark")
-ok(/208K \/ 1M/.test(reduced.text) && /\$/.test(reduced.text), "implicit: size and next-message cost")
+ok(/209K \/ 1M/.test(reduced.text) && /\$/.test(reduced.text), "implicit: size and next-message cost")
 const times = view(first, 500 * MIN, { ...DEFAULTS, costStyle: "times" }, W, priceOf, true)
-ok(!/\$/.test(times.text) && /208K/.test(times.text), "implicit with costStyle times: size only, no dollars")
+ok(!/\$/.test(times.text) && /209K/.test(times.text), "implicit with costStyle times: size only, no dollars")
 const pt = view(first, 500 * MIN, DEFAULTS, WORDS.pt, priceOf, true)
 ok(pt.text.startsWith("ℹ️") && !/expir|restantes/i.test(pt.text), "implicit in pt-BR: still no countdown")
 ok(view(null, 0, DEFAULTS, W, priceOf, true).light === "none", "implicit with no reply yet: the waiting line")
@@ -75,14 +76,14 @@ ok(normModel("anthropic/claude-opus-4.5") === "anthropic/claude-opus-4-5", "dots
 
 // the Desktop pill: the host truncates its label at a fixed width, so it fits without emoji or advice
 const P = WORDS.pt
-ok(pillText(first, 10 * MIN, DEFAULTS, P) === "50 min · $0.05 · 208K/1M", `pill green: ${pillText(first, 10 * MIN, DEFAULTS, P)}`)
-ok(pillText(first, 50 * MIN, DEFAULTS, P) === "10:00 · $0.05→$1.66 · 208K/1M", "pill yellow: warm→cold")
-ok(pillText(first, 61 * MIN, DEFAULTS, P) === "expirado · $1.66 · 208K/1M" && pillText(first, 61 * MIN, DEFAULTS, W) === "expired · $1.66 · 208K/1M", "pill expired, pt and en")
-ok(pillText(reset(first, "compact"), MIN, DEFAULTS, P) === "zerado · $1.66 · 208K/1M" && pillText(reset(first, "model"), MIN, DEFAULTS, W) === "reset · $1.66 · 208K/1M", "pill reset")
-ok(pillText(first, 50 * MIN, { ...DEFAULTS, costStyle: "times" }, P) === "10:00 · 37× · 208K/1M", "pill with costStyle times")
-ok(pillText(first, 500 * MIN, DEFAULTS, P, priceOf, true) === "208K/1M · $0.05", "pill implicit: size and cost")
+ok(pillText(first, 10 * MIN, DEFAULTS, P) === "50 min · $0.05 · 209K/1M", `pill green: ${pillText(first, 10 * MIN, DEFAULTS, P)}`)
+ok(pillText(first, 50 * MIN, DEFAULTS, P) === "10:00 · $0.05→$1.67 · 209K/1M", "pill yellow: warm→cold")
+ok(pillText(first, 61 * MIN, DEFAULTS, P) === "expirado · $1.67 · 209K/1M" && pillText(first, 61 * MIN, DEFAULTS, W) === "expired · $1.67 · 209K/1M", "pill expired, pt and en")
+ok(pillText(reset(first, "compact"), MIN, DEFAULTS, P) === "zerado · $1.67 · 209K/1M" && pillText(reset(first, "model"), MIN, DEFAULTS, W) === "reset · $1.67 · 209K/1M", "pill reset")
+ok(pillText(first, 50 * MIN, { ...DEFAULTS, costStyle: "times" }, P) === "10:00 · 37× · 209K/1M", "pill with costStyle times")
+ok(pillText(first, 500 * MIN, DEFAULTS, P, priceOf, true) === "209K/1M · $0.05", "pill implicit: size and cost")
 ok(pillText(null, 0, DEFAULTS, P) === "cache —", "pill before the first reply")
-ok(pillText({ ...first, model: "gpt-x" }, 10 * MIN, DEFAULTS, W) === "50 min · 208K/1M", "pill with no price: no dollars")
+ok(pillText({ ...first, model: "gpt-x" }, 10 * MIN, DEFAULTS, W) === "50 min · 209K/1M", "pill with no price: no dollars")
 ok(view(first, 50 * MIN, DEFAULTS, P).short === pillText(first, 50 * MIN, DEFAULTS, P), "the view carries the pill label")
 const big = applyStep(null, { tokens: usage(100, 950_000, 40_000), at: 0, model, window: 1_000_000 }, DEFAULTS)
 for (const label of [pillText(big, (60 - 61 / 60) * MIN, DEFAULTS, P), pillText(reset(big, "compact"), MIN, DEFAULTS, P), pillText(big, 61 * MIN, DEFAULTS, P)]) {

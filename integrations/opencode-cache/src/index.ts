@@ -13,13 +13,15 @@ import { fileURLToPath } from "node:url"
 import { mkdir, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import { applyStep, clearReset, expiresIn, explicitCache, normModel, reset, view } from "./track.ts"
-import type { ModelRef } from "./track.ts"
+import type { ModelRef, Usage } from "./track.ts"
 import { AUTO_DEFAULTS, autoSettingsFrom, autoWords, planAutoCompact } from "./autocompact.ts"
 import type { AutoCompact } from "./autocompact.ts"
 
 // `busy`, `auto` and `cancelledAt` live in memory only: a restart forgets a pending compaction.
-// `used` is the model of the last step; most chats never emit `session.model.selected`, which sets `model`.
-type Session = { rec: Rec | null; hidden: boolean; model?: ModelRef; used?: ModelRef; busy?: boolean; auto?: "pending" | "compacting"; cancelledAt?: number }
+// `used` is the model the chat last moved to, by a pick or a step; most chats never emit
+// `session.model.selected`, which sets `model`. `step` is the one in flight, in memory too. `known` says the
+// record's own model was seen: without it the record has no price and is never compacted.
+type Session = { rec: Rec | null; hidden: boolean; model?: ModelRef; used?: ModelRef; step?: { id: unknown; model: ModelRef }; known?: boolean; busy?: boolean; auto?: "pending" | "compacting"; cancelledAt?: number }
 type Checkout = { settings: Settings; words: Words; lang: Lang; auto: AutoCompact; at: number }
 
 const KEEP = "quenching-cache"
@@ -33,7 +35,24 @@ const tablePrice: PriceSource = (model, prefix) => priceOf(normModel(model), pre
  * Who answers "does this chat's cache have a lifetime?". Never who prices it: a step's id does not
  * tell the speed, the region or the gateway's rate, so cost reads `session.model` alone.
  */
-const modelOf = (session: Session): ModelRef | undefined => session.model ?? (session.used && { ...session.used, fromStep: true })
+const modelOf = (session: Session): ModelRef | undefined => (pickedRan(session) ? session.model : session.used && { ...session.used, fromStep: true })
+
+const sameModel = (a: ModelRef | undefined, b: ModelRef | undefined) => a?.id === b?.id && a?.providerID === b?.providerID
+
+/** False when nobody picked a model, or when the chat last moved to another one. */
+const pickedRan = (session: Session) => session.model !== undefined && (!session.used || sameModel(session.model, session.used))
+
+/**
+ * The chat moves to `next`. A record another model left counts no time for it, and its price is not
+ * `next`'s either: the cache reads as reset, with no cost, until the next reply. True when it was reset.
+ */
+function moveTo(session: Session, next: ModelRef): boolean {
+  const before = session.used ?? session.model
+  session.used = { id: next.id, providerID: next.providerID }
+  if (!session.rec || sameModel(before, next)) return false
+  session.rec = { ...reset(session.rec, "model"), model: "" }
+  return true
+}
 
 const modelKeyOf = (model: ModelRef) => `${model.providerID}/${model.id}`
 
@@ -115,18 +134,20 @@ export default Plugin.define({
     })
 
     function remember(sessionID: string, session: Session): void {
-      void ctx.storage.set(`${KEEP}.${sessionID}`, { rec: session.rec, hidden: session.hidden, model: session.model ?? null, used: session.used ?? null } as never).catch(() => undefined)
+      void ctx.storage.set(`${KEEP}.${sessionID}`, { rec: session.rec, hidden: session.hidden, model: session.model ?? null, used: session.used ?? null, withReply: true, known: session.known === true } as never).catch(() => undefined)
     }
 
     async function sessionOf(sessionID: string): Promise<Session> {
       const known = sessions.get(sessionID)
       if (known) return known
       const stored = (await ctx.storage.get(`${KEEP}.${sessionID}`).catch(() => undefined)) as
-        | { rec?: Rec | null; hidden?: boolean; model?: ModelRef | null; used?: ModelRef | null }
+        | { rec?: Rec | null; hidden?: boolean; model?: ModelRef | null; used?: ModelRef | null; withReply?: boolean; known?: boolean }
         | undefined
       const raced = sessions.get(sessionID) // an event and the panel may both ask first: one object per chat
       if (raced) return raced
-      const session: Session = { rec: stored?.rec ?? null, hidden: stored?.hidden === true, model: stored?.model ?? undefined, used: stored?.used ?? undefined }
+      // a record saved before the size counted the last reply would price too low: no cost until the next one
+      const rec = stored?.rec ? (stored.withReply ? stored.rec : { ...stored.rec, model: "" }) : null
+      const session: Session = { rec, hidden: stored?.hidden === true, model: stored?.model ?? undefined, used: stored?.used ?? undefined, known: stored?.known === true }
       sessions.set(sessionID, session)
       return session
     }
@@ -223,7 +244,7 @@ export default Plugin.define({
       const directory = directories.get(sessionID)
       const checkout = directory ? checkouts.get(directory) : undefined
       const rec = session.rec
-      if (!checkout || !rec || session.hidden || session.cancelledAt === rec.at) return
+      if (!checkout || !rec || !session.known || session.hidden || session.cancelledAt === rec.at) return
       const plan = planAutoCompact(rec, modelOf(session), checkout.auto, Date.now())
       if (!plan) return
       const notice = setTimeout(() => {
@@ -284,16 +305,15 @@ export default Plugin.define({
       const session = await sessionOf(sessionID)
       if (event.type === "session.model.selected") {
         const next = event.data.model as ModelRef
-        const changedModel = session.model && (session.model.id !== next.id || session.model.providerID !== next.providerID)
+        moveTo(session, next)
         session.model = { id: next.id, providerID: next.providerID }
-        if (changedModel && session.rec) session.rec = reset(session.rec, "model")
-        session.used = session.model
         learnModels(sessionID)
       } else if (event.type === "session.step.started") {
-        const { id, providerID } = event.data.model as ModelRef
-        session.used = { id, providerID }
+        const model = event.data.model as ModelRef
+        session.step = { id: event.data.assistantMessageID, model }
+        const moved = moveTo(session, model)
         learnModels(sessionID)
-        return
+        if (!moved) return
       } else if (event.type === "session.compaction.ended") {
         const auto = session.auto === "compacting"
         session.auto = undefined
@@ -316,11 +336,18 @@ export default Plugin.define({
         session.busy = false
         return
       } else if (event.type === "session.step.ended") {
+        // a pick lands at once but only the next call uses it: this reply belongs to the model its step started on
+        const ran = session.step && session.step.id === event.data.assistantMessageID ? session.step.model : undefined
+        session.step = undefined
         const directory = directories.get(sessionID) ?? ""
         const settings = directory ? (await checkoutOf(directory)).settings : DEFAULTS
-        const tokens = event.data.tokens as { input: number; output: number; cache: { read: number; write: number } }
-        const model = session.model?.id ?? session.rec?.model ?? ""
+        const tokens = event.data.tokens as Usage
+        // no price to trust when the start was not seen, or the step ran on another model than the picked one
+        const model = ran && pickedRan(session) ? session.model!.id : ""
+        session.known = ran !== undefined
         session.rec = applyStep(session.rec ? clearReset(session.rec) : null, { tokens, native: event.data.native, at: Date.now(), model }, settings)
+        // the chat moved on while this reply ran: its cache is the old model's
+        if (ran && !sameModel(ran, session.used)) session.rec = { ...reset(session.rec, "model"), model: "" }
       } else return
       remember(sessionID, session)
       arm(sessionID)

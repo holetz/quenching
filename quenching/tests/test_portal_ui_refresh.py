@@ -245,6 +245,77 @@ class AutomaticRefresh(unittest.TestCase):
             assert.equal($("act-body").value, "um dois"); assert.equal($("act-note").value, "a b");
         """, page="#/spec/7")
 
+    READ = """
+        const sent = () => calls.filter((c) => c.route === "section").pop().body;
+        const save = () => button("Gravar seção").fire("click");
+        const answer = (section, previous, version) => ({ ok: true, section, previous, version });
+        replies["specs/7"] = { spec, tasks: [], sections: [
+          { heading: "Problem", state: "filled", body: "lido", version: "p1" },
+          { heading: "Discoveries", state: "absent", body: "", version: "absent" }] };
+        replies.config.headings = ["Problem", "Discoveries"];
+        await go("#/spec/7");
+    """
+
+    def test_a_refused_section_keeps_the_text_and_only_its_own_button_writes_over(self):
+        self.run_page(self.READ + """
+            const changed = (version, current) => ({ ok: false, code: "sp-section-changed", section: "Problem", version, current });
+            replies.section = changed("p2", "da outra pessoa");
+            $("act-body").value = "meu";
+            await save(); await save();
+            assert.deepEqual(sent(), { spec: "7", heading: "Problem", body: "meu", version: "p1" });
+            await change(); await pass(60000);
+            assert.equal($("act-body").value, "meu");
+            assert.match(main.textContent, /da outra pessoa/); assert.match(main.textContent, /nada foi gravado/);
+            assert.equal($("act-heading").disabled, false);
+            replies.section = changed("p3", "mais uma");
+            await button("Gravar no lugar do atual").fire("click");
+            assert.equal(sent().version, "p2"); assert.match(main.textContent, /mais uma/);
+            assert.equal($("act-body").value, "meu");
+            replies.section = answer("Problem", "p3", "p4");
+            await button("Gravar no lugar do atual").fire("click");
+            assert.equal(sent().version, "p3"); assert.equal(button("Gravar no lugar do atual"), undefined);
+            await save();
+            assert.equal(sent().version, "p4");
+        """)
+
+    def test_a_text_saved_once_and_refused_later_is_unsaved_again(self):
+        self.run_page(self.READ + """
+            replies.section = answer("Problem", "p1", "p2");
+            $("act-body").value = "meu"; $("act-note").value = "achado";
+            await save();
+            replies.section = { ok: false, code: "sp-section-changed", section: "Problem", version: "p3", current: "x" };
+            await save();
+            $("act-note").value = "";
+            await change(); await pass(60000);
+            assert.equal($("act-body").value, "meu"); assert.ok(button("Gravar no lugar do atual"));
+        """)
+
+    def test_choosing_another_section_drops_the_refused_one_from_the_screen(self):
+        self.run_page(self.READ + """
+            replies.section = { ok: false, code: "sp-section-changed", section: "Problem", version: "p2", current: "" };
+            $("act-body").value = "meu";
+            await save();
+            assert.ok(button("Gravar no lugar do atual"));
+            $("act-heading").value = "Discoveries"; await $("act-heading").fire("change");
+            assert.equal(button("Gravar no lugar do atual"), undefined);
+            assert.equal($("act-body").value, "meu");
+        """)
+
+    def test_the_same_person_s_writes_follow_the_version_of_each_answer(self):
+        self.run_page(self.READ + """
+            $("act-note").value = "achado"; $("act-body").value = "meu"; $("act-heading").value = "Discoveries";
+            replies.discovery = answer("Discoveries", "absent", "d1");
+            await button("Registrar descoberta").fire("click");
+            replies.section = answer("Discoveries", "d1", "d2");
+            await save();
+            assert.equal(sent().version, "d1");
+            await save();
+            assert.equal(sent().version, "d2");
+            replies.discovery = answer("Discoveries", "outra", "d4");
+            await button("Registrar descoberta").fire("click"); await save();
+            assert.equal(sent().version, "d2");
+        """)
+
     def test_the_moved_order_stays_until_it_is_saved(self):
         self.run_page("""
             const first = () => main.all().find((e) => e.tagName === "LI").textContent;
