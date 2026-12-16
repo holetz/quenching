@@ -21,6 +21,23 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 from quenching.deploy.cli import main as deploy_main
 
+PLUGIN = pathlib.Path(__file__).resolve().parent.parent
+# A flow is cited as `/<router> <flow>`; the hyphenated spelling is the surface that was retired.
+FLOW = re.compile(r"/quenching-(align|components|git|knowledge|specs) ([a-z][a-z-]*)")
+HYPHENATED = re.compile(r"[`/]quenching-(?:align|components|git|knowledge|specs)-[a-z][a-z-]*")
+
+
+def dead_flows(text: str) -> list[str]:
+    """The skills and flows `text` cites that no router carries."""
+    dead = [match.group(0)[1:] for match in HYPHENATED.finditer(text)]
+    for router, flow in FLOW.findall(text):
+        known = ({path.name.removesuffix("-align") for path in (PLUGIN / "references").glob("*-align")}
+                 | {"status"} if router == "align" else
+                 {path.stem for path in (PLUGIN / f"skills/quenching-{router}/references").glob("*.md")})
+        if flow not in known:
+            dead.append(f"/quenching-{router} {flow}")
+    return dead
+
 
 class Advice(unittest.TestCase):
     def setUp(self):
@@ -70,3 +87,46 @@ class TheGlobalDepth(Advice):
                                jsonc={"subagent_depth": 1})
         self.assertIn("opencode.jsonc sets", warning)
         self.assertIn('"subagent_depth": 1; raise it to 4', warning)
+
+
+class TheClaudeMd(Advice):
+    def advice(self, modules: str) -> str:
+        self.target.joinpath("CLAUDE.md").write_text("# Mine\n", encoding="utf-8")
+        [warning] = [w for w in self.warnings(modules) if w.startswith("CLAUDE.md")]
+        return warning
+
+    def test_the_flow_it_names_is_installed(self):
+        self.assertIn("`/quenching-align components`", self.advice("core"))
+        self.assertTrue((self.target / ".agents/skills/quenching-align/SKILL.md").is_file())
+        self.assertTrue((self.target / ".agents/quenching/references/components-align/"
+                                       "harness-align.md").is_file())
+
+    def test_without_the_components_module_no_flow_is_named(self):
+        warning = self.advice("specs")
+        self.assertNotIn("/quenching-", warning)
+        self.assertIn("AGENTS.md by hand", warning)
+
+
+class TheFlowsCqNames(unittest.TestCase):
+    def test_every_flow_a_message_names_exists(self):
+        dead = [f"{path.name}:{line} {name}" for path, line, text in self.messages()
+                for name in dead_flows(text)]
+        self.assertEqual([], dead)
+
+    def messages(self):
+        for path in sorted((PLUGIN / "assets/bin/quenching").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            # No message: a docstring, and the table that lists the retired names on purpose.
+            skip = {id(sub) for node in ast.walk(tree)
+                    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+                    or isinstance(node, ast.AnnAssign)
+                    and getattr(node.target, "id", "") == "RETIRED_ROUTES"
+                    for sub in ast.walk(node)}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                        and id(node) not in skip:
+                    yield path, node.lineno, node.value
+
+
+if __name__ == "__main__":
+    unittest.main()
