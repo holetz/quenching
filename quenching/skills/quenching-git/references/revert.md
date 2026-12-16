@@ -54,14 +54,15 @@ explicit `mainline:<n>` naming one valid parent; never choose a mainline by posi
 ### 4. Show the revert and ask once
 
 Show the branch, target SHA, original subject, author/date, files, selected mainline, expected
-inverse effect and the native `git revert` command. Put a decision sheet ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1; A confirm, B decline) for confirmation of
+inverse effect and the native `git revert` command. For a task of an archived
+spec (`phase: archive` in step 2's status), say also that the spec goes back to `plans/`. Put a decision sheet ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1; A confirm, B decline) for confirmation of
 that exact new commit, and end the turn. Before confirmation, do not alter spec records, task checkboxes, remote refs
 or the target commit. **Done when:** the human confirms or declines the exact revert.
 
 ### 5. Create and verify the compensating commit
 
-For a normal commit, run `git revert <target>`; for a merge, run `git revert -m <mainline> <target>`.
-Keep hooks enabled and use no history-rewriting or bypass option. If Git reports a conflict, stop
+For a normal commit, run `git revert <target> --no-edit`; for a merge, run
+`git revert -m <mainline> <target> --no-edit`. Without the flag, a terminal opens an editor. Keep hooks enabled and use no history-rewriting or bypass option. If Git reports a conflict, stop
 immediately, preserve its state and message, and leave `git revert --continue` or `git revert --abort`
 as the human's explicit recovery choice; do not run either one. On success, read `git rev-parse HEAD`
 and `git show --stat --summary HEAD`. If the input resolved through `spec:<id> task:<id>`, only after
@@ -71,17 +72,24 @@ that new revert commit is verified, run:
 specs_write(verb="task", spec=<id>, action="uncheck", task=<task>, reason="reverted by <new-revert-sha>")
 ```
 
-That one specs write removes the task's stale `subject:`/`commit:` anchor and records the reason
-in `## Discoveries`. If the task update fails, report the backend failure explicitly; do not claim
-the spec is reopened. A direct `commit:<ref>` revert has no task record to update. **Done when:**
+On an archived spec, then bring it back, or the reopened task stays where no queue shows it:
+
+```text
+specs_write(verb="promote", spec=<id>, to="plans")
+```
+
+The first write removes the task's stale `subject:`/`commit:` anchor and records the reason
+in `## Discoveries`. If either write fails, report the backend failure and which of the two landed;
+do not claim the spec is reopened. A direct `commit:<ref>` revert has no task record to update. **Done when:**
 the new revert SHA and subject are verified and, when applicable, the task reopening is confirmed,
-or the conflict/failure is reported without a recovery action.
+the spec is in `plans/`, or the conflict/failure is reported without a recovery action.
 
 ### 6. Report the boundary
 
 State the original target, new revert commit, branch, whether a mainline was used, files affected,
-and, for a task selector, the `--uncheck --reason` write to `## Discoveries`; for a direct commit
-selector, state that no spec record was selected. In either case no remote was changed. Name
+and, for a task selector, the `--uncheck --reason` write to `## Discoveries`. When the spec came back from
+the archive, say so, and that its old `merge` and `pr` records stay: once the task is checked again,
+`reconcile` can archive the spec before the redone work is merged. For a direct commit selector, state that no spec record was selected. In either case no remote was changed. Name
 `/quenching-git push` only as a later human action; do not invoke it. **Done when:** the compensating
 commit or the unchanged conflict state is fully reported.
 
@@ -91,5 +99,6 @@ commit or the unchanged conflict state is fully reported.
 - Require a clean tree, attached current branch, unique target and explicit mainline for merges.
 - Never resolve a conflict, alter an unrelated spec, or change remote state in this command. For a
   confirmed `spec:<id> task:<id>` selector, reopening that exact task with `specs_write(verb="task", action="uncheck",
-  reason=…)` is the required post-revert bookkeeping, and happens only after the revert commit.
+  reason=…)`, and returning an archived spec to `plans/`, is the required post-revert bookkeeping, and
+  happens only after the revert commit.
 - Preserve Git's own failure and conflict output; never infer a successful revert from a changed file.

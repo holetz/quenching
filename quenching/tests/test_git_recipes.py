@@ -167,5 +167,48 @@ class CommitIncremental(Recipe):
         self.assertEqual("", self.git("status", "--short"))
 
 
+class RevertOfAnArchivedSpec(Recipe):
+    def cq(self, *args, stdin=None):
+        got = subprocess.run([sys.executable, str(CQ), "specs", *args], cwd=self.root,
+                             capture_output=True, text=True, encoding="utf-8", env=self.env,
+                             input=stdin or "", timeout=60)
+        self.assertEqual(0, got.returncode, got.stdout + got.stderr)
+        return got.stdout
+
+    def test_the_reopened_task_is_back_in_the_queue(self):
+        origin = os.path.join(self.tmp, "origin.git")
+        self.git("init", "-q", "--bare", origin)
+        self.git("remote", "add", "origin", origin)
+        os.mkdir(os.path.join(self.root, ".agents"))
+        self.commit(".agents/quenching.json", '{"backend": "git"}', "Config")
+        self.commit("work", "work\n", "plan/1-x: 1.1 A")
+        self.git("push", "-q", "origin", "main")
+        self.cq("new", "x", "--title", "X")
+        for heading, body in (("Problem", "p"), ("Outcome", "o"), ("Tasks", "- [ ] 1.1 A")):
+            self.cq("section", "1", heading, "--write", stdin=body + "\n")
+        self.cq("task", "1", "--check", "1.1", "--subject", "plan/1-x: 1.1 A")
+        self.cq("promote", "1", "--to", "archive", "--outcome", "done")
+        flow = (FLOWS / "revert.md").read_text(encoding="utf-8")
+        revert = re.search(r"`(git revert <target>[^`]*)`", flow)[1]
+        got = self.line(revert.replace("<target>", "HEAD"))
+        self.assertEqual(0, got.returncode, got.stderr)
+        writes = re.findall(r'^specs_write\(verb="(\w+)", (.*)\)$', flow, flags=re.M)
+        for verb, fields in writes:
+            if verb == "task":
+                self.assertIn('action="uncheck"', fields)
+                self.cq("task", "1", "--uncheck", "1.1", "--reason", "reverted by HEAD")
+            else:
+                self.cq(verb, "1", "--to", re.search(r'to="(\w+)"', fields)[1])
+        status = json.loads(self.cq("status", "1", "--json"))
+        self.assertEqual(("plans", 0), (status["phase"], status["tasks"]["checked"]))
+        self.assertIn("1", [str(s["id"]) for s in json.loads(
+            self.cq("list", "--json", "--phase", "plans"))["specs"]])
+
+    def test_the_revert_runs_without_an_editor(self):
+        flow = (FLOWS / "revert.md").read_text(encoding="utf-8")
+        for command in re.findall(r"`(git revert [^`]*<target>[^`]*)`", flow):
+            self.assertIn("--no-edit", command)
+
+
 if __name__ == "__main__":
     unittest.main()
