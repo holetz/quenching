@@ -312,28 +312,29 @@ times in two repositories (1518, 1028798, 1030888) before this rule.
 `cq specs promote --to archive --outcome done` refuses (`sp-not-merged`, exit 2) while the
 `branch` record names a work ref distinct from its base and none of these holds: the work tip is an
 ancestor of `origin/<base>` and carries commits of its own, a `merge:` record names a strategy the
-git does not contradict (below), or the `pr:` record's PR reads merged (the squash case, where
-ancestry fails). A branch just cut from
+git does not contradict (below), or the `pr:` record's PR reads merged and proves the work (the squash
+case, where ancestry fails; §What a merged PR proves, below). A branch just cut from
 the base, or one that only fast-forwarded to it (`git merge --ff-only`, a `cq git sync` with no
 work), is an ancestor of it too, so ancestry counts for a local ref only when its reflog holds an
 entry that moved it by commit, cherry-pick or revert; a local ref without one, or with an empty or
 expired reflog, falls through to the `pr:` record and otherwise refuses with `<work> has no commits
 of its own`. A remote-only ref has no local reflog and is judged by ancestry alone. This is the
 same guard the slot reclaim applies — both call `has_own_work` in `quenching/git/slots.py` (specs
-2235, 2241). `--force` waives open tasks and a contradicted `merge:` record; with no such record it
-never reaches this refusal. `--outcome abandoned` has nothing to wait for and is not checked.
+2235, 2241). `--force` waives open tasks, a contradicted `merge:` record and a merged PR that does
+not prove the work; with neither on record it never reaches this refusal. `--outcome abandoned` has nothing to wait for and is not checked.
 
 **A `merge:` record proves the merge only while the git does not contradict it** (spec 2535). It
 stands when any of these holds:
 
 - the work ref or the base is not in the clone, or the git cannot answer;
 - the work tip is in `<remote>/<base>` or in the local base (a local merge not pushed yet);
+- every commit of the work has a patch-equivalent in the base (`git cherry`);
 - a base commit outside the work carries the recorded `subject` (a provider's ` (#n)` aside), or the
   older record's `commit` is in the base. A subject recorded as `X (9)` matches `X (#9)` only when 9 is
-  the recorded PR: another number is another work;
-- every commit of the work has a patch-equivalent in the base (`git cherry`);
-- the `pr:` record's PR reads merged, or, with no number there, the one in `merge.pr`, unless the
-  provider names another branch as its head;
+  the recorded PR: another number is another work. The recorded PR is asked here too, and a refusal of
+  its own (below), or its still being open, wins;
+- the `pr:` record's PR reads merged and proves the work, or, with no number there, the one in
+  `merge.pr`;
 - it is a `squash` with neither `subject` nor `commit`, and no PR answers otherwise: nothing was
   recorded to look for.
 
@@ -342,8 +343,24 @@ merge it; `git fetch` a stale base; or, for a merge the git cannot recognise (a 
 provider with no `pr:` record), `cq specs promote <id> --to archive --outcome done --force` by a person who
 confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot>`.
 
+**What a merged PR proves** (spec 2542). The PR in `pr:`, or in `merge.pr`, proves the delivery only
+when the branch holds no commit of its own beyond the head that merged. A commit the base already has,
+itself or a patch-equivalent, is not the branch's own.
+
+| The PR merged, and | `pr:` | `merge.pr` |
+| --- | --- | --- |
+| the branch is at its head, behind it, or deleted | archives | archives |
+| the branch has commits of its own after it | refuses, with the count | refuses, with the count |
+| its head is not reported, or not in the clone | archives | refuses, unless the recorded `subject` is in the base |
+| the provider names another source branch | refuses | refuses |
+
+The way out of commits left behind is a new PR, whose number replaces the one in `pr:`; `--force` is for a
+person who confirmed nothing is missing. A `merge:` record whose branch is gone stands without asking.
+
 **With a task still open, the `reconcile` row never offers `--force`** (spec 2542): it says how many are
-open and how each closes (`cq specs task <id> --check <task>`, or `--descope <task> --reason <why>`).
+open and how each closes (`cq specs task <id> --check <task>`, or `--descope <task> --reason <why>`). An
+open member of a composite is named instead, because `cq specs task` refuses it. `promote` called
+directly names both what is open and what the recorded merge lacks, before it mentions `--force`.
 Once none is open, the next `reconcile` archives the spec or names the ways out above.
 
 **A record that is present and not read whole is a refusal, never an absence.** `unreadable_record` in

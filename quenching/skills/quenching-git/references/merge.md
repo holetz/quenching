@@ -74,7 +74,7 @@ the merge:
 specs_write(verb="reconcile", write=true)
 ```
 A `needs-human` row (`## Outcome` not written, a task still open, a `merge` record the git
-contradicts) is reported with its `why` and never forced.
+contradicts, a merged PR that lacks commits of the branch) is reported with its `why` and never forced.
 Then bring the local base up to the remote with `git_write(verb="refresh")`: fast-forward only, it keeps uncommitted
 changes and switches no branch, and a `diverged` or `merge-refused` result is reported, never forced.
 **Done when:** the record is stamped and pushed and the spec archived or its `needs-human` row

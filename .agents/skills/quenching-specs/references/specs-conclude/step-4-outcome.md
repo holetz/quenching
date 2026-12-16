@@ -8,7 +8,7 @@ this branch* — see
 before*: the spec store is a git ref, so an archive is visible to every reader the moment it is
 written while the PR can still stall or be closed; the `promote` verb with `to="archive"` and
 `outcome="done"` refuses while the work ref is not in `origin/<base>`, and `--force`
-reaches it only over a `merge` record the git contradicts, on a person's word.
+reaches it only over a `merge` record or a merged PR the git does not back, on a person's word.
 
 **Resuming.** Signal: the `## Outcome` section is filled → skip the draft; go to distil. `outcome`
 is `writeOnce: true`: if it is already set and reality disagrees, that is a **finding to report**,
