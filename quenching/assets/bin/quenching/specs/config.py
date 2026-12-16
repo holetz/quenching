@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import sys
 
-from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE,
+from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
@@ -449,6 +449,7 @@ def resolve_subject(cfg: dict, key: str | None) -> tuple[dict | None, dict]:
     subjects at all is what makes an unresolved one — explicit or defaulted — a refusal
     instead: a spec born with no resolved subject fails the team's own checklist (no Parent),
     and `## Open Decisions` calls refusing the only honest end."""
+    name = config_name(cfg.get("path"))
     subjects = cfg.get("subjects") or {}
     if key is None and not subjects:
         return None, {}
@@ -456,14 +457,14 @@ def resolve_subject(cfg: dict, key: str | None) -> tuple[dict | None, dict]:
     if not resolved_key:
         return None, {
             "code": "sp-no-subject", "exit": 2,
-            "message": f"subjects are declared in {CONFIG_FILE} but none resolved — pass "
+            "message": f"subjects are declared in {name} but none resolved — pass "
                        f"`--subject <key>`, or declare `azurePlacement.defaultSubject`; "
                        f"declared: {', '.join(sorted(subjects))}",
         }
     if resolved_key not in subjects:
         return None, {
             "code": "sp-subject-unknown", "exit": 2, "subject": resolved_key,
-            "message": f"subject '{resolved_key}' is not declared in {CONFIG_FILE}'s "
+            "message": f"subject '{resolved_key}' is not declared in {name}'s "
                        f"`subjects` — declared: {', '.join(sorted(subjects))}",
         }
     return subjects[resolved_key], {}
@@ -495,13 +496,14 @@ def resolve_type_key(cfg: dict, key: str | None) -> tuple[str | None, dict]:
     have, declared or not. Omitted is never a refusal — a spec born with no `workItemType:`
     still resolves one at build time, through `resolve_work_item_type`'s own default/floor
     chain, so there is no `defaultSubject`-shaped fallback to ask for here."""
+    name = config_name(cfg.get("path"))
     types = cfg.get("workItemTypes") or {}
     if key is None:
         return None, {}
     if key not in types:
         return None, {
             "code": "sp-type-unknown", "exit": 2, "type": key,
-            "message": f"type '{key}' is not declared in {CONFIG_FILE}'s `workItemTypes`" + (
+            "message": f"type '{key}' is not declared in {name}'s `workItemTypes`" + (
                 f" — declared: {', '.join(sorted(types))}" if types
                 else " — nothing is declared there"),
         }
@@ -518,6 +520,7 @@ def azure_workitemtype_retirement(cfg: dict, frontmatter_type: str | None) -> di
     the old key changes nothing a create would write. Declared as the only entry that WOULD
     have answered, ignoring it changes the item a create writes, so this refuses instead of
     silently substituting `AZ_SPEC_TYPE` for what a human actually declared."""
+    name = config_name(cfg.get("path"))
     from quenching.specs.backends.azure import AZ_SPEC_TYPE   # deferred: see the module docstring
     old = (cfg.get("azurePlacement") or {}).get("workItemType")
     if not old:
@@ -530,13 +533,13 @@ def azure_workitemtype_retirement(cfg: dict, frontmatter_type: str | None) -> di
     if answered_by_catalog:
         return {
             "code": "sp-az-workitemtype-retired-unused", "severity": "warn", "exit": 0,
-            "message": f"{CONFIG_FILE}'s `azurePlacement.workItemType` ('{old}') is retired "
+            "message": f"{name}'s `azurePlacement.workItemType` ('{old}') is retired "
                        f"and unread — `workItemTypes` already resolves '{resolved}' for this "
                        f"create; dead configuration, changing nothing",
         }
     return {
         "code": "sp-az-workitemtype-only-answer", "severity": "error", "exit": 2,
-        "message": f"{CONFIG_FILE}'s `azurePlacement.workItemType` ('{old}') is retired and "
+        "message": f"{name}'s `azurePlacement.workItemType` ('{old}') is retired and "
                    f"was the only declared answer for this create's type — migrate it into "
                    f"a `workItemTypes` entry (`default: true`, or matching `--type`); "
                    f"writing '{AZ_SPEC_TYPE}' in its place would not be what was declared",
