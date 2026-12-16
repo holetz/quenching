@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The local spec portal (cq specs serve) reads only the specs store open_backend reads, exposes a fixed set of GET and POST routes plus, under --chat, a read-only claude -p chat polled by job, keeps its loopback, token, Host/Origin and CSP guarantees, builds every node with textContent, carries the design system's tokens verbatim in a delimited block pinned by test, reuses cockpit UX patterns but never its code, shows the spec-runner's run record on the card, and redeploys the surface with every change
 resource: quenching/assets/bin/quenching/specs/portal.py, quenching/assets/bin/quenching/specs/chat.py, quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/session/portal.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-11-03
+timestamp: 2026-12-16
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160 and 744; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744 and 2546; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -381,7 +381,15 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   viewport.
 - **Live.** It subscribes to the central `GET /api/events` (the root one, not a project's prefix); a
   `change` of the open project rereads the lists, `hello` marks the
-  connection live, an error marks it offline and falls back to a 30 s reread.
+  connection live, an error marks it offline and falls back to a 30 s reread. The next `hello`
+  stops that timer and rereads once, for what changed while the stream was down.
+- **An automatic redraw never discards an edit.** The data is reread, but the page waits while a field
+  of `main` has the focus or a value other than the one it was drawn with, or while an element
+  carries `data-unsaved` (an edit that is not a field, such as the moved rows of `#/reorder`). The
+  page says it is paused and checks again every 5 s. A page that keeps a field filled after saving
+  sets its `data-saved` to the value sent, and clears a field only if it still holds that value:
+  what was typed while the request ran is a new draft. When two draws overlap, only the latest
+  enters the page. Leaving the page still discards the draft.
 - **Side menu.** Three sections, each a `role="group"` named by its title (Specs: Quadro, Ranking, Decidir with its counter, Épicos, Gantt; Ações: Capturar, Reordenar, Enviar; Agentes: Sessões, Chat), and a footer fixed outside the scrolling area (Módulos, Configuração, Guia and the "ao vivo" indicator). Every item has one icon of the design-system set (`icons.js`, same paths as `ICONS` in `design-system/build.py`, drawn by `createElementNS`) and a label that is always visible. The current item is in ink, not accent: heat is only the Decidir counter when it is above zero. The counter is the server's `human.count`.
 - **Same rules as before.** Nodes are built with `createElement`/`createElementNS`; an inline style
   is set through CSSOM (`el.style`), never as an attribute, because the CSP forbids it; `ui.css`
