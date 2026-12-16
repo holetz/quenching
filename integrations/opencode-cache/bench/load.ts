@@ -176,7 +176,7 @@ const hides = (band: { text: string; short: string }, message: string) =>
   shows(await h.band(), "50K/200K", "a janela vem do limite do modelo do passo")
   await h.rpc.handoff({ sessionID: "ses_w", directory, focus: "" })
   const drafts = join(directory, ".quenching", "handoff")
-  check(readdirSync(drafts).some((name) => readFileSync(join(drafts, name), "utf8").includes("50000 tokens of a 200000 window")), "o handoff leva o tamanho da janela")
+  check(readdirSync(drafts).some((name) => readFileSync(join(drafts, name), "utf8").includes("50010 tokens of a 200000 window")), "o handoff leva o tamanho da janela")
   check(reads === 1, `uma leitura da lista serve a conversa inteira (${reads})`)
   h.send("session.model.selected", { sessionID: "ses_w", model: { id: "maior", providerID: "fake" } })
   await pause()
@@ -326,6 +326,47 @@ const hides = (band: { text: string; short: string }, message: string) =>
   const key = "claude fora da tabela 150K 60min"
   for (const [late, index] of [[0, 1], [55.5, 2], [61, 3]] as const) check((await at(h, late)) === BASE[key]![index], `opus escolhido, ${late} min: ${await at(h, late)}`)
   h.stop()
+}
+
+// ── 6b. o custo conta a última resposta, e a contagem é do modelo que a deixou ───
+
+{
+  const list = async () => listed({ opus: { context: 1_000_000 }, "claude-opus-5-5": { context: 1_000_000 }, "claude-haiku-5-5": { context: 1_000_000 } })
+  const reply = { input: 0, output: 100_000, reasoning: 100_000, cache: { read: 0, write: 100_000 } }
+  const picked = { id: "claude-opus-5-5", providerID: "fake" }
+  const h = await host({ list })
+  h.send("session.model.selected", { sessionID: "ses_w", model: picked })
+  h.send("session.step.ended", { sessionID: "ses_w", tokens: reply })
+  await pause()
+  // 100K lidos a $0.20 + 200K escritos a $8 por milhão
+  check((await h.band()).text.includes("$1.62") && (await h.band()).text.includes("300K / 1M"), `a resposta e o raciocínio entram no custo: ${(await h.band()).text}`)
+  h.send("session.model.selected", { sessionID: "ses_w", model: { id: "claude-haiku-5-5", providerID: "fake" } })
+  await pause()
+  check(/reset/.test((await h.band()).text) && !/\$/.test((await h.band()).text), `trocar de modelo não mostra o preço do anterior: ${(await h.band()).text}`)
+  h.stop()
+  // um registro de antes desta regra não tem a resposta no tamanho
+  const old = await host({ list }, new Map<string, unknown>([["quenching-cache.ses_w", { rec: { at: Date.now(), prefix: 100_000, out: 200_000, model: picked.id, read: 0, write: 100_000, ttlMin: 60, warned: false }, hidden: false, model: picked, used: picked }]]))
+  check(!/\$/.test((await old.band()).text), `um registro antigo não mostra custo: ${(await old.band()).text}`)
+  old.stop()
+
+  // passos em outro modelo, sem escolha; depois `opus` de claude-agent, escolhido ou só usado
+  for (const how of ["session.model.selected", "session.step.started"]) {
+    const s = await host({ list })
+    await s.step("gpt-5", 150_000, undefined, "openai")
+    s.send(how, { sessionID: "ses_w", model: { id: "opus", providerID: "claude-agent" } })
+    await pause()
+    check(!/\d min/.test((await s.band()).short), `${how}: a contagem do modelo anterior não vale para o novo: ${(await s.band()).short}`)
+    await s.step("opus", 150_000, undefined, "claude-agent")
+    check((await s.band()).short.startsWith("60 min"), `${how}: a resposta do novo modelo abre a contagem: ${(await s.band()).short}`)
+    s.stop()
+  }
+
+  // escolhido um modelo, o passo roda em outro: nem a contagem nem o preço são do escolhido
+  const other = await host({ list })
+  other.send("session.model.selected", { sessionID: "ses_w", model: picked })
+  await other.step("gpt-5", 150_000, undefined, "openai")
+  check((await other.band()).text === "ℹ️ 150K", `o passo em outro modelo não usa a contagem nem o preço do escolhido: ${(await other.band()).text}`)
+  other.stop()
 }
 
 // ── 7. o fim ─────────────────────────────────────────────────────────────────

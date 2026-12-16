@@ -35,6 +35,9 @@ Only the limit is read from OpenCode, never its prices: cost comes from quenchin
 model you picked in the chat. A model outside the table, or one known only from the step, shows no
 cost: its id does not tell the speed, the region or the gateway's rate, and the number could be too low.
 
+The size and the cost count the last reply, reasoning included, because the next message sends it back.
+After a model switch the band reads "cache reset" and shows no cost until the new model replies.
+
 ## Auto-compaction (opt-in)
 
 Off by default. With `shared.cache.autoCompactMinutes` above 0 (a machine key: set it in the local
