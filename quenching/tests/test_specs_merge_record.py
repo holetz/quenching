@@ -599,6 +599,79 @@ class MergeRecord(unittest.TestCase):
         self.pr_answer("github", head)
         self.assert_archives(self.pr_spec("pr", "squash", SUBJECT))
 
+    def open_task(self, spec_id):
+        phase, text = self.backend.docs[spec_id]
+        self.backend.docs[spec_id] = (phase, text.replace("- [x] 1.1 Done", "- [ ] 1.1 Done"))
+
+    def test_promote_says_both_things_that_are_missing_before_force(self):
+        head = self.git("rev-parse", WORK)
+        self.grow("c")
+        for record, why in (("merge", "nothing there shows that merge"),
+                            ("pr alone", "1 commit(s) of its own")):
+            with self.subTest(record=record):
+                self.pr_answer("github", head)
+                spec_id = (self.spec("squash", SUBJECT) if record == "merge"
+                           else self.pr_spec(record))
+                self.open_task(spec_id)
+                code, payload = self.promote(spec_id)
+                self.assertEqual((2, "sp-open-tasks"), (code, payload["code"]))
+                _, human = self.run_verb(promote.cmd_promote, json=False, spec=spec_id,
+                                         to="archive", outcome="done", force=False, dry_run=False)
+                for text in (payload["message"], human):
+                    for part in ("1 of 1 tasks still open", why):
+                        self.assertLess(text.index(part), text.index("--force"), text)
+                self.assertEqual(0, self.promote(spec_id, force=True)[0])
+
+    def test_promote_never_says_force_waives_a_merge_it_does_not(self):
+        self.pr_answer("github", None, state="OPEN")
+        for record in (None, "pr alone"):
+            with self.subTest(record=record):
+                spec_id = self.pr_spec("pr alone")
+                if record is None:
+                    phase, text = self.backend.docs[spec_id]
+                    self.backend.docs[spec_id] = (phase, text.replace("pr:\n  number: 42\n", ""))
+                self.open_task(spec_id)
+                self.assertIn("waives the open tasks, never", self.promote(spec_id)[1]["message"])
+                self.assertEqual("sp-not-merged", self.promote(spec_id, force=True)[1]["code"])
+
+    def test_promote_over_a_proven_merge_names_only_the_tasks(self):
+        self.merge("merge-commit")
+        spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+        self.open_task(spec_id)
+        self.assertEqual("1 of 1 tasks still open — pass --force, or --outcome abandoned",
+                         self.promote(spec_id)[1]["message"])
+
+    def test_reconcile_names_the_open_member_of_a_composite(self):
+        for own_task in (False, True):
+            for merged in (False, True):
+                with self.subTest(own_task=own_task, merged=merged):
+                    self.repo(f"composite-{own_task}-{merged}")
+                    if merged:
+                        self.merge("merge-commit")
+                    self.backend.create_spec("plans", _document("- [ ] 1.1 Open\n"))
+                    member = max(self.backend.docs)
+                    spec_id = self.spec("merge-commit", RECORDS["merge-commit"])
+                    phase, text = self.backend.docs[spec_id]
+                    self.backend.docs[spec_id] = (phase, text.replace(
+                        "- [x] 1.1 Done\n",
+                        f"- [{' ' if own_task else 'x'}] 1.1 Done\n- [ ] S1 Member — spec: #{member}\n"))
+                    row = next(r for r in self.reconcile() if r["id"] == spec_id)
+                    self.assertEqual("needs-human", row["action"])
+                    self.assertIn(f"S1 Member (spec {member}, ", row["why"])
+                    self.assertEqual(own_task, "--check" in row["why"], row["why"])
+                    self.assertEqual(own_task, "--descope" in row["why"])
+                    self.assertNotIn("--force", row["why"])
+                    if own_task:
+                        self.close_tasks(spec_id)
+                        phase, text = self.backend.docs[spec_id]
+                        self.backend.docs[spec_id] = (phase, text.replace("- [x] S1", "- [ ] S1"))
+                    _, text = self.backend.docs[member]
+                    self.backend.docs[member] = ("archive", text.replace(
+                        "date: 2026-08-11\n", "date: 2026-08-11\noutcome: abandoned\n", 1))
+                    if not merged:
+                        self.merge("merge-commit")
+                    self.assert_archives(spec_id)
+
 
 if __name__ == "__main__":
     unittest.main()

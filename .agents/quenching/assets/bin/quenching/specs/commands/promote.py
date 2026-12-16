@@ -75,20 +75,29 @@ def open_tasks(info: dict, backend, root: str) -> tuple[list[dict], int]:
     ids = [i["spec"] for i in parse_items(info) if i["spec"]]
     if ids:
         members, unreadable = read_members(backend, ids, root)
-        still += [{"id": i["label"], "text": f"{i['label']} {i['title']}", "state": i["status"]}
+        still += [{"id": i["label"], "text": f"{i['label']} {i['title']}", "state": i["status"],
+                   "spec": i["spec"]}
                   for i in open_items(info, members, pr_states(members, root), unreadable)]
     return still, len(info["tasks"]) + len(ids)
 
 
 def tasks_exit(info: dict, backend, root: str) -> str:
     """How many tasks of a spec `reconcile` refused are open and how each closes, or "". It never
-    offers `--force`: that would archive as done what nobody finished."""
+    offers `--force`: that would archive as done what nobody finished. A member of a composite is
+    named, never offered a tick: its state is derived, and `cq specs task` refuses it."""
     still, total = open_tasks(info, backend, root)
     if not still:
         return ""
     task = f"cq specs task {info['id']}"
-    return (f"{len(still)} of {total} tasks still open: check each finished one (`{task} --check "
-            f"<task>`) or descope it (`{task} --descope <task> --reason <why>`), then run "
+    members = [t for t in still if t.get("spec")]
+    steps = []
+    if len(members) < len(still):
+        steps.append(f"check each finished one (`{task} --check <task>`) or descope it "
+                     f"(`{task} --descope <task> --reason <why>`)")
+    if members:
+        named = ", ".join(f"{t['text']} (spec {t['spec']}, {t['state']})" for t in members)
+        steps.append(f"close the open member(s) {named} by archiving each as done or abandoned")
+    return (f"{len(still)} of {total} tasks still open: {' and '.join(steps)}, then run "
             f"`cq specs reconcile --write`")
 
 
@@ -289,6 +298,21 @@ def closed(info: dict | None, root: str) -> bool:
             or merge_evidence(info, root, fetch=False, ask_pr=False)[0])
 
 
+def _merge_beside_tasks(info: dict, root: str, remote: str | None) -> tuple[str, str]:
+    """`(what the merge lacks, what `--force` then does)` for the refusal over open tasks, both ""
+    when the merge is proven. With nothing recorded the git is not asked: `--force` stops there."""
+    if not isolated(info):
+        return "", ""
+    if not (merge_strategy(info) or merge_pr(info) or epic.pr_number(info)):
+        return "", " (it waives the open tasks, never a missing merge)"
+    merged, reason = merge_evidence(info, root, remote or "origin")
+    if merged:
+        return "", ""
+    if unreadable_evidence(info) or not (merge_strategy(info) or isinstance(reason, PrRefusal)):
+        return reason, " (it waives the open tasks, never the merge)"
+    return reason, " only once a person confirmed both"
+
+
 def cmd_promote(args, root: str, out: Emitter) -> int:
     """The one remaining transition: `plans/` -> `archive/`, closing a spec out.
 
@@ -378,17 +402,21 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
         # `[!]`, which remains open and still refuses a `done` archive.
         still, total_items = open_tasks(info, backend, root)
         if outcome == "done" and still and not args.force:
+            unproven, waives = _merge_beside_tasks(info, root, getattr(args, "remote", None))
             out.emit(args.json,
                      {"ok": False, "code": "sp-open-tasks", "id": info["id"],
                       "open": len(still), "total": total_items,
                       "openTasks": [{"id": t["id"], "text": t["text"], "state": t["state"]}
                                     for t in still],
-                      "message": f"{len(still)} of {total_items} tasks still open — "
-                             f"pass --force, or --outcome abandoned"},
+                      **({"unmerged": unproven} if unproven else {}),
+                      "message": f"{len(still)} of {total_items} tasks still open"
+                             + (f", and {unproven}" if unproven else "")
+                             + f" — pass --force{waives}, or --outcome abandoned"},
                      f"refused: {len(still)} of {total_items} tasks still open in "
                      f"'{info['id']}'\n" +
                      "\n".join(f"  [{t['state']}] {t['text'][:70]}" for t in still[:8]) +
-                     "\n  pass --force to archive anyway, or --outcome abandoned")
+                     (f"\n  and {unproven}" if unproven else "") +
+                     f"\n  pass --force to archive anyway{waives}, or --outcome abandoned")
             return 2
 
         unreadable = (unreadable_evidence(info) or unreadable_reason(info, "approved", "swept")
