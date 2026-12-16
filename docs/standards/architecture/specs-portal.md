@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-16
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546 and 2554; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554 and 2558; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -228,9 +228,9 @@ The read payloads the page consumes are fixed field by field:
   `AskUserQuestion`, or `plan` for `ExitPlanMode`), `subagents[{agentType, start, end, active}]`
   and `activity` (60 per-minute counts). A session of another repository nested under a worktree
   stays in the list with `pendingQuestion` null, and its row alone also carries
-  `questionOmitted: true`, which the Sessões view says in words. Every row is rebuilt field by field, so a field Claude
-  Code adds tomorrow never reaches the page. It starts no process: the liveness check is a
-  signal 0, and worktrees are read from the git directory, not through `git`.
+  `questionOmitted: true`, which the Sessões view says in words. Every row is rebuilt field by
+  field, so a field Claude Code adds tomorrow never reaches the page. It starts no process: the
+  liveness check is a signal 0, and worktrees are read from the git directory, not through `git`.
 
 ## The deploy route
 

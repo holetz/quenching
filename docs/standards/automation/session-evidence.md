@@ -46,8 +46,8 @@ turn — the one the human is already looking at — is missing.
 - **An explicit id or path reads any session**, of any project.
 - **The list of live sessions is whole; the text is not.** `session live` without `--cwd` shows every
   live session, but the pending question of one outside the current repository (`same_repository`)
-  comes as `null` with `questionOmitted: true` (`session/commands/live.py`). `--cwd` and
-  the portal narrow the list to the worktrees of one repository and follow the same rule
+  comes as `null` with `questionOmitted: true` (`session/commands/live.py`). `--cwd` and the
+  portal narrow the list to the worktrees of one repository and follow the same rule
   (`read_live`, `session/live.py`): a session of another repository nested under them, a submodule
   included, stays in the list with its question omitted. A `--cwd` outside any repository shows the
   text of every session under it.
