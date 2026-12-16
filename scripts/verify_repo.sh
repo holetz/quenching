@@ -445,12 +445,16 @@ fi
 # The OpenCode vitrine is TypeScript against the GUI SDK it pins; a type error there ships a page
 # that fails only inside Desktop. Its dependencies are a local `npm install`, so without
 # `node_modules` the skip is stated, as with `claude` above.
-if [ -d integrations/opencode-vitrine/node_modules ] && command -v npx >/dev/null 2>&1; then
-  run_check "opencode-vitrine typecheck" \
-    npx --prefix integrations/opencode-vitrine tsc --noEmit -p integrations/opencode-vitrine
+if [ "$RUN_INTEGRATIONS" = 0 ]; then
+  skip_step "opencode-vitrine typecheck" "$INTEGRATIONS_SKIP_REASON"
 else
-  printf '\n==> opencode-vitrine typecheck\n'
-  printf 'SKIPPED: integrations/opencode-vitrine/node_modules is absent (run `npm ci` there); the vitrine was not typechecked.\n'
+  if [ -d integrations/opencode-vitrine/node_modules ] && command -v npx >/dev/null 2>&1; then
+    run_check "opencode-vitrine typecheck" \
+      npx --prefix integrations/opencode-vitrine tsc --noEmit -p integrations/opencode-vitrine
+  else
+    printf '\n==> opencode-vitrine typecheck\n'
+    printf 'SKIPPED: integrations/opencode-vitrine/node_modules is absent (run `npm ci` there); the vitrine was not typechecked.\n'
+  fi
 fi
 # The warnings bench needs only `node` (strip-types), so it still runs when the typecheck above is
 # skipped: an undefined name in the plugin's status path fails here instead of only inside OpenCode.
