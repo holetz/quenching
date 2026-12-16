@@ -62,6 +62,20 @@ class LinkCommands(unittest.TestCase):
     def labels(self, composite=1):
         return [i["label"] for i in parse_items(self.b.read_spec(composite)[0])]
 
+    def write_item(self, composite, member):
+        """The item as a hand edit of `## Tasks` leaves it: no verb judged it."""
+        info, _ = self.b.read_spec(composite)
+        self.b.write_spec(info, epic_cmd.insert_item(
+            info, f"- [ ] H{member} By hand — spec: {member}", None))
+
+    def assert_refused(self, composite, member, cycle, **kw):
+        before = self.b.read_spec(composite)[0]["text"]
+        code, got = link(self.b, composite, member, **kw)
+        self.assertEqual((2, "sp-link-member-cycle", cycle),
+                         (code, got.get("code"), got.get("cycle")), got)
+        self.assertIn(" -> ".join(cycle), got["message"])
+        self.assertEqual(before, self.b.read_spec(composite)[0]["text"])
+
     def test_link_add_is_the_verb_and_epic_add_is_an_alias(self):
         code, got = link(self.b, 1, 3, group="Wave 1")
         self.assertEqual((0, "S1"), (code, got["label"]), got)
@@ -122,12 +136,82 @@ class LinkCommands(unittest.TestCase):
 
     def test_a_cross_document_cycle_is_a_finding(self):
         link(self.b, 1, 2)
-        link(self.b, 2, 1)
+        self.write_item(2, 1)
         _, got = run(validate_cmd.cmd_validate, self.b, spec=None, phase=None, by_code=False)
         cycles = [f for f in got["findings"] if f["code"] == "sp-link-member-cycle"]
         self.assertEqual(1, len(cycles))
         self.assertEqual(["1", "2", "1"], cycles[0]["cycle"])
         self.assertFalse(got["ok"])
+
+    def test_a_link_that_closes_a_cycle_is_refused_and_writes_nothing(self):
+        link(self.b, 1, 2)
+        self.assert_refused(2, 1, ["1", "2", "1"])
+        link(self.b, 2, 3)
+        link(self.b, 3, 4)
+        self.assert_refused(4, 1, ["1", "2", "3", "4", "1"])
+        before = self.b.read_spec(3)[0]["text"]
+        code, got = run(epic_cmd.cmd_epic, self.b, epic_cmd="add", epic=3, spec=1,
+                        after=None, group=None, label=None, move=False)
+        self.assertEqual((2, "sp-link-member-cycle", ["1", "2", "3", "1"]),
+                         (code, got.get("code"), got.get("cycle")), got)
+        self.assertEqual(before, self.b.read_spec(3)[0]["text"])
+
+    def test_a_shared_member_without_a_cycle_is_accepted(self):
+        for composite, member in ((1, 2), (1, 3), (2, 4), (3, 4), (1, 4)):
+            code, got = link(self.b, composite, member)
+            self.assertEqual((0, True), (code, got.get("changed")), got)
+
+    def test_a_cycle_already_in_the_store_blocks_neither_its_removal_nor_other_links(self):
+        link(self.b, 1, 2)
+        self.write_item(2, 1)
+        self.b.create_spec("plans", doc("Leaf"))                      # 5
+        self.assertEqual(0, link(self.b, 3, 1)[0])                    # reaches the cycle
+        self.assertEqual(0, link(self.b, 3, 4)[0])
+        self.assertEqual(0, link(self.b, 1, 5)[0])                    # a composite inside it
+        code, got = link(self.b, 2, 1)                                # already listed
+        self.assertEqual((0, False), (code, got["changed"]), got)
+        self.assert_refused(2, 3, ["1", "2", "3", "1"])
+        code, got = remove(self.b, 2, 1)
+        self.assertEqual((0, True), (code, got["changed"]), got)
+        remove(self.b, 3, 1)                                          # 3 led back to 2 through 1
+        self.assertEqual(0, link(self.b, 2, 3)[0])
+
+    def test_the_search_reads_no_leaf_and_never_another_repository(self):
+        self.write_item(2, "acme/other#1")
+        self.write_item(2, "acme/here#3")
+        self.write_item(2, 900)                                       # absent from the store
+        asked = []
+        real_members, real_specs = epic_cmd.read_members, self.b.read_specs
+
+        def members(backend, keys, root=None):
+            asked.append(("members", [str(k) for k in keys]))
+            return real_members(backend, keys, root)
+
+        def specs(ids):
+            asked.append(("specs", [str(i) for i in ids]))
+            return real_specs(ids)
+
+        with mock.patch.object(epic_cmd, "origin_url", return_value="https://x.test/acme/here"), \
+                mock.patch.object(epic_cmd, "read_members", members), \
+                mock.patch.object(self.b, "read_specs", specs):
+            self.assertEqual(0, link(self.b, 1, 2)[0])
+            self.assertEqual([["2"]], [k for kind, k in asked if kind == "members" and k])
+            self.assertEqual([["1"], ["2"], ["3", "900"]],
+                             [k for kind, k in asked if kind == "specs"])
+            asked.clear()
+            self.assertEqual(0, link(self.b, 1, 4)[0])                # a leaf: no extra read
+            self.assertNotIn(("specs", []), asked)
+            self.assert_refused(3, 2, ["2", "3", "2"])                # own repository, by name
+
+    def test_a_remote_member_skips_the_search(self):
+        remote = dict(self.b.read_spec(3)[0])
+        with mock.patch.object(epic_cmd, "read_members",
+                               side_effect=lambda b, keys, root=None: (
+                                   {k: remote for k in keys}, set())), \
+                mock.patch.object(epic_cmd, "composition_edges",
+                                  side_effect=AssertionError("searched")):
+            code, got = link(self.b, 1, "acme/other#7")
+        self.assertEqual((0, True), (code, got.get("changed")), got)
 
 
 if __name__ == "__main__":

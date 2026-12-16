@@ -260,6 +260,12 @@ class Scenarios:
         self.assertEqual("sp-link-self", self._refusal(b, member=EPIC_ID, epic_id=EPIC_ID))
         self.assertEqual("sp-unknown-id", self._refusal(b, member=99))
 
+    def test_add_refuses_a_cycle_of_members_in_every_store(self):
+        b = self.diamond()
+        before = b.read_spec(2)[0]["text"]
+        self.assertEqual("sp-link-member-cycle", self._refusal(b, member=EPIC_ID, epic_id=2))
+        self.assertEqual(before, b.read_spec(2)[0]["text"])
+
     def second_epic(self, b):
         b.create_spec("plans", epic_doc())          # id 7
         return 7

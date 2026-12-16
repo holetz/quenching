@@ -189,18 +189,23 @@ def task_after_problems(info: dict) -> dict:
     return {"unknown": unknown, "cycle": cycle}
 
 
+def composition_edges(infos: dict[str, dict | None],
+                      self_repo: str | None = None) -> dict[str, list[str]]:
+    """Composite id -> the local ids its spec items name, for every document that was read.
+
+    A cross-repository key is not followed: its store is read by `read_members`, not by a cycle
+    search. With `self_repo`, a key naming this repository counts as its bare id."""
+    return {str(sid): [key for i in parse_items(info) if i["spec"]
+                       and not is_remote(key := local_key(str(i["spec"]), self_repo))]
+            for sid, info in infos.items() if info is not None}
+
+
 def composition_cycle(infos: dict[str, dict]) -> list[str] | None:
     """One member cycle across composites (`A -> B -> A`), or `None`.
 
-    The graph is composite id -> the local ids its spec items name. A cross-repository key is
-    not followed: its store is read by `read_members`, not by this sweep. `find_cycle` catches
-    the `after:` cycle inside one document; this one catches the document-level loop."""
-    graph: dict[str, list[str]] = {}
-    for sid, info in infos.items():
-        if info is None:
-            continue
-        graph[str(sid)] = [str(i["spec"]) for i in parse_items(info)
-                           if i["spec"] and not is_remote(str(i["spec"]))]
+    `find_cycle` catches the `after:` cycle inside one document; this one catches the
+    document-level loop over `composition_edges`."""
+    graph = composition_edges(infos)
     color: dict[str, int] = {}
     stack: list[str] = []
     for n in graph:
