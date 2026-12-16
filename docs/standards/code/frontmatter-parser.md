@@ -73,6 +73,11 @@ after the map closed: at the first `}` before a ` #` that balances the braces, e
 `}`. So `{subject: Merge pull request #7, pr: 7}` is read whole and `{a: b} # note` still loses its
 note. A map that never closes is cut at its first ` #` and reported as `comment-stripped`.
 
+**A blank or comment line does not end an indented block.** A list or a record beneath a key goes on
+at the next indented line, and the writers replace that same extent. After a blank or comment line
+directly beneath the key, only a flat mapping is read: a nested one stays unread and is reported as
+`indented-continuation` (`hooks:` has its own reader).
+
 **An unterminated quoted scalar strips nothing.** When a value opens `'` or `"` and never closes
 it, the parser cannot know where the scalar ends, so it keeps the value verbatim and reports the
 anomaly rather than guessing a comment boundary.

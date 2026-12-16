@@ -323,15 +323,27 @@ same guard the slot reclaim applies — both call `has_own_work` in `quenching/g
 2235, 2241). `--force` waives open tasks only; it never reaches
 this refusal. `--outcome abandoned` has nothing to wait for and is not checked.
 
-**A record that is present and cannot be read is a refusal, never an absence.** `unreadable_record` in
-`specs/parse/records.py` is the one definition: the key holds content and the parser returned no
-fields. A blank key, `{}` and a comment alone hold nothing and read as absent; a bare date in
-`approved`, `refined` or `reviewed` is the older form and stays readable. `promote --outcome done`
-refuses on an unreadable `branch`, `merge`, `pr`, `approved` or `swept`, and on a `branch` that names
-no `work` (`sp-record-unreadable`, exit 2, not waived by `--force`); `reconcile` lists the spec as
-`needs-human`; `record` neither prints nor overwrites it; `cq git pr create`, the merge stamp and
-`delegate` refuse; a member whose `pr` is unreadable is `unverified`; `find` names it on a miss; and
-`validate` reports an error. The fix is to correct the line in the spec's document (spec 2519).
+**A record that is present and not read whole is a refusal, never an absence.** `unreadable_record` in
+`specs/parse/records.py` is the one definition, and it reads the document's lines, because a filled
+value may be the last of two copies. A record is unreadable when:
+
+- the parser returned no fields for it, or the key appears twice;
+- a field repeats, a map part has no key, or a line beneath it was not read;
+- it is indented under a key it does not belong to, or stands outside the fence the parser reads;
+- its key is quoted, capitalised or has no colon, or its fields follow it without indentation.
+
+A blank key, `{}` and a comment alone hold nothing and read as absent; a bare date in `approved`,
+`refined` or `reviewed` is the older form and stays readable. Text under `|` or `>` is prose and is
+never judged.
+
+`promote --outcome done` refuses on an unreadable `branch`, `merge`, `pr`, `approved` or `swept`, and
+on a `branch` that names no `work` (`sp-record-unreadable`, exit 2, not waived by `--force`);
+`reconcile` lists the spec as `needs-human`; `record` neither prints nor overwrites it; `cq git pr
+create`, the merge stamp and `delegate` refuse; a composite's member is `unverified`; `find` names it
+on a miss; `status` reports it under `promote.unreadable`; and `validate` reports an error. An
+unreadable `merge` never closes a spec: the reservation stays with its holder
+([spec-claims.md](spec-claims.md) §Choosers). The fix is to correct the line in the spec's document
+(spec 2519).
 
 The close is one verb, `cq specs reconcile --write`: it finds every spec of the front whose work is
 merged and archives as `done` each one carrying `## Outcome`, through `promote`'s own gate; one

@@ -22,7 +22,8 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
-from quenching.specs.parse.records import record_of, unreadable_reason
+from quenching.specs.parse.records import (record_of, terminal, unreadable_evidence,
+                                           unreadable_reason)
 from quenching.specs.parse.sections import section_state
 
 
@@ -117,15 +118,10 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
             "kept": [r for r in rows if r["action"] == "kept"]}
 
 
-def _terminal(info: dict | None) -> bool:
-    front = (info or {}).get("frontmatter") or {}
-    return (info or {}).get("phase") == "archive" or bool(front.get("outcome")) \
-        or bool(front.get("merge"))
-
-
 def _release_terminal_claims(backend, root: str, remote: str, write: bool) -> dict:
     """`{available, released}`: one row per lease of a terminal spec — `would-release` without
-    `--write`, `released`, or `kept` with the reason. Git that cannot answer is `available: False`."""
+    `--write`, `released`, or `kept` with the reason, which is also the row of a lease whose spec
+    has a `merge` record that cannot be read. Git that cannot answer is `available: False`."""
     try:
         store = claims.Store(root, remote)
         heads = store.heads()
@@ -134,7 +130,11 @@ def _release_terminal_claims(backend, root: str, remote: str, write: bool) -> di
     infos = backend.read_specs(sorted(heads)) if heads else {}
     rows = []
     for spec_id, sha in sorted(heads.items()):
-        if not _terminal(infos.get(spec_id)):
+        info = infos.get(spec_id)
+        if not terminal(info):
+            unreadable = unreadable_reason(info, "merge") if info else None
+            if unreadable:
+                rows.append({"spec": spec_id, "action": "kept", "why": unreadable})
             continue
         row = {"spec": spec_id, "action": "would-release", "why": ""}
         if write:
@@ -167,7 +167,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     rows = [{"id": info["id"], "title": info["frontmatter"].get("title") or "",
              "work": record_of(info, "branch").get("work"), "reason": reason,
              "action": "needs-human", "why": reason}
-            for info in infos.values() if info and (reason := promote.unreadable_evidence(info))]
+            for info in infos.values() if info and (reason := unreadable_evidence(info))]
     undecided = len(rows)
     for info in isolated:
         merged, reason = promote.merge_evidence(info, root, remote, fetch=False)

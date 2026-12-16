@@ -4,13 +4,8 @@ onto — the `spec:` rendering, what the document itself declared, and the catal
 Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
-import re
-
-from quenching.specs.parse.fields import frontmatter_source
+from quenching.specs.parse.record_source import record_defect
 from quenching.specs.schema import load_schema
-
-# Records once stamped as a bare date (`approved: 2026-07-27`); archived specs still carry them.
-DATED_RECORDS = ("approved", "refined", "reviewed")
 
 
 def record_keys(schema: dict | None = None) -> list[str]:
@@ -33,19 +28,26 @@ def spec_records(fm: dict, schema: dict | None = None) -> dict:
 
 
 def unreadable_record(info: dict, name: str) -> str | None:
-    """The raw content of a record the document holds and the parser could not turn into fields,
-    or None when the record is readable or absent.
+    """The raw content of a record the document holds and the parser did not read whole, or None
+    when the record is readable or absent.
 
     Unreadable is not absent: a gate that takes one for the other answers "nothing recorded" about
-    a fact it failed to read (spec 2519). A blank key and `{}` hold nothing, so they are absent."""
+    a fact it failed to read (spec 2519). The document's lines decide, because a filled value may be
+    the last of two copies. A blank key and `{}` hold nothing, so they are absent."""
+    text = info.get("text")
+    if text:
+        return record_defect(text, name)
+    value = (info.get("frontmatter") or {}).get(name)
+    return None if not value or isinstance(value, dict) else str(value)
+
+
+def terminal(info: dict | None) -> bool:
+    """Whether the spec is closed: archived, or carrying an `outcome` or a `merge` record. A `merge`
+    that cannot be read closes nothing: its reservation holds until a person corrects the line."""
+    info = info or {}
     fm = info.get("frontmatter") or {}
-    value = fm.get(name)
-    if name not in fm or (isinstance(value, dict) and value):
-        return None
-    if name in DATED_RECORDS and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(value)):
-        return None
-    raw = frontmatter_source(info.get("text") or "", name) or str(value or "")
-    return None if raw.replace(" ", "") in ("", "{}") else raw
+    return (info.get("phase") == "archive" or bool(fm.get("outcome"))
+            or bool(fm.get("merge")) and unreadable_record(info, "merge") is None)
 
 
 def unreadable_reason(info: dict, *names: str) -> str | None:
@@ -57,6 +59,16 @@ def unreadable_reason(info: dict, *names: str) -> str | None:
             return (f"the `{name}` record is present but cannot be read: `{shown}` — correct that "
                     f"line in the spec's document")
     return None
+
+
+def unreadable_evidence(info: dict) -> str | None:
+    """Why the records that say whether the work merged cannot answer, or None when they can. A
+    `branch` with no `work` names no ref to look for, so it answers nothing either."""
+    reason = unreadable_reason(info, "branch", "merge", "pr")
+    branch = record_of(info, "branch")
+    if reason is None and branch and not str(branch.get("work") or "").strip():
+        reason = f"the `branch` record names no `work`: {branch}"
+    return reason
 
 
 def record_of(info: dict, name: str) -> dict:

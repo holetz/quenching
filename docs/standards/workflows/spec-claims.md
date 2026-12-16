@@ -4,7 +4,7 @@ title: Spec claims contract
 description: A build reserves its spec with a lease on the `origin` (`refs/quenching/claims/<id>`, compare-and-swap by push), so two machines never build the same spec — only execute acquires, it renews per task, conclude, a blocked or failed runner and the autopilot's round end release, the reconcile deletes terminal leases, an expired lease frees itself, and taking a live one is the human's call
 resource: quenching/assets/bin/quenching/specs/claims.py, quenching/assets/bin/quenching/specs/commands/claim.py, quenching/assets/bin/quenching/specs/commands/reconcile.py, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-specs/references/autopilot.md, quenching/agents/spec-runner.md, quenching/agents/spec-orchestrator.md
 tags: [workflows, specs, claims, lease, autonomy]
-timestamp: 2026-11-24
+timestamp: 2026-12-15
 audience: both
 authority: current
 source: epic 404 (specs 405, 406, 407), reservation of specs across machines; epic 749 (spec 752), claim versus responsible person
@@ -72,6 +72,11 @@ the same spec.
 `claim`. The `spec-orchestrator` never schedules such a spec (`STATE: blocked`, `NOTE: held-by:`),
 and the autopilot keeps it out of the round's queue. An expired, terminal or unreadable lease
 (`claim: null`) never keeps a spec out.
+
+A spec whose `branch`, `merge` or `pr` record cannot be read is never offered: `next --front` names it
+in `unreadableExcluded`, with the record, and `--include-claimed` does not list it. Its lease is not
+terminal: `acquire` from another machine stays `held`, and `reconcile --write` reports the claim as
+`kept`. Both name the record (spec 2519).
 
 ## A claim is not who answers for the spec
 

@@ -14,7 +14,7 @@ from quenching.specs.commands.epic import pr_states
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import open_items, parse_items
 from quenching.specs.parse.fields import set_frontmatter_key
-from quenching.specs.parse.records import sweep_owed, unreadable_reason
+from quenching.specs.parse.records import sweep_owed, unreadable_evidence, unreadable_reason
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import duplicate_headings, gate_report, section_state
 from quenching.specs.schema import OUTCOMES, canonical_headings
@@ -27,16 +27,6 @@ def isolated(info: dict) -> bool:
         return False
     work = str(rec.get("work") or "").strip()
     return bool(work) and work != str(rec.get("base") or "").strip()
-
-
-def unreadable_evidence(info: dict) -> str | None:
-    """Why the records that say whether the work merged cannot answer, or None when they can. A
-    `branch` with no `work` names no ref to look for, so it answers nothing either."""
-    reason = unreadable_reason(info, "branch", "merge", "pr")
-    branch = info["frontmatter"].get("branch")
-    if reason is None and branch and not str(branch.get("work") or "").strip():
-        reason = f"the `branch` record names no `work`: {branch}"
-    return reason
 
 
 def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool = True,

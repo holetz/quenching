@@ -347,7 +347,7 @@ def composition_view(info: dict, derived: dict) -> dict:
         elif i["status"] == "unmerged":
             b["reasons"] = [f"PR #{pr_number(i['member'])} is {i['prState']}"]
         elif i["status"] == "unverified":
-            b["reasons"] = [unreadable_reason(i["member"], "pr")
+            b["reasons"] = [unreadable_reason(i["member"], "branch", "merge", "pr")
                             or f"PR #{pr_number(i['member'])} state could not be read"]
     return {"level": presentation_level(info),
             "progress": {"done": done, "total": len(items), "blocked": len(blocked),

@@ -63,9 +63,14 @@ def _top_level_key(line: str) -> str | None:
 
 
 def _continuation_end(lines: list[str], i: int, close: int) -> int:
+    """The index after the value that starts at `i`. A blank or comment line belongs to it only when
+    an indented line follows, as the reader takes it."""
     end = i + 1
-    while end < close and lines[end][:1] in (" ", "\t") and lines[end].strip():
-        end += 1
+    for j in range(i + 1, close):
+        if lines[j][:1] in (" ", "\t") and lines[j].strip():
+            end = j + 1
+        elif lines[j].strip() and not lines[j].startswith("#"):
+            break
     return end
 
 
@@ -267,23 +272,6 @@ def _place_record(text: str, key: str, rec: dict) -> str:
         if _top_level_key(lines[i]) == key:
             return "".join(lines[:i] + new_lines + lines[_continuation_end(lines, i, close):])
     return "".join(lines[:close] + new_lines + lines[close:])
-
-
-def frontmatter_source(text: str, key: str) -> str:
-    """What the document holds under ONE top-level key, every copy of it and its continuation
-    lines joined by spaces, unparsed; a value that is only a comment is no content. Empty when
-    the key is absent or blank."""
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return ""
-    close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
-    out: list[str] = []
-    for i in range(1, close):
-        if _top_level_key(lines[i]) == key:
-            inline = lines[i].split(":", 1)[1].strip()
-            out += ["" if inline.startswith("#") else inline,
-                    *(ln.strip() for ln in lines[i + 1:_continuation_end(lines, i, close)])]
-    return " ".join(p for p in out if p)
 
 
 def drop_frontmatter_record(text: str, key: str) -> str:

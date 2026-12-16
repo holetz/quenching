@@ -102,7 +102,7 @@ class TheVerb(unittest.TestCase):
                           "reason": "rebuilt after PR #12"})
 
     def test_a_write_that_does_not_read_back_exits_2_and_writes_nothing(self):
-        doc = BASE.replace("date:", "pr: {number: 1}\npr: {number: 2}\ndate:", 1)
+        doc = BASE.replace("date:", "pr:\npr:\ndate:", 1)
         code, payload, text = self.run_record(doc, "pr", "--set", "number=3")
         self.assertEqual((code, payload["code"]), (2, "sp-record-not-read-back"), payload)
         self.assertEqual(text, doc)

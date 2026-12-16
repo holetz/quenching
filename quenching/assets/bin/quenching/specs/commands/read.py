@@ -23,7 +23,8 @@ from quenching.specs.commands.output import Emitter, display_locator, front_fiel
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, parse_items)
-from quenching.specs.parse.records import spec_item, spec_records, sweep_owed
+from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed, terminal,
+                                           unreadable_evidence, unreadable_reason)
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS
@@ -317,7 +318,11 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         gates["openTasks"] = [{"id": t["id"], "text": t["text"], "state": t["state"]}
                               for t in info["tasks"] if not t["checked"]]
         gates["unswept"] = sweep_owed(info["frontmatter"])
-        gates["ok"] = gates["ok"] and not gates["openTasks"] and not gates["unswept"]
+        # `promote --outcome done` refuses a record it cannot read (`sp-record-unreadable`).
+        gates["unreadable"] = (unreadable_evidence(info)
+                               or unreadable_reason(info, "approved", "swept"))
+        gates["ok"] = (gates["ok"] and not gates["openTasks"] and not gates["unswept"]
+                       and not gates["unreadable"])
     ready = ready_report(info) if info["phase"] == "plans" else None
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
                 for h in canonical_headings()]
@@ -360,8 +365,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
         "claim": None if no_fetch else claims.reading(
             claims.snapshot(root), info["id"],
-            info["phase"] == "archive" or bool(info["frontmatter"].get("outcome")
-                                               or info["frontmatter"].get("merge"))),
+            terminal(info)),
     }
     if comp:
         obj["level"] = comp.pop("level")
@@ -459,6 +463,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
             if gates.get("openTasks"):
                 print(f"  promote → {dest}/: {len(gates['openTasks'])} of {total} tasks still "
                       f"open — `--outcome done` refuses, `--outcome abandoned` does not")
+            if gates.get("unreadable"):
+                print(f"  promote → {dest}/: {gates['unreadable']}")
             if gates.get("unswept"):
                 print(f"  promote → {dest}/: no `swept` record — `--outcome done` refuses")
     return 0

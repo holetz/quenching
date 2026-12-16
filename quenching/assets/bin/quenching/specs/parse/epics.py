@@ -120,8 +120,8 @@ def member_state(member: dict | None, pr_state: str | None = None,
     """`missing`, `done`, `unmerged` (archived `done` whose PR is explicitly not `MERGED`),
     `unverified` (archived `done` with a `pr:` record whose state the caller tried and failed to
     read, or whose `pr:` record itself cannot be read), `dropped` (archived without `done`),
-    `blocked` or `open`. `pr_state` is the member's
-    PR state when the caller could read it; `looked_up` says the caller tried at all. A caller
+    `blocked` or `open`. A member still in `plans` whose `branch`, `merge` or `pr` cannot be read is
+    `unverified` too, so it is never offered as ready. `pr_state` is the member's PR state when the caller could read it; `looked_up` says the caller tried at all. A caller
     that never looked keeps `done`; one that looked and got nothing never claims a delivery."""
     if member is None:
         return "missing"
@@ -135,6 +135,8 @@ def member_state(member: dict | None, pr_state: str | None = None,
         if pr_number(member) and looked_up and not pr_state:
             return "unverified"
         return "done"
+    if any(unreadable_record(member, k) is not None for k in ("branch", "merge", "pr")):
+        return "unverified"
     return "blocked" if task_progress(member["tasks"])[1] else "open"
 
 
