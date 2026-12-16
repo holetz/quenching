@@ -87,7 +87,8 @@ is explicitly marked below threshold with dimensions and evidence.
 
 Invoke `quenching-knowledge documentation-build` again. Read the strict-build result, verify the
 `site-source/` manifest, run the
-projection gate and **always** run `documentation-site-check.py` immediately after the build;
+projection gate and **always** run `.agents/quenching/assets/checks/documentation-site-check.py`
+immediately after the build;
 distinguish site-layer fixes from page-level reports and state browser-QA limits.
 If preview was authorized, include its loopback URL/PID and confirmed shutdown; keep the external
 deployment status separate from the artifact result.

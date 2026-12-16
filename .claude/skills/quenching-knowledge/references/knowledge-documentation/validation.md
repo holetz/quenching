@@ -68,7 +68,7 @@ Run the structural verifier **after every strict build, unconditionally**; it is
 anchors, sitemap URLs, orphan pages and remote resources:
 
 ```bash
-python3 <plugin>/assets/checks/documentation-site-check.py site
+python3 .agents/quenching/assets/checks/documentation-site-check.py site
 ```
 
 When the canonical glossary exists and the map does not explicitly say `do not publish`, first
@@ -79,7 +79,7 @@ knowledge_write(verb="project", check=true)
 ```
 
 ```bash
-python3 <plugin>/assets/checks/documentation-site-check.py site \
+python3 .agents/quenching/assets/checks/documentation-site-check.py site \
   --require-glossary \
   --glossary-source docs/glossary.md \
   --glossary-route glossary.md \
@@ -103,7 +103,7 @@ or create detail routes for them.
 For each capability enabled in the registry, inspect the rendered HTML with the effects fixture:
 
 ```bash
-python3 <plugin>/assets/checks/zensical-capability-check.py \
+python3 .agents/quenching/assets/checks/zensical-capability-check.py \
   site --enabled autorefs,mkdocstrings,preview,tags,provenance
 ```
 
