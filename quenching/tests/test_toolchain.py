@@ -165,6 +165,15 @@ class ToolchainResults(unittest.TestCase):
             with self.subTest(declared=declared, pin=pin):
                 self.assertEqual(drifts, len(self._drift("node " + declared, pin)))
 
+    def test_a_comment_or_virtualenv_suffix_does_not_hide_the_pin(self):
+        for declared, pin, drifts in (
+                ("node >=20", "v18.19.0 # lts", 1), ("node ^20", "18 # a || b", 1),
+                (">=3.10", "3.9.18 # x", 1), (">=3.10", "3.9.18/envs/app", 1),
+                ("node >=20", "v20.11.0 # lts", 0), (">=3.10", "3.12.4/envs/app", 0),
+                ("node >=20", "lts/iron # 18", 0), ("node >=20", "^18 # x", 0), (">=3.10", "app", 0)):
+            with self.subTest(declared=declared, pin=pin):
+                self.assertEqual(drifts, len(self._drift(declared, pin)))
+
     def test_the_drift_message_quotes_both_declarations_as_written(self):
         self.assertEqual(["runtime declarations disagree: package.json=^20.0.0, .nvmrc=v18.19.0"],
                          self._drift("node ^20.0.0", "v18.19.0"))

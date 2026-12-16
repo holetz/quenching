@@ -70,6 +70,7 @@ def check_generated_stale(inventory: ToolchainInventory) -> list[Finding]:
 _NUMBER = r"(\d+(?:\.\d+)?)"
 _EXACT = re.compile(r"={0,3}\s*(?:v|(?:cpython|pypy|python)[-@]?)?" + _NUMBER + r"[-+.\w*]*")
 _MAJOR = re.compile(r"[~^]\s*v?(\d+)[-+.\w*]*")
+_PIN_TAIL = re.compile(r"\s*#.*|/envs/.*")
 _FLOOR = re.compile(r"(?:>=?|\^|~[=>]?)\s*v?" + _NUMBER)
 
 _Declaration = tuple[str, str, tuple[int, ...], str]
@@ -82,9 +83,11 @@ def _declaration(path: str, value: object, *, pin: bool = False) -> _Declaration
     every operator of `_FLOOR` demands at least its version, so a lower pin is a sure error. An
     upper bound is not read, and alternatives (`||`) are never compared.
     """
-    if not isinstance(value, str) or "||" in value:
+    if not isinstance(value, str):
         return None
-    text = value.strip()
+    text = (_PIN_TAIL.sub("", value) if pin else value).strip()
+    if "||" in text:
+        return None
     match, kind = _EXACT.fullmatch(text), "exact"
     if match is None and not pin:
         match = _MAJOR.fullmatch(text)
