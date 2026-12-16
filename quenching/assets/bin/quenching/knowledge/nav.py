@@ -12,14 +12,18 @@ Three properties the generator has to hold, and each one is a bug the naive vers
 * **A title a human wrote survives.** The derived title is a default, not an assertion. Whoever
   fixes `Ci Cd` to `CI/CD` must not have to fix it again after the next run — which is why this
   generator reads the existing nav before writing one, and why it can never be "delete and
-  rewrite".
+  rewrite". What has no place in the generated list (an external link, a comment) is refused with
+  its line, never dropped.
 * **Idempotent to the byte.** Running twice changes nothing, so the check mode is just a string
   comparison and a stale nav is a diff rather than an opinion.
 """
 from __future__ import annotations
 
+import json
 import os
+import posixpath
 import re
+import tomllib
 
 from quenching.knowledge.corpus import is_private_name
 from quenching.knowledge.schema import ASSET_DIRS, EXEMPT
@@ -141,26 +145,23 @@ def _title_for(bundle_root: str, section_rel: str, kept: dict[str, str]) -> str:
 
 
 def _toml_str(value: str) -> str:
-    """A TOML basic string: backslash first, then the quote, so neither is escaped twice."""
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    """A TOML basic string; every escape JSON writes is a TOML one, except the bare DEL."""
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
-_ESCAPE = re.compile(r'\\(.)')
-
-
-def _unescape(value: str) -> str:
-    return _ESCAPE.sub(lambda m: m.group(1), value)
-
-
-def render_nav(bundle_root: str, nav: list, kept: dict[str, str], indent: str = "  ") -> str:
+def render_nav(bundle_root: str, nav: list, kept: dict[str, str], indent: str = "  ",
+               page_titles: dict[str, str] | None = None) -> str:
     """The `nav = [ ... ]` block, formatted so a human diff shows one page per line."""
+    page_titles = page_titles or {}
     lines = [f"{indent}nav = ["]
 
     def emit(items: list, depth: int) -> None:
         pad = indent + "  " * depth
         for item in items:
             if isinstance(item, str):
-                lines.append(f"{pad}  {_toml_str(item)},")
+                title = page_titles.get(item)
+                lines.append(f"{pad}  {_toml_str(item)}," if title is None else
+                             f"{pad}  {{ {_toml_str(title)} = {_toml_str(item)} }},")
             else:
                 title = _title_for(bundle_root, item["__section__"], kept)
                 lines.append(f"{pad}  {{ {_toml_str(title)} = [")
@@ -172,17 +173,118 @@ def render_nav(bundle_root: str, nav: list, kept: dict[str, str], indent: str = 
     return "\n".join(lines)
 
 
-_SECTION_TITLE = re.compile(
-    r'\{\s*"((?:[^"\\]|\\.)+)"\s*=\s*\[\s*\n?\s*"((?:[^"\\]|\\.)+)/index\.md"')
+_TOKEN = re.compile(
+    r'''(?P<comment>\#[^\n]*)|(?P<string>"""(?:[^\\]|\\.)*?"""|\'\'\'.*?\'\'\'|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')'''
+    r"|(?P<punct>[\[\]{}=,])|(?P<space>\s+)|(?P<bare>[^\s\[\]{}=,\"'#]+|.)", re.DOTALL)
+_EXTERNAL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|//")
+
+
+def _string_value(literal: str) -> str:
+    try:
+        return tomllib.loads(f"v = {literal}")["v"]
+    except tomllib.TOMLDecodeError:
+        return literal[1:-1]
+
+
+class _ExistingNav:
+    """What the nav on disk says: titles by page and by section folder, and what fits nowhere.
+
+    Read token by token rather than with `tomllib`, because a refusal has to name lines and
+    because a nav with a missing comma has always been regenerated, not refused.
+    """
+
+    def __init__(self, text: str, first_line: int = 1) -> None:
+        self.pages: dict[str, tuple[str, int]] = {}
+        self.sections: dict[str, tuple[str, int]] = {}
+        self.lost: set[int] = set()
+        self._tokens: list[tuple[str, str, int]] = []
+        line = first_line
+        for match in _TOKEN.finditer(text):
+            kind, raw = match.lastgroup or "", match.group()
+            if kind == "comment":
+                if raw.strip("# \t\r"):
+                    self.lost.add(line)
+            elif kind != "space":
+                self._tokens.append((kind, _string_value(raw) if kind == "string" else raw, line))
+            line += raw.count("\n")
+        self._at = next((i + 1 for i, token in enumerate(self._tokens)
+                         if token[:2] == ("punct", "[")), len(self._tokens))
+        self._items()
+        self.lost |= {token[2] for token in self._tokens[self._at:]}
+
+    def _take(self) -> tuple[str, str, int]:
+        self._at += 1
+        return self._tokens[self._at - 1] if self._at <= len(self._tokens) else ("end", "", 0)
+
+    def _keep(self, into: dict[str, tuple[str, int]], key: str, title: str, line: int) -> None:
+        if into.setdefault(key, (title, line))[0] != title:
+            self.lost.add(line)
+
+    def _items(self) -> str:
+        """Read up to the closing `]`; return the folder of the `index.md` that opens the list,
+        else the one every entry shares, else ""."""
+        folders: list[str] = []
+        opens_with_index = False
+        while True:
+            kind, value, line = self._take()
+            if kind == "end" or (kind, value) == ("punct", "]"):
+                break
+            if kind == "string":
+                if _EXTERNAL.match(value) or not value.endswith(".md"):
+                    self.lost.add(line)
+                found = [posixpath.normpath(value)]
+            elif (kind, value) == ("punct", "{"):
+                found = self._table()
+            elif (kind, value) == ("punct", ","):
+                continue
+            else:
+                self.lost.add(line)
+                continue
+            if not folders and found:
+                opens_with_index = posixpath.basename(found[0]) == "index.md"
+            folders += [posixpath.dirname(path) for path in found]
+        return folders[0] if opens_with_index or len(set(folders)) == 1 else ""
+
+    def _table(self) -> list[str]:
+        """Read up to the closing `}`; return the paths its entries stand for."""
+        found: list[str] = []
+        title, title_line = "", 0
+        while True:
+            kind, value, line = self._take()
+            if kind == "end" or (kind, value) == ("punct", "}"):
+                return found
+            if (kind, value) in (("punct", "="), ("punct", ",")):
+                continue
+            if (kind, value) == ("punct", "["):
+                folder = self._items()
+                if not folder:
+                    self.lost.add(title_line)
+                else:
+                    self._keep(self.sections, folder, title, title_line)
+                found.append(folder)
+            elif kind == "string" and self._tokens[self._at - 2][:2] == ("punct", "="):
+                path = posixpath.normpath(value)
+                self._keep(self.pages, path, title, title_line)
+                found.append(path)
+            elif kind in ("string", "bare"):
+                title, title_line = value, line
+                if self._tokens[self._at:self._at + 1] and self._tokens[self._at][1] != "=":
+                    self.lost.add(line)
+            else:
+                self.lost.add(line)
 
 
 def kept_titles(config_text: str) -> dict[str, str]:
     """Section titles already in the config, keyed by the section's own directory.
 
-    A section is identified by its `index.md`, never by its position: reordering the nav must not
+    A section is identified by its folder, never by its position: reordering the nav must not
     make the generator forget what a section was called.
     """
-    return {_unescape(match.group(2)): _unescape(match.group(1)) for match in _SECTION_TITLE.finditer(config_text)}
+    span = _nav_span(config_text)
+    if span is None:
+        return {}
+    existing = _ExistingNav("".join(config_text.splitlines(keepends=True)[span[0]:span[1]]))
+    return {folder: title for folder, (title, _) in existing.sections.items()}
 
 
 def _bracket_delta(line: str) -> int:
@@ -215,29 +317,136 @@ class NavUnclosedError(ValueError):
     """The config opens `nav = [` and the file ends before the array closes."""
 
 
-def replace_nav(config_text: str, block: str) -> str:
-    """Swap the `nav = [...]` array in place, touching nothing else in the file.
+class NavAbsentError(ValueError):
+    """The config declares no `nav` and there is no safe place to insert one."""
 
-    Bracket-counted rather than parsed, for the same reason `ensure_nav` was: this file is a
-    human's, and a TOML round-trip would reformat every key it did not come for. An array that
-    never closes raises `NavUnclosedError`: returning the text intact would read as `current`.
-    """
-    lines = config_text.splitlines(keepends=True)
-    start = next((i for i, line in enumerate(lines) if re.match(r"\s*nav\s*=\s*\[", line)), None)
-    if start is None:
-        return config_text
+
+class NavLossError(ValueError):
+    """Regenerating would erase text a person wrote; `lines` is `[(number, text)]`."""
+
+    def __init__(self, lines: list[tuple[int, str]]) -> None:
+        self.lines = lines
+        super().__init__("regenerating the nav would erase text written by hand; move or remove "
+                         "it first: " + "; ".join(f"line {n}: {text}" for n, text in lines))
+
+
+_NAV_OPEN = re.compile(r"\s*nav\s*=\s*\[")
+_PROJECT_HEADER = re.compile(r"\s*\[\s*project\s*\]\s*(#.*)?$")
+
+
+def _parsed(text: str) -> dict | None:
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return None
+
+
+def _site_nav(config: dict | None) -> object:
+    project = (config or {}).get("project", config or {})
+    return project.get("nav") if isinstance(project, dict) else None
+
+
+def _array_end(lines: list[str], start: int) -> int:
     depth = 0
     for end in range(start, len(lines)):
         depth += _bracket_delta(lines[end])
         if depth == 0:
-            return "".join(lines[:start]) + block + "\n" + "".join(lines[end + 1:])
+            return end + 1
     raise NavUnclosedError(f"`nav = [` opened on line {start + 1} never closes")
 
 
-def generate(bundle_root: str, config_path: str) -> tuple[str, str]:
-    """Return `(current_text, desired_text)` for the config. Writing is the caller's."""
+def _nav_span(config_text: str) -> tuple[int, int] | None:
+    """The lines `[start, end)` of the site's own `nav` array, or `None`.
+
+    In a config that parses, each `nav = [` is tried with a probe, so the `nav` of another table
+    is never taken for the site's. One that does not parse takes the first, as it always did.
+    """
+    lines = config_text.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if _NAV_OPEN.match(line)]
+    if _parsed(config_text) is None:
+        return (starts[0], _array_end(lines, starts[0])) if starts else None
+    for start in starts:
+        try:
+            end = _array_end(lines, start)
+        except NavUnclosedError:
+            continue
+        probe = "".join(lines[:start]) + 'nav = ["\\u0001"]\n' + "".join(lines[end:])
+        if _site_nav(_parsed(probe)) == ["\x01"]:
+            return start, end
+    return None
+
+
+def has_nav(config_text: str) -> bool:
+    return _nav_span(config_text) is not None
+
+
+def replace_nav(config_text: str, block: str) -> str:
+    """Swap the `nav = [...]` array in place, touching nothing else in the file.
+
+    Bracket-counted rather than rewritten from a parse: this file is a human's, and a TOML
+    round-trip would reformat every key it did not come for. An array that never closes raises
+    `NavUnclosedError`: returning the text intact would read as `current`.
+    """
+    span = _nav_span(config_text)
+    if span is None:
+        return config_text
+    lines = config_text.splitlines(keepends=True)
+    return "".join(lines[:span[0]]) + block + "\n" + "".join(lines[span[1]:])
+
+
+def _insert_nav(config_text: str, bundle_root: str, nav: list) -> str:
+    """Add the nav right below `[project]`, or raise `NavAbsentError`."""
+    lines = config_text.splitlines(keepends=True)
+    header = next((i for i, line in enumerate(lines) if _PROJECT_HEADER.match(line)), None)
+    if header is not None and _site_nav(_parsed(config_text)) is None:
+        below = next((line for line in lines[header + 1:] if line.strip()), "")
+        indent = below[:len(below) - len(below.lstrip())]
+        head = "".join(lines[:header + 1])
+        desired = (head + ("" if head.endswith("\n") else "\n")
+                   + render_nav(bundle_root, nav, {}, indent) + "\n" + "".join(lines[header + 1:]))
+        if _site_nav(_parsed(desired)) is not None:
+            return desired
+    raise NavAbsentError("no `nav = [` array to regenerate and no `[project]` table where one can "
+                         "be inserted safely; add `nav = []` under `[project]` and run again")
+
+
+def generate(bundle_root: str, config_path: str, dropped: list[str] | None = None) -> tuple[str, str]:
+    """Return `(current_text, desired_text)` for the config. Writing is the caller's.
+
+    `dropped` collects the titles of sections whose folder left the published bundle. They go with
+    the folder instead of refusing: the generator writes section titles too, so one is no proof of
+    a person's text. It never writes a page title, so an orphan one refuses.
+    """
     current = _read(config_path)
-    indent_match = re.search(r"^(\s*)nav\s*=\s*\[", current, re.MULTILINE)
-    indent = indent_match.group(1) if indent_match else "  "
-    block = render_nav(bundle_root, build_nav(bundle_root), kept_titles(current), indent)
-    return current, replace_nav(current, block)
+    if not current:
+        return current, current
+    nav = build_nav(bundle_root)
+    span = _nav_span(current)
+    if span is None:
+        return current, _insert_nav(current, bundle_root, nav)
+    lines = current.splitlines(keepends=True)
+    existing = _ExistingNav("".join(lines[span[0]:span[1]]), span[0] + 1)
+    pages, sections = _published(nav)
+    lost = existing.lost | {line for page, (_, line) in existing.pages.items() if page not in pages}
+    if lost:
+        raise NavLossError([(n, lines[n - 1].strip()) for n in sorted(lost)])
+    if dropped is not None:
+        dropped += [title for folder, (title, _) in existing.sections.items() if folder not in sections]
+    indent = lines[span[0]][:len(lines[span[0]]) - len(lines[span[0]].lstrip())]
+    block = render_nav(bundle_root, nav, {k: v[0] for k, v in existing.sections.items()}, indent,
+                       {k: v[0] for k, v in existing.pages.items()})
+    return current, "".join(lines[:span[0]]) + block + "\n" + "".join(lines[span[1]:])
+
+
+def _published(nav: list) -> tuple[set[str], set[str]]:
+    pages: set[str] = set()
+    sections: set[str] = set()
+    for item in nav:
+        if isinstance(item, str):
+            pages.add(item)
+        else:
+            sections.add(item["__section__"])
+            nested = _published(item["entries"])
+            pages |= nested[0]
+            sections |= nested[1]
+    return pages, sections
