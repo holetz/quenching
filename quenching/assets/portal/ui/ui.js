@@ -79,7 +79,7 @@
      Recording the use is the switcher's (switcher.js), which listens for `quenching:project`. */
   function switchProject(name) {
     const p = state.projects.find((x) => x.name === name);
-    if (!p || p.name === state.project) return false;
+    if (!p || p.name === state.project || !mayLeave()) return false;
     state.base = p.prefix; state.project = p.name;
     state.specs = state.human = state.epics = state.signature = null;
     document.getElementById("project-name").textContent = p.name;
@@ -88,6 +88,7 @@
     url.searchParams.set("p", p.name);
     url.hash = "#/board";
     history.replaceState(null, "", url);
+    here = url.hash;
     loadHuman().catch(() => {});
     render();
     window.dispatchEvent(new CustomEvent("quenching:project", { detail: { name: p.name } }));
@@ -361,6 +362,27 @@
     return [...main.querySelectorAll("input, textarea, select")].some((el) => el === document.activeElement ||
       (el.type === "checkbox" ? el.checked !== el.defaultChecked : el.value !== cleanValue(el)));
   }
+  /* Typed text nothing stored yet, or a moved order: what leaving would lose. A field only focused, a
+     choice in a list and a search are not. `data-sent` is text already sent that stays on the screen. */
+  function unsaved() {
+    if (main.querySelector("[data-unsaved]")) return true;
+    return [...main.querySelectorAll("input, textarea")].some((el) => (el.tagName === "TEXTAREA" || el.type === "text") &&
+      el.value !== cleanValue(el) && el.value !== el.dataset.sent);
+  }
+  function mayLeave() {
+    return !unsaved() || window.confirm("Há texto que você não gravou nesta tela. Se sair agora, ele se perde. Sair mesmo assim?");
+  }
+  let here = location.hash; /* the address of the screen on display: staying puts it back */
+  function navigate() {
+    if (location.hash !== here && !mayLeave()) {
+      const url = new URL(location.href);
+      url.hash = here;
+      history.replaceState(null, "", url);
+      return;
+    }
+    here = location.hash;
+    render();
+  }
   /* An automatic redraw waits for the edit to be saved, erased or left; `render` is the human's own move. */
   function redraw() {
     clearTimeout(state.held);
@@ -403,7 +425,13 @@
   window.QUI = { projects: () => state.projects, recent: () => state.recent, current: () => state.project,
     reloadProjects: loadProjects, switchProject };
 
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", navigate);
+  /* Reload and close: the browser asks in its own words. */
+  window.addEventListener("beforeunload", (e) => {
+    if (!unsaved()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
   /* "?" opens the guide at the current screen's section, except while typing in a field. */
   window.addEventListener("keydown", (e) => {
     const t = e.target;
