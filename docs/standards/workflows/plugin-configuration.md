@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-16
+timestamp: 2026-12-17
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; spec 656; spec 2349; spec 2516
+source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; spec 656; spec 2349; spec 2516; spec 2580
 maintainer: quenching
 ---
 
@@ -240,7 +240,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
-| root | `backend` | legacy/provider metadata only; provider selection comes from `origin` |
+| root | `backend` | legacy/provider metadata; provider selection comes from `origin`, and from this value only when its host is an SSH alias |
 | `shared` | `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `chat`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
@@ -484,13 +484,34 @@ The provider is derived from the repository's `origin` remote:
 
 - a `github.com` host selects GitHub Issues;
 - an Azure DevOps host selects Azure Boards;
-- no recognized remote host is an exit-2 refusal, never a silent switch to another provider.
+- an unrecognized host in an SSH `origin` (an SSH alias, `git@github-work:org/repo.git`) takes the
+  provider the repository declares: `backend: github` or `backend: azure-boards`, or
+  `specs.card.provider: github` under `backend: git`;
+- no recognized remote host is an exit-2 refusal, never a silent switch to another provider. For an
+  SSH host the refusal names the key to declare.
+
+The declaration for an SSH alias is bounded:
+
+- a recognized host wins over it, and `gitlab.com`, `bitbucket.org`, `codeberg.org` and every HTTPS
+  host ignore it;
+- the path of `origin` must have the provider's shape: `<owner>/<repo>` for GitHub,
+  `v3/<org>/<project>/<repo>` for Azure;
+- on Azure, the `az` pull request calls take the organization from `origin`, and the ones that name a
+  repository take the project and repository from it too;
+- the GitHub store opens only when `gh repo view` places the repository on github.com. A GitHub
+  Enterprise behind an alias is refused with `sp-gh-host-unsupported`, unless
+  `specs.store.github.repository` names a github.com repository;
+- an Azure alias under `backend: git` has no key: `origin` must use `ssh.dev.azure.com`.
 
 The root `backend` value selects the store: `git` for the `quenching` branch, otherwise a
 deprecated tracker backend established from the remote. Unsupported or retired backend values are
 refused. Specs are read and written only after that selection succeeds.
 
 <!-- rationale -->
+
+The alias is never resolved with `ssh -G`: reading the SSH configuration runs its `Match exec`
+commands. `az --detect` recognizes no alias and falls back to the machine's default organization,
+which is why the target is read from `origin`.
 
 The `specs` namespace does not name a local specs root, archive, or storage branch.
 The retired `specsBranch` key is no longer read.
