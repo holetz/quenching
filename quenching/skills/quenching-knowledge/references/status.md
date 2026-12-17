@@ -54,7 +54,9 @@ never on prose.
   §Resource activity it emits no finding and never runs in the hook path).
 - `Glob` `/docs/**/*.md` for the density counts (the payload's `density` is not used in its place), and read `/docs/index.md`, each home's `index.md`,
   and `/docs/glossary.md`.
-- `Glob` `~/.claude/projects/<cwd>/memory/*.md` and read the root `AGENTS.md` size (and a legacy root
+- `components_read(verb="session_memory")` for the undrained memory count (exit 2 `se-no-memory` is zero; exit 1
+  `se-memory-unconfirmed` is reported as a folder to confirm, never counted; `other`, when present, is a second folder judged the
+  same way by its own `code`) and read the root `AGENTS.md` size (and a legacy root
   `CLAUDE.md`'s when it carries more than `@AGENTS.md`) —
   the two out-of-band stores whose content the cycle would pull in.
 - `Glob` `/docs/**/log.md` — a figure for §5, never a finding. If `$ARGUMENTS` names a home or

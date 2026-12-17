@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 
-from quenching.session.transcript import encode_cwd
+from quenching.common.paths import claude_project_name
 
 
 def _read_path(path: str) -> str | None:
@@ -128,7 +128,7 @@ def list_worktrees(root: str) -> list[dict]:
 
 def session_slug(path) -> str:
     """The `~/.claude/projects/` folder name for a cwd — the direct direction only."""
-    return encode_cwd(path)
+    return claude_project_name(path)
 
 
 def with_slugs(worktrees: list[dict]) -> list[dict]:

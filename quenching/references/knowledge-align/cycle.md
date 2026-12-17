@@ -74,7 +74,7 @@ auto-closed. The rightmost column is also what the probe reads: a run whose only
 | Prefix-cluster to fold (`nomenclatura-*.md`), non-English slug to translate | stage 1 | Yes |
 | `dir-no-index` / `index-broken-link` / `index-orphan` (validator WARN) | stage 1 | Yes |
 | `okf-legacy-root` / `okf-legacy-home` / `okf-legacy-doc-quadrant` / `okf-legacy-glossary` — the bundle's own root/home/quadrant/glossary sits in a pre-rename layout | stage 1 | Yes |
-| Undrained facts in `~/.claude/projects/<cwd>/memory/` | `/quenching-knowledge import-memory` | Yes |
+| Undrained facts in the project memory (`components_read(verb="session_memory")`) | `/quenching-knowledge import-memory` | Yes |
 | Fat harness — durable knowledge inlined in `AGENTS.md` or a legacy root `CLAUDE.md` | `/quenching-align components` | Yes (MOVE, via `/quenching-knowledge add`) |
 | Broken / lying harness pointer | `/quenching-align components` | Yes |
 | Repo-specific term in the bundle, absent from the bundle-root `glossary.md` | `/quenching-knowledge glossary-backfill` | **Offered** — no cheap signal proves the gap, so the human is asked once per run |

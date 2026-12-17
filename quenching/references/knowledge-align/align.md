@@ -78,10 +78,7 @@ Resolve the bundle at its fixed root `/docs/`, then read all three signals and n
 else:
 ```text
 knowledge_read(verb="validate")   # structure: exit 0 = conformant
-```
-
-```bash
-ls ~/.claude/projects/<cwd>/memory/    # out-of-band store 1: any undrained memory?
+components_read(verb="session_memory")   # out-of-band store 1: any undrained memory? exit 2 `se-no-memory` = none
 ```
 plus one `Read` of each harness file that exists (`AGENTS.md`, and a legacy root `CLAUDE.md` that
 carries more than `@AGENTS.md`) — a fat one inlines
