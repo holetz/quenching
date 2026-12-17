@@ -137,8 +137,8 @@ are days since the spec's `date`, and `date` is in `list`, so either derives it 
 because a figure with no source is one nobody can check.
 
 **`State` mixes two populations, and they are not interchangeable.** `sp-spec-complete`,
-`sp-spec-blocked` and `sp-spec-stale` are emitted by `.agents/quenching/bin/cq specs next --front`
-alone; over a `list` payload they are **prose-only codes** the agent computes from `tasks` and `Age`.
+`sp-spec-blocked` and `sp-spec-stale` are emitted by `specs_read(verb="next")` alone, in `state`;
+over a `list` payload they are **prose-only codes** the agent computes from `tasks` and `Age`.
 A code the tool does emit is quoted, never invented; a prose-only code is never presented as tool output. `sp-task-malformed` is the tool's: quote it with
 the line it names.
 
