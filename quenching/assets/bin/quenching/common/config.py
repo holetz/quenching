@@ -624,7 +624,7 @@ def prepare_minimal_config(root: str) -> tuple[dict | None, dict]:
             "config": path,
             "provider": host,
             "message": "first-use setup could not detect a GitHub or Azure DevOps provider",
-            "remedy": "configure an origin remote for GitHub or Azure DevOps, then rerun `cq doctor --setup`",
+            "remedy": "configure an origin remote for GitHub or Azure DevOps, then run the same command again",
         }
     profile = detect_profile(repo, backend)
     document = {

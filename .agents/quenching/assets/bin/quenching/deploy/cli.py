@@ -1165,7 +1165,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     except claude_settings.SettingsRefusal as exc:
         return {"code": "ct-deploy-settings", "path": SETTINGS,
                 "message": f"{target / SETTINGS} cannot be merged: {exc}; nothing was written",
-                "remedy": "fix the file by hand, or remove it, then rerun `cq deploy`"}, None
+                "remedy": "fix the file by hand, or remove it, then run the same deploy again"}, None
     wanted = {rel: deploy_tree.mcp_argv(mcp) for rel in built["manifest"].get("mcpFiles", [])} \
         if mcp else {}
     built["mcpMerge"] = _mcp_merge(target, wanted, previous, keep_patterns=args.check)
@@ -1331,7 +1331,7 @@ def _remove_main(target: Path, previous: dict | None, args) -> int:
     except claude_settings.SettingsRefusal as exc:
         return refuse({"code": "ct-deploy-settings", "path": SETTINGS,
                        "message": f"{target / SETTINGS} cannot be merged: {exc}; nothing was removed",
-                       "remedy": "fix the file by hand, or remove it, then rerun `cq deploy --remove`"},
+                       "remedy": "fix the file by hand, or remove it, then run the same command again"},
                       args.json, [])
     kept = [c["path"] for c in result["changes"] if c["change"] == "edited" and not args.force]
     written = False

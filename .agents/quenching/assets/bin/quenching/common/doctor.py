@@ -539,7 +539,7 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
             return refuse({
                 "code": "cq-setup-write-without-setup",
                 "message": "`--write` is valid only with `--setup`; `--antivirus` writes nothing",
-                "remedy": "run `cq doctor --antivirus` and apply what it prints yourself",
+                "remedy": "run the same command without `--write` and apply what it prints yourself",
             }, as_json, [])
         return run_antivirus(as_json, resolved_root)
     if access:
@@ -547,7 +547,7 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
             return refuse({
                 "code": "cq-setup-write-without-setup",
                 "message": "`--write` is valid only with `--setup`; `--access` writes nothing",
-                "remedy": "run `cq doctor --access` and paste the block it prints yourself",
+                "remedy": "run the same command without `--write` and paste the block it prints yourself",
             }, as_json, [])
         return run_access(as_json, resolved_root)
     if workspace:
@@ -555,14 +555,14 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
             return refuse({
                 "code": "cq-setup-write-without-setup",
                 "message": "`--write` is valid only with `--setup`; `--workspace` writes nothing",
-                "remedy": "run `cq doctor --workspace` and apply what it prints yourself",
+                "remedy": "run the same command without `--write` and apply what it prints yourself",
             }, as_json, [])
         return run_workspace(as_json, resolved_root)
     if write:
         return refuse({
             "code": "cq-setup-write-without-setup",
             "message": "`--write` is valid only with `--setup`",
-            "remedy": "run `cq doctor --setup --write` when you intend to create the config",
+            "remedy": "add `--setup` to this command when you intend to create the config",
         }, as_json, [])
     report = inspect_environment(resolved_root)
     if not report["python"]["available"]:
