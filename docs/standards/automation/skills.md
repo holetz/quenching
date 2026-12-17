@@ -350,16 +350,24 @@ target's own files. A family not named is not touched, and align offers it again
 **Links survive the move.** In the same write, every relative Markdown link that worked before still
 works, also when the family comes straight from `.claude/`: in the files that moved, and in any
 tracked `.md` that pointed at one. A link inside code, or one whose target was already missing or is
-deleted by the run, stays as written. Without `--router` no link is recomputed.
+deleted by the run, stays as written. So does a link that still leads to its target, unless its text
+goes through a folder the run takes away. Without `--router` no link is recomputed.
 
-**An edit of the person's that was not staged yet.** A file whose content the move itself rewrites,
-such as a member's `SKILL.md`, goes into the index whole, with the edit: the output names it in
-`stagedWithEdits`. Any other rewritten file keeps the edit and the new links out of the index, and
-the output names it in `unstaged`.
+**An edit of the person's that was not staged yet.** Without `--router` it never enters the index:
+there the file only changes path and keeps the content it had, the rewrite stays on disk, and the
+output names it in `unstaged` for the person to `git add`. With `--router`, a file whose content the
+move itself rewrites, such as a member's `SKILL.md`, goes into the index whole, with the edit: the
+output names it in `stagedWithEdits`. Any other rewritten file keeps the edit and the new links out of
+the index, and the output names it in `unstaged`. A symbolic link is never rewritten; the file it
+leads to is, unless git does not track it: then it stays as it was, named in `untouched`. A file marked
+`assume-unchanged` or `skip-worktree` keeps its mark and is never staged. The text output gives, for
+each file in `unstaged`, the line that stages that file and no other, taking the mark off first.
 
 **A file that cannot be written** does not stop the others. The run finishes, exits 1 with
 `ct-migrate-unwritten`, and names in `unwritten` the file and each `from`/`to` to change by hand,
-because the same command is refused once the family is grouped.
+because the same command is refused once the family is grouped. A file that is not UTF-8 is named the
+same way and keeps its bytes; a family member that is not UTF-8 is a conflict, because the router needs
+its `allowed-tools`.
 
 **What is never grouped.** Whatever `.agents/.quenching-deploy.json` lists, and any name with the
 `quenching-` prefix, which belongs to the installed modules: the migrate reports it as a conflict and
