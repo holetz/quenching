@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The local spec portal (cq specs serve) reads only the specs store open_backend reads, exposes a fixed set of GET and POST routes plus, under --chat, a read-only claude -p chat polled by job, keeps its loopback, token, Host/Origin and CSP guarantees, builds every node with textContent, carries the design system's tokens verbatim in a delimited block pinned by test, reuses cockpit UX patterns but never its code, shows the spec-runner's run record on the card, and redeploys the surface with every change
 resource: quenching/assets/bin/quenching/specs/portal.py, quenching/assets/bin/quenching/specs/chat.py, quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/session/portal.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-16
+timestamp: 2026-12-17
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554 and 2558; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558 and 2572; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -111,7 +111,9 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   with `{projects: {<name>: <signature>}}`, then `event: change` with `{project, signature}` each
   time a project's ref signature (`Portal.change_token`, no network) moves, and a `: keepalive`
   comment every 15 s; a project whose backend keeps no signature never emits `change`. It is the
-  push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`;
+  push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`. A
+  signature that moved also expires the index the `Portal` holds, so the read a `change` provokes is
+  never the older one;
 - a `POST` under `/p/<name>/api/` to a project whose installed major differs from the app's is
   refused before the project's `Portal` sees it (§The version block);
 - `/p/<name>/api/<route>` (token required) strips the prefix and hands the request, query string
@@ -150,13 +152,18 @@ The read payloads the page consumes are fixed field by field:
 
 - `GET /api/specs` answers `{ok, fetchedAt, ttlSeconds, count, specs[], stages[]}`. A spec row
   carries `id, title, phase, stage, date, summary, priority, rank, complexity, progress{checked,
-  blocked, total}, subject, tags, assignee, run`; nothing else reaches the page.
+  blocked, total}, subject, tags, assignee, run`; nothing else reaches the page. Without `contract`
+  the answer also carries `signature`, the refs' signature of the index it was read from (null when
+  the backend keeps none), which the page compares with the one in `hello`.
 - `GET /api/specs/<id>` answers `{spec, sections, tasks, records, timeline, ready, executeCommand}`.
   `sections` are `{heading, state, body, version}` with `state` in `filled|empty|absent`; `tasks` carry
   `checked, blocked, reason, verify, commit`; `ready` is `{ok, missing[]}`.
-- **The section version.** `version` is a digest of one section's text, without its outer blank
-  space and with its paths normalized as the store writes them (`absent` for a section that does not
-  exist). `POST /api/section` takes it back as `version` and refuses `409 sp-section-changed`, writing
+- **The section version.** `version` is a digest of one section's text as it is stored: without the
+  blank lines around it, with the first line's indentation and with its paths normalized as the store
+  writes them (`absent` for a section that does not exist). The rule is one function, `section_text`
+  (`parse/text.py`), which every section write of the CLI, the MCP server and the portal uses too, so
+  a change of indentation alone is written. Only in `## Tasks` does the first line's indentation go:
+  there it is grammar, and an indented `### 1.` would not be read as a section. `POST /api/section` takes it back as `version` and refuses `409 sp-section-changed`, writing
   nothing, when the stored section is another; the refusal carries `section`, `current` (the stored
   text) and its `version`. The check runs on the read the write itself splices into, so the store's
   compare-and-swap covers a change made after it. Another section's change never refuses, and a text
@@ -422,14 +429,22 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
 - **Live.** It subscribes to the central `GET /api/events` (the root one, not a project's prefix); a
   `change` of the open project rereads the lists, `hello` marks the
   connection live, an error marks it offline and falls back to a 30 s reread. The next `hello`
-  stops that timer and rereads once, for what changed while the stream was down.
+  stops that timer and rereads once, for what changed while the stream was down. Any other `hello`
+  rereads only when its signature for the open project is not the `signature` of the page's own read:
+  a change between that read and the stream's start sends no event.
 - **An automatic redraw never discards an edit.** The data is reread, but the page waits while a field
   of `main` has the focus or a value other than the one it was drawn with, or while an element
   carries `data-unsaved` (an edit that is not a field, such as the moved rows of `#/reorder`). The
   page says it is paused and checks again every 5 s. A page that keeps a field filled after saving
   sets its `data-saved` to the value sent, and clears a field only if it still holds that value:
   what was typed while the request ran is a new draft. When two draws overlap, only the latest
-  enters the page. Leaving the page still discards the draft.
+  enters the page.
+- **Leaving asks before it discards a draft.** With unsaved text, another screen and another project
+  ask through `confirm`, and reload and close through `beforeunload`, in the browser's own words.
+  Staying keeps the screen, the text and the address. A draft is a text field whose value is not the
+  clean one above, or an element with `data-unsaved`; a field only focused, a choice in a list, a
+  checkbox and a search ask nothing. A page that keeps sent text on the screen sets its `data-sent`
+  to it, which silences the question without releasing the automatic redraw. No draft is stored.
 - **Side menu.** Three sections, each a `role="group"` named by its title (Specs: Quadro, Ranking, Decidir with its counter, Épicos, Gantt; Ações: Capturar, Reordenar, Enviar; Agentes: Sessões, Chat), and a footer fixed outside the scrolling area (Módulos, Configuração, Guia and the "ao vivo" indicator). Every item has one icon of the design-system set (`icons.js`, same paths as `ICONS` in `design-system/build.py`, drawn by `createElementNS`) and a label that is always visible. The current item is in ink, not accent: heat is only the Decidir counter when it is above zero. The counter is the server's `human.count`.
 - **Same rules as before.** Nodes are built with `createElement`/`createElementNS`; an inline style
   is set through CSSOM (`el.style`), never as an attribute, because the CSP forbids it; `ui.css`
