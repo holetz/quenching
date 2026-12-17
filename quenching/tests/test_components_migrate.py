@@ -386,6 +386,8 @@ class Migrate(unittest.TestCase):
             ("[k](../SKILL.md#sec)", "[k](../../alfa.md#sec)"),
             ("[k](b.md)", "[k](b.md)"),
             ("[k](./b.md)", "[k](./b.md)"),
+            ("[k](../references/b.md)", "[k](../references/b.md)"),
+            ("[k](../../bi-alfa/references/b.md#s)", "[k](b.md#s)"),
             ("[k](..)", "[k](../../alfa.md)"),
             ("[k](../../bi-gama/SKILL.md)", "[k](../../gama.md)"),
             ("[k](../../../../README.md)", "[k](../../../../../../README.md)"),
@@ -393,6 +395,8 @@ class Migrate(unittest.TestCase):
         "README.md": (
             ("[k](.agents/skills/bi-alfa/SKILL.md#s)", "[k](.agents/skills/bi/references/alfa.md#s)"),
             ("[k](wiki/a%20b.md)", "[k](wiki/a%20b.md)"),
+            ("[k](./wiki/../wiki/a%20b.md)", "[k](./wiki/../wiki/a%20b.md)"),
+            ("[k](.agents/skills/bi-alfa/../../references/note.md)", "[k](.agents/references/note.md)"),
         ),
         "wiki/guide.md": (
             ("[k](../.agents/skills/bi-alfa/references/b.md)",
@@ -426,6 +430,14 @@ class Migrate(unittest.TestCase):
                 for target in re.findall(r"\]\((?:<([^>]+)>|([^) ?#]+))|\]: (\S+)", new):
                     with self.subTest(rel, link=new):
                         self.assertTrue((path.parent / unquote("".join(target))).exists())
+
+    def test_a_link_the_run_does_not_break_stays_byte_for_byte(self):
+        self.add_linked_family()
+        text = "[k](nowhere/../wiki/a%20b.md) [k](./wiki//a%20b.md) [k](.agents/skills/../references/note.md)\n"
+        self.write("README.md", text)
+        self.commit()
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        self.assertEqual(text, (self.repo / "README.md").read_text())
 
     def group_and_read(self, *files):
         self.commit()

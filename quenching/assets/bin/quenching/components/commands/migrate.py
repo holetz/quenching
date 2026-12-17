@@ -632,9 +632,21 @@ _LINK_DEFINITION = re.compile(r"^[ \t>]*\[(?!\^)[^\]\n]+\]:\s*" + _DESTINATION, 
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 
-def _relinked(repo: Path, destination: str, src: str, places: dict[str, str]) -> str | None:
+def _walks(folder: str, spelled: str, stands: Callable[[str], bool]) -> bool:
+    """Whether every folder that `spelled` goes through, from `folder`, stands."""
+    for step in spelled.split("/")[:-1]:
+        folder = posixpath.normpath(posixpath.join(folder, step))
+        if not stands(folder):
+            return False
+    return True
+
+
+def _relinked(repo: Path, destination: str, src: str, places: dict[str, str],
+              made: set[str]) -> str | None:
     """One link destination of the file `src`, as that file spells it once everything moved; None
-    when it is no relative path to something on disk. The query and the anchor stay."""
+    when it is no relative path to something on disk. The query and the anchor stay, and so does a
+    text that still leads there without going through a folder the run takes away. `made` is the
+    folders the run fills."""
     path = re.match(r"[^?#]*", destination).group()
     if not path or path.startswith("/") or _SCHEME.match(path):
         return None
@@ -647,10 +659,16 @@ def _relinked(repo: Path, destination: str, src: str, places: dict[str, str]) ->
         return None
     inside = posixpath.relpath(target, repo.as_posix())
     goal = posixpath.join(repo.as_posix(), places.get(inside, inside))
-    new = posixpath.relpath(goal, posixpath.join(repo.as_posix(),
-                                                 posixpath.dirname(places.get(src, src))))
-    if new == posixpath.relpath(target, folder):
+    after = posixpath.join(repo.as_posix(), posixpath.dirname(places.get(src, src)))
+
+    def stays(path: str) -> bool:
+        rel = posixpath.relpath(path, repo.as_posix())
+        return rel in made or (rel not in places and os.path.isdir(path))
+
+    if posixpath.normpath(posixpath.join(after, spelled)) == goal and (
+            _walks(after, spelled, stays) or not _walks(folder, spelled, os.path.isdir)):
         return destination
+    new = posixpath.relpath(goal, after)
     if path.endswith("/") and not goal.endswith(".md"):
         new += "/"
     return (quote(new) if spelled != path else new) + destination[len(path):]
@@ -682,6 +700,7 @@ def read_links(plan: Plan, places: dict[str, str], gone: set[str],
     repo = plan.repo
     deployed_files, deployed_skills = _deployed(repo)
     bridged = tuple(f"{CLAUDE.as_posix()}/skills/{name}/" for name in _bridged(repo))
+    made = {parent.as_posix() for new in places.values() for parent in Path(new).parents}
     links: dict[str, list[str | None]] = {}
     for rel in _tracked(repo, Path(".")):
         path = repo / rel
@@ -699,7 +718,7 @@ def read_links(plan: Plan, places: dict[str, str], gone: set[str],
         found: list[str | None] = []
 
         def note(destination: str, src: str = rel, into: list[str | None] = found) -> str:
-            into.append(_relinked(repo, destination, src, places))
+            into.append(_relinked(repo, destination, src, places, made))
             return destination
 
         _map_links(text, note)
