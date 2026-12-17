@@ -555,20 +555,21 @@ class Migrate(unittest.TestCase):
                         code = components_main(["migrate", "--target", str(self.repo), "--write", *options])
                     self.assertEqual(0, code)
                     self.assertNotIn("SECRET", self.git("diff", "--cached"))
-                    self.assertEqual(self.MOVED + staged, self.git("show", ":AGENTS.md"))
+                    self.assertEqual(self.CITED + staged, self.git("show", ":AGENTS.md"))
                     self.assertEqual(self.MOVED + staged + self.MOVED + "SECRET\n",
                                      (self.repo / "AGENTS.md").read_text())
-                    skill = self.git("show", f":{self.SKILL}")
+                    self.assertEqual(COMMAND + staged, self.git("show", f":{self.SKILL}"))
+                    skill = (self.repo / self.SKILL).read_text()
                     self.assertTrue(skill.startswith("---\nname: bundle-tabela-criar\n"))
-                    self.assertEqual(skill + self.MOVED + "SECRET\n", (self.repo / self.SKILL).read_text())
+                    self.assertTrue(skill.endswith(staged + self.MOVED + "SECRET\n"))
                     self.assertEqual("data\n" + staged, self.git("show", ":data.txt"))
                     if options:
                         self.assertEqual([self.SKILL, "AGENTS.md"], json.loads(out.getvalue())["unstaged"])
                     else:
                         for rel in (self.SKILL, "AGENTS.md"):
-                            self.assertIn(f"not staged: {rel} — moved", out.getvalue())
+                            self.assertIn(f"not staged: {rel} — it has an edit of yours; `git add` it", out.getvalue())
 
-    def test_the_index_is_rewritten_in_a_subfolder_and_keeps_its_line_endings(self):
+    def test_in_a_subfolder_the_index_keeps_what_it_held_and_the_disk_its_line_endings(self):
         top, self.repo = self.repo, self.repo / "sub"
         self.write("CLAUDE.md", "x\n")
         (self.repo / "CLAUDE.md").write_bytes(self.CITED.replace("\n", "\r\n").encode())
@@ -579,8 +580,8 @@ class Migrate(unittest.TestCase):
         self.assertEqual((0, ["AGENTS.md"]), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
         held = subprocess.run(["git", "-C", str(top), "show", ":sub/AGENTS.md"], check=True,
                               capture_output=True).stdout
-        self.assertEqual(self.MOVED.replace("\n", "\r\n").encode(), held)
-        self.assertEqual(held + b"mine\r\n", (self.repo / "AGENTS.md").read_bytes())
+        self.assertEqual(self.CITED.replace("\n", "\r\n").encode(), held)
+        self.assertEqual(self.MOVED.replace("\n", "\r\n").encode() + b"mine\r\n", (self.repo / "AGENTS.md").read_bytes())
         self.assertEqual("", self.git("ls-files", "AGENTS.md", "--others"))
 
     def test_untracked_and_ignored_files_stay_where_they_are_and_out_of_the_index(self):
@@ -678,7 +679,7 @@ class Migrate(unittest.TestCase):
         self.assertEqual(".claude/commands/bi/alfa.md", conflict["path"])
         self.assertIn("not UTF-8", conflict["why"])
 
-    def test_a_destination_git_does_not_track_is_a_conflict_before_anything_moves(self):
+    def test_a_destination_git_does_not_track_is_refused_before_anything_moves(self):
         self.write(".gitignore", "*.env.md\nignored/\n")
         self.add_family()
         for rel, router in ((self.SKILL, []), (".agents/references/bundle/rules.md", []),
@@ -686,7 +687,7 @@ class Migrate(unittest.TestCase):
                             (".agents/skills/bi/references/beta.md", ["--router", "bi"])):
             with self.subTest(rel):
                 self.write(rel, "mine\n")
-                self.assertIn(rel, [c["path"] for c in self.refuses(*router)["conflicts"]])
+                self.assertIn(rel, json.dumps(self.refuses(*router)))
                 (self.repo / rel).unlink()
         self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
 
@@ -698,10 +699,150 @@ class Migrate(unittest.TestCase):
         self.assertEqual("ct-migrate-git", payload["code"])
         self.assertIn("CLAUDE.md", " ".join(payload["refused"]))
 
-    def test_an_agents_md_that_links_to_claude_md_never_loses_the_only_copy(self):
-        (self.repo / "AGENTS.md").symlink_to("CLAUDE.md")
+    def finish(self):
+        """Commit what is staged and return a clean clone of it."""
+        self.git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "migrated")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        config = [arg for name in ("clean", "smudge", "required")
+                  for arg in ("-c", f"filter.b.{name}={self.git('config', '--default', '', f'filter.b.{name}').strip()}")
+                  ] if "filter.b" in self.git("config", "--list") else []
+        subprocess.run(["git", *config, "clone", "-q", str(self.repo), f"{tmp.name}/clone"], check=True,
+                       capture_output=True)
+        return pathlib.Path(tmp.name) / "clone"
+
+    def test_a_filtered_file_with_a_pending_edit_still_checks_out_in_a_clone(self):
+        self.git("config", "filter.b.clean", "base64 -w0")
+        self.git("config", "filter.b.smudge", "base64 -d")
+        self.git("config", "filter.b.required", "true")
+        self.write(".gitattributes", "*.md filter=b\n")
+        self.write("CLAUDE.md", self.CITED)
         self.commit()
+        self.write(".claude/commands/bundle/tabela/criar.md", COMMAND + "SECRET\n")
+        self.assertEqual((0, [self.SKILL]), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
+        clone = self.finish()
+        self.assertEqual(self.MOVED, (clone / "AGENTS.md").read_text())
+        self.assertEqual(COMMAND, (clone / self.SKILL).read_text())
+
+    def test_a_link_is_never_rewritten_as_text(self):
+        self.write("shared/a.md", self.CITED)
+        self.write("shared/b.md", self.CITED)
+        link = self.repo / ".claude/commands/bundle/k.md"
+        link.symlink_to("../../../shared/a.md")
+        self.commit()
+        link.unlink()
+        link.symlink_to("../../../shared/b.md")
+        code, payload = self.run_cli("--write")
+        moved = ".agents/skills/bundle-k/SKILL.md"
+        self.assertEqual((0, [moved]), (code, payload["unstaged"]))
+        self.assertEqual("../../../shared/a.md", self.git("show", f":{moved}"))
+        self.assertEqual("../../../shared/b.md", os.readlink(self.repo / moved))
+        self.assertIn(self.MOVED, (self.repo / "shared/b.md").read_text())
+        self.assertEqual(self.CITED, (self.finish() / moved).read_text())
+
+    def test_an_edit_of_the_same_size_in_the_instant_of_the_commit_is_seen(self):
+        self.git("config", "core.trustctime", "false")
+        path, instant = self.repo / "CLAUDE.md", (1_700_000_000, 1_700_000_000)
+        self.write("CLAUDE.md", "# one\n")
+        os.utime(path, instant)
+        self.commit()
+        os.utime(self.repo / ".git/index", instant)
+        self.write("CLAUDE.md", "# two\n")
+        os.utime(path, instant)
+        self.assertEqual(["AGENTS.md"], self.run_cli("--write")[1]["unstaged"])
+        self.assertEqual("# one\n", self.git("show", ":AGENTS.md"))
+
+    def test_a_name_with_a_pattern_character_stages_only_itself(self):
+        for name in ("a?", "ab"):
+            self.write(f".claude/references/{name}.md", self.CITED)
+        self.commit()
+        self.write(".claude/references/ab.md", self.CITED + "SECRET\n")
+        self.assertEqual([".agents/references/ab.md"], self.run_cli("--write")[1]["unstaged"])
+        self.assertEqual(self.MOVED, self.git("show", ":.agents/references/a?.md"))
+        self.assertNotIn("SECRET", self.git("diff", "--cached"))
+
+    def test_harness_files_that_are_links_keep_the_content(self):
+        for claude, agents in (("shared.md", "shared.md"), ("shared.md", "CLAUDE.md"),
+                               ("AGENTS.md", "shared.md"), (None, "CLAUDE.md")):
+            with self.subTest(claude=claude, agents=agents):
+                self.setUp()
+                self.write("shared.md", "# Mine\n")
+                if claude:
+                    (self.repo / "CLAUDE.md").unlink()
+                    (self.repo / "CLAUDE.md").symlink_to(claude)
+                (self.repo / "AGENTS.md").symlink_to(agents)
+                self.commit()
+                self.assertEqual(0, self.run_cli("--write")[0])
+                clone = self.finish()
+                self.assertEqual("# Mine\n" if claude else "# Instructions\n", (clone / "AGENTS.md").read_text())
+                self.assertFalse(os.path.lexists(clone / "CLAUDE.md"))
+
+    def test_an_untracked_agents_md_that_links_to_claude_md_is_a_conflict(self):
+        (self.repo / "AGENTS.md").symlink_to("CLAUDE.md")
         self.assertEqual(["AGENTS.md"], [c["path"] for c in self.refuses()["conflicts"]])
+
+    def test_an_agents_md_deleted_only_on_disk_gives_way_to_claude_md(self):
+        for link in (False, True):
+            with self.subTest(link=link):
+                self.setUp()
+                self.write("AGENTS.md", "# Old\n")
+                if link:
+                    (self.repo / "AGENTS.md").unlink()
+                    (self.repo / "AGENTS.md").symlink_to("CLAUDE.md")
+                self.commit()
+                (self.repo / "AGENTS.md").unlink()
+                self.assertEqual((0, []), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
+                clone = self.finish()
+                self.assertEqual("# Instructions\n", (clone / "AGENTS.md").read_text())
+                self.assertFalse((clone / "AGENTS.md").is_symlink())
+
+    def test_a_marked_file_without_an_edit_is_moved_or_removed_as_any_other(self):
+        for flag in ("--assume-unchanged", "--skip-worktree"):
+            for pointer in (True, False):
+                with self.subTest(flag, pointer=pointer):
+                    self.setUp()
+                    self.write("CLAUDE.md", "@AGENTS.md\n" if pointer else self.CITED)
+                    if pointer:
+                        self.write("AGENTS.md", "# Mine\n")
+                    self.commit()
+                    self.git("update-index", flag, "CLAUDE.md")
+                    self.assertEqual((0, []), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
+                    self.assertFalse((self.repo / "CLAUDE.md").exists())
+                    self.assertEqual("# Mine\n" if pointer else self.MOVED, self.git("show", ":AGENTS.md"))
+                    if not pointer:
+                        self.assertIn(self.git("ls-files", "-v", "AGENTS.md")[0], "hS")
+
+    def test_a_leftover_folder_of_a_flow_stops_no_router(self):
+        for ignored in (False, True):
+            with self.subTest(ignored=ignored):
+                self.setUp()
+                self.write(".gitignore", "*.log\n")
+                self.add_family()
+                folder = self.repo / ".agents/skills/bi/references/alfa"
+                folder.mkdir(parents=True)
+                if ignored:
+                    (folder / "x.log").write_text("mine\n")
+                self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+                self.assertTrue((self.finish() / ".agents/skills/bi/references/alfa.md").is_file())
+                self.assertEqual(ignored, (folder / "x.log").is_file())
+
+    def test_a_folder_where_a_file_has_to_be_is_refused_before_anything_moves(self):
+        (self.repo / ".agents/references/bundle/rules.md").mkdir(parents=True)
+        self.assertIn("rules.md: a folder", " ".join(self.refuses()["refused"]))
+
+    def test_an_ignored_agents_folder_stops_no_run(self):
+        self.write(".gitignore", ".agents/\n")
+        self.add_family()
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        self.assertIn("name: bi\n", (self.finish() / ".agents/skills/bi/SKILL.md").read_text())
+
+    def test_an_agents_folder_that_is_a_link_is_refused_before_anything_moves(self):
+        self.write("shared/keep.md", "x\n")
+        (self.repo / ".agents").symlink_to("shared")
+        self.commit()
+        payload = self.refuses()
+        self.assertEqual("ct-migrate-git", payload["code"])
+        self.assertIn(".agents: a link", " ".join(payload["refused"]))
 
     def test_an_existing_router_of_the_legacy_layout_drops_its_shortcuts(self):
         self.add_family()

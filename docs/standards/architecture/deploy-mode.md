@@ -611,10 +611,10 @@ to `.agents/skills/<n>/`, the old translation manifests are removed, `.claude/qu
 (`@AGENTS.md`) is removed, never recreated: Claude Code 2.1.277+ reads `AGENTS.md` directly. Moved bodies have `/a:b`
 invocations rewritten to `/a-b` and `.claude/references/` citations to `.agents/references/`. A
 conflict (two divergent configurations, two harness files with their own content) is reported in
-the plan (exit 1), and `--write` refuses it (exit 2, `ct-migrate-conflict`) and writes nothing. A
-destination that already exists, tracked or not, is a conflict too. Before the first move, `--write`
-reads every file it rewrites and asks git about every move and removal: what git refuses, such as
-deleting a file with a pending edit, is `ct-migrate-git`, with nothing written. A target is
+the plan (exit 1), and `--write` refuses it (exit 2, `ct-migrate-conflict`) and writes nothing.
+Before the first move, `--write` reads every file it rewrites and asks git about every move and
+removal. What git refuses (a destination already on disk, a file to delete that has a pending edit)
+and a `.agents/` that is a link are `ct-migrate-git`, with nothing written. A target is
 **conformant** when `migrate` reports an empty plan (`conformant: true`) and `bridge --check` exits 0.
 
 ### Model pins

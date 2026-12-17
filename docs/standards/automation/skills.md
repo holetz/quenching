@@ -353,11 +353,13 @@ tracked `.md` that pointed at one. A link inside code, or one whose target was a
 deleted by the run, stays as written. So does a link that still leads to its target, unless its text
 goes through a folder the run takes away. Without `--router` no link is recomputed.
 
-**An edit of the person's that was not staged yet.** Without `--router` it never enters the index: the
-index gets the same rewrite over what it already held, and the output names the file in `unstaged`.
-With `--router`, a file whose content the move itself rewrites, such as a member's `SKILL.md`, goes
-into the index whole, with the edit: the output names it in `stagedWithEdits`. Any other rewritten file keeps the edit and the new links out of the index, and
-the output names it in `unstaged`.
+**An edit of the person's that was not staged yet.** Without `--router` it never enters the index:
+there the file only changes path and keeps the content it had, the rewrite stays on disk, and the
+output names it in `unstaged` for the person to `git add`. With `--router`, a file whose content the
+move itself rewrites, such as a member's `SKILL.md`, goes into the index whole, with the edit: the
+output names it in `stagedWithEdits`. Any other rewritten file keeps the edit and the new links out of
+the index, and the output names it in `unstaged`. A symbolic link is never rewritten; the file it
+leads to is.
 
 **A file that cannot be written** does not stop the others. The run finishes, exits 1 with
 `ct-migrate-unwritten`, and names in `unwritten` the file and each `from`/`to` to change by hand,

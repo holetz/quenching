@@ -39,7 +39,8 @@ write-then-verify self-check), harness unit cuts (after theirs), triage's `prior
 
 **What it NEVER covers** — two classes of item, each of which gates individually, always,
 exactly as when the stage runs standalone. After the initial OK these, and the
-`CLAUDE.md` item below them, are the only possible stops:
+`CLAUDE.md` items, the one below them and the move to `AGENTS.md`
+([align.md](.agents/quenching/references/components-align/align.md)), are the only possible stops:
 
 1. **Code-coupled items** — any rename or edit whose blast radius reaches **product code** (a
    path constant, an import, a docstring, a branch name, a CI job).
