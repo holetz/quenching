@@ -27,8 +27,8 @@ base or the tip includes (GitLab `include`, top level or under a job's `trigger:
 surface like the root itself. `generated` is the part of `changed` that is a byte-for-byte copy of its
 source file under a module the BASE's `quenching/assets/modules.json` declares (same relative
 path, same blob at the tip, or absent from both); derived outputs that are no copy are never in it.
-`concluded` is the part of `changed` only commits titled `<branch>: conclude …` touched, or
-`plan/<id>-<slug>: conclude …` of the same spec id as a `plan/<id>-<slug>` branch.
+`concluded` is the part of `changed` only commits titled `<branch>: conclude …` touched, the same
+over another branch of the same spec id, or `<type>(<scope>): conclude …` on a type-prefixed branch.
 `renamed` is the `{from, to}` of every path the branch's own commits renamed within one folder and
 that is still in `changed` (a migration renumbered by a sync with the base), the chain collapsed to
 its first origin. Nothing here executes the
@@ -44,6 +44,7 @@ import shlex
 import subprocess
 from quenching.common.git import git_timeout_s, path_text, status_lines, _git_run
 from quenching.common.output import emit, refuse
+from quenching.common.workref import is_conclude
 
 FILTER_KEY = re.compile(r"^filter\.(.+)\.(clean|smudge|process)$", re.S)
 SAFE = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
@@ -1384,8 +1385,9 @@ def _concluded(cwd: str, base: str, tip: str, branch: str, changed: list[str],
                env: dict[str, str], errors: list[dict]) -> list[str]:
     """The changed paths that only the conclude's own commits touched: non-merge commits of
     `base..tip` whose subject is `<branch>: conclude <…>`, or `<prefix>: conclude <…>` where the prefix is
-    another `plan/<id>-<slug>` of the same spec id (a renamed, adopted or republished branch). A path any other commit also touched
-    stays out, so a task's undeclared file is never hidden behind a later conclude fix. The
+    another branch of the same spec id (renamed, adopted or republished), or, on a type-prefixed
+    branch, the semantic `<type>(<scope>): conclude <…>` (`common/workref.py`). A path any other
+    commit also touched stays out, so a task's undeclared file is never hidden behind a later conclude fix. The
     subject is the conclude's declaration, not a proof of who wrote it."""
     if not changed:
         return []
@@ -1394,9 +1396,6 @@ def _concluded(cwd: str, base: str, tip: str, branch: str, changed: list[str],
     if code != 0:
         errors.append(_error(("log", "--name-only"), code, err))
         return []
-    marker = f"{branch}: conclude "
-    mine = re.match(r"plan/(\d+)-", branch)
-    sibling = re.compile(rf"plan/{mine.group(1)}-[^:\s]+: conclude ") if mine else None
     by_conclude: set[str] = set()
     by_other: set[str] = set()
     for chunk in out.split("\x1e"):
@@ -1404,8 +1403,7 @@ def _concluded(cwd: str, base: str, tip: str, branch: str, changed: list[str],
             continue
         subject, *names = chunk.split("\0")
         paths = {n.lstrip("\n") for n in names if n.lstrip("\n")}
-        is_conclude = subject.startswith(marker) or bool(sibling and sibling.match(subject))
-        (by_conclude if is_conclude else by_other).update(paths)
+        (by_conclude if is_conclude(subject, branch) else by_other).update(paths)
     return [p for p in changed if p in by_conclude and p not in by_other]
 
 
