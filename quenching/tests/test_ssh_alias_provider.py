@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401 — must precede the `quenching` import
@@ -33,13 +34,16 @@ with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as fh:
 if tool == "ssh":
     sys.exit(255)
 if argv[:2] == ["repo", "view"]:
+    if os.environ.get("FAKE_VIEW_FAILS"):
+        sys.exit("none of the git remotes point to a known GitHub host")
     if "-q" in argv:
         print("main")
     else:
         print(json.dumps({{"nameWithOwner": "org/repo", "issues": {{"totalCount": 0}},
                           "url": os.environ.get("FAKE_URL", "https://github.com/org/repo")}}))
 elif argv[:1] == ["api"]:
-    print("[[]]")
+    print(json.dumps({{"number": 5, "title": "t", "body": "", "state": "open"}}) if "POST" in argv or
+          "PATCH" in argv or "issues/5" in " ".join(argv) else "[[]]")
 elif argv[:2] == ["pr", "create"]:
     print("https://github.com/org/repo/pull/42")
 elif argv[:2] == ["pr", "view"]:
@@ -52,7 +56,12 @@ elif argv[:3] == ["repos", "pr", "show"]:
     print(json.dumps({{"pullRequestId": 7, "status": "active", "targetRefName": "refs/heads/main",
                       "sourceRefName": "refs/heads/x"}}))
 elif argv[:2] == ["devops", "configure"]:
-    print("organization = https://dev.azure.com/org\\nproject = p")
+    # The machine's default is never the organization of `origin`: using it must show.
+    print("organization = https://dev.azure.com/OUTRA-ORG\\nproject = outro")
+elif argv[:3] == ["devops", "project", "show"]:
+    print(json.dumps({{"name": argv[argv.index("--project") + 1]}}))
+elif argv[:1] == ["boards"]:
+    print(json.dumps({{"id": 5, "rev": 1, "fields": {{}}}}))
 elif argv[:1] in (["pr"], ["repos"], ["run"], ["issue"]):
     print("[]")
 else:
@@ -184,8 +193,6 @@ class AzureAlias(AliasCase):
         self.assertFalse([c for c in self.calls() if c[:2] == ["gh", "pr"]])
 
     def test_the_epic_reads_the_pull_request_in_the_organization_of_origin(self):
-        from unittest import mock
-
         from quenching.specs.commands import epic
         self.origin(AZ_ALIAS, backend="azure-boards")
         member = {"frontmatter": {"pr": {"number": 7}}}
@@ -207,6 +214,144 @@ class AzureAlias(AliasCase):
         self.create()
         self.assertEqual({c[0] for c in self.calls()}, {"gh"})
         self.assertEqual(self.cq("specs", "list")[1]["code"], "sp-provider-unknown")
+
+
+class WriteDestination(AliasCase):
+    """Every item is created where `origin` says, or not at all."""
+    AZURE = {"azureStates": {"plans": "Active", "archive": "Closed"},
+             "azurePlacement": {"areaPath": "Proj X"}}
+
+    def setUp(self):
+        super().setUp()
+        self.bare = self.repo.parent / "store.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(self.bare)], check=True, env=self.env)
+        self.git("config", "user.name", "t")
+        self.git("config", "user.email", "t@example.test")
+
+    def new(self, **env):
+        return self.cq("specs", "new", "Uma spec", **env)
+
+    def writes(self):
+        return [c for c in self.calls() if "POST" in c or "PATCH" in c or "create" in c]
+
+    def gh_configs(self):
+        yield {"backend": "github"}
+        yield {"backend": "git", "specs": {"card": {"provider": "github"}}}
+
+    def test_an_unconfirmed_host_writes_no_issue(self):
+        for url in ("git@work-github.com:org/repo.git", "git@notgithub.com:org/repo.git",
+                    "git@work.github.com:org/repo.git", GH_ALIAS):
+            for config in self.gh_configs():
+                with self.subTest(url=url, config=config):
+                    self.origin(url, **config)
+                    code, got = self.new(FAKE_VIEW_FAILS="1")
+                    self.assertEqual((code, got["code"]), (2, "sp-gh-repo-unresolved"), got)
+                    self.assertIn("specs.store.github.repository", got["message"])
+                    self.assertFalse([c for c in self.calls() if c[1] == "api"])
+
+    def test_an_enterprise_behind_an_alias_gets_no_card_on_github_com(self):
+        for url in (GH_ALIAS, "git@work.github.com:org/repo.git",
+                    "https://ghe.example.test/org/repo.git"):
+            with self.subTest(url=url):
+                self.origin(url, backend="git", specs={"card": {"provider": "github"}})
+                code, got = self.new(FAKE_URL="https://ghe.example.test/org/repo")
+                self.assertEqual((code, got["code"]), (2, "sp-gh-host-unsupported"), got)
+                self.assertFalse([c for c in self.calls() if c[1] == "api"])
+
+    def test_a_cached_name_is_no_proof(self):
+        self.origin(GH_ALIAS, backend="git", specs={"card": {"provider": "github"}})
+        self.assertEqual(self.card_repo(), "org/repo")
+        with self.assertRaises(Exception) as refused:
+            self.card_repo(FAKE_VIEW_FAILS="1")
+        self.assertEqual(refused.exception.err["code"], "sp-gh-repo-unresolved")
+
+    def card_repo(self, **env):
+        from quenching.specs.cards import resolve_card_client
+        with mock.patch.dict(os.environ, {**self.env, **env}):
+            return resolve_card_client(str(self.repo)).repo
+
+    def test_github_itself_keeps_the_fallback_to_the_remote(self):
+        for url in ("git@github.com:org/repo.git", "https://github.com/org/repo"):
+            with self.subTest(url=url):
+                self.origin(url, backend="git", specs={"card": {"provider": "github"}})
+                self.assertEqual(self.card_repo(FAKE_VIEW_FAILS="1"), "org/repo")
+
+    def test_a_confirmed_alias_creates_the_issue_in_the_repository_gh_named(self):
+        self.origin(GH_ALIAS, backend="github")
+        self.new()
+        self.assertEqual([c[:5] for c in self.writes()][:1],
+                         [["gh", "api", "-X", "POST", "repos/org/repo/issues"]])
+
+    def test_boards_and_card_use_the_organization_of_origin(self):
+        urls = (AZ_ALIAS, "git@ssh.dev.azure.com:v3/org/Proj%20X/repo",
+                "https://org@dev.azure.com/org/Proj%20X/_git/repo",
+                "https://org.visualstudio.com/DefaultCollection/Proj%20X/_git/repo")
+        for url in urls:
+            for config in ({"backend": "azure-boards", "specs": self.AZURE},
+                           {"backend": "git", "specs": {
+                               **self.AZURE, "card": {"provider": "azure-boards"}}}):
+                with self.subTest(url=url, config=config["backend"]):
+                    self.origin(url, **config)
+                    self.card_or_store(config)
+                    self.assertNotIn("OUTRA-ORG", self.log.read_text(encoding="utf-8"))
+                    made = [c for c in self.calls() if c[1:4] == ["boards", "work-item", "create"]]
+                    self.assertTrue(made, self.calls())
+                    for call in made:
+                        self.assertEqual(call[call.index("--org") + 1], "https://dev.azure.com/org")
+                        self.assertEqual(call[call.index("--project") + 1], "Proj X")
+
+    def card_or_store(self, config):
+        if config["backend"] == "azure-boards":
+            self.new()
+            return
+        from quenching.specs.cards import card_state, resolve_card_client
+        info = {"id": None, "phase": "plans", "stage": "captured", "frontmatter": {"title": "t"}, "sections": {},
+                "tasks": []}
+        with mock.patch.dict(os.environ, self.env):
+            resolve_card_client(str(self.repo)).create(card_state(info))
+
+    def test_push_and_pull_request_read_the_boards_of_origin(self):
+        for url in (AZ_ALIAS, "git@ssh.dev.azure.com:v3/org/Proj%20X/repo"):
+            with self.subTest(url=url):
+                self.origin(url, backend="azure-boards", specs=self.AZURE)
+                self.git("config", "remote.origin.pushurl", str(self.bare))
+                self.create()
+                self.cq("git", "push", "--branch", "x")
+                read = [c[c.index("--uri") + 1] for c in self.calls() if "--uri" in c]
+                self.assertTrue(read)
+                for uri in read:
+                    self.assertTrue(uri.startswith("https://dev.azure.com/org/Proj%20X/"), uri)
+                self.assertNotIn("OUTRA-ORG", self.log.read_text(encoding="utf-8"))
+
+    def resolved(self, url, **config):
+        from quenching.specs.backends.azure import resolve_azure_project
+        self.origin(url, **config)
+        with mock.patch.dict(os.environ, self.env):
+            return resolve_azure_project(str(self.repo))
+
+    def test_a_declared_organization_wins_and_the_machine_serves_only_other_hosts(self):
+        declared = {"store": {"azure": {"organization": "minha", "project": "q"}}}
+        for url in (AZ_ALIAS, "git@ssh.dev.azure.com:v3/org/p/repo"):
+            self.assertEqual(self.resolved(url, backend="azure-boards", specs=declared),
+                             (("https://dev.azure.com/minha", "q"), {}))
+        self.assertEqual(self.resolved("git@github.com:org/repo.git", backend="git"),
+                         (("https://dev.azure.com/OUTRA-ORG", "outro"), {}))
+
+    def test_an_azure_origin_without_a_project_refuses(self):
+        got, refusal = self.resolved("https://dev.azure.com/org", backend="azure-boards")
+        self.assertEqual((got, refusal["code"]), (("", ""), "sp-az-no-project"))
+        self.assertIn("specs.store.azure", refusal["message"])
+        self.assertEqual(self.calls(), [])
+
+    def test_base_asks_the_repository_of_origin(self):
+        for url in (AZ_ALIAS, "git@ssh.dev.azure.com:v3/org/Proj%20X/repo"):
+            with self.subTest(url=url):
+                self.origin(url, backend="azure-boards")
+                self.cq("git", "base")
+                shows = [c for c in self.calls() if c[1:3] == ["repos", "show"]]
+                self.assertEqual([c[3:6] for c in shows], [[
+                    "--organization=https://dev.azure.com/org", "--project=Proj X",
+                    "--repository=repo"]])
 
 
 class Refusals(AliasCase):
@@ -289,6 +434,24 @@ class HostIndependent(AliasCase):
 
 
 class Shapes(unittest.TestCase):
+    def test_the_target_of_every_azure_url(self):
+        want = ("https://dev.azure.com/org", "Proj X", "repo")
+        for url in ("git@ssh.dev.azure.com:v3/org/Proj%20X/repo", AZ_ALIAS,
+                    "ssh://git@ssh.dev.azure.com:22/v3/org/Proj%20X/repo",
+                    "https://dev.azure.com/org/Proj%20X/_git/repo",
+                    "https://org@dev.azure.com/org/Proj%20X/_git/_optimized/repo",
+                    "https://org.visualstudio.com/Proj%20X/_git/repo",
+                    "org@vs-ssh.visualstudio.com:v3/org/Proj%20X/repo",
+                    "ssh://org@vs-ssh.visualstudio.com:22/DefaultCollection/Proj%20X/_ssh/repo"):
+            with self.subTest(url=url):
+                self.assertEqual(remotes.azure_target(url), want)
+        self.assertEqual(remotes.azure_target("https://dev.azure.com/org/_git/p"),
+                         ("https://dev.azure.com/org", "p", "p"))
+        for url in ("git@github.com:org/repo.git", "https://work/org/p/_git/r", GH_ALIAS,
+                    "https://dev.azure.com/org", "git@ssh.dev.azure.com:v3/org/p", ""):
+            with self.subTest(url=url):
+                self.assertIsNone(remotes.azure_target(url))
+
     def test_which_remotes_may_hide_behind_an_alias(self):
         for url, want in ((GH_ALIAS, "github"), ("ssh://git@work/org/repo.git", "github"),
                           ("git@github.com-work:org/repo.git", "github"),

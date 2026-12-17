@@ -7,6 +7,10 @@ from urllib.parse import unquote, urlsplit
 _GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
 
+# The hosts that are GitHub itself. Any other name, `work.github.com` included, may be an SSH alias.
+_GITHUB_HOSTS = ("github.com", "ssh.github.com", "www.github.com")
+
+
 def remote_host(remote: str) -> str:
     """Return the lower-cased host of an SSH/scp/HTTPS remote, without user or port."""
     host = remote.strip().split("#", 1)[0]
@@ -69,13 +73,43 @@ def declared_provider(remote: str, declared: object) -> str | None:
     return shape if shape == declared else None
 
 
-def azure_alias(remote: str) -> tuple[str, str, str] | None:
-    """`(organization URL, project, repository)` of an Azure SSH remote behind an alias."""
-    match = _AZURE_SSH_PATH_RE.fullmatch(_alias_path(remote) or "")
-    if not match:
+def azure_target(remote: str) -> tuple[str, str, str] | None:
+    """`(organization URL, project, repository)` an Azure remote names, in every URL form Azure
+    hands out and behind an SSH alias, or None when `remote` is not Azure or names no repository."""
+    value = remote.strip()
+    host = remote_host(value)
+    if host_provider(host) != "azure-boards" and alias_provider(value) != "azure-boards":
         return None
-    org, project, repo = match.groups()
-    return f"https://dev.azure.com/{org}", unquote(project), unquote(repo)
+    path = urlsplit(value).path if "://" in value else value.partition(":")[2]
+    parts = [unquote(part) for part in path.split("/") if part]
+    if parts[:1] == ["v3"]:
+        org, rest = (parts[1], parts[2:]) if len(parts) == 4 else ("", [])
+    else:
+        if host.endswith(".visualstudio.com"):
+            user = value.split("://", 1)[-1].partition("@")[0]
+            org = user if host == "vs-ssh.visualstudio.com" else host.split(".", 1)[0]
+            if parts and parts[0].lower() == "defaultcollection":
+                parts = parts[1:]
+        else:
+            org, parts = (parts[0], parts[1:]) if parts else ("", [])
+        marker = next((i for i, part in enumerate(parts) if part in ("_git", "_ssh")), None)
+        if marker is None:
+            return None
+        named = [part for part in parts[marker + 1:] if part not in ("_optimized", "_full")]
+        # A repository named after its project is offered without the project segment.
+        rest = (parts[:marker] or named) + named
+    if not re.fullmatch(r"[\w.-]+", org) or len(rest) != 2:
+        return None
+    return f"https://dev.azure.com/{org}", rest[0], rest[1]
+
+
+def azure_undetected(remote: str) -> tuple[str, str, str] | None:
+    """`azure_target` where `az --detect` does not recognize the host and would answer from the
+    machine's default organization."""
+    host = remote_host(remote)
+    if host in ("dev.azure.com", "ssh.dev.azure.com") or host.endswith(".visualstudio.com"):
+        return None
+    return azure_target(remote)
 
 
 def normalize_remote(remote: str) -> str:
@@ -98,7 +132,12 @@ def normalize_remote(remote: str) -> str:
     return f"https://{host.lower()}/{path.lower()}"
 
 
+def is_github(remote: str) -> bool:
+    """Whether the host of `remote`, compared whole, is GitHub itself and needs no proof."""
+    return remote_host(remote) in _GITHUB_HOSTS
+
+
 def github_slug(remote: str) -> str:
     """Return `owner/name` for a github.com remote, or an empty string."""
-    match = _GITHUB_REMOTE_RE.search(remote) if remote else None
+    match = _GITHUB_REMOTE_RE.search(remote) if is_github(remote) else None
     return f"{match.group(1)}/{match.group(2)}" if match else ""

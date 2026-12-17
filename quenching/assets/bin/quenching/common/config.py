@@ -11,7 +11,7 @@ import os
 from typing import Protocol
 
 from quenching.common.git import _git, remember_remote_url, remembered_remote_url
-from quenching.common.remote import (alias_provider, azure_alias, declared_provider, host_provider,
+from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
 from quenching.common.io import read_text, write_text
@@ -267,15 +267,15 @@ def alias_remedy(root: str, backend: object = None) -> str:
 
 
 def azure_detect(root: str) -> list[str]:
-    """`--detect=true`, or the organization read from an `origin` behind an SSH alias: there `az`
-    recognizes no remote and would answer from the machine's default organization."""
-    found = azure_alias(origin_remote(root))
+    """`--detect=true`, or the organization read from an `origin` whose host `az` does not
+    recognize, where it would answer from the machine's default organization."""
+    found = azure_undetected(origin_remote(root))
     return ["--detect=false", f"--organization={found[0]}"] if found else ["--detect=true"]
 
 
 def azure_repository(root: str) -> list[str]:
     """`azure_detect` for the verbs that also take a project and a repository."""
-    found = azure_alias(origin_remote(root))
+    found = azure_undetected(origin_remote(root))
     return azure_detect(root) + ([f"--project={found[1]}", f"--repository={found[2]}"]
                                  if found else [])
 

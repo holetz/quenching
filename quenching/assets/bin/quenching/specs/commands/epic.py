@@ -74,7 +74,7 @@ def _provider(root: str | None) -> str | None:
 def _pr_view(member: dict, provider: str | None, root: str | None,
              timeout: int, repo: str | None = None) -> tuple[str, str, str] | None:
     """`(state, head branch, head commit)` of the member's PR as its provider reports it, or None. Azure is read
-    with `az repos pr show --detect`, which resolves the organization from `root`'s origin; a
+    with `az repos pr show`, in the organization `root`'s origin names (`azure_detect`); a
     member of another repository's store is read with `gh pr view --repo <owner>/<repo>`."""
     if repo:
         argv = ["gh", "pr", "view", _pr_target(member), "--repo", repo,

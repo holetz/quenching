@@ -14,6 +14,7 @@ from quenching.common.git import COMMAND_TIMEOUT_S, _git
 from quenching.common.config import config_name, config_name_for, find_repo_root
 from quenching.common.io import write_text
 from quenching.common.leak import guard_store_write
+from quenching.common.remote import azure_target, host_provider, remote_host
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
                                            read_only_refusal, transport_read_only)
@@ -299,29 +300,39 @@ def az_refusal(action: str, code: int, stdout: str, stderr: str) -> dict:
 def resolve_azure_project(cwd: str) -> tuple[tuple[str, str], dict]:
     """`(organization, project)` for this checkout, or a refusal.
 
-    ASK `az` FOR ITS OWN DEFAULTS, the same reasoning `resolve_github_repo` applies to `gh`:
-    the answer that matters is the one the CLI will actually use, and a human who ran
-    `az devops configure --defaults organization=… project=…` has already stated it in the
-    place `az` reads. Deriving it from a git remote instead would be a guess dressed as an
-    answer — an Azure DevOps remote URL carries an organization and a REPOSITORY, and the
-    repository is not the project.
+    Three sources, in order: the pair `specs.store.azure` declares; the organization and project
+    an Azure `origin` names; and, only when `origin` is not Azure (Boards beside GitHub code), the
+    defaults of `az devops configure`. Those belong to the machine, not to the repository: over an
+    Azure `origin` they would write to whichever organization the person configured last.
 
-    Never guesses. Missing defaults are a refusal naming the exact command that sets them,
+    Never guesses. An Azure `origin` that names no project is a refusal, and missing defaults are a refusal naming the exact command that sets them,
     because a wrong answer here does not fail — it reads and writes somebody else's board."""
     declared, refusal = store.declared_store(cwd)
     if refusal:
         return ("", ""), refusal
     if "azure" in declared:
         return (declared["azure"]["organization"], declared["azure"]["project"]), {}
-    code, out, err = _az_run(cwd, "devops", "configure", "--list")
-    if code != 0:
-        return ("", ""), az_refusal("resolving the organization and project", code, out, err)
-    defaults = {}
-    for line in (out or "").splitlines():
-        key, sep, value = line.partition("=")
-        if sep:
-            defaults[key.strip().lower()] = value.strip()
-    org, project = defaults.get("organization", ""), defaults.get("project", "")
+    remote = _git(cwd, "remote", "get-url", "origin").strip()
+    target = azure_target(remote)
+    if target:
+        org, project = target[:2]
+    elif host_provider(remote_host(remote)) == "azure-boards":
+        return ("", ""), {
+            "code": "sp-az-no-project", "exit": 2, "missing": "organization and project",
+            "message": f"origin ({remote}) is on Azure DevOps but names no organization and "
+                       "project; declare `specs.store.azure.organization` and "
+                       "`specs.store.azure.project`; no spec was read or written",
+        }
+    else:
+        code, out, err = _az_run(cwd, "devops", "configure", "--list")
+        if code != 0:
+            return ("", ""), az_refusal("resolving the organization and project", code, out, err)
+        defaults = {}
+        for line in (out or "").splitlines():
+            key, sep, value = line.partition("=")
+            if sep:
+                defaults[key.strip().lower()] = value.strip()
+        org, project = defaults.get("organization", ""), defaults.get("project", "")
     if not org or not project:
         missing = " and ".join(n for n, v in (("organization", org), ("project", project))
                                if not v)
