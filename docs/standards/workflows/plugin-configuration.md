@@ -536,8 +536,13 @@ say which store the specs live in; it never carries anything that authenticates.
 ```
 
 - **Declared wins, then `origin`, then the machine.** Nothing declared, an Azure `origin` gives the
-  Boards their organization and project; the defaults of `az devops configure` serve only when
-  `origin` is not on Azure. Boards in another project than the code must be declared. A declared Azure pair is returned
+  Boards their organization and project, and the defaults of `az devops configure` serve only when
+  `origin` is not on Azure. A default that is set and names another organization or project than an
+  Azure `origin` is refused as `sp-az-destination-conflict` before any Boards read or write, for the
+  store and for the card; each field is compared alone, ignoring case, `%20` and the
+  `dev.azure.com`/`visualstudio.com` spelling. `cq git push` and `cq git pr create` still publish the
+  code and report that refusal under `boards`. Half an Azure pair is `sp-store-invalid`, never
+  completed from elsewhere. A declared Azure pair is returned
   without `az devops configure --list` and without the project-name round trip; a declared GitHub
   repository is returned without `gh repo view` (the open-issue count is then unknown). A bare
   organisation name is normalised to `https://dev.azure.com/<name>`.

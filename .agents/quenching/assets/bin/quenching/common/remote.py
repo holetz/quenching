@@ -103,6 +103,23 @@ def azure_target(remote: str) -> tuple[str, str, str] | None:
     return f"https://dev.azure.com/{org}", rest[0], rest[1]
 
 
+def azure_org(value: str) -> str:
+    """The organization URL `value` names, as `azure_target` writes it: `dev.azure.com/<org>`,
+    `<org>.visualstudio.com` and a bare name are one organization. Any other URL stays as given."""
+    value = unquote(value.strip()).rstrip("/")
+    bare = value.split("://", 1)[-1].rsplit("@", 1)[-1]
+    host, _, path = bare.partition("/")
+    if host.lower() == "dev.azure.com" and path:
+        name = path.split("/", 1)[0]
+    elif host.lower().endswith(".visualstudio.com"):
+        name = host.split(".", 1)[0]
+    elif value and re.fullmatch(r"[\w-]+", value):
+        name = value
+    else:
+        return value
+    return f"https://dev.azure.com/{name}"
+
+
 def azure_undetected(remote: str) -> tuple[str, str, str] | None:
     """`azure_target` where `az --detect` does not recognize the host and would answer from the
     machine's default organization."""

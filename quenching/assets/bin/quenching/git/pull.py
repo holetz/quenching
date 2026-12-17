@@ -45,7 +45,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.epic import AZURE_PR_STATE
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.git.pr import normalize_azure_pull_request
-from quenching.git.push import _specs_note, boards_gate
+from quenching.git.push import _specs_note, boards_gate, boards_note, stops_publication
 from quenching.specs.commands.push import sync_store
 from quenching.specs.parse.records import record_of, sweep_owed, unreadable_reason
 from quenching.specs.config import find_repo_root, load_config
@@ -699,7 +699,7 @@ def _create(args) -> int:
                                       "file; rewrite it so it does not begin with `@`"},
                           args.json)
     gate = boards_gate(cwd)
-    if gate:   # the PR and its `pr` record go together: neither is opened when the card cannot follow
+    if stops_publication(gate):   # the PR and its `pr` record go together: neither is opened when the card cannot follow
         return refuse(gate, args.json)
     opened = _open_azure(args) if provider == "azure-boards" else _open_github(args)
     if isinstance(opened, str):
@@ -708,7 +708,8 @@ def _create(args) -> int:
         return FINDINGS
     number, url, extra = opened
     payload = {"ok": True, "provider": provider, "url": url, "number": number,
-               "base": args.base, "head": args.head, **extra}
+               "base": args.base, "head": args.head, **extra,
+               **({"boards": gate} if gate else {})}
     if args.spec:
         payload["pr"] = stamp = _stamp(args.spec, number, url)
         if not stamp["ok"]:
@@ -723,7 +724,8 @@ def _create(args) -> int:
                                  f"spec store not synced: {specs.get('message', '')}")
         return FINDINGS
     notes = "".join(f"\nfinding: {f['message']}" for f in payload.get("findings", []))
-    emit(args.json, payload, f"PR #{number}: {url}" + _specs_note(specs) + notes)
+    emit(args.json, payload, f"PR #{number}: {url}" + _specs_note(specs)
+         + boards_note(gate) + notes)
     return OK
 
 

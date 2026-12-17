@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +27,17 @@ GH_ALIAS = "git@github-trabalho:org/repo.git"
 AZ_ALIAS = "git@azure-trabalho:v3/org/Proj%20X/repo"
 AZ_TARGET = ["--detect=false", "--organization=https://dev.azure.com/org"]
 AZ_REPO = [*AZ_TARGET, "--project=Proj X", "--repository=repo"]
+
+ORIGINS = (AZ_ALIAS, "git@ssh.dev.azure.com:v3/org/Proj%20X/repo",
+           "https://org.visualstudio.com/Proj%20X/_git/repo")
+OTHER = "https://dev.azure.com/OUTRA-ORG"
+GUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+
+def machine(org="", project=""):
+    """What `az devops configure --list` prints: only the defaults that are set."""
+    return "\n".join(f"{k} = {v}" for k, v in (("organization", org), ("project", project)) if v)
+
 
 FAKE = """#!{python}
 import json, os, sys
@@ -56,10 +69,10 @@ elif argv[:3] == ["repos", "pr", "show"]:
     print(json.dumps({{"pullRequestId": 7, "status": "active", "targetRefName": "refs/heads/main",
                       "sourceRefName": "refs/heads/x"}}))
 elif argv[:2] == ["devops", "configure"]:
-    # The machine's default is never the organization of `origin`: using it must show.
-    print("organization = https://dev.azure.com/OUTRA-ORG\\nproject = outro")
+    print(os.environ.get("FAKE_DEFAULTS", ""))
 elif argv[:3] == ["devops", "project", "show"]:
-    print(json.dumps({{"name": argv[argv.index("--project") + 1]}}))
+    asked = argv[argv.index("--project") + 1]
+    print(json.dumps({{"name": os.environ.get("FAKE_PROJECT_NAME", "") or asked}}))
 elif argv[:1] == ["boards"]:
     print(json.dumps({{"id": 5, "rev": 1, "fields": {{}}}}))
 elif argv[:1] in (["pr"], ["repos"], ["run"], ["issue"]):
@@ -323,18 +336,20 @@ class WriteDestination(AliasCase):
                     self.assertTrue(uri.startswith("https://dev.azure.com/org/Proj%20X/"), uri)
                 self.assertNotIn("OUTRA-ORG", self.log.read_text(encoding="utf-8"))
 
-    def resolved(self, url, **config):
+    def resolved(self, url, defaults="", **config):
         from quenching.specs.backends.azure import resolve_azure_project
         self.origin(url, **config)
-        with mock.patch.dict(os.environ, self.env):
+        with mock.patch.dict(os.environ, {**self.env, "FAKE_DEFAULTS": defaults}):
             return resolve_azure_project(str(self.repo))
 
     def test_a_declared_organization_wins_and_the_machine_serves_only_other_hosts(self):
         declared = {"store": {"azure": {"organization": "minha", "project": "q"}}}
+        other = machine(OTHER, "outro")
         for url in (AZ_ALIAS, "git@ssh.dev.azure.com:v3/org/p/repo"):
-            self.assertEqual(self.resolved(url, backend="azure-boards", specs=declared),
+            self.assertEqual(self.resolved(url, other, backend="azure-boards", specs=declared),
                              (("https://dev.azure.com/minha", "q"), {}))
-        self.assertEqual(self.resolved("git@github.com:org/repo.git", backend="git"),
+            self.assertEqual(self.calls(), [])
+        self.assertEqual(self.resolved("git@github.com:org/repo.git", other, backend="git"),
                          (("https://dev.azure.com/OUTRA-ORG", "outro"), {}))
 
     def test_an_azure_origin_without_a_project_refuses(self):
@@ -352,6 +367,145 @@ class WriteDestination(AliasCase):
                 self.assertEqual([c[3:6] for c in shows], [[
                     "--organization=https://dev.azure.com/org", "--project=Proj X",
                     "--repository=repo"]])
+
+
+class MachineDefault(AliasCase):
+    """A default of `az devops configure` that contradicts an Azure `origin` is settled by the
+    person: following either one in silence writes to Boards the other one never meant."""
+    AZURE = WriteDestination.AZURE
+    resolved = WriteDestination.resolved
+    CONFLICTS = ((OTHER, "outro"), (OTHER, "Proj X"), ("https://dev.azure.com/org", "outro"),
+                 (OTHER, ""), ("", "outro"), ("https://OUTRA-ORG.visualstudio.com/", ""))
+
+    def boards(self):
+        return [c for c in self.calls() if c[0] == "az" and c[1:3] != ["devops", "configure"]]
+
+    def configs(self):
+        yield {"backend": "azure-boards", "specs": self.AZURE}
+        yield {"backend": "git", "specs": {**self.AZURE, "card": {"provider": "azure-boards"}}}
+
+    def test_store_and_card_refuse_before_any_boards_call(self):
+        for url in ORIGINS:
+            for config in self.configs():
+                for default in self.CONFLICTS:
+                    with self.subTest(url=url, backend=config["backend"], default=default):
+                        self.origin(url, **config)
+                        code, got = self.cq("specs", "new", "Uma spec",
+                                            FAKE_DEFAULTS=machine(*default))
+                        self.assertEqual((code, got["code"]), (2, "sp-az-destination-conflict"))
+                        self.assertEqual(self.boards(), [])
+
+    def test_a_listing_is_refused_instead_of_empty(self):
+        for verb in (("list",), ("title", "--spec", "9", "Outro")):
+            self.origin(AZ_ALIAS, backend="azure-boards", specs=self.AZURE)
+            code, got = self.cq("specs", *verb, FAKE_DEFAULTS=machine(OTHER, "outro"))
+            self.assertEqual((code, got["code"]), (2, "sp-az-destination-conflict"), verb)
+            self.assertEqual(self.boards(), [])
+
+    def test_each_choice_the_message_prints_resolves_as_written(self):
+        for default in self.CONFLICTS:
+            message = self.resolved(AZ_ALIAS, machine(*default))[1]["message"]
+            self.assertIn(".agents/quenching.json", message)
+            pairs = re.findall(r'`specs\.store\.azure\.organization`: (".*?") and '
+                               r'`specs\.store\.azure\.project`: (".*?")', message)
+            pairs = [tuple(json.loads(value) for value in pair) for pair in pairs]
+            org = OTHER if "OUTRA" in default[0] else "https://dev.azure.com/org"
+            self.assertEqual(pairs, [("https://dev.azure.com/org", "Proj X"),
+                                     (org, default[1] or "Proj X")])
+            for org, project in pairs:
+                with self.subTest(default=default, org=org):
+                    store = {"store": {"azure": {"organization": org, "project": project}}}
+                    self.assertEqual(self.resolved(AZ_ALIAS, machine(*default), specs=store),
+                                     ((org, project), {}))
+                    self.assertEqual(self.calls(), [])
+
+    def test_an_empty_or_equal_default_uses_origin(self):
+        for default in (("", ""), ("https://dev.azure.com/org", ""), ("", "Proj X"),
+                        ("https://dev.azure.com/ORG/", "proj%20x"), ("org", "PROJ X"),
+                        ("https://Org.visualstudio.com", "Proj X"),
+                        ("https://org.visualstudio.com/DefaultCollection", "")):
+            for url in ORIGINS:
+                with self.subTest(default=default, url=url):
+                    self.assertEqual(self.resolved(url, machine(*default)),
+                                     (("https://dev.azure.com/org", "Proj X"), {}))
+
+    def test_a_default_held_as_an_id_is_compared_by_its_name_in_one_request(self):
+        for default, name, code in ((("", GUID), "Proj X", None),
+                                    (("https://dev.azure.com/org", GUID), "Outro", "conflict"),
+                                    ((OTHER, GUID), "Proj X", "conflict")):
+            shutil.rmtree(self.env["XDG_CACHE_HOME"], ignore_errors=True)
+            self.env["FAKE_PROJECT_NAME"] = name
+            with self.subTest(default=default, name=name):
+                got, refusal = self.resolved(AZ_ALIAS, machine(*default))
+                self.assertEqual(len(self.boards()), 1)
+                if code:
+                    self.assertEqual(refusal["code"], "sp-az-destination-conflict")
+                    self.assertIn(f'`specs.store.azure.project`: "{name}"', refusal["message"])
+                    self.assertNotIn(GUID, refusal["message"])
+                else:
+                    self.assertEqual(got, ("https://dev.azure.com/org", "Proj X"))
+
+    def test_half_a_declaration_is_refused_and_never_completed(self):
+        for half, missing in (({"organization": "minha"}, "project"),
+                              ({"project": "q"}, "organization")):
+            got, refusal = self.resolved(AZ_ALIAS, machine(OTHER, "outro"),
+                                         specs={"store": {"azure": half}})
+            self.assertEqual((got, refusal["code"]), (("", ""), "sp-store-invalid"))
+            self.assertIn(f"`specs.store.azure.{missing}`", refusal["message"])
+            self.assertEqual(self.calls(), [])
+
+    def local_remote(self):
+        """`origin` keeps its Azure URL while git's own transport lands in a local bare repository."""
+        bare, shim = self.repo.parent / "remote.git", self.repo.parent / "transport"
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, env=self.env)
+        shim.write_text(f"#!{sys.executable}\nimport os, sys\nverb = sys.argv[-1].split()[0]\n"
+                        f"os.execvp('git', ['git', verb[4:], {str(bare)!r}])\n", encoding="utf-8")
+        shim.chmod(0o755)
+        self.env.update(GIT_ALLOW_PROTOCOL="file:ssh", GIT_SSH_VARIANT="ssh",
+                        GIT_SSH_COMMAND=str(shim))
+        self.git("config", "user.name", "t")
+        self.git("config", "user.email", "t@example.test")
+        return bare
+
+    def published(self, bare, ref):
+        return subprocess.run(["git", "rev-parse", "-q", "--verify", ref], cwd=bare, env=self.env,
+                              capture_output=True, text=True).stdout.strip()
+
+    def test_the_push_lands_whole_and_shows_the_refusal(self):
+        bare = self.local_remote()
+        for config in self.configs():
+            with self.subTest(backend=config["backend"]):
+                self.origin(AZ_ALIAS, **config)
+                if config["backend"] == "git":
+                    self.assertEqual(self.cq("specs", "new", "Uma spec")[0], 0)
+                    self.assertEqual(self.cq("git", "push", "--branch", "main")[0], 0)
+                    code, got = self.cq("specs", "title", "--spec", "5", "Outro nome")
+                    self.assertEqual(code, 0, got)
+                self.git("branch", "-f", "x", "main")
+                self.git("push", "-q", "origin", ":refs/heads/x")
+                self.log.write_text("", encoding="utf-8")
+                code, got = self.cq("git", "push", "--branch", "x",
+                                    FAKE_DEFAULTS=machine(OTHER, "outro"))
+                self.assertEqual((code, got["ok"], got["specs"]["ok"]), (0, True, True), got)
+                self.assertEqual(self.published(bare, "refs/heads/x"), got["sha"])
+                self.assertEqual(got["boards"]["code"], "sp-az-destination-conflict")
+                self.assertEqual(self.boards(), [])
+                if config["backend"] == "git":
+                    self.assertEqual(got["specs"]["sent"], [5])
+                    self.assertEqual(self.published(bare, "refs/heads/quenching"),
+                                     got["specs"]["commit"])
+
+    def test_the_pull_request_opens_and_shows_the_refusal(self):
+        self.local_remote()
+        for config in self.configs():
+            with self.subTest(backend=config["backend"]):
+                self.origin("git@ssh.dev.azure.com:v3/org/Proj%20X/repo", **config)
+                code, got = self.cq("git", "pr", "create", "--base", "main", "--head", "x",
+                                    "--title", "t", "--body", "text",
+                                    FAKE_DEFAULTS=machine(OTHER, "outro"))
+                self.assertEqual((code, got["number"]), (0, 7), got)
+                self.assertEqual(got["boards"]["code"], "sp-az-destination-conflict")
+                self.assertFalse([c for c in self.calls() if c[1] in ("boards", "rest")])
 
 
 class Refusals(AliasCase):

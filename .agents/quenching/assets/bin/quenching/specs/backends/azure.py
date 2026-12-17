@@ -8,13 +8,14 @@ import os
 import re
 import tempfile
 import time
+from urllib.parse import unquote
 
 from quenching.common.cache import cache_path
 from quenching.common.git import COMMAND_TIMEOUT_S, _git
 from quenching.common.config import config_name, config_name_for, find_repo_root
 from quenching.common.io import write_text
 from quenching.common.leak import guard_store_write
-from quenching.common.remote import azure_target, host_provider, remote_host
+from quenching.common.remote import azure_org, azure_target, host_provider, remote_host
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
                                            read_only_refusal, transport_read_only)
@@ -297,16 +298,112 @@ def az_refusal(action: str, code: int, stdout: str, stderr: str) -> dict:
     }
 
 
+# The refusal of `resolve_azure_project` that only the person can settle. `boards_gate` lets code be
+# published under it: no Boards is read or written, and the publication reports it.
+AZ_DESTINATION_CONFLICT = "sp-az-destination-conflict"
+_GUID_RE = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+
+def _machine_defaults(cwd: str) -> tuple[tuple[str, str], dict]:
+    """`(organization, project)` as `az devops configure` holds them on this machine, each empty
+    when unset. A local read: `az` answers it from its own configuration file."""
+    code, out, err = _az_run(cwd, "devops", "configure", "--list")
+    if code != 0:
+        return ("", ""), az_refusal("resolving the organization and project", code, out, err)
+    defaults = {}
+    for line in (out or "").splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            defaults[key.strip().lower()] = value.strip()
+    return (defaults.get("organization", ""), defaults.get("project", "")), {}
+
+
+def _project_name(cwd: str, org: str, project: str) -> tuple[str, dict]:
+    """The NAME of `project`, which a default or a URL may hold as a GUID.
+
+    `--project` routing accepts either, but `azure_query_wiql`'s `[System.TeamProject] = '<value>'`
+    compares against the field's own text value, which is always the name; a GUID there answers
+    `sp-az-api-error` ("not found in hierarchy") on every listing.
+
+    CACHED, because this answer does not change, and the call to ask costs 0,5s of `az` startup on
+    every process. The cache is keyed on the RAW value, so a changed default is a different key
+    and resolves again."""
+    cached = azure_cache_read(org, project).get("projectName")
+    if cached:
+        return cached, {}
+    code, out, err = _az_run(cwd, "devops", "project", "show", "--project", project,
+                             "--org", org, "--output", "json")
+    if code != 0:
+        return "", az_refusal("resolving the project's name", code, out, err)
+    try:
+        name = json.loads(out or "null").get("name") or project
+    except json.JSONDecodeError:
+        name = project
+    azure_cache_write(org, project, projectName=name)
+    return name, {}
+
+
+def _destination_conflict(cwd: str, origin: tuple[str, str], default: tuple[str, str]) -> dict:
+    """The refusal when `origin` and the machine's default name different Boards: both
+    destinations, and the two keys with the values that settle it for each."""
+    def keys(org: str, project: str) -> str:
+        return (f"`specs.store.azure.organization`: {json.dumps(org, ensure_ascii=False)} and "
+                f"`specs.store.azure.project`: {json.dumps(project, ensure_ascii=False)}")
+    org, project = default[0] or origin[0], default[1] or origin[1]
+    unset = " and ".join(n for n, v in zip(("organization", "project"), default) if not v)
+    return {
+        "code": AZ_DESTINATION_CONFLICT, "exit": 2,
+        "origin": {"organization": origin[0], "project": origin[1]},
+        "machineDefault": {"organization": default[0] or None, "project": default[1] or None},
+        "message": f"two Azure Boards fit this repository: `origin` names {origin[0]}, project "
+                   f"'{origin[1]}', and the default of `az devops configure` on this machine is "
+                   f"{org}, project '{project}'"
+                   + (f" (it sets no {unset}; that part repeats `origin`)" if unset else "")
+                   + f". Declare the right one in {config_name_for(cwd)}. To use `origin`: "
+                   f"{keys(*origin)}. To use the machine's default: {keys(org, project)}. "
+                   "Nothing was read from or written to Azure Boards",
+    }
+
+
+def _project_of_origin(cwd: str, org: str, project: str) -> tuple[tuple[str, str], dict]:
+    """`(organization, project)` of an Azure `origin`, refused when a default this machine sets
+    names another one: that default used to decide, so following `origin` in silence would move
+    the cards, and a known id would address somebody else's item."""
+    (default_org, default_project), refusal = _machine_defaults(cwd)
+    if refusal:
+        return ("", ""), refusal
+    default_org, default_project = azure_org(default_org), unquote(default_project)
+    same = default_project.casefold() == project.casefold()
+    named = ""
+    if not same and _GUID_RE.fullmatch(default_project):
+        default_project, refusal = _project_name(cwd, default_org or org, default_project)
+        named = default_project
+    elif not same and default_project and _GUID_RE.fullmatch(project):
+        project, refusal = _project_name(cwd, org, project)
+        named = project
+    if refusal:
+        return ("", ""), {**refusal, "message": refusal["message"] + "; declaring "
+                          "`specs.store.azure.organization` and `specs.store.azure.project` "
+                          "settles it without that lookup"}
+    if any(theirs and theirs.casefold() != ours.casefold()
+           for theirs, ours in ((default_org, org), (default_project, project))):
+        return ("", ""), _destination_conflict(cwd, (org, project), (default_org, default_project))
+    if not named:
+        named, refusal = _project_name(cwd, org, project)
+    return ((org, named), {}) if not refusal else (("", ""), refusal)
+
+
 def resolve_azure_project(cwd: str) -> tuple[tuple[str, str], dict]:
     """`(organization, project)` for this checkout, or a refusal.
 
-    Three sources, in order: the pair `specs.store.azure` declares; the organization and project
-    an Azure `origin` names; and, only when `origin` is not Azure (Boards beside GitHub code), the
-    defaults of `az devops configure`. Those belong to the machine, not to the repository: over an
-    Azure `origin` they would write to whichever organization the person configured last.
+    Three sources, in order: the pair `specs.store.azure` declares, alone; the organization and
+    project an Azure `origin` names, as long as no default of `az devops configure` contradicts
+    them (`_project_of_origin`); and, only when `origin` is not Azure (Boards beside GitHub code),
+    those defaults.
 
-    Never guesses. An Azure `origin` that names no project is a refusal, and missing defaults are a refusal naming the exact command that sets them,
-    because a wrong answer here does not fail — it reads and writes somebody else's board."""
+    Never guesses. An Azure `origin` that names no project is a refusal, and missing defaults are
+    a refusal naming the exact command that sets them, because a wrong answer here does not fail:
+    it reads and writes somebody else's board."""
     declared, refusal = store.declared_store(cwd)
     if refusal:
         return ("", ""), refusal
@@ -315,24 +412,17 @@ def resolve_azure_project(cwd: str) -> tuple[tuple[str, str], dict]:
     remote = _git(cwd, "remote", "get-url", "origin").strip()
     target = azure_target(remote)
     if target:
-        org, project = target[:2]
-    elif host_provider(remote_host(remote)) == "azure-boards":
+        return _project_of_origin(cwd, *target[:2])
+    if host_provider(remote_host(remote)) == "azure-boards":
         return ("", ""), {
             "code": "sp-az-no-project", "exit": 2, "missing": "organization and project",
             "message": f"origin ({remote}) is on Azure DevOps but names no organization and "
                        "project; declare `specs.store.azure.organization` and "
                        "`specs.store.azure.project`; no spec was read or written",
         }
-    else:
-        code, out, err = _az_run(cwd, "devops", "configure", "--list")
-        if code != 0:
-            return ("", ""), az_refusal("resolving the organization and project", code, out, err)
-        defaults = {}
-        for line in (out or "").splitlines():
-            key, sep, value = line.partition("=")
-            if sep:
-                defaults[key.strip().lower()] = value.strip()
-        org, project = defaults.get("organization", ""), defaults.get("project", "")
+    (org, project), refusal = _machine_defaults(cwd)
+    if refusal:
+        return ("", ""), refusal
     if not org or not project:
         missing = " and ".join(n for n, v in (("organization", org), ("project", project))
                                if not v)
@@ -342,31 +432,8 @@ def resolve_azure_project(cwd: str) -> tuple[tuple[str, str], dict]:
                        f"`az devops configure --defaults organization=https://dev.azure.com/"
                        f"<org> project=<project>`; no spec was read or written",
         }
-    # RESOLVED TO ITS NAME, never left as whatever `az devops configure` happens to hold.
-    # Measured (task 6.3): a human's default is legitimately a project GUID — `--project`
-    # routing accepts either — but `azure_query_wiql`'s `[System.TeamProject] = '<value>'`
-    # compares against the field's own text value, which is always the NAME; a GUID there
-    # answers `sp-az-api-error` ("not found in hierarchy") on every listing.
-    #
-    # CACHED, because this answer does not change. A project is renamed about as often as it
-    # is created, and the call to ask cost 0,5s of `az` startup on EVERY process — measured
-    # 2026-08-06 on a real organization, whose configured default is itself a GUID, which is exactly
-    # the case a local shape test cannot shortcut. The cache is keyed on the RAW default, so
-    # a human who runs `az devops configure --defaults project=…` is followed rather than
-    # ignored: a changed default is a different key and resolves again.
-    cached = azure_cache_read(org, project).get("projectName")
-    if cached:
-        return (org, cached), {}
-    code, out, err = _az_run(cwd, "devops", "project", "show", "--project", project,
-                             "--org", org, "--output", "json")
-    if code != 0:
-        return ("", ""), az_refusal("resolving the project's name", code, out, err)
-    try:
-        name = json.loads(out or "null").get("name") or project
-    except json.JSONDecodeError:
-        name = project
-    azure_cache_write(org, project, projectName=name)
-    return (org, name), {}
+    name, refusal = _project_name(cwd, org, project)
+    return ((org, name), {}) if not refusal else (("", ""), refusal)
 
 
 # The remedy every publication gate names. `--allow-no-subscriptions` because an Azure DevOps

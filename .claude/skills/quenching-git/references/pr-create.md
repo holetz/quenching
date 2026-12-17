@@ -126,7 +126,9 @@ Where the specs or their cards live on Azure Boards, both verbs first read those
 lands before a 401 leaves a branch with no record and no PR. Exit 2 `sp-az-unauthenticated` means
 nothing was published: stop and tell the person to run `az login --allow-no-subscriptions` in
 their own terminal (a sub-agent returns `STATE: blocked`, `NOTE: needs-human:` with that line),
-then retry the same call; never start or relay a device code yourself. **Done when:**
+then retry the same call; never start or relay a device code yourself. A payload with `boards`
+(`sp-az-destination-conflict`) means the code was published and no card was touched: show its message
+and let the person choose which `specs.store.azure` to declare; never choose for them. **Done when:**
 the PR exists, or the
 push/create failed and its error is reported verbatim.
 **Done when:** the provider-specific publication succeeded or its failure is reported.
