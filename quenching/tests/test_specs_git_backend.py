@@ -806,7 +806,8 @@ class PendingWrites(GitStoreFixture):
         real = GitBackend._git
 
         def spy(this, *argv, **kwargs):
-            calls.append(argv[0])
+            if this is backend:  # a portal thread left by another test fetches for its own
+                calls.append(argv[0])
             return real(this, *argv, **kwargs)
         with mock.patch.object(git_mod, "FETCH_TTL_S", 0), \
                 mock.patch.object(GitBackend, "_git", spy):

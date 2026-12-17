@@ -25,6 +25,14 @@
     return "Recusado: " + (r.message || r.code) + (r.remedy ? " — " + r.remedy : "");
   }
 
+  /* A store that writes spec by spec can stop in the middle: the levels before it are stored. */
+  function partial(r) {
+    const total = r.written + r.pending;
+    return "A gravação parou no meio: " + r.written + " de " + total + " níveis gravados, " +
+      (r.pending === 1 ? "falta 1" : "faltam " + r.pending) +
+      ". A ordem que você montou continua na lista acima; salve de novo para gravar o resto. ";
+  }
+
   /* The write pages say why they are off, instead of failing on the first click. */
   function readOnlyNotice(h, cfg) {
     return cfg && cfg.writable === false
@@ -72,16 +80,24 @@
       form);
   }
 
+  /* What ranks a spec: its level, else its criticality (`_rank_value` in specs/portal.py). */
+  function rankValue(priority) {
+    return String(priority.level || priority.criticality || "");
+  }
+
   async function reorder(route, ctx) {
     const { h, api, base } = ctx;
     const [cfg, data] = await Promise.all([request(base(), "config"), api("specs")]);
     const off = cfg.writable === false;
-    let rows = data.specs.filter((s) => s.rank != null).sort((a, b) => a.rank - b.rank)
-      .map((s) => ({ id: String(s.id), title: s.title }));
+    const open = data.specs.filter((s) => s.rank != null).sort((a, b) => a.rank - b.rank);
+    let rows = open.map((s) => ({ id: String(s.id), title: s.title }));
+    /* The priority each spec was read with: the server refuses the order when one is another now. */
+    let levels = Object.fromEntries(open.map((s) => [String(s.id), rankValue(s.priority || {})]));
     const orderOf = () => rows.map((r) => r.id).join(",");
     let saved = orderOf();
     const list = h("ol", { class: "wr-rank" });
     const notice = h("p", { class: "wr-notice", role: "status" });
+    const current = h("div", { class: "wr-current" });
     const save = h("button", { type: "button", class: "primary", disabled: true }, "Salvar ordem");
 
     /* `data-unsaved` keeps ui.js from redrawing over the moved rows. */
@@ -107,25 +123,64 @@
         if (target) target.focus();
       }
     }
-    save.addEventListener("click", async () => {
+    async function store() {
       save.disabled = true;
       notice.textContent = "Gravando a ordem…";
+      current.replaceChildren();
       const sent = rows.map((x) => x.id);
-      const r = await request(base(), "reorder", { order: sent });
+      const r = await request(base(), "reorder", { order: sent, levels });
+      if (r.levels) levels = { ...levels, ...r.levels };
       if (r.ok) saved = sent.join(",");
       mark();
       if (r.ok) {
         notice.textContent = r.written ? r.written + " spec(s) com nível novo. Use Enviar para publicar." : "A ordem já estava gravada.";
         return;
       }
-      notice.textContent = refusal(r);
-    });
+      if (r.code === "sp-reorder-changed") { showCurrent(r); return; }
+      notice.textContent = (r.pending ? partial(r) : "") + refusal(r);
+    }
+    save.addEventListener("click", store);
+
+    /* Writing over it is a button of its own: a repeated click on "Salvar ordem" is refused again. */
+    function showCurrent(r) {
+      const stored = new Set(r.current.map((s) => s.id));
+      const mine = new Set(rows.map((x) => x.id));
+      const added = r.current.filter((s) => !mine.has(s.id));
+      const shown = (value) => value || "sem prioridade";
+      const take = () => {
+        levels = Object.fromEntries(r.current.map((s) => [s.id, s.level]));
+        current.replaceChildren();
+      };
+      const over = h("button", { type: "button", class: "ghost", on: { click: () => {
+        take();
+        rows = rows.filter((x) => stored.has(x.id));
+        paint();
+        return store();
+      } } }, "Gravar a minha ordem no lugar da atual");
+      const drop = h("button", { type: "button", class: "ghost", on: { click: () => {
+        take();
+        rows = r.current.map((s) => ({ id: s.id, title: s.title }));
+        saved = orderOf();
+        paint();
+        notice.textContent = "A lista agora mostra a ordem gravada. Nada foi gravado por você.";
+      } } }, "Descartar a minha e usar a gravada");
+      current.replaceChildren(h("h3", {}, "O que mudou"),
+        h("ul", {}, r.changed.map((c) => h("li", {}, "#" + c.id + ": " +
+          (c.archived ? "foi arquivada e sai da sua ordem" : "era " + shown(c.read) + ", agora é " + shown(c.current)))),
+        added.map((s) => h("li", {}, "#" + s.id + ": entrou depois e não está na sua ordem"))),
+        h("h3", {}, "Ordem gravada agora"),
+        h("ol", {}, r.current.map((s) => h("li", {}, "#" + s.id + " " + s.title))),
+        h("div", { class: "wr-actions" }, over, drop));
+      notice.textContent = "Recusado: a prioridade de " + r.changed.map((c) => "#" + c.id).join(", ") +
+        " mudou depois que esta tela leu a ordem, e nada foi gravado. A ordem que você montou continua na lista acima. " +
+        "Compare com a ordem gravada, abaixo, e escolha qual fica.";
+    }
     paint();
     return h("section", { class: "view wr", "aria-label": "Reordenar" },
       h("h2", { class: "view-title" }, "Reordenar", h("span", { class: "meta" }, rows.length + " specs abertas")),
       readOnlyNotice(h, cfg),
       rows.length ? list : h("p", { class: "empty" }, "Nenhuma spec aberta no ranking."),
-      h("div", { class: "wr-actions" }, save), notice);
+      h("div", { class: "wr-actions" }, save), notice, current);
   }
 
   async function push(route, ctx) {

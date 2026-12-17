@@ -293,6 +293,10 @@ class SyncedBackend(SpecBackend):
                 if phase is None or e["descriptor"].get("phase") == phase]
         return sorted(rows, key=lambda r: (PHASES.index(r["phase"]), r["id"]))
 
+    def relist(self) -> None:
+        """The revisions compared now, whatever the period says: only what moved is refetched."""
+        self.reconcile()
+
     def read_spec(self, spec_id: str | int) -> tuple[dict | None, dict]:
         try:
             item_id = int(spec_id)
