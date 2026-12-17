@@ -362,7 +362,7 @@ class Migrate(unittest.TestCase):
         skill = "---\nname: bi-{0}\ndescription: Run {0} now.\nallowed-tools: Read\n---\n"
         for flow in ("alfa", "beta", "gama"):
             self.write(f".agents/skills/bi-{flow}/SKILL.md", skill.format(flow) + "Body.\n")
-        self.write("docs/a b.md", "# Doc\n")
+        self.write("wiki/a b.md", "# Doc\n")
         self.write(".agents/references/note.md", "# Note\n")
         self.write(".agents/skills/bi-alfa/references/b.md", "# B\n")
         self.write(".agents/skills/bi-alfa/img.png", "png")
@@ -376,8 +376,8 @@ class Migrate(unittest.TestCase):
             ("[![i](img.png)](../bi-beta/SKILL.md)", "[![i](alfa/img.png)](beta.md)"),
             ("[k](../bi-beta/)", "[k](beta.md)"),
             ("[k](../../references/note.md 'T')", "[k](../../../references/note.md 'T')"),
-            ("[k](<../../../docs/a b.md>)", "[k](<../../../../docs/a b.md>)"),
-            ("[k](../../../docs/a%20b.md?x=1#s)", "[k](../../../../docs/a%20b.md?x=1#s)"),
+            ("[k](<../../../wiki/a b.md>)", "[k](<../../../../wiki/a b.md>)"),
+            ("[k](../../../wiki/a%20b.md?x=1#s)", "[k](../../../../wiki/a%20b.md?x=1#s)"),
             ("[ref]: references/b.md", "[ref]: alfa/references/b.md"),
         ),
         ".agents/skills/bi-alfa/references/a.md": (
@@ -391,9 +391,9 @@ class Migrate(unittest.TestCase):
         ),
         "README.md": (
             ("[k](.agents/skills/bi-alfa/SKILL.md#s)", "[k](.agents/skills/bi/references/alfa.md#s)"),
-            ("[k](docs/a%20b.md)", "[k](docs/a%20b.md)"),
+            ("[k](wiki/a%20b.md)", "[k](wiki/a%20b.md)"),
         ),
-        "docs/guide.md": (
+        "wiki/guide.md": (
             ("[k](../.agents/skills/bi-alfa/references/b.md)",
              "[k](../.agents/skills/bi/references/alfa/references/b.md)"),
         ),
