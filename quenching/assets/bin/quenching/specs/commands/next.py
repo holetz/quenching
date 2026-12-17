@@ -34,8 +34,8 @@ from quenching.specs.parse.epics import (derive_composition, has_links, parse_it
                                          task_after_problems)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
 from quenching.specs.parse.sections import ready_report
-from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_tasks_error, operational_entries,
-                                         task_progress)
+from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
+                                         operational_entries, spec_progress)
 from quenching.specs.schema import load_schema
 
 
@@ -53,13 +53,16 @@ def _composition_row(i: dict) -> dict:
 STALE_DAYS = 90
 
 
-def _state(tasks: dict, ready: bool, branch: dict, age: int) -> str | None:
+def _state(tasks: dict, ready: bool, branch: dict, age: int, malformed: int = 0) -> str | None:
     """The one thing worth saying about this spec beyond its stage — in the sweep's own
     vocabulary where a `sp-*` code covers it, and as the branch fact where none does.
 
     Ordered as `spec-driven.md` §The spec table declares the column: a blocked task or a
     finished checklist outranks where the work is sitting, because they are what a human
-    acts on. `None` is a not-yet, never a defect."""
+    acts on. A malformed line comes first: `next` refuses the spec until it is fixed. `None` is
+    a not-yet, never a defect."""
+    if malformed:
+        return "sp-task-malformed"
     if tasks["blocked"]:
         return "sp-spec-blocked"
     if tasks["total"] and tasks["checked"] == tasks["total"]:
@@ -151,7 +154,7 @@ def _candidate(backend: SpecBackend, s: dict, schema: dict, heads: set[str],
         # the ranking, and `unreadable` says why it ranks as an empty one.
         info = derive_info(s, "")
     fm, sections, tasks = info["frontmatter"], info["sections"], info["tasks"]
-    checked, blocked, total = task_progress(tasks)
+    checked, blocked, total = spec_progress(info)
     stage = derive_stage(s, sections, fm, tasks, schema)
     ready = ready_report({"sections": sections}, schema)
     prank, pwhy = _priority_rank(fm.get("priority"))
@@ -166,6 +169,7 @@ def _candidate(backend: SpecBackend, s: dict, schema: dict, heads: set[str],
     # way round — its ref cannot go, so nothing would ever stop it counting.
     on_it = live and work == current
     branch_rank = 0 if on_it else (2 if live else 1)
+    malformed = malformed_field(info)
     tasks = {"checked": checked, "blocked": blocked, "total": total}
     branch = {"work": work, "live": live, "current": on_it}
     age = _days_since(info["date"])
@@ -173,7 +177,7 @@ def _candidate(backend: SpecBackend, s: dict, schema: dict, heads: set[str],
         "id": s["id"], "folder": s.get("folder", s.get("phase", "")),
         "date": info["date"],
         "title": title, "stage": stage,
-        "tasks": tasks,
+        "tasks": tasks, **malformed,
         "progress": round(progress, 3),
         "readyGateMet": ready["ok"],
         "approved": fm.get("approved") or None,
@@ -182,7 +186,7 @@ def _candidate(backend: SpecBackend, s: dict, schema: dict, heads: set[str],
         # cannot disagree about which records a spec carries.
         "records": spec_records(fm),
         "ageDays": age,
-        "state": _state(tasks, ready["ok"], branch, age),
+        "state": _state(tasks, ready["ok"], branch, age, len(info["malformed"])),
         "unreadable": unreadable,
         "branch": branch,
         "path": display_locator(s["path"], root),
@@ -195,7 +199,15 @@ def _candidate(backend: SpecBackend, s: dict, schema: dict, heads: set[str],
 
 
 def _rank_reason(c: dict) -> str:
-    """Why this candidate sits where it does — the ONE dominant factor, not a formula."""
+    """Why this candidate sits where it does — the ONE dominant factor, not a formula — after the
+    malformed lines that make `next` refuse it, when there are any."""
+    if bad := c.get("malformedTasks"):
+        return (f"sp-task-malformed — {len(bad)} line(s) of ## Tasks not read as tasks; "
+                f"{_dominant(c)}")
+    return _dominant(c)
+
+
+def _dominant(c: dict) -> str:
     t = c["tasks"]
     if c["branch"]["current"]:
         return f"you are on this branch ({c['branch']['work']})"

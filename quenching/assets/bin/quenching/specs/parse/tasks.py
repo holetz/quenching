@@ -533,3 +533,21 @@ def task_progress(tasks: list[dict]) -> tuple[int, int, int]:
     return (sum(1 for t in tasks if t["checked"]),
             sum(1 for t in tasks if t["blocked"]),
             len(tasks))
+
+
+def spec_progress(info: dict) -> tuple[int, int, int]:
+    """`task_progress` of a whole spec: each malformed line counts in the total as not done, so no
+    reader of the count calls the spec complete over it."""
+    checked, blocked, total = task_progress(info.get("tasks") or [])
+    return checked, blocked, total + len(info.get("malformed") or [])
+
+
+def malformed_lines(info: dict) -> list[str]:
+    """One reason per malformed task line of an open spec, naming the line."""
+    return [f"sp-task-malformed: line {t['line']} `{t['text']}` is not read as a task"
+            for t in info.get("malformed") or []]
+
+
+def malformed_field(info: dict) -> dict:
+    """`{"malformedTasks": [...]}` for a payload, or `{}` when there is none to name."""
+    return {"malformedTasks": info["malformed"]} if info.get("malformed") else {}

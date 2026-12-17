@@ -470,7 +470,8 @@ def _spec_vs_head(spec: str, head: str, *, by_name: bool = True,
 
 def _spec_body(spec: str) -> str:
     """The default PR body of a spec: the non-empty `Problem`, `Proposal`, `Impact` and `Validation`
-    sections under their headings, then a `Tasks` count. Empty string when the spec has none."""
+    sections under their headings, then a `Tasks` count. A malformed task line of an open
+    spec counts as not done and is named. Empty string when the spec has none."""
     from quenching.specs.parse.sections import parse_sections
     backend, err = open_backend(find_repo_root(os.getcwd()))
     info, err2 = (None, err) if err else read_one(backend, spec, _Quiet())
@@ -483,9 +484,14 @@ def _spec_body(spec: str) -> str:
         if entry and entry.get("filled"):
             parts.append(f"## {heading}\n\n{entry['body'].strip()}")
     tasks = info.get("tasks") or []
-    if tasks:
+    unread = info.get("malformed") or []
+    if tasks or unread:
         done = sum(1 for t in tasks if isinstance(t, dict) and t.get("checked"))
-        parts.append(f"## Tasks\n\n{done}/{len(tasks)} tasks checked.")
+        count = f"## Tasks\n\n{done}/{len(tasks) + len(unread)} tasks checked."
+        if unread:
+            count += " Not read as tasks, so not done:\n\n" + "\n".join(
+                f"- line {t['line']}: `{t['text']}`" for t in unread)
+        parts.append(count)
     return "\n\n".join(parts)
 
 

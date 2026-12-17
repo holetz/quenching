@@ -21,7 +21,7 @@ from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.iterations import (CURRENT, current_iterations, iteration_state,
                                         milestone_state, spec_plan)
 from quenching.specs.parse import derive_info
-from quenching.specs.parse.tasks import task_progress
+from quenching.specs.parse.tasks import malformed_field, spec_progress
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_key,
                                           strip_frontmatter_keys)
 
@@ -131,12 +131,13 @@ def _committed(root: str, field: str, ident: str, cfg: dict, out: Emitter,
         info = batch.get(str(s["id"])) or derive_info(s, "")
         if (info["frontmatter"].get(field) or None) != ident:
             continue
-        checked, blocked, total = task_progress(info["tasks"])
+        checked, blocked, total = spec_progress(info)
         plan = spec_plan(info, cfg)
         rows.append({"id": s["id"], "title": info["frontmatter"].get("title", ""),
                      "phase": s["phase"], "path": display_locator(s["path"], root),
                      "stage": info["stage"],
                      "tasks": {"checked": checked, "blocked": blocked, "total": total},
+                     **malformed_field(info),
                      "team": spec_scope(info, cfg)["team"],
                      "iteration": plan["iteration"], "milestone": plan["milestone"]})
     return rows, None
@@ -171,7 +172,9 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
         print(_line(field, item))
         for r in rows:
             print(f"  {r['id']}  {r['title'][:50]}  [{r['phase']} · {r['stage']}]  "
-                  f"{r['tasks']['checked']}/{r['tasks']['total']}")
+                  f"{r['tasks']['checked']}/{r['tasks']['total']}"
+                  + (f" · {len(r['malformedTasks'])} malformed (sp-task-malformed)"
+                     if r.get("malformedTasks") else ""))
         if not rows:
             print(f"  no spec names {field} {ident}")
         return 0

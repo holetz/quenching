@@ -27,7 +27,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse import board_state_of, declared_tags, derive_labels, reconcile_label_set
 from quenching.specs.parse.epics import presentation_level
 from quenching.specs.parse.records import spec_item  # noqa: F401  (the card tests and callers read it here)
-from quenching.specs.parse.tasks import task_progress
+from quenching.specs.parse.tasks import spec_progress
 from quenching.specs.parse.text import strip_comments
 
 
@@ -82,11 +82,12 @@ def lifecycle_key(info: dict, members: list[dict] | None = None) -> tuple:
 
 
 def card_state(info: dict, members: list[dict] | None = None) -> dict:
-    checked, _, total = task_progress(info.get("tasks") or [])
+    checked, _, total = spec_progress(info)
     fm = info.get("frontmatter") or {}
     rows = list(members or [])
     return {"id": info.get("id"), "title": str(fm.get("title") or ""),
             "summary": summary_of(info), "checked": checked, "total": total,
+            "malformed": len(info.get("malformed") or []),
             "phase": info["phase"], "stage": info.get("stage") or "",
             "board": board_state_of(info, rows), "closed": info["phase"] == "archive",
             "labels": reconcile_label_set(_tags(info), derive_labels(info)),
@@ -115,6 +116,8 @@ def render_card_body(state: dict, link: str | None, link_text: str, fmt: str = "
     A composite adds its presentation level and one line per member: the board reads the
     level through the label, and the human reads the membership here."""
     progress = f"Tasks {state['checked']}/{state['total']}" if state["total"] else "Tasks 0/0"
+    if state.get("malformed"):
+        progress += f" ({state['malformed']} malformed, sp-task-malformed)"
     members = state.get("members") or []
     level = str(state.get("level") or "story")
     if members:

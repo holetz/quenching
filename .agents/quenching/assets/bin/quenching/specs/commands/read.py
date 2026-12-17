@@ -28,7 +28,8 @@ from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS
-from quenching.specs.parse.tasks import malformed_tasks, task_progress
+from quenching.specs.parse.tasks import (malformed_field, malformed_lines, malformed_tasks,
+                                         spec_progress)
 from quenching.specs.schema import canonical_headings, load_schema
 
 
@@ -199,7 +200,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             info, unreadable = derive_info(s, ""), (rerr or {}).get("code")
         else:
             unreadable = None
-        checked, blocked, task_total = task_progress(info["tasks"])
+        checked, blocked, task_total = spec_progress(info)
         rows.append({
             "id": s["id"], "phase": s["phase"], "folder": s["folder"],
             "legacy": s["legacy"], "date": info["date"],
@@ -213,6 +214,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "records": spec_records(info["frontmatter"]),
             "unreadable": unreadable,
             "tasks": {"checked": checked, "blocked": blocked, "total": task_total},
+            **malformed_field(info),
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
             **scope_row(spec_scope(info, cfg)),
@@ -238,6 +240,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             prog = (f"  {r['tasks']['checked']}/{r['tasks']['total']}"
                     if r["tasks"]["total"] else "")
             blk = f" · {r['tasks']['blocked']} blocked" if r["tasks"]["blocked"] else ""
+            if r.get("malformedTasks"):
+                blk += f" · {len(r['malformedTasks'])} malformed (sp-task-malformed)"
             oc = f" · {r['outcome']}" if r["outcome"] else ""
             un = f" · {r['unreadable']} (nothing derived)" if r["unreadable"] else ""
             team = f" · {r['team']}" if r["team"] else ""
@@ -312,7 +316,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         members_state, unreadable = read_members(backend, ids, root)
         comp = composition_view(info, derive_composition(
             info, members_state, pr_states(members_state, root), unreadable))
-    checked, blocked, total = task_progress(info["tasks"])
+    checked, blocked, total = spec_progress(info)
     dest = _next_phase(info["phase"])
     gates = gate_report(info, dest) if dest else None
     # `gate_report` measures SECTIONS — the entry gate of the destination folder — and `promote`
@@ -424,6 +428,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
             print(f"    {g['title'] or '(no group)'}: {g['done']}/{g['total']} done")
         for b in comp["blocked"]:
             print(f"    [{b['status']}] {b['label']} spec {b['spec']}: {'; '.join(b['reasons'])}")
+    for line in malformed_lines(info):
+        print(f"  {line}")
     for s in sections:
         mark = {"filled": "✓", "empty": "!", "absent": "·"}[s["state"]]
         print(f"    {mark} ## {s['heading']}")
