@@ -668,6 +668,14 @@ class Events(CentralCase):
             conn.sendall(f"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
             self.assertIn(b" 401 ", conn.recv(4096))
 
+    def test_a_page_that_left_before_the_answer_is_not_an_error(self):
+        for where in ("end_headers", "wfile.write"):
+            with self.subTest(where):
+                request = mock.MagicMock(headers={}, path="/api/events", close_connection=False)
+                request.configure_mock(**{f"{where}.side_effect": BrokenPipeError})
+                portal_mod.respond(request, "GET", lambda *_: (404, {}, b"{}"), "cq")
+                self.assertTrue(request.close_connection)
+
     def test_a_closed_stream_gives_its_thread_back_before_the_next_keepalive(self):
         for portal in self.central.portals.values():
             portal.change_token = lambda: "sig"

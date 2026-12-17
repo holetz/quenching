@@ -1048,13 +1048,16 @@ def respond(request, method: str, handle, command: str) -> None:
             status, headers, payload = _json(*portal_runtime.failure(exc, command))
     if urlsplit(request.path).path.startswith(("/api/", "/p/")) and portal_runtime.changed():
         headers = {**headers, portal_runtime.HEADER: command}
-    request.send_response(status)
-    for k, v in headers.items():
-        request.send_header(k, v)
-    request.send_header("Content-Length", str(len(payload)))
-    request.end_headers()
-    if method != "HEAD":
-        request.wfile.write(payload)
+    try:
+        request.send_response(status)
+        for k, v in headers.items():
+            request.send_header(k, v)
+        request.send_header("Content-Length", str(len(payload)))
+        request.end_headers()
+        if method != "HEAD":
+            request.wfile.write(payload)
+    except ConnectionError:
+        request.close_connection = True  # the page left before the answer: nobody is there to read it
 
 
 def is_loopback(host: str) -> bool:
