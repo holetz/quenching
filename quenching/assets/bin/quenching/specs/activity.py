@@ -74,8 +74,8 @@ def _sections(text: str | None) -> dict[str, str]:
     if not text:
         return {}
     from quenching.specs.parse.sections import parse_sections
-    from quenching.specs.parse.text import body_after_frontmatter
-    return {h: s["body"].strip() for h, s in
+    from quenching.specs.parse.text import body_after_frontmatter, section_text
+    return {h: section_text(h, s["body"]) for h, s in
             parse_sections(body_after_frontmatter(text), compute_filled=False).items()}
 
 

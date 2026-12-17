@@ -49,7 +49,7 @@ for deployment; this verb installs the tool surface. It never invokes a model, n
 | `.codex/config.toml` | Codex MCP registration, the `[mcp_servers.quenching]` table | target; the table merged when the `codex` harness is selected, every other table left as it is |
 | `opencode.json` | OpenCode MCP registration, subagent depth, sibling directories and shell grants | target; the `quenching` entry, `experimental.subagent_depth`, the `external_directory` allows and the `permission.bash` allows merged when the `opencode` harness is selected |
 | `CLAUDE.md` | legacy pointer to `AGENTS.md` | never created; removed only by `--prune-legacy` |
-| `.claude/commands/`, `.claude/references/` | legacy layout | refused; run `cq components migrate` first |
+| `.claude/commands/`, `.claude/references/` | legacy layout | refused; the refusal prints the `cq components migrate` lines to run first |
 
 `AGENTS.md` is read natively by Claude Code 2.1.277+ when no `CLAUDE.md`/`CLAUDE.local.md` exists
 in the working directory or above it (§Surface translation below). Claude
@@ -591,6 +591,16 @@ source sits in `.agents/skills` beside the target's own; a stale `.generated-fil
 one is ignored, never reported.
 
 #### Migration and conformance
+
+**A refusal prints its way out in text too.** The text of a `cq deploy`, `cq components migrate` or
+`cq doctor` refusal carries the `remedy` of its `--json` and the files that remedy names. A command in
+it is whole (the running Python and `cq`, the absolute target), because before the first deploy the
+target has no `cq` and none is on PATH. `migrate` moves only what git tracks, so the remedy for the
+legacy layout first stages each untracked file by name, never a folder. It never stages a file git
+ignores, which may hold a secret: it names each one and leaves the choice to the person. It also names
+what the migration leaves in place. A printed command that carries a path, a branch or a name is built
+by `shell_line` (`common/output.py`), never with a hand-written quote. The
+proof runs each printed line in a refused repository (`quenching/tests/test_deploy_remedies.py`).
 
 `cq components migrate --target <repo> [--write] --json` plans the move from the legacy layout and
 applies it with `git mv`/`git rm`, preserving history: `.claude/commands/<a>/<b>.md` becomes

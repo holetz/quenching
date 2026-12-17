@@ -10,7 +10,7 @@
   const HELD_MS = 5000;
 
   const state = { base: "", project: "", projects: [], recent: [], specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
-    conn: "init", cleanups: [], turn: 0, held: null };
+    signature: null, conn: "init", cleanups: [], turn: 0, held: null };
   const main = document.getElementById("main");
 
   function h(tag, attrs, ...kids) {
@@ -79,15 +79,16 @@
      Recording the use is the switcher's (switcher.js), which listens for `quenching:project`. */
   function switchProject(name) {
     const p = state.projects.find((x) => x.name === name);
-    if (!p || p.name === state.project) return false;
+    if (!p || p.name === state.project || !mayLeave()) return false;
     state.base = p.prefix; state.project = p.name;
-    state.specs = state.human = state.epics = null;
+    state.specs = state.human = state.epics = state.signature = null;
     document.getElementById("project-name").textContent = p.name;
     paintHumanCount(0);
     const url = new URL(location.href);
     url.searchParams.set("p", p.name);
     url.hash = "#/board";
     history.replaceState(null, "", url);
+    here = url.hash;
     loadHuman().catch(() => {});
     render();
     window.dispatchEvent(new CustomEvent("quenching:project", { detail: { name: p.name } }));
@@ -98,6 +99,7 @@
   async function loadSpecs() {
     const r = await api("specs");
     state.specs = r.specs;
+    state.signature = r.signature || null;
     state.stages = r.stages && r.stages.length ? r.stages : STAGES_FALLBACK;
   }
   /* Heat marks what waits for the human: the counter burns only when it is above zero. */
@@ -360,6 +362,27 @@
     return [...main.querySelectorAll("input, textarea, select")].some((el) => el === document.activeElement ||
       (el.type === "checkbox" ? el.checked !== el.defaultChecked : el.value !== cleanValue(el)));
   }
+  /* Typed text nothing stored yet, or a moved order: what leaving would lose. A field only focused, a
+     choice in a list and a search are not. `data-sent` is text already sent that stays on the screen. */
+  function unsaved() {
+    if (main.querySelector("[data-unsaved]")) return true;
+    return [...main.querySelectorAll("input, textarea")].some((el) => (el.tagName === "TEXTAREA" || el.type === "text") &&
+      el.value !== cleanValue(el) && el.value !== el.dataset.sent);
+  }
+  function mayLeave() {
+    return !unsaved() || window.confirm("Há texto que você não gravou nesta tela. Se sair agora, ele se perde. Sair mesmo assim?");
+  }
+  let here = location.hash; /* the address of the screen on display: staying puts it back */
+  function navigate() {
+    if (location.hash !== here && !mayLeave()) {
+      const url = new URL(location.href);
+      url.hash = here;
+      history.replaceState(null, "", url);
+      return;
+    }
+    here = location.hash;
+    render();
+  }
   /* An automatic redraw waits for the edit to be saved, erased or left; `render` is the human's own move. */
   function redraw() {
     clearTimeout(state.held);
@@ -378,9 +401,15 @@
     if (typeof EventSource === "undefined") { fallback(); return; }
     /* The central server's one stream, for every project: only the open project's change refreshes. */
     const es = new EventSource("/api/events");
-    es.addEventListener("hello", () => {
+    es.addEventListener("hello", (ev) => {
       setConn("live");
-      if (!timer) return;
+      if (!timer) {
+        /* What changed between this page's read and the stream's start sends no event. */
+        let now = null;
+        try { now = JSON.parse(ev.data).projects[state.project]; } catch (e) { /* no signature to compare */ }
+        if (now && state.signature && JSON.stringify(now) !== JSON.stringify(state.signature)) refresh();
+        return;
+      }
       clearInterval(timer);
       timer = null;
       refresh(); /* what changed while the stream was down sent no event */
@@ -396,7 +425,13 @@
   window.QUI = { projects: () => state.projects, recent: () => state.recent, current: () => state.project,
     reloadProjects: loadProjects, switchProject };
 
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", navigate);
+  /* Reload and close: the browser asks in its own words. */
+  window.addEventListener("beforeunload", (e) => {
+    if (!unsaved()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
   /* "?" opens the guide at the current screen's section, except while typing in a field. */
   window.addEventListener("keydown", (e) => {
     const t = e.target;

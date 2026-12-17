@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,16 @@ class SurfaceVersion(unittest.TestCase):
         self.assertIn("8.3.0", out["additionalContext"])
         self.assertIn("8.5.0", out["additionalContext"])
         self.assertIn("origin/main", out["additionalContext"])
+
+    def test_the_printed_commands_never_run_what_the_branch_name_holds(self):
+        self.local("8.3.0")
+        branch = "x$(id)`id`;id"
+        self.git(self.tree, "update-ref", f"refs/remotes/origin/{branch}", "HEAD")
+        self.write(self.tree, ".agents/quenching.json",
+                   json.dumps({"shared": {"git": {"integrationBranch": branch}}}))
+        text = run(self.tree)["hookSpecificOutput"]["additionalContext"]
+        word = shlex.quote(f"origin/{branch}")
+        self.assertIn(f"`git merge {word}` or `git rebase {word}`", text)
 
     def test_equal_versions_are_silent(self):
         self.assertEqual({}, run(self.tree))

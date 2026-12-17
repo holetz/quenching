@@ -13,6 +13,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common import access, doctor
+from quenching.common.output import shell_line
 
 CQ = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
 
@@ -86,9 +87,15 @@ class DeclarationsTest(unittest.TestCase):
         os.makedirs(os.path.join(self.tmp, "proj.worktrees"))
         os.makedirs(os.path.join(self.tmp, "proj-slot-2"))
         invocation = access.copilot_invocation(self.repo)
-        self.assertIn('--add-dir "' + os.path.join(self.tmp, "proj-slot-1") + '"', invocation)
-        self.assertIn('--add-dir "' + os.path.join(self.tmp, "proj.worktrees") + '"', invocation)
-        self.assertNotIn('"' + self.tmp + '"', invocation)
+        self.assertIn(shell_line(["--add-dir", os.path.join(self.tmp, "proj-slot-1")]), invocation)
+        self.assertIn(shell_line(["--add-dir", os.path.join(self.tmp, "proj.worktrees")]), invocation)
+        self.assertNotIn(shell_line(["--add-dir", self.tmp]) + " ", invocation + " ")
+
+    def test_copilot_invocation_never_runs_what_a_directory_name_holds(self):
+        sibling = os.path.join(self.tmp, "proj-slot-$(touch P)`touch P`")
+        os.makedirs(sibling)
+        self.assertEqual(shell_line(["copilot", "--add-dir", sibling]),
+                         access.copilot_invocation(self.repo))
 
 
 class ReportTest(unittest.TestCase):

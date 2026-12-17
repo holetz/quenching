@@ -78,6 +78,7 @@ from quenching.specs.parse.epics import (derive_epic, parse_items, presentation_
 from quenching.specs.parse.fields import set_frontmatter_record
 from quenching.specs.parse.records import record_of, spec_records, unreadable_reason
 from quenching.specs.parse.sections import ready_report, section_state, section_version
+from quenching.specs.parse.text import section_text
 from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
 from quenching.specs.portal_settings import settings_payload, write_payload
@@ -373,6 +374,8 @@ class Portal:
                 if name is not None and name not in CONTRACTS:
                     return _error(400, "sp-portal-unknown-contract",
                                   f"unknown contract: {name}; known: {', '.join(CONTRACTS)}")
+                if not name:  # what the page compares with the stream's; no part of `management/v1`
+                    obj["signature"] = snap["signature"]
                 return _validated(headers, envelope(obj, "specList", name) if name else obj)
             if route.startswith("specs/"):
                 return self._detail(snap, route.split("/", 1)[1])
@@ -444,7 +447,10 @@ class Portal:
         when the backend keeps no signature or cannot be opened."""
         with self.lock:
             backend, err = open_backend(self.root)
-            return None if err else self._signature(backend)
+            signature = None if err else self._signature(backend)
+            if self._cache and signature is not None and self._cache["signature"] != signature:
+                self._cache["at"] = 0.0  # the page is about to be told: its read must not be older
+            return signature
 
     def warm(self) -> bool:
         """Open the index now, so the next read is a cache hit: `_snapshot(False)` costs one
@@ -810,7 +816,7 @@ class Portal:
             "name": title, "title": title, "verification": None,
             "subject": data.get("subject") or None, "type": data.get("type") or None,
             "tags": ",".join(tags) if isinstance(tags, list) else None,
-            "complexity": data.get("complexity") or None}, f"## Problem\n\n{problem}\n")
+            "complexity": data.get("complexity") or None}, f"## Problem\n\n{section_text('Problem', data['problem'])}\n")
 
     def _section(self, data: dict):
         spec, heading = str(data.get("spec", "")).strip(), self._text(data, "heading")
@@ -827,7 +833,8 @@ class Portal:
                           "`version` is a string and goes with one `heading`")
         return self._verb(cmd_section, {"spec": spec, "heading": heading, "moment": None,
                                         "write": True, "scope": None, "fold": None,
-                                        "expect": version}, body + "\n")
+                                        "expect": version},
+                          section_text(heading, data["body"]) + "\n")
 
     def _discovery(self, data: dict):
         spec, text = str(data.get("spec", "")).strip(), self._text(data, "text")
