@@ -1,0 +1,188 @@
+"""A refusal's printed remedy is run as printed, in the repository that was refused.
+
+Every target is disposable, with its own HOME and no remote; the person's command must survive."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+CQ = ROOT / "quenching/assets/bin/cq"
+BODY = "Rode os testes da pessoa.\n"
+COMMAND = f"---\ndescription: Testar.\n---\n{BODY}"
+
+
+@unittest.skipIf(os.name == "nt", "the printed lines are pasted into a POSIX shell here")
+class Remedies(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = pathlib.Path(tmp.name)
+        (self.base / "home").mkdir()
+        self.env = {"HOME": str(self.base / "home"), "PATH": os.environ["PATH"],
+                    "GIT_CONFIG_NOSYSTEM": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+        self.target = self.base / "meu repo"
+        self.target.mkdir()
+        self.git("init", "-q")
+        self.git("config", "user.name", "T")
+        self.git("config", "user.email", "t@example.invalid")
+
+    def run_in(self, argv, cwd=None, **kwargs):
+        return subprocess.run(argv, cwd=cwd or self.target, env=self.env, capture_output=True,
+                              text=True, **kwargs)
+
+    def git(self, *argv):
+        done = self.run_in(["git", *argv])
+        self.assertEqual(0, done.returncode, done.stderr)
+
+    def write(self, rel, text=COMMAND):
+        path = self.target / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def deploy(self, *argv, cq=CQ):
+        return self.run_in([sys.executable, str(cq), "deploy", "--target", str(self.target), *argv])
+
+    def refused(self, *argv, cq=CQ):
+        done = self.deploy("--write", *argv, cq=cq)
+        self.assertEqual(2, done.returncode, done.stdout + done.stderr)
+        self.assertIn("\nremedy: ", done.stderr)
+        return done.stderr
+
+    def follow(self, text):
+        """Paste the printed commands, from a directory that is not the target."""
+        steps = [line for line in text.splitlines() if line.startswith("  ")]
+        self.assertTrue(steps, text)
+        done = self.run_in(["sh", "-ec", "\n".join(steps)], cwd=self.base)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+
+    def installed(self, *skills):
+        done = self.deploy("--write")
+        self.assertEqual(0, done.returncode, done.stderr)
+        for skill in skills:
+            for root in (".agents/skills", ".claude/skills"):
+                text = (self.target / root / skill / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn(BODY, text)
+
+    def test_a_tracked_command(self):
+        self.write(".claude/commands/testar.md")
+        self.write(".claude/commands/banco/criar.md")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "c")
+        text = self.refused()
+        self.assertNotIn(" add ", text)
+        self.follow(text)
+        self.installed("testar", "banco-criar")
+
+    def test_an_untracked_command(self):
+        self.write(".claude/commands/testar.md")
+        self.write(".claude/references/nota.md", "nota\n")
+        self.follow(self.refused())
+        self.installed("testar")
+        self.assertTrue((self.target / ".agents/references/nota.md").is_file())
+
+    def test_a_command_git_ignores(self):
+        self.write(".gitignore", ".claude/\n")
+        self.write(".claude/commands/testar.md")
+        text = self.refused()
+        self.assertIn("the ones git ignores included", text)
+        self.follow(text)
+        self.installed("testar")
+
+    def test_a_folder_that_is_no_repository(self):
+        subprocess.run(["rm", "-rf", str(self.target / ".git")], check=True)
+        self.write(".claude/commands/testar.md")
+        self.follow(self.refused())
+        self.installed("testar")
+
+    def test_a_command_added_after_the_install_is_migrated_by_the_installed_copy(self):
+        self.installed()
+        self.write(".claude/commands/testar.md")
+        self.follow(self.refused(cq=self.target / ".agents/quenching/bin/cq"))
+        self.installed("testar")
+
+    def test_what_the_migration_leaves_is_named_first(self):
+        self.write(".claude/commands/testar.md")
+        self.write(".claude/commands/opsx/propor.md")
+        self.write(".claude/commands/rodar.sh", "echo\n")
+        text = self.refused()
+        self.assertIn("  .claude/commands/opsx/propor.md\n  .claude/commands/rodar.sh\n", text)
+        self.assertNotIn("migrate --target", text)
+        self.write("guardado/propor.md")
+        (self.target / ".claude/commands/opsx/propor.md").unlink()
+        (self.target / ".claude/commands/rodar.sh").rename(self.target / "rodar.sh")
+        self.follow(self.refused())
+        # The folder `opsx/` is empty and still there: the next refusal says so.
+        if (self.target / ".claude/commands").exists():
+            self.assertIn("delete the empty folder", self.refused())
+            (self.target / ".claude/commands/opsx").rmdir()
+            (self.target / ".claude/commands").rmdir()
+        self.installed("testar")
+
+    def test_a_conflict_is_named_by_the_deploy_and_by_the_migration(self):
+        self.write(".claude/commands/testar.md")
+        self.write("CLAUDE.md", "# Meu\n")
+        self.write("AGENTS.md", "# Outro\n")
+        self.git("add", "-A")
+        pair = "AGENTS.md vs CLAUDE.md — both carry their own instructions"
+        self.assertIn(pair, self.refused())
+        done = self.run_in([sys.executable, str(CQ), "components", "migrate", "--target",
+                            str(self.target), "--write"])
+        self.assertEqual(2, done.returncode)
+        self.assertIn(pair, done.stderr)
+        self.assertIn("\nremedy: settle each pair", done.stderr)
+        (self.target / "AGENTS.md").write_text("# Outro\n# Meu\n", encoding="utf-8")
+        self.git("rm", "-qf", "CLAUDE.md")
+        self.follow(self.refused())
+        self.installed("testar")
+
+    def test_the_other_deploy_refusals_name_the_files_and_the_way_out(self):
+        self.assertIn("comma list of: specs, ", self.refused("--modules", "nada"))
+        skill = ".agents/skills/quenching-specs/SKILL.md"
+        self.write(skill, "minha\n")
+        self.assertIn(f"  {skill} — exists but no deploy manifest owns it\n", self.refused())
+        (self.target / skill).rename(self.target / "minha.md")
+        self.installed()
+        with (self.target / skill).open("a", encoding="utf-8") as handle:
+            handle.write("editada\n")
+        self.assertIn(f"  {skill}\nremedy: move each edit", self.refused())
+        self.assertEqual(0, self.deploy("--write", "--force").returncode)
+
+    def test_the_json_refusal_carries_the_same_remedy(self):
+        self.write(".claude/commands/testar.md")
+        payload = json.loads(self.deploy("--write", "--json").stdout)
+        self.assertEqual("ct-deploy-legacy", payload["code"])
+        self.assertIn(payload["remedy"], self.refused())
+
+    def test_doctor_without_zensical_prints_the_remedy(self):
+        self.installed()
+        bare = self.base / "bin"
+        bare.mkdir()
+        (bare / "git").symlink_to(subprocess.run(["which", "git"], capture_output=True, text=True,
+                                                 check=True).stdout.strip())
+        self.env["PATH"] = str(bare)
+        done = self.run_in([sys.executable, ".agents/quenching/bin/cq", "doctor"])
+        self.assertEqual(2, done.returncode, done.stdout)
+        self.assertIn("`zensical` is not on PATH\nremedy: install `zensical`", done.stderr)
+
+    def test_a_module_that_is_not_installed_is_added_by_the_printed_command(self):
+        self.installed()
+        local = [sys.executable, ".agents/quenching/bin/cq", "--root", ".", "ops", "doctor"]
+        refused = self.run_in(local)
+        self.assertEqual(2, refused.returncode)
+        command = refused.stderr.split("`")[1].replace("<quenching checkout>", str(ROOT))
+        before = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())["modules"]
+        done = self.run_in(["sh", "-c", command], cwd=self.base)
+        self.assertEqual(0, done.returncode, done.stderr)
+        after = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())["modules"]
+        self.assertEqual({*before, "quenching-ops"}, set(after))
+        self.assertIn("opsRoot", self.run_in(local).stdout + self.run_in(local).stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

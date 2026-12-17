@@ -143,15 +143,27 @@ def emit_err(as_json: bool, err: dict, prefix: str = "") -> int:
     return err.get("exit", FINDINGS)
 
 
-def refuse(payload: dict, as_json: bool) -> int:
+DETAILS_SHOWN = 20
+
+
+def refuse(payload: dict, as_json: bool, details: list[str] | None = None) -> int:
     """Every refusal leaves by this door: exit 2, a code, and a stated reason.
 
     The human rendering goes to stderr, because a refusal is not an answer and a caller piping
-    stdout is collecting answers."""
+    stdout is collecting answers. A caller whose remedy a person can follow as printed passes
+    `details`, the items that remedy names (an empty list for none), and the text carries both."""
     if as_json:
         print(json.dumps({"ok": False, **payload}, indent=2, ensure_ascii=False))
-    else:
-        print(f"refused: {payload['message']}", file=sys.stderr)
+        return REFUSAL
+    print(f"refused: {payload['message']}", file=sys.stderr)
+    if details is not None:
+        for line in details[:DETAILS_SHOWN]:
+            print(f"  {line}", file=sys.stderr)
+        if len(details) > DETAILS_SHOWN:
+            print(f"  … and {len(details) - DETAILS_SHOWN} more (`--json` lists them)",
+                  file=sys.stderr)
+        if payload.get("remedy"):
+            print(f"remedy: {payload['remedy']}", file=sys.stderr)
     return REFUSAL
 
 

@@ -496,6 +496,14 @@ def apply_router(repo: Path, entry: dict) -> None:
     _rewrite_citations(repo, family, members, flows, paths)
 
 
+CONFLICT_REMEDY = ("settle each pair by hand (keep one of the two copies, rename a skill under the "
+                   "reserved `quenching-` prefix, or `git add` an untracked file)")
+
+
+def conflict_lines(conflicts: list[dict]) -> list[str]:
+    return [f"{c['path']} vs {c['with']} — {c['why']}" for c in conflicts]
+
+
 def add_arguments(sp) -> None:
     sp.add_argument("--target", default=".", help="the repository to migrate")
     sp.add_argument("--write", action="store_true", help="apply the plan with git mv / git rm")
@@ -519,14 +527,15 @@ def cmd_migrate(args, _root: str) -> int:
         return refuse({"code": "ct-migrate-router-unknown", "families": unknown,
                        "message": "no router candidate with that name: "
                                   + ", ".join(unknown),
-                       "remedy": "name a family listed in `routers` of the plan"}, args.json)
+                       "remedy": "name a family listed in `routers` of the plan"}, args.json, [])
     chosen = [entry for entry in routers if entry["family"] in args.router]
     if args.write:
         plan.conflicts += [c for entry in chosen for c in entry["conflicts"]]
     if args.write and plan.conflicts:
         return refuse({"code": "ct-migrate-conflict", "conflicts": plan.conflicts,
                        "message": "the plan has conflicts; nothing was written",
-                       "remedy": "settle each pair by hand, then rerun"}, args.json)
+                       "remedy": CONFLICT_REMEDY + ", then rerun"}, args.json,
+                      conflict_lines(plan.conflicts))
     if args.write and (plan.ops or chosen):
         try:
             apply(plan)
@@ -536,7 +545,7 @@ def cmd_migrate(args, _root: str) -> int:
             return refuse({"code": "ct-migrate-git", "command": " ".join(error.cmd),
                            "message": f"git failed mid-migration: {error.stderr.strip()}",
                            "remedy": "inspect `git status` in the target; the index holds "
-                                     "what was applied so far"}, args.json)
+                                     "what was applied so far"}, args.json, [])
     pending = [] if args.write else plan.ops
     payload = {"ok": not plan.conflicts, "target": str(repo),
                "conformant": not plan.ops and not plan.conflicts,
@@ -554,7 +563,7 @@ def cmd_migrate(args, _root: str) -> int:
     for entry in routers:
         lines.append(f"  router {entry['kind']}: {entry['router']} ({len(entry['members'])} members;"
                      f" apply with --write --router {entry['family']})")
-    for conflict in plan.conflicts:
-        lines.append(f"  conflict: {conflict['path']} vs {conflict['with']} — {conflict['why']}")
+    for line in conflict_lines(plan.conflicts):
+        lines.append(f"  conflict: {line}")
     emit(args.json, payload, "\n".join(lines))
     return FINDINGS if pending or plan.conflicts else OK
