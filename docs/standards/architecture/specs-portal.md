@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-17
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572 and 2573; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573 and 2576; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -33,8 +33,9 @@ The one exception is the live Claude Code sessions, and only when the portal was
 live session's transcript, through `quenching.session.live.read_live`, keeping only the sessions
 whose `cwd` lies inside a worktree of this repository (`quenching.session.worktrees.list_worktrees`).
 It never opens a `*.key` file and never returns `messagingSocketPath`, a `pid`, a `tool_result` or
-a raw tool `input`. Without the flag, nothing under `~/.claude` is read and the session code is
-not even imported. `specs/portal.py` never imports `quenching.session`: the reader is lent to it.
+a raw tool `input`. Without the flag, nothing under `~/.claude` is read and the reader is not
+lent; the session code is loaded with the rest at start (§A deploy under an open portal), and
+loading reads nothing. `specs/portal.py` never imports `quenching.session`: the reader is lent to it.
 `cq` declares the loan in its `LOANS` table (`specs` borrows `specs.portal.sessions` from
 `quenching.session.portal`) and registers it at dispatch, through `quenching.common.lent.lend`,
 only when the module carrying the session package is enabled; the portal calls
@@ -284,6 +285,31 @@ project's root, and only the plan the human saw:
 - It keeps every POST gate (token, `Origin`, `application/json`, `MAX_BODY`) and `writes_enabled`,
   so `--read-only` refuses it with `403 sp-read-only`. It never commits or pushes what the deploy
   wrote.
+
+## A deploy under an open portal
+
+A `cq deploy`, or a `git pull` in the checkout the server runs from, rewrites the code a running
+portal loaded. Both servers behave the same (`specs/portal_runtime.py`), and neither restarts itself:
+
+- **Everything is loaded at start.** `pin` imports every module a route may ask for later, so no
+  request mixes two versions and no write stops halfway on an import. A lazy import a route reaches
+  belongs to a package in `PACKAGES`.
+- **The change is seen by metadata.** `changed` compares the date and size of the loaded files, never
+  their content, at most once a second, and stops looking after the first difference. A deploy that
+  changes no code gives no notice.
+- **Every API answer says so**, in the header `X-Quenching-Restart` with the command to run, and the
+  central stream sends `event: restart` with `{command}` once. Status and body stay as they were, and
+  without a deploy there is no header. The page shows a banner and redraws nothing.
+- **What reads the surface from disk is refused** with `409 sp-portal-restart`, carrying `restart`:
+  `/api/modules`, `/api/deploy-plan` and `/api/deploy`. The deploy is checked again after its tree is
+  built and before the first byte (`main(before_write=)`), so it writes whole or not at all.
+- **Every other route keeps working**, spec writes included, with the code in memory: a text being
+  edited can still be saved before the restart.
+
+No route drops the connection on an exception: `respond`, which both servers use, answers
+`500 sp-portal-failed` with its name, or `409 sp-portal-restart` when the code moved or an import
+failed, and prints the traceback to stderr. A `Content-Length` that is not a size is
+`400 sp-portal-bad-length`.
 
 ## The version block
 

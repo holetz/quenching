@@ -1231,7 +1231,9 @@ def deploy_plan(target: Path, modules: list[str] | None = None) -> tuple[dict | 
     return None, _payload(target, state, False)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], before_write=None) -> int:
+    """`before_write`, from a caller that outlives its own source (the portal), may return a refusal
+    once the tree is built and nothing was written yet."""
     args = _parser().parse_args(argv)
     target = Path(os.path.abspath(args.target))
     if not target.is_dir():
@@ -1272,6 +1274,9 @@ def main(argv: list[str]) -> int:
                        "remedy": "move or rename the listed files, or remove them after review"},
                       args.json, [f"{c['path']} — {c['why']}" for c in result["conflicts"]])
     written = False
+    refusal = before_write() if args.write and before_write else None
+    if refusal:
+        return refuse(refusal, args.json, [])
     if args.write:
         write(target, built, result, args.prune_legacy)
         written = True

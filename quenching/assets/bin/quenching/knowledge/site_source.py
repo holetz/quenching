@@ -19,6 +19,7 @@ from urllib.parse import unquote
 
 from quenching.common.prose import BLOCK_START, CODE_SPAN, mask_code, opens_label, rewrite_prose
 from quenching.knowledge.schema import EXEMPT
+from quenching.common.output import shell_line
 
 # Reader-facing and durable project knowledge homes that may enter the site source. Raw data
 # catalogues and external research are intentionally not in this allow-list. New homes stay out
@@ -37,6 +38,9 @@ EXCLUDED_HOMES = ("catalog", "external")
 ROOT_FILES = ("index.md", "glossary.md")
 ROOT_ASSETS = "assets"
 MANIFEST_NAME = ".quenching-site-source.json"
+# Raised whenever the staged text of an unchanged bundle changes, so `--check` sees a copy an earlier
+# quenching staged: the manifest compares the files' metadata, which a new rule does not move.
+STAGE_VERSION = 3
 # A whole destination with its title, else everything up to the first parenthesis.
 _MARKDOWN_LINK = re.compile(
     r"""(?P<image>!?)[\[](?P<label>[^\]\n]*)\]\((?P<target>"""
@@ -319,7 +323,7 @@ def stage_site_source(source: str | Path, destination: str | Path) -> dict:
         source_manifest = _manifest(source_path)
         staged_manifest, _ = _destination_manifest(temporary)
         manifest = {
-            "version": 2,
+            "version": STAGE_VERSION,
             "source_files": source_manifest["files"],
             "files": staged_manifest["files"],
         }
@@ -376,8 +380,15 @@ def site_source_findings(source: str | Path, destination: str | Path) -> tuple[d
         "bytes": sum(item.get("size", 0) for item in recorded.get("files", [])),
         "excluded_homes": list(EXCLUDED_HOMES),
     })
-    if (recorded.get("version") != 2
-            or recorded.get("source_files") != desired.get("files")
+    if recorded.get("version") != STAGE_VERSION:
+        command = shell_line(["cq", "knowledge", "site-source", source, destination, "--write"])
+        return payload, [{
+            "path": str(destination),
+            "code": "site-source-stale",
+            "message": "generated site source was staged by another quenching version; stage it "
+                       f"again with `{command}` (it replaces the copy, nothing to delete by hand)",
+        }]
+    if (recorded.get("source_files") != desired.get("files")
             or recorded.get("files") != actual.get("files")
             or symlinks):
         return payload, [{

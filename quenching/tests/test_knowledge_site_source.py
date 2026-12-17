@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
 
 import _paths  # noqa: F401
+from quenching.common.output import shell_line
 from quenching.knowledge.nav import build_nav, generate
 from quenching.knowledge.site_source import MANIFEST_NAME, site_source_findings, stage_site_source
 
@@ -62,6 +64,24 @@ class SiteSourceTests(unittest.TestCase):
             (destination / "rogue.md").write_text("must not be read\n")
             _, findings = site_source_findings(root, destination)
             self.assertEqual([finding["code"] for finding in findings], ["site-source-stale"])
+
+    def test_a_copy_staged_by_an_earlier_version_is_stale_until_written_again(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, destination = Path(tmp) / "my docs", Path(tmp) / "site-source"
+            root.mkdir()
+            (root / "index.md").write_text("# Home\n", encoding="utf-8")
+            stage_site_source(root, destination)
+            marker = destination / MANIFEST_NAME
+            recorded = json.loads(marker.read_text(encoding="utf-8"))
+            for version in (1, 2, None):
+                with self.subTest(version=version):
+                    marker.write_text(json.dumps({**recorded, "version": version}), encoding="utf-8")
+                    _, findings = site_source_findings(root, destination)
+                    self.assertEqual(["site-source-stale"], [f["code"] for f in findings])
+                    self.assertIn(shell_line(["cq", "knowledge", "site-source", root, destination,
+                                              "--write"]), findings[0]["message"])
+                    stage_site_source(root, destination)
+                    self.assertEqual([], site_source_findings(root, destination)[1])
 
     def _staged(self, body: str) -> str:
         with tempfile.TemporaryDirectory() as tmp:
