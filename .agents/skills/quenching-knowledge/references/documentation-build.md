@@ -111,7 +111,7 @@ the plugin cannot enumerate.
 | `site-config-legacy` | a root `mkdocs.yml` and no `zensical.toml` | **REPORT** — it still builds, but every MkDocs plugin in it is inert; converting is its **own confirmation** |
 | `site-docs-dir-mismatch` | `docs_dir` does not point at generated `site-source/` | **FIX, own confirmation** — pointing at the bundle would process excluded homes |
 | `site-source-missing` | generated bounded source tree is absent | **FIX** — run `knowledge_write(verb="site_source", write=true)` |
-| `site-source-stale` | generated source manifest differs from the allowlisted bundle files | **FIX** — restage with `knowledge_write(verb="site_source", write=true)` |
+| `site-source-stale` | generated source manifest differs from the allowlisted bundle files, or another quenching version staged it | **FIX** — restage with `knowledge_write(verb="site_source", write=true)` |
 | `site-publication-map-absent` | the accepted plan has no Publication map | **REPORT** → `/quenching-knowledge documentation-plan` |
 | `site-publication-route-missing` | a `publish`/`publish derived` row has no corresponding built page | **REPORT** → `/quenching-knowledge documentation-write` |
 | `site-publication-leak` | a `do not publish` home appears in nav, a route or an internal link | **FIX** only in config/nav; otherwise **REPORT** → page author |

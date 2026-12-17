@@ -10,7 +10,7 @@
   const HELD_MS = 5000;
 
   const state = { base: "", project: "", projects: [], recent: [], specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
-    signature: null, conn: "init", cleanups: [], turn: 0, held: null };
+    signature: null, conn: "init", cleanups: [], turn: 0, held: null, restart: "" };
   const main = document.getElementById("main");
 
   function h(tag, attrs, ...kids) {
@@ -42,6 +42,7 @@
       setConn("offline");
       throw { code: "network", message: "o servidor do portal não respondeu" };
     }
+    mustRestart(res.headers.get("X-Quenching-Restart"));
     if (!res.ok || data.ok === false) {
       if (res.status >= 500) setConn("offline");
       throw { code: data.code || "http-" + res.status, message: data.message || res.statusText };
@@ -315,6 +316,19 @@
       ". A parte maior difere, então nada é gravado nele e a leitura pode vir vazia. ",
       h("a", { href: "#/modules" }, "Atualize pela página Módulos.")));
   }
+  /* The server runs the code it loaded; once a deploy changed it on disk, every page says how to start
+     it again. Only the human restarts it, so nothing is redrawn and typed text stays. */
+  function mustRestart(command) {
+    if (!command || state.restart) return;
+    state.restart = command;
+    paintRestart();
+  }
+  function paintRestart() {
+    if (!state.restart || document.getElementById("restart")) return;
+    main.prepend(h("p", { class: "compat", id: "restart", role: "alert" },
+      "O quenching foi atualizado enquanto este portal estava aberto. Grave o que estiver editando, encerre o portal e abra-o de novo com ",
+      h("code", {}, state.restart), ". Até lá, a página Módulos não funciona."));
+  }
 
   async function render() {
     const turn = ++state.turn;
@@ -333,12 +347,14 @@
       if (turn !== state.turn) return; /* a newer draw owns the page, and its form may already be in use */
       main.replaceChildren(drawn);
       paintCompat();
+      paintRestart();
       flushMounts();
     } catch (e) {
       if (turn !== state.turn) return;
       main.replaceChildren(h("p", { class: "err", role: "alert" }, "Não foi possível ler: " + (e.message || e.code),
         h("button", { type: "button", class: "ghost", on: { click: render } }, "Tentar de novo")));
       paintCompat();
+      paintRestart();
     }
   }
   async function refresh() {
@@ -419,6 +435,7 @@
       try { who = JSON.parse(ev.data).project; } catch (e) { /* no payload: refresh */ }
       if (!who || who === state.project) refresh();
     });
+    es.addEventListener("restart", (ev) => { mustRestart(JSON.parse(ev.data).command); });
     es.onerror = () => { setConn("offline"); fallback(); };
   }
 

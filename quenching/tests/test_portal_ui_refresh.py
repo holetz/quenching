@@ -75,7 +75,7 @@ const document = { activeElement: page, createElement: (t) => new El(t), addEven
   getElementById: (id) => page.all().find((e) => e.attrs.id === id) || null, querySelectorAll: () => [] };
 
 /* The server: `replies[route]` is what it answers, `hold(route)` keeps the answer until released. */
-const calls = [], held = {};
+const calls = [], held = {}, headers = {};
 const spec = { id: "7", title: "Sete", stage: "captured", progress: { checked: 0, total: 0 }, rank: 1 };
 const replies = { specs: { specs: [spec, { ...spec, id: "8", title: "Oito", rank: 2 }], stages: [] }, human: { count: 0 },
   config: { ok: true, writable: true, headings: ["Problem", "Proposal"] },
@@ -87,7 +87,7 @@ async function fetch(url, opts) {
   calls.push({ route, body: opts && opts.body ? JSON.parse(opts.body) : null });
   if (held[route]) await held[route];
   const data = replies[route];
-  return { ok: !!data && data.ok !== false, status: data ? 200 : 404, json: async () => data || { ok: false } };
+  return { ok: !!data && data.ok !== false, status: data ? 200 : 404, headers: { get: (name) => headers[name] || null }, json: async () => data || { ok: false } };
 }
 
 const clock = { now: 0, next: 1, jobs: new Map() };
@@ -166,6 +166,23 @@ class AutomaticRefresh(unittest.TestCase):
             await pass(60000);
             assert.equal($("cap-problem").value, "P");
         """)
+
+    def test_an_update_on_disk_is_said_on_every_page_and_keeps_the_typed_text(self):
+        told = """
+            const told = () => main.all().filter((e) => e.attrs.id === "restart");
+            assert.equal(told().length, 0);
+            $("cap-problem").value = "P";
+            %s
+            assert.equal(told().length, 1);
+            assert.ok(told()[0].textContent.includes("cq portal serve"));
+            assert.equal($("cap-problem").value, "P");
+            await go("#/push");
+            assert.equal(told().length, 1);
+        """
+        for how in ('await es.emit("restart", { command: "cq portal serve" });',
+                    'headers["X-Quenching-Restart"] = "cq portal serve"; await change(); await change();'):
+            with self.subTest(how=how):
+                self.run_page(told % how)
 
     def test_the_timer_of_a_server_without_events_keeps_the_typed_text(self):
         self.run_page("""

@@ -60,6 +60,7 @@ from quenching.common.dates import today
 from quenching.common.lent import borrow
 from quenching.common.output import OK
 from quenching.specs import chat as chat_mod
+from quenching.specs import portal_runtime
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.commands.create import cmd_new
@@ -350,6 +351,8 @@ class Portal:
                                "chatBudgetUsd": self.chat["budget"] if self.chat else None})
         if route == "settings":
             return _json(*settings_payload(self.root, query))
+        if route in ("modules", "deploy-plan") and portal_runtime.changed(now=True):
+            return _json(409, portal_runtime.refusal(self.serve_cmd))
         if route == "modules":
             return _json(*modules_payload(self.root))
         if route == "deploy-plan":
@@ -857,7 +860,9 @@ class Portal:
     def _deploy(self, data: dict):
         """Decision D4 of epic 732: write the deploy plan the human confirmed by its `planId`,
         one deploy at a time; a refusal of the deploy is a 409 carrying its code."""
-        return _json(*deploy_payload(self.root, data, _STDIO_LOCK))
+        def stale():
+            return portal_runtime.refusal(self.serve_cmd) if portal_runtime.changed(now=True) else None
+        return _json(*deploy_payload(self.root, data, _STDIO_LOCK, stale))
 
     def _approve(self, data: dict):
         """A human clicked: stamp `approved: {by: human}` through the CLI's own `record` verb.
@@ -932,6 +937,33 @@ class Portal:
 
 
 # ── the server ───────────────────────────────────────────────────────────────────────────
+def respond(request, method: str, handle, command: str) -> None:
+    """Answer one HTTP request with `handle`'s tuple. An exception is a JSON answer, never a dropped
+    connection, and an API answer carries the restart `command` once the code on disk moved."""
+    try:
+        length = int(request.headers.get("Content-Length") or 0)
+    except ValueError:
+        length = -1
+    if length < 0:
+        request.close_connection = True  # the body's end is unknown
+        status, headers, payload = _error(400, "sp-portal-bad-length", "Content-Length is not a size")
+    else:
+        body = request.rfile.read(min(length, MAX_BODY + 1)) if length else b""
+        try:
+            status, headers, payload = handle(method, request.path, dict(request.headers), body)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 — named in the answer and on stderr
+            status, headers, payload = _json(*portal_runtime.failure(exc, command))
+    if urlsplit(request.path).path.startswith(("/api/", "/p/")) and portal_runtime.changed():
+        headers = {**headers, portal_runtime.HEADER: command}
+    request.send_response(status)
+    for k, v in headers.items():
+        request.send_header(k, v)
+    request.send_header("Content-Length", str(len(payload)))
+    request.end_headers()
+    if method != "HEAD":
+        request.wfile.write(payload)
+
+
 def is_loopback(host: str) -> bool:
     if host == "localhost":
         return True
@@ -962,16 +994,7 @@ def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bo
         protocol_version = "HTTP/1.1"
 
         def _run(self, method: str) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(min(length, MAX_BODY + 1)) if length else b""
-            status, headers, payload = portal.handle(method, self.path, dict(self.headers), body)
-            self.send_response(status)
-            for k, v in headers.items():
-                self.send_header(k, v)
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            if method != "HEAD":
-                self.wfile.write(payload)
+            respond(self, method, portal.handle, portal.serve_cmd)
 
         def do_GET(self): self._run("GET")
         def do_HEAD(self): self._run("HEAD")
@@ -1068,6 +1091,7 @@ def cmd_serve(args, root: str, out: Emitter) -> int:
     if refusal:
         return out.emit_err(args.json, refusal)
     read_only = bool(args.read_only)
+    portal_runtime.pin()
     try:
         server = make_server(root, host, args.port, read_only, sessions=sessions, chat=chat)
     except (OSError, OverflowError) as exc:
