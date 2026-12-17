@@ -447,6 +447,26 @@ workItemType: epic
         self.assertIn(kept, self.backend.docs[1][1])
         self.assertEqual(200, self.save(body["version"], "Both.")[0])
 
+    def test_the_text_already_stored_is_not_written_again(self):
+        phase, text = self.backend.docs[1]
+        for body in ("Something is wrong.", "    code\n\n\n- a  \n\n\n", "um\r\ndois\r\n"):
+            stored = text.replace("\nSomething is wrong.\n\n", body)
+            self.backend.docs[1] = (phase, stored)
+            detail = self.get("/api/specs/1?refresh=1")[1]["sections"]
+            read = next(s for s in detail if s["heading"] == "Problem")
+            with mock.patch.object(self.backend, "write_spec") as write:
+                status, answer = self.save(read["version"], read["body"])
+            self.assertEqual((200, "unchanged", read["version"]),
+                             (status, answer["action"], answer["version"]), answer)
+            write.assert_not_called()
+            self.assertEqual(stored, self.backend.docs[1][1])
+
+    def test_the_answers_carry_the_text_they_left(self):
+        status, answer = self.save(self.version("Problem"), "One.")
+        self.assertEqual((200, "One."), (status, answer["body"].strip()))
+        answer = self.post("discovery", {"spec": 1, "text": "found"})[1]
+        self.assertEqual("- found", answer["body"].strip())
+
     def test_a_section_absent_when_read_is_created_once(self):
         read = self.version("Proposal")
         self.assertEqual("absent", read)
