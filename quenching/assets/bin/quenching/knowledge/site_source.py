@@ -17,8 +17,8 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-from quenching.common.output import shell_line
 from quenching.knowledge.schema import EXEMPT
+from quenching.common.output import shell_line
 
 # Reader-facing and durable project knowledge homes that may enter the site source. Raw data
 # catalogues and external research are intentionally not in this allow-list. New homes stay out
