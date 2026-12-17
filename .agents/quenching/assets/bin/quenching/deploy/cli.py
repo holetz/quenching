@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -18,7 +17,7 @@ from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
 from quenching.common import workspace as workspace_settings
 from quenching.common.config import config_name_for, repository_document
-from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
+from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable, refuse, shell_line
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge as bridge_cmd
 from quenching.components.commands import migrate as migrate_cmd
@@ -569,15 +568,10 @@ def _mode_drift(path: Path, mode: int) -> bool:
     return os.name != "nt" and bool(path.stat().st_mode & 0o111) != bool(mode & 0o111)
 
 
-def _shell(argv: list[str]) -> str:
-    """`argv` as a line this platform's shell runs when it is pasted."""
-    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
-
-
 def _migrate_command(target: Path) -> str:
     """The migration run by the `cq` of this process: before the first deploy the target has none,
     and nothing says one is on PATH."""
-    return _shell([sys.executable, str(deploy_tree.source_root() / "assets/bin/cq"), "components",
+    return shell_line([sys.executable, str(deploy_tree.source_root() / "assets/bin/cq"), "components",
                    "migrate", "--target", str(target), "--write"])
 
 
@@ -603,60 +597,65 @@ def _git_listed(target: Path, *argv: str) -> set[str] | None:
     return {name for name in done.stdout.split("\0") if name} if done.returncode == 0 else None
 
 
-def _legacy_remedy(target: Path) -> tuple[str, list[str]]:
-    """What the person does next, and the items it names.
+def _listed(names) -> str:
+    return "".join(f"  - {printable(name)}\n" for name in names)
+
+
+def _legacy_remedy(target: Path) -> str:
+    """What the person does next, one kind of step at a time.
 
     The migration moves only what git tracks, and leaves `opsx/` and any command file that is no
     `.md` in place: without this, the printed command would answer "conformant" and the deploy
-    would refuse again."""
+    would refuse again. A file git ignores is never staged for the person: it may hold a secret."""
+    again = "then run the same deploy again"
     present = [rel for rel in LEGACY if (target / rel).exists()]
     files = {rel: _legacy_files(target, rel) for rel in present}
     empty = [rel for rel in present if not files[rel]]
     if empty:
-        return "delete the empty folder(s) above, then run the same deploy again", empty
+        return f"delete each empty folder below, {again}:\n{_listed(empty)}".rstrip("\n")
     commands = LEGACY[0]
     stays = [name for rel in present for name in files[rel]
              if name in LEGACY[:2] or (rel == commands and (
                  not name.endswith(".md") or migrate_cmd.legacy_openspec(name)))]
     if stays:
-        return (f"the migration does not move the file(s) above: move each one out of {commands}/ "
-                "(or delete it after review), then run the same deploy again", stays)
-    steps = []
+        return (f"the migration does not move the files below; move each one out of {commands}/ "
+                f"(or delete it after review), {again}:\n{_listed(stays)}").rstrip("\n")
     tracked = _git_listed(target)
     if tracked is None:
-        steps.append(_shell(["git", "-C", str(target), "init"]))
-        conflicts, untracked, ignored = [], present, False
-    else:
-        conflicts = migrate_cmd.conflict_lines(migrate_cmd.build_plan(target).conflicts)
-        untracked = [rel for rel in present if set(files[rel]) - tracked]
-        ignored = bool(_git_listed(target, "--others", "--ignored", "--exclude-standard"))
+        return ("the migration moves only what git tracks, and this folder is no git repository; "
+                f"create it, {again} for the next step:\n"
+                f"  {shell_line(['git', '-C', target, 'init'])}")
+    ignored = _git_listed(target, "--others", "--ignored", "--exclude-standard") or set()
+    if ignored:
+        return ("no command here settles this: git ignores the files below, and the migration moves "
+                "only what git tracks. Decide for each one: track it in git yourself, if it holds "
+                f"nothing secret, or move it out of .claude/; {again}:\n"
+                + _listed(sorted(ignored))).rstrip("\n")
+    conflicts = migrate_cmd.conflict_lines(migrate_cmd.build_plan(target).conflicts)
     if conflicts:
-        return (f"{migrate_cmd.CONFLICT_REMEDY}, then run the same deploy again", conflicts)
-    if untracked:
-        steps.append(_shell(["git", "-C", str(target), "add", *(["-f"] if ignored else []), "--",
-                             *untracked]))
+        return f"{migrate_cmd.CONFLICT_REMEDY}, {again}:\n{_listed(conflicts)}".rstrip("\n")
+    untracked = [name for rel in present for name in files[rel] if name not in tracked]
+    # Each file by name, read literally: a folder or a `*` would stage what nobody listed.
+    steps = [shell_line(["git", "--literal-pathspecs", "-C", target, "add", "--", *untracked])] \
+        if untracked else []
     steps.append(_migrate_command(target))
-    why = " (it moves only what git tracks, so they are staged first"
-    why += ", the ones git ignores included)" if ignored else ")"
-    return ("move them to .agents/ with the migration" + (why if untracked else "") + ":\n"
-            + "".join(f"  {step}\n" for step in steps)
-            + "then run the same deploy again", [])
+    return ("move them to .agents/ with the migration"
+            + (" (it moves only what git tracks, so the untracked ones are staged first)"
+               if untracked else "")
+            + ":\n" + "".join(f"  {step}\n" for step in steps) + again)
 
 
-def _legacy_refusal(target: Path) -> tuple[dict | None, list[str]]:
-    """The refusal of the old layout, and the items its remedy names."""
+def _legacy_refusal(target: Path) -> dict | None:
     for rel in LEGACY:
         if (target / rel).exists():
-            remedy, details = _legacy_remedy(target)
             return {
                 "code": "ct-deploy-legacy",
                 "path": rel.removeprefix(".agents/").removeprefix(".claude/"),
                 "message": f"{target / rel} is the legacy .claude surface; deploy will not mix "
                            "the two layouts",
-                "remedy": remedy,
-                **({"paths": details} if details else {}),
-            }, details
-    return None, []
+                "remedy": _legacy_remedy(target),
+            }
+    return None
 
 
 def _seed_plan(target: Path, seeds: dict[str, str],
@@ -670,7 +669,7 @@ def _seed_plan(target: Path, seeds: dict[str, str],
             changes.append(_change("seed", rel))
     if legacy_config:
         warnings.append("legacy .claude/quenching.json is still read; track it in git, then move it "
-                        f"to .agents/quenching.json with `{_migrate_command(target)}`")
+                        f"to .agents/quenching.json with: {_migrate_command(target)}")
     if (target / "CLAUDE.md").is_file():
         text = (target / "CLAUDE.md").read_text(encoding="utf-8").strip()
         if text == "@AGENTS.md":
@@ -1025,10 +1024,10 @@ def _precompile(target: Path, python: list[str]) -> str | None:
                               capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=120)
     except (OSError, subprocess.SubprocessError) as exc:
-        return f"the payload bytecode was not precompiled with `{' '.join(python)}`: {exc}"
+        return f"the payload bytecode was not precompiled with `{shell_line(python)}`: {exc}"
     if done.returncode != 0:
         detail = (done.stderr or done.stdout).strip().splitlines()
-        return (f"the payload bytecode was not precompiled with `{' '.join(python)}` "
+        return (f"the payload bytecode was not precompiled with `{shell_line(python)}` "
                 f"(exit {done.returncode}){': ' + detail[-1] if detail else ''}")
     return None
 
@@ -1223,7 +1222,7 @@ def deploy_plan(target: Path, modules: list[str] | None = None) -> tuple[dict | 
                 "message": "the target is not a directory"}, None
     args = _parser().parse_args(["--target", str(target), "--check", "--json",
                                  *(["--modules", ",".join(modules)] if modules else [])])
-    refusal, _details = _legacy_refusal(target)
+    refusal = _legacy_refusal(target)
     if refusal:
         return refusal, None
     refusal, state = _evaluate(args, target, read_manifest(str(target)))
@@ -1238,9 +1237,9 @@ def main(argv: list[str]) -> int:
     if not target.is_dir():
         return refuse({"code": "ct-deploy-target", "target": str(target),
                        "message": "the target is not a directory"}, args.json)
-    refusal, details = _legacy_refusal(target)
+    refusal = _legacy_refusal(target)
     if refusal:
-        return refuse(refusal, args.json, details)
+        return refuse(refusal, args.json, [])
     previous = read_manifest(str(target))
     if args.remove:
         return _remove_main(target, previous, args)

@@ -57,7 +57,7 @@ the old layout, and writes nothing. The refusal ends with `remedy:` and the exac
 them, then run the same deploy again. They amount to this, from the same clone:
 
 ```bash
-git -C <repo> add -- .claude/commands        # only when git does not track your commands yet
+git -C <repo> add -- .claude/commands/<name>.md        # one path per file git does not track yet
 python3 quenching/assets/bin/cq components migrate --target <repo>           # the plan; exit 1 means there is something to move
 python3 quenching/assets/bin/cq components migrate --target <repo> --write
 ```
@@ -67,6 +67,10 @@ commands are kept: `.claude/commands/<name>.md` becomes `.agents/skills/<name>/S
 `/<name>`, and a nested `/db:create` becomes `/db-create`. The move is staged, not committed. What the migration
 does not move (`opsx/`, a file that is not `.md`) and what it cannot decide (a `CLAUDE.md` and an
 `AGENTS.md` with different text) is named in the refusal, for you to settle first.
+
+Pasting does not settle a file git ignores, such as a `.env` under `.claude/references/`: the migration
+moves only what git tracks, and the remedy never stages an ignored file. The refusal names each one;
+you track it in git yourself, if it holds nothing secret, or move it out of `.claude/`.
 
 ## Uninstall or reverse
 

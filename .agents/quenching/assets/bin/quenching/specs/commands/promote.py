@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import subprocess
 
+from quenching.common.output import shell_line
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import epic
@@ -64,14 +65,16 @@ def merge_exit(info: dict, remote: str = "origin", tasks: str = "", reason: str 
     still open, that comes first and `--force` is not offered. A `PrRefusal` names its own step."""
     base = record_of(info, "branch").get("base") or "<base>"
     if tasks:
-        return (f"{tasks}: it archives once the merge is in {remote}/{base} (`git fetch {remote} "
-                f"{base}` when that copy is stale) and otherwise names the next step; given up: "
+        return (f"{tasks}: it archives once the merge is in {remote}/{base} "
+                f"(`{shell_line(['git', 'fetch', remote, base])}` when that copy is stale) and "
+                f"otherwise names the next step; given up: "
                 f"`cq specs promote {info['id']} --to archive --outcome abandoned`")
     force = f"`cq specs promote {info['id']} --to archive --outcome done --force`"
     if isinstance(reason, PrRefusal):
         return f"{reason.step}; a person who confirmed nothing is missing closes it with {force}"
     return (f"not merged yet: merge it, then run `cq specs reconcile --write`; already merged: run "
-            f"`git fetch {remote} {base}` and retry, and if it is still refused a person who "
+            f"`{shell_line(['git', 'fetch', remote, base])}` and retry, and if it is still refused "
+            f"a person who "
             f"confirmed the merge closes it with {force}")
 
 
@@ -287,8 +290,9 @@ def _pr_refusal(info: dict, git, pr: tuple, work_tip: str | None, base_ref: str 
         return PrRefusal(
             f"PR #{number} merged {work} at {oid[:9]}, and the branch has {own} commit(s) of its "
             f"own after that",
-            f"deliver them in a new PR (`cq git push --branch {work}`, then `cq git pr create "
-            f"--base {base} --head {work} --title <title> --spec {info['id']}`) and run "
+            f"deliver them in a new PR (`{shell_line(['cq', 'git', 'push', '--branch', work])}`, then "
+            f"`{shell_line(['cq', 'git', 'pr', 'create', '--base', base, '--head', work])} "
+            f"--title <title> --spec {info['id']}`) and run "
             f"`cq specs reconcile --write` after its merge")
     if own is None and only_merge and not landed:
         return PrRefusal(
@@ -386,7 +390,7 @@ def _reopened_exit(info: dict, backend, root: str, remote: str, unproven: str) -
         closing = (f"check or descope each open task (`cq specs task {sid} --check <task>`, or "
                    f"`--descope <task> --reason <why>`), then {closing}")
     return (f"to redo the work, cut and record a new branch before the first commit: `cq git "
-            f"worktree acquire --branch plan/{sid}-<new-name> --base {base} --spec {sid}` (with no "
+            f"worktree acquire --branch plan/{sid}-<new-name> {shell_line(['--base', base])} --spec {sid}` (with no "
             f"`branch` record, `promote` does not check the merge); with nothing to redo, the next step "
             f"is: {closing}, which names whatever is still missing (open tasks, the sweep)")
 

@@ -596,7 +596,10 @@ one is ignored, never reported.
 `cq doctor` refusal carries the `remedy` of its `--json` and the files that remedy names. A command in
 it is whole (the running Python and `cq`, the absolute target), because before the first deploy the
 target has no `cq` and none is on PATH. `migrate` moves only what git tracks, so the remedy for the
-legacy layout stages an untracked command first, and names what the migration leaves in place. The
+legacy layout first stages each untracked file by name, never a folder. It never stages a file git
+ignores, which may hold a secret: it names each one and leaves the choice to the person. It also names
+what the migration leaves in place. A printed command that carries a path, a branch or a name is built
+by `shell_line` (`common/output.py`), never with a hand-written quote. The
 proof runs each printed line in a refused repository (`quenching/tests/test_deploy_remedies.py`).
 
 `cq components migrate --target <repo> [--write] --json` plans the move from the legacy layout and

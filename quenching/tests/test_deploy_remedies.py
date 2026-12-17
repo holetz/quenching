@@ -6,13 +6,19 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CQ = ROOT / "quenching/assets/bin/cq"
+sys.path.insert(0, str(CQ.parent))
+
+from quenching.common import output  # noqa: E402
+
 BODY = "Rode os testes da pessoa.\n"
 COMMAND = f"---\ndescription: Testar.\n---\n{BODY}"
 
@@ -56,7 +62,7 @@ class Remedies(unittest.TestCase):
 
     def follow(self, text):
         """Paste the printed commands, from a directory that is not the target."""
-        steps = [line for line in text.splitlines() if line.startswith("  ")]
+        steps = [line for line in text.splitlines() if line.startswith("  ") and line[2] != "-"]
         self.assertTrue(steps, text)
         done = self.run_in(["sh", "-ec", "\n".join(steps)], cwd=self.base)
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
@@ -89,14 +95,58 @@ class Remedies(unittest.TestCase):
     def test_a_command_git_ignores(self):
         self.write(".gitignore", ".claude/\n")
         self.write(".claude/commands/testar.md")
+        self.write(".claude/references/.env", "SEGREDO=1\n")
         text = self.refused()
-        self.assertIn("the ones git ignores included", text)
-        self.follow(text)
+        self.assertIn("no command here settles this", text)
+        self.assertIn("  - .claude/commands/testar.md\n  - .claude/references/.env\n", text)
+        self.assertNotIn(" add ", text)
+        self.assertNotIn("migrate --target", text)
+        self.assertEqual("", self.run_in(["git", "ls-files"]).stdout)
+        # The person's decision: the secret leaves, the command is tracked.
+        (self.target / ".claude/references/.env").rename(self.target / ".env")
+        (self.target / ".claude/references").rmdir()
+        self.git("add", "-f", "--", ".claude/commands/testar.md")
+        self.follow(self.refused())
         self.installed("testar")
+
+    def test_only_the_files_the_migration_moves_are_staged(self):
+        self.write(".claude/commands/a*.md")
+        self.write(".claude/settings.local.json", "{}\n")
+        self.write("solto.txt", "x\n")
+        text = self.refused()
+        self.write(".claude/commands/abc.md")
+        self.follow(text)
+        listed = self.run_in(["git", "ls-files"]).stdout
+        self.assertIn("/a*/SKILL.md", listed)
+        for other in ("abc", "settings.local", "solto"):
+            self.assertNotIn(other, listed)
+
+    def test_a_name_in_a_printed_command_is_never_run(self):
+        self.target = self.target.rename(self.base / "alvo $(touch PWNED1)`touch PWNED2`'\"; touch PWNED3 #")
+        self.write(".claude/commands/x$(touch PWNED4)`touch PWNED5`.md")
+        self.write(".claude/references/y'; touch PWNED6 #.md", "nota\n")
+        self.follow(self.refused())
+        self.assertEqual(0, self.deploy("--write").returncode)
+        refused = self.run_in([sys.executable, ".agents/quenching/bin/cq", "--root", ".", "ops", "doctor"])
+        self.assertEqual(2, refused.returncode)
+        self.follow(refused.stderr.replace("<quenching checkout>", str(ROOT)))
+        manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
+        self.assertIn("quenching-ops", manifest["modules"])
+        self.write(".claude/quenching.json", "{}\n")
+        self.git("add", "-A")
+        warned = self.deploy("--json").stdout
+        line = next(w for w in json.loads(warned)["warnings"] if ".claude/quenching.json" in w)
+        self.run_in(["sh", "-c", line.split(" with: ")[1]], cwd=self.base)
+        self.assertEqual([], [str(p) for p in self.base.rglob("PWNED*")])
+
+    def test_a_line_break_in_a_name_does_not_print_a_line_of_its_own(self):
+        self.write(".claude/commands/a\n  touch PWNED.sh", "x\n")
+        self.assertIn("  - .claude/commands/a\\n  touch PWNED.sh\n", self.refused())
 
     def test_a_folder_that_is_no_repository(self):
         subprocess.run(["rm", "-rf", str(self.target / ".git")], check=True)
         self.write(".claude/commands/testar.md")
+        self.follow(self.refused())
         self.follow(self.refused())
         self.installed("testar")
 
@@ -111,7 +161,7 @@ class Remedies(unittest.TestCase):
         self.write(".claude/commands/opsx/propor.md")
         self.write(".claude/commands/rodar.sh", "echo\n")
         text = self.refused()
-        self.assertIn("  .claude/commands/opsx/propor.md\n  .claude/commands/rodar.sh\n", text)
+        self.assertIn("  - .claude/commands/opsx/propor.md\n  - .claude/commands/rodar.sh\n", text)
         self.assertNotIn("migrate --target", text)
         self.write("guardado/propor.md")
         (self.target / ".claude/commands/opsx/propor.md").unlink()
@@ -119,7 +169,7 @@ class Remedies(unittest.TestCase):
         self.follow(self.refused())
         # The folder `opsx/` is empty and still there: the next refusal says so.
         if (self.target / ".claude/commands").exists():
-            self.assertIn("delete the empty folder", self.refused())
+            self.assertIn("delete each empty folder", self.refused())
             (self.target / ".claude/commands/opsx").rmdir()
             (self.target / ".claude/commands").rmdir()
         self.installed("testar")
@@ -156,6 +206,7 @@ class Remedies(unittest.TestCase):
     def test_the_json_refusal_carries_the_same_remedy(self):
         self.write(".claude/commands/testar.md")
         payload = json.loads(self.deploy("--write", "--json").stdout)
+        self.assertEqual({"ok", "code", "path", "message", "remedy"}, set(payload))
         self.assertEqual("ct-deploy-legacy", payload["code"])
         self.assertIn(payload["remedy"], self.refused())
 
@@ -175,7 +226,7 @@ class Remedies(unittest.TestCase):
         local = [sys.executable, ".agents/quenching/bin/cq", "--root", ".", "ops", "doctor"]
         refused = self.run_in(local)
         self.assertEqual(2, refused.returncode)
-        command = refused.stderr.split("`")[1].replace("<quenching checkout>", str(ROOT))
+        command = refused.stderr.splitlines()[1].replace("<quenching checkout>", str(ROOT))
         before = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())["modules"]
         done = self.run_in(["sh", "-c", command], cwd=self.base)
         self.assertEqual(0, done.returncode, done.stderr)
@@ -206,6 +257,35 @@ class Remedies(unittest.TestCase):
         (self.target / "scripts").mkdir()
         (self.target / "tests").mkdir()
         self.assertEqual({"knowledge validate docs": 1, **green, ops: 0, proof: 1}, codes())
+
+
+class ShellLine(unittest.TestCase):
+    """Each printed command that carries a value is built by `shell_line`: no pillar quotes by hand."""
+
+    NAME = "a $(touch P)`touch P`'; touch P"
+
+    def test_a_posix_shell_reads_back_the_same_words(self):
+        with mock.patch.object(output.os, "name", "posix"):
+            self.assertEqual(["cq", self.NAME], shlex.split(output.shell_line(["cq", self.NAME])))
+
+    def test_windows_quotes_what_either_shell_would_read(self):
+        with mock.patch.object(output.os, "name", "nt"):
+            self.assertEqual("cq C:\\r\\x \"C:\\a&b c\\\\\" 'C:\\$(x)'",
+                             output.shell_line(["cq", "C:\\r\\x", "C:\\a&b c\\", "C:\\$(x)"]))
+
+    def test_the_other_pillars_quote_the_value(self):
+        from quenching.common import surface_version
+        from quenching.git import slots
+        from quenching.specs.commands import promote
+        quoted = shlex.quote(self.NAME)
+        self.assertIn(f"git -C {quoted} switch", slots.migrate_hint(self.NAME))
+        held = {"slots": [{"n": 1, "path": self.NAME, "branch": "b", "holder": {}, "locked": "",
+                           "state": "held"}]}
+        self.assertTrue(slots._holders(held)[0]["release"].endswith(quoted))
+        self.assertIn(f"git merge {quoted}`", surface_version.line(
+            {"local": "1", "base": "2", "ref": self.NAME}))
+        info = {"id": 1, "frontmatter": {}}
+        self.assertIn(f"git fetch {quoted} ", promote.merge_exit(info, remote=self.NAME))
 
 
 if __name__ == "__main__":

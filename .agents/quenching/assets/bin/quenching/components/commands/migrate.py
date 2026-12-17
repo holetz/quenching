@@ -28,7 +28,7 @@ from pathlib import Path
 
 from quenching.common.deploy import generated_skills, read_manifest
 from quenching.common.io import keep_eol
-from quenching.common.output import FINDINGS, OK, emit, refuse
+from quenching.common.output import FINDINGS, OK, emit, refuse, shell_line
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.commands.bridge import MANIFEST as BRIDGE_MANIFEST
 from quenching.components.commands.lint import _split_tools
@@ -542,7 +542,7 @@ def cmd_migrate(args, _root: str) -> int:
             for entry in chosen:
                 apply_router(repo, entry)
         except subprocess.CalledProcessError as error:
-            return refuse({"code": "ct-migrate-git", "command": " ".join(error.cmd),
+            return refuse({"code": "ct-migrate-git", "command": shell_line(error.cmd),
                            "message": f"git failed mid-migration: {error.stderr.strip()}",
                            "remedy": "inspect `git status` in the target; the index holds "
                                      "what was applied so far"}, args.json, [])

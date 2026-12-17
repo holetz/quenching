@@ -250,7 +250,7 @@ class MissingProject(CentralCase):
                 self.assertEqual((status, body["code"]), (410, "portal-project-missing"), body)
                 self.assertEqual(body["path"], str(self.root))
                 self.assertIn(str(self.root), body["message"])
-                self.assertIn('cq portal remove "alpha"', body["message"])
+                self.assertIn("`cq portal remove alpha`", body["message"])
                 self.root.mkdir(exist_ok=True)
 
     def test_every_route_is_refused_and_the_other_project_still_answers(self):

@@ -24,6 +24,7 @@ import subprocess
 
 from quenching.common.config import repository_document
 from quenching.common.git import _git
+from quenching.common.output import shell_line
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, display_locator
 from quenching.specs.config import load_config
@@ -161,8 +162,9 @@ def cmd_delegate(args, root: str, out: Emitter) -> int:
                         f"the branch {work} is not on `origin`; the cloud agent's pull request "
                         f"needs it as its base",
                         work=work,
-                        remedy=f"push the branch first: `.agents/quenching/bin/cq git push "
-                               f"--branch {work}`")
+                        remedy="push the branch first: `"
+                               + shell_line([".agents/quenching/bin/cq", "git", "push", "--branch", work])
+                               + "`")
     agent_file = f".github/agents/{agent}.agent.md"
     if not (root and os.path.isfile(os.path.join(root, agent_file))):
         return _refusal(out, args, "sp-delegate-agent",
