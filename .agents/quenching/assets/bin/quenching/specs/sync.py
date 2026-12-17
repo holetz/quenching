@@ -327,16 +327,9 @@ class SyncedBackend(SpecBackend):
         self._after_write(item_id, refetch=True)
 
     def create_spec(self, phase: str, text: str) -> str:
-        try:
-            return self._inner.create_spec(phase, text)
-        finally:        # a create that raised may still have left an item behind
-            self._after_write(None, refetch=False)
-
-    def resume_create(self, ref: str) -> dict:
-        try:
-            return self._inner.resume_create(ref)
-        finally:
-            self._after_write(None, refetch=False)
+        locator = self._inner.create_spec(phase, text)
+        self._after_write(None, refetch=False)
+        return locator
 
     def move_spec(self, info: dict, dest_phase: str) -> str:
         item_id = int(info["id"])

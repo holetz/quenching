@@ -558,18 +558,7 @@ class AzureBoardFieldType(unittest.TestCase):
                     os.environ["XDG_CACHE_HOME"] = old_xdg
 
 
-class _OwnCache(unittest.TestCase):
-    """A creation journals itself in the user cache, so these cases get a disposable one."""
-
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        env = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": tmp.name})
-        env.start()
-        self.addCleanup(env.stop)
-
-
-class AzureCreateType(_OwnCache):
+class AzureCreateType(unittest.TestCase):
     """`create_spec`'s `--type` argv — the resolved chain, never `self.work_item_type`, the
     single per-repo default that only `_board_field_for_read`'s optimisation still reads."""
 
@@ -598,7 +587,7 @@ class AzureCreateType(_OwnCache):
         self.assertEqual(_type_argv(calls[-1]), AZ_SPEC_TYPE)
 
 
-class AzurePredecessorRoundTrip(_OwnCache):
+class AzurePredecessorRoundTrip(unittest.TestCase):
     """`create_spec`, `write_spec` and `predecessor_links` against an in-memory double of the
     `az` calls: one work item's relations, patched the way the server applies JSON patch ops.
     No organisation is ever contacted."""

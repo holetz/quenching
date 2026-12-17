@@ -1,30 +1,26 @@
 """A stand-in for the `az` command: one Azure Boards project whose state is a JSON file.
 
-Run as a program it IS `az`, for the tests that start the real `cq` in a subprocess; imported,
-`run(state, argv)` answers the same way in process. It follows the rules the backend depends on:
+`run(state, argv)` answers one `az` call in process. It follows the rules the backend depends on:
 a create numbers a new item every time, a patch applies whole or not at all, `remove` refuses a
 field the item does not hold, and a `test /rev` that does not match refuses.
 
 `faults` in the state file maps an operation (`create`, `patch`, `boards`) to a list consumed one per call:
 
 - `"429"`, `"503"`, `"rejected"`: refused, nothing applied;
-- `"empty"`, `"timeout"`, `"garbage"`: applied, and the answer is lost;
+- `"empty"`, `"timeout"`, `"garbage"`, `"no-id"`: applied, and the answer is lost;
 - `"timeout-before"`: nothing applied, and the answer is lost;
-- `"kill"`: applied, then the calling process dies by SIGKILL;
 - `"ok"`: no fault.
 
 Not named `test*.py`, therefore never collected as a test.
 """
 import json
-import os
 import re
-import signal
-import sys
 
 ORG = "https://example.invalid/org"
 PROJECT = "Proj"
 TIMED_OUT = 124
 DATES = ("Microsoft.VSTS.Scheduling.StartDate", "Microsoft.VSTS.Scheduling.TargetDate")
+LOST = {"empty": "", "garbage": "{cut", "no-id": "{}"}
 ERRORS = {
     "429": "ERROR: (429) Too Many Requests: request was blocked",
     "503": "ERROR: 503 Service Unavailable",
@@ -63,8 +59,6 @@ def _create(state, argv):
               "System.Title": next(a for a in argv if a.startswith("--title=")).split("=", 1)[1],
               "System.AreaPath": _opt(argv, "--area") or PROJECT,
               "System.IterationPath": _opt(argv, "--iteration") or PROJECT}
-    if _opt(argv, "--description"):
-        fields["System.Description"] = f"<div>{_opt(argv, '--description')}</div>"
     item = {"id": number, "rev": 1, "fields": fields, "relations": []}
     state["items"][str(number)] = item
     return item
@@ -153,18 +147,8 @@ def run(path, argv):
     dump(path, state)
     if error:
         return 1, "", error
-    if fault == "kill":
-        os.kill(os.getppid(), signal.SIGKILL)
-        return 1, "", ""
     if fault == "timeout":
         return TIMED_OUT, "", "timed out"
-    if fault in ("empty", "garbage"):
-        return 0, "" if fault == "empty" else "{cut", ""
+    if fault in LOST:
+        return 0, LOST[fault], ""
     return 0, result if isinstance(result, str) else json.dumps(result), ""
-
-
-if __name__ == "__main__":
-    code, stdout, stderr = run(os.environ["FAKE_AZ_STATE"], sys.argv[1:])
-    sys.stdout.write(stdout)
-    sys.stderr.write(stderr)
-    raise SystemExit(code)

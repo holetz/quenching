@@ -40,8 +40,7 @@ class AzureCase(unittest.TestCase):
         self.env = {"HOME": str(self.tmp / "home"), "XDG_CACHE_HOME": str(self.tmp / "cache"),
                     "XDG_CONFIG_HOME": str(self.tmp / "home" / ".config"),
                     "USERPROFILE": str(self.tmp / "home"), "QUENCHING_SPECS_SYNC": "",
-                    "GIT_ALLOW_PROTOCOL": "file",
-                    "FAKE_AZ_STATE": str(self.state)}
+                    "GIT_ALLOW_PROTOCOL": "file"}
         for patch in (mock.patch.dict(os.environ, self.env),
                       mock.patch.object(az_mod, "_az_run", self.az)):
             patch.start()
@@ -56,18 +55,6 @@ class AzureCase(unittest.TestCase):
 
     def board(self, **faults):
         _fake_az.dump(self.state, _fake_az.new_state(**faults))
-
-    def fault(self, **faults):
-        state = self.read_board()
-        state["faults"] = faults
-        _fake_az.dump(self.state, state)
-
-    def edit(self, number, **fields):
-        state = self.read_board()
-        item = state["items"][str(number)]
-        item["fields"].update({k.replace("_", "."): v for k, v in fields.items()})
-        item["rev"] += 1
-        _fake_az.dump(self.state, state)
 
     def read_board(self) -> dict:
         return _fake_az.load(self.state)

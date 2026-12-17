@@ -386,20 +386,12 @@ repository off them. The rules below hold for any backend that keeps a spec in a
   a key the write does not mention stays as it is. On Azure Boards an empty `assignee` is a `remove` of
   `System.AssignedTo`, sent only when the item has one, and a cleared `iteration` returns the item
   to `azurePlacement.iterationPath` or, with none declared, to the project's root.
-- **A creation in more than one call never hides the item it made.** A refusal after the item
-  exists names its id and URL and says how to finish it without creating another. On
-  `azure-boards`, which creates and then patches:
-  - what can be checked first (board field, description ceiling) refuses before the create;
-  - a journal entry under the user cache (`azure-create/`, owner-readable) holds the document until
-    the item is complete, and the item is born with a description that repeats the entry's token;
-  - `cq specs new --resume <id|token>`, printed by the refusal, reads the board before it writes:
-    it completes the item it finds and creates one only when none carries the token;
-  - `cq specs new` with the title of an unfinished creation refuses with `sp-az-create-pending` and
-    prints the same command, which is how a killed process is recovered;
-  - an answer that does not say whether the item was made (timeout, empty or unreadable output, 5xx)
-    keeps the entry; a create the service turned down drops it;
-  - the document exists only on the machine that started the creation, and `cq specs doctor` reports
-    the unfinished ones as `sp-az-create-incomplete`.
+- **A creation in more than one call never hides the item it made.** What can refuse without the
+  item (board field, description ceiling) refuses before the create. A refusal after it names the
+  item's id and URL, says it was ALREADY created and what to do before running `new` again. On
+  `azure-boards` that is deleting the item on the board; when the create's answer brought no id, the
+  refusal says the item may exist and to look for its title first. A process killed between the two
+  calls leaves the item behind: an accepted limit.
 - **Azure placement is declared, never guessed, and reaffirmed on every write** in the same request
   the write already makes (`azurePlacement`: area, iteration, board column, state; `areaPath` has no
   default). Ops are diffed against the item as read, and a field whose read shape differs from its

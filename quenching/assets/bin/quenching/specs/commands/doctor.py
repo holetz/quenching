@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from quenching.common.config import config_name, repository_document
 from quenching.config.schema import unknown_leaves
-from quenching.specs.backends import azure_pending, open_backend
+from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import open_azure_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.github import (GH_LISTING_SUSPECT_REMEDY, listing_is_suspect,
@@ -33,27 +33,6 @@ def _iteration_line(item: dict) -> str:
 def _policy_line(policy: dict) -> str:
     return ", ".join(f"{cls} " + ", ".join(f"{k} {v}" for k, v in knobs.items())
                      for cls, knobs in policy.items())
-
-
-def _unfinished_creations(az) -> list[dict]:
-    """Creations that stopped halfway: this machine's journal, then the items on the board whose
-    text another machine holds. Read after the sweep that fills `unfinished_items`."""
-    held = azure_pending.entries(az.org, az.project)
-    findings = [_finding("sp-az-create-incomplete", "warn",
-                         f"the creation of '{entry['title']}' has not finished"
-                         + (f" — work item {entry['id']} is incomplete" if entry.get("id")
-                            else ""),
-                         path=str(entry.get("id") or entry["token"]),
-                         remedy=f"run `{azure_pending.command(entry)}`")
-                for entry in held]
-    tokens = {entry["token"] for entry in held}
-    findings += [_finding("sp-az-create-incomplete", "warn",
-                          f"work item {row['id']} was left halfway by a creation on another "
-                          f"machine or user", path=str(row["id"]),
-                          remedy=f"run `cq specs new --resume {row['token']}` where it was "
-                                 f"created, or delete the item on the board and create it again")
-                 for row in az.unfinished_items if row["token"] not in tokens]
-    return findings
 
 
 def _service_findings(root: str, cfg: dict) -> list[dict]:
@@ -288,7 +267,6 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                          remedy=f"re-apply the '{az.discovery_tag}' tag on "
                                                 f"the board; until then this spec exists "
                                                 f"only there"))
-            findings += _unfinished_creations(az)
             # The three per-spec findings §2.13 adds — cost is the tag-scoped listing (the
             # specs this repository actually has), not the whole area the sweep above pays.
             for row in az.board_findings():

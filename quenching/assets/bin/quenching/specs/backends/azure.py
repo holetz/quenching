@@ -8,8 +8,6 @@ import os
 import re
 import tempfile
 import time
-from datetime import datetime, timedelta, timezone
-from typing import NamedTuple
 
 from quenching.common.cache import cache_path
 from quenching.common.git import COMMAND_TIMEOUT_S, _git
@@ -661,33 +659,9 @@ def azure_artifact_url(kind: str, project_id: str, repo_id: str, value: str) -> 
 AZURE_ARTIFACT_LINK_NAME = {"branch": "Branch", "commit": "Fixed in Commit"}
 
 
-# What `az` says when the service judged a create and turned it down, so no item was born. Any
-# other failure leaves the outcome unknown.
-AZ_CREATE_REFUSED_CODES = frozenset({
-    "sp-az-missing", "sp-az-bad-title", "sp-read-only", "sp-az-extension-missing",
-    "sp-az-unauthenticated", "sp-az-no-project", "sp-az-rule-error"})
-_AZ_REFUSED_RE = re.compile(r"\b(?:429|TF401\d{3}|VS40\d{4})\b|too many requests|rate limit", re.I)
-
-
-def azure_create_refused(err: dict) -> bool:
-    """Whether a failed create certainly made no item."""
-    return (err.get("code") in AZ_CREATE_REFUSED_CODES
-            or (err.get("code") == "sp-az-api-error"
-                and bool(_AZ_REFUSED_RE.search(str(err.get("az") or "")))))
-
-
-def _without_outcome(err: dict) -> str:
-    """The refusal's message minus the "nothing was written" a transport refusal may end in:
-    false once an item exists, or may."""
-    return re.sub(r"[;,]\s*(?:so\s+)?nothing was written", "",
-                  str(err.get("message") or "a step failed"))
-
-
-class _CreatePlan(NamedTuple):
-    fresh: dict
-    title: str
-    type_name: str
-    desired: dict
+# The failures of a create that leave unknown whether the item was born: no id came back.
+AZ_CREATE_UNKNOWN_CODES = frozenset({"sp-az-timeout", "sp-az-empty-response",
+                                     "sp-az-bad-response"})
 
 
 class AzureBoardsBackend(SpecBackend):
@@ -795,8 +769,6 @@ class AzureBoardsBackend(SpecBackend):
         # The `rev` each work item had when it was read: `write_spec` sends it back as a
         # JSON-Patch `test` op, so a write over a newer revision is refused by the server.
         self._revs: dict[int, int] = {}
-        # `{id, token}` of the items `marker_without_discovery_tag` met halfway through creation.
-        self.unfinished_items: list[dict] = []
 
     # -- transport ---------------------------------------------------------- #
     def _az_raw(self, action: str, *argv: str, expect: str = "object"):
@@ -1029,26 +1001,16 @@ class AzureBoardsBackend(SpecBackend):
         descoberta accepts for making the tag an index rather than an authority: a human who
         untags a card makes it vanish from `list`/`status`/every other command, silently.
         `doctor`'s `sp-az-marker-untagged` is the one place that still finds it — a sweep
-        scoped by area alone, without the tag.
-
-        The same sweep fills `unfinished_items` with the ones a creation left halfway: they
-        hold the placeholder description, not the marker."""
+        scoped by area alone, without the tag."""
         found = self._az("querying the project's work items (untagged sweep)", "query",
                          "--project", self.project, "--wiql",
                          azure_query_wiql(self.project, self.area_path, None),
                          expect="array") or []
         ids = [int(r.get("id") or 0) for r in found if r.get("id")]
-        from quenching.specs.backends import azure_pending
         out: list[dict] = []
-        self.unfinished_items = []
         for item in self._show_many(ids):
-            description = self._field(item, "System.Description")
-            _, parts = hybrid_unwrap(description)
+            _, parts = hybrid_unwrap(self._field(item, "System.Description"))
             if not parts:
-                token = azure_pending.token_of(description)
-                if token:
-                    self.unfinished_items.append({"id": int(item.get("id") or 0),
-                                                  "token": token})
                 continue
             tags = self._raw_tags(item)
             if self.discovery_tag and self.discovery_tag not in tags:
@@ -1336,91 +1298,20 @@ class AzureBoardsBackend(SpecBackend):
                                    "attributes": {"name": AZURE_ARTIFACT_LINK_NAME[kind]}}}])
 
     def create_spec(self, phase: str, text: str) -> str:
-        """Create the item and write the document into it: two calls, since a spec is only born
-        in `Markdown` when the description rides the PATCH with its format op.
-
-        WHAT CAN REFUSE BEFORE THE CREATE REFUSES BEFORE IT. After it the item exists, so every
-        failure names it and prints the command that finishes it, off the entry the journal
-        (`azure_pending`) took before the first request."""
-        from quenching.specs.backends import azure_pending      # local: only a creation needs it
         announce_unproved(self.name)
         text = guard_store_write(text, self.cwd, None, BackendRefusal)
-        plan = self._plan_create(phase, text)
-        held = next((e for e in azure_pending.entries(self.org, self.project)
-                     if e.get("title") == plan.title), None)
-        if held:
-            raise BackendRefusal({
-                "code": "sp-az-create-pending", "exit": 2, "item": held.get("id"),
-                "resume": azure_pending.command(held), "journal": held["path"],
-                "message": f"an earlier creation of '{plan.title}' has not finished"
-                           + (f" and work item {held['id']} ALREADY exists" if held.get("id")
-                              else " and its work item may already exist")
-                           + f" — nothing new was created. Finish it, with the text of that "
-                             f"first attempt: `{azure_pending.command(held)}`. To give it up, "
-                             f"delete its item on the board, if there is one, and then "
-                             f"{held['path']}",
-            })
-        try:
-            entry = azure_pending.start(self.org, self.project, phase=phase, title=plan.title,
-                                        text=text, parent=self.parent_id)
-        except OSError as e:
-            raise BackendRefusal({
-                "code": "sp-az-create-no-journal", "exit": 2,
-                "message": f"the creation could not be recorded in the user cache ({e}), so a "
-                           f"failure halfway could not be finished — nothing was created; make "
-                           f"the cache writable or point XDG_CACHE_HOME at one that is",
-            }) from e
-        return self._create_item(entry, plan)
-
-    def resume_create(self, ref: str) -> dict:
-        """Finish the creation `ref` names, by work item id or by journal token, and return
-        `{path, text}`. It looks before it writes and creates an item only when the board holds
-        none with this creation's token, so running it again never makes a second one."""
-        from quenching.specs.backends import azure_pending
-        announce_unproved(self.name)
-        entry = azure_pending.find(self.org, self.project, ref)
-        if entry is None:
-            info = self.read_spec(ref)[0] if ref.isdigit() else None
-            if info:
-                return {"path": info["path"], "text": info["text"]}
-            raise BackendRefusal({
-                "code": "sp-az-create-unknown", "exit": 2, "ref": ref,
-                "message": f"this machine holds no unfinished creation '{ref}' — nothing was "
-                           f"written. The text lives only on the machine that started it: run "
-                           f"the command there, or delete the unfinished item on the board and "
-                           f"run `cq specs new` again",
-            })
-        plan = self._plan_create(entry["phase"], entry["text"])
-        item = self._pending_item(entry)
-        if item is None:
-            return {"path": self._create_item(entry, plan), "text": entry["text"]}
-        entry["id"] = item_id = int(item["id"])
-        description = self._field(item, "System.Description")
-        if not hybrid_unwrap(description)[1]:
-            if description.strip() and entry["token"] not in description:
-                raise BackendRefusal({
-                    "code": "sp-az-create-edited", "exit": 2, "item": item_id,
-                    "url": self._edit_url(item_id), "journal": entry["path"],
-                    "message": f"work item {item_id} ({self._edit_url(item_id)}) is unfinished "
-                               f"but somebody wrote a description on it, and finishing it would "
-                               f"erase that text — nothing was written. Move the text elsewhere, "
-                               f"empty the description and run "
-                               f"`{azure_pending.command(entry)}` again",
-                })
-            self._fill_item(entry, plan, item_id, item)
-        # A description that already opens on the spec marker came in the one atomic PATCH, so
-        # everything else did too: only the journal is left to close.
-        azure_pending.finish(entry)
-        self._invalidate()
-        return {"path": self._edit_url(item_id), "text": entry["text"]}
-
-    def _plan_create(self, phase: str, text: str) -> _CreatePlan:
-        """Everything a creation sends, resolved and checked with no write."""
         # `derive_info` off a minimal descriptor — `create_spec` never receives one, and
         # `board_state_of` reads only `phase`/`frontmatter`/`stage`, all of which come back
         # from the text just handed to `az`.
         fresh = derive_info({"phase": phase}, text)
-        stored, title = hybrid_project(strip_frontmatter_keys(text, FIELD_KEYS))
+        stripped = strip_frontmatter_keys(text, FIELD_KEYS)
+        stored, title = hybrid_project(stripped)
+        # NO `--state`: measured (task 6.3), `az boards work-item create` has no such flag —
+        # only `update` does. A new item is born in whatever state its TYPE defaults to
+        # ("New", typically) — left alone, because the column op below is what actually
+        # decides it (§task 6.3: column and state are not independent on this process; the
+        # board resolves state FROM the column, and a direct `--state` write the column
+        # write follows would just be undone).
         # The chain a spec's own `workItemType:` resolves through — never `self.work_item_type`,
         # the single per-repo default only `_board_field_for_read`'s read-ahead optimisation
         # still uses. `workItemTypes` describes the PROJECT, not one backend, so `self.types`
@@ -1428,6 +1319,16 @@ class AzureBoardsBackend(SpecBackend):
         # own `github` sibling type-checks against.
         type_name = resolve_work_item_type({"workItemTypes": self.types},
                                            fresh["frontmatter"].get("workItemType"))
+        # ONE PATCH for everything the creation could not carry. The item was born this
+        # instant, so `current` is `{}` by construction and every op below is genuinely new —
+        # and the parent needs no read to know it is unlinked, which is the one place
+        # `_apply_parent`'s round trip is provably unnecessary rather than merely cached.
+        #
+        # THE STATE FALLBACK IS DECIDED BEFORE SENDING, never as a second write. No column
+        # applicable (`azureColumns` AND `boardColumn` both absent) is the one case where the
+        # state has to be forced directly; with a column, forcing it too would be undone by
+        # the board resolving state FROM the column (§task 6.3).
+        #
         # The discovery tag rides here, and it is not optional: skip it and the spec is
         # invisible to `_load()`'s tag-scoped listing the instant it exists — never found
         # again by slug, by `list`, by anything.
@@ -1437,138 +1338,62 @@ class AzureBoardsBackend(SpecBackend):
             hybrid_split(stored, None)[0][0], fmt="div")
         if assignee:
             desired["System.AssignedTo"] = assignee
-        # THE STATE FALLBACK IS DECIDED BEFORE SENDING, never as a second write. No column
-        # applicable (`azureColumns` AND `boardColumn` both absent) is the one case where the
-        # state has to be forced directly; with a column, forcing it too would be undone by
-        # the board resolving state FROM the column (§task 6.3).
         column = self.column_map.get(board_state_of(fresh), self.board_column)
         if column:
+            # The same `type_name` already resolved above for `--type` — one spec, one type,
+            # asked once.
             desired[self._resolve_board_field(type_name)] = column
         else:
             desired["System.State"] = self.states[phase]
-        self._guard_ceiling("creating a work item", azure_patch_body({}, desired))
-        return _CreatePlan(fresh, title, type_name, desired)
-
-    def _create_item(self, entry: dict, plan: _CreatePlan) -> str:
-        """The create call and the PATCH after it, for an entry the board holds no item of."""
-        from quenching.specs.backends import azure_pending
-        # NO `--state`: measured (task 6.3), `az boards work-item create` has no such flag —
-        # only `update` does. A new item is born in whatever state its TYPE defaults to
-        # ("New", typically) — left alone, because the column op is what actually decides it.
+        parent = (self.parent_id, self._work_item_url(self.parent_id)) \
+            if self.parent_id else None
+        ops = azure_patch_body({}, desired, markdown=True, parent=parent)
+        # Everything above, and this ceiling, refuses BEFORE the create: no item is left behind.
+        self._guard_ceiling("creating a work item", ops)
         argv = ["work-item", "create", "--project", self.project,
-                "--type", plan.type_name, f"--title={plan.title}",
-                "--description", azure_pending.placeholder(entry["token"])]
+               "--type", type_name, f"--title={title}"]
         if self.area_path:
             argv += ["--area", self.area_path]
         if self.iteration_path:
             argv += ["--iteration", self.iteration_path]
+        # THE DOCUMENT DOES NOT TRAVEL ON THE CREATE CALL, and that is what makes a spec
+        # born in `Markdown` rather than converted by whichever later write first happens to
+        # touch its text. The format op only rides alongside a `System.Description` op —
+        # measured: a patch carrying the format alone answers `400 The type changed without
+        # a value` — so the description has to be IN the patch for the item to ever leave
+        # `html`. It costs no extra call: the placement patch below was being sent anyway.
         try:
             item = self._az("creating a work item", *argv)
-            item_id = int((item.get("id") if isinstance(item, dict) else 0) or 0)
+            item_id = int((item or {}).get("id") or 0)
             if not item_id:
-                raise BackendRefusal({
-                    "code": "sp-az-bad-response", "exit": 2, "action": "creating a work item",
-                    "message": "`az` exited 0 while creating a work item but named no id"})
+                raise BackendRefusal({"code": "sp-az-bad-response", "exit": 2,
+                                      "action": "creating a work item"})
         except BackendRefusal as refusal:
-            if azure_create_refused(refusal.err):
-                azure_pending.finish(entry)
-                raise
-            resume = azure_pending.command(entry)
-            refusal.err.update({
-                "resume": resume, "journal": entry["path"],
-                "message": f"{_without_outcome(refusal.err)} — the work item MAY already exist "
-                           f"and its id did not come back; do not run `cq specs new` again. "
-                           f"This looks for it and finishes it, creating one only if there is "
-                           f"none: `{resume}`"})
+            if refusal.err.get("code") in AZ_CREATE_UNKNOWN_CODES:
+                refusal.err["message"] = (
+                    f"`az` did not return the id of the work item it was asked to create, so the "
+                    f"item MAY already exist — look for the title '{title}' on the board before "
+                    f"running `cq specs new` again, and delete the new item if it is there")
             raise
-        self._fill_item(entry, plan, item_id, None)
-        azure_pending.finish(entry)
-        self._invalidate()
-        return self._edit_url(item_id)
-
-    def _fill_item(self, entry: dict, plan: _CreatePlan, item_id: int,
-                   item: dict | None) -> None:
-        """ONE PATCH for everything the create could not carry. `item` is the item as read when
-        a creation is resumed, and None for one born this instant: nothing to diff against and
-        no relation to read."""
-        from quenching.specs.backends import azure_pending
+        url = f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}"
+        # A new item has no relations to read: every wanted predecessor is an add.
+        ops += azure_predecessor_ops([], azure_predecessor_ids(fresh["frontmatter"], item_id,
+                                                              composition_ids(fresh)),
+                                     self._work_item_url)
         try:
-            entry["id"] = item_id
-            try:
-                azure_pending.save(entry)
-            except OSError as e:
-                entry["id"] = None      # the journal still knows it by token alone
-                raise BackendRefusal({"code": "sp-az-create-no-journal", "exit": 2,
-                                      "message": f"its id could not be recorded ({e})"}) from e
-            wanted = azure_predecessor_ids(plan.fresh["frontmatter"], item_id,
-                                           composition_ids(plan.fresh))
-            # The entry's, never `self.parent_id`: a resume opens the backend with no subject.
-            parent = (entry["parent"], self._work_item_url(entry["parent"])) \
-                if entry.get("parent") else None
-            current = azure_comparable_fields(item.get("fields") or {}) if item else {}
-            ops = azure_patch_body(current, plan.desired, markdown=True, parent=parent)
-            relations = self._relations_of(item_id) if item and wanted else []
-            ops += [op for op in azure_predecessor_ops(relations, wanted, self._work_item_url)
-                    if op["op"] == "add"]
-            rev = {"rev": item["rev"]} if item and item.get("rev") is not None else {}
-            self._az_patch(f"writing the new work item {item_id}", item_id, ops, **rev)
+            self._az_patch(f"writing the new work item {item_id}", item_id, ops)
         except BackendRefusal as refusal:
             # The item EXISTS. A refusal that hid its id invites a blind retry of `new`, which
             # duplicates it.
-            url, resume = self._edit_url(item_id), azure_pending.command(entry)
             refusal.err.update({
-                "item": item_id, "url": url, "resume": resume, "journal": entry["path"],
-                "message": f"{_without_outcome(refusal.err)} — work item {item_id} ({url}) was "
-                           f"ALREADY created and is unfinished; do not run `cq specs new` "
-                           f"again, finish that item: `{resume}`"})
+                "item": item_id, "url": url,
+                "message": f"{refusal.err.get('message', 'a step failed')} — work item {item_id} "
+                           f"({url}) was ALREADY created; delete it on the board before "
+                           f"running `cq specs new` again",
+            })
             raise
-
-    def _pending_item(self, entry: dict) -> dict | None:
-        """The work item a pending creation made, or None when the board holds none.
-
-        Without an id it is looked for by its token among the items created around the moment
-        the journal recorded, so a title changed meanwhile does not hide it."""
-        if entry.get("id"):
-            try:
-                items = self._show_many([entry["id"]])
-            except BackendRefusal as refusal:
-                if "tf401232" not in str(refusal.err.get("az") or "").lower():
-                    raise
-                items = []
-            if items:
-                return items[0]
-            raise BackendRefusal({
-                "code": "sp-az-create-gone", "exit": 2, "item": entry["id"],
-                "journal": entry["path"],
-                "message": f"work item {entry['id']} was created but cannot be read now: it was "
-                           f"deleted, or this account may not see it — nothing was written. If "
-                           f"it was deleted, remove {entry['path']}, which holds the spec's "
-                           f"text, and run `cq specs new` again",
-            })
-        from quenching.specs.backends import azure_pending
-        started = datetime.fromisoformat(entry["startedAt"]).astimezone(timezone.utc).date()
-        action = "looking for the unfinished work item"
-        found = self._az(action, "query", "--project", self.project, "--wiql",
-                         f"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = "
-                         f"'{self.project}' AND [System.CreatedDate] >= "
-                         f"'{started - timedelta(days=1)}' AND [System.CreatedDate] <= "
-                         f"'{started + timedelta(days=2)}'", expect="array") or []
-        self._guard_wiql(action, found)
-        ids = [int(r.get("id") or (r.get("fields") or {}).get("System.Id") or 0) for r in found]
-        items = [item for item in self._show_many([i for i in ids if i])
-                 if entry["token"] in self._field(item, "System.Description")]
-        if len(items) > 1:
-            named = sorted(int(item["id"]) for item in items)
-            raise BackendRefusal({
-                "code": "sp-az-create-duplicated", "exit": 2, "items": named,
-                "message": f"work items {', '.join(map(str, named))} carry the token of the same "
-                           f"unfinished creation — nothing was written; delete all but one on "
-                           f"the board and run `{azure_pending.command(entry)}` again",
-            })
-        return items[0] if items else None
-
-    def _edit_url(self, item_id: int) -> str:
-        return f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}"
+        self._invalidate()
+        return url
 
     def _work_item_url(self, item_id: int) -> str:
         """The REST identity of one work item — what a `/relations/-` op must carry.
