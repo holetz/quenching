@@ -17,13 +17,12 @@ Read the current branch, working-tree status, remotes, remote URL and the base f
 
 ```text
 git_read(verb="base")
+git_read(verb="state")   # `remotes`: every remote and its URL, without the credential it may embed
 ```
 
 ```bash
 git status --porcelain --untracked-files=all
 git branch --show-current
-git remote -v
-git remote get-url <remote>
 ```
 
 Refuse a dirty tree, detached HEAD, missing remote, missing branch, or a target equal to either
