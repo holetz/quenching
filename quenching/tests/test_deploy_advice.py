@@ -154,6 +154,31 @@ class FollowingTheClaudeMdAdvice(Advice):
         self.assertIn("a `migrate` conflict names `CLAUDE.md`, skills or none", first)
         self.assertIn("harness-align.md", first)
 
+    def test_the_secret_check_names_the_line_of_an_ignored_file_and_never_the_value(self):
+        step = (PLUGIN / "references/components-align/harness-align.md").read_text(encoding="utf-8")
+        [code] = re.findall(r'^python3 -c "(.*leak_patterns.*)"$', step, re.M)
+        self.warnings("core")  # the guard ships with the smallest install that has the flow
+        secret = "AKIA" + "ABCDEFGHIJKLMNOP"
+        (self.target / "CLAUDE.md").write_text(f"{self.MINE}\nkey {secret}\n", encoding="utf-8")
+        (self.target / ".gitignore").write_text("CLAUDE.md\n", encoding="utf-8")
+        ignored = subprocess.run(["git", "check-ignore", "CLAUDE.md"], cwd=self.target)
+        self.assertEqual(0, ignored.returncode)
+        found = subprocess.run([sys.executable, "-B", "-c", code], cwd=self.target, check=True,
+                               capture_output=True, text=True, encoding="utf-8").stdout
+        self.assertEqual("7 ['aws-access-key-id']\n", found)
+
+    def test_every_text_gives_the_persons_claude_md_its_own_confirmation(self):
+        for path, said in (
+                ("references/components-align/harness-align.md",
+                 "removing or rewriting a `CLAUDE.md` with its own instructions, still confirm on their own, always"),
+                ("references/components-align/align.md",
+                 "removing or rewriting the `CLAUDE.md` has its own confirmation, even under `/quenching-align`"),
+                ("references/align/convergence.md",
+                 "removing or rewriting a `CLAUDE.md` with its own instructions. One OK **per item**"),
+                ("skills/quenching-align/SKILL.md", "`harness-align` step settles on its own confirmation")):
+            with self.subTest(path):
+                self.assertIn(said, " ".join((PLUGIN / path).read_text(encoding="utf-8").split()))
+
     def test_no_flow_is_called_by_a_name_no_router_has(self):
         for path in (PLUGIN / "references").rglob("*.md"):
             self.assertNotIn("quenching-components harness-align", path.read_text(encoding="utf-8"))

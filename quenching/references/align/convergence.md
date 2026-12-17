@@ -45,7 +45,8 @@ stops:
    path constant, an import, a docstring, a branch name, a CI job).
 2. **Irreversible cycle actions** — an action that discards or relocates a record of work rather
    than reshaping it: concluding a spec (it moves the spec into `archive/` and distils into
-   `/docs/`), and removing a spec from `plans/`. One OK **per item**, with
+   `/docs/`), removing a spec from `plans/`, and removing or rewriting a `CLAUDE.md` with its own
+   instructions. One OK **per item**, with
    what it will do shown.
 
 **What it does not change** — the stages' safe-write invariants (write-then-verify-then-delete
