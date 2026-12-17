@@ -63,8 +63,8 @@ python3 quenching/assets/bin/cq components migrate --target <repo> --write
 ```
 
 With `uvx`, replace `cq deploy` with `cq components migrate --target .` in the install command. Your
-commands are kept: `.claude/commands/test.md` becomes `.agents/skills/test/SKILL.md`, still `/test`,
-and a nested `/db:create` becomes `/db-create`. The move is staged, not committed. What the migration
+commands are kept: `.claude/commands/<name>.md` becomes `.agents/skills/<name>/SKILL.md`, still
+`/<name>`, and a nested `/db:create` becomes `/db-create`. The move is staged, not committed. What the migration
 does not move (`opsx/`, a file that is not `.md`) and what it cannot decide (a `CLAUDE.md` and an
 `AGENTS.md` with different text) is named in the refusal, for you to settle first.
 
