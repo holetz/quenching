@@ -617,6 +617,104 @@ class Migrate(unittest.TestCase):
         self.assertEqual("", self.git("show", ":.agents/skills/new/SKILL.md"))
         self.assertIn("SECRET", (self.repo / ".agents/skills/new/SKILL.md").read_text())
 
+    LATIN = "Instru\u00e7\u00e3o: .claude/references/bundle/rules.md [k](../skills/bi-alfa/SKILL.md)\n".encode("latin-1")
+
+    def test_a_file_that_is_not_utf_8_keeps_its_bytes_and_is_named_while_the_rest_is_written(self):
+        self.add_linked_family()
+        self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md)\n")
+        self.write(".agents/references/zz.md", "x")
+        latin = (".agents/references/latin.md", "wiki/latin.md", "CLAUDE.md", ".claude/commands/velho.md")
+        for rel in latin:
+            self.write(rel, "x")
+            (self.repo / rel).write_bytes(self.LATIN)
+        (self.repo / "wiki/unlinked.md").write_bytes("a\u00e7\u00e3o\n".encode("latin-1"))
+        (self.repo / "wiki/latin.md").write_bytes(b"\xe7 [k](../.agents/skills/bi-alfa/SKILL.md)\n")
+        (self.repo / ".agents/references/broken.md").symlink_to("nowhere.md")
+        self.commit()
+        bytes_of = {rel: (self.repo / rel).read_bytes() for rel in latin}
+        places = {"CLAUDE.md": "AGENTS.md", ".claude/commands/velho.md": ".agents/skills/velho/SKILL.md"}
+        code, payload = self.run_cli("--write", "--router", "bi")
+        self.assertEqual((1, "ct-migrate-unwritten", ["bi"]), (code, payload["code"], payload["applied"]))
+        self.assertEqual(sorted([places.get(rel, rel) for rel in latin] + [".agents/references/broken.md"]),
+                         [item["path"] for item in payload["unwritten"]])
+        for rel in latin:
+            self.assertEqual(bytes_of[rel], (self.repo / places.get(rel, rel)).read_bytes())
+        self.assertEqual("[k](.agents/skills/bi/references/alfa.md)\n", (self.repo / "README.md").read_text())
+
+    def test_without_a_router_a_file_that_is_not_utf_8_stops_nothing(self):
+        (self.repo / "CLAUDE.md").write_bytes(self.LATIN)
+        (self.repo / ".claude/references/bundle/rules.md").unlink()
+        (self.repo / ".claude/references/bundle/rules.md").symlink_to("nowhere.md")
+        self.commit()
+        self.assertEqual(1, self.run_cli()[0])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = components_main(["migrate", "--target", str(self.repo), "--write"])
+        self.assertEqual(1, code)
+        self.assertIn("not written: AGENTS.md — not UTF-8, left as it was", out.getvalue())
+        self.assertIn("not written: .agents/references/bundle/rules.md", out.getvalue())
+        self.assertEqual(self.LATIN, (self.repo / "AGENTS.md").read_bytes())
+        self.assertTrue((self.repo / self.SKILL).is_file())
+
+    def refuses(self, *argv):
+        """`--write` exits 2 and leaves the index and every file as they were."""
+        def state():
+            return self.git("ls-files", "-s"), self.git("diff"), {
+                path: path.read_bytes() for path in self.repo.rglob("*")
+                if path.is_file() and ".git" not in path.parts}
+
+        before = state()
+        code, payload = self.run_cli("--write", *argv)
+        self.assertEqual(2, code)
+        self.assertEqual(before, state())
+        return payload
+
+    def test_a_member_that_is_not_utf_8_is_a_conflict_before_anything_moves(self):
+        self.add_family()
+        path = self.repo / ".claude/commands/bi/alfa.md"
+        path.write_bytes(path.read_bytes() + b"\xe7\n")
+        self.commit()
+        (conflict,) = self.refuses("--router", "bi")["conflicts"]
+        self.assertEqual(".claude/commands/bi/alfa.md", conflict["path"])
+        self.assertIn("not UTF-8", conflict["why"])
+
+    def test_a_destination_git_does_not_track_is_a_conflict_before_anything_moves(self):
+        self.write(".gitignore", "*.env.md\nignored/\n")
+        self.add_family()
+        for rel, router in ((self.SKILL, []), (".agents/references/bundle/rules.md", []),
+                            (".agents/skills/bi/SKILL.md", ["--router", "bi"]),
+                            (".agents/skills/bi/references/beta.md", ["--router", "bi"])):
+            with self.subTest(rel):
+                self.write(rel, "mine\n")
+                self.assertIn(rel, [c["path"] for c in self.refuses(*router)["conflicts"]])
+                (self.repo / rel).unlink()
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+
+    def test_an_edit_in_a_file_the_run_would_delete_stops_it_before_anything_moves(self):
+        self.write("AGENTS.md", "# Instructions\nmine\n")
+        self.commit()
+        self.write("CLAUDE.md", "# Instructions\nmine\n")
+        payload = self.refuses()
+        self.assertEqual("ct-migrate-git", payload["code"])
+        self.assertIn("CLAUDE.md", " ".join(payload["refused"]))
+
+    def test_an_agents_md_that_links_to_claude_md_never_loses_the_only_copy(self):
+        (self.repo / "AGENTS.md").symlink_to("CLAUDE.md")
+        self.commit()
+        self.assertEqual(["AGENTS.md"], [c["path"] for c in self.refuses()["conflicts"]])
+
+    def test_an_existing_router_of_the_legacy_layout_drops_its_shortcuts(self):
+        self.add_family()
+        rows = "".join(f"| `{flow}` | x | y |\n" for flow in ("alfa", "beta", "gama"))
+        self.write(".claude/commands/bi.md", f"---\ndescription: Router.\n---\n{rows}")
+        for flow in ("alfa", "beta", "gama"):
+            self.write(f".claude/references/bi-flows/{flow}.md", f"flow {flow}\n")
+        self.commit()
+        self.assertEqual((0, ["bi"]), (lambda r: (r[0], r[1].get("applied")))(
+            self.run_cli("--write", "--router", "bi")))
+        self.assertFalse((self.repo / ".agents/skills/bi-alfa").exists())
+        self.assertEqual("flow beta\n", (self.repo / ".agents/skills/bi/references/beta.md").read_text())
+
     def lock(self, *rels):
         for rel in rels:
             (self.repo / rel).chmod(0o444)

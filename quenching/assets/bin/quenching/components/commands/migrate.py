@@ -14,13 +14,15 @@ conflict for the human to settle, and nothing is written. The legacy `openspec-*
 
 Without `--write` it only plans: exit 0 with `conformant: true` when there is nothing to do, exit
 1 with the operations otherwise. Two editable copies that disagree are a conflict: reported, and
-nothing is written. `--write` applies the plan with `git mv` and `git rm`, so history follows the
+nothing is written. `--write` first reads every file it will rewrite and asks git about every move
+and removal, so a refusal comes before anything changes; then it applies the plan with `git mv` and `git rm`, so history follows the
 moved files, then rewrites the citations inside them. Grouping a family under a router also
 recomputes every relative Markdown link the run would break. A pending edit stays out of the
 index, its file named in `unstaged`: the index gets the same rewrite over the content it already
 had. Only with a router does a file the move rewrites, a member's `SKILL.md`, go in whole, named in
 `stagedWithEdits`. A file that cannot be
-written is named in `unwritten` with what to change, the others are written, and the exit is 1.
+written is named in `unwritten` with what to change, the others are written, and the exit is 1; so
+is one that is not UTF-8, which keeps its bytes.
 """
 from __future__ import annotations
 
@@ -111,6 +113,28 @@ def skill_name(command_relpath: str) -> str:
     return command_relpath[:-3].replace("/", "-")
 
 
+def _bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _why(error: OSError | UnicodeDecodeError) -> str:
+    if isinstance(error, UnicodeDecodeError):
+        return "not UTF-8, left as it was"
+    return error.strerror or str(error)
+
+
+def _taken(repo: Path, dst: str) -> bool:
+    """Something on disk already stands at `dst`, or where one of its folders has to be."""
+    return os.path.lexists(repo / dst) or any(
+        os.path.lexists(repo / parent) and not (repo / parent).is_dir() for parent in Path(dst).parents)
+
+
+TAKEN = "the destination already exists and is not the migration's to replace"
+
+
 class Plan:
     def __init__(self, repo: Path, tracked: set[str]):
         self.repo = repo
@@ -141,6 +165,9 @@ class Plan:
             return
         if dst in self.claimed or (dst in self.tracked and dst not in self.removed):
             self.conflicts.append({"path": dst, "with": src, "why": "two editable copies"})
+            return
+        if _taken(self.repo, dst):
+            self.conflicts.append({"path": dst, "with": src, "why": TAKEN})
             return
         self.claimed.add(dst)
         self.ops.append({"op": "move", "from": src, "to": dst})
@@ -199,7 +226,8 @@ def build_plan(repo: Path) -> Plan:
     legacy, home = (CLAUDE / "quenching.json").as_posix(), (AGENTS / "quenching.json").as_posix()
     if legacy in plan.tracked:
         if home in plan.tracked:
-            if (repo / legacy).read_bytes() == (repo / home).read_bytes():
+            ours = _bytes(repo / legacy)
+            if ours is not None and ours == _bytes(repo / home):
                 plan.remove(legacy, f"identical to {home}")
             else:
                 plan.conflicts.append({"path": home, "with": legacy,
@@ -210,14 +238,16 @@ def build_plan(repo: Path) -> Plan:
         else:
             plan.move(legacy, home)
     claude_md, agents_md = repo / "CLAUDE.md", repo / "AGENTS.md"
-    pointer_only = claude_md.is_file() and claude_md.read_text(
-        encoding="utf-8").strip() == POINTER.strip()
+    pointer_only = claude_md.is_file() and (_bytes(claude_md) or b"").strip() == POINTER.strip().encode()
     if claude_md.is_file() and pointer_only:
         # Claude Code 2.1.277+ reads AGENTS.md directly; the import is legacy residue.
         if "CLAUDE.md" in plan.tracked:
             plan.remove("CLAUDE.md", "legacy @AGENTS.md pointer; AGENTS.md is read directly")
     elif claude_md.is_file():
-        if agents_md.is_file() and agents_md.read_bytes() == claude_md.read_bytes():
+        if agents_md.is_symlink() and agents_md.resolve() == claude_md.resolve():
+            plan.conflicts.append({"path": "AGENTS.md", "with": "CLAUDE.md",
+                                   "why": "AGENTS.md is a link to CLAUDE.md, the only copy"})
+        elif agents_md.is_file() and _bytes(agents_md) == _bytes(claude_md):
             plan.remove("CLAUDE.md", "duplicate of AGENTS.md; one source remains")
         elif agents_md.is_file():
             plan.conflicts.append({"path": "AGENTS.md", "with": "CLAUDE.md",
@@ -226,7 +256,7 @@ def build_plan(repo: Path) -> Plan:
             plan.conflicts.append({"path": "CLAUDE.md", "with": "AGENTS.md",
                                    "why": "CLAUDE.md is not tracked, so git mv cannot move it"})
         else:
-            plan.ops.append({"op": "move", "from": "CLAUDE.md", "to": "AGENTS.md"})
+            plan.move("CLAUDE.md", "AGENTS.md")
     return plan
 
 
@@ -262,8 +292,11 @@ def build_routers(plan: Plan) -> list[dict]:
                 and dst.count("/") == skills.count("/") + 1):
             continue
         name = dst[len(skills):].split("/", 1)[0]
-        text = (plan.repo / src).read_text(encoding="utf-8") if (plan.repo / src).is_file() else ""
-        entries.append({"command": "/" + name, "path": src, "text": text,
+        try:
+            text, unread = (plan.repo / src).read_text(encoding="utf-8"), None
+        except (OSError, UnicodeDecodeError) as error:
+            text, unread = (_bytes(plan.repo / src) or b"").decode("utf-8", "replace"), _why(error)
+        entries.append({"command": "/" + name, "path": src, "text": text, "unread": unread,
                         "relpath": src[len(commands):] if src.startswith(commands) else f"{name}/SKILL.md",
                         "frontmatter": parse_frontmatter(text)})
     by_name = {entry["command"].lstrip("/"): entry for entry in entries}
@@ -275,11 +308,21 @@ def build_routers(plan: Plan) -> list[dict]:
         conflicts = []
         table = _table_flows(by_name[family]["text"]) if item["kind"] == "existing" else set()
         refs = _existing_refs(final, family)
+        home = f"{skills}{family}"
+        fills = ([f"{home}/SKILL.md"] if item["kind"] == "new"
+                 else sorted(refs - {path for path in final if path.startswith(home + "/")}))
+        conflicts += [{"path": path, "with": family, "why": TAKEN}
+                      for path in fills if _taken(plan.repo, path)]
         for member, flow in zip(members, item["flows"]):
+            if by_name[member]["unread"]:
+                conflicts.append({"path": by_name[member]["path"], "with": family,
+                                  "why": f"its `allowed-tools` cannot be read: {by_name[member]['unread']}"})
             target = f"{skills}{family}/references/{flow}.md"
             if item["kind"] == "new":
                 if target in final or any(path.startswith(target[:-3] + "/") for path in final):
                     conflicts.append({"path": target, "with": member, "why": "two editable copies"})
+                elif _taken(plan.repo, target) or _taken(plan.repo, target[:-3]):
+                    conflicts.append({"path": target, "with": member, "why": TAKEN})
             elif flow not in table or target not in refs:
                 conflicts.append({"path": f"{skills}{member}", "with": family,
                                   "why": "shortcut without a reference in the router"})
@@ -366,9 +409,9 @@ class Writes:
         self.unwritten: dict[str, str | None] = {}
         self.errors: dict[str, str] = {}
 
-    def fail(self, rel: str, text: str | None, error: OSError) -> None:
+    def fail(self, rel: str, text: str | None, error: OSError | UnicodeDecodeError) -> None:
         self.unwritten[rel] = text
-        self.errors[rel] = error.strerror or str(error)
+        self.errors[rel] = _why(error)
 
     def read(self, rel: str) -> str | None:
         """The text `rel` should have by now; None when it cannot be read."""
@@ -376,7 +419,7 @@ class Writes:
             return self.unwritten[rel]
         try:
             return (self.repo / rel).read_text(encoding="utf-8")
-        except OSError as error:
+        except (OSError, UnicodeDecodeError) as error:
             self.fail(rel, None, error)
             return None
 
@@ -452,6 +495,32 @@ def _changes(old: str, new: str) -> list[dict]:
             pieces = [re.findall(r"\s+|[][()<>]|[^][()<>\s]+", line) for line in (was, now)]
             out += [{"from": "".join(a), "to": "".join(b)} for a, b in differing(*pieces)]
     return [change for at, change in enumerate(out) if change not in out[:at]]
+
+
+def rehearse(plan: Plan, places: dict[str, str], gone: set[str]) -> list[str]:
+    """What git would refuse of the run's removals and moves, asked before any of them."""
+    refused = []
+    for argv in ([["rm", "-n", "-q", "--", *sorted(gone)]] if gone else []) + [
+            ["mv", "-n", "--", rel, places[rel]] for rel in sorted(plan.tracked - gone)
+            if places.get(rel, rel) != rel]:
+        try:
+            _git(plan.repo, *argv)
+        except subprocess.CalledProcessError as error:
+            refused += [line for line in error.stderr.splitlines() if line.strip()]
+    hidden = Writes(plan.repo).hidden
+    return refused + [f"{rel}: marked skip-worktree or assume-unchanged, so an edit in it would be lost"
+                      for rel in sorted(gone) if hidden(rel)]
+
+
+def preread(plan: Plan, gone: set[str], grouping: bool, writes: Writes) -> None:
+    """Read every file the run rewrites while nothing has moved: one that cannot be read is named
+    and left alone."""
+    moved = {op["from"] for op in plan.ops if op["op"] == "move" and op["to"].endswith(".md")}
+    cited = (SKILLS.as_posix() + "/", (AGENTS / "references").as_posix() + "/")
+    for rel in sorted(plan.tracked - gone):
+        if rel in moved or (grouping and rel.endswith(".md")
+                            and (rel.startswith(cited) or rel == "AGENTS.md")):
+            writes.read(rel)
 
 
 def apply(plan: Plan, writes: Writes, whole: bool) -> None:
@@ -708,21 +777,29 @@ def read_links(plan: Plan, places: dict[str, str], gone: set[str],
                 or path.is_symlink() or not path.is_file()
                 or _owned_by_deploy(rel, deployed_files, deployed_skills)):
             continue
+        unread = None
         try:
             text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
+        except UnicodeDecodeError as error:
+            text, unread = (_bytes(path) or b"").decode("utf-8", "replace"), error
         except OSError as error:
             writes.fail(places.get(rel, rel), None, error)
             continue
+        broken: list[str] = []
         found: list[str | None] = []
 
-        def note(destination: str, src: str = rel, into: list[str | None] = found) -> str:
+        def note(destination: str, src: str = rel, into: list[str | None] = found,
+                 lost: list[str] = broken) -> str:
             into.append(_relinked(repo, destination, src, places, made))
+            if into[-1] not in (None, destination):
+                lost.append(destination)
             return destination
 
         _map_links(text, note)
-        if any(found):
+        if unread:
+            if broken:
+                writes.fail(places.get(rel, rel), None, unread)
+        elif any(found):
             links[places.get(rel, rel)] = found
     return links
 
@@ -782,7 +859,8 @@ def apply_router(repo: Path, entry: dict, writes: Writes) -> None:
                 writes.move(rel, f"{home}/references/{rel[len(old):]}")
             paths[old] = f"{home}/references/"
         for member in members:
-            _git(repo, "rm", "-q", "-r", "--", f"{SKILLS.as_posix()}/{member}")
+            # `-f`: a shortcut the layout plan has just moved is staged; `rehearse` proved no edit in it.
+            _git(repo, "rm", "-q", "-r", "-f", "--", f"{SKILLS.as_posix()}/{member}")
     else:
         described: list[tuple[str, dict]] = []
         for member, flow in zip(members, flows):
@@ -851,8 +929,15 @@ def cmd_migrate(args, _root: str) -> int:
     writes = Writes(repo)
     with_edits: list[str] = []
     if args.write and (plan.ops or chosen):
+        places, gone = _places(plan, chosen)
+        refused = rehearse(plan, places, gone)
+        if refused:
+            return refuse({"code": "ct-migrate-git", "refused": refused,
+                           "message": "git refuses part of the plan; nothing was written",
+                           "remedy": "settle what git names (commit or undo an edit, move a file away), then rerun"},
+                          args.json, refused)
+        preread(plan, gone, bool(chosen), writes)
         try:
-            places, gone = _places(plan, chosen)
             links = read_links(plan, places, gone, writes) if chosen else {}
             edited = _edited(repo) if chosen else []
             apply(plan, writes, whole=bool(chosen))
@@ -881,7 +966,8 @@ def cmd_migrate(args, _root: str) -> int:
     if unwritten:
         payload |= {"code": "ct-migrate-unwritten", "unwritten": unwritten,
                     "message": f"{len(unwritten)} file(s) could not be rewritten; the rest was applied",
-                    "remedy": "make each `changes` by hand; the same command will not run again"}
+                    "remedy": "make each `changes` by hand, and where it is empty check the paths the "
+                              "file cites; the same command will not run again"}
     lines = [f"components migrate — {repo}",
              "  conformant, nothing to align" if payload["conformant"] else
              f"  operations: {len(plan.ops)}  conflicts: {len(plan.conflicts)}"
@@ -897,7 +983,8 @@ def cmd_migrate(args, _root: str) -> int:
     for rel in with_edits:
         lines.append(f"  staged with your pending edit: {printable(rel)} — the move takes the whole file")
     for item in unwritten:
-        lines.append(f"  not written: {printable(item['path'])} — {item['error']}; change by hand:")
+        lines.append(f"  not written: {printable(item['path'])} — {item['error']}; "
+                     + ("change by hand:" if item["changes"] else "check by hand the paths it cites"))
         lines += [f"    {change['from']} -> {change['to']}" for change in item["changes"]]
     for line in conflict_lines(plan.conflicts):
         lines.append(f"  conflict: {printable(line)}")
