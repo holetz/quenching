@@ -110,8 +110,8 @@ plan/<id>-<handle>
 The **default** when the isolation cuts the worktree. The **ID leads and
 is the whole identity** — `plan/974` resolves the spec on its own; the `<handle>`, kebab-case from
 the title, rides along so `git branch` reads as names rather than as numbers and is never parsed
-back. `specs_read(verb="next")` ranks on whether `plan/<id>-<handle>` is **alive**, so a branch named
-to the default is what tells that ranking this spec is already under way without a stamped `branch`
+back. `specs_read(verb="next")` ranks on whether `plan/<id>-<handle>`, or a semantic
+`<type>/<id>-<handle>` a target declares, is **alive**, so a branch named that way is what tells that ranking this spec is already under way without a stamped `branch`
 record.
 
 **The name is a default, never a contract.** When `/quenching-specs execute` starts on a branch that is
