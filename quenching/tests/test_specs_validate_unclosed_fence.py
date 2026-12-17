@@ -7,6 +7,7 @@ line, the section that holds it, and a remedy the write path accepts."""
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common.output import shell_line
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.validate import validate_spec
 from quenching.specs.parse.edit import unclosed_fence, unclosed_fence_at
@@ -65,7 +66,7 @@ class ValidateNamesTheOpenFence(unittest.TestCase):
         self.assertEqual(f["severity"], "error")
         self.assertEqual((f["line"], f["opener"], f["heading"]), (12, "```bash", "Problem"))
         self.assertIn("line 12", f["message"])
-        self.assertIn("'Problem,<each swallowed heading>' --write", f["remedy"])
+        self.assertIn(shell_line(["Problem,<each swallowed heading>", "--write"]), f["remedy"])
 
     def test_a_closed_fence_is_not_flagged(self):
         self.assertEqual(_findings(*_spec(close="```\n")), [])

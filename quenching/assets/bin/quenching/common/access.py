@@ -17,6 +17,7 @@ import os
 import subprocess
 
 from quenching.common.jsonc import jsonc_loads
+from quenching.common.output import shell_line
 
 OPENCODE = "opencode.json"
 CLAUDE = ".claude/settings.json"
@@ -126,7 +127,7 @@ def sibling_directories(primary_root: str) -> list[str]:
 def copilot_invocation(primary_root: str) -> str:
     """The Copilot CLI invocation: one `--add-dir` per existing sibling directory, never the parent."""
     directories = sibling_directories(primary_root)
-    return " ".join(["copilot", *(f'--add-dir "{item}"' for item in directories)])
+    return shell_line(["copilot", *(word for item in directories for word in ("--add-dir", item))])
 
 
 def _static_parent(pattern: str) -> str:

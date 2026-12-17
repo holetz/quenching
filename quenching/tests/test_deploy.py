@@ -1954,7 +1954,7 @@ class TargetLauncher(unittest.TestCase):
         run = self.cq("core", "design", "--help")
         self.assertEqual(2, run.returncode, run.stdout)
         self.assertIn("quenching-design, which is not enabled", run.stderr)
-        self.assertRegex(run.stderr, r"cq' deploy --target .* --modules \S*quenching-design --write")
+        self.assertRegex(run.stderr, r"cq['\"] deploy --target .* --modules \S*quenching-design --write")
         self.assertIn("(module quenching-design is not enabled)", self.cq("core", "--help").stdout)
         rows = {row["name"]: row["enabled"]
                 for row in json.loads(self.cq("core", "modules", "--json").stdout)["modules"]}

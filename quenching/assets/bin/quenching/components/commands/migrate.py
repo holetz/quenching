@@ -562,7 +562,7 @@ def cmd_migrate(args, _root: str) -> int:
         lines.append("  " + " ".join(f"{k}={v}" for k, v in op.items()))
     for entry in routers:
         lines.append(f"  router {entry['kind']}: {entry['router']} ({len(entry['members'])} members;"
-                     f" apply with --write --router {entry['family']})")
+                     f" apply with --write {shell_line(['--router', entry['family']])})")
     for line in conflict_lines(plan.conflicts):
         lines.append(f"  conflict: {line}")
     emit(args.json, payload, "\n".join(lines))

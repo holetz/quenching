@@ -278,7 +278,7 @@ class ShellLine(unittest.TestCase):
         from quenching.common import surface_version
         from quenching.git import slots
         from quenching.specs.commands import promote
-        quoted = shlex.quote(self.NAME)
+        quoted = output.shell_line([self.NAME])
         self.assertIn(f"git -C {quoted} switch", slots.migrate_hint(self.NAME))
         held = {"slots": [{"n": 1, "path": self.NAME, "branch": "b", "holder": {}, "locked": "",
                            "state": "held"}]}
