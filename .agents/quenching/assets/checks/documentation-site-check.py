@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Deterministic structural checks for a built Zensical site."""
+"""Deterministic structural checks for a built Zensical site.
+
+A site published below the host root (`https://host/shop/`) carries that path in its absolute
+links. It is read from the site's own `sitemap.xml`, never from the configuration; when the
+sitemap does not prove one, absolute links resolve from the host root.
+"""
 
 from __future__ import annotations
 
 import argparse
 import html
+import posixpath
 import re
 import tempfile
 from os.path import normpath
+from collections.abc import Collection
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, quote, unquote, urlsplit
 from xml.etree import ElementTree
 
 
@@ -70,12 +77,70 @@ def local_target(base: Path, raw: str, site_root: Path) -> tuple[Path | None, st
         return None, "skip"
     if parsed.scheme:
         return None, "skip"
-    path = Path(parsed.path)
-    if parsed.path.startswith("/"):
-        return (Path(normpath(site_root / parsed.path.lstrip("/"))), parsed.fragment)
-    # URL resolution is lexical, so a `../`-relative href must be normalized before it is
-    # compared against the normalized page keys; an unnormalized path never matches them.
-    return (Path(normpath(base / path)), parsed.fragment)
+    # A URL names the file percent-encoded. Decoded first, so an encoded `..` or `/` climbs like a
+    # plain one, then normalized: an unnormalized path never matches the page keys.
+    folder = "." if parsed.path.startswith("/") else base.relative_to(site_root).as_posix()
+    inside = Path(normpath(f"{folder}/{unquote(parsed.path)}"))
+    if inside.parts[:1] == ("..",):
+        return None, "outside"
+    return site_root / inside, parsed.fragment
+
+
+def _sitemap_urls(site: Path) -> list[SplitResult]:
+    """Every URL of the sitemap; empty when it is missing or unreadable."""
+    try:
+        root = ElementTree.parse(site / "sitemap.xml").getroot()
+        return [urlsplit((node.text or "").strip()) for node in root.iter()
+                if node.tag.endswith("loc")]
+    except (OSError, ElementTree.ParseError, ValueError):
+        return []
+
+
+def _published_path(site: Path, built: Collection[Path]) -> tuple[str, ...]:
+    """The decoded path segments the site is published under; empty at the host root.
+
+    The shortest one that leaves a built page in every sitemap URL. A sitemap that is missing,
+    unreadable or names a page this site does not have proves none: the host root stands.
+    """
+    urls = _sitemap_urls(site)
+    hosts = {(url.scheme, url.netloc) for url in urls}
+    if len(hosts) != 1 or not urls[0].netloc:
+        return ()
+    routes = {path.as_posix() for path in built}
+    routes |= {path.parent.as_posix() + "/" for path in built if path.name == "index.html"}
+    if Path("index.html") in built:
+        routes.add("")
+    paths = [unquote(url.path).removeprefix("/") for url in urls]
+    segments = paths[0].split("/")[:-1]
+    for depth in range(len(segments) + 1):
+        prefix = "".join(f"{segment}/" for segment in segments[:depth])
+        if all(path.startswith(prefix) and path[len(prefix):] in routes for path in paths):
+            return tuple(segments[:depth])
+    return ()
+
+
+def _encoding_hint(site: Path) -> str | None:
+    """The encoded published path, when the sitemap carries it raw.
+
+    Zensical then leaves the 404 page's links at the host root, broken once published.
+    """
+    path = "".join(f"/{segment}" for segment in _published_path(site, pages(site))) + "/"
+    encoded = quote(path, safe="/:@!$&'()*+,;=~")
+    raw = encoded != path and any(url.path.startswith(path) for url in _sitemap_urls(site))
+    return encoded if raw else None
+
+
+def _from_site_root(raw: str, published: tuple[str, ...]) -> str | None:
+    """`raw` with the published path taken off; None when it points outside that path."""
+    parsed = urlsplit(raw)
+    if not published or parsed.scheme or not (parsed.netloc or parsed.path.startswith("/")):
+        return raw
+    path = posixpath.normpath("/" + parsed.path.lstrip("/"))
+    segments = path.split("/")[1:]
+    depth = len(published)
+    if parsed.netloc or tuple(map(unquote, segments[:depth])) != published:
+        return None
+    return parsed._replace(path="/" + "/".join(segments[depth:])).geturl()
 
 
 def _asset_reference(raw: str) -> bool:
@@ -174,12 +239,17 @@ def check(site: Path, *, local: bool = False,
           require_glossary: bool = False) -> list[Finding]:
     found: list[Finding] = []
     parsed_pages = pages(site)
+    published = _published_path(site, parsed_pages.keys())
     linked_pages: set[Path] = {Path("index.html")}
     for relative, page in parsed_pages.items():
         base = (site / relative).parent
         for asset in page.assets:
-            target, kind = local_target(base, asset, site)
-            if kind == "remote":
+            resolved = _from_site_root(asset, published)
+            target, kind = ((None, "outside") if resolved is None
+                            else local_target(base, resolved, site))
+            if target is None and kind == "outside":
+                found.append(Finding("site-asset-missing", relative, asset))
+            elif kind == "remote":
                 found.append(Finding("site-remote-resource", relative, asset))
             elif target and (not target.exists() or target.is_dir()):
                 found.append(Finding("site-asset-missing", relative, asset))
@@ -188,16 +258,25 @@ def check(site: Path, *, local: bool = False,
             # anchor that is consumed by the theme, not by the page body.
             if link == "#__skip":
                 continue
-            target, kind = local_target(base, link, site)
+            resolved = _from_site_root(link, published)
+            target, kind = ((None, "outside") if resolved is None
+                            else local_target(base, resolved, site))
+            if target is None and kind == "outside":
+                code = "site-asset-missing" if _asset_reference(link) else "site-anchor-missing"
+                found.append(Finding(code, relative, link))
+                continue
             if kind == "remote":
                 continue
             if not target:
                 continue
-            if _asset_reference(link):
+            if _asset_reference(resolved):
                 if not target.exists():
                     found.append(Finding("site-asset-missing", relative, link))
                 continue
-            if target.is_dir():
+            parts = urlsplit(resolved)
+            if parts.fragment and not parts.path and not parts.netloc:
+                target = site / relative
+            elif target.is_dir():
                 target = target / "index.html"
             if not target.exists():
                 found.append(Finding("site-anchor-missing", relative, link))
@@ -323,6 +402,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{policy}: {finding.code}: {finding.path}: {finding.detail}")
     blocking = [f for f in findings if f.code != "site-remote-resource" or args.remote_policy == "error"]
     if blocking:
+        encoded = _encoding_hint(args.site)
+        if encoded:
+            print(f"hint: percent-encode the path of site_url: {encoded}")
         return 1
     if not pages(args.site):
         print(f"inconclusive: no page was parsed under {args.site}; nothing was measured (aborted build?)")
