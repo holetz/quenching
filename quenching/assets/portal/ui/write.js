@@ -217,7 +217,9 @@
       send.disabled = true;
       notice.textContent = "Enviando…";
       cards.tell();
+      send.setAttribute("data-keep", ""); /* ui.js: a redraw would offer the same push again */
       const r = await request(base(), "push", {});
+      send.removeAttribute("data-keep");
       if (r.ok) {
         const failed = r.cardFailures || [];
         notice.textContent = failed.length ? "" : "Enviado.";
