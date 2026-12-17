@@ -4,6 +4,7 @@ Every case runs over a disposable git store whose origin is a local directory, w
 the two servers are the real `cq specs serve` and `cq portal serve`, on a loopback port.
 """
 
+import io
 import json
 import os
 import pathlib
@@ -21,8 +22,14 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+import test_specs_backends as remotes
 from quenching.specs import backends as backends_mod
 from quenching.specs import portal as portal_mod
+from quenching.specs.backends.azure import AzureBoardsBackend
+from quenching.specs.backends.github import GitHubBackend
+from quenching.specs.backends.hybrid import hybrid_wrap
+from quenching.specs.parse.fields import set_frontmatter_record
+from quenching.specs.sync import SyncCache, SyncedBackend
 
 CQ = pathlib.Path(portal_mod.__file__).resolve().parents[2] / "cq"
 PORT = 4321
@@ -237,6 +244,187 @@ class UnderTheLock(OrderCase):
                 status, body = self.save(self.ids[::-1], levels)
                 self.assertEqual((400, "sp-portal-bad-input"), (status, body["code"]))
         self.assertEqual(before, self.refs())
+
+
+DOC = "---\ndate: 2026-01-01\n---\n\n# Spec\n\n## Problem\n\nWrong.\n"
+
+
+class Remote:
+    """What another person does on the provider, over either fixture. `between` runs once, right
+    before the write number `at`: after the server checked, and before that level is stored."""
+
+    def __init__(self):
+        super().__init__()
+        self.between, self.at, self.writes, self.clock = None, 0, 0, 0
+
+    def about_to_write(self):
+        self.writes += 1
+        if self.between and self.writes == self.at:
+            act, self.between = self.between, None
+            act()
+
+    def edit(self, spec, level=None, text=None):
+        doc = self.document(spec)
+        if level is not None:
+            doc = set_frontmatter_record(doc, "priority", {"level": level})
+        self.put(spec, doc.replace("Wrong.", text) if text else doc)
+
+
+class Gh(Remote, remotes.GithubRemoteFixture):
+    def seed(self, spec):
+        self.issues[spec] = {"number": spec, "state": "open", "title": f"Spec {spec}",
+                             "labels": [], "assignees": []}
+        self.put(spec, DOC)
+
+    def document(self, spec):
+        return self.issues[spec]["body"].split("\n", 1)[1]
+
+    def put(self, spec, doc):
+        self.clock += 1
+        self.issues[spec].update(body=hybrid_wrap(doc), updated_at=f"t{self.clock}")
+
+    def listings(self):
+        return sum("issues?state=all" in c.get("path", "") for c in self.calls)
+
+    def __call__(self, cwd, *argv, stdin=None):
+        path = next((a for a in argv if a.startswith("repos/")), "")
+        if "/labels" in path:  # the colors of the rendered labels: nothing this suite reads
+            return 0, "[[]]" if "PATCH" not in argv else "{}", ""
+        writing = "PATCH" in argv and "/issues/" in path
+        if argv[:1] == ("api",) and "/issues/" in path and not writing:
+            self.about_to_write()  # the revision check that opens each write
+        answer = super().__call__(cwd, *argv, stdin=stdin)
+        if writing:
+            self.clock += 1
+            self.issues[int(path.rsplit("/", 1)[1])]["updated_at"] = f"t{self.clock}"
+        return answer
+
+
+class Az(Remote, remotes.AzureRemoteFixture):
+    def seed(self, spec):
+        self.items[spec] = {"id": spec, "rev": 0, "fields": {
+            "System.Id": spec, "System.Title": f"Spec {spec}", "System.State": "Active",
+            "System.Tags": "quenching-spec"}}
+        self.put(spec, DOC)
+
+    def document(self, spec):
+        return self.items[spec]["fields"]["System.Description"].split("\n", 1)[1]
+
+    def put(self, spec, doc):
+        self.items[spec]["rev"] += 1
+        self.items[spec]["fields"]["System.Description"] = hybrid_wrap(doc, fmt="div")
+
+    def listings(self):
+        return sum(c["kind"] == "query" for c in self.calls)
+
+    def __call__(self, cwd, *argv, stdin=None):
+        if argv[:1] != ("rest",):
+            if argv[:2] == ("devops", "invoke"):
+                return self.batch(argv)
+            return super().__call__(cwd, *argv, stdin=stdin)
+        self.about_to_write()
+        spec = int(argv[argv.index("--uri") + 1].rsplit("/", 1)[1].split("?")[0])
+        body = argv[argv.index("--body") + 1][1:]
+        ops = json.loads(pathlib.Path(body).read_text(encoding="utf-8"))
+        test = ops.pop(0)
+        if test != {"op": "test", "path": "/rev", "value": self.items[spec]["rev"]}:
+            return 1, "", "TF26071: test operation failed on /rev"
+        pathlib.Path(body).write_text(json.dumps(ops), encoding="utf-8")
+        answer = super().__call__(cwd, *argv, stdin=stdin)
+        self.items[spec]["rev"] += 1
+        return answer
+
+    def batch(self, argv):
+        wanted = json.loads(pathlib.Path(argv[argv.index("--in-file") + 1]).read_text(
+            encoding="utf-8"))["ids"]
+        self.calls.append({"kind": "batch"})
+        return 0, json.dumps({"value": [self._copy(self.items[i]) for i in wanted]}), ""
+
+
+class WithoutABatchWrite:
+    """GitHub and Azure Boards, whose backend holds its listing in memory: `gh` and `az` are
+    simulated, and the portal and the backend are the real ones."""
+
+    IDS = ["11", "12", "13", "14"]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = os.path.realpath(tmp.name)
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        self.remote, backend, module, runner = self.store()
+        for level, spec in enumerate(self.IDS, 1):
+            self.remote.seed(int(spec))
+            self.remote.edit(int(spec), level=level)
+        for patch in (mock.patch.object(module, runner, side_effect=self.remote),
+                      mock.patch.dict(backends_mod._BACKEND_CACHE, {self.root: backend}, clear=True),
+                      mock.patch("sys.stderr", io.StringIO())):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.portal = portal_mod.Portal(self.root, "t0ken", False, "127.0.0.1", PORT)
+        self.open_page()
+
+    call, save = UnderTheLock.call, UnderTheLock.save
+
+    def open_page(self):
+        rows = self.call("specs?refresh=1")[1]["specs"]
+        self.read = {str(r["id"]): str(r["priority"]["level"]) for r in rows}
+
+    def levels(self):
+        return [self.remote.document(int(i)).split("level: ")[1][0] for i in self.IDS]
+
+    def test_a_priority_changed_outside_refuses_before_any_write(self):
+        self.remote.edit(11, level=4)
+        self.remote.edit(14, level=1)
+        order, before = ["12", "11", "13", "14"], self.remote.listings()
+        for _ in range(2):
+            status, body = self.save(order)
+            self.assertEqual((409, "sp-reorder-changed"), (status, body["code"]), body)
+        self.assertEqual([("11", "4"), ("14", "1")],
+                         [(c["id"], c["current"]) for c in body["changed"]])
+        self.assertEqual(["14", "12", "13", "11"], [s["id"] for s in body["current"]])
+        self.assertEqual((0, 2), (self.remote.writes, self.remote.listings() - before))
+        status, body = self.save(order, {s["id"]: s["level"] for s in body["current"]})
+        self.assertEqual((200, 3), (status, body.get("written")), body)  # 13 was at 3 already
+        self.assertEqual(["2", "1", "3", "4"], self.levels())
+
+    def test_a_text_changed_outside_is_kept_and_does_not_refuse(self):
+        self.remote.edit(14, text="Theirs.")  # the first of the order
+        before = self.remote.listings()
+        status, body = self.save(self.IDS[::-1])
+        self.assertEqual((200, 4), (status, body.get("written")), body)
+        self.assertEqual(1, self.remote.listings() - before)
+        self.assertIn("Theirs.", self.remote.document(14))
+        self.assertEqual(["4", "3", "2", "1"], self.levels())
+
+    def test_a_change_during_the_write_says_how_far_it_went_and_a_new_save_ends_it(self):
+        self.remote.at, self.remote.between = 3, lambda: self.remote.edit(12, text="Theirs.")
+        status, body = self.save(self.IDS[::-1])
+        self.assertEqual((409, 2, 2, {"14": "1", "13": "2"}),
+                         (status, body["written"], body["pending"], body["levels"]), body)
+        status, body = self.save(self.IDS[::-1], {**self.read, **body["levels"]})
+        self.assertEqual((200, 2), (status, body.get("written")), body)
+        self.assertIn("Theirs.", self.remote.document(12))
+        self.assertEqual(["4", "3", "2", "1"], self.levels())
+
+
+class OnGitHub(WithoutABatchWrite, unittest.TestCase):
+    def store(self):
+        return Gh(), GitHubBackend("owner/repo", self.root, open_issues=4), remotes.gh_mod, "_gh_run"
+
+
+class OnAzure(WithoutABatchWrite, unittest.TestCase):
+    def store(self):
+        return Az(), AzureBoardsBackend(
+            "org", "proj", {"plans": "Active", "archive": "Closed"}, self.root,
+            discovery_tag="quenching-spec"), remotes.az_mod, "_az_run"
+
+
+class OnAzureWithTheLocalCache(OnAzure):
+    def store(self):
+        remote, backend, *runner = super().store()
+        cache = SyncCache(os.path.join(self.root, "cache"))
+        return remote, SyncedBackend(backend, cache, ttl=300), *runner
 
 
 if __name__ == "__main__":

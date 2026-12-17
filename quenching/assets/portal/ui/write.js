@@ -25,6 +25,14 @@
     return "Recusado: " + (r.message || r.code) + (r.remedy ? " — " + r.remedy : "");
   }
 
+  /* A store that writes spec by spec can stop in the middle: the levels before it are stored. */
+  function partial(r) {
+    const total = r.written + r.pending;
+    return "A gravação parou no meio: " + r.written + " de " + total + " níveis gravados, " +
+      (r.pending === 1 ? "falta 1" : "faltam " + r.pending) +
+      ". A ordem que você montou continua na lista acima; salve de novo para gravar o resto. ";
+  }
+
   /* The write pages say why they are off, instead of failing on the first click. */
   function readOnlyNotice(h, cfg) {
     return cfg && cfg.writable === false
@@ -129,7 +137,7 @@
         return;
       }
       if (r.code === "sp-reorder-changed") { showCurrent(r); return; }
-      notice.textContent = refusal(r);
+      notice.textContent = (r.pending ? partial(r) : "") + refusal(r);
     }
     save.addEventListener("click", store);
 

@@ -185,8 +185,11 @@ The read payloads the page consumes are fixed field by field:
   never does, and an order already stored passes with `written: 0`. A good answer carries the `levels` it
   left. A body without `levels` comes from a page opened before the update: `409
   sp-reorder-levels-missing`, in Portuguese because that page shows it as it comes, and nothing is
-  written. A store without a batch write (GitHub, Azure Boards) checks before the first write, but a
-  failure in the middle leaves the earlier levels written and says how many (`written`, `pending`).
+  written. A store without a batch write (GitHub, Azure Boards) answers reads from a listing in memory,
+  so each save reads that listing once more (`relist`) and checks it before the first write. What changes
+  after that, during the write, stops it there with the store's own refusal: the earlier levels stay
+  written, the answer says how many (`written`, `pending`, `levels`), the page shows both numbers, and
+  saving again writes the rest.
 - `GET /api/epics` answers `{supported, epics[]}`. The route keeps its historical name; a row is
   one composite — any spec whose `## Tasks` names a member — and carries `id, title, level, items[],
   groups[], cycle, criticalPath, children[], done, total`; an item carries `{label, title, spec,

@@ -450,6 +450,20 @@ class AutomaticRefresh(unittest.TestCase):
             assert.equal(sent().levels[7], "1", "the same button is refused again");
         """, page="#/board")
 
+    def test_an_order_written_in_part_says_how_much_and_can_be_saved_again(self):
+        self.run_page(self.REFUSED + """
+            replies.reorder = { ok: false, code: "sp-gh-stale-write", message: "issue #9 changed",
+              written: 2, pending: 1, levels: { 8: "1", 7: "2" } };
+            await press("Salvar ordem");
+            for (const text of [/2 de 3 níveis gravados, falta 1/, /salve de novo/, /issue #9 changed/]) {
+              assert.match(main.textContent, text);
+            }
+            assert.equal(order(), "#8 #7 #9"); assert.ok(unload());
+            assert.equal(button("Salvar ordem").disabled, false);
+            await press("Salvar ordem");
+            assert.deepEqual(sent().levels, { 7: "2", 8: "1", 9: "" });
+        """, page="#/board")
+
     def test_writing_over_the_stored_order_sends_what_was_shown(self):
         self.run_page(self.REFUSED + """
             replies.reorder = { ok: true, written: 2, levels: { 8: "1", 7: "2" } };

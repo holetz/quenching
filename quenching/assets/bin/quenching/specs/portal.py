@@ -914,6 +914,8 @@ class Portal:
         if err:
             return _json(_status_for(err), {"ok": False, **{k: v for k, v in err.items()
                                                             if k != "exit"}})
+        if getattr(backend, "write_specs", None) is None:
+            backend.relist()  # GitHub and Azure Boards answer reads from a listing in memory
         for attempts_left in reversed(range(REORDER_ATTEMPTS)):
             self._signature(backend)  # drops the backend's tip memo: a write made outside is seen
             items = self._reordered(backend, order, read)
