@@ -25,7 +25,7 @@ saying the same thing, not by pointing at each other.
 An align asks for ONE human confirmation, at run start, that authorizes the entire run — up to
 the pass cap or convergence. Every command
 an align invokes as a stage carries **one** exception sentence pointing here and never restates
-it: the `knowledge/` stages (`/quenching-knowledge import-memory`, `/quenching-align components`, `/quenching-knowledge glossary-backfill`), the
+it: the `/docs/` stages (`/quenching-knowledge import-memory`, `/quenching-align components`, `/quenching-knowledge glossary-backfill`), the
 `specs/` stages (`/quenching-specs conclude`, `/quenching-specs triage`), the five front aligns when `/quenching-align`
 invokes them, and — under the low mode only —
 `/quenching-git pr-create`, the one stage this contract's grantor is a conductor rather than an
@@ -45,7 +45,7 @@ stops:
    path constant, an import, a docstring, a branch name, a CI job).
 2. **Irreversible cycle actions** — an action that discards or relocates a record of work rather
    than reshaping it: concluding a spec (it moves the spec into `archive/` and distils into
-   `knowledge/`), and removing a spec from `plans/`. One OK **per item**, with
+   `/docs/`), and removing a spec from `plans/`. One OK **per item**, with
    what it will do shown.
 
 **What it does not change** — the stages' safe-write invariants (write-then-verify-then-delete
@@ -127,7 +127,7 @@ what the low mode exists to avoid.
 <!-- rules -->
 Let a pass be **empty** when every applicable stage reports "nothing to do." Let a front be
 **clean** when its own verifier passes: `knowledge_read(verb="validate", bundle=<knowledge>)` exiting 0 **and**
-reporting zero `dir-no-index` / `index-broken-link` / `index-orphan` for `knowledge/` (these are
+reporting zero `dir-no-index` / `index-broken-link` / `index-orphan` for `/docs/` (these are
 WARN — exit 0 alone does not prove them clear, read the findings); `specs_read(verb="doctor")` +
 `specs_read(verb="validate")` clean, and nothing else, for `specs/`; `components_read(verb="lint")` + `components_read(verb="doctor")` exiting 0
 **and** `components_write(verb="registry_reindex")` reporting `changed: false` for `.claude/`; `ops_read(verb="doctor")`

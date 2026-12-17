@@ -41,7 +41,7 @@ solution and quick-start CTA.
 <div class="grid cards" markdown>
 - :material-rocket: **Just run it** — first win in 2 commands. [Get started →](install.md)
 - :material-lightbulb: **Understand why** — the problem in depth. [Concepts →](concepts/index.md)
-- :material-book: **Reference** — the exact detail. [Reference →](reference/index.md)
+- :material-book: **Reference** — the exact detail. [Reference →](project/index.md)
 </div>
 
 ## The problem   ## The solution   ## Quick start

@@ -9,7 +9,7 @@ nothing in between and nothing after. A task that was never run, never reviewed,
 committed leaves a checkbox that claims more than the repo can show.
 
 **Where this contract stops.** It ends at the last task's commit. Reviewing the whole branch,
-writing the `knowledge/` the work *revealed*, merging, and archiving belong to `/quenching-specs conclude` — a
+writing the `/docs/` the work *revealed*, merging, and archiving belong to `/quenching-specs conclude` — a
 different scale of judgment, needing a different confirmation, and resumable on its own: a run that
 dies after task nine must be resumable without redoing tasks one through eight. This file never
 reaches past the loop.

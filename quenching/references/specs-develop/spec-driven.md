@@ -4,7 +4,7 @@
 canonical sections, gates, derived stages, the executor contract and the boundary with the OKF
 bundle. The `.agents/quenching/bin/cq specs` tool surface and the report shape live in focused references, and every
 `/quenching-specs-*` command cites the smallest owner instead of loading this file whole. The OKF
-bridge (what durable knowledge crosses from a spec into `knowledge/` and how) lives with the close-out command
+bridge (what durable knowledge crosses from a spec into `/docs/` and how) lives with the close-out command
 ([specs-conclude/distill.md](.agents/quenching/references/specs-conclude/distill.md)).
 
 **A spec is a document on the `quenching` branch** (the git store), with an optional thin tracker
@@ -64,7 +64,7 @@ The open or archived phase is the document's directory, and the stage and outcom
 document.
 
 Isolation-while-building is what a **branch or worktree** provides, with real merge, history, and
-reversion (what crosses into `knowledge/`: §Boundary).
+reversion (what crosses into `/docs/`: §Boundary).
 
 The store owns the locator and lifecycle transition. `promote` archives the document on the
 `quenching` branch and closes the card; it moves nothing on the code branches. Because that ref is
@@ -394,7 +394,7 @@ resend `### 1.` through `### 3.` again.
 
 One writer with mechanical writes is also what makes one file safe under parallelism.
 
-## Boundary: `specs/` vs the OKF `knowledge/` bundle
+## Boundary: `specs/` vs the OKF `/docs/` bundle
 
 <!-- rules -->
 
@@ -411,7 +411,7 @@ this section.
   ([distill.md](.agents/quenching/references/specs-conclude/distill.md)) — never by bulk
   copy.
 
-The spec **is** the change: what it proves out lands in `knowledge/` as it is built, honestly graded
+The spec **is** the change: what it proves out lands in `/docs/` as it is built, honestly graded
 (`authority: background` for an agreed-but-unproven rule, `current` for one the spec implemented
 and proved). There is no second store for it to duplicate.
 
