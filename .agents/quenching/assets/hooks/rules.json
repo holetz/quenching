@@ -145,15 +145,14 @@
       ".agents/skills/quenching-git/",
       ".agents/skills/quenching-knowledge/",
       ".agents/skills/quenching-specs/",
-      ".claude/skills/commands-tighten/",
       ".claude/skills/quenching-align/",
       ".claude/skills/quenching-components/",
       ".claude/skills/quenching-git/",
       ".claude/skills/quenching-knowledge/",
       ".claude/skills/quenching-specs/",
-      ".claude/skills/references-tighten/",
       ".claude/skills/release/",
-      ".claude/skills/skill-map/"
+      ".claude/skills/skill-map/",
+      ".claude/skills/surface-tighten/"
     ]
   },
   "git": {

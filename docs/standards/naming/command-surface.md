@@ -36,7 +36,7 @@ The axis is **where the skill comes from**, never who is reading:
 | --- | --- | --- |
 | Router and flow | `/quenching-specs develop`, `/quenching-align design` | the skill is a router of this plugin, core or not: the router id, a space, the flow named in its table |
 | Skill name | `/quenching-align` | the skill has no flows: its own folder name |
-| Target skill | `/commands-tighten` | the skill lives in the target repo's own `.agents/skills/commands-tighten/` (§A target's skill name is one segment) |
+| Target skill | `/surface-tighten` | the skill lives in the target repo's own `.agents/skills/surface-tighten/` (§A target's skill name is one segment) |
 
 The `Skill` tool takes the router name and the flow as its argument:
 `Skill("quenching-specs", "develop <id>")`. A flow written as one hyphenated token

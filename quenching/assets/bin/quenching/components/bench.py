@@ -329,7 +329,7 @@ def measure(root: Path, harnesses: tuple[str, ...], budget: dict | None = None) 
                     "ct-bench-agent-over", "error",
                     f"{harness}: agent {name} is {size} tokens, budget {ceiling}",
                     harness=harness, agent=name, tokens=size, budget=ceiling,
-                    remedy="cut the agent definition (/commands-tighten), or raise the budget with the reason"))
+                    remedy="cut the agent definition (/surface-tighten), or raise the budget with the reason"))
         for name, folders in row["duplicateSkills"].items():
             findings.append(finding(
                 "ct-bench-skill-duplicate", "warning",
