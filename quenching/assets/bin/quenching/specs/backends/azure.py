@@ -438,6 +438,9 @@ def azure_native_fields(fm: dict, discovery_tag: str | None,
     reserved name that somehow reached the document cannot be written back as if the spec had
     declared it.
 
+    The assignee answers `""` for an explicit empty (clear it) and None for silence: a write
+    that never mentioned the key must leave the person where they are.
+
     THE DICT IS THE ONLY FORM. A sibling rendering these as `--fields KEY=VALUE` pairs
     survived this file for one task after `_apply_native_fields` was deleted, exercised by
     nothing but its own selftest — the spelling of a transport with no callers left. The
@@ -461,7 +464,7 @@ def azure_native_fields(fm: dict, discovery_tag: str | None,
         if value:
             fields[ref] = value
     assignee = fm.get("assignee")
-    return fields, (str(assignee) if assignee else None)
+    return fields, (str(assignee) if assignee is not None else None)
 
 
 def azure_comparable_fields(fields: dict) -> dict:
@@ -654,6 +657,11 @@ def azure_artifact_url(kind: str, project_id: str, repo_id: str, value: str) -> 
 # and is a second, independent requirement — read back and confirmed via `--expand relations`
 # on the same probe.
 AZURE_ARTIFACT_LINK_NAME = {"branch": "Branch", "commit": "Fixed in Commit"}
+
+
+# The failures of a create that leave unknown whether the item was born: no id came back.
+AZ_CREATE_UNKNOWN_CODES = frozenset({"sp-az-timeout", "sp-az-empty-response",
+                                     "sp-az-bad-response"})
 
 
 class AzureBoardsBackend(SpecBackend):
@@ -1158,6 +1166,10 @@ class AzureBoardsBackend(SpecBackend):
             desired["System.AreaPath"] = self.area_path
         iteration_path = native_iteration_path(fresh["frontmatter"], self.iterations) \
             or self.iteration_path
+        if not iteration_path and native_iteration_path(info["frontmatter"], self.iterations):
+            # The spec left its iteration and no placement names another: the field cannot be
+            # empty, and the project's root is where an item with no iteration sits.
+            iteration_path = self.project
         if iteration_path:
             desired["System.IterationPath"] = iteration_path
         # CARRIED FORWARD, not read off `fresh` alone: `strip_frontmatter_keys` means an
@@ -1195,6 +1207,12 @@ class AzureBoardsBackend(SpecBackend):
             if self.parent_id else None
         ops = azure_patch_body(self._raw.get(item_id, {}), desired, markdown=True,
                                parent=parent)
+        # A field leaves the item by `remove`, which the API refuses on one that is not there.
+        # Asked of `info` too: a read served by the sync cache never fills `_raw`.
+        held = self._raw.get(item_id, {}).get("System.AssignedTo") \
+            or info["frontmatter"].get("assignee")
+        if assignee == "" and held:
+            ops.append({"op": "remove", "path": "/fields/System.AssignedTo"})
         # PREDECESSOR LINKS ride the document's own patch, so the `rev` test below guards both
         # and the write stays all-or-nothing. Read only when `dependsOn` really changed (an
         # internal diff against the pre-write `info`), so every other write pays no extra call.
@@ -1301,20 +1319,6 @@ class AzureBoardsBackend(SpecBackend):
         # own `github` sibling type-checks against.
         type_name = resolve_work_item_type({"workItemTypes": self.types},
                                            fresh["frontmatter"].get("workItemType"))
-        argv = ["work-item", "create", "--project", self.project,
-               "--type", type_name, f"--title={title}"]
-        if self.area_path:
-            argv += ["--area", self.area_path]
-        if self.iteration_path:
-            argv += ["--iteration", self.iteration_path]
-        # THE DOCUMENT DOES NOT TRAVEL ON THE CREATE CALL, and that is what makes a spec
-        # born in `Markdown` rather than converted by whichever later write first happens to
-        # touch its text. The format op only rides alongside a `System.Description` op —
-        # measured: a patch carrying the format alone answers `400 The type changed without
-        # a value` — so the description has to be IN the patch for the item to ever leave
-        # `html`. It costs no extra call: the placement patch below was being sent anyway.
-        item = self._az("creating a work item", *argv)
-        item_id = int((item or {}).get("id") or 0)
         # ONE PATCH for everything the creation could not carry. The item was born this
         # instant, so `current` is `{}` by construction and every op below is genuinely new —
         # and the parent needs no read to know it is unlinked, which is the one place
@@ -1344,14 +1348,52 @@ class AzureBoardsBackend(SpecBackend):
         parent = (self.parent_id, self._work_item_url(self.parent_id)) \
             if self.parent_id else None
         ops = azure_patch_body({}, desired, markdown=True, parent=parent)
+        # Everything above, and this ceiling, refuses BEFORE the create: no item is left behind.
+        self._guard_ceiling("creating a work item", ops)
+        argv = ["work-item", "create", "--project", self.project,
+               "--type", type_name, f"--title={title}"]
+        if self.area_path:
+            argv += ["--area", self.area_path]
+        if self.iteration_path:
+            argv += ["--iteration", self.iteration_path]
+        # THE DOCUMENT DOES NOT TRAVEL ON THE CREATE CALL, and that is what makes a spec
+        # born in `Markdown` rather than converted by whichever later write first happens to
+        # touch its text. The format op only rides alongside a `System.Description` op —
+        # measured: a patch carrying the format alone answers `400 The type changed without
+        # a value` — so the description has to be IN the patch for the item to ever leave
+        # `html`. It costs no extra call: the placement patch below was being sent anyway.
+        try:
+            item = self._az("creating a work item", *argv)
+            item_id = int((item or {}).get("id") or 0)
+            if not item_id:
+                raise BackendRefusal({"code": "sp-az-bad-response", "exit": 2,
+                                      "action": "creating a work item"})
+        except BackendRefusal as refusal:
+            if refusal.err.get("code") in AZ_CREATE_UNKNOWN_CODES:
+                refusal.err["message"] = (
+                    f"`az` did not return the id of the work item it was asked to create, so the "
+                    f"item MAY already exist — look for the title '{title}' on the board before "
+                    f"running `cq specs new` again, and delete the new item if it is there")
+            raise
+        url = f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}"
         # A new item has no relations to read: every wanted predecessor is an add.
         ops += azure_predecessor_ops([], azure_predecessor_ids(fresh["frontmatter"], item_id,
                                                               composition_ids(fresh)),
                                      self._work_item_url)
-        if ops:
+        try:
             self._az_patch(f"writing the new work item {item_id}", item_id, ops)
+        except BackendRefusal as refusal:
+            # The item EXISTS. A refusal that hid its id invites a blind retry of `new`, which
+            # duplicates it.
+            refusal.err.update({
+                "item": item_id, "url": url,
+                "message": f"{refusal.err.get('message', 'a step failed')} — work item {item_id} "
+                           f"({url}) was ALREADY created; delete it on the board before "
+                           f"running `cq specs new` again",
+            })
+            raise
         self._invalidate()
-        return f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}"
+        return url
 
     def _work_item_url(self, item_id: int) -> str:
         """The REST identity of one work item — what a `/relations/-` op must carry.
@@ -1447,6 +1489,21 @@ class AzureBoardsBackend(SpecBackend):
         self._invalidate()
         return f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}"
 
+    @staticmethod
+    def _guard_ceiling(action: str, ops: list[dict]) -> None:
+        """Refuse a value over the field's measured limit."""
+        for op in ops:
+            value = op.get("value")
+            if isinstance(value, str) and len(value) > AZ_DESCRIPTION_MAX:
+                raise BackendRefusal({
+                    "code": "sp-az-description-too-large", "exit": 2, "action": action,
+                    "size": len(value), "max": AZ_DESCRIPTION_MAX, "op": op["path"],
+                    "message": f"the value for {op['path']} is {len(value)} characters and "
+                               f"the field holds {AZ_DESCRIPTION_MAX} (measured: `az` "
+                               f"answers TF401262 above it) — shorten a section while "
+                               f"{action}; nothing was written",
+                })
+
     def _az_patch(self, action: str, item_id: int, ops: list[dict], rev: int | None = None):
         """One work item, one JSON patch — the whole write in a single `az` process.
 
@@ -1470,17 +1527,7 @@ class AzureBoardsBackend(SpecBackend):
         atomicity — a rejected op takes the document edit down with it — on the condition
         that a human is told WHICH one; a patch of eight ops that fails without saying is
         worse to diagnose than the four separate writes it replaced."""
-        for op in ops:
-            value = op.get("value")
-            if isinstance(value, str) and len(value) > AZ_DESCRIPTION_MAX:
-                raise BackendRefusal({
-                    "code": "sp-az-description-too-large", "exit": 2, "action": action,
-                    "size": len(value), "max": AZ_DESCRIPTION_MAX, "op": op["path"],
-                    "message": f"the value for {op['path']} is {len(value)} characters and "
-                               f"the field holds {AZ_DESCRIPTION_MAX} (measured: `az` "
-                               f"answers TF401262 above it) — shorten a section while "
-                               f"{action}; nothing was written",
-                })
+        self._guard_ceiling(action, ops)
         # COMPARE-AND-SWAP: a leading `test /rev` op makes the server refuse the whole patch
         # when the item moved on after it was read. Never sent for creations or links, which
         # have no revision they could be stale against.
@@ -1496,13 +1543,19 @@ class AzureBoardsBackend(SpecBackend):
                 self.cwd, "rest", "--method", "PATCH", "--uri", uri,
                 "--resource", AZ_DEVOPS_RESOURCE_ID,
                 "--headers", "Content-Type=application/json-patch+json",
-                "--body", f"@{path}")
+                "--body", f"@{path}", "--output", "json")
             if code != 0:
                 if rev is not None and azure_is_stale_error(out, err):
                     raise BackendRefusal(azure_stale_write_refusal(item_id, rev, action))
                 raise BackendRefusal(az_refusal(action, code, out, err))
+            if not (out or "").strip():
+                raise BackendRefusal({
+                    "code": "sp-az-empty-response", "exit": 2, "action": action,
+                    "message": f"`az rest` exited 0 while {action} but printed nothing, so "
+                               f"whether the write landed is UNKNOWN — re-read the work item "
+                               f"before writing again"})
             try:
-                return json.loads(out or "null")
+                return json.loads(out)
             except json.JSONDecodeError as e:
                 raise BackendRefusal({
                     "code": "sp-az-bad-response", "exit": 2, "action": action,

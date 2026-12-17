@@ -382,6 +382,16 @@ repository off them. The rules below hold for any backend that keeps a spec in a
   and its concrete name is projected once, at creation. Each backend carries forward the prior
   value of a key an ordinary write does not declare, and `System.Tags` also carries the discovery
   tag, which reads exclude and every write re-adds.
+- **An explicit empty clears, silence keeps.** A key the write sets to empty leaves the item;
+  a key the write does not mention stays as it is. On Azure Boards an empty `assignee` is a `remove` of
+  `System.AssignedTo`, sent only when the item has one, and a cleared `iteration` returns the item
+  to `azurePlacement.iterationPath` or, with none declared, to the project's root.
+- **A creation in more than one call never hides the item it made.** What can refuse without the
+  item (board field, description ceiling) refuses before the create. A refusal after it names the
+  item's id and URL, says it was ALREADY created and what to do before running `new` again. On
+  `azure-boards` that is deleting the item on the board; when the create's answer brought no id, the
+  refusal says the item may exist and to look for its title first. A process killed between the two
+  calls leaves the item behind: an accepted limit.
 - **Azure placement is declared, never guessed, and reaffirmed on every write** in the same request
   the write already makes (`azurePlacement`: area, iteration, board column, state; `areaPath` has no
   default). Ops are diffed against the item as read, and a field whose read shape differs from its
