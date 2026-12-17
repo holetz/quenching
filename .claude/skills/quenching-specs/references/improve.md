@@ -49,7 +49,8 @@ delivery, operations and security. Run the `quenching-spec-scout` agent per area
 each with: the area, the focus, the open-spec titles, the relevance invariant above, and the
 return format: candidates as `title · evidence (path:line or measurement) · consequence ·
 severity (high/medium) · effort (S/M/L)`. With `--with-session-logs`, one agent instead measures
-the target's sessions with `cq components status` and `cq components session cache --directory <target>`,
+the target's sessions with `components_read(verb="status", root="<target>")` and
+`components_read(verb="session_cache", directory="<target>")`,
 never through a folder name spelled by hand: commands used, tokens per run,
 delegation patterns, human corrections. It reports aggregates only and never copies content.
 `--depth quick` runs only the areas the front probes flagged.

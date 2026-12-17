@@ -90,7 +90,7 @@ Resolve `cq` per
 
 ### 1. Locate the memory dir
 ```text
-components_read(verb="session_memory")   # root=<worktree> when the work is in one; CLI: cq components session memory --json
+components_read(verb="session_memory")   # root=<worktree> when the work is in one
 ```
 
 The tool spells the folder name as Claude Code does and never looks above the current repository.
