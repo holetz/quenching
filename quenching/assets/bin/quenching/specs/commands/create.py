@@ -31,6 +31,38 @@ def _tags_repr(tags: list[str]) -> str:
     return "[" + ", ".join(json.dumps(t, ensure_ascii=False) for t in tags) + "]"
 
 
+def _locator_id(path: str) -> int | None:
+    """The provider-native id: the locator's trailing number (issue or work-item URL)."""
+    found = re.search(r"(\d+)(?:\.md)?/?(?:[?#].*)?$", path or "")
+    return int(found.group(1)) if found else None
+
+
+def _resume(args, root: str, out: Emitter) -> int:
+    """`new --resume <ref>` — finish a creation that stopped after the item may have been born.
+    The document is the one the first attempt recorded, so nothing else is accepted beside it."""
+    if args.name or args.title:
+        return out.emit_err(args.json, {
+            "code": "sp-resume-takes-no-name", "exit": 2,
+            "message": "--resume finishes the creation it names, with that attempt's own title "
+                       "and text; run it alone — nothing was written"})
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    if not hasattr(backend, "resume_create"):
+        return out.emit_err(args.json, {
+            "code": "sp-resume-unsupported", "exit": 2,
+            "message": f"backend '{backend.name}' has no unfinished creation to resume — "
+                       "nothing was written"})
+    done = backend.resume_create(args.resume.strip())
+    info = derive_info({"phase": "plans"}, done["text"])
+    spec_id, title = _locator_id(done["path"]), info["frontmatter"].get("title")
+    out.emit(args.json,
+             {"ok": True, "id": spec_id, "title": title, "resumed": True,
+              "path": display_locator(done["path"], root)},
+             f"finished '{title}'  id: {spec_id}\nnext: cq specs validate --spec {spec_id}")
+    return 0
+
+
 def cmd_new(args, root: str, out: Emitter) -> int:
     """Capture a titled spec, carrying whatever the capture supplies — `## Problem`
     alone by default, or every flag and section a caller hands in.
@@ -47,6 +79,11 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     heading set on the command line — the stream IS the declaration, so a stream that never
     opens on a canonical heading has no single implied heading to fall back on and refuses
     instead."""
+    if getattr(args, "resume", None):
+        return _resume(args, root, out)
+    if not args.name:
+        return out.emit_err(args.json, {"code": "sp-new-no-name", "exit": 2,
+                                        "message": "`cq specs new` needs the spec's name"})
     bad = scalar_break(args.title or args.name)
     if bad:
         out.emit(args.json,
@@ -223,10 +260,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         # A capture is a local pending write; the push belongs to the sync point, not to it.
         card_args["push"] = False
     path = backend.create_spec("plans", body, **card_args)
-    # The provider-native id is the locator's trailing number (issue or work-item URL); a
-    # caller chaining `validate --spec <id>` must not have to parse the URL to get it.
-    id_match = re.search(r"(\d+)(?:\.md)?/?(?:[?#].*)?$", path or "")
-    spec_id = int(id_match.group(1)) if id_match else None
+    # A caller chaining `validate --spec <id>` must not have to parse the URL to get the id.
+    spec_id = _locator_id(path)
     id_note = f"  id: {spec_id}" if spec_id is not None else ""
     # The hint follows the document that was actually written: a `## Problem` that arrived on
     # stdin (or by `--card`) is already there, so only a bare capture is told to write one.

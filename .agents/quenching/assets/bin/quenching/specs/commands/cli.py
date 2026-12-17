@@ -78,7 +78,11 @@ def _id_first(sub) -> dict:
 
 def _add_new(sub) -> None:
     sp = add_json(sub.add_parser("new", help="capture a spec into plans/"))
-    sp.add_argument("name")
+    sp.add_argument("name", nargs="?")
+    sp.add_argument("--resume", metavar="REF",
+                    help="finish a creation that failed halfway instead of starting one: the "
+                         "work item id or the token its refusal printed (azure-boards only); "
+                         "takes no name and no stdin")
     sp.add_argument("--title")
     sp.add_argument("--verification", choices=list(VERIFICATION_POLICIES),
                     help=f"when the suite runs (default: {DEFAULT_VERIFICATION})")
