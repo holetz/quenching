@@ -520,6 +520,91 @@ class Migrate(unittest.TestCase):
                     self.assertIn(f"staged with your pending edit: {moved}", out.getvalue())
                     self.assertNotIn("beta.md — the move", out.getvalue())
 
+    CITED = "See .claude/commands/bundle/tabela/criar.md.\n"
+    MOVED = "See .agents/skills/bundle-tabela-criar/SKILL.md.\n"
+    SKILL = ".agents/skills/bundle-tabela-criar/SKILL.md"
+
+    def test_without_a_router_a_pending_edit_stays_out_of_the_index_and_is_named(self):
+        command = ".claude/commands/bundle/tabela/criar.md"
+        for staged in ("", "prepared\n"):
+            for options in (["--json"], []):
+                with self.subTest(staged=staged, options=options):
+                    self.setUp()
+                    self.write("CLAUDE.md", self.CITED)
+                    self.write("data.txt", "data\n")
+                    self.commit()
+                    for rel in ("CLAUDE.md", command, "data.txt"):
+                        self.write(rel, (self.repo / rel).read_text() + staged)
+                    self.git("add", "-A")
+                    for rel in ("CLAUDE.md", command, "data.txt"):
+                        self.write(rel, (self.repo / rel).read_text() + self.CITED + "SECRET\n")
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out):
+                        code = components_main(["migrate", "--target", str(self.repo), "--write", *options])
+                    self.assertEqual(0, code)
+                    self.assertNotIn("SECRET", self.git("diff", "--cached"))
+                    self.assertEqual(self.MOVED + staged, self.git("show", ":AGENTS.md"))
+                    self.assertEqual(self.MOVED + staged + self.MOVED + "SECRET\n",
+                                     (self.repo / "AGENTS.md").read_text())
+                    skill = self.git("show", f":{self.SKILL}")
+                    self.assertTrue(skill.startswith("---\nname: bundle-tabela-criar\n"))
+                    self.assertEqual(skill + self.MOVED + "SECRET\n", (self.repo / self.SKILL).read_text())
+                    self.assertEqual("data\n" + staged, self.git("show", ":data.txt"))
+                    if options:
+                        self.assertEqual([self.SKILL, "AGENTS.md"], json.loads(out.getvalue())["unstaged"])
+                    else:
+                        for rel in (self.SKILL, "AGENTS.md"):
+                            self.assertIn(f"not staged: {rel} — moved", out.getvalue())
+
+    def test_the_index_is_rewritten_in_a_subfolder_and_keeps_its_line_endings(self):
+        top, self.repo = self.repo, self.repo / "sub"
+        self.write("CLAUDE.md", "x\n")
+        (self.repo / "CLAUDE.md").write_bytes(self.CITED.replace("\n", "\r\n").encode())
+        self.write(".claude/commands/bundle/tabela/criar.md", COMMAND)
+        self.commit()
+        with (self.repo / "CLAUDE.md").open("ab") as file:
+            file.write(b"mine\r\n")
+        self.assertEqual((0, ["AGENTS.md"]), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
+        held = subprocess.run(["git", "-C", str(top), "show", ":sub/AGENTS.md"], check=True,
+                              capture_output=True).stdout
+        self.assertEqual(self.MOVED.replace("\n", "\r\n").encode(), held)
+        self.assertEqual(held + b"mine\r\n", (self.repo / "AGENTS.md").read_bytes())
+        self.assertEqual("", self.git("ls-files", "AGENTS.md", "--others"))
+
+    def test_untracked_and_ignored_files_stay_where_they_are_and_out_of_the_index(self):
+        self.write(".gitignore", "*.local.md\n")
+        self.commit()
+        kept = {".claude/commands/bundle/draft.md": "draft\n", "CLAUDE.local.md": "SECRET\n",
+                ".claude/commands/bundle/me.local.md": "SECRET\n"}
+        for rel, text in kept.items():
+            self.write(rel, text)
+        self.assertEqual((0, []), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
+        for rel, text in kept.items():
+            self.assertEqual(text, (self.repo / rel).read_text())
+            self.assertNotIn(rel, self.git("ls-files"))
+
+    def test_an_edit_hidden_from_git_never_stops_the_run_nor_enters_the_index(self):
+        for flag in ("--skip-worktree", "--assume-unchanged"):
+            for router in ([], ["--router", "bi"]):
+                with self.subTest(flag, router=router):
+                    self.setUp()
+                    self.write("CLAUDE.md", self.CITED)
+                    self.add_family()
+                    self.write("CLAUDE.md", self.CITED + "SECRET\n")
+                    self.git("update-index", flag, "CLAUDE.md")
+                    code, payload = self.run_cli("--write", *router)
+                    self.assertEqual((0, ["AGENTS.md"]), (code, payload["unstaged"]))
+                    self.assertEqual(self.CITED, self.git("show", ":AGENTS.md"))
+                    self.assertEqual(self.MOVED + "SECRET\n", (self.repo / "AGENTS.md").read_text())
+
+    def test_a_file_only_announced_to_git_is_moved_without_staging_its_content(self):
+        self.write(".claude/commands/new.md", "SECRET\n")
+        self.git("add", "-N", ".claude/commands/new.md")
+        code, payload = self.run_cli("--write")
+        self.assertEqual((0, [".agents/skills/new/SKILL.md"]), (code, payload["unstaged"]))
+        self.assertEqual("", self.git("show", ":.agents/skills/new/SKILL.md"))
+        self.assertIn("SECRET", (self.repo / ".agents/skills/new/SKILL.md").read_text())
+
     def lock(self, *rels):
         for rel in rels:
             (self.repo / rel).chmod(0o444)

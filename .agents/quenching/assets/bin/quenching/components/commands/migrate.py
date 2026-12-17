@@ -17,8 +17,9 @@ Without `--write` it only plans: exit 0 with `conformant: true` when there is no
 nothing is written. `--write` applies the plan with `git mv` and `git rm`, so history follows the
 moved files, then rewrites the citations inside them. Grouping a family under a router also
 recomputes every relative Markdown link the run would break. A pending edit stays out of the
-index, its file named in `unstaged`, unless the move itself rewrites the file, as it does a
-member's `SKILL.md`: that one goes in whole, named in `stagedWithEdits`. A file that cannot be
+index, its file named in `unstaged`: the index gets the same rewrite over the content it already
+had. Only with a router does a file the move rewrites, a member's `SKILL.md`, go in whole, named in
+`stagedWithEdits`. A file that cannot be
 written is named in `unwritten` with what to change, the others are written, and the exit is 1.
 """
 from __future__ import annotations
@@ -31,12 +32,13 @@ import re
 import subprocess
 import textwrap
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from urllib.parse import quote, unquote
 
 from quenching.common.deploy import generated_skills, read_manifest
 from quenching.common.io import keep_eol
-from quenching.common.output import FINDINGS, OK, emit, refuse, shell_line
+from quenching.common.output import FINDINGS, OK, emit, printable, refuse, shell_line
 from quenching.common.prose import mask_code, opens_label, rewrite_prose
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.commands.bridge import MANIFEST as BRIDGE_MANIFEST
@@ -349,8 +351,9 @@ def with_name(text: str, name: str) -> str:
     return "---" + nl + head + text[end + len(nl):]
 
 
-def _git(repo: Path, *argv: str) -> None:
-    subprocess.run(["git", "-C", str(repo), *argv], check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+def _git(repo: Path, *argv: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *argv], check=True, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace").stdout
 
 
 class Writes:
@@ -381,11 +384,34 @@ class Writes:
         return bool(subprocess.run(["git", "-C", str(self.repo), "diff", "--quiet", "--", rel],
                                    capture_output=True).returncode)
 
+    def hidden(self, rel: str) -> bool:
+        """Marked `skip-worktree` or `assume-unchanged`: git reports no edit of it, and refuses or
+        ignores a `git add`."""
+        return _git(self.repo, "ls-files", "-v", "--", rel)[:1] in ("S", "h", "s")
+
+    def restage(self, rel: str, change: Callable[[str], str]) -> None:
+        """Rewrite what the index holds of `rel`, and leave the person's pending edit out of it. A
+        file only announced with `git add -N` has nothing there to rewrite."""
+        if _git(self.repo, "diff", "--name-only", "--diff-filter=A", "--", rel):
+            return
+        mode, sha = _git(self.repo, "ls-files", "-s", "--", rel).split()[:2]
+        run = partial(subprocess.run, check=True, capture_output=True)
+        held = run(["git", "-C", str(self.repo), "cat-file", "blob", sha]).stdout
+        try:
+            new = change(held.decode("utf-8")).encode("utf-8")
+        except UnicodeDecodeError:
+            return
+        if new != held:
+            sha = run(["git", "-C", str(self.repo), "hash-object", "-w", "--stdin"],
+                      input=new).stdout.decode().strip()
+            root = _git(self.repo, "rev-parse", "--show-prefix").rstrip("\n")
+            _git(self.repo, "update-index", "--cacheinfo", f"{mode},{sha},{root}{rel}")
+
     def save(self, rel: str, text: str, moved: bool = False) -> None:
         """Write `rel` and stage it. A file that did not move and already differed from the index
         stays out of it: staging would take the person's pending edit along."""
         path = self.repo / rel
-        keep_out = not moved and self.pending(rel)
+        keep_out = self.hidden(rel) or (not moved and self.pending(rel))
         try:
             path.write_text(keep_eol(path, text), encoding="utf-8", newline="")
         except OSError as error:
@@ -428,7 +454,9 @@ def _changes(old: str, new: str) -> list[dict]:
     return [change for at, change in enumerate(out) if change not in out[:at]]
 
 
-def apply(plan: Plan, writes: Writes) -> None:
+def apply(plan: Plan, writes: Writes, whole: bool) -> None:
+    """The layout plan. `whole` stages a rewritten file with the person's pending edit, as grouping
+    under a router does; without it, only what the index already held is staged."""
     repo = plan.repo
     for op in plan.ops:
         if op["op"] == "remove":
@@ -447,11 +475,22 @@ def apply(plan: Plan, writes: Writes) -> None:
         text = writes.read(rel)
         if text is None:
             continue
-        new = rewrite_text(text, plan.renames)
-        if path.name == "SKILL.md" and path.parent.parent == repo / SKILLS:
-            new = with_name(new, path.parent.name)
+
+        def change(text: str, path: Path = path) -> str:
+            new = rewrite_text(text, plan.renames)
+            if path.name == "SKILL.md" and path.parent.parent == repo / SKILLS:
+                new = with_name(new, path.parent.name)
+            return new
+
+        new = change(text)
+        split = not whole and not writes.hidden(rel) and writes.pending(rel)
         if new != text:
-            writes.save(rel, new, moved=True)
+            writes.save(rel, new, moved=not split)
+        if split and rel not in writes.unwritten:
+            writes.restage(rel, change)
+    if not whole:
+        writes.unstaged.update(op["to"] for op in plan.ops
+                               if op["op"] == "move" and writes.pending(op["to"]))
 
 
 DESCRIPTION_MAX = 1024
@@ -797,7 +836,7 @@ def cmd_migrate(args, _root: str) -> int:
             places, gone = _places(plan, chosen)
             links = read_links(plan, places, gone, writes) if chosen else {}
             edited = _edited(repo) if chosen else []
-            apply(plan, writes)
+            apply(plan, writes, whole=bool(chosen))
             for entry in chosen:
                 apply_router(repo, entry, writes)
             write_links(links, writes)
@@ -817,8 +856,8 @@ def cmd_migrate(args, _root: str) -> int:
     if args.write:
         payload["routers"] = [entry for entry in routers if entry not in chosen]
         payload["applied"] = [entry["family"] for entry in chosen]
-    if chosen and args.write:
         payload["unstaged"] = sorted(writes.unstaged)
+    if chosen and args.write:
         payload["stagedWithEdits"] = with_edits
     if unwritten:
         payload |= {"code": "ct-migrate-unwritten", "unwritten": unwritten,
@@ -829,18 +868,19 @@ def cmd_migrate(args, _root: str) -> int:
              f"  operations: {len(plan.ops)}  conflicts: {len(plan.conflicts)}"
              + ("  (written)" if payload["written"] else "")]
     for op in plan.ops:
-        lines.append("  " + " ".join(f"{k}={v}" for k, v in op.items()))
+        lines.append("  " + " ".join(f"{k}={printable(v)}" for k, v in op.items()))
     for entry in routers:
         lines.append(f"  router {entry['kind']}: {entry['router']} ({len(entry['members'])} members;"
                      f" apply with --write {shell_line(['--router', entry['family']])})")
+    why = "rewritten, but it already had" if chosen else "moved, and it still has"
     for rel in sorted(writes.unstaged):
-        lines.append(f"  not staged: {rel} — rewritten, but it already had an edit of yours pending")
+        lines.append(f"  not staged: {printable(rel)} — {why} an edit of yours pending")
     for rel in with_edits:
-        lines.append(f"  staged with your pending edit: {rel} — the move takes the whole file")
+        lines.append(f"  staged with your pending edit: {printable(rel)} — the move takes the whole file")
     for item in unwritten:
-        lines.append(f"  not written: {item['path']} — {item['error']}; change by hand:")
+        lines.append(f"  not written: {printable(item['path'])} — {item['error']}; change by hand:")
         lines += [f"    {change['from']} -> {change['to']}" for change in item["changes"]]
     for line in conflict_lines(plan.conflicts):
-        lines.append(f"  conflict: {line}")
+        lines.append(f"  conflict: {printable(line)}")
     emit(args.json, payload, "\n".join(lines))
     return FINDINGS if pending or plan.conflicts or unwritten else OK
