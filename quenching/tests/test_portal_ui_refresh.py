@@ -417,9 +417,58 @@ class AutomaticRefresh(unittest.TestCase):
             assert.equal(button("Salvar ordem").disabled, false);
             replies.reorder = { ok: true, written: 2 };
             await button("Salvar ordem").fire("click"); await pass(5000);
-            assert.deepEqual(calls.filter((c) => c.route === "reorder").pop().body, { order: ["8", "7"] });
+            assert.deepEqual(calls.filter((c) => c.route === "reorder").pop().body, { order: ["8", "7"], levels: { 7: "", 8: "" } });
             assert.ok(main.all().find((e) => e.tagName === "OL") !== list);
         """, page="#/reorder")
+
+    REFUSED = """
+        replies.specs.specs = [["7", { level: "1" }], ["8", { criticality: "high" }], ["9", null]]
+          .map(([id, priority], i) => ({ ...spec, id, title: "T" + id, rank: i + 1, priority }));
+        await go("#/board"); await go("#/reorder");
+        const order = () => main.all().find((e) => e.attrs.class === "wr-rank").children
+          .map((li) => li.textContent.slice(0, 2)).join(" ");
+        const sent = () => calls.filter((c) => c.route === "reorder").pop().body;
+        const press = (text) => button(text).fire("click");
+        const OVER = "Gravar a minha ordem no lugar da atual", DROP = "Descartar a minha e usar a gravada";
+        await main.all().find((e) => e.attrs["aria-label"] === "Descer #7").fire("click");
+        replies.reorder = { ok: false, code: "sp-reorder-changed",
+          changed: [{ id: "7", read: "1", current: "4", archived: false }, { id: "9", read: "", current: "", archived: true }],
+          current: [{ id: "8", title: "T8", level: "high" }, { id: "5", title: "Nova", level: "3" }, { id: "7", title: "T7", level: "4" }] };
+        await press("Salvar ordem");
+    """
+
+    def test_a_refused_order_stays_and_the_stored_one_is_shown_beside_it(self):
+        self.run_page(self.REFUSED + """
+            assert.deepEqual(sent(), { order: ["8", "7", "9"], levels: { 7: "1", 8: "high", 9: "" } });
+            assert.equal(order(), "#8 #7 #9");
+            for (const text of [/nada foi gravado/, /#7: era 1, agora é 4/, /#9: foi arquivada/, /#5: entrou depois/, /#5 Nova/]) {
+              assert.match(main.textContent, text);
+            }
+            await change(); await pass(60000);
+            assert.equal(order(), "#8 #7 #9"); assert.ok(button("Gravar a minha ordem no lugar da atual")); assert.ok(unload());
+            await press("Salvar ordem");
+            assert.equal(sent().levels[7], "1", "the same button is refused again");
+        """, page="#/board")
+
+    def test_writing_over_the_stored_order_sends_what_was_shown(self):
+        self.run_page(self.REFUSED + """
+            replies.reorder = { ok: true, written: 2, levels: { 8: "1", 7: "2" } };
+            await press(OVER);
+            assert.deepEqual(sent(), { order: ["8", "7"], levels: { 8: "high", 5: "3", 7: "4" } });
+            assert.ok(!button(OVER)); assert.ok(!unload());
+            await main.all().find((e) => e.attrs["aria-label"] === "Descer #8").fire("click");
+            await press("Salvar ordem");
+            assert.deepEqual(sent(), { order: ["7", "8"], levels: { 8: "1", 5: "3", 7: "2" } });
+        """, page="#/board")
+
+    def test_taking_the_stored_order_writes_nothing(self):
+        self.run_page(self.REFUSED + """
+            const n = calls.filter((c) => c.route === "reorder").length;
+            await press(DROP);
+            assert.equal(order(), "#8 #5 #7"); assert.ok(!unload()); assert.ok(!button(DROP));
+            assert.equal(button("Salvar ordem").disabled, true);
+            assert.equal(calls.filter((c) => c.route === "reorder").length, n);
+        """, page="#/board")
 
     def test_a_late_draw_never_replaces_the_form_in_use(self):
         self.run_page("""

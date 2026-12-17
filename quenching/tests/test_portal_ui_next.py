@@ -373,7 +373,7 @@ class WriteRoutesAnswer(unittest.TestCase):
         self.assertEqual((status, body["ok"]), (200, True), body)
         status, body = self.call("POST", "discovery", {"spec": "1", "text": "found a thing"})
         self.assertEqual((status, body["ok"]), (200, True), body)
-        status, body = self.call("POST", "reorder", {"order": ["2", "1"]})
+        status, body = self.call("POST", "reorder", {"order": ["2", "1"], "levels": {"1": "", "2": ""}})
         self.assertEqual((status, body["ok"]), (200, True), body)
 
     def test_approve_before_ready_is_refused_with_what_is_missing(self):

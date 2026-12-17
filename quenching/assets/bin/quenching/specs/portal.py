@@ -90,6 +90,7 @@ COOKIE_NAME = "qtoken"
 TTL_SECONDS = 5.0
 FETCH_REFRESH_S = 30.0  # the background fetch period; reads never wait on the remote
 MAX_BODY = 1_000_000
+REORDER_ATTEMPTS = 3
 STAGE_ORDER = ["captured", "ready", "approved", "executing", "blocked", "review",
                "archived"]
 CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed")
@@ -145,6 +146,12 @@ def _status_for(payload: dict) -> int:
     if "unknown" in code or "not-found" in code or code.endswith("-no-spec"):
         return 404
     return 422
+
+
+def _rank_value(priority: dict) -> str:
+    """What ranks a spec in its `priority` record: the level, else the criticality, else nothing.
+    `ui/write.js` derives the same value from the row it read."""
+    return str(priority.get("level") or priority.get("criticality") or "")
 
 
 _EPIC_ITEM_KEYS = ("label", "title", "spec", "after", "group", "groupTitle", "waitingOn",
@@ -885,19 +892,44 @@ class Portal:
     def _reorder(self, data: dict):
         """Write `priority.level` 1..N for the ids in `order`: ONE commit through the backend's
         batch helper (`write_specs`, the git store) when it has one, else a write per spec.
-        Nothing is written when any id is unknown or the backend refuses the batch."""
-        order = data.get("order")
+        Nothing is written when any id is unknown, the backend refuses the batch, or a priority is
+        no longer the one the page read (`levels`)."""
+        order, read = data.get("order"), data.get("levels")
         if not isinstance(order, list) or not order or not all(
                 isinstance(i, (int, str)) for i in order):
             return _error(400, "sp-portal-bad-input", "`order` must be a non-empty id list")
         order = [str(i) for i in order]
         if len(set(order)) != len(order):
             return _error(400, "sp-portal-bad-input", "`order` repeats an id")
+        if read is None:
+            # A page opened before the update shows this text as it comes, so it is in its language.
+            return _error(409, "sp-reorder-levels-missing",
+                          "esta tela foi aberta antes de o portal ser atualizado e não informa as "
+                          "prioridades que leu; nada foi gravado",
+                          remedy="anote a ordem que montou, recarregue a página e monte de novo")
+        if not isinstance(read, dict) or not all(isinstance(read.get(i), str) for i in order):
+            return _error(400, "sp-portal-bad-input",
+                          "`levels` must map every id of `order` to the priority the page read")
         backend, err = open_backend(self.root)
         if err:
             return _json(_status_for(err), {"ok": False, **{k: v for k, v in err.items()
                                                             if k != "exit"}})
-        items = []
+        for attempts_left in reversed(range(REORDER_ATTEMPTS)):
+            self._signature(backend)  # drops the backend's tip memo: a write made outside is seen
+            items = self._reordered(backend, order, read)
+            if isinstance(items, tuple):
+                return items
+            try:
+                return self._write_order(backend, order, items)
+            except BackendRefusal as e:
+                # Another process wrote one of these documents after the read above and the whole
+                # batch was refused: read again, and refuse only if a priority is what changed.
+                if not attempts_left or "expectedBlob" not in e.err:
+                    raise
+
+    def _reordered(self, backend, order: list[str], read: dict) -> list | tuple:
+        """The `(info, text)` pairs `order` changes, or the ready refusal."""
+        items, changed = [], []
         for level, spec_id in enumerate(order, 1):
             info, rerr = backend.read_spec(spec_id)
             if rerr:
@@ -907,28 +939,48 @@ class Portal:
             if unreadable:
                 return _error(409, "sp-record-unreadable", f"spec {spec_id}: {unreadable}")
             current = record_of(info, "priority")
+            archived = info["phase"] == "archive"
+            if archived or _rank_value(current) != read[spec_id]:
+                changed.append({"id": spec_id, "read": read[spec_id],
+                                "current": _rank_value(current), "archived": archived})
             if str(current.get("level", "")) == str(level):
                 continue
             merged = {**current, "level": str(level), "date": today()}
             fields = ["level", "criticality", "complexity", "date"]
             items.append((info, set_frontmatter_record(
                 info["text"], "priority", {k: merged[k] for k in fields if k in merged})))
-        if not items:
-            return {"written": 0, "order": order, "batched": False}
+        # The very order already stored loses nothing: a save whose answer was lost passes.
+        if changed and (items or any(c["archived"] for c in changed)):
+            snap = self._snapshot(True)
+            if isinstance(snap, tuple):
+                return snap
+            rows = sorted((r for r in snap["rows"] if r["rank"]), key=lambda r: r["rank"])
+            return _error(409, "sp-reorder-changed",
+                          "the priority of these specs changed after the page read it; nothing "
+                          "was written", changed=changed,
+                          current=[{"id": str(r["id"]), "title": r["title"],
+                                    "level": _rank_value(r["priority"] or {})} for r in rows])
+        return items
+
+    @staticmethod
+    def _write_order(backend, order: list[str], items: list):
+        levels = {spec_id: str(level) for level, spec_id in enumerate(order, 1)}
         batch = getattr(backend, "write_specs", None)
-        if batch is not None:
+        if batch is not None and items:
             batch(items)
-            return {"written": len(items), "order": order, "batched": True}
+            return {"written": len(items), "order": order, "levels": levels, "batched": True}
         done = 0
         try:
             for info, text in items:
                 backend.write_spec(info, text)
                 done += 1
         except BackendRefusal as e:
+            wrote = {str(info["id"]) for info, _ in items[:done]}
             payload = {"ok": False, **{k: v for k, v in e.err.items() if k != "exit"},
-                       "written": done, "pending": len(items) - done}
+                       "written": done, "pending": len(items) - done,
+                       "levels": {i: level for i, level in levels.items() if i in wrote}}
             return _json(_status_for(e.err), payload)
-        return {"written": done, "order": order, "batched": False}
+        return {"written": done, "order": order, "levels": levels, "batched": False}
 
 
 # ── the server ───────────────────────────────────────────────────────────────────────────
