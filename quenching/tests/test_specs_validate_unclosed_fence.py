@@ -65,7 +65,7 @@ class ValidateNamesTheOpenFence(unittest.TestCase):
         self.assertEqual(f["severity"], "error")
         self.assertEqual((f["line"], f["opener"], f["heading"]), (12, "```bash", "Problem"))
         self.assertIn("line 12", f["message"])
-        self.assertIn('"Problem,<each swallowed heading>" --write', f["remedy"])
+        self.assertIn("'Problem,<each swallowed heading>' --write", f["remedy"])
 
     def test_a_closed_fence_is_not_flagged(self):
         self.assertEqual(_findings(*_spec(close="```\n")), [])
