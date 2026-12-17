@@ -248,15 +248,15 @@ or `uv.lock` — hands off to that command.
 was skipped.
 
 ### 6. Run the content stages that have work, in order
-Invoke each through the `Skill` tool under its **registry name** — `quenching-knowledge import-memory`,
-`quenching-components harness-align`. Which of the three citation forms is correct, and the condition on each,
+Invoke the first through the `Skill` tool under its **registry name**, `quenching-knowledge import-memory`;
+follow the second inline, from its reference. Which of the three citation forms is correct, and the condition on each,
 is [sweep-doctrine.md](.agents/quenching/references/align/sweep-doctrine.md) §7. Citing a command. Declare the cycle-authorization mode to each
 ([convergence.md](.agents/quenching/references/align/convergence.md)
 §The cycle-authorization contract), and **skip any stage the probe found empty**:
 
 1. `quenching-knowledge import-memory` — drain the project's memory dir into its homes, clearing each
    memory once its doc lands and passes conformance.
-2. `quenching-components harness-align` — thin `AGENTS.md` (legacy pointer-only `CLAUDE.md` removed), MOVEing durable knowledge into homes.
+2. [harness-align.md](.agents/quenching/references/components-align/harness-align.md) (the `components` module) — thin `AGENTS.md` (legacy pointer-only `CLAUDE.md` removed), MOVEing durable knowledge into homes.
 
 The order is
 [knowledge-align/cycle.md](.agents/quenching/references/knowledge-align/cycle.md) §The stage

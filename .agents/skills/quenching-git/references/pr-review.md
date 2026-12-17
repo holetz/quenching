@@ -19,21 +19,31 @@ specs_read(verb="config")
 ```
 
 ```bash
-git remote get-url origin
+git branch --show-current
 # github
 gh repo view --json owner,name -q '.owner.login + " " + .name'
-gh pr view <$ARGUMENTS, or the current branch's PR> --json number -q .number
+gh pr view <$ARGUMENTS, or the current branch's PR> --json number,headRefName,isCrossRepository
 # azure-boards
 az repos pr list --status all --top 1 --detect true --output json
 az repos pr show --id <id> --detect true --output json
 az repos pr list --source-branch "$(git branch --show-current)" --status active \
   --detect true --output json
 ```
-Run only the probe for the configured provider, after confirming the origin host matches it. On
+Run only the configured provider's probe; never judge by the `origin` URL, which may be an SSH alias. On
 Azure, an explicit argument goes to `show`; with no argument, `list` is filtered to the current
 branch. No PR resolves for the current branch and none was given → say so and stop. More than one
-active Azure PR → show the ids and ask which one to work. **Done when:** the provider, repository
-and PR number/id are known.
+active Azure PR → show the ids and ask which one to work.
+
+**Go on only when the current branch is the PR's**: equal to `headRefName` (Azure: `sourceRefName`
+without `refs/heads/`), and the PR is not from a fork: `isCrossRepository` false (Azure: no `forkSource`).
+Being ahead of or behind the PR is fine. Otherwise **stop, with nothing read or edited**:
+- another branch → name both; the human opens the PR's, in the worktree that holds it or with
+  `gh pr checkout <number>` (Azure: `az repos pr checkout --id <id>`), then runs this flow again;
+- detached HEAD → the same, and before the PR probe when no number was given;
+- a fork, even already checked out → step 4 pushes to `origin`, not to the fork: the human fixes it
+  there, pushes to the fork by hand and resolves the threads on the host.
+
+**Done when:** the provider, repository and PR number/id are known, and the current branch is the PR's.
 
 ### 2. Fetch every unresolved thread
 ```bash
@@ -102,6 +112,7 @@ fixes. **Done when:** all six are named.
 
 ## Invariants
 
+- Never edit, commit or push while the current branch is not the PR's, and never switch branches here.
 - Never resolve a thread that was skipped rather than fixed.
 - Never resolve a thread whose fix is not in the PR's remote head.
 - Never batch-apply every thread's fix before any confirmation — one thread, one yes.

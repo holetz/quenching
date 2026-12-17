@@ -65,7 +65,7 @@ units.
 | schema / table descriptions | **MOVE** | `catalog/…` (`schema` / `table`) |
 | restates a fact an existing doc already holds | **DEDUPE** | cite the existing doc; cut + leave a pointer |
 | contradicts an existing doc | **FLAG** | per-item: fix the doc, fix the file, or both — resolve, never auto-pick |
-| secrets / credentials / personal notes / `CLAUDE.local.md` (legacy) | **UNROUTABLE** | stays + reported; secrets urged out-of-band, NEVER into shared `/docs/` |
+| secrets / credentials / personal notes / `CLAUDE.local.md` (legacy) | **UNROUTABLE** | stays + reported, unless the person says yes to that unit for `AGENTS.md` (harness-align step 3); secrets urged out-of-band, NEVER into shared `/docs/` |
 | no documentary home | **UNROUTABLE** | stays + reported |
 
 **The ephemeral-writes declaration line is always KEEP.** Its membership test is a root-harness
@@ -123,7 +123,8 @@ skill does the rest by judgment:
 
 <!-- rules -->
 The root `AGENTS.md` carries the repo-wide KEEP residue and pointers, and every harness reads it.
-A root `CLAUDE.md` that carries its own instructions is consolidated into `AGENTS.md` — moved with
+A root `CLAUDE.md` that carries its own instructions is consolidated into `AGENTS.md`, after the
+secret check and on its own confirmation (harness-align steps 3 and 5) — moved with
 `git mv` when `AGENTS.md` is absent, unit by unit when both exist, with a fact present in both a
 **FLAG** — and the pointer-only residue (`@AGENTS.md`) is **removed**, never recreated.
 
