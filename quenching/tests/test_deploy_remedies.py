@@ -183,6 +183,30 @@ class Remedies(unittest.TestCase):
         self.assertEqual({*before, "quenching-ops"}, set(after))
         self.assertIn("opsRoot", self.run_in(local).stdout + self.run_in(local).stderr)
 
+    def test_the_adoption_guide_says_what_its_verify_answers(self):
+        guide = (ROOT / "docs/how-to/adopt-quenching.md").read_text(encoding="utf-8")
+        lines = [line.split("#")[0].strip() for line in guide.split("## Verify")[1].splitlines()
+                 if line.startswith("python3 $cq")]
+
+        def codes():
+            return {line.split("$cq ")[1]: self.run_in(
+                ["sh", "-c", f"cq=.agents/quenching/bin/cq; {line}"]).returncode for line in lines}
+
+        ops, proof = "--root . ops doctor --json", "--root . proof doctor --json"
+        green = {"components doctor --json": 0, "components lint --json": 0}
+        self.installed()
+        self.assertEqual({"knowledge validate docs": 1, **green, ops: 2, proof: 2}, codes())
+        self.assertEqual(0, self.deploy("--modules", "all", "--write").returncode)
+        self.assertEqual({"knowledge validate docs": 1, **green, ops: 2, proof: 2}, codes())
+        config = self.target / ".agents/quenching.json"
+        document = json.loads(config.read_text(encoding="utf-8"))
+        document.setdefault("ops", {}).update(opsRoot="scripts", router="pyproject.toml")
+        config.write_text(json.dumps(document), encoding="utf-8")
+        self.write("pyproject.toml", "[project]\nname = 'x'\nversion = '0'\n")
+        (self.target / "scripts").mkdir()
+        (self.target / "tests").mkdir()
+        self.assertEqual({"knowledge validate docs": 1, **green, ops: 0, proof: 1}, codes())
+
 
 if __name__ == "__main__":
     unittest.main()
