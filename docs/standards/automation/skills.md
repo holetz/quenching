@@ -359,7 +359,9 @@ output names it in `unstaged` for the person to `git add`. With `--router`, a fi
 move itself rewrites, such as a member's `SKILL.md`, goes into the index whole, with the edit: the
 output names it in `stagedWithEdits`. Any other rewritten file keeps the edit and the new links out of
 the index, and the output names it in `unstaged`. A symbolic link is never rewritten; the file it
-leads to is.
+leads to is, unless git does not track it: then it stays as it was, named in `untouched`. A file marked
+`assume-unchanged` or `skip-worktree` keeps its mark and is never staged. The text output gives, for
+each file in `unstaged`, the line that stages that file and no other, taking the mark off first.
 
 **A file that cannot be written** does not stop the others. The run finishes, exits 1 with
 `ct-migrate-unwritten`, and names in `unwritten` the file and each `from`/`to` to change by hand,

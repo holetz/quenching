@@ -169,7 +169,7 @@ the cap, triggers second sentence — bodies untouched), write rule and registry
 when planned, update each code-coupled reference site alongside its individually confirmed
 rename.
 
-Name to the person every file in the payload's `unstaged`, `stagedWithEdits` and `unwritten`.
+Name to the person every file in the payload's `unstaged`, `untouched`, `stagedWithEdits` and `unwritten`.
 
 **Done when:** every confirmed row is applied.
 

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from urllib.parse import unquote
 
 try:
@@ -18,6 +19,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.components.commands import migrate
 from quenching.components.commands.cli import main as components_main
 
 COMMAND = ("---\ndescription: Create a table.\nallowed-tools: Bash\n---\n"
@@ -567,7 +569,7 @@ class Migrate(unittest.TestCase):
                         self.assertEqual([self.SKILL, "AGENTS.md"], json.loads(out.getvalue())["unstaged"])
                     else:
                         for rel in (self.SKILL, "AGENTS.md"):
-                            self.assertIn(f"not staged: {rel} — it has an edit of yours; `git add` it", out.getvalue())
+                            self.assertIn(f"not staged: {rel} — it has an edit of yours", out.getvalue())
 
     def test_in_a_subfolder_the_index_keeps_what_it_held_and_the_disk_its_line_endings(self):
         top, self.repo = self.repo, self.repo / "sub"
@@ -796,21 +798,99 @@ class Migrate(unittest.TestCase):
                 self.assertEqual("# Instructions\n", (clone / "AGENTS.md").read_text())
                 self.assertFalse((clone / "AGENTS.md").is_symlink())
 
-    def test_a_marked_file_without_an_edit_is_moved_or_removed_as_any_other(self):
-        for flag in ("--assume-unchanged", "--skip-worktree"):
-            for pointer in (True, False):
-                with self.subTest(flag, pointer=pointer):
-                    self.setUp()
-                    self.write("CLAUDE.md", "@AGENTS.md\n" if pointer else self.CITED)
-                    if pointer:
-                        self.write("AGENTS.md", "# Mine\n")
-                    self.commit()
+    def paste(self, *argv, only):
+        """Run the migration in text, paste each suggested line in a shell, and return the output:
+        the lines stage `only` and nothing else."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, components_main(["migrate", "--target", str(self.repo), "--write", *argv]))
+        lines = [line for line in out.getvalue().splitlines() if "not staged: " in line]
+        before = self.git("ls-files", "-s").splitlines()
+        for line in lines:
+            subprocess.run(line[line.index(": git ") + 2:], shell=True, check=True, cwd="/", capture_output=True)
+        after = self.git("ls-files", "-s").splitlines()
+        self.assertEqual(only, sorted(line.split("\t")[1] for line in set(after) - set(before)))
+        return out.getvalue()
+
+    MARKS = (("--assume-unchanged",), ("--skip-worktree",), ("--assume-unchanged", "--skip-worktree"))
+
+    @unittest.skipIf(os.name == "nt", "pastes into a POSIX shell")
+    def test_the_line_for_a_marked_file_leaves_a_clone_complete(self):
+        for flags in self.MARKS:
+            for edit in ("", "mine\n"):
+                for router in ([], ["--router", "bi"]):
+                    with self.subTest(flags, edit=edit, router=router):
+                        self.setUp()
+                        self.write("CLAUDE.md", self.CITED)
+                        self.add_family()
+                        for flag in flags:
+                            self.git("update-index", flag, "CLAUDE.md")
+                        self.write("CLAUDE.md", self.CITED + edit)
+                        out = self.paste(*router, only=["AGENTS.md"])
+                        self.assertEqual(bool(edit), "an edit of yours" in out)
+                        self.assertEqual(self.MOVED + edit, (self.finish() / "AGENTS.md").read_text())
+
+    @unittest.skipIf(os.name == "nt", "pastes into a POSIX shell")
+    def test_the_line_stages_one_file_under_an_ignored_folder_and_with_a_pattern_in_its_name(self):
+        self.write(".gitignore", ".agents/\n")
+        for name in ("a?", "ab", "it's $x"):
+            self.write(f".claude/references/{name}.md", self.CITED)
+        self.commit()
+        for name in ("a?", "it's $x"):
+            self.write(f".claude/references/{name}.md", self.CITED + "mine\n")
+        self.write(".agents/references/ignored.md", "SECRET\n")
+        self.write(".agents/references/ac.md", "SECRET\n")
+        self.paste(only=[".agents/references/a?.md", ".agents/references/it's $x.md"])
+        self.assertEqual(self.MOVED + "mine\n", (self.finish() / ".agents/references/a?.md").read_text())
+
+    def test_a_mark_survives_the_run_and_a_failure_in_the_middle_of_it(self):
+        def marked():
+            return [line for line in self.git("ls-files", "-v").splitlines() if line[0] != "H"]
+
+        for fails in (False, True):
+            with self.subTest(fails=fails):
+                self.setUp()
+                for rel in ("other.md", "third.md"):
+                    self.write(rel, "x\n")
+                self.write("CLAUDE.md", self.CITED)
+                self.commit()
+                for flag, rel in (("--skip-worktree", "other.md"), ("--assume-unchanged", "third.md"),
+                                  ("--skip-worktree", "CLAUDE.md")):
+                    self.git("update-index", flag, rel)
+                if fails:
+                    stop = subprocess.CalledProcessError(128, ["git", "add"], stderr="stop")
+                    with mock.patch.object(migrate.Writes, "save", side_effect=stop):
+                        self.assertEqual(2, self.run_cli("--write")[0])
+                else:
+                    self.assertEqual((0, ["AGENTS.md"]), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
+                self.assertEqual(["S AGENTS.md", "S other.md", "h third.md"], marked())
+
+    def test_a_marked_pointer_without_an_edit_is_removed(self):
+        for flags in self.MARKS:
+            with self.subTest(flags):
+                self.setUp()
+                self.write("CLAUDE.md", "@AGENTS.md\n")
+                self.write("AGENTS.md", "# Mine\n")
+                self.commit()
+                for flag in flags:
                     self.git("update-index", flag, "CLAUDE.md")
-                    self.assertEqual((0, []), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
-                    self.assertFalse((self.repo / "CLAUDE.md").exists())
-                    self.assertEqual("# Mine\n" if pointer else self.MOVED, self.git("show", ":AGENTS.md"))
-                    if not pointer:
-                        self.assertIn(self.git("ls-files", "-v", "AGENTS.md")[0], "hS")
+                self.assertEqual((0, []), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
+                self.assertFalse(os.path.lexists(self.finish() / "CLAUDE.md"))
+
+    def test_a_file_git_does_not_track_behind_a_link_is_left_as_it_was(self):
+        self.write(".gitignore", "*.local.md\n")
+        for name in ("me.local", "draft"):
+            (self.repo / f".claude/references/to-{name[:2]}.md").symlink_to(f"../../{name}.md")
+        self.commit()
+        for name in ("me.local", "draft"):
+            self.write(f"{name}.md", self.CITED)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, components_main(["migrate", "--target", str(self.repo), "--write"]))
+        for name in ("me.local", "draft"):
+            self.assertEqual(self.CITED, (self.repo / f"{name}.md").read_text())
+            self.assertIn(f"left as it was: {name}.md — ", out.getvalue())
+        self.assertNotIn("git --literal", out.getvalue())
 
     def test_a_leftover_folder_of_a_flow_stops_no_router(self):
         for ignored in (False, True):

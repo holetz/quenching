@@ -409,12 +409,11 @@ def _marked(repo: Path) -> dict[str, tuple[str, ...]]:
             if line[0] in MARKS and os.path.lexists(repo / line[2:])}
 
 
-def _mark(repo: Path, marks: dict[str, tuple[str, ...]], prefix: str, index: str | None = None) -> None:
-    """Set every mark again (`--`) or take it off (`--no-`)."""
-    for name in ("assume-unchanged", "skip-worktree"):
-        rels = sorted(rel for rel, names in marks.items() if name in names)
-        if rels:
-            _git(repo, "update-index", prefix + name, "--", *rels, index=index)
+def _rm(repo: Path, marks: dict[str, tuple[str, ...]], rel: str, *options: str) -> None:
+    """`git rm` of a file or folder; git keeps a `skip-worktree` file unless told `--sparse`."""
+    sparse = any("skip-worktree" in names for path, names in marks.items()
+                 if path == rel or path.startswith(rel + "/"))
+    _git(repo, "rm", "-q", "-r", *options, *(["--sparse"] if sparse else []), "--", rel)
 
 
 class Writes:
@@ -427,6 +426,7 @@ class Writes:
         self.marks = marks
         self.with_edits: set[str] = set()
         self.unstaged: set[str] = set()
+        self.untouched: set[str] = set()
         self.unwritten: dict[str, str | None] = {}
         self.errors: dict[str, str] = {}
 
@@ -446,8 +446,8 @@ class Writes:
 
     def save(self, rel: str, text: str, whole: bool = False) -> None:
         """Write `rel` and stage it. A file with a pending edit of the person's stays out of the
-        index, unless `whole`; one marked for git not to look at stays out even then. A symbolic
-        link keeps its own content: the file it leads to is the one rewritten."""
+        index, unless `whole`; one marked for git not to look at stays out even then, its mark kept.
+        A symbolic link keeps its own content: the file it leads to is the one rewritten, if tracked."""
         path = self.repo / rel
         if path.is_symlink():
             path = path.resolve()
@@ -455,13 +455,16 @@ class Writes:
                 self.fail(rel, text, OSError("a link to a file outside the repository"))
                 return
             rel = path.relative_to(self.repo.resolve()).as_posix()
+            if not _git(self.repo, "ls-files", "--", rel):
+                self.untouched.add(rel)
+                return
         try:
             path.write_text(keep_eol(path, text), encoding="utf-8", newline="")
         except OSError as error:
             self.fail(rel, text, error)
             return
         edited = rel in self.edited
-        if (edited and (rel in self.marks or not whole)) or not _git(self.repo, "ls-files", "--", rel):
+        if rel in self.marks or (edited and not whole):
             self.unstaged.add(rel)
             return
         _git(self.repo, "add", "-f", "--", rel)
@@ -483,10 +486,20 @@ class Writes:
 
     def remove(self, folder: str) -> None:
         """Delete a tracked folder `rehearse` found no edit in, `-f` because its move is staged."""
-        _git(self.repo, "rm", "-q", "-r", "-f", "--", folder)
+        _rm(self.repo, self.marks, folder, "-f")
         for held in (self.unwritten, self.errors, self.marks):
             for rel in [rel for rel in held if rel.startswith(folder + "/")]:
                 del held[rel]
+
+    def unstaged_line(self, rel: str) -> str:
+        """Why `rel` is not staged, and the line that stages it and no other file."""
+        git = ["git", "--literal-pathspecs", "-C", str(self.repo)]
+        marks = self.marks.get(rel, ())
+        steps = [[*git, "update-index", f"--no-{name}", "--", rel] for name in marks]
+        why = ([f"it is marked {' and '.join(marks)}"] if marks else []) + (
+            ["it has an edit of yours, which this stages too"] if rel in self.edited else [])
+        return (f"{printable(rel)} — {'; '.join(why)}: "
+                + " && ".join(shell_line(step) for step in [*steps, [*git, "add", "-f", "--", rel]]))
 
     def left(self) -> list[dict]:
         """Per file not written: the error, and each piece of text still to change by hand."""
@@ -525,7 +538,9 @@ def rehearse(plan: Plan, places: dict[str, str], gone: set[str],
         index = os.path.join(folder, "index")
         # `copy2`: by the index's own time git tells an edit made in the instant of the last `git add`.
         shutil.copy2(repo / _git(repo, "rev-parse", "--git-path", "index").rstrip("\n"), index)
-        _mark(repo, marks, "--no-", index)
+        for rel, names in marks.items():
+            for name in names:
+                _git(repo, "update-index", f"--no-{name}", "--", rel, index=index)
         asked = [["mv", "-n", "--", src, dst] for src, dst in sorted(moves) if dst not in gone]
         for argv in ([["rm", "-n", "-q", "--", *sorted(gone)]] if gone else []) + asked:
             try:
@@ -559,7 +574,7 @@ def apply(plan: Plan, writes: Writes, whole: bool) -> None:
     repo = plan.repo
     for op in plan.ops:
         if op["op"] == "remove":
-            _git(repo, "rm", "-q", "-r", "--", op["path"])
+            _rm(repo, writes.marks, op["path"])
             writes.marks.pop(op["path"], None)
         elif op["op"] == "move":
             writes.move(op["from"], op["to"])
@@ -959,13 +974,11 @@ def cmd_migrate(args, _root: str) -> int:
         writes = Writes(repo, edited, marks)
         preread(plan, gone, bool(chosen), writes)
         try:
-            _mark(repo, marks, "--no-")
             links = read_links(plan, places, gone, writes) if chosen else {}
             apply(plan, writes, whole=bool(chosen))
             for entry in chosen:
                 apply_router(repo, entry, writes)
             write_links(links, writes)
-            _mark(repo, writes.marks, "--")
         except subprocess.CalledProcessError as error:
             return refuse({"code": "ct-migrate-git", "command": shell_line(error.cmd),
                            "message": f"git failed mid-migration: {error.stderr.strip()}",
@@ -981,6 +994,7 @@ def cmd_migrate(args, _root: str) -> int:
         payload["routers"] = [entry for entry in routers if entry not in chosen]
         payload["applied"] = [entry["family"] for entry in chosen]
         payload["unstaged"] = sorted(writes.unstaged)
+        payload["untouched"] = sorted(writes.untouched)
     if chosen and args.write:
         payload["stagedWithEdits"] = sorted(writes.with_edits)
     if unwritten:
@@ -998,7 +1012,9 @@ def cmd_migrate(args, _root: str) -> int:
         lines.append(f"  router {entry['kind']}: {entry['router']} ({len(entry['members'])} members;"
                      f" apply with --write {shell_line(['--router', entry['family']])})")
     for rel in sorted(writes.unstaged):
-        lines.append(f"  not staged: {printable(rel)} — it has an edit of yours; `git add` it when you are ready")
+        lines.append(f"  not staged: {writes.unstaged_line(rel)}")
+    for rel in sorted(writes.untouched):
+        lines.append(f"  left as it was: {printable(rel)} — a link leads to it, and git does not track it")
     for rel in sorted(writes.with_edits):
         lines.append(f"  staged with your pending edit: {printable(rel)} — the move takes the whole file")
     for item in unwritten:
