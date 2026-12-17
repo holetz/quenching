@@ -19,6 +19,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.components.commands.migrate import build_plan
 from quenching.deploy.cli import main as deploy_main
 
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent
@@ -111,6 +112,51 @@ class TheClaudeMd(Advice):
         warning = self.advice("specs")
         self.assertNotIn("/quenching-", warning)
         self.assertIn("AGENTS.md by hand", warning)
+
+
+class FollowingTheClaudeMdAdvice(Advice):
+    """The front the warning names reaches `harness-align`, and what that step does clears it."""
+
+    MINE = "# Mine\n\nRun `make test` first.\n\n- Never touch `legacy/`.\n"
+
+    def conflicts(self) -> list[dict]:
+        return [c for c in build_plan(self.target).conflicts if "CLAUDE.md" in (c["path"], c["with"])]
+
+    def test_with_and_without_agents_md_and_skills(self):
+        for agents in (True, False):
+            for skills in (True, False):
+                with self.subTest(agents=agents, skills=skills):
+                    self.fresh_target()
+                    claude, harness = self.target / "CLAUDE.md", self.target / "AGENTS.md"
+                    claude.write_text(self.MINE, encoding="utf-8")
+                    if agents:
+                        harness.write_text("# Agents\n\nUse pnpm.\n", encoding="utf-8")
+                    if skills:
+                        skill = self.target / ".agents/skills/mine/SKILL.md"
+                        skill.parent.mkdir(parents=True)
+                        skill.write_text("---\nname: mine\ndescription: Mine.\n---\n# mine\n",
+                                         encoding="utf-8")
+                    subprocess.run(["git", "-C", str(self.target), "add", "-A"], check=True)
+                    self.assertTrue([w for w in self.warnings("core") if w.startswith("CLAUDE.md")])
+                    # The signal the front's first probe row reads, whatever the skills.
+                    self.assertEqual(1, len(self.conflicts()))
+                    kept = harness.read_text(encoding="utf-8")
+                    harness.write_text(f"{kept}\n{self.MINE}", encoding="utf-8")
+                    claude.unlink()
+                    self.assertEqual([], [w for w in self.warnings("core") if "CLAUDE.md" in w])
+                    self.assertEqual([], self.conflicts())
+                    self.assertEqual(f"{kept}\n{self.MINE}", harness.read_text(encoding="utf-8"))
+
+    def test_the_front_sends_the_conflict_to_the_step_before_any_stop(self):
+        front = (PLUGIN / "references/components-align/align.md").read_text(encoding="utf-8")
+        rows = [line for line in front.splitlines() if line.startswith("| ")]
+        first = rows[rows.index("| Probe result | What happens |") + 2]
+        self.assertIn("a `migrate` conflict names `CLAUDE.md`, skills or none", first)
+        self.assertIn("harness-align.md", first)
+
+    def test_no_flow_is_called_by_a_name_no_router_has(self):
+        for path in (PLUGIN / "references").rglob("*.md"):
+            self.assertNotIn("quenching-components harness-align", path.read_text(encoding="utf-8"))
 
 
 class TheFlowsCqNames(unittest.TestCase):

@@ -56,8 +56,10 @@ Resolve `cq` per
 
 ### 1. Inventory the harness surface (read-only)
 `Glob` `**/AGENTS.md`, `**/CLAUDE.md` (legacy), and `CLAUDE.local.md`; add a `grep --no-ignore` sweep to
-catch gitignored ones. Confirm `/docs/index.md` carries `okf_version` — if there is no OKF bundle,
-**stop** and offer `/quenching-align knowledge` first. List every harness file found, and
+catch gitignored ones. Confirm `/docs/index.md` carries `okf_version`. With no OKF bundle, a root
+`CLAUDE.md` with its own instructions is still consolidated, and it alone: every unit is KEEP or FLAG,
+added word for word to `AGENTS.md` as it stands, or a new one (no mold, no `/docs/`
+pointer), through steps 2, 3, 5 and 7 and step 8's link check. Nothing to consolidate → **stop** and offer `/quenching-align knowledge` first. List every harness file found, and
 the **root harness state** — conformant (`AGENTS.md` only), legacy (`CLAUDE.md` content or pointer), or doubled
 (routing §7).
 
@@ -140,7 +142,8 @@ cover it.
 ### 7. Rewrite each harness file
 Root `AGENTS.md` from `.agents/quenching/assets/templates/harness/agents-root.md`, a subfolder from
 `.../harness/agents-subfolder.md`. A legacy `CLAUDE.md` that holds only `@AGENTS.md` is removed;
-content-bearing legacy files are consolidated first. Structure and links are canonical English; prose may follow the
+a content-bearing one is removed only
+once every unit of it, minus an `@AGENTS.md` import, reads back in `AGENTS.md` or in its doc. Structure and links are canonical English; prose may follow the
 repo's language. The root file's language declaration line is carried through **verbatim**. UNROUTABLE and
 FLAG-pending units stay under a clearly marked residue section. **No frontmatter, ever.**
 **Done when:** every planned harness rewrite is on disk with residue preserved.
