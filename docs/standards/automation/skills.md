@@ -4,7 +4,7 @@ title: Command authoring and alignment
 description: How the plugin's commands are classified, authored, named, and swept into conformance — one file per entry point, including the admission criterion that decides whether a command's description stays resident in context or goes typed-only, and where a target repository's skill is born and how its Claude bridge is generated and verified
 resource: quenching/skills/**, quenching/references/**, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [automation, commands, taxonomy, authoring]
-timestamp: 2026-11-27
+timestamp: 2026-12-17
 audience: both
 authority: current
 source: collapse-skills-into-commands, 2026-07-26, correct-command-citation-form, 2026-07-31, route-commands-without-always-on-descriptions, 2026-08-02, spec 2118 (target skills in .agents/skills with a generated Claude bridge, 2026-10-28); spec 2160 (install only by deploy); spec 656 (`.agents/skills` always the source); lineage in ADR 0004
@@ -346,6 +346,10 @@ skills loose) and the human answers before anything moves. Only then does
 `references/<flow>.md`, generate the router's `SKILL.md` with the union grant, drop the shortcuts of an
 existing family whose reference exists, and rewrite `/<family>-<flow>` to `/<family> <flow>` in the
 target's own files. A family not named is not touched, and align offers it again next pass.
+
+**Links survive the move.** In the same write, every relative Markdown link that worked before still
+works: in the files that moved, and in any tracked `.md` that pointed at one. A link inside code, or
+one whose target was already missing, stays as written. Without `--router` no link is recomputed.
 
 **What is never grouped.** Whatever `.agents/.quenching-deploy.json` lists, and any name with the
 `quenching-` prefix, which belongs to the installed modules: the migrate reports it as a conflict and

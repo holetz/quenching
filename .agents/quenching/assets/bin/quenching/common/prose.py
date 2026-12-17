@@ -14,6 +14,7 @@ _CONTAINER = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|(?:!!!|\?\?\?\+?|===[!+]?)\s+\
 _CLOSES_BLOCK = re.compile(r" {0,3}(?:#{1,6}.*|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})\s*$")
 _UNDERLINE = re.compile(r" {0,3}(?:=+|-+)\s*$")
 _QUOTE = re.compile(r"(?: {0,3}> ?)*")
+_FENCE = re.compile(r"\s*(`{3,}(?!.*`)|~{3,})")
 _QUOTED_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})[^`]*$")
 _LISTED_FENCE = re.compile(r"(\s*)(?:(?:[-*+]|\d+[.)])\s+)+(`{3,})[^`]*$")
 _PRE = re.compile(r" {0,3}(?:<(?:div|section|article|aside|main|header|footer|nav|figure|details|"
@@ -113,16 +114,14 @@ def rewrite_prose(text: str, rewrite: Callable[[str], str]) -> str:
                     lines[last] = lines[last][end.end():]
                 continue
             nested_end = max(nested_end, _nested_fence_end(lines, at))
-        fence = at > nested_end and re.match(r"^\s*(`{3,}|~{3,})", line)
+        fence = at > nested_end and _FENCE.match(line)
+        if fence and fenced and (not fence.group(1).startswith(fenced) or line[fence.end():].strip()):
+            fence = None  # a shorter run, another marker or an info string is the fence's content
         if fence:
             flush()
             leave(line)
             del containers[1:]
-            marker = fence.group(1)[0]
-            if fenced is None:
-                fenced = marker
-            elif fenced == marker:
-                fenced = None
+            fenced = None if fenced else fence.group(1)
             output.append(line)
             after_break = indented = code = False
             continue

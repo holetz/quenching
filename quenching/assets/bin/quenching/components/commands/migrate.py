@@ -15,20 +15,24 @@ conflict for the human to settle, and nothing is written. The legacy `openspec-*
 Without `--write` it only plans: exit 0 with `conformant: true` when there is nothing to do, exit
 1 with the operations otherwise. Two editable copies that disagree are a conflict: reported, and
 nothing is written. `--write` applies the plan with `git mv` and `git rm`, so history follows the
-moved files, then rewrites the citations inside them.
+moved files, then rewrites the citations inside them. Grouping a family under a router also
+recomputes every relative Markdown link the move would break.
 """
 from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import subprocess
 import textwrap
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 from quenching.common.deploy import generated_skills, read_manifest
 from quenching.common.io import keep_eol
 from quenching.common.output import FINDINGS, OK, emit, refuse
+from quenching.common.prose import mask_code, opens_label, rewrite_prose
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.commands.bridge import MANIFEST as BRIDGE_MANIFEST
 from quenching.components.commands.lint import _split_tools
@@ -430,6 +434,110 @@ def _router_skill(family: str, flows: list[tuple[str, dict]], grant: list[str]) 
             "- Never edit what a flow's reference says here: a flow changes in its reference.\n")
 
 
+def _moves(repo: Path, entry: dict) -> tuple[dict[str, str], set[str]]:
+    """Where grouping one family takes each file and folder, and the shortcut files it deletes.
+
+    A member's own folder answers as the flow's reference: the folder itself is gone."""
+    home = f"{SKILLS.as_posix()}/{entry['family']}/references"
+    moved: dict[str, str] = {}
+    deleted: set[str] = set()
+
+    def carry(src: str, dst: str, files: list[str]) -> None:
+        for rel in files:
+            inner = rel[len(src) + 1:]
+            while inner:
+                moved.setdefault(f"{src}/{inner}", f"{dst}/{inner}")
+                inner = posixpath.dirname(inner)
+
+    if entry["kind"] == "existing":
+        old = f"{AGENTS.as_posix()}/references/{entry['family']}-flows"
+        files = _tracked(repo, Path(old))
+        carry(old, home, files)
+        if files:
+            moved[old] = home
+    for member, flow in zip(entry["members"], entry["flows"]):
+        src = f"{SKILLS.as_posix()}/{member}"
+        moved[src] = moved[f"{src}/SKILL.md"] = f"{home}/{flow}.md"
+        files = _tracked(repo, Path(src))
+        if entry["kind"] == "existing":
+            deleted.update(files)
+        else:
+            carry(src, f"{home}/{flow}", files)
+    return moved, deleted
+
+
+_DESTINATION = r"(?:<(?P<angled>[^<>\n]+)>|(?P<bare>(?:[^\s()<>]|\([^\s()]*\))+))"
+_INLINE_LINK = re.compile(r"\]\(\s*" + _DESTINATION)
+_LINK_DEFINITION = re.compile(r"^[ \t>]*\[(?!\^)[^\]\n]+\]:\s*" + _DESTINATION, re.MULTILINE)
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def _relinked(repo: Path, destination: str, src: str, dst: str, moved: dict[str, str]) -> str:
+    """One link destination of the file `src`, as the same file spells it from `dst`.
+
+    Only a relative path to something on disk is recomputed; its query and anchor stay."""
+    path = re.match(r"[^?#]*", destination).group()
+    if not path or path.startswith("/") or _SCHEME.match(path):
+        return destination
+    folder = posixpath.join(repo.as_posix(), posixpath.dirname(src))
+    for spelled in (path, unquote(path)):
+        target = posixpath.normpath(posixpath.join(folder, spelled))
+        if os.path.exists(target):
+            break
+    else:
+        return destination
+    inside = posixpath.relpath(target, repo.as_posix())
+    goal = posixpath.join(repo.as_posix(), moved[inside]) if inside in moved else target
+    new = posixpath.relpath(goal, posixpath.join(repo.as_posix(), posixpath.dirname(dst)))
+    if new == posixpath.relpath(target, folder):
+        return destination
+    if path.endswith("/") and not goal.endswith(".md"):
+        new += "/"
+    return (quote(new) if spelled != path else new) + destination[len(path):]
+
+
+def relink(repo: Path, routers: list[dict]) -> None:
+    """Recompute, before any file moves, each relative link that grouping `routers` would break:
+    in the files that move and in every tracked `.md` that points at one. A link inside code, or
+    one whose target is already missing, stays as written."""
+    moved: dict[str, str] = {}
+    skipped: set[str] = set()
+    for entry in routers:
+        places, deleted = _moves(repo, entry)
+        moved.update(places)
+        skipped |= deleted
+    deployed_files, deployed_skills = _deployed(repo)
+    bridged = tuple(f"{CLAUDE.as_posix()}/skills/{name}/" for name in _bridged(repo))
+    for rel in _tracked(repo, Path(".")):
+        path = repo / rel
+        if (not rel.endswith(".md") or rel in skipped or rel.startswith(bridged)
+                or path.is_symlink() or not path.is_file()
+                or _owned_by_deploy(rel, deployed_files, deployed_skills)):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+
+        def rewrite(block: str, src: str = rel, dst: str = moved.get(rel, rel)) -> str:
+            masked = mask_code(block)
+            links = [match for match in _INLINE_LINK.finditer(masked)
+                     if opens_label(masked, match.start())]
+            links += _LINK_DEFINITION.finditer(masked)
+            for match in sorted(links, key=lambda item: item.start(), reverse=True):
+                start, end = match.span(match.lastgroup)
+                block = (block[:start] + _relinked(repo, block[start:end], src, dst, moved)
+                         + block[end:])
+            return block
+
+        front = re.match(r"---\n.*?^---$", text, re.DOTALL | re.MULTILINE)
+        body = front.end() if front else 0
+        new = text[:body] + rewrite_prose(text[body:], rewrite)
+        if new != text:
+            path.write_text(keep_eol(path, new), encoding="utf-8", newline="")
+            _git(repo, "add", "--", rel)
+
+
 def _rewrite_citations(repo: Path, family: str, members: list[str], flows: list[str],
                        paths: dict[str, str]) -> None:
     """`/<family>-<flow>` and `/<family>:<flow>` become `/<family> <flow>`, and a moved path
@@ -530,6 +638,7 @@ def cmd_migrate(args, _root: str) -> int:
     if args.write and (plan.ops or chosen):
         try:
             apply(plan)
+            relink(repo, chosen)
             for entry in chosen:
                 apply_router(repo, entry)
         except subprocess.CalledProcessError as error:
