@@ -1,5 +1,7 @@
-"""Contract: `/quenching-git pr-review` resolves a thread only when its fix is in the PR's remote head."""
+"""Contract: `/quenching-git pr-review` works only on the branch of its PR, and resolves a thread only
+when its fix is in the PR's remote head."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -135,6 +137,78 @@ class HeadCheckTests(unittest.TestCase):
         git(self.clone, "fetch", "-q", "origin")
         self.assertTrue(self.knows(head))
         self.assertIn("work", self.check())
+
+
+# Both fakes answer one PR, and only with the fields the documented call asks for.
+FAKE_GH = """#!{python}
+import json, os, sys
+pr, args = json.loads(os.environ["PR"]), sys.argv[1:]
+if args[:2] != ["pr", "view"]:
+    sys.exit("unexpected: " + " ".join(args))
+print(json.dumps({{name: pr[name] for name in args[args.index("--json") + 1].split(",")}}))
+"""
+FORK = {"headRepositoryOwner": {"login": "other"}, "headRepository": {"name": "repo"}}
+
+
+class TheHeadIsThisCheckout(unittest.TestCase):
+    """Step 1 gives what it compares, and stops before a thread is read or a file edited."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.bin, self.clone = Path(tmp.name) / "bin", Path(tmp.name) / "clone"
+        self.bin.mkdir()
+        fake = self.bin / "gh"
+        fake.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
+        fake.chmod(0o755)
+        git(tmp.name, "init", "-q", "-b", "feature-a", str(self.clone))
+        # Never contacted: the step reads the URL, and only `git remote get-url` touches it.
+        git(self.clone, "remote", "add", "origin", str(Path(tmp.name) / "owner" / "repo.git"))
+        git(self.clone, "commit", "-q", "--allow-empty", "-m", "base")
+
+    def sides(self, number="42", **head):
+        """`(this checkout, the PR's head)` as `(branch, owner, repository)`, read by the documented calls."""
+        pr = {"number": 42, "headRefName": "feature-a", "headRepositoryOwner": {"login": "owner"},
+              "headRepository": {"name": "repo"}, **head}
+        block = re.search(r"```bash\n(.*?)```", step(1), re.S).group(1)
+        view = re.search(r"^gh pr view <.*?>\s+(--json \S+)$", block.replace("\\\n", " "), re.M)
+        done = subprocess.run(["gh", "pr", "view", *number.split(), *shlex.split(view.group(1))],
+                              executable=str(self.bin / "gh"), capture_output=True, text=True,
+                              cwd=self.clone, env={**os.environ, "PR": json.dumps(pr)}, check=True)
+        found = json.loads(done.stdout)
+        for line in ("git remote get-url origin", "git branch --show-current"):
+            self.assertIn(f"{line}\n", block)
+        origin = Path(git(self.clone, "remote", "get-url", "origin"))
+        here = (git(self.clone, "branch", "--show-current"), origin.parent.name, origin.stem)
+        return here, (found["headRefName"], found["headRepositoryOwner"]["login"],
+                      found["headRepository"]["name"])
+
+    @unittest.skipUnless(os.name == "posix", "the fake gh is a script with a shebang")
+    def test_the_calls_tell_this_pr_from_any_other(self):
+        for name, equal, number, head in (
+                ("the current branch", True, "42", {}),
+                ("no number", True, "", {}),
+                ("another branch", False, "42", {"headRefName": "feature-b"}),
+                ("a fork with the same branch name", False, "42", FORK)):
+            with self.subTest(name):
+                here, there = self.sides(number, **head)
+                self.assertEqual(equal, here == there)
+
+    @unittest.skipUnless(os.name == "posix", "the fake gh is a script with a shebang")
+    def test_a_detached_head_is_no_branch(self):
+        git(self.clone, "checkout", "-q", "--detach")
+        here, there = self.sides()
+        self.assertEqual("", here[0])
+        self.assertNotEqual(here, there)
+
+    def test_a_difference_stops_the_flow_before_the_threads(self):
+        text = flat(step(1))
+        for said in ("Any difference → **stop, with nothing read or edited**, and show both sides",
+                     "No current branch (detached HEAD) → stop before the PR probe when no number was given",
+                     "`sourceRefName` without `refs/heads/`", "`forkSource.repository`",
+                     "and the current branch is the PR's head."):
+            self.assertIn(said, text)
+        self.assertIn("never switch branches here", flat(FLOW.read_text(encoding="utf-8")))
 
 
 # `az rest` finds the token's resource only for the endpoints of `az cloud show`, never dev.azure.com.

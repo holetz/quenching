@@ -20,9 +20,11 @@ specs_read(verb="config")
 
 ```bash
 git remote get-url origin
+git branch --show-current
 # github
 gh repo view --json owner,name -q '.owner.login + " " + .name'
-gh pr view <$ARGUMENTS, or the current branch's PR> --json number -q .number
+gh pr view <$ARGUMENTS, or the current branch's PR> \
+  --json number,headRefName,headRepository,headRepositoryOwner
 # azure-boards
 az repos pr list --status all --top 1 --detect true --output json
 az repos pr show --id <id> --detect true --output json
@@ -32,8 +34,17 @@ az repos pr list --source-branch "$(git branch --show-current)" --status active 
 Run only the probe for the configured provider, after confirming the origin host matches it. On
 Azure, an explicit argument goes to `show`; with no argument, `list` is filtered to the current
 branch. No PR resolves for the current branch and none was given → say so and stop. More than one
-active Azure PR → show the ids and ask which one to work. **Done when:** the provider, repository
-and PR number/id are known.
+active Azure PR → show the ids and ask which one to work.
+
+**The PR's head must be what this checkout publishes**, the current branch of `origin`: step 4 pushes
+there. No current branch (detached HEAD) → stop before the PR probe when no number was given. Compare
+the branch with `headRefName` (Azure: `sourceRefName` without `refs/heads/`), and the repository in the
+`origin` URL with `headRepositoryOwner.login`/`headRepository.name` (Azure: `forkSource.repository`,
+else `repository`). Any difference → **stop, with nothing read or edited**, and show both sides. Another
+branch or detached HEAD: name the PR's branch for the human to open, in the worktree that holds it or
+with `gh pr checkout <number>` (Azure: `az repos pr checkout --id <id>`), then this flow again. Another
+repository (a fork): the fixes belong in a clone of it. **Done when:** the provider, repository and PR
+number/id are known, and the current branch is the PR's head.
 
 ### 2. Fetch every unresolved thread
 ```bash
@@ -102,6 +113,7 @@ fixes. **Done when:** all six are named.
 
 ## Invariants
 
+- Never edit, commit or push while the current branch is not the PR's head, and never switch branches here.
 - Never resolve a thread that was skipped rather than fixed.
 - Never resolve a thread whose fix is not in the PR's remote head.
 - Never batch-apply every thread's fix before any confirmation — one thread, one yes.
