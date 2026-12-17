@@ -63,7 +63,7 @@ Use `navigation.indexes` and relative links. Every section index carries a routi
 | --- | --- |
 | See it run in 30 seconds | [Quick start](../../../../assets/references/how-to/quick-start.md) |
 | Understand why it is shaped this way | [Documentation](../../../../assets/references/documentation/index.md) |
-| Look up an exact option | [Reference](../../../../assets/references/reference/index.md) |
+| Look up an exact option | [Reference](../../../../assets/references/project/index.md) |
 
 <!-- rationale -->
 

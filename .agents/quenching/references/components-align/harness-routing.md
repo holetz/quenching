@@ -27,7 +27,7 @@ shipped exemplar [docs/standards/AGENTS.md](.agents/quenching/assets/knowledge/s
 
 <!-- rationale -->
 So an AGENTS.md that inlines a rule or lies about a link is **machine-invisible**: it escapes
-validation, is invisible to anyone browsing `knowledge/`, and drifts from the real doc.
+validation, is invisible to anyone browsing `/docs/`, and drifts from the real doc.
 
 ## 2. Content units
 
@@ -65,7 +65,7 @@ units.
 | schema / table descriptions | **MOVE** | `catalog/…` (`schema` / `table`) |
 | restates a fact an existing doc already holds | **DEDUPE** | cite the existing doc; cut + leave a pointer |
 | contradicts an existing doc | **FLAG** | per-item: fix the doc, fix the file, or both — resolve, never auto-pick |
-| secrets / credentials / personal notes / `CLAUDE.local.md` (legacy) | **UNROUTABLE** | stays + reported; secrets urged out-of-band, NEVER into shared `knowledge/` |
+| secrets / credentials / personal notes / `CLAUDE.local.md` (legacy) | **UNROUTABLE** | stays + reported; secrets urged out-of-band, NEVER into shared `/docs/` |
 | no documentary home | **UNROUTABLE** | stays + reported |
 
 **The ephemeral-writes declaration line is always KEEP.** Its membership test is a root-harness
@@ -94,7 +94,7 @@ skill does the rest by judgment:
 
 ## 6. Nesting rules
 
-- **Root `AGENTS.md`** = repo-wide operations + the `knowledge/` home map, loaded on every turn.
+- **Root `AGENTS.md`** = repo-wide operations + the `/docs/` home map, loaded on every turn.
   There is no root `CLAUDE.md` in a conformant target (§7).
 - **Subfolder `AGENTS.md`** = nearest-file navigation (auto-loads only under that folder): the
   folder's local commands/quirks + a pointer to the home that **covers** it. **Never duplicate the

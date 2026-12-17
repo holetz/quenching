@@ -4,11 +4,14 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from urllib.parse import unquote
 
 try:
     import _paths  # noqa: F401 — must precede the `quenching` import
@@ -354,6 +357,292 @@ class Migrate(unittest.TestCase):
         self.assertFalse((self.repo / ".agents/skills/bi-alfa").exists())
         self.assertEqual("flow beta\n", (self.repo / ".agents/skills/bi/references/beta.md").read_text())
         self.assertEqual((0, []), (lambda r: (r[0], r[1]["routers"]))(self.run_cli()))
+
+    def add_linked_family(self):
+        """Three skills of the generic layer whose files link to each other and to the outside."""
+        skill = "---\nname: bi-{0}\ndescription: Run {0} now.\nallowed-tools: Read\n---\n"
+        for flow in ("alfa", "beta", "gama"):
+            self.write(f".agents/skills/bi-{flow}/SKILL.md", skill.format(flow) + "Body.\n")
+        self.write("wiki/a b.md", "# Doc\n")
+        self.write(".agents/references/note.md", "# Note\n")
+        self.write(".agents/skills/bi-alfa/references/b.md", "# B\n")
+        self.write(".agents/skills/bi-alfa/img.png", "png")
+
+    LINKS = {
+        ".agents/skills/bi-alfa/SKILL.md": (
+            ("[k](references/b.md)", "[k](alfa/references/b.md)"),
+            ("[k](./references/b.md#sec)", "[k](alfa/references/b.md#sec)"),
+            ("[k](references/)", "[k](alfa/references/)"),
+            ("[k](SKILL.md#sec)", "[k](alfa.md#sec)"),
+            ("[![i](img.png)](../bi-beta/SKILL.md)", "[![i](alfa/img.png)](beta.md)"),
+            ("[k](../bi-beta/)", "[k](beta.md)"),
+            ("[k](../../references/note.md 'T')", "[k](../../../references/note.md 'T')"),
+            ("[k](<../../../wiki/a b.md>)", "[k](<../../../../wiki/a b.md>)"),
+            ("[k](../../../wiki/a%20b.md?x=1#s)", "[k](../../../../wiki/a%20b.md?x=1#s)"),
+            ("[ref]: references/b.md", "[ref]: alfa/references/b.md"),
+        ),
+        ".agents/skills/bi-alfa/references/a.md": (
+            ("[k](../SKILL.md)", "[k](../../alfa.md)"),
+            ("[k](../SKILL.md#sec)", "[k](../../alfa.md#sec)"),
+            ("[k](b.md)", "[k](b.md)"),
+            ("[k](./b.md)", "[k](./b.md)"),
+            ("[k](..)", "[k](../../alfa.md)"),
+            ("[k](../../bi-gama/SKILL.md)", "[k](../../gama.md)"),
+            ("[k](../../../../README.md)", "[k](../../../../../../README.md)"),
+        ),
+        "README.md": (
+            ("[k](.agents/skills/bi-alfa/SKILL.md#s)", "[k](.agents/skills/bi/references/alfa.md#s)"),
+            ("[k](wiki/a%20b.md)", "[k](wiki/a%20b.md)"),
+        ),
+        "wiki/guide.md": (
+            ("[k](../.agents/skills/bi-alfa/references/b.md)",
+             "[k](../.agents/skills/bi/references/alfa/references/b.md)"),
+        ),
+    }
+    # What is no link, or was broken before the move, stays as written in every file.
+    KEPT = ("[k](#sec)", "[k](https://x.test/SKILL.md)", "[k](mailto:a@x.test)", "[k](missing.md)",
+            "[k](../missing/SKILL.md#s)", "`[k](../SKILL.md)`", "```\n[k](../SKILL.md)\n```",
+            "````md\n```\n[k](SKILL.md)\n```\n````", "> ```\n> [k](SKILL.md)\n> ```",
+            "    [k](SKILL.md)", r"\[k](SKILL.md)")
+
+    def test_grouping_recomputes_the_relative_links_it_would_break(self):
+        self.add_linked_family()
+        for rel, pairs in self.LINKS.items():
+            path = self.repo / rel
+            head = path.read_text() if path.is_file() else ""
+            self.write(rel, head + "\n\n".join([old for old, _ in pairs] + list(self.KEPT)) + "\n")
+        self.commit()
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        home = ".agents/skills/bi/references"
+        places = {".agents/skills/bi-alfa/SKILL.md": f"{home}/alfa.md",
+                  ".agents/skills/bi-alfa/references/a.md": f"{home}/alfa/references/a.md"}
+        for rel, pairs in self.LINKS.items():
+            path = self.repo / places.get(rel, rel)
+            text = path.read_text()
+            expected = "\n\n".join([new for _, new in pairs] + list(self.KEPT)) + "\n"
+            with self.subTest(rel):
+                self.assertEqual(expected, text[-len(expected):])
+            for _, new in pairs:
+                for target in re.findall(r"\]\((?:<([^>]+)>|([^) ?#]+))|\]: (\S+)", new):
+                    with self.subTest(rel, link=new):
+                        self.assertTrue((path.parent / unquote("".join(target))).exists())
+
+    def group_and_read(self, *files):
+        self.commit()
+        code, payload = self.run_cli("--write", "--router", "bi")
+        self.assertEqual((0, []), (code, payload.get("unstaged", [])))
+        for rel in files:
+            text = (self.repo / rel).read_text()
+            for target in re.findall(r"\]\(([^)#]+)", text):
+                with self.subTest(rel, target=target):
+                    self.assertTrue(((self.repo / rel).parent / target).exists())
+            yield text.splitlines()[-1]
+
+    def test_grouping_from_the_claude_skills_layer_keeps_the_links(self):
+        for flow in ("alfa", "beta", "gama"):
+            self.write(f".claude/skills/bi-{flow}/SKILL.md",
+                       f"---\nname: bi-{flow}\ndescription: D.\n---\n"
+                       "[r](refs/a.md) [b](../bi-beta/SKILL.md) [n](../../references/bundle/rules.md) "
+                       "[g](../../../README.md) [o](../openspec-x/SKILL.md)\n")
+            self.write(f".claude/skills/bi-{flow}/refs/a.md", "[s](../SKILL.md#x) [m](../../../../CLAUDE.md)\n")
+        self.write(".claude/skills/openspec-x/SKILL.md", "---\nname: openspec-x\n---\n")
+        self.write("README.md", "[a](.claude/skills/bi-alfa/SKILL.md) [d](.claude/skills/bi-alfa/) "
+                                "[f](.claude/skills/bi-alfa/refs/) [c](.claude/commands) [m](CLAUDE.md)\n")
+        home = ".agents/skills/bi/references"
+        self.assertEqual([
+            "[a](.agents/skills/bi/references/alfa.md) [d](.agents/skills/bi/references/alfa.md) "
+            "[f](.agents/skills/bi/references/alfa/refs/) [c](.agents/skills) [m](AGENTS.md)",
+            "[r](alfa/refs/a.md) [b](beta.md) [n](../../../references/bundle/rules.md) "
+            "[g](../../../../README.md) [o](../../../../.claude/skills/openspec-x/SKILL.md)",
+            "[s](../../alfa.md#x) [m](../../../../../../AGENTS.md)",
+        ], list(self.group_and_read("README.md", f"{home}/alfa.md", f"{home}/alfa/refs/a.md")))
+
+    def test_grouping_from_the_claude_commands_layer_keeps_the_links(self):
+        for flow in ("alfa", "beta", "gama"):
+            self.write(f".claude/commands/bi/{flow}.md",
+                       "---\ndescription: D.\n---\n[b](beta.md) [n](../../references/bundle/rules.md) "
+                       "[c](../bundle/tabela/criar.md)\n")
+        self.write(".claude/references/bundle/rules.md", "[a](../../commands/bi/alfa.md)\n")
+        self.write("README.md", "[a](.claude/commands/bi/alfa.md#s) [d](.claude/commands/bi/) "
+                                "[t](.claude/commands/bundle/tabela)\n")
+        self.assertEqual([
+            "[a](.agents/skills/bi/references/alfa.md#s) [d](.agents/skills/bi/) [t](.agents/skills)",
+            "[b](beta.md) [n](../../../references/bundle/rules.md) "
+            "[c](../../bundle-tabela-criar/SKILL.md)",
+            "[a](../../skills/bi/references/alfa.md)",
+        ], list(self.group_and_read("README.md", ".agents/skills/bi/references/alfa.md",
+                                    ".agents/references/bundle/rules.md")))
+
+    def test_a_relinked_file_with_a_pending_edit_stays_out_of_the_index(self):
+        self.add_linked_family()
+        link = "[k](.agents/skills/bi-alfa/SKILL.md)\n"
+        for rel in ("README.md", "wiki/clean.md", "AGENTS.md"):
+            self.write(rel, link if rel != "wiki/clean.md" else "[k](../.agents/skills/bi-alfa/SKILL.md)\n")
+        self.git("rm", "-q", "-f", "CLAUDE.md")
+        self.write(".agents/skills/bi-alfa/references/a.md", "[k](../SKILL.md)\n")
+        self.commit()
+        pending = ["AGENTS.md", "README.md", ".agents/skills/bi-alfa/references/a.md"]
+        for rel in pending:
+            self.write(rel, (self.repo / rel).read_text() + "mine\n")
+        code, payload = self.run_cli("--write", "--router", "bi")
+        moved = ".agents/skills/bi/references/alfa/references/a.md"
+        self.assertEqual(0, code)
+        for rel in ("AGENTS.md", "README.md"):
+            self.assertEqual("[k](.agents/skills/bi/references/alfa.md)\nmine\n",
+                             (self.repo / rel).read_text())
+            self.assertEqual(link, self.git("show", f":{rel}"))
+        self.assertEqual("[k](../../alfa.md)\nmine\n", (self.repo / moved).read_text())
+        self.assertNotIn("mine", self.git("diff", "--cached"))
+        self.assertIn("wiki/clean.md", self.git("diff", "--cached", "--name-only"))
+        self.assertEqual(sorted(["AGENTS.md", "README.md", moved]), payload["unstaged"])
+
+    def test_a_moved_file_that_took_a_pending_edit_into_the_index_is_named(self):
+        for where, options in ((".agents/skills/bi-{}/SKILL.md", ["--json"]),
+                               (".claude/commands/bi/{}.md", [])):
+            with self.subTest(where):
+                self.setUp()
+                for flow in ("alfa", "beta", "gama"):
+                    self.write(where.format(flow), f"---\ndescription: {flow}.\n---\nBody.\n")
+                self.commit()
+                path = where.format("alfa")
+                self.write(path, (self.repo / path).read_text() + "mine\n")
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = components_main(["migrate", "--target", str(self.repo), "--write",
+                                            "--router", "bi", *options])
+                moved = ".agents/skills/bi/references/alfa.md"
+                self.assertEqual(0, code)
+                self.assertIn("mine", self.git("show", f":{moved}"))
+                if options:
+                    payload = json.loads(out.getvalue())
+                    self.assertEqual(([moved], []), (payload.get("stagedWithEdits"), payload["unstaged"]))
+                else:
+                    self.assertIn(f"staged with your pending edit: {moved}", out.getvalue())
+                    self.assertNotIn("beta.md — the move", out.getvalue())
+
+    def lock(self, *rels):
+        for rel in rels:
+            (self.repo / rel).chmod(0o444)
+        if os.access(self.repo / rels[0], os.W_OK):
+            self.skipTest("this user writes to a read-only file")
+
+    def test_a_file_that_cannot_be_written_stops_no_other_and_is_named(self):
+        self.add_linked_family()
+        self.git("rm", "-q", "-f", "CLAUDE.md")
+        self.write("AGENTS.md", "Run /bi-alfa, see [k](.agents/skills/bi-alfa/SKILL.md#s).\n")
+        self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md#s) and [b](.agents/skills/bi-beta)\n")
+        self.write("wiki/guide.md", "[k](../.agents/skills/bi-alfa/SKILL.md)\n")
+        self.write(".agents/skills/bi-gama/SKILL.md",
+                   "---\nname: bi-gama\ndescription: D.\n---\n[k](../bi-alfa/SKILL.md)\n")
+        self.commit()
+        before = (self.repo / "README.md").read_text()
+        self.lock("README.md", "AGENTS.md", ".agents/skills/bi-gama/SKILL.md")
+        code, payload = self.run_cli("--write", "--router", "bi")
+        self.assertEqual((1, False, "ct-migrate-unwritten", ["bi"]),
+                         (code, payload["ok"], payload["code"], payload["applied"]))
+        self.assertEqual("[k](../.agents/skills/bi/references/alfa.md)\n",
+                         (self.repo / "wiki/guide.md").read_text())
+        self.assertEqual(before, (self.repo / "README.md").read_text())
+        alfa = ".agents/skills/bi/references/alfa.md#s"
+        self.assertEqual({
+            "README.md": [{"from": ".agents/skills/bi-alfa/SKILL.md#s", "to": alfa},
+                          {"from": ".agents/skills/bi-beta", "to": ".agents/skills/bi/references/beta.md"}],
+            "AGENTS.md": [{"from": "/bi-alfa,", "to": "/bi alfa,"},
+                          {"from": ".agents/skills/bi-alfa/SKILL.md#s", "to": alfa}],
+            ".agents/skills/bi/references/gama.md": [{"from": "name: bi-gama", "to": ""},
+                                                     {"from": "../bi-alfa/SKILL.md", "to": "alfa.md"}],
+        }, {item["path"]: item["changes"] for item in payload["unwritten"]})
+        self.assertTrue(all(item["error"] for item in payload["unwritten"]))
+
+    def test_the_text_output_names_the_file_not_written_and_its_link(self):
+        self.add_linked_family()
+        self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md)\n")
+        self.commit()
+        self.lock("README.md")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = components_main(["migrate", "--target", str(self.repo), "--write", "--router", "bi"])
+        self.assertEqual(1, code)
+        self.assertIn("not written: README.md", out.getvalue())
+        self.assertIn(".agents/skills/bi-alfa/SKILL.md -> .agents/skills/bi/references/alfa.md", out.getvalue())
+
+    def test_the_text_output_names_the_file_left_out_of_the_index(self):
+        self.add_linked_family()
+        self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md)\n")
+        self.commit()
+        self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md)\nmine\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            components_main(["migrate", "--target", str(self.repo), "--write", "--router", "bi"])
+        self.assertIn("not staged: README.md", out.getvalue())
+
+    def test_a_second_run_after_grouping_changes_nothing(self):
+        self.add_linked_family()
+        self.write(".agents/skills/bi-alfa/references/a.md", "[k](../SKILL.md) [b](b.md)\n")
+        self.commit()
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        self.commit("grouped")
+        self.assertEqual(0, self.run_cli("--write")[0])
+        self.assertEqual("ct-migrate-router-unknown",
+                         self.run_cli("--write", "--router", "bi")[1]["code"])
+        self.assertEqual("", self.git("status", "--porcelain"))
+
+    def test_two_families_grouped_together_keep_the_links_between_them(self):
+        self.add_linked_family()
+        for flow in ("um", "dois", "tres"):
+            self.write(f".agents/skills/ops-{flow}/SKILL.md",
+                       f"---\nname: ops-{flow}\ndescription: Run {flow}.\n---\n"
+                       "[k](../bi-alfa/SKILL.md)\n")
+        self.write(".agents/skills/bi-alfa/references/a.md", "[k](../../ops-um/SKILL.md)\n")
+        self.commit()
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi", "--router", "ops")[0])
+        skills = self.repo / ".agents/skills"
+        self.assertIn("[k](../../bi/references/alfa.md)",
+                      (skills / "ops/references/um.md").read_text())
+        self.assertEqual("[k](../../../../ops/references/um.md)\n",
+                         (skills / "bi/references/alfa/references/a.md").read_text())
+
+    def test_without_a_router_no_link_is_touched(self):
+        self.add_linked_family()
+        self.write(".agents/skills/bi-alfa/references/a.md", "[k](../SKILL.md)\n")
+        self.write(".claude/skills/solo/SKILL.md", "---\nname: solo\n---\n[k](../../agents/runner.md)\n")
+        self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md)\n")
+        self.commit()
+        self.assertEqual(0, self.run_cli("--write")[0])
+        self.assertEqual("[k](../SKILL.md)\n",
+                         (self.repo / ".agents/skills/bi-alfa/references/a.md").read_text())
+        self.assertIn("[k](../../agents/runner.md)", (self.repo / ".agents/skills/solo/SKILL.md").read_text())
+        self.assertEqual("[k](.agents/skills/bi-alfa/SKILL.md)\n", (self.repo / "README.md").read_text())
+
+    def test_an_existing_router_relinks_its_flows_and_the_links_to_its_shortcuts(self):
+        self.add_family("bi")
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        for flow in ("alfa", "beta", "gama"):
+            self.write(f".agents/skills/bi-{flow}/SKILL.md",
+                       f"---\nname: bi-{flow}\ndescription: S.\n---\n"
+                       f"[k](../../references/bi-flows/{flow}.md)\n")
+            self.git("rm", "-q", "-f", f".agents/skills/bi/references/{flow}.md")
+            self.write(f".agents/references/bi-flows/{flow}.md",
+                       "[r](../../skills/bi/SKILL.md) [s](../../skills/bi-beta/SKILL.md)\n")
+        self.write("README.md", "[k](.agents/references/bi-flows/alfa.md) [s](.agents/skills/bi-beta)\n")
+        self.commit()
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        self.assertEqual("[r](../SKILL.md) [s](beta.md)\n",
+                         (self.repo / ".agents/skills/bi/references/alfa.md").read_text())
+        self.assertEqual("[k](.agents/skills/bi/references/alfa.md) "
+                         "[s](.agents/skills/bi/references/beta.md)\n",
+                         (self.repo / "README.md").read_text())
+
+    def test_relinking_keeps_the_line_endings_and_the_frontmatter(self):
+        self.add_linked_family()
+        raw = (b"---\r\nname: bi-alfa\r\ndescription: See [k](references/b.md)\r\n---\r\n"
+               b"[k](references/b.md)\r\n")
+        (self.repo / ".agents/skills/bi-alfa/SKILL.md").write_bytes(raw)
+        self.commit()
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        self.assertEqual(b"---\r\ndescription: See [k](references/b.md)\r\n---\r\n"
+                         b"[k](alfa/references/b.md)\r\n",
+                         (self.repo / ".agents/skills/bi/references/alfa.md").read_bytes())
 
     def test_a_shortcut_without_a_reference_is_a_conflict(self):
         self.add_family("bi")

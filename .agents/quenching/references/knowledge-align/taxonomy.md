@@ -11,7 +11,7 @@ The single source of the tree `/quenching-align knowledge` installs and `/quench
 ## The canonical tree (locked)
 
 ```
-knowledge/                     # OKF bundle root
+docs/                          # OKF bundle root
   index.md                     # ONLY index.md with frontmatter — okf_version: "0.2" + home listing
   glossary.md                  # the repo's A–Z term lookup — bundle-root file, not inside a home
   standards/                   # "how WE do it" (current) — a conformant sub-bundle

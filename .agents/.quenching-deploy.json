@@ -88,6 +88,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/paths.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/prose.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/surface_version.py": "source",

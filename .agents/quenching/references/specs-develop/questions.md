@@ -654,7 +654,7 @@ Every stage that reads the codebase or `docs/` to answer its own questions — c
 "read it, do not theorize" included, not only what follows below — does so under
 [align/evidence-doctrine.md](.agents/quenching/references/align/evidence-doctrine.md):
 the aggregate a `grep`/`gh`/`cq` call produces, never the raw dump; `components_read(verb="read", path=<path>,
-sections=["§X"])` for `docs/standards/` and `knowledge/glossary.md`, the same way this
+sections=["§X"])` for `docs/standards/` and `docs/glossary.md`, the same way this
 plugin's own references already address a section instead of a whole file.
 
 **Park at the read.** A reading that exposes a constraint in the workflow, a skill, a reference,

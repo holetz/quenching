@@ -11,10 +11,16 @@ REQUIRED = ("id", "layer", "schema", "lineage")
 
 
 def check(root: Path) -> list[str]:
-    index = root / "reference" / "catalog" / "index.md"
+    # `reference/` is the retired name of `project/`: a catalog already approved there still counts.
+    indexes = [root / home / "catalog" / "index.md" for home in ("project", "reference")]
+    found = [index for index in indexes if index.is_file()]
+    if not found:
+        return [f"site-catalog-index-missing: {indexes[0]}"]
+    return [error for index in found for error in check_index(index)]
+
+
+def check_index(index: Path) -> list[str]:
     errors: list[str] = []
-    if not index.is_file():
-        return [f"site-catalog-index-missing: {index}"]
     links = [match.group(1) for match in LINK.finditer(index.read_text(encoding="utf-8"))]
     if not links:
         errors.append("site-catalog-index-empty: no detail routes")
@@ -36,8 +42,8 @@ def main() -> int:
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()
     if args.selftest:
-        base = Path(__file__).parent / "fixtures" / "catalog-publication" / "healthy"
-        errors = check(base)
+        base = Path(__file__).parent / "fixtures" / "catalog-publication"
+        errors = check(base / "healthy") + check(base / "healthy-project")
         if errors:
             print("catalog-publication-check selftest: FAIL")
             print("\n".join(errors))

@@ -226,7 +226,7 @@ For `catalog/` and `external/`, record the source count and confirm they are abs
 curates their facts is verified for source lineage in the page ledger.
 
 Run `python3 .agents/quenching/assets/checks/catalog-publication-check.py docs` only when the accepted publication map contains an approved
-catalog route; otherwise classify it `not-applicable` and create no `reference/catalog/index.md`.
+catalog route; otherwise classify it `not-applicable` and create no `project/catalog/index.md`.
 Disabled capability rows add no configuration, dependencies or checker arguments.
 
 ### 4. Derive the values you will write

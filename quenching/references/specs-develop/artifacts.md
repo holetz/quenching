@@ -144,7 +144,7 @@ This sub-heading is also the **declared/emergent line**: a `docs/standards/` doc
 by a task is written during execution; anything the work merely reveals is one `specs_write(verb="discover")`
 line and is written at conclude
 ([execution-delegation.md](.agents/quenching/references/specs-execute/execution-delegation.md) §Declared
-versus emergent `knowledge/`).
+versus emergent `/docs/`).
 
 The process-surface sub-heading **declares scope for the human reviewer**, like the product-code
 one. It is **unparsed**: no validator reads it, and writing it is never itself a finding. **Every
@@ -364,7 +364,7 @@ matching.
 
 Set it **here, at definition time** — execution never infers it. It is honoured only when the
 marked tasks' `files:` sets are provably disjoint, none waits `after:` another task of the same
-group and none writes into `knowledge/`, which
+group and none writes into `/docs/`, which
 `specs_read(verb="parallel")` checks mechanically. Serial is the default and needs no marker: without proven
 disjunction, parallel execution trades wall-clock for merge conflicts and loses on both.
 
