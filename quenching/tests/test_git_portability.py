@@ -14,19 +14,17 @@ import pathlib
 import shlex
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_specs_backends as canonical
 from quenching import git as git_cli
-from quenching.specs import backends as backends_mod
-from quenching.specs.backends import git as store_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 
-CQ = str(pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq")
+DOC = canonical._case_doc()
 REAL_GIT = shutil.which("git") or "git"
 
 NO_Z = '''case " $* " in
@@ -246,6 +244,60 @@ class RetireOnAnOldGit(Portability):
                                 "--confirm-inactive")
         self.assertEqual(code, 0, out)
         self.assertEqual([os.path.isdir(p) for p in paths], [True, False])
+
+
+# The first fetch loses a ref race: it fails with a sentence no English reader would know.
+LOST_RACE = '''case " $* " in
+  *" fetch "*)
+    if [ ! -e "$0.raced" ]; then
+      : > "$0.raced"; echo "erro: não foi possível bloquear a referência" >&2; exit 1
+    fi ;;
+esac
+'''
+
+
+class StoreOnATranslatedGit(Portability):
+    def setUp(self):
+        super().setUp()
+        self.store = GitBackend(self.main)
+
+    def test_the_first_push_creates_the_branch(self):
+        self.fake(TRANSLATED)
+        self.store.create_spec("plans", DOC)
+        self.store.push()
+        self.assertIn("refs/heads/quenching", self.git(self.origin, "for-each-ref"))
+
+    def test_a_branch_deleted_on_the_remote_reads_as_absent(self):
+        self.store.create_spec("plans", DOC)
+        self.store.push()
+        self.git(self.origin, "update-ref", "-d", "refs/heads/quenching")
+        self.fake(TRANSLATED)
+        self.assertIsNone(self.store._fetch())
+
+    def test_a_remote_that_does_not_answer_stays_an_error_and_keeps_the_tracking_ref(self):
+        self.store.create_spec("plans", DOC)
+        self.store.push()
+        tip = self.git(self.main, "rev-parse", self.store.tracking_ref)
+        os.rename(self.origin, self.origin + ".down")
+        self.fake(TRANSLATED)
+        with self.assertRaises(BackendRefusal) as caught:
+            self.store._fetch()
+        self.assertEqual(caught.exception.err["code"], "sp-git-fetch-failed")
+        self.assertEqual(self.git(self.main, "rev-parse", self.store.tracking_ref), tip)
+
+    def test_a_lost_ref_race_is_fetched_again(self):
+        self.store.create_spec("plans", DOC)
+        self.store.push()
+        self.fake(LOST_RACE)
+        self.assertTrue(self.store._fetch())
+        self.assertEqual(len(self.asked("fetch")), 2)
+
+    def test_a_fetch_that_works_asks_the_remote_nothing_else(self):
+        self.store.create_spec("plans", DOC)
+        self.store.push()
+        self.fake("")
+        self.assertTrue(self.store._fetch())
+        self.assertEqual((len(self.asked("fetch")), self.asked("ls-remote")), (1, []))
 
 
 if __name__ == "__main__":

@@ -57,6 +57,7 @@ TIP_MEMO_S = 1.0   # one read pass resolves the tip once; a longer-lived process
 MAX_ATTEMPTS = 5
 CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
+GIT_NO_ANSWER = 127   # git did not run, or ran past the timeout
 NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 PENDING_PREFIX = "refs/quenching/pending/"
 
@@ -271,7 +272,7 @@ class GitBackend(SpecBackend):
             run = subprocess.run([*self._base(), *argv], input=stdin, capture_output=True,
                                  timeout=GIT_TIMEOUT_S, env=env)
         except (OSError, subprocess.SubprocessError) as exc:
-            return 127, b"", str(exc)
+            return GIT_NO_ANSWER, b"", str(exc)
         return run.returncode, run.stdout, run.stderr.decode("utf-8", "replace")
 
     def _git_ok(self, action: str, *argv: str, stdin: bytes | None = None,
@@ -310,13 +311,21 @@ class GitBackend(SpecBackend):
         argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                 source, f"+refs/heads/{self.branch}:{self.tracking_ref}")
         code, _, err = self._git(*argv)
-        if code != 0 and "cannot lock ref" in err:
-            # Another clone sharing this `.git` won the compare-and-swap on the tracking ref;
-            # one more fetch rereads the ref. A second failure of any kind surfaces below.
-            code, _, err = self._git(*argv)
+        absent = False
+        if code not in (0, GIT_NO_ANSWER):
+            # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
+            # translates: 2 is a remote that answered without the branch.
+            probe = self._git("ls-remote", "--exit-code", "--heads", source,
+                              f"refs/heads/{self.branch}")[0]
+            absent = probe == 2
+            if probe == 0:
+                # The remote answers and has the branch, so the fetch failed on this side: another
+                # clone sharing this `.git` won the compare-and-swap on the tracking ref. One more
+                # fetch rereads the ref; a second failure of any kind surfaces below.
+                code, _, err = self._git(*argv)
         self._fetched_at = time.monotonic()
         if code != 0:
-            if "couldn't find remote ref" in err:
+            if absent:
                 self._git("update-ref", "-d", self.tracking_ref)
                 self._touch_cache()
                 return None
