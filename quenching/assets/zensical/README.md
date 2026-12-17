@@ -61,8 +61,9 @@ when a local preview is explicitly requested.
 `index.md` in each section is the section landing page (`navigation.indexes`). The plan's **Mapa
 editorial de publicação** decides the allowlisted site surface. Raw `catalog/` and `external/`
 homes remain knowledge sources but are absent from `site-source/`, routes and nav; curate any
-reader-facing use into an allowlisted page with provenance. Links use the mapped route — never an
-internal `/docs/<home>/…` path. A `do not publish` home has no staged file, route or nav entry.
+reader-facing use into an allowlisted page with provenance. The bundle keeps its `/docs/<home>/…`
+links: `cq knowledge site-source` writes each one that reaches a staged file as a relative path in
+the copy, and leaves links inside code as written. A `do not publish` home has no staged file, route or nav entry.
 
 The glossary route is `glossary.md` in the bounded source. When the canonical root `glossary.md`
 has content, it is published by default unless the accepted map explicitly says `do not publish`.
