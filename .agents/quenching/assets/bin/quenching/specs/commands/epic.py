@@ -299,10 +299,6 @@ def _link_add(args, root: str, out: Emitter) -> int:
     member = got.get(spec_id)
     if member is None:
         return _refuse(out, args, "sp-unknown-id", f"no spec with id '{spec_id}'", id=spec_id)
-    # The next free label is read off the items, so an unread one would be given twice.
-    if composite.get("malformed"):
-        return out.emit_err(args.json, malformed_tasks_error(
-            composite, f"nothing was added to '{composite_id}'"))
     items = parse_items(composite)
     mine = own_repo(origin_url(root))
     existing = next((i for i in items
@@ -312,6 +308,10 @@ def _link_add(args, root: str, out: Emitter) -> int:
                              "label": existing["label"], "changed": False},
                  f"spec {composite_id}: {existing['label']} -> spec {spec_id} (already linked)")
         return 0
+    # The next free label is read off the items, so an unread one would be given twice.
+    if composite.get("malformed"):
+        return out.emit_err(args.json, malformed_tasks_error(
+            composite, f"nothing was added to '{composite_id}'"))
     after = [a.strip() for a in (args.after or "").split(",") if a.strip()]
     known = {i["label"] for i in items}
     label = args.label or next_label(items)

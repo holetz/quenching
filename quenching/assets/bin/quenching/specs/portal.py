@@ -81,7 +81,7 @@ from quenching.specs.parse.sections import ready_report, section_state, section_
 from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
 from quenching.specs.portal_settings import settings_payload, write_payload
-from quenching.specs.parse.tasks import malformed_field, malformed_lines, spec_progress
+from quenching.specs.parse.tasks import SPEC_REF_RE, malformed_field, malformed_lines, spec_progress
 from quenching.specs.schema import canonical_headings
 
 TOKEN_HEADER = "X-Quenching-Token"
@@ -578,8 +578,9 @@ class Portal:
 
     @staticmethod
     def _is_epic(info: dict) -> bool:
-        """A member was read, or a malformed line names one: such an epic is shown, never hidden."""
-        return bool(parse_items(info)) or any("spec:" in t["text"] for t in info.get("malformed") or [])
+        """A member was read, or a malformed line links one: such an epic is shown, never hidden."""
+        return bool(parse_items(info)) or any(SPEC_REF_RE.search(t["text"])
+                                              for t in info.get("malformed") or [])
 
     def _epics(self, snap: dict) -> dict:
         """Composition progress — every spec whose `## Tasks` names a member. The route keeps

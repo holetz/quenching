@@ -124,6 +124,14 @@ class TheEpic(_Readers):
                               after=None, group=None, label=None)
         self.assertEqual((code, obj["code"]), (2, "sp-task-malformed"))
 
+    def test_link_add_of_a_member_already_linked_still_succeeds(self):
+        epic = self.epic("* [ ] S2 Two — spec: #9")
+        before = self.backend.read_spec(epic)[0]["text"]
+        code, obj = self.call(MODULES["epic"].cmd_epic, link_cmd="add", epic=epic, spec=self.done,
+                              after=None, group=None, label=None)
+        self.assertEqual((code, obj.get("label"), obj.get("changed")), (0, "S1", False))
+        self.assertEqual(self.backend.read_spec(epic)[0]["text"], before)
+
 
 class TheOtherVerbs(_Readers):
     def front(self, **kw):
@@ -218,6 +226,13 @@ class ThePortal(_Readers):
                 self.assertEqual((got["done"], got["total"]), want)
                 self.assertEqual(got["malformedTasks"][0]["text"], line)
 
+    def test_a_leaf_line_that_only_mentions_spec_is_no_epic(self):
+        for line in ("* [ ] 1.2 ajustar spec: x", "* [ ] 1.2 ajustar - spec: #9"):
+            with self.subTest(line):
+                leaf = self.spec(f"{DONE}{line}\n", fm="title: Decidir com o humano\n")
+                self.assertNotIn(leaf, [e["id"] for e in self.get("epics")["epics"]])
+                self.assertEqual(self.get(f"specs/{leaf}")["malformedTasks"][0]["text"], line)
+
     def test_a_clean_or_archived_spec_gains_no_field(self):
         clean, old = self.spec(DONE), self.spec(HALF, "archive", "outcome: done\n")
         for sid in (clean, old):
@@ -249,6 +264,10 @@ class WhatLeavesTheMachine(_Readers):
         self.assertIn(BAD, body)
         self.assertIn("0/1 tasks checked", self.body(self.spec(f"{BAD}\n")))
         self.assertTrue(self.body(self.spec(DONE)).endswith("1/1 tasks checked."))
+
+    def test_the_pull_request_body_of_an_archived_spec_keeps_its_count(self):
+        body = self.body(self.spec("- [x] 1.1 a\n* [x] 1.2 b\n", "archive", "outcome: done\n"))
+        self.assertTrue(body.endswith("1/1 tasks checked."), body)
 
     def test_the_card_counts_the_line(self):
         def card(tasks):
