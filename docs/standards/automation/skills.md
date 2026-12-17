@@ -7,7 +7,7 @@ tags: [automation, commands, taxonomy, authoring]
 timestamp: 2026-12-17
 audience: both
 authority: current
-source: collapse-skills-into-commands, 2026-07-26, correct-command-citation-form, 2026-07-31, route-commands-without-always-on-descriptions, 2026-08-02, spec 2118 (target skills in .agents/skills with a generated Claude bridge, 2026-10-28); spec 2160 (install only by deploy); spec 656 (`.agents/skills` always the source); lineage in ADR 0004
+source: collapse-skills-into-commands, 2026-07-26, correct-command-citation-form, 2026-07-31, route-commands-without-always-on-descriptions, 2026-08-02, spec 2118 (target skills in .agents/skills with a generated Claude bridge, 2026-10-28); spec 2160 (install only by deploy); spec 656 (`.agents/skills` always the source); spec 2588 (one destination per directive); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -88,8 +88,9 @@ interrogation do not.
 - **ONE file** per mint — a `commands/<path>.md` carrying frontmatter and body. Nothing else goes
   under `commands/`.
 - **Writing doctrine** applied to every body: predictable naming, trigger phrases in the
-  description's second sentence, a no-op self-test, no negation-only guidance, a body well under
-  the size cap with shared procedure pushed into a bundled reference cited by absolute path.
+  description's second sentence, a destination for every directive (§Every directive has one
+  destination), a body well under the size cap with shared procedure pushed into a bundled
+  reference cited by absolute path.
 - **Read the taxonomy rule before minting** (this standard); offer to create it from the template
   when a bundle-carrying repo lacks it.
 - **One plan → one OK**: classification, names, files to write, and the OKF tail presented as a
@@ -103,7 +104,46 @@ interrogation do not.
 - **OKF tail** on every mint: regenerate the derived registry's GENERATED zone, offer a glossary
   entry for any coined term, append a log entry, and self-check.
 
+## Every directive has one destination
+
+<!-- rules -->
+
+Skills, references, agents, rules and `AGENTS.md` are judged by one criterion: each directive is
+**removed**, **mechanized**, **kept** or **converted**, in the order of questions that
+`quenching/references/components-command-new/doctrine.md` §The destination of a directive owns.
+Every pass that mints, edits, tightens or aligns instruction text applies that table and cites it.
+
+- A prohibition stays in prose only when the action is irreversible, costly or external and no code
+  stops it. It appears once, in the step where it happens, with the consequence.
+- A closing list of invariants that repeats the steps is not a form this surface uses.
+- History leaves the installed surface, per [context-discipline.md](context-discipline.md) §The
+  rules/rationale marker convention.
+- A cut of a rule nothing else carries is proved by an eval of the flow. A flow with no suite
+  receives conversions and the removal of exact repetition only.
+
+<!-- rationale -->
+
+A prohibition with no target says what to avoid and leaves open what to do, repeated or contradictory
+rules spend reasoning on reconciling them, and some lines had no reader at all: thirteen flows told
+whoever was running them not to edit the file's `context:`. On 2026-12-17 the surface held 1,909
+direct prohibitions in 1.26 million characters (artifact `linha-de-base.md` of spec 2588).
+
+Anthropic's guidance for the same models points the same way: say what to do rather than what not to
+do and give the reason
+([prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices.md));
+use a hook for what must always happen
+([Claude Code best practices](https://code.claude.com/docs/en/best-practices)); between two
+contradictory instructions the model may pick either
+([Claude Code memory](https://code.claude.com/docs/en/memory)). Its report of removing over 80% of
+Claude Code's system prompt without measurable loss
+([2026-07-24](https://claude.dev/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models/))
+publishes no method, so here it justifies trying and the evals decide. Its harness work also found
+that cutting in bulk lost performance and hid the cause
+([2026-03-24](https://www.anthropic.com/engineering/harness-design-long-running-apps)), which is why
+the sweep goes one front at a time.
+
 ## Alignment (`/quenching-align components`)
+
 
 - **Read-only inventory** of the existing command surface before any plan — plus a `Glob` for any
   surviving `skills/<name>/SKILL.md`, which the verifier cannot see because it reads `skills/**`
@@ -481,7 +521,7 @@ statement: a rule whose only check is a sentence decays, because nothing fails w
 
 **What the tool does not decide.** The axis. Naming the one folder a command acts on is a claim
 about what it is *for*, and no parser makes it. So are the doctrine's remaining tests — the
-no-op test, sediment, sprawl, positive prescription. Those stay a human read, and a report keeps
+destination of a directive, sediment, sprawl. Those stay a human read, and a report keeps
 the two kinds of evidence apart: a code names a threshold crossed, a read names a claim about
 behaviour.
 

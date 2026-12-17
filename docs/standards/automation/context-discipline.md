@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Context discipline — open less, run for less time, and emit fewer turns
-description: The two halves of a run's integral `tokens × turns remaining` and the three ways to cut it — open less (the declared files rather than the folder, the cited sections rather than the file, N sections in ONE call, the block rather than the section where a section has blocks, and the rules/rationale marker convention), run for less time (the section boundary as a legitimate stopping point, with measured role budgets checked only at existing boundaries), and emit fewer turns per unit of work (the batching contract, and the ban on a turn that exists only to announce the next tool call); plus the two things measured and refused, segmenting the bundle into more files and deleting rationale to compact it
+description: The two halves of a run's integral `tokens × turns remaining` and the three ways to cut it — open less (the declared files rather than the folder, the cited sections rather than the file, N sections in ONE call, the block rather than the section where a section has blocks, and the rules/rationale marker convention), run for less time (the section boundary as a legitimate stopping point, with measured role budgets checked only at existing boundaries), and emit fewer turns per unit of work (the batching contract, and the ban on a turn that exists only to announce the next tool call); plus where rationale lives (under docs/, never in the installed surface) and the segmentation into more files, measured and refused
 resource: quenching/skills/**, quenching/references/**, quenching/assets/bin/quenching/components/**, quenching/assets/bin/quenching/specs/**, quenching/agents/**, scripts/measure_context_distribution.py
 tags: [automation, context, reading, cost, commands, references]
-timestamp: 2026-12-12
+timestamp: 2026-12-17
 audience: both
 authority: background
-source: read-by-section-not-by-file, narrow-the-execute-preamble, extensible-surface-and-budget-retirement, 2026-08-06, 2026-08-04, scope-the-handoff-rewrite; specs 1629 (2026-10-13), 1631, 1633 (2026-10-14), 1754 (2026-10-16), 1632, 1875 (2026-10-17); cross-harness cache measurement (2026-11-02); spec 2163 (2026-11-03), 2175 (2026-11-04), 461 (2026-11-25), 2421 (2026-12-12); lineage in ADR 0004
+source: read-by-section-not-by-file, narrow-the-execute-preamble, extensible-surface-and-budget-retirement, 2026-08-06, 2026-08-04, scope-the-handoff-rewrite; specs 1629 (2026-10-13), 1631, 1633 (2026-10-14), 1754 (2026-10-16), 1632, 1875 (2026-10-17); cross-harness cache measurement (2026-11-02); spec 2163 (2026-11-03), 2175 (2026-11-04), 461 (2026-11-25), 2421 (2026-12-12), 2588 (2026-12-17); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -189,8 +189,11 @@ The measurement, what was reverted, the v1 that failed.
 - **A marker, never a heuristic.** A model deciding per read which sentences bind is
   non-deterministic and its failure is *silent* — a dropped binding sentence appears nowhere. The
   marker is written once, by whoever wrote the rule.
-- **Compaction is relocation, never deletion.** The rationale stays on disk, in full, and stays
-  contract. Only its position moves.
+- **The marker belongs to `docs/`.** A standard keeps its rationale below the marker. The installed
+  surface (`quenching/skills/`, `quenching/references/`, `quenching/agents/`) carries the rule and at
+  most one clause of reason; its measurements, dates and incidents move to the standard or ADR that
+  owns the subject, and git keeps the rest. A `<!-- rationale -->` block still in a reference leaves
+  when its front is swept.
 - **No marker → the whole section, and the caller is told.** `--rules-only` degrades to today's
   behaviour, never to emptiness, and reports the absence. A convention applied in five files must
   not turn the others into silence.
@@ -509,9 +512,9 @@ Neither of these is an available move here, and both come back looking obvious:
   `references/**` to their 315 sections would cost **265 new frontmatters × 1,424 chars ≈
   371k chars (~93k tokens)**, ~76% growth over the current 488k, in pure header — and it does not
   address the cause, since N sections remain N reads, which is N turns.
-- **Do not delete rationale to compact a document.** It is the one asset a model cannot
-  reconstruct: the *why* of a rule is what stops the next session from "fixing" a deliberate
-  decision. Relocate it under a marker instead.
+- **Do not lose the rationale of a rule.** The *why* is what stops the next session from "fixing" a
+  deliberate decision. What leaves the installed surface is recorded under `docs/` first, per §The
+  rules/rationale marker convention.
 
 <!-- rationale -->
 
