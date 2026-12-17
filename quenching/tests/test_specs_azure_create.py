@@ -1,6 +1,7 @@
 """A creation on Azure Boards that fails: before the create it leaves nothing, after it the
 refusal names the item, and deleting that item and running `new` again leaves exactly one."""
 import unittest
+from unittest import mock
 
 import _fake_az
 from _azure_case import TAG, AzureCase
@@ -50,6 +51,29 @@ class FailedCreation(AzureCase):
                     self.assertIn(said, refusal["message"])
                 self.assertNotIn("nothing was written", refusal["message"])
                 self.delete_and_run_again()
+
+    def test_a_create_that_answered_5xx_says_the_item_may_exist(self):
+        named = "ERROR: Operation returned an invalid status code 'Service Unavailable'"
+        with mock.patch.dict(_fake_az.ERRORS, {"named": named}):
+            for fault in ("503", "named"):
+                with self.subTest(fault=fault):
+                    self.board(create=[fault])
+                    refusal = self.new()
+                    for said in ("MAY already exist", "'Alpha'", "Service Unavailable"):
+                        self.assertIn(said, refusal["message"])
+                    self.delete_and_run_again()
+
+    def test_a_refusal_after_the_create_never_says_nothing_was_written(self):
+        errors = {"rule": "ERROR: Rule Error for field Tags",
+                  "op": "ERROR: the value at /fields/System.Tags is not valid"}
+        with mock.patch.dict(_fake_az.ERRORS, errors):
+            for fault in errors:
+                with self.subTest(fault=fault):
+                    self.board(patch=[fault])
+                    message = self.new()["message"]
+                    self.assertNotIn("nothing was written", message)
+                    for said in ("did not reach the item", "ALREADY created"):
+                        self.assertIn(said, message)
 
     def test_a_create_the_service_turned_down_keeps_its_own_refusal(self):
         for fault in ("429", "rejected"):

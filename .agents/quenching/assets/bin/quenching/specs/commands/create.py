@@ -194,10 +194,9 @@ def cmd_new(args, root: str, out: Emitter) -> int:
             cur = derive_info({"phase": "plans"}, body)
     # The parent, by contrast, has no canonical-document counterpart to carry it in — it is
     # `azure-boards`-only, applied through the SAME `self.parent_id` the backend already
-    # reaffirms on every write (§2.4); a resolved subject here simply overrides the
-    # `defaultSubject` `open_azure_backend` applied when the backend was opened.
-    if subject and subject.get("parent") and hasattr(backend, "parent_id"):
-        backend.parent_id = subject["parent"]
+    # reaffirms on every write (§2.4). It is set around the create alone, below: a server keeps
+    # the backend between commands, and the next write to another spec must not inherit it.
+    parent = subject.get("parent") if subject and hasattr(backend, "parent_id") else None
     if malformed := malformed_tasks_error({"text": body}, "nothing was written"):
         return out.emit_err(args.json, malformed)
     card_args = {}
@@ -222,7 +221,13 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     if backend.name == "git":
         # A capture is a local pending write; the push belongs to the sync point, not to it.
         card_args["push"] = False
-    path = backend.create_spec("plans", body, **card_args)
+    if parent:
+        held, backend.parent_id = backend.parent_id, parent
+    try:
+        path = backend.create_spec("plans", body, **card_args)
+    finally:
+        if parent:
+            backend.parent_id = held
     # The provider-native id is the locator's trailing number (issue or work-item URL); a
     # caller chaining `validate --spec <id>` must not have to parse the URL to get it.
     id_match = re.search(r"(\d+)(?:\.md)?/?(?:[?#].*)?$", path or "")
