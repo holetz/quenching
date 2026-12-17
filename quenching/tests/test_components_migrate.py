@@ -889,7 +889,7 @@ class Migrate(unittest.TestCase):
             self.assertEqual(0, components_main(["migrate", "--target", str(self.repo), "--write"]))
         for name in ("me.local", "draft"):
             self.assertEqual(self.CITED, (self.repo / f"{name}.md").read_text())
-            self.assertIn(f"left as it was: {name}.md — ", out.getvalue())
+            self.assertRegex(out.getvalue(), f"left as it was: {name}.md — .*the paths it cites are out of date")
         self.assertNotIn("git --literal", out.getvalue())
 
     def test_a_leftover_folder_of_a_flow_stops_no_router(self):
@@ -935,6 +935,21 @@ class Migrate(unittest.TestCase):
             self.run_cli("--write", "--router", "bi")))
         self.assertFalse((self.repo / ".agents/skills/bi-alfa").exists())
         self.assertEqual("flow beta\n", (self.repo / ".agents/skills/bi/references/beta.md").read_text())
+
+    @unittest.skipIf(os.name == "nt", "pastes into a POSIX shell")
+    def test_no_line_cites_a_marked_shortcut_the_run_deleted(self):
+        for flag in ("--assume-unchanged", "--skip-worktree"):
+            with self.subTest(flag):
+                self.setUp()
+                self.add_family()
+                rows = "".join(f"| `{flow}` | x | y |\n" for flow in ("alfa", "beta", "gama"))
+                self.write(".claude/commands/bi.md", f"---\ndescription: Router.\n---\n{rows}")
+                for flow in ("alfa", "beta", "gama"):
+                    self.write(f".claude/references/bi-flows/{flow}.md", f"flow {flow}\n")
+                self.commit()
+                self.git("update-index", flag, ".claude/commands/bi/alfa.md")
+                self.assertNotIn("not staged: ", self.paste("--router", "bi", only=[]))
+                self.assertFalse((self.finish() / ".agents/skills/bi-alfa").exists())
 
     def lock(self, *rels):
         for rel in rels:

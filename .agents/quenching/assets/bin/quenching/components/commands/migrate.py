@@ -986,6 +986,8 @@ def cmd_migrate(args, _root: str) -> int:
                                      "what was applied so far"}, args.json, [])
     pending = [] if args.write else plan.ops
     unwritten = writes.left()
+    # The run may have deleted a file after naming it: no suggested line cites a path that is gone.
+    unstaged = sorted(rel for rel in writes.unstaged if os.path.lexists(repo / rel))
     payload = {"ok": not plan.conflicts and not unwritten, "target": str(repo),
                "conformant": not plan.ops and not plan.conflicts,
                "operations": plan.ops, "conflicts": plan.conflicts,
@@ -993,7 +995,7 @@ def cmd_migrate(args, _root: str) -> int:
     if args.write:
         payload["routers"] = [entry for entry in routers if entry not in chosen]
         payload["applied"] = [entry["family"] for entry in chosen]
-        payload["unstaged"] = sorted(writes.unstaged)
+        payload["unstaged"] = unstaged
         payload["untouched"] = sorted(writes.untouched)
     if chosen and args.write:
         payload["stagedWithEdits"] = sorted(writes.with_edits)
@@ -1011,10 +1013,11 @@ def cmd_migrate(args, _root: str) -> int:
     for entry in routers:
         lines.append(f"  router {entry['kind']}: {entry['router']} ({len(entry['members'])} members;"
                      f" apply with --write {shell_line(['--router', entry['family']])})")
-    for rel in sorted(writes.unstaged):
+    for rel in unstaged:
         lines.append(f"  not staged: {writes.unstaged_line(rel)}")
     for rel in sorted(writes.untouched):
-        lines.append(f"  left as it was: {printable(rel)} — a link leads to it, and git does not track it")
+        lines.append(f"  left as it was: {printable(rel)} — a link leads to it, and git does not track it; "
+                     "the paths it cites are out of date")
     for rel in sorted(writes.with_edits):
         lines.append(f"  staged with your pending edit: {printable(rel)} — the move takes the whole file")
     for item in unwritten:
