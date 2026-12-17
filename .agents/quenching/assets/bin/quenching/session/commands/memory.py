@@ -3,7 +3,8 @@
 The caller deletes files from the folder this verb names, so it never looks above the repository,
 and it says when the folder is not proven to be this repository's alone: two directories such as
 `a_b` and `a-b` share one. The proof is the directory its session transcripts recorded. No folder
-of another project is ever listed."""
+of another project is ever listed. When both spellings of the same directory hold memories, the
+answer is one folder and `other` is the second, each with its own proof."""
 from __future__ import annotations
 
 import os
@@ -36,12 +37,33 @@ def _row(place: Path, project: Path, cwd: Path) -> dict:
 
 def locate(cwd: Path, root: Path) -> dict | None:
     """The nearest folder that holds memory and is proven this repository's; without one, the
-    nearest that holds memory, then the nearest empty one."""
+    nearest that holds memory, then the nearest empty one. Between the two spellings of one
+    directory, the one with memories answers, and the second one with memories goes in `other`."""
     folders = project_dirs(root)
-    rows = [_row(place, project, cwd) for place in _places(cwd) for project in folders(place)
-            if (project / "memory").is_dir()]
+    rows = []
+    for place in _places(cwd):
+        pair = [_row(place, project, cwd) for project in folders(place) if (project / "memory").is_dir()]
+        pair.sort(key=lambda row: (not row["memories"], not row["files"], not row["confirmed"]))
+        if len(pair) > 1 and pair[1]["memories"]:
+            pair[0]["other"] = {**pair[1], **_doubt(pair[1])}
+        rows += pair[:1]
     rows.sort(key=lambda row: (not row["files"], not row["confirmed"]))   # stable: nearest first
     return rows[0] if rows else None
+
+
+def _doubt(row: dict) -> dict:
+    """The code and the message of a folder that is not proven, else nothing."""
+    if not row["files"] or row["confirmed"]:
+        return {}
+    return {"code": "se-memory-unconfirmed",
+            "message": ("this folder is not proven to belong to this repository alone "
+                        f"({row['ownSessions']} session(s) of it, {row['foreignSessions']} of another "
+                        "directory): delete nothing before a person confirms the path")}
+
+
+def _lines(row: dict) -> list[str]:
+    return [f"{row['directory']}  {row['memories']} memories, of {row['of']}", *(f"  {f}" for f in row["files"]),
+            *filter(None, [_doubt(row).get("message")])]
 
 
 def cmd_memory(args) -> int:
@@ -50,14 +72,9 @@ def cmd_memory(args) -> int:
     if row is None:
         return refuse({"code": "se-no-memory", "message": f"no memory folder for the repository of {cwd}"},
                       args.json)
-    unproven = bool(row["files"]) and not row["confirmed"]
-    payload = {"ok": not unproven, **row}
-    lines = [f"{row['directory']}  {row['memories']} memories, of {row['of']}", *(f"  {f}" for f in row["files"])]
-    if unproven:
-        payload["code"] = "se-memory-unconfirmed"
-        payload["message"] = ("this folder is not proven to belong to this repository alone "
-                              f"({row['ownSessions']} session(s) of it, {row['foreignSessions']} of another "
-                              "directory): delete nothing before a person confirms the path")
-        lines.append(payload["message"])
-    emit(args.json, payload, "\n".join(lines))
-    return FINDINGS if unproven else OK
+    doubt = _doubt(row)
+    lines = _lines(row)
+    if "other" in row:
+        lines += ["also, in the other spelling of the same directory:", *_lines(row["other"])]
+    emit(args.json, {"ok": not doubt, **row, **doubt}, "\n".join(lines))
+    return FINDINGS if doubt else OK

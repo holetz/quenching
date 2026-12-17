@@ -99,12 +99,18 @@ Branch on the exit code, never on a guess:
   that and stop.
 - **1 `se-memory-unconfirmed`** — the folder may hold another project's memory: two paths such as
   `a_b` and `a-b` share one. Show the person `directory`, `of`, `ownSessions` and `foreignSessions`
-  and ask whether the folder is this repository's, before step 2. Without a yes, delete nothing and
-  stop. A cycle-authorized run asks too; with nobody to ask, report it and stop.
+  and ask whether the folder is this repository's, before step 2. Without a yes, delete nothing there and
+  go to `other`, or stop when there is none. A cycle-authorized run asks too; with nobody to ask, report it and do the same.
 - **2 `se-no-memory`** — there is none: report that and stop. Never look for a folder by hand; a
   path the person names is used as given.
 
-**Done when:** the exact memory directory and its scope are resolved, or the run stops without
+`other`, when present, is a second folder of the same directory that also holds memories. Treat it
+after the first: once step 5 finishes `directory`, run steps 2 to 5 again on `other.directory`, with
+its own plan. Its proof is its own: `other.code` `se-memory-unconfirmed` follows the exit 1 branch
+above even when the first folder was proven, and the same holds the other way round. A first folder
+left untouched does not skip the second.
+
+**Done when:** the exact memory directory, the `other` one when there is one, and their scope are resolved, or the run stops without
 deleting anything.
 
 ### 2. Take inventory (metadata-first)
@@ -176,7 +182,8 @@ if it ends empty.
 ## Invariants to never violate
 
 - Never delete a memory before its doc is written **and** passes the self-check.
-- Never delete from a folder step 1 reported `se-memory-unconfirmed` without the person confirming its path.
+- Never delete from a folder step 1 reported `se-memory-unconfirmed`, `other` included, without the person confirming its path.
+- Never finish with `other` unmentioned: treat it, or report it as left.
 - Never delete a `user` memory or an unroutable fact without the user's explicit say-so.
 - Never fabricate a `resource` or `source`; never clobber a filled key on merge.
 - Never add frontmatter to an `index.md`; keep every touched index honest.

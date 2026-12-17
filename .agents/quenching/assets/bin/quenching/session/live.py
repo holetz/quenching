@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from quenching.common.paths import claude_project_names
+from quenching.session.transcript import newest
 from quenching.session.worktrees import foreign_to
 
 WINDOW_MINUTES = 60
@@ -254,10 +255,10 @@ def _session_row(info: dict, projects: Path, now: datetime) -> dict:
     activity = [0] * WINDOW_MINUTES
     events, bad, subagents = [], 0, []
     if isinstance(cwd, str) and isinstance(session_id, str):
-        folders = [projects / name for name in claude_project_names(cwd)]
-        folder = next((f for f in folders if (f / f"{session_id}.jsonl").is_file()), folders[0])
-        events, bad = _tail_events(folder / f"{session_id}.jsonl")
-        subagents = _subagents(folder / session_id / "subagents", now, activity)
+        files = [projects / name / f"{session_id}.jsonl" for name in claude_project_names(cwd)]
+        file = newest(files) or files[0]
+        events, bad = _tail_events(file)
+        subagents = _subagents(file.parent / session_id / "subagents", now, activity)
     last = _bucket(events, now, activity)
     pending = _pending(events)
     tool, question = pending if pending else (None, None)

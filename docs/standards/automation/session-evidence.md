@@ -35,8 +35,11 @@ turn — the one the human is already looking at — is missing.
   outside `[A-Za-z0-9]` becomes `-`, counted in UTF-16 units: `meu_app` is `meu-app`, `com espaço` is
   `com-espa-o`, an emoji is `--`. Up to 200 characters the name is whole; a longer one is cut at 200
   and gets `-` and a 32-bit hash of the path in base 36. Measured on Claude Code 2.1.347 on Linux.
-- **The older spelling** (only `\`, `/`, `:` and `.` replaced) is read when the current folder is
-  absent or holds nothing of this repository (`claude_project_names`).
+- **The older spelling** (only `\`, `/`, `:` and `.` replaced) is read together with the current one
+  (`claude_project_names`). When both folders exist, the session readers join the sessions of this
+  repository from the two, the most recent wins, and an id present in both counts once, from its
+  most recent copy (`own_sessions`). Each transcript is tested on its own: a proven folder proves
+  nothing about the other.
 - **The leak guard accuses both spellings** of the home directory, without the cut: the home is only
   the start of the name (`common/leak.py`).
 - **No flow text spells the folder.** A flow that needs the project memory calls
@@ -50,6 +53,11 @@ folder), so the folder is proven only when at least one session in it recorded a
 repository and none recorded another. Otherwise the verb exits 1 with `se-memory-unconfirmed`, and
 nothing is deleted before a person confirms the path. Memory that another project left there with no
 session to show it is not detected.
+
+Between the two spellings of one directory, the verb answers with the folder that holds memories, the
+proven one first. When both spellings of
+the directory hold memories, `other` carries the second folder with its own proof and its own
+`se-memory-unconfirmed`, and the flow treats it after the first.
 
 ## Which session is read when nobody names one
 

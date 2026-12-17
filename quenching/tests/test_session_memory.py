@@ -64,6 +64,35 @@ class Memory(Fixture):
         self.memory(claude_project_name(self.app), "new.md")
         self.assertEqual(new, self.ask(self.app)[1]["directory"])
 
+    def test_an_index_alone_never_hides_the_memories_of_the_other_spelling(self):
+        self.memory(claude_project_name(self.app), "MEMORY.md", sessions=[self.app])
+        old = self.memory(claude_legacy_name(self.app), "MEMORY.md", "velha.md", sessions=[self.app])
+        code, out = self.ask(self.app)
+        self.assertEqual((0, old, 1), (code, out["directory"], out["memories"]))
+        self.assertNotIn("other", out)
+
+    def test_with_memories_in_both_the_second_is_named_with_its_own_proof(self):
+        new = self.memory(claude_project_name(self.app), "nova.md", sessions=[self.app])
+        old = self.memory(claude_legacy_name(self.app), "velha.md", sessions=[self.app])
+        code, out = self.ask(self.app)
+        self.assertEqual((0, new, old, ["velha.md"], True),
+                         (code, out["directory"], out["other"]["directory"], out["other"]["files"],
+                          out["other"]["confirmed"]))
+        self.assertNotIn("code", out["other"])
+        self.memory(claude_project_name(self.app), sessions=[self.twin])
+        code, out = self.ask(self.app)
+        self.assertEqual((0, old, new, "se-memory-unconfirmed"),
+                         (code, out["directory"], out["other"]["directory"], out["other"]["code"]))
+        self.memory(claude_legacy_name(self.app), sessions=[self.twin])
+        code, out = self.ask(self.app)
+        self.assertEqual((1, "se-memory-unconfirmed", "se-memory-unconfirmed"),
+                         (code, out["code"], out["other"]["code"]))
+
+    def test_one_folder_answers_with_the_same_fields_as_before(self):
+        self.memory(claude_project_name(self.app), "a.md", sessions=[self.app])
+        self.assertEqual(["ok", "directory", "of", "confirmed", "ownSessions", "foreignSessions",
+                          "memories", "files"], list(self.ask(self.app)[1]))
+
     def test_a_worktree_beside_the_checkout_reads_the_memory_of_the_main_one(self):
         inner = self.worktree(self.above / "wt_1")
         where = self.memory(claude_project_name(self.repo), "a.md", sessions=[self.repo, inner])
@@ -106,6 +135,7 @@ class OneRule(unittest.TestCase):
                 / "skills/quenching-knowledge/references/import-memory.md").read_text(encoding="utf-8")
         self.assertIn('components_read(verb="session_memory")', flow)
         self.assertIn("se-memory-unconfirmed", flow.split("## Invariants")[1])
+        self.assertIn("other.directory", flow)
 
 
 if __name__ == "__main__":

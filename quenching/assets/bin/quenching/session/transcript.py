@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from quenching.common.paths import claude_project_name, claude_project_names
@@ -64,10 +64,20 @@ def ran_here(transcript: Path, cwd: Path) -> bool:
     return where is not None and same_repository(where, cwd)
 
 
-def own_sessions(project: Path, cwd: Path) -> Iterator[Path]:
-    """The sessions in `project` that ran in `cwd`'s repository, newest first."""
-    files = sorted(project.glob("*.jsonl"), key=lambda f: f.stat().st_mtime, reverse=True)
-    return (f for f in files if ran_here(f, cwd))
+def newest(files: Iterable[Path]) -> Path | None:
+    """The most recent of the files that exist; on a tie, the first."""
+    return max((f for f in files if f.is_file()), key=lambda f: f.stat().st_mtime, default=None)
+
+
+def own_sessions(projects: list[Path], cwd: Path, keep=lambda f: True) -> Iterator[Path]:
+    """The sessions in `projects` that ran in `cwd`'s repository, newest first. An id recorded in
+    two folders comes once, from the most recent copy that is of this repository and passes `keep`."""
+    files = [f for project in projects for f in project.glob("*.jsonl")]
+    seen = set()
+    for f in sorted(files, key=lambda f: f.stat().st_mtime, reverse=True):
+        if f.name not in seen and keep(f) and ran_here(f, cwd):
+            seen.add(f.name)
+            yield f
 
 
 def project_dirs(root: Path):
@@ -78,13 +88,18 @@ def project_dirs(root: Path):
     have = {d.name.lower(): d for d in dirs} | {d.name: d for d in dirs}
 
     def folders(path) -> list[Path]:
-        hits = (have.get(name) or have.get(name.lower()) for name in claude_project_names(path))
-        return list(dict.fromkeys(hit for hit in hits if hit))
+        hits: dict[str, Path] = {}   # by real path: one spelling may be a link to the other
+        for name in claude_project_names(path):
+            hit = have.get(name) or have.get(name.lower())
+            if hit:
+                hits.setdefault(os.path.realpath(hit), hit)
+        return list(hits.values())
     return folders
 
 
-def resolve_project_dir(cwd: Path, beyond: bool = False) -> tuple[Path | None, str]:
-    """The transcript directory for `cwd`, nearest first, never above its repository.
+def resolve_project_dirs(cwd: Path, beyond: bool = False) -> tuple[list[Path], str]:
+    """The transcript directories of `cwd`, nearest first, never above its repository: one, or two
+    when both spellings of the same directory exist. The caller still tests each session.
 
     A subdirectory has no directory of its own and falls back to its checkout, and a worktree inside
     the main checkout to that one. A directory above the repository holds other conversations, so
@@ -93,17 +108,18 @@ def resolve_project_dir(cwd: Path, beyond: bool = False) -> tuple[Path | None, s
     """
     root = projects_root()
     if not root.is_dir():
-        return None, f"no transcript root at {root}"
+        return [], f"no transcript root at {root}"
     folders = project_dirs(root)
-    unconfirmed = None
+    unconfirmed: list[Path] = []
     for p in (cwd, *cwd.parents) if beyond else repository_dirs(cwd):
-        for hit in folders(p):
-            if beyond or next(own_sessions(hit, cwd), None) is not None:
-                return hit, "exact" if p == cwd else f"ancestor {p}"
-            unconfirmed = unconfirmed or hit
+        hits = folders(p)
+        if hits and (beyond or next(own_sessions(hits, cwd), None) is not None):
+            return hits, "exact" if p == cwd else f"ancestor {p}"
+        unconfirmed = unconfirmed or hits
     if unconfirmed:
-        return None, f"no transcript in {unconfirmed} is confirmed as of {cwd}'s repository; {NAME_IT}"
-    return None, f"no transcript directory for {cwd} inside its repository; {NAME_IT}"
+        where = " or ".join(map(str, unconfirmed))
+        return [], f"no transcript in {where} is confirmed as of {cwd}'s repository; {NAME_IT}"
+    return [], f"no transcript directory for {cwd} inside its repository; {NAME_IT}"
 
 
 def resolve_transcript(arg: str | None, cwd: Path) -> tuple[Path | None, str]:
@@ -112,11 +128,10 @@ def resolve_transcript(arg: str | None, cwd: Path) -> tuple[Path | None, str]:
         p = Path(arg).expanduser()
         if p.is_file():
             return p, "explicit path"
-        d, how = resolve_project_dir(cwd, beyond=True)
-        if d is not None:
-            byid = d / f"{arg}.jsonl"
-            if byid.is_file():
-                return byid, f"session id in {how} project dir"
+        dirs, how = resolve_project_dirs(cwd, beyond=True)
+        byid = newest(d / f"{arg}.jsonl" for d in dirs)
+        if byid is not None:
+            return byid, f"session id in {how} project dir"
         # A sibling worktree has no project dir of its own and no ancestor that is the checkout's,
         # so a session id is also looked up across every project dir: ids are unique.
         root = projects_root()
@@ -126,7 +141,7 @@ def resolve_transcript(arg: str | None, cwd: Path) -> tuple[Path | None, str]:
         if len(hits) > 1:
             return None, f"session id {arg} is ambiguous across project dirs"
         return None, f"no transcript at {arg}"
-    d, how = resolve_project_dir(cwd)
-    if d is None:
+    dirs, how = resolve_project_dirs(cwd)
+    if not dirs:
         return None, how
-    return next(own_sessions(d, cwd)), f"most recent in {how} project dir"
+    return next(own_sessions(dirs, cwd)), f"most recent in {how} project dir"
