@@ -67,8 +67,8 @@ the checks that hold it honest. The *modeling* that defines data lives in
   prose does not prove the prose — it pins it to the phrase the check named, and the resulting
   failure is ambiguous between "the text is wrong" and "the check named a phrase nobody agreed
   to"; how to write the assertion, how to read the failure, the third reading that is never
-  permitted, and the negative face where the check forbids a string the spec itself requires
-  elsewhere
+  permitted, the negative face where the check forbids a string the spec itself requires
+  elsewhere, and what a test over the instruction surface may pin
 * [self-matching-guards.md](self-matching-guards.md) — A checker whose finding text quotes the
   pattern it prohibits will match itself — the self-accusation this repo measured on its first run,
   why the fix is parsing the construct rather than excluding the checker, and the narrow case where
