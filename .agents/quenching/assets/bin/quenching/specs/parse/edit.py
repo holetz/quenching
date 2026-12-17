@@ -302,10 +302,15 @@ def write_handoff_block(info: dict, scope: str, body: str) -> tuple[str, str]:
         global_text = parsed["global"].strip("\n")
         title = next((b["title"] for b in parsed["blocks"] if b["section"] == n),
                      None) or task_section_title(body_text, n) or str(n)
-        blocks = [dict(b, body=new_body) if b["section"] == n else b
-                 for b in parsed["blocks"]]
-        if not any(b["section"] == n for b in parsed["blocks"]):
-            blocks = blocks + [{"section": n, "title": title, "body": new_body}]
+        blocks, placed = [], False
+        for b in parsed["blocks"]:
+            if b["section"] != n:
+                blocks.append(b)
+            elif not placed:      # a repeated `### n.` would only repeat the new body
+                blocks.append(dict(b, body=new_body))
+                placed = True
+        if not placed:
+            blocks.append({"section": n, "title": title, "body": new_body})
 
     parts = [global_text] if global_text else []
     parts += [f"### {b['title']}\n\n{b['body'].strip(chr(10))}" for b in blocks]

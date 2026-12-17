@@ -5,6 +5,7 @@ GitHub and Azure ones use the offline transports of `test_specs_backends`. No re
 """
 import contextlib
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -50,7 +51,12 @@ class TheRule(unittest.TestCase):
                 self.assertEqual(kept, section_text("Problem", body))
         for heading in ("Tasks", "Handoff"):
             self.assertEqual("### 1. A", section_text(heading, "\n  ### 1. A\n"))
-            self.assertEqual("  ## A", section_text(heading, "\n  ## A\n"))
+            for body in ("  ## A", "  ```\n  a\n  ```", CODE, "  - a\n  - b"):
+                self.assertEqual(body, section_text(heading, f"\n{body}\n"))
+        task = "  - [ ] 1.1 a"
+        self.assertEqual((task.strip(), task),
+                         tuple(section_text(h, task) for h in ("Tasks", "Handoff")))
+        self.assertEqual("    ### a comment", section_text("Handoff", "    ### a comment"))
 
     def test_the_version_sees_the_indentation_and_not_the_blank_lines(self):
         def version(body, heading="Problem"):
@@ -138,6 +144,42 @@ class RoundTrip(unittest.TestCase):
                 self.assertEqual([("1. Um", "Depois.")],
                                  [(b["title"], b["body"].strip()) for b in blocks])
                 self.section("Handoff", "--write", "--clear", stdin="")
+
+    def handoff(self):
+        return self.text().split("## Handoff\n")[1].split("## Tasks\n")[0].strip("\n")
+
+    def test_the_handoff_keeps_what_was_written_in_every_scope_and_state(self):
+        bodies = {"code": CODE, "list": "  - a\n  - b", "block": "  ### 1. Um\n\n  novo",
+                  "fence": "  ```\n  z\n  ```", "plain": "Texto."}
+        states = {"empty": None, "global": CODE, "block": "### 1. Um\n\nAntes."}
+        for (kind, body), (state, before) in itertools.product(bodies.items(), states.items()):
+            for scope in ("global", "current", None):
+                with self.subTest(scope=scope, kind=kind, state=state):
+                    how = ("--scope", scope) if scope else ()
+                    self.section("Handoff", "--write", *(() if before else ("--clear",)),
+                                 stdin=before or "")
+                    self.section("Handoff", "--write", *how, stdin=f"{body}\n")
+                    # Only the heading of a block moves to column 0.
+                    kept = body.lstrip() if kind == "block" else body
+                    block, text = states["block"], CODE if state == "global" else ""
+                    title = "1. Um" if state == "block" else "1"
+                    if scope == "current":
+                        parts = [text, f"### {title}\n\n{body}"]
+                    else:
+                        parts = [kept, block if scope and state == "block" else ""]
+                    self.assertEqual("\n\n".join(p for p in parts if p), self.handoff())
+
+                    self.section("Handoff", "--write", "--scope", "current", stdin="Depois.\n")
+                    if scope != "current":
+                        text = "" if kind == "block" else body
+                        title = "1. Um" if "1. Um" in kept + parts[1] else "1"
+                    self.assertEqual("\n\n".join(p for p in (text, f"### {title}\n\nDepois.") if p),
+                                     self.handoff())
+
+    def test_a_block_heading_stored_with_indentation_is_read_as_its_block(self):
+        doc = "---\ntitle: A\n---\n\n## Handoff\n\n  ### 1. Um\n\nAntes.\n"
+        self.assertEqual(["1. Um"], [b["title"] for b in parse_handoff(doc)["blocks"]])
+        self.assertEqual("", parse_handoff(doc)["global"].strip())
 
     def test_a_scoped_handoff_returns_as_text(self):
         self.section("Handoff", "--write", stdin="Antes.\n")
