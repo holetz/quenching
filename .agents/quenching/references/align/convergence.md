@@ -38,16 +38,18 @@ write-then-verify self-check), harness unit cuts (after theirs), triage's `prior
 `specs/` workspace's structural repairs — as long as it touches no product code.
 
 **What it NEVER covers** — two classes of item, each of which gates individually, always,
-exactly as when the stage runs standalone. After the initial OK these are the only possible
-stops:
+exactly as when the stage runs standalone. After the initial OK these, and the
+`CLAUDE.md` item below them, are the only possible stops:
 
 1. **Code-coupled items** — any rename or edit whose blast radius reaches **product code** (a
    path constant, an import, a docstring, a branch name, a CI job).
 2. **Irreversible cycle actions** — an action that discards or relocates a record of work rather
    than reshaping it: concluding a spec (it moves the spec into `archive/` and distils into
-   `/docs/`), removing a spec from `plans/`, and removing or rewriting a `CLAUDE.md` with its own
-   instructions. One OK **per item**, with
+   `/docs/`), and removing a spec from `plans/`. One OK **per item**, with
    what it will do shown.
+
+Removing or rewriting a `CLAUDE.md` with its own instructions, or copying a suspect unit out of it, is
+neither: `harness-align` does it, always on its own confirmation.
 
 **What it does not change** — the stages' safe-write invariants (write-then-verify-then-delete
 for memory, write-then-verify-then-cut for harness, write-then-verify for a captured spec) do not
@@ -81,8 +83,8 @@ the three conditions that make the substitution legitimate).
 
 **Nesting is one level of authorization, not two gates.** When `/quenching-align` invokes a front align, the
 front align does **not** ask for its own OK — it inherits the authorization and passes it down
-verbatim to its own stages. The human confirms once for the whole repo; only code-coupled and
-irreversible items still interrupt.
+verbatim to its own stages. The human confirms once for the whole repo; only the stops
+above still interrupt.
 
 <!-- rationale -->
 **Irreversible cycle actions** — Judgment the align does not have decides these: a

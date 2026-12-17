@@ -103,6 +103,7 @@ repeating the value. No yes → the unit stays, and so does its `CLAUDE.md`, rep
 ```bash
 python3 -c "import sys; sys.path.append('.agents/quenching/assets/bin/quenching/common'); import leak_patterns as g; [print(n, g.scan_generic(l)) for n, l in enumerate(open('CLAUDE.md', encoding='utf-8'), 1) if g.scan_generic(l)]"
 ```
+When it does not run (a `--runtime uvx` install has no guard on disk), every unit is suspect and needs its own yes.
 
 **The language declaration line is always KEEP.** Preserve
 `Language: <tag> — the contract is /docs/standards/agents/communication.md` verbatim; never

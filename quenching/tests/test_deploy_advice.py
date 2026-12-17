@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -166,6 +167,12 @@ class FollowingTheClaudeMdAdvice(Advice):
         found = subprocess.run([sys.executable, "-B", "-c", code], cwd=self.target, check=True,
                                capture_output=True, text=True, encoding="utf-8").stdout
         self.assertEqual("7 ['aws-access-key-id']\n", found)
+        # An install with no guard on disk: the command fails, and the text says what that means.
+        shutil.rmtree(self.target / ".agents")
+        bare = subprocess.run([sys.executable, "-B", "-c", code], cwd=self.target, capture_output=True)
+        self.assertNotEqual(0, bare.returncode)
+        self.assertIn("When it does not run (a `--runtime uvx` install has no guard on disk), every unit is "
+                      "suspect and needs its own yes.", step)
 
     def test_every_text_gives_the_persons_claude_md_its_own_confirmation(self):
         for path, said in (
@@ -174,7 +181,10 @@ class FollowingTheClaudeMdAdvice(Advice):
                 ("references/components-align/align.md",
                  "removing or rewriting the `CLAUDE.md` has its own confirmation, even under `/quenching-align`"),
                 ("references/align/convergence.md",
-                 "removing or rewriting a `CLAUDE.md` with its own instructions. One OK **per item**"),
+                 "`harness-align` does it, always on its own confirmation"),
+                ("references/align/sweep-doctrine.md", "besides the `CLAUDE.md` confirmations of `harness-align`"),
+                ("references/components-align/harness-routing.md",
+                 "after the secret check and on its own confirmation"),
                 ("skills/quenching-align/SKILL.md", "`harness-align` step settles on its own confirmation")):
             with self.subTest(path):
                 self.assertIn(said, " ".join((PLUGIN / path).read_text(encoding="utf-8").split()))
