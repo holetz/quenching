@@ -167,11 +167,39 @@ class SiteSourceTests(unittest.TestCase):
                 self.assertEqual(self._relinked(body + f"\nprose {link}\n"),
                                  body + "\nprose [x](../../glossary.md)\n")
 
+    def test_code_inside_a_container_is_published_as_written(self) -> None:
+        link = "[x](@/glossary.md)"
+        for body in (f"- ```md\n  {link}\n  ```\n", f"1. ```md\n   {link}\n   ```\n",
+                     f"- ```md\n\n  {link}\n\n  ```\n",
+                     f"> ~~~\n> {link}\n> ~~~\n", f"> ```md\n> {link}\n>\n> {link}\n> ```\n",
+                     f">     {link}\n", f"> text\n>\n>     {link}\n",
+                     f"# Title\n    {link}\n", f"***\n    {link}\n", f"text\n\n---\n    {link}\n",
+                     f"Title\n===\n    {link}\n", f"- item\n# Title\n    {link}\n",
+                     f"<div><pre>{link}</pre></div>\n",
+                     f'<div class="a">\n<pre>\n{link}\n\n{link}\n</pre>\n</div>\n'):
+            with self.subTest(body=body):
+                self.assertEqual(self._relinked(body + f"\nprose {link}\n"),
+                                 body + "\nprose [x](../../glossary.md)\n")
+
+    def test_prose_beside_code_is_relinked(self) -> None:
+        link, relative = "[x](@/glossary.md)", "[x](../../glossary.md)"
+        for body in ("<pre>x</pre> {}\n", "<pre>\nx\n</pre> {}\n", "> {}\n", "> text\n>     {}\n",
+                     "> text\nlazy\n>     {}\n",
+                     "> - item\n>\n>     {}\n", "# {}\n", "- item\n\n  # Title\n\n    {}\n",
+                     "- ```md\n  x\n  ```\n- {}\n", "> ~~~\n\n{}\n", "- ```md\n\n{}\n"):
+            with self.subTest(body=body):
+                self.assertEqual(self._relinked(body.format(link)), body.format(relative))
+
     def test_a_link_out_of_the_published_tree_keeps_its_rule(self) -> None:
         for body, expected in (
                 ("[x](@/catalog/table.md)", "x"),
                 ("[x](@ify/page.md)", "x"),
                 ('[x](@/catalog/a_(b).md "T (1)") y', "x y"),
+                ('[x](@/catalog/t.md "T ( 1") y', "x y"),
+                ('[x](../../catalog/t.md "ok :(") y', "x y"),
+                ("[x](@/catalog/t.md 'a (b') y", "x y"),
+                ("<pre>x</pre> [x](@/catalog/t.md)", "<pre>x</pre> x"),
+                ('<pre>x</pre> [x](../../catalog/t.md "ok :(")', "<pre>x</pre> x"),
                 ("[r]: @/catalog/table.md", "[r]: @/catalog/table.md"),
                 ('<a href="@/catalog/table.md">x</a>', '<a href="@/catalog/table.md">x</a>'),
                 ("[x](https://example.test@/glossary.md)",

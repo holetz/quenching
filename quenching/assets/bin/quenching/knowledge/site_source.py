@@ -36,14 +36,26 @@ EXCLUDED_HOMES = ("catalog", "external")
 ROOT_FILES = ("index.md", "glossary.md")
 ROOT_ASSETS = "assets"
 MANIFEST_NAME = ".quenching-site-source.json"
-_MARKDOWN_LINK = re.compile(r"(?P<image>!?)[\[](?P<label>[^\]\n]*)\]"
-                            r"\((?P<target>(?:[^()\n]|\([^()\n]*\))+)\)")
+# A whole destination with its title, else everything up to the first parenthesis.
+_MARKDOWN_LINK = re.compile(
+    r"""(?P<image>!?)[\[](?P<label>[^\]\n]*)\]\((?P<target>"""
+    r"""[ \t]*(?:<[^<>\n]+>|(?:[^\s()<>]|\([^\s()]*\))+)"""
+    r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*(?=\))|[^)\n]+)\)""")
 # A run of backticks closes only on a run of the same length; an escaped one opens nothing.
 _CODE_SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
 # A line that starts a block of its own, so a stray backtick above it cannot reach its links.
 _BLOCK_START = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\|)")
 # A line whose indented continuation is its own prose: list item, admonition, tab, note, definition.
 _CONTAINER = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|(?:!!!|\?\?\?\+?|===[!+]?)\s+\S|\[\^[^\]]+\]:|:\s)")
+# A heading or a rule: an indented line right below it is already code.
+_CLOSES_BLOCK = re.compile(r" {0,3}(?:#{1,6}.*|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})\s*$")
+_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)\s*$")
+_QUOTE = re.compile(r"(?: {0,3}> ?)*")
+_QUOTED_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})[^`]*$")
+_LISTED_FENCE = re.compile(r"(\s*)(?:(?:[-*+]|\d+[.)])\s+)+(`{3,})[^`]*$")
+_PRE = re.compile(r" {0,3}(?:<(?:div|section|article|aside|main|header|footer|nav|figure|details|"
+                  r"blockquote|center)\b[^<>]*>\s*)*<pre\b", re.IGNORECASE)
+_PRE_END = re.compile(r"</pre\s*>", re.IGNORECASE)
 _ESCAPED = re.compile(r"\\[\\\[\]]")
 _DESTINATION = r"(?:<(?P<angled>/docs[^<>\n]*)>|(?P<bare>/docs(?:[^\s()<>]|\([^\s()]*\))*))"
 _INLINE_DESTINATION = re.compile(r"\]\(\s*" + _DESTINATION)
@@ -140,38 +152,43 @@ def _unlink_block(block: str, source_file: Path, source_root: Path, selected: se
     return "".join(output) + block[at:]
 
 
-def _sanitize_markdown(text: str, source_file: Path, source_root: Path,
-                       selected: set[str]) -> str:
-    """Remove links absent from the published tree and make its ``/docs/…`` links relative.
+def _nested_fence_end(lines: list[str], start: int) -> int:
+    """The closing line of a fence opened inside a quote or on a list marker, or -1.
 
-    Indented code keeps its ``/docs/…`` links as written. It starts after a blank line, four
-    columns past the content of the containers still open above it.
+    Without a closing line it is no fence, so it can never hide the links of the rest of the page.
     """
+    depth, indent = _QUOTE.match(lines[start]).group().count(">"), -1
+    rest = lines[start][_QUOTE.match(lines[start]).end():]
+    opening = _LISTED_FENCE.match(rest)
+    if opening:
+        indent = len(opening.group(1))
+    elif not depth or not (opening := _QUOTED_FENCE.match(rest)):
+        return -1
+    run = opening.group(opening.lastindex)
+    for at in range(start + 1, len(lines)):
+        quote = _QUOTE.match(lines[at])
+        rest = lines[at][quote.end():]
+        if quote.group().count(">") < depth:
+            return -1
+        if rest.strip() and len(rest) - len(rest.lstrip()) <= indent:
+            return -1
+        if len(rest.strip()) >= len(run) and not rest.strip().strip(run[0]):
+            return at
+    return -1
+
+
+def _unlink_markdown(text: str, source_file: Path, source_root: Path,
+                     selected: set[str]) -> str:
+    """Remove links whose local destinations are absent from the published tree."""
     output: list[str] = []
     block: list[str] = []
     fenced: str | None = None
-    containers: list[int] = []
-    after_blank, indented_code = True, False
 
     def flush() -> None:
-        prose = _unlink_block("".join(block), source_file, source_root, selected)
-        if not indented_code:
-            prose = _relink_block(prose, source_file, source_root, selected)
-        output.append(prose)
+        output.append(_unlink_block("".join(block), source_file, source_root, selected))
         block.clear()
 
     for line in text.splitlines(keepends=True):
-        if fenced == "pre":
-            output.append(line)
-            if "</pre>" in line.lower():
-                fenced = None
-            continue
-        if fenced is None and re.match(r"\s*<pre\b", line, re.IGNORECASE):
-            flush()
-            output.append(line)
-            if "</pre>" not in line.lower():
-                fenced = "pre"
-            continue
         fence = re.match(r"^\s*(`{3,}|~{3,})", line)
         if fence:
             flush()
@@ -184,25 +201,121 @@ def _sanitize_markdown(text: str, source_file: Path, source_root: Path,
         elif fenced is not None:
             output.append(line)
         else:
-            blank = not line.strip()
-            if blank or _BLOCK_START.match(line):
+            if not line.strip() or _BLOCK_START.match(line):
                 flush()
-            if not blank:
-                columns = line.expandtabs(4)
-                indent = len(columns) - len(columns.lstrip())
-                container = _CONTAINER.match(line)
-                if after_blank or indented_code or container:
-                    outer = [column for column in containers if column < indent]
-                    code = (after_blank or indented_code) and indent >= 4 * (len(outer) + 1)
-                    if code != indented_code:
-                        flush()
-                        indented_code = code
-                    if not code:
-                        containers = outer + [indent] if container else outer
-            after_blank = blank
             block.append(line)
     flush()
     return "".join(output)
+
+
+def _relink_markdown(text: str, source_file: Path, source_root: Path,
+                     selected: set[str]) -> str:
+    """Make every ``/docs/…`` link to a published file relative, outside code.
+
+    Code keeps its ``/docs/…`` links as written. Indented code starts after a blank line, a
+    heading or a rule, four columns past the content of the containers still open above it; a
+    quote counts its columns, and its containers, from its own marker.
+    """
+    output: list[str] = []
+    block: list[str] = []
+    fenced: str | None = None
+    containers: list[list[int]] = [[]]
+    after_break, indented, code = True, False, False
+    title = False  # the line above began its paragraph, so an underline makes it a heading
+    nested_end = -1
+
+    def flush() -> None:
+        prose = "".join(block)
+        output.append(prose if code else _relink_block(prose, source_file, source_root, selected))
+        block.clear()
+
+    def leave(line: str) -> None:
+        """Close the containers that a quote, a fence or a ``<pre>`` starting here is outside of."""
+        margin = len(line) - len(line.lstrip())
+        containers[0] = [column for column in containers[0] if column < margin]
+
+    lines = text.splitlines(keepends=True)
+    at = -1
+    while (at := at + 1) < len(lines):
+        line = lines[at]
+        if fenced is None and at > nested_end:
+            pre = _PRE.match(line)
+            if pre:
+                last, end = at, _PRE_END.search(line, pre.end())
+                while not end and (last := last + 1) < len(lines):
+                    end = _PRE_END.search(lines[last])
+                flush()
+                leave(line)
+                del containers[1:]
+                after_break = indented = code = False
+                output += lines[at:last]
+                at = last - 1
+                if end:
+                    # What follows the closing tag on its line is prose again.
+                    output.append(lines[last][:end.end()])
+                    lines[last] = lines[last][end.end():]
+                continue
+            nested_end = max(nested_end, _nested_fence_end(lines, at))
+        fence = at > nested_end and re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fence:
+            flush()
+            leave(line)
+            del containers[1:]
+            marker = fence.group(1)[0]
+            if fenced is None:
+                fenced = marker
+            elif fenced == marker:
+                fenced = None
+            output.append(line)
+            after_break = indented = code = False
+            continue
+        if fenced is not None:
+            output.append(line)
+            continue
+        quote = _QUOTE.match(line)
+        rest = line[quote.end():]
+        blank = not rest.strip()
+        if quote.group().strip():
+            leave(line)
+        if not line.strip() or _BLOCK_START.match(line):
+            flush()
+        if not blank:
+            closes = _CLOSES_BLOCK.match(rest) or title and _UNDERLINE.match(rest)
+            container = not closes and _CONTAINER.match(rest)
+            depth = quote.group().count(">")
+            after_break = after_break or depth >= len(containers)
+            if not (after_break or indented or container or closes):
+                depth = len(containers) - 1  # the paragraph goes on, with or without its ``>``
+            containers = containers[:depth + 1] + [[] for _ in range(depth + 1 - len(containers))]
+            columns = rest.expandtabs(4)
+            indent = len(columns) - len(columns.lstrip())
+            title = after_break
+            if after_break or indented or container or closes:
+                outer = [column for column in containers[depth] if column < indent]
+                indented = (after_break or indented) and indent >= 4 * (len(outer) + 1)
+                if not indented:
+                    containers[depth] = outer + [indent] if container else outer
+            if code != (indented or at <= nested_end):
+                flush()
+                code = not code
+            opens = container and rest.lstrip().startswith(("!!!", "???", "==="))
+            after_break = bool(closes or opens) and not indented
+        else:
+            after_break = True
+        if at == nested_end:
+            after_break = indented = False
+        block.append(line)
+    flush()
+    return "".join(output)
+
+
+def _sanitize_markdown(text: str, source_file: Path, source_root: Path,
+                       selected: set[str]) -> str:
+    """Remove links absent from the published tree and make its ``/docs/…`` links relative."""
+    text = _unlink_markdown(text, source_file, source_root, selected)
+    if "/docs" not in text:
+        return text
+    return _relink_markdown(text, source_file, source_root, selected)
 
 
 def _copy_file(source: Path, destination: Path, source_root: Path,
