@@ -428,7 +428,10 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   the whole id list and the priorities read to `POST /api/reorder`; refused, the moved order stays in the
   list, and below it the page shows what changed, the stored order and two buttons, one that writes the
   person's order over it and one that takes the stored order) and `push` (`#/push`: the pending writes of `GET /api/specs`
-  and "Enviar" → `POST /api/push`, never with `drop`, so a stale write is shown as a refusal). Each page
+  and "Enviar" → `POST /api/push`, never with `drop`, so a stale write is shown as a refusal). An accepted
+  `push` or `capture` that answers `cardFailures` says the spec was stored and its card was not updated,
+  with each `message` as text; that warning survives the redraw the write causes, until the person closes
+  it or writes again on that page. Each page
   reads `GET /api/config` and, when `writable` is false, shows `readOnlyReason` and disables its buttons.
 - **Detail actions (M7).** `ui/detail.js` registers `detailActions(spec, {h, api, base})`, which `ui.js`
   calls at the end of the detail and appends: a section write (`POST /api/section`), a discovery

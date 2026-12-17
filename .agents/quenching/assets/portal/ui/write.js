@@ -33,6 +33,25 @@
       ". A ordem que você montou continua na lista acima; salve de novo para gravar o resto. ";
   }
 
+  /* The cards an accepted write left behind (`cardFailures`), per project and page. Kept outside the page,
+     which the write's own change event redraws: the warning leaves when the person closes it or writes again. */
+  const behind = {}, boxes = {};
+  function cardWarning(h, key) {
+    boxes[key] = h("div", { class: "wr-cards", role: "alert" });
+    function paint() {
+      const told = behind[key];
+      const close = told && h("button", { type: "button", class: "ghost", on: { click: () => tell() } }, "Fechar");
+      boxes[key].replaceChildren(...(told ? [h("p", {}, told.lead),
+        h("ul", {}, told.failures.map((f) => h("li", {}, f.message || f.code || "o card recusou"))), close] : []));
+    }
+    function tell(lead, failures) {
+      if (failures && failures.length) behind[key] = { lead, failures }; else delete behind[key];
+      paint();
+    }
+    paint();
+    return { box: boxes[key], tell };
+  }
+
   /* The write pages say why they are off, instead of failing on the first click. */
   function readOnlyNotice(h, cfg) {
     return cfg && cfg.writable === false
@@ -45,6 +64,7 @@
     const cfg = await request(base(), "config");
     const off = cfg.writable === false;
     const notice = h("p", { class: "wr-notice", role: "status" });
+    const cards = cardWarning(h, base() + "#capture");
     const title = h("input", { type: "text", id: "cap-title", required: true, maxlength: 200, disabled: off });
     const problem = h("textarea", { id: "cap-problem", required: true, rows: 6, disabled: off });
     const size = h("select", { id: "cap-size", disabled: off },
@@ -55,12 +75,14 @@
       ev.preventDefault();
       send.disabled = true;
       notice.textContent = "Gravando…";
+      cards.tell();
       const body = { title: title.value, problem: problem.value };
       if (size.value) body.complexity = size.value;
       const r = await request(base(), "capture", body);
       send.disabled = off;
       if (r.ok) {
         notice.textContent = "Spec capturada" + (r.id ? " (#" + r.id + ")" : "") + ". Use Enviar para publicar.";
+        cards.tell("A spec foi capturada, mas há spec já enviada cujo card não foi atualizado:", r.cardFailures);
         /* What was typed while the request ran is a new draft, not the text just saved. */
         for (const [el, sent] of [[title, body.title], [problem, body.problem], [size, body.complexity || ""]]) {
           if (el.value === sent) el.value = "";
@@ -72,7 +94,7 @@
       h("label", { for: "cap-title" }, "Título"), title,
       h("label", { for: "cap-problem" }, "Problema"), problem,
       h("label", { for: "cap-size" }, "Tamanho"), size,
-      h("div", { class: "wr-actions" }, send), notice);
+      h("div", { class: "wr-actions" }, send), notice, cards.box);
     return h("section", { class: "view wr", "aria-label": "Capturar" },
       h("h2", { class: "view-title" }, "Capturar"),
       readOnlyNotice(h, cfg),
@@ -189,13 +211,18 @@
     const off = cfg.writable === false;
     const pending = data.pending || { count: 0, specs: [] };
     const notice = h("p", { class: "wr-notice", role: "status" });
+    const cards = cardWarning(h, base() + "#push");
     const send = h("button", { type: "button", class: "primary", disabled: off || !pending.count }, "Enviar");
     send.addEventListener("click", async () => {
       send.disabled = true;
       notice.textContent = "Enviando…";
+      cards.tell();
       const r = await request(base(), "push", {});
       if (r.ok) {
-        notice.textContent = "Enviado.";
+        const failed = r.cardFailures || [];
+        notice.textContent = failed.length ? "" : "Enviado.";
+        cards.tell(failed.length === 1 ? "A spec foi enviada, mas o card dela não foi atualizado:"
+          : "As specs foram enviadas, mas " + failed.length + " cards não foram atualizados:", failed);
         return;
       }
       notice.textContent = refusal(r);
@@ -210,7 +237,7 @@
         : h("p", { class: "empty" }, "Nada pendente: o que foi gravado já foi publicado."),
       h("p", { class: "meta" }, "Publica as gravações locais do store de specs, como ", h("code", {}, "cq specs push"),
         ". Se o remoto mudou, o servidor recusa e mostra o conflito; descartar fica no terminal."),
-      h("div", { class: "wr-actions" }, send), notice);
+      h("div", { class: "wr-actions" }, send), notice, cards.box);
   }
 
   window.QUIViews = window.QUIViews || {};

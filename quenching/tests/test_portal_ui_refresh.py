@@ -501,6 +501,55 @@ class AutomaticRefresh(unittest.TestCase):
             assert.equal(calls.filter((c) => c.route === "reorder").length, n);
         """, page="#/board")
 
+    CARDS = """
+        const told = () => main.all().find((e) => e.attrs.class === "wr-cards").textContent;
+        const failure = (id, message) => ({ code: "sp-card-failed", id, message });
+        const press = (text) => button(text).fire("click");
+    """
+
+    def test_a_push_whose_card_failed_says_so_until_it_is_closed(self):
+        self.run_page(self.CARDS + """
+            replies.push = { ok: true, cardFailures: [failure(7, "two Boards <b id='x'>fit</b>")] };
+            const free = hold("push"), sent = press("Enviar");
+            await change(); /* the page is redrawn before the answer arrives */
+            free(); await sent;
+            replies.specs.pending = { count: 0, specs: [] };
+            await change(); await pass(120000);
+            assert.match(told(), /A spec foi enviada, mas o card dela não foi atualizado/);
+            assert.ok(told().includes("two Boards <b id='x'>fit</b>"), "the message is text");
+            assert.ok(!main.all().some((e) => e.tagName === "B"));
+            assert.ok(!/Enviado\\./.test(main.textContent)); assert.ok(!unload());
+            await go("#/board"); await go("#/push");
+            assert.match(told(), /two Boards/);
+            await press("Fechar");
+            assert.equal(told(), "");
+            await change();
+            assert.equal(told(), "");
+        """, page="#/push", before=self.PENDING)
+
+    PENDING = 'replies.specs.pending = { count: 1, specs: ["7"] };'
+
+    def test_the_next_push_replaces_the_warning_and_a_clean_one_is_only_sent(self):
+        self.run_page(self.CARDS + """
+            replies.push = { ok: true, cardFailures: [failure(7, "um"), failure(8, "dois")] };
+            await press("Enviar");
+            assert.match(told(), /2 cards não foram atualizados:umdois/);
+            await change();
+            replies.push = { ok: true };
+            await press("Enviar");
+            assert.equal(told(), ""); assert.match(main.textContent, /Enviado\\./);
+        """, page="#/push", before=self.PENDING)
+
+    def test_a_capture_that_carries_card_failures_says_so(self):
+        self.run_page(self.CARDS + """
+            replies.capture = { ok: true, id: 9, cardFailures: [failure(7, "um")] };
+            $("cap-title").value = "T"; $("cap-problem").value = "P";
+            await submit(); await change();
+            assert.match(told(), /A spec foi capturada.*card não foi atualizado:um/);
+            await press("Fechar");
+            assert.equal(told(), "");
+        """)
+
     def test_a_late_draw_never_replaces_the_form_in_use(self):
         self.run_page("""
             const free = hold("config");
