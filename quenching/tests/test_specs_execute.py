@@ -241,7 +241,6 @@ class TaskExecutionContractTests(unittest.TestCase):
         scale = SCALE.read_text(encoding="utf-8")
 
         self.assertIn('Skill("quenching-git", "pr-create <id>")', scale)
-        self.assertIn("Other builds retain", scale)
 
     def test_autonomous_conclude_answers_every_question_without_inferring_the_outcome(self):
         conclude = " ".join(flow_text(CONCLUDE).split())

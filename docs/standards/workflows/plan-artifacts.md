@@ -263,6 +263,25 @@ nagged.
 It is a warning by construction: gating on refinement would contradict the front's own rule that a
 sweep never blocks on a judgment call. **A spec may always be built unrefined.**
 
+## What was measured before the authoring rules were cut short
+
+<!-- rationale -->
+
+`/quenching-specs develop` and the references it loads carry the rule and, where it helps to decide an
+unforeseen case, its reason in one clause. The figures behind them are kept here:
+
+| Rule | What was measured or happened |
+| --- | --- |
+| `develop` asks for `[P]`, `files:` and `pattern:` on each task | over five `ready` specs (48 tasks), `files:` was declared on 81% and `verify:` on 92%, but `pattern:` on 8% and `[P]` on 4%: nobody was asking |
+| refine runs on a signal, not on a recorded level | over the specs dated from 2026-10-01, `refined` was `compose` in 415 and `refine` in 7 |
+| independent questions travel on one sheet | real `develop` runs made 2–5 question calls, against whole-file reads worth ~900k token-turns in one run: grouping saves round trips, and reading by section saves the tokens |
+| the context is printed before the question tool is called | a bare four-question menu was rejected for lack of context (spec 1754); the owner then asked to answer each item as a question with options (spec 2421) |
+| residuals reach the human as a decision sheet | the end of a spec used to list discoveries, blocked tasks and an open PR in prose, without the command that answers each (spec 2345) |
+| a `verify:` covers what its own task can break | on a 13-task run the same three selftests ran at the close of section 1 and again at task 5.1, with no script changed in between |
+| a `verify:` over prose normalizes markup and whitespace, and is seen failing first | a check passed over an untouched target because the phrase wrapped across a line, and again because `**` sat between two words |
+| a filled `## Handoff` does not mean `executing` | a spec with post-merge validation declared there and no task yet was reported as under construction |
+| an external backend runs on the vendor's `gh` or `az` | the alternative was one HTTP client per tracker inside this plugin, with its auth, paging and errors |
+
 ## The template is duplicated on purpose
 
 `assets/specs/templates/spec.md` is the source, and the identical content is embedded in `cq specs`

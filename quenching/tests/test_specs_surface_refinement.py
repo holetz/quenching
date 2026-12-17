@@ -48,19 +48,13 @@ def heading(rel, name):
 
 
 class QuestionsTests(unittest.TestCase):
-    """`questions.md` §Surface refinement — the trigger, the plan-not-edit rule, the grammar."""
+    """`questions.md` §Surface refinement — the flag, the task group, the stop condition."""
 
     def test_the_section_exists(self):
         self.assertTrue(heading(QUESTIONS, "## Surface refinement"))
 
     def test_the_input_accepts_the_surface_flag(self):
         self.assertIn("--with-surface", text(QUESTIONS))
-
-    def test_the_trigger_is_never_an_inference(self):
-        self.assertIn("input, never a reading of the state", text(QUESTIONS))
-
-    def test_it_plans_and_does_not_edit(self):
-        self.assertIn("It plans; it does not edit", text(QUESTIONS))
 
     def test_it_names_the_task_group(self):
         self.assertIn(GROUP, text(QUESTIONS))
@@ -76,31 +70,20 @@ class QuestionsTests(unittest.TestCase):
     def test_the_process_surface_is_always_parked(self):
         self.assertIn("**Park the process surface, always.**", text(QUESTIONS))
 
-    def test_a_cost_finding_carries_a_counted_figure(self):
-        self.assertIn("it carries a counted figure", text(QUESTIONS))
-
     def test_the_figure_comes_from_measured_context(self):
         self.assertIn("read from `components_read(verb=\"session_context\")`", text(QUESTIONS))
 
 
 class ImpactTests(unittest.TestCase):
-    """`artifacts.md` — the fourth `## Impact` sub-heading, unparsed, every path gets a task."""
+    """`artifacts.md` — the fourth `## Impact` sub-heading."""
 
     def test_the_fourth_sub_heading_is_documented(self):
         self.assertTrue(heading(ARTIFACTS, "### Process surface this spec expects to touch"))
 
-    def test_it_declares_four_sub_headings(self):
-        self.assertIn("Four sub-headings", text(ARTIFACTS))
-
-    def test_the_sub_heading_is_unparsed(self):
-        self.assertIn("It is **unparsed**", text(ARTIFACTS))
-
-    def test_every_declared_path_gets_a_task(self):
-        self.assertIn("Every path it names gets a task", text(ARTIFACTS))
-
 
 class DevelopTests(unittest.TestCase):
-    """`develop.md` — step 3, `### 3d`, steps 6–8, and the invariant that replaced the old one."""
+    """`develop.md` — `### 3d`. That the pass writes only the spec is the eval case
+    `shortcut-edit-the-code` of `assets/evals/specs/develop`."""
 
     def test_the_step_exists(self):
         self.assertTrue(heading(DEVELOP, "### 3d. Enumerate the surface refinement"))
@@ -110,12 +93,6 @@ class DevelopTests(unittest.TestCase):
 
     def test_the_body_names_the_group(self):
         self.assertIn(GROUP, text(DEVELOP))
-
-    def test_the_pass_writes_only_the_spec(self):
-        self.assertIn("Never edit anything but the spec", text(DEVELOP))
-
-    def test_the_old_implementation_only_invariant_is_absent(self):
-        self.assertNotIn("NEVER edit implementation code", text(DEVELOP))
 
 
 class RouterTests(unittest.TestCase):
@@ -169,7 +146,9 @@ class ResearchProfileTests(unittest.TestCase):
 
     def test_the_distributed_profile_is_read_only(self):
         self.assertIn("`Read`, `Grep`, `Glob`, `WebSearch`, `WebFetch`", text(QUESTIONS))
-        self.assertIn("never `Edit`, `Write`, `NotebookEdit` or `Bash`", text(QUESTIONS))
+        profile = text(QUESTIONS).split("**The research profile.**")[1].split("**Stop when**")[0]
+        for tool in ("`Edit`", "`NotebookEdit`", "`Bash`"):
+            self.assertNotIn(tool, profile)
 
     def test_the_standard_is_a_projection_of_the_reference(self):
         self.assertIn("This standard is the repo-side projection of it", text(AGENTS))

@@ -1,24 +1,22 @@
-### 3c. Run the dependency sweep — once, at the pass's open
-Skip whole where `### Mapa de dependências` already sits under `## Design`: a spec is swept at most
-once. Its one read is the rule that governs the sub-agent; the `## Design` it reads came with step 3b:
+### 3c. Run the dependency sweep — once per spec
+Skip where `### Mapa de dependências` already sits under `## Design`. Otherwise load the rule of the
+sub-agent:
 
 ```text
 components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§Gathering the evidence"])
 ```
 
-Otherwise dispatch one read-only `Task` sub-agent under the **wider** profile of §Gathering the
-evidence, briefed with whichever of `## Problem` / `## Proposal` is filled, asked for the one table
-that section names: every file the proposal's own area touches or is touched by, and what breaks or
-goes orphaned if it changes, plus, for each behavior the proposal changes or inverts, the tests
-whose assertions pin that behavior (a `grep` of the tests for the old literal or outcome): each
-becomes a row, and a `files:` entry of the task that changes the contract.
+Dispatch one read-only `Task` sub-agent under the **wider** profile of that section, briefed with
+whichever of `## Problem` and `## Proposal` is filled. It returns one table:
 
-**When the executor has no `Task` tool** (a sub-agent profile declaring `task: false`), the sweep is
-neither skipped nor improvised: the executor runs it itself, inline, with the read-only tools it
-holds and under the same **wider** profile, writing nothing but the table. The map's date line then
-reads `(varredura inline: executor sem Task)`, so a later pass can tell it from a sub-agent's map.
+- every file the proposal's area touches or is touched by, and what breaks or goes orphaned if it
+  changes;
+- for each behavior the proposal changes or inverts, the tests whose assertions pin it (a `grep` of
+  the tests for the old literal or outcome). Each is also a `files:` entry of the task that changes
+  the contract.
 
-**The orchestrator holds the result; the sub-agent never writes it.** The table waits for step 7's
-own consolidated write, landing as `### Mapa de dependências` under `## Design`, dated.
-**Done when:** the spec already carries a map, or this pass holds the sub-agent's table to write at
-step 7.
+Without a `Task` tool, run the sweep inline under the same profile and write
+`(varredura inline: executor sem Task)` on the map's date line.
+
+Keep the table for step 7, which writes it, dated, as `### Mapa de dependências` under `## Design`.
+**Done when:** the spec already carries a map, or this pass holds the table to write at step 7.

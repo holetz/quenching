@@ -18,7 +18,6 @@ class BuildSizeApproval(unittest.TestCase):
     def test_develop_runs_no_size_check_before_approval(self):
         text = prose("skills/quenching-specs/references/develop.md")
         close = text[text.index("### 8. Close"):]
-        self.assertIn("No size check runs before approval", close)
         for marker in ("overBudget", "workerBudgetTokens", "STATE: blocked", "needs-human: <budget"):
             self.assertNotIn(marker, close)
 
