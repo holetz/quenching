@@ -86,7 +86,7 @@ top level is repo-wide by declaration.
   name that could disagree with it. Mold: `assets/templates/automation/command.md`.
 - **`.agents/` is the only editable source.** `.claude/skills/<name>/` is the copy
   `components_write(verb="bridge")` generates from it, marked as generated and pinned by a sha256
-  manifest; it is never edited, and `bridge --check` names its drift.
+  manifest; `bridge --check` names its drift.
 - **A generic skill with no evident category is a flat** `<verb-object>`, never prefixed with a
   folder or category it does not serve.
 

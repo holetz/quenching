@@ -131,4 +131,3 @@ to revise a section or add a missed component pattern.
 - `DESIGN.md` emits only colors, typography, rounded, spacing and eight-property components.
 - `.impeccable/design.json` extends the frontmatter; it never duplicates primitive arrays.
 - Impeccable is an optional consumer, not a declared dependency.
-- Never hand this command `context: fork`; its confirmation and arbitration are mid-flow.

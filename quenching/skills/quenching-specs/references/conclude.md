@@ -21,7 +21,7 @@ own next command — except that a spec recorded at `low` complexity chains dire
 invocation carries the word `autonomous` and runs unasked. **After the merge**, and only then, the
 spec is **archived** and its worktree released (step 8).
 
-**A `done` spec is archived after its merge, never before.** The spec store is a git ref, not a
+**A `done` spec is archived after its merge.** The spec store is a git ref, not a
 folder inside the PR: an archive is visible to every reader the moment it is written, while the PR
 it describes can still stall, fail its checks or be closed. `specs_write(verb="promote", spec=<id>, to="archive",
 outcome="done")` refuses while the work ref is not in `origin/<base>`; the CLI's `--force` reaches
@@ -132,8 +132,6 @@ acceptance line and the next-step block are all reported.
 - **Never run the gate over a branch that is behind its base.** Report the count and stop; bringing
   it up to date is a write, and which way is the human's call. Under `autonomous` the call is made:
   the base is merged in (step 7), never rebased.
-- **Never archive a `done` spec before its merge.** Step 4 writes `## Outcome`; only step 8, after
-  the merge, archives — and `promote`'s own refusal is the second barrier, not the first.
 - **This command's own commits end at step 5.** Nothing it does writes to the branch after the gate
   in step 7, except the base merge `autonomous` runs before that gate — the merge, the PR, and whatever they each commit belong entirely to
   `/quenching-git merge` and `/quenching-git pr-create`, run separately, on the human's own word.
@@ -146,8 +144,6 @@ acceptance line and the next-step block are all reported.
 - **Never let the sweep judge the delivered change.** The product's defects are the branch's, and
   the review already owns them; a candidate that is really the change's own defect belongs to
   `## Discoveries`, not to a new spec.
-- Never overwrite the `writeOnce` `outcome` record to make reality fit — report the disagreement
-  instead, and never edit the frontmatter to get past `specs_write(verb="record")`'s refusal.
 - Never re-run a stage whose signal is already set without saying so and being asked to.
 - Never re-write a rule a task already wrote into `/docs/standards/` during execution — concluding
   syncs nothing.

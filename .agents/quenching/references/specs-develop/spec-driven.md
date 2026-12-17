@@ -88,12 +88,12 @@ the folder did not.
 
 **Every spec has a stable `<id>` identity owned by its store.** With a card it is the card's native
 number (issue number, work-item ID); without one it is the branch's counter. The capture date is
-`date:` in the document, written **once, at creation**; transitions never change the ID or the date.
+`date:` in the document, written at creation.
 
 **Identity is the ID, not the locator.** Every command and cross-reference names the ID; `.agents/quenching/bin/cq specs`
 resolves that exact ID through the configured store. The file path, card URL and any exported path
 locate the document but are not identity, and a title is descriptive data rather
-than a key. A missing ID is a refusal (exit 2), never a title or fuzzy-match fallback.
+than a key. A missing ID is a refusal (exit 2).
 
 <!-- rationale -->
 
@@ -115,7 +115,7 @@ else.**
 | --- | --- | --- | --- |
 | `slug` | always | `create` | the identity key every command and cross-reference names |
 | `title` | always | `create` | one human-readable line |
-| `date` | always | `create` | `YYYY-MM-DD`, the capture date — stamped once and never rewritten (why it is not the basename's prefix: §Identity) |
+| `date` | always | `create` | `YYYY-MM-DD`, the capture date (why it is not the basename's prefix: §Identity) |
 | `verification` | **optional** | `create` / `develop` | `per-task` · `per-section` · `end-of-plan` — when `verify:` runs. Absent means the default (`per-section`), applied on read; written after capture with `specs_write(verb="verification")`, **never** by editing the frontmatter |
 | `priority` | once ranked | `triage` | `{level, criticality, complexity, date}` — a human's ranking against every other spec. `complexity` alone is also written at capture, by `create` — the one field of this record a second command may write (`assets/specs/schema.json`'s `complexity.writtenBy: [triage, create, develop]`) |
 | `refined` | once interrogated | `develop` | `{mode, date}` — that a real interrogation happened, and which operation ran it |

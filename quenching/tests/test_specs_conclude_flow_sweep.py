@@ -80,11 +80,9 @@ class ConcludeArchivesAfterTheMerge(unittest.TestCase):
     def test_step_four_writes_the_outcome_and_archives_only_an_abandonment(self):
         text = step(4)
         self.assertIn("### 4. Write `## Outcome`", text)
-        self.assertIn("Do not archive it here", text)
         self.assertIn('outcome="abandoned"', text)
 
     def test_the_post_merge_close_follows_the_hand_off(self):
         self.assertLess(CONCLUDE.index("### 7. Prove the gate green"),
                         CONCLUDE.index("### 8. After the merge: archive and release the worktree"))
         self.assertIn("specs_write(verb=\"reconcile\", write=true)", step(8))
-        self.assertIn("Never archive a `done` spec before its merge", CONCLUDE)

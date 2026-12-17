@@ -115,4 +115,3 @@ verb, value), each row refused or left, every `insufficient-history` met, and th
   such.
 - Never write `priority` or `approved`; never run `execute`, `conclude`, a push or a merge from here.
 - Never put an e-mail in a write, and never invent an override.
-- Never hand this file `context: fork`: the OK in step 5 is a mid-flow gate.

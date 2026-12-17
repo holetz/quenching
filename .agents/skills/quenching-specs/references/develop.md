@@ -134,8 +134,6 @@ Run it from [step 8](.agents/skills/quenching-specs/references/specs-develop/ste
 - **The dependency sweep's map is written by the orchestrator; the sub-agent never touches the
   spec.** Step 3c's sub-agent returns a table too, same as step 3b's — the map lands only inside
   step 7's own consolidated write, into `### Mapa de dependências` under `## Design`.
-- **Never hand this command file `context: fork`** — the complex track asks the human its own
-  questions, and step 3c's read-only sub-agent is a step inside that, never a delegation of it.
 - **Never open a cited reference as a file.** `§X` is an address, loaded through
   `components_read(verb="read", path=…, sections=[…])`; and never hoist into the preamble what only one branch reads.
 - Never derive the pass from what it intends to write — only from disk, once, and the disk confirms

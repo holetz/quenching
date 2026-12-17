@@ -109,4 +109,3 @@ the exact line that enables it. **Done when:** the report states the cost claim.
 - Never wire a `prompt`/`agent` handler onto a tool event without its stated reason
   (`sk-hook-llm-frequent`).
 - Never install an unmatched tool-event hook without its stated reason (`sk-hook-unmatched`).
-- Never hand this command file `context: fork` — the plan gate is mid-flow.

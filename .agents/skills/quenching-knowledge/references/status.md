@@ -140,5 +140,5 @@ code.
 - Never give a density figure a finding code, and never present an empty home as a defect.
 - Never call a resource-activity interval a violation or fold it into the must-fix set.
 - Never report a bundle as conformant on a run where the checker could not be resolved.
-- Never fan out sub-agents, and never hand this command file `context: fork` when it is invoked as a
-  sweep's preview — the report has to land in the conversation where the OK will be given.
+- Run the sweep in this session, without sub-agents: the report has to land in the conversation where
+  the OK will be given.

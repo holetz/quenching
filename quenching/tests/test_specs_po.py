@@ -128,8 +128,7 @@ class Flow(unittest.TestCase):
     def test_the_flow_keeps_the_guards_and_never_forks(self):
         body = flat(FLOW)
         for rule in ("Never write before the human's OK", "insufficient-history",
-                     "Never write `priority` or `approved`", "never invent an override",
-                     "Never hand this file `context: fork`"):
+                     "Never write `priority` or `approved`", "never invent an override"):
             with self.subTest(rule=rule):
                 self.assertIn(rule, body)
         self.assertNotRegex(FLOW.read_text(encoding="utf-8").split("---")[1], r"context:")

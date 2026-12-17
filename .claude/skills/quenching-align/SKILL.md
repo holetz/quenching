@@ -242,4 +242,3 @@ audit: follow `.agents/quenching/references/security-align/status.md` (it runs
 - Never delete or retire a skill that `sk-unused` points at; usage is a signal, the human decides.
 - Never scaffold an empty `.claude/` surface or silently install a visual world.
 - Never loop past 3 passes or widen scope to force a clean number.
-- Never hand this command `context: fork`; the gate and nested confirmations are mid-flow.

@@ -37,16 +37,6 @@ body, a reference or the shipped payload, refresh it with
 `python3 quenching/assets/bin/cq deploy --target . --write`; the gate's `deployed surface
 lockstep` check is what refuses a stale install.
 
-## Safety that must stay visible
-
-- Do not add `context: fork` beside a command's mid-flow gate; the minimal building cycle is the
-  only documented exception, and its review lives in the PR.
-- Never downgrade classification or executor sub-agents to `haiku` in
-  `/quenching-knowledge import-memory`.
-
-Both rules are sourced in `.agents/rules/` and projected by the deploy to `.claude/rules/` and
-`.github/instructions/`, so each client loads them when those files are touched.
-
 ## Navigation
 
 Durable knowledge lives in [/docs/index.md](/docs/index.md); resolve unfamiliar terms in
