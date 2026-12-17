@@ -400,6 +400,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/backends/azure.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/backends/azure_pending.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/backends/base.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/git.py": "source",

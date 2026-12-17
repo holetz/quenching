@@ -440,6 +440,9 @@ def azure_native_fields(fm: dict, discovery_tag: str | None,
     reserved name that somehow reached the document cannot be written back as if the spec had
     declared it.
 
+    The assignee answers `""` for an explicit empty (clear it) and None for silence: a write
+    that never mentioned the key must leave the person where they are.
+
     THE DICT IS THE ONLY FORM. A sibling rendering these as `--fields KEY=VALUE` pairs
     survived this file for one task after `_apply_native_fields` was deleted, exercised by
     nothing but its own selftest — the spelling of a transport with no callers left. The
@@ -463,7 +466,7 @@ def azure_native_fields(fm: dict, discovery_tag: str | None,
         if value:
             fields[ref] = value
     assignee = fm.get("assignee")
-    return fields, (str(assignee) if assignee else None)
+    return fields, (str(assignee) if assignee is not None else None)
 
 
 def azure_comparable_fields(fields: dict) -> dict:
@@ -1201,6 +1204,10 @@ class AzureBoardsBackend(SpecBackend):
             desired["System.AreaPath"] = self.area_path
         iteration_path = native_iteration_path(fresh["frontmatter"], self.iterations) \
             or self.iteration_path
+        if not iteration_path and native_iteration_path(info["frontmatter"], self.iterations):
+            # The spec left its iteration and no placement names another: the field cannot be
+            # empty, and the project's root is where an item with no iteration sits.
+            iteration_path = self.project
         if iteration_path:
             desired["System.IterationPath"] = iteration_path
         # CARRIED FORWARD, not read off `fresh` alone: `strip_frontmatter_keys` means an
@@ -1238,6 +1245,12 @@ class AzureBoardsBackend(SpecBackend):
             if self.parent_id else None
         ops = azure_patch_body(self._raw.get(item_id, {}), desired, markdown=True,
                                parent=parent)
+        # A field leaves the item by `remove`, which the API refuses on one that is not there.
+        # Asked of `info` too: a read served by the sync cache never fills `_raw`.
+        held = self._raw.get(item_id, {}).get("System.AssignedTo") \
+            or info["frontmatter"].get("assignee")
+        if assignee == "" and held:
+            ops.append({"op": "remove", "path": "/fields/System.AssignedTo"})
         # PREDECESSOR LINKS ride the document's own patch, so the `rev` test below guards both
         # and the write stays all-or-nothing. Read only when `dependsOn` really changed (an
         # internal diff against the pre-write `info`), so every other write pays no extra call.
