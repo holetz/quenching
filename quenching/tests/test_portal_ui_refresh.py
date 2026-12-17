@@ -22,7 +22,7 @@ NODE = shutil.which("node")
 
 HARNESS = r"""
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
-const [dir, body, hash, stream] = process.argv.slice(1);
+const [dir, body, hash, stream, before] = process.argv.slice(1);
 
 class El {
   constructor(tag) { this.tagName = tag.toUpperCase(); this.attrs = {}; this.kids = []; this.parent = null;
@@ -120,6 +120,7 @@ const win = { on: {}, addEventListener(ev, fn) { this.on[ev] = fn; }, dispatchEv
 const ctx = vm.createContext({ window: win, document, location, fetch, URLSearchParams, URL, console,
   setTimeout: later(false), setInterval: later(true), clearTimeout: clear, clearInterval: clear,
   ...(stream === "sse" ? { EventSource } : {}) });
+eval(before);
 for (const f of ["write.js", "detail.js", "ui.js"]) vm.runInContext(fs.readFileSync(dir + "/" + f, "utf8"), ctx);
 
 const $ = (id) => document.getElementById(id);
@@ -135,8 +136,8 @@ const submit = () => main.all().find((e) => e.tagName === "FORM").fire("submit")
 
 @unittest.skipUnless(NODE, "node is not installed")
 class AutomaticRefresh(unittest.TestCase):
-    def run_page(self, body, page="#/capture", stream="sse"):
-        done = subprocess.run([NODE, "-e", HARNESS, str(UI), body, page, stream],
+    def run_page(self, body, page="#/capture", stream="sse", before=""):
+        done = subprocess.run([NODE, "-e", HARNESS, str(UI), body, page, stream, before],
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -453,6 +454,22 @@ class AutomaticRefresh(unittest.TestCase):
             const n = reads();
             await es.emit("hello"); await pass(120000);
             assert.equal(reads(), n);
+        """)
+
+    def test_a_change_made_before_the_stream_started_is_read_once(self):
+        self.run_page("""
+            const n = reads();
+            await es.emit("hello", { projects: { one: ["a", null], other: ["z", null] } });
+            assert.equal(reads(), n, "the same signature");
+            replies.specs.signature = ["b", null];
+            await es.emit("hello", { projects: { one: ["b", null] } });
+            assert.equal(reads(), n + 1, "the signature moved");
+            await es.emit("hello", { projects: { one: ["b", null] } });
+            await es.emit("hello", { projects: { one: null } });
+            assert.equal(reads(), n + 1);
+        """, before="""
+            replies.projects = { projects: [{ name: "one", prefix: "/p/one" }], recent: [] };
+            replies.specs.signature = ["a", null];
         """)
 
 

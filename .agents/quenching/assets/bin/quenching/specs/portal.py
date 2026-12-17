@@ -374,6 +374,8 @@ class Portal:
                 if name is not None and name not in CONTRACTS:
                     return _error(400, "sp-portal-unknown-contract",
                                   f"unknown contract: {name}; known: {', '.join(CONTRACTS)}")
+                if not name:  # what the page compares with the stream's; no part of `management/v1`
+                    obj["signature"] = snap["signature"]
                 return _validated(headers, envelope(obj, "specList", name) if name else obj)
             if route.startswith("specs/"):
                 return self._detail(snap, route.split("/", 1)[1])
@@ -445,7 +447,10 @@ class Portal:
         when the backend keeps no signature or cannot be opened."""
         with self.lock:
             backend, err = open_backend(self.root)
-            return None if err else self._signature(backend)
+            signature = None if err else self._signature(backend)
+            if self._cache and signature is not None and self._cache["signature"] != signature:
+                self._cache["at"] = 0.0  # the page is about to be told: its read must not be older
+            return signature
 
     def warm(self) -> bool:
         """Open the index now, so the next read is a cache hit: `_snapshot(False)` costs one

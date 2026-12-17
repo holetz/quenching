@@ -10,7 +10,7 @@
   const HELD_MS = 5000;
 
   const state = { base: "", project: "", projects: [], recent: [], specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
-    conn: "init", cleanups: [], turn: 0, held: null };
+    signature: null, conn: "init", cleanups: [], turn: 0, held: null };
   const main = document.getElementById("main");
 
   function h(tag, attrs, ...kids) {
@@ -81,7 +81,7 @@
     const p = state.projects.find((x) => x.name === name);
     if (!p || p.name === state.project) return false;
     state.base = p.prefix; state.project = p.name;
-    state.specs = state.human = state.epics = null;
+    state.specs = state.human = state.epics = state.signature = null;
     document.getElementById("project-name").textContent = p.name;
     paintHumanCount(0);
     const url = new URL(location.href);
@@ -98,6 +98,7 @@
   async function loadSpecs() {
     const r = await api("specs");
     state.specs = r.specs;
+    state.signature = r.signature || null;
     state.stages = r.stages && r.stages.length ? r.stages : STAGES_FALLBACK;
   }
   /* Heat marks what waits for the human: the counter burns only when it is above zero. */
@@ -378,9 +379,15 @@
     if (typeof EventSource === "undefined") { fallback(); return; }
     /* The central server's one stream, for every project: only the open project's change refreshes. */
     const es = new EventSource("/api/events");
-    es.addEventListener("hello", () => {
+    es.addEventListener("hello", (ev) => {
       setConn("live");
-      if (!timer) return;
+      if (!timer) {
+        /* What changed between this page's read and the stream's start sends no event. */
+        let now = null;
+        try { now = JSON.parse(ev.data).projects[state.project]; } catch (e) { /* no signature to compare */ }
+        if (now && state.signature && JSON.stringify(now) !== JSON.stringify(state.signature)) refresh();
+        return;
+      }
       clearInterval(timer);
       timer = null;
       refresh(); /* what changed while the stream was down sent no event */
