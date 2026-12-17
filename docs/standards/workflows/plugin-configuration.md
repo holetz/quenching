@@ -498,9 +498,11 @@ The declaration for an SSH alias is bounded:
   `v3/<org>/<project>/<repo>` for Azure;
 - on Azure, the `az` pull request calls take the organization from `origin`, and the ones that name a
   repository take the project and repository from it too;
-- the GitHub store opens only when `gh repo view` places the repository on github.com. A GitHub
-  Enterprise behind an alias is refused with `sp-gh-host-unsupported`, unless
-  `specs.store.github.repository` names a github.com repository;
+- the GitHub store and the GitHub card resolve only when `gh repo view` places the repository on
+  github.com; when `gh` cannot say, they refuse before any write. A GitHub Enterprise is refused with
+  `sp-gh-host-unsupported`, unless `specs.store.github.repository` names a github.com repository.
+  Only an `origin` on `github.com`, `ssh.github.com` or `www.github.com`, compared whole, needs no
+  proof;
 - an Azure alias under `backend: git` has no key: `origin` must use `ssh.dev.azure.com`.
 
 The root `backend` value selects the store: `git` for the `quenching` branch, otherwise a
@@ -533,7 +535,9 @@ say which store the specs live in; it never carries anything that authenticates.
                           "github": {"source": "env",   "env": "<VARIABLE_NAME>"}}}}
 ```
 
-- **Declared wins; nothing declared is the previous behaviour.** A declared Azure pair is returned
+- **Declared wins, then `origin`, then the machine.** Nothing declared, an Azure `origin` gives the
+  Boards their organization and project; the defaults of `az devops configure` serve only when
+  `origin` is not on Azure. Boards in another project than the code must be declared. A declared Azure pair is returned
   without `az devops configure --list` and without the project-name round trip; a declared GitHub
   repository is returned without `gh repo view` (the open-issue count is then unknown). A bare
   organisation name is normalised to `https://dev.azure.com/<name>`.
