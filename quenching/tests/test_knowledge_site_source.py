@@ -52,8 +52,8 @@ class SiteSourceTests(unittest.TestCase):
             self.assertIn("private catalogue", rendered_guide)
             self.assertIn("https://example.test/note", rendered_guide)
             self.assertIn("//example.test/note", rendered_guide)
-            self.assertIn(f"]({docs_root})", rendered_guide)
-            self.assertIn(f"]({glossary_route})", rendered_guide)
+            self.assertIn("[root](../index.md)", rendered_guide)
+            self.assertIn("[glossary](../glossary.md)", rendered_guide)
             self.assertIn("[code](/quenching/references/note.md)", rendered_guide)
             self.assertIn("[home](index.md)", rendered_guide)
             checked, findings = site_source_findings(root, destination)
@@ -93,6 +93,121 @@ class SiteSourceTests(unittest.TestCase):
                 ("stray `\n\n[text](file.md) `\n", "stray `\n\ntext `\n")):
             with self.subTest(body=body):
                 self.assertEqual(self._staged(body), expected)
+
+    def _relinked(self, body: str) -> str:
+        """The staged body of ``how-to/deep/page.md`` in a bundle with every kind of target.
+
+        ``@`` stands for the bundle root both ways, so no fixture reads as a citation of a real doc.
+        """
+        body = body.replace("@", "/docs")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "docs"
+            for name in ("index.md", "glossary.md", "standards/index.md", "standards/rule.md",
+                         "standards/my rule.md", "standards/a_(b).md", "standards/ação.md",
+                         "how-to/deep/other.md", "assets/a.png", "catalog/table.md"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text("# x\n", encoding="utf-8")
+            page = root / "how-to" / "deep" / "page.md"
+            page.write_text(body, encoding="utf-8")
+            stage_site_source(root, Path(tmp) / "site-source")
+            self.assertEqual(page.read_text(encoding="utf-8"), body)
+            return (Path(tmp) / "site-source/how-to/deep/page.md").read_text(
+                encoding="utf-8").replace("/docs", "@")
+
+    def test_an_absolute_link_to_a_published_page_becomes_relative(self) -> None:
+        up = "../../"
+        for body, expected in (
+                ("[x](@/standards/rule.md)", f"[x]({up}standards/rule.md)"),
+                ("[x](@/standards/rule.md#a-b)", f"[x]({up}standards/rule.md#a-b)"),
+                ("[x](@/standards/rule.md?q=1#a)", f"[x]({up}standards/rule.md?q=1#a)"),
+                ('[x](@/standards/rule.md#a "T (1)")', f'[x]({up}standards/rule.md#a "T (1)")'),
+                ("[x](@/standards/rule.md\n  'T')", f"[x]({up}standards/rule.md\n  'T')"),
+                ("[x](@/standards/my%20rule.md#a)", f"[x]({up}standards/my%20rule.md#a)"),
+                ("[x](<@/standards/my rule.md> 'T')", f"[x](<{up}standards/my rule.md> 'T')"),
+                ("[x](@/standards/a_(b).md)", f"[x]({up}standards/a_(b).md)"),
+                ("[x](@/standards/a%C3%A7%C3%A3o.md)", f"[x]({up}standards/a%C3%A7%C3%A3o.md)"),
+                ("[x](@/standards/ação.md)", f"[x]({up}standards/ação.md)"),
+                ("[x](@/standards/)", f"[x]({up}standards/index.md)"),
+                ("[x](@/standards#a)", f"[x]({up}standards/index.md#a)"),
+                ("[x](@/standards/index.md)", f"[x]({up}standards/index.md)"),
+                ("[x](@/standards/rule)", f"[x]({up}standards/rule.md)"),
+                ("[x](@/)", f"[x]({up}index.md)"),
+                ("[x](@/how-to/deep/other.md)", "[x](other.md)"),
+                ("![x](@/assets/a.png 'T')", f"![x]({up}assets/a.png 'T')"),
+                ("[![x](@/assets/a.png)](@/glossary.md)",
+                 f"[![x]({up}assets/a.png)]({up}glossary.md)"),
+                ("[a [b] `]` c\nd](@/glossary.md)", f"[a [b] `]` c\nd]({up}glossary.md)"),
+                ("[x][r]\n\n[r]: @/standards/rule.md#a 'T'",
+                 f"[x][r]\n\n[r]: {up}standards/rule.md#a 'T'"),
+                ("> [r]: <@/standards/my rule.md>", f"> [r]: <{up}standards/my rule.md>"),
+                ('<a title="a > b" href="@/standards/rule.md#a">x</a>',
+                 f'<a title="a > b" href="{up}standards/rule.md#a">x</a>'),
+                ("<img src='@/assets/a.png'><a href=@/standards/>x</a>",
+                 f"<img src='{up}assets/a.png'><a href={up}standards/index.md>x</a>")):
+            with self.subTest(body=body):
+                self.assertEqual(self._relinked(body + "\n"), expected + "\n")
+
+    def test_prose_indented_inside_a_container_is_relinked(self) -> None:
+        for opener in ("- item", "1. item", "!!! note", '=== "Tab"', "??? note", "[^1]: note",
+                       "Term\n:   text"):
+            with self.subTest(opener=opener):
+                self.assertEqual(
+                    self._relinked(f"{opener}\n\n    [x](@/glossary.md)\n"),
+                    f"{opener}\n\n    [x](../../glossary.md)\n")
+
+    def test_an_absolute_link_in_code_is_published_as_written(self) -> None:
+        link = "[x](@/glossary.md)"
+        for body in (f"```md\n{link}\n```\n", f"~~~\n{link}\n~~~\n", f"`{link}`\n",
+                     f"`` ` {link}``\n", '`<a href="@/glossary.md">`\n',
+                     f"    {link}\n", f"\t{link}\n\n    {link}\n", f"Title\n=====\n\n    {link}\n",
+                     f"- item\n\n        {link}\n", f"- item\n\nprose\n\n    - {link}\n",
+                     f"<pre>\n{link}\n\n<a href='@/glossary.md'>x</a>\n</pre>\n",
+                     f"\\{link}\n", "[x\\](@/glossary.md)\n"):
+            with self.subTest(body=body):
+                self.assertEqual(self._relinked(body + f"\nprose {link}\n"),
+                                 body + "\nprose [x](../../glossary.md)\n")
+
+    def test_code_inside_a_container_is_published_as_written(self) -> None:
+        link = "[x](@/glossary.md)"
+        for body in (f"- ```md\n  {link}\n  ```\n", f"1. ```md\n   {link}\n   ```\n",
+                     f"- ```md\n\n  {link}\n\n  ```\n",
+                     f"> ~~~\n> {link}\n> ~~~\n", f"> ```md\n> {link}\n>\n> {link}\n> ```\n",
+                     f">     {link}\n", f"> text\n>\n>     {link}\n",
+                     f"# Title\n    {link}\n", f"***\n    {link}\n", f"text\n\n---\n    {link}\n",
+                     f"Title\n===\n    {link}\n", f"- item\n# Title\n    {link}\n",
+                     f"<div><pre>{link}</pre></div>\n",
+                     f'<div class="a">\n<pre>\n{link}\n\n{link}\n</pre>\n</div>\n'):
+            with self.subTest(body=body):
+                self.assertEqual(self._relinked(body + f"\nprose {link}\n"),
+                                 body + "\nprose [x](../../glossary.md)\n")
+
+    def test_prose_beside_code_is_relinked(self) -> None:
+        link, relative = "[x](@/glossary.md)", "[x](../../glossary.md)"
+        for body in ("<pre>x</pre> {}\n", "<pre>\nx\n</pre> {}\n", "> {}\n", "> text\n>     {}\n",
+                     "> text\nlazy\n>     {}\n",
+                     "> - item\n>\n>     {}\n", "# {}\n", "- item\n\n  # Title\n\n    {}\n",
+                     "- ```md\n  x\n  ```\n- {}\n", "> ~~~\n\n{}\n", "- ```md\n\n{}\n"):
+            with self.subTest(body=body):
+                self.assertEqual(self._relinked(body.format(link)), body.format(relative))
+
+    def test_a_link_out_of_the_published_tree_keeps_its_rule(self) -> None:
+        for body, expected in (
+                ("[x](@/catalog/table.md)", "x"),
+                ("[x](@ify/page.md)", "x"),
+                ('[x](@/catalog/a_(b).md "T (1)") y', "x y"),
+                ('[x](@/catalog/t.md "T ( 1") y', "x y"),
+                ('[x](../../catalog/t.md "ok :(") y', "x y"),
+                ("[x](@/catalog/t.md 'a (b') y", "x y"),
+                ("<pre>x</pre> [x](@/catalog/t.md)", "<pre>x</pre> x"),
+                ('<pre>x</pre> [x](../../catalog/t.md "ok :(")', "<pre>x</pre> x"),
+                ("[r]: @/catalog/table.md", "[r]: @/catalog/table.md"),
+                ('<a href="@/catalog/table.md">x</a>', '<a href="@/catalog/table.md">x</a>'),
+                ("[x](https://example.test@/glossary.md)",
+                 "[x](https://example.test@/glossary.md)"),
+                ("[x](/@/glossary.md)", "[x](/@/glossary.md)"),
+                ("[x](../../standards/my%20rule.md)", "[x](../../standards/my%20rule.md)")):
+            with self.subTest(body=body):
+                self.assertEqual(self._relinked(body + "\n"), expected + "\n")
 
     def test_source_changes_require_a_new_stage_and_stage_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
