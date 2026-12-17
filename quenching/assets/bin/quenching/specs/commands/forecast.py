@@ -16,6 +16,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
+from quenching.specs.parse.tasks import malformed_field, malformed_lines
 
 
 def _scope_args(args) -> dict:
@@ -238,7 +239,10 @@ def _target(args, ctx: dict, out: Emitter):
         from quenching.specs.service import effective_due
         found = effective_due(epic, cfg, day)
         due, via = found["due"], found["dueVia"]
-    return {"kind": "epic", "id": epic["id"], "items": len(members["specs"]), **members,
+    # A malformed line may name a member nobody can read: it is one more item to do.
+    unread = malformed_field(epic)
+    return {"kind": "epic", "id": epic["id"],
+            "items": len(members["specs"]) + len(epic.get("malformed") or []), **members, **unread,
             "due": due, "dueVia": via}, 0
 
 
@@ -302,6 +306,7 @@ def cmd_forecast(args, root: str, out: Emitter) -> int:
                      f"{pct['85']} at 85% · {pct['95']} at 95%")
     else:
         lines += _when_text(block)
+    lines += [f"  {line}" for line in malformed_lines({"malformed": target.get("malformedTasks")})]
     print("\n".join(lines))
     return 0
 

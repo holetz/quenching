@@ -200,6 +200,13 @@ are legal, and so is one in a closed fence at any indent. A fence never closed h
 nothing, and neither does one with a line indented less than its opening mark: indent the example at
 least as far as the fence.
 
+Every reader that counts the tasks of a spec in `plans/` counts a malformed line as not done and
+names it (`malformedTasks` in the payload, absent when there is none): `status --epic` and
+`next --epic` never call the epic finished, a member with such a line is `blocked`, `next --front`
+gives the spec the state `sp-task-malformed`, and the portal, the card and the PR body show it.
+`delegate` and `link add` refuse. A document in `archive/` holds no epic back. A new reader takes
+the count from `spec_progress`, never from `info["tasks"]` alone.
+
 The authorization to build is **not** a promote: it is the `approved` record, per
 [plan-lifecycle.md](plan-lifecycle.md) §`ready` is derived, and `approved` names whose word it is.
 

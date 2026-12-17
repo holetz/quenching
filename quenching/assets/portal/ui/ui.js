@@ -172,6 +172,8 @@
     const root = h("div", { class: "view fill" });
     const body = h("article", { class: "detail" });
     body.append(h("p", {}, stagePill(stageOf(sp)), " ", h("span", { class: "meta" }, sp.date || "")), progressBar(sp.progress));
+    const bad = malformed(r.malformedTasks);
+    if (bad) body.append(bad);
     for (const sec of r.sections) {
       if (sec.state !== "filled") continue;
       body.append(h("section", {}, h("h3", {}, sec.heading), window.QMarkdown.render(sec.body, h)));
@@ -186,6 +188,13 @@
     const extra = window.QUIViews && window.QUIViews.detailActions ? await window.QUIViews.detailActions(sp, { h, api, base: () => state.base, sections: r.sections }) : null;
     if (extra) root.append(extra);
     return root;
+  }
+
+  /* Task lines the grammar does not read: they count as not done, so the page names each one. */
+  function malformed(lines) {
+    if (!lines || !lines.length) return null;
+    return h("div", { class: "err", role: "alert" }, "Linhas que não são lidas como tarefa (sp-task-malformed):",
+      h("ul", {}, lines.map((t) => h("li", {}, "linha " + t.line + ": " + t.text))));
   }
 
   function queue(title, items, line) {
@@ -225,7 +234,7 @@
       box.append(h("section", { class: "panel", "aria-label": e.title },
         h("h3", {}, h("a", { href: "#/spec/" + encodeURIComponent(e.id) }, "#" + e.id + " " + e.title)),
         h("p", { class: "meta" }, e.level + " · " + e.done + "/" + e.total + " concluídos"),
-        progressBar({ checked: e.done, total: e.total }),
+        progressBar({ checked: e.done, total: e.total }), malformed(e.malformedTasks),
         h("ul", {}, (e.items || []).slice(0, 200).map((i) =>
           h("li", {}, i.label + " " + i.title, h("span", { class: "meta" }, " — " + i.status))))));
     }

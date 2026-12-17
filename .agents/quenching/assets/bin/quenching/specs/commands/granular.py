@@ -21,7 +21,8 @@ from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold
 from quenching.specs.parse.handoff import current_handoff_section, parse_handoff
 from quenching.specs.parse.sections import (section_state, section_version, stray_headings,
                                             versions_answer)
-from quenching.specs.parse.tasks import TAIL_RE, malformed_tasks_error, parse_tasks, spec_label_tasks
+from quenching.specs.parse.tasks import (TAIL_RE, malformed_field, malformed_lines,
+                                         malformed_tasks_error, parse_tasks, spec_label_tasks)
 from quenching.specs.parse.text import body_after_frontmatter, strip_comments
 from quenching.specs.schema import canonical_headings, headings_for_moment, section_guidance
 
@@ -477,6 +478,7 @@ def _show_index(info: dict) -> dict:
         "strays": stray_headings(info["sections"]),
         "tasks": [{"id": t["id"], "index": t["index"], "state": t["state"], "text": t["text"]}
                   for t in info["tasks"]],
+        **malformed_field(info),
     }
 
 
@@ -499,6 +501,7 @@ def _show_human(obj: dict, info: dict) -> str:
             out.append(f"  tasks ({len(obj['tasks'])})")
             for t in obj["tasks"]:
                 out.append(f"    [{t['state']}] {t['text']}")
+        out += [f"  {line}" for line in malformed_lines(info)]
         out.append(f"  read sections: cq specs section {obj['id']} \"<Heading>,<Heading>\"\n"
                    f"  read one task: cq specs show --spec {obj['id']} --task <id>"
                    f"   (--full for the whole document)")

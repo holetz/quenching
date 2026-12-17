@@ -101,7 +101,7 @@ the flag existed.
 | `Complexity` | `records.priority.complexity` — how much a human must be in the loop | the spec was never ranked |
 | `Records` | which of the seven are set | none is |
 | `Age` | `next --front[].ageDays`, **or** days since `list[].date` | never |
-| `State` | `sp-spec-blocked`, `sp-spec-complete`, the branch fact, `sp-spec-stale` with the age, else `—` | nothing to say |
+| `State` | `sp-task-malformed`, `sp-spec-blocked`, `sp-spec-complete`, the branch fact, `sp-spec-stale` with the age, else `—` | nothing to say |
 
 ```
 | Spec | Summary | Stage | Tasks | Priority | Complexity | Age | State |
@@ -137,9 +137,10 @@ are days since the spec's `date`, and `date` is in `list`, so either derives it 
 because a figure with no source is one nobody can check.
 
 **`State` mixes two populations, and they are not interchangeable.** `sp-spec-complete`,
-`sp-spec-blocked` and `sp-spec-stale` are **prose-only codes** the agent computes from `tasks` and
-`Age`; `.agents/quenching/bin/cq specs` never emits them. A code the tool does emit is quoted, never invented; a
-prose-only code is never presented as tool output.
+`sp-spec-blocked` and `sp-spec-stale` are emitted by `specs_read(verb="next")` alone, in `state`;
+over a `list` payload they are **prose-only codes** the agent computes from `tasks` and `Age`.
+A code the tool does emit is quoted, never invented; a prose-only code is never presented as tool output. `sp-task-malformed` is the tool's: quote it with
+the line it names.
 
 ### The findings table
 
