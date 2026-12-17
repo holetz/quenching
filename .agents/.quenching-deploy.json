@@ -362,6 +362,8 @@
 
     ".agents/quenching/assets/bin/quenching/session/commands/live.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/session/commands/memory.py": "source",
+
     ".agents/quenching/assets/bin/quenching/session/commands/read.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/copilot.py": "source",

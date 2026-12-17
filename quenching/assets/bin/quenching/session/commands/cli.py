@@ -64,6 +64,7 @@ from quenching.session.commands.context import cmd_context
 from quenching.session.commands.cost import cmd_cost
 from quenching.session.commands.digest import cmd_digest
 from quenching.session.commands.live import cmd_live
+from quenching.session.commands.memory import cmd_memory
 from quenching.session.commands.read import cmd_list
 
 
@@ -153,6 +154,9 @@ def add_subcommands(sub: argparse._SubParsersAction) -> argparse._SubParsersActi
                          "session. The pending question of another repository is omitted")
     lv.add_argument("--json", action="store_true", help="machine-readable output")
     lv.set_defaults(func=cmd_live)
+    me = sub.add_parser("memory", help="the project memory folder of this repository, and whether it is proven its own")
+    me.add_argument("--json", action="store_true", help="machine-readable output")
+    me.set_defaults(func=cmd_memory)
     return sub
 
 
@@ -163,6 +167,7 @@ DISPATCH: dict = {
     "cache": cmd_cache,
     "context": cmd_context,
     "live": cmd_live,
+    "memory": cmd_memory,
 }
 
 

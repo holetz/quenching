@@ -23,7 +23,7 @@ from typing import NamedTuple
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session import pricing
 from quenching.session.commands.cost import _agent_type, _n, _requests, parse_instant
-from quenching.session.transcript import projects_root, ran_here, resolve_project_dir
+from quenching.session.transcript import projects_root, ran_here, resolve_project_dirs
 
 COLD_FLOOR = 5000
 COLD_SHARE = 0.5
@@ -138,16 +138,17 @@ def claude_files(directory: Path | None, named: bool = False) -> tuple:
     """(role, agent, path) for every main and subagent transcript in scope, the source, or why none.
 
     Without `named` (the caller asks for one session by its id) a directory's scope is its own
-    repository; a subagent belongs to the session that launched it."""
+    repository; a subagent belongs to the session that launched it. A transcript recorded in both
+    spellings of the directory counts once, from its most recent copy."""
     if directory is None:
         root = projects_root()
         dirs = sorted(d for d in root.glob("*") if d.is_dir()) if root.is_dir() else []
         source = str(root)
     else:
-        found, how = resolve_project_dir(directory, beyond=named)
-        if found is None:
+        dirs, how = resolve_project_dirs(directory, beyond=named)
+        if not dirs:
             return [], None, how
-        dirs, source = [found], str(found)
+        source = ", ".join(map(str, dirs))
     files: list = []
     for project in dirs:
         files += [("main", "main", main) for main in project.glob("*.jsonl")]
@@ -158,6 +159,14 @@ def claude_files(directory: Path | None, named: bool = False) -> tuple:
         files = [row for row in files if own.get(row[2].with_suffix("") if row[0] == "main" else
                                                  row[2].parent.parent) or
                  (row[0] != "main" and row[2].parent.parent not in own and ran_here(row[2], directory))]
+    if directory is not None and len(dirs) > 1:
+        once: dict = {}
+        for row in files:
+            path = row[2]
+            key = path.name if row[0] == "main" else (path.parent.parent.name, path.name)
+            if key not in once or path.stat().st_mtime > once[key][2].stat().st_mtime:
+                once[key] = row
+        files = list(once.values())
     return files, source, None
 
 
