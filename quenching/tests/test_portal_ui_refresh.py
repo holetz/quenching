@@ -298,7 +298,89 @@ class AutomaticRefresh(unittest.TestCase):
             assert.ok(button("Gravar no lugar do atual"));
             $("act-heading").value = "Discoveries"; await $("act-heading").fire("change");
             assert.equal(button("Gravar no lugar do atual"), undefined);
+            assert.equal($("act-body").value, "");
+            $("act-heading").value = "Problem"; await $("act-heading").fire("change");
             assert.equal($("act-body").value, "meu");
+        """)
+
+    PICK = """
+        const pick = (name) => { $("act-heading").value = name; return $("act-heading").fire("change"); };
+        const sections = replies["specs/7"].sections;
+    """
+
+    def test_the_field_opens_with_the_stored_text_and_follows_the_section(self):
+        self.run_page(self.READ + self.PICK + """
+            assert.equal($("act-body").value, "lido");
+            await pick("Discoveries");
+            assert.equal($("act-body").value, "");
+            await pick("Problem");
+            $("act-body").value += "\\n\\nmais";
+            replies.section = answer("Problem", "p1", "p2");
+            await save();
+            assert.deepEqual(sent(), { spec: "7", heading: "Problem", body: "lido\\n\\nmais", version: "p1" });
+            await pick("Discoveries"); await pick("Problem");
+            assert.equal($("act-body").value, "lido\\n\\nmais");
+        """)
+
+    def test_each_section_keeps_its_own_draft_and_a_hidden_one_holds_the_refresh(self):
+        self.run_page(self.READ + self.PICK + """
+            const label = () => $("act-heading").options[0].textContent;
+            $("act-body").value = "lido e meu";
+            await pick("Discoveries");
+            assert.equal(label(), "Problem (não gravado)");
+            $("act-body").value = "- achado";
+            replies.section = answer("Discoveries", "absent", "d1");
+            await save();
+            assert.equal(sent().body, "- achado");
+            await change(); await pass(60000);
+            await pick("Problem");
+            assert.equal($("act-body").value, "lido e meu"); assert.equal(label(), "Problem");
+            await change(); await pass(60000);
+            assert.equal($("act-body").value, "lido e meu");
+            replies.section = answer("Problem", "p1", "p2");
+            await save();
+            assert.equal(sent().version, "p1");
+            sections[0].body = "da releitura";
+            await change(); await pass(5000);
+            assert.equal($("act-body").value, "da releitura");
+        """)
+
+    def test_an_unchanged_text_goes_back_as_it_was_read(self):
+        self.run_page(self.READ + self.PICK + """
+            sections[0].body = "\\r\\n    um\\r\\ndois\\r\\n\\r\\n";
+            await go("#/spec/7");
+            const field = $("act-body");
+            assert.equal(field.value, "    um\\ndois");
+            replies.section = { ...answer("Problem", "p1", "p1"), action: "unchanged" };
+            await save();
+            assert.equal(sent().body, "    um\\r\\ndois");
+            assert.match(main.textContent, /nada foi gravado/);
+            await change();
+            assert.ok($("act-body") !== field); /* CRLF alone is not an edit */
+        """)
+
+    def test_a_discovery_enters_the_text_that_will_be_saved(self):
+        self.run_page(self.READ + self.PICK + """
+            const note = (previous, version, body) => {
+              replies.discovery = { ...answer("Discoveries", previous, version), body };
+              $("act-note").value = "x";
+              return button("Registrar descoberta").fire("click");
+            };
+            await note("absent", "d1", "\\n- um\\n");
+            await pick("Discoveries");
+            assert.equal($("act-body").value, "- um");
+            await note("d1", "d2", "\\n- um\\n- dois\\n".trim());
+            assert.equal($("act-body").value, "- um\\n- dois");
+            $("act-body").value = "- um, revisto\\n- dois";
+            await note("d2", "d3", "- um\\n- dois\\n- três");
+            assert.equal($("act-body").value, "- um, revisto\\n- dois\\n- três");
+            await pick("Problem");
+            await note("d3", "d4", "- um\\n- dois\\n- três\\n- quatro");
+            await pick("Discoveries");
+            assert.equal($("act-body").value, "- um, revisto\\n- dois\\n- três\\n- quatro");
+            await note("d4", "d5", "- outro texto");
+            await save();
+            assert.equal(sent().version, "d4"); /* a rewritten section is refused, not overwritten */
         """)
 
     def test_the_same_person_s_writes_follow_the_version_of_each_answer(self):
