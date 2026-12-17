@@ -536,9 +536,10 @@ workItemType: epic
         self.assertEqual(body["code"], "sp-record-write-once")
 
     def test_reorder_writes_priority_levels(self):
-        status, body = self.post("reorder", {"order": [3, 1, 2]})
+        status, body = self.post("reorder", {"order": [3, 1, 2], "levels": {"1": "", "2": "", "3": ""}})
         self.assertEqual(status, 200, body)
         self.assertEqual(body["written"], 3)
+        self.assertEqual(body["levels"], {"3": "1", "1": "2", "2": "3"})
         self.assertFalse(body["batched"])
         ranked = [r["id"] for r in sorted(self.get("/api/specs?refresh=1")[1]["specs"],
                                           key=lambda r: r["rank"])]
@@ -548,11 +549,12 @@ workItemType: epic
         calls = []
         self.backend.write_specs = lambda items: calls.append(len(items)) or [
             self.backend.write_spec(i, t) for i, t in items]
-        status, body = self.post("reorder", {"order": [2, 3, 1]})
+        status, body = self.post("reorder", {"order": [2, 3, 1],
+                                             "levels": {"1": "", "2": "", "3": ""}})
         self.assertEqual((status, body["batched"], calls), (200, True, [3]))
 
     def test_reorder_with_an_unknown_id_writes_nothing(self):
-        status, body = self.post("reorder", {"order": [1, 99]})
+        status, body = self.post("reorder", {"order": [1, 99], "levels": {"1": "", "99": ""}})
         self.assertNotEqual(status, 200)
         self.assertFalse(body["ok"])
         self.assertNotIn("priority", self.backend.docs[1][1])
@@ -563,7 +565,7 @@ workItemType: epic
         backends_mod._BACKEND_CACHE[self.tmp] = stale
         for route, data in (("section", {"spec": 1, "heading": "Problem", "body": "x"}),
                             ("discovery", {"spec": 1, "text": "x"}),
-                            ("reorder", {"order": [2, 1]})):
+                            ("reorder", {"order": [2, 1], "levels": {"1": "", "2": ""}})):
             with self.subTest(route=route):
                 status, body = self.post(route, data)
                 self.assertEqual((status, body["ok"], body["code"]), (409, False,
@@ -587,7 +589,8 @@ class Security(PortalCase):
         jar = {**HOST, **ORIGIN, "Cookie": f"qtoken={TOKEN}", "Content-Type": "application/json"}
         self.assertEqual(self.portal.handle("GET", "/api/specs", jar)[0], 200)
         self.assertEqual(self.portal.handle("GET", "/", jar)[0], 200)
-        self.assertEqual(self.portal.handle("POST", "/api/reorder", jar, b'{"order":[1]}')[0], 200)
+        self.assertEqual(self.portal.handle(
+            "POST", "/api/reorder", jar, b'{"order":[1],"levels":{"1":""}}')[0], 200)
         bad = {**jar, "Cookie": "qtoken=nope"}
         self.assertEqual(self.portal.handle("GET", "/api/specs", bad)[0], 401)
 

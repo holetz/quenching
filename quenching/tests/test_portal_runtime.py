@@ -156,7 +156,7 @@ class DeployUnderAnOpenPortal(unittest.TestCase):
                 for route, data in (
                         ("section", {"spec": spec, "heading": "Design", "body": "kept"}),
                         ("discovery", {"spec": spec, "text": "found"}),
-                        ("reorder", {"order": [spec]}),
+                        ("reorder", {"order": [spec], "levels": {spec: ""}}),
                         ("capture", {"title": "Beta", "problem": "Other."}),
                         ("settings", {"key": "specs.chat.model", "value": "sonnet", "layer": "project"}),
                         ("push", {})):
