@@ -214,22 +214,26 @@ def _fetch_base(cwd: str, remote: str, base: str) -> tuple[str | None, str, dict
         return None, "", {"code": "git-worktree-remote-unreadable",
                           "message": f"git could not read the remote: {remote}"}
     if has_remote:
-        for attempt in range(5):
-            # Concurrent takers fetch into the same repository: the loser of a ref lock retries,
-            # and so does a fetch whose connectivity check read a sibling worktree's HEAD that
-            # `git worktree add` had not finished writing (`bad object worktrees/<slot>/HEAD`).
-            code, _out, err = _git_run(cwd, *SAFE, "fetch", "--no-recurse-submodules", "--",
-                                       remote, f"refs/heads/{base}")
-            if code == 0 or not (".lock" in err or "bad object worktrees/" in err):
-                break
-            time.sleep(0.2 * (attempt + 1))
+        fetch = (*SAFE, "fetch", "--no-recurse-submodules", "--", remote, f"refs/heads/{base}")
+        code, _out, err = _git_run(cwd, *fetch)
         # A fetch that timed out (124) is not asked again: the second call would hang as long.
-        if code not in (0, 124) and _git_run(cwd, *SAFE, "ls-remote", "--exit-code", "--heads",
-                                             "--", remote, f"refs/heads/{base}")[0] == 2:
-            return None, "", {"code": "git-worktree-base-missing", "base": base,
-                              "needsHuman": True,
-                              "message": f"{remote} answered and has no branch {base} (deleted, "
-                                         f"renamed or never pushed): {err.strip()}"}
+        if code not in (0, 124):
+            probe = _git_run(cwd, *SAFE, "ls-remote", "--exit-code", "--heads", "--", remote,
+                             f"refs/heads/{base}")[0]
+            if probe == 2:
+                return None, "", {"code": "git-worktree-base-missing", "base": base,
+                                  "needsHuman": True,
+                                  "message": f"{remote} answered and has no branch {base} (deleted, "
+                                             f"renamed or never pushed): {err.strip()}"}
+            for attempt in range(4 if probe == 0 else 0):
+                # The remote has the base, so the fetch failed on this side. Concurrent takers fetch
+                # into the same repository: the loser of a ref lock retries, and so does a fetch
+                # whose connectivity check read a sibling worktree's HEAD that `git worktree add`
+                # had not finished writing.
+                time.sleep(0.2 * (attempt + 1))
+                code, _out, err = _git_run(cwd, *fetch)
+                if code in (0, 124):
+                    break
         if code != 0:
             return None, "", {"code": "git-worktree-fetch-failed",
                               "message": f"git fetch {remote} {base} failed: {err.strip()}"}

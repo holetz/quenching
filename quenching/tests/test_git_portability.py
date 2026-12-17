@@ -300,5 +300,29 @@ class StoreOnATranslatedGit(Portability):
         self.assertEqual((len(self.asked("fetch")), self.asked("ls-remote")), (1, []))
 
 
+class SlotBaseOnATranslatedGit(Portability):
+    def acquire(self):
+        return self.cq("worktree", "acquire", "--branch", "plan/1-a", "--base", "main",
+                       "--session", "s1")
+
+    def test_a_lost_ref_race_is_fetched_again(self):
+        self.fake(LOST_RACE)
+        code, out = self.acquire()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.asked("fetch")), 2)
+
+    def test_a_remote_that_does_not_answer_is_asked_once(self):
+        os.rename(self.origin, self.origin + ".down")
+        self.fake(TRANSLATED)
+        code, out = self.acquire()
+        self.assertEqual((code, out["code"]), (2, "git-worktree-fetch-failed"), out)
+        self.assertEqual(len(self.asked("fetch")), 1)
+
+    def test_a_fetch_that_works_asks_the_remote_nothing_else(self):
+        self.fake("")
+        self.assertEqual(self.acquire()[0], 0)
+        self.assertEqual((len(self.asked("fetch")), self.asked("ls-remote")), (1, []))
+
+
 if __name__ == "__main__":
     unittest.main()
