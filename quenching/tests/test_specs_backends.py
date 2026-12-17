@@ -405,7 +405,9 @@ class AzureExternalRoundTrip(unittest.TestCase):
             discovery_tag="quenching-spec",
             types={"incidente": {"description": "fixture", "azure": "Bug"}},
         )
-        with mock.patch.object(az_mod, "_az_run", side_effect=transport), \
+        with tempfile.TemporaryDirectory() as cache, \
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": cache}), \
+                mock.patch.object(az_mod, "_az_run", side_effect=transport), \
                 contextlib.redirect_stderr(io.StringIO()):
             result = _external_sequence(backend)
 
@@ -510,7 +512,9 @@ class ExternalBackendDiscrimination(unittest.TestCase):
             discovery_tag="quenching-spec",
             types={"incidente": {"description": "fixture", "azure": "Bug"}},
         )
-        with mock.patch.object(az_mod, "_az_run", side_effect=transport), \
+        with tempfile.TemporaryDirectory() as cache, \
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": cache}), \
+                mock.patch.object(az_mod, "_az_run", side_effect=transport), \
                 contextlib.redirect_stderr(io.StringIO()):
             result = _external_sequence(backend)
         return result, transport
