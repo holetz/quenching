@@ -18,7 +18,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import SplitResult, quote, unquote, urlsplit
 from xml.etree import ElementTree
 
 
@@ -77,12 +77,23 @@ def local_target(base: Path, raw: str, site_root: Path) -> tuple[Path | None, st
         return None, "skip"
     if parsed.scheme:
         return None, "skip"
-    path = Path(parsed.path)
-    if parsed.path.startswith("/"):
-        return (Path(normpath(site_root / parsed.path.lstrip("/"))), parsed.fragment)
-    # URL resolution is lexical, so a `../`-relative href must be normalized before it is
-    # compared against the normalized page keys; an unnormalized path never matches them.
-    return (Path(normpath(base / path)), parsed.fragment)
+    # A URL names the file percent-encoded. Decoded first, so an encoded `..` or `/` climbs like a
+    # plain one, then normalized: an unnormalized path never matches the page keys.
+    folder = "." if parsed.path.startswith("/") else base.relative_to(site_root).as_posix()
+    inside = Path(normpath(f"{folder}/{unquote(parsed.path)}"))
+    if inside.parts[:1] == ("..",):
+        return None, "outside"
+    return site_root / inside, parsed.fragment
+
+
+def _sitemap_urls(site: Path) -> list[SplitResult]:
+    """Every URL of the sitemap; empty when it is missing or unreadable."""
+    try:
+        root = ElementTree.parse(site / "sitemap.xml").getroot()
+        return [urlsplit((node.text or "").strip()) for node in root.iter()
+                if node.tag.endswith("loc")]
+    except (OSError, ElementTree.ParseError, ValueError):
+        return []
 
 
 def _published_path(site: Path, built: Collection[Path]) -> tuple[str, ...]:
@@ -91,12 +102,7 @@ def _published_path(site: Path, built: Collection[Path]) -> tuple[str, ...]:
     The shortest one that leaves a built page in every sitemap URL. A sitemap that is missing,
     unreadable or names a page this site does not have proves none: the host root stands.
     """
-    try:
-        root = ElementTree.parse(site / "sitemap.xml").getroot()
-        urls = [urlsplit((node.text or "").strip()) for node in root.iter()
-                if node.tag.endswith("loc")]
-    except (OSError, ElementTree.ParseError, ValueError):
-        return ()
+    urls = _sitemap_urls(site)
     hosts = {(url.scheme, url.netloc) for url in urls}
     if len(hosts) != 1 or not urls[0].netloc:
         return ()
@@ -111,6 +117,17 @@ def _published_path(site: Path, built: Collection[Path]) -> tuple[str, ...]:
         if all(path.startswith(prefix) and path[len(prefix):] in routes for path in paths):
             return tuple(segments[:depth])
     return ()
+
+
+def _encoding_hint(site: Path) -> str | None:
+    """The encoded published path, when the sitemap carries it raw.
+
+    Zensical then leaves the 404 page's links at the host root, broken once published.
+    """
+    path = "".join(f"/{segment}" for segment in _published_path(site, pages(site))) + "/"
+    encoded = quote(path, safe="/:@!$&'()*+,;=~")
+    raw = encoded != path and any(url.path.startswith(path) for url in _sitemap_urls(site))
+    return encoded if raw else None
 
 
 def _from_site_root(raw: str, published: tuple[str, ...]) -> str | None:
@@ -228,11 +245,11 @@ def check(site: Path, *, local: bool = False,
         base = (site / relative).parent
         for asset in page.assets:
             resolved = _from_site_root(asset, published)
-            if resolved is None:
+            target, kind = ((None, "outside") if resolved is None
+                            else local_target(base, resolved, site))
+            if target is None and kind == "outside":
                 found.append(Finding("site-asset-missing", relative, asset))
-                continue
-            target, kind = local_target(base, resolved, site)
-            if kind == "remote":
+            elif kind == "remote":
                 found.append(Finding("site-remote-resource", relative, asset))
             elif target and (not target.exists() or target.is_dir()):
                 found.append(Finding("site-asset-missing", relative, asset))
@@ -242,11 +259,12 @@ def check(site: Path, *, local: bool = False,
             if link == "#__skip":
                 continue
             resolved = _from_site_root(link, published)
-            if resolved is None:
+            target, kind = ((None, "outside") if resolved is None
+                            else local_target(base, resolved, site))
+            if target is None and kind == "outside":
                 code = "site-asset-missing" if _asset_reference(link) else "site-anchor-missing"
                 found.append(Finding(code, relative, link))
                 continue
-            target, kind = local_target(base, resolved, site)
             if kind == "remote":
                 continue
             if not target:
@@ -255,7 +273,10 @@ def check(site: Path, *, local: bool = False,
                 if not target.exists():
                     found.append(Finding("site-asset-missing", relative, link))
                 continue
-            if target.is_dir():
+            parts = urlsplit(resolved)
+            if parts.fragment and not parts.path and not parts.netloc:
+                target = site / relative
+            elif target.is_dir():
                 target = target / "index.html"
             if not target.exists():
                 found.append(Finding("site-anchor-missing", relative, link))
@@ -381,6 +402,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{policy}: {finding.code}: {finding.path}: {finding.detail}")
     blocking = [f for f in findings if f.code != "site-remote-resource" or args.remote_policy == "error"]
     if blocking:
+        encoded = _encoding_hint(args.site)
+        if encoded:
+            print(f"hint: percent-encode the path of site_url: {encoded}")
         return 1
     if not pages(args.site):
         print(f"inconclusive: no page was parsed under {args.site}; nothing was measured (aborted build?)")
