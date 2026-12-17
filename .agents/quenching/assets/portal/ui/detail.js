@@ -4,7 +4,8 @@
    Script próprio, carregado antes do ui.js: registra window.QUIViews.detailActions(spec, {h, api,
    base, sections}), que o ui.js chama ao fim do detalhe e que devolve o painel (ou null). A aprovação é só
    do servidor: ele checa o gate `ready` e carimba `by=human`; a recusa lista o que falta.
-   A seção vai com a versão que a tela leu: se ela mudou, o servidor recusa, o texto digitado fica e
+   O campo abre com o texto atual da seção e troca com ela; o que foi digitado e não gravado fica
+   guardado por seção. A seção vai com a versão que a tela leu: se ela mudou, o servidor recusa, o texto digitado fica e
    o atual aparece com um botão próprio para gravar no lugar dele. */
 (function () {
   "use strict";
@@ -29,6 +30,9 @@
     return "Recusado: " + (r.message || r.code) + missing + (r.remedy ? " — " + r.remedy : "");
   }
 
+  /* Without the outer blank lines, as the store compares it; the first line keeps its indentation. */
+  function trimmed(text) { return (text || "").replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd(); }
+
   async function actions(spec, ctx) {
     const { h, base } = ctx;
     const cfg = await request(base(), "config");
@@ -41,24 +45,45 @@
     const heading = h("select", { id: "act-heading", disabled: off },
       (cfg.headings || []).map((name) => h("option", { value: name }, name)));
     /* What this page read of each section, moved by the answers of its own writes. */
-    const versions = {};
-    for (const s of ctx.sections || []) versions[s.heading] = s.version;
+    const versions = {}, texts = {}; /* the text each version stands for */
+    for (const s of ctx.sections || []) {
+      versions[s.heading] = s.version;
+      texts[s.heading] = trimmed(s.body);
+    }
     const current = h("div", { class: "wr-current" });
-    heading.addEventListener("change", () => current.replaceChildren());
 
-    const body = h("textarea", { id: "act-body", rows: 6, disabled: off });
+    /* A textarea gives every line break back as LF: compare with what it shows, not with what was read. */
+    const shownAs = (name) => (texts[name] || "").replace(/\r\n?/g, "\n");
+    const body = h("textarea", { id: "act-body", rows: 6, disabled: off }, shownAs(heading.value));
+    const drafts = {}; /* unsaved text of the sections that are not in the field */
+    let shown = heading.value;
+    body.dataset.saved = shownAs(shown);
+    function show(name) {
+      if (body.value !== shownAs(shown)) drafts[shown] = body.value;
+      shown = name;
+      body.value = name in drafts ? drafts[name] : shownAs(name);
+      body.dataset.saved = shownAs(name);
+      delete drafts[name];
+      /* `data-unsaved` keeps ui.js from redrawing over a draft that is out of sight. */
+      body.toggleAttribute("data-unsaved", Object.keys(drafts).length > 0);
+      for (const o of heading.options) o.textContent = o.value + (o.value in drafts ? " (não gravado)" : "");
+    }
+    heading.addEventListener("change", () => { current.replaceChildren(); show(heading.value); });
+
     const saveSection = h("button", { type: "button", class: "primary", disabled: off }, "Gravar seção");
     async function save() {
       saveSection.disabled = heading.disabled = true; say("Gravando a seção…");
       current.replaceChildren();
-      const sent = { spec: id, heading: heading.value, body: body.value, version: versions[heading.value] };
+      const name = heading.value, typed = body.value;
+      const sent = { spec: id, heading: name, body: typed === shownAs(name) ? texts[name] || "" : typed, version: versions[name] };
       const r = await request(base(), "section", sent);
       saveSection.disabled = heading.disabled = off;
-      if (r.ok) { heading.dataset.saved = sent.heading; body.dataset.saved = sent.body; } /* ui.js may redraw again */
+      if (r.ok) { heading.dataset.saved = sent.heading; body.dataset.saved = typed; } /* ui.js may redraw again */
       else delete body.dataset.saved; /* a refused text is unsaved, even one an earlier write saved */
-      if (r.ok) versions[sent.heading] = r.version;
+      if (r.ok) { versions[name] = r.version; texts[name] = sent.body; shown = name; }
       if (r.code === "sp-section-changed") { showCurrent(r); return; }
-      say(r.ok ? "Seção gravada. Use Enviar para publicar." : refusal(r));
+      if (r.action === "unchanged") say("Nada mudou nesta seção, e nada foi gravado.");
+      else say(r.ok ? "Seção gravada. Use Enviar para publicar." : refusal(r));
     }
     saveSection.addEventListener("click", save);
 
@@ -72,6 +97,22 @@
         "Junte a ele o que precisar do texto atual, abaixo, e use “Gravar no lugar do atual”.");
     }
 
+    /* A discovery is added at the end of its section: the text takes it with the version, or the next
+       "Gravar seção" would erase it. A section that was rewritten instead keeps the version it was read at. */
+    function follow(r) {
+      const name = r.section, before = trimmed(texts[name]), now = trimmed(r.body);
+      if (!now.startsWith(before)) return;
+      const added = now.slice(before.length).replace(/^\s+/, "");
+      const extend = (text) => (text.trim() && added ? text.trimEnd() + "\n" + added : text || added);
+      const clean = body.value === shownAs(name);
+      texts[name] = now;
+      versions[name] = r.version;
+      if (name in drafts) drafts[name] = extend(drafts[name]);
+      if (name !== shown) return;
+      body.value = clean ? shownAs(name) : extend(body.value);
+      body.dataset.saved = shownAs(name);
+    }
+
     const note = h("input", { type: "text", id: "act-note", maxlength: 500, disabled: off });
     const saveNote = h("button", { type: "button", class: "primary", disabled: off }, "Registrar descoberta");
     saveNote.addEventListener("click", async () => {
@@ -80,7 +121,7 @@
       const r = await request(base(), "discovery", { spec: id, text: sent });
       saveNote.disabled = off;
       /* Only from the version this page holds: one's own discovery never hides another person's. */
-      if (r.ok && versions[r.section] === r.previous) versions[r.section] = r.version;
+      if (r.ok && versions[r.section] === r.previous) follow(r);
       if (r.ok && note.value === sent) note.value = ""; /* typed while the request ran: a new draft */
       say(r.ok ? "Descoberta registrada." : refusal(r));
     });

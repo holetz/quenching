@@ -337,13 +337,18 @@ def _refuse_frozen_tasks(args, out: Emitter, ids: list[str]) -> int:
     return 2
 
 
+def _same_section(info: dict, heading: str, content: str, root: str) -> bool:
+    return section_version(info["sections"], heading, root) == section_version(
+        {heading: {"body": content}}, heading, root)
+
+
 def _section_changed(info: dict, heading: str, expect: str, content: str,
                      root: str) -> dict | None:
     """The refusal of a write whose author read another text, with the text that is there now.
     Judged on the `info` the write splices into, so the store's own compare-and-swap covers
     whatever changes after it. Writing the very text already stored loses nothing and passes."""
     current = section_version(info["sections"], heading, root)
-    if current in (expect, section_version({heading: {"body": content}}, heading, root)):
+    if current == expect or _same_section(info, heading, content, root):
         return None
     return {"ok": False, "code": "sp-section-changed", "section": heading, "version": current,
             "current": info["sections"].get(heading, {}).get("body", "").strip(),
@@ -416,7 +421,11 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     if expect is not None and (refusal := _section_changed(info, headings[0], expect, content, root)):
         out.emit(args.json, refusal, f"error: {refusal['message']}")
         return 2
-    if scope:
+    unchanged = expect is not None and _same_section(info, headings[0], content, root)
+    if unchanged:
+        # A splice rewrites the blank lines around the section, so the same text is not written.
+        new_text, results = info["text"], [{"heading": headings[0], "action": "unchanged"}]
+    elif scope:
         new_text, action = write_handoff_block(info, scope, content)
         results = [{"heading": "Handoff", "action": action}]
     else:
@@ -429,7 +438,8 @@ def cmd_section(args, root: str, out: Emitter) -> int:
             return out.emit_err(args.json, malformed)
         if "Tasks" in headings and (bad := spec_label_tasks(parse_tasks(new_text))):
             return _refuse_label_shape(args, out, bad)
-    backend.write_spec(info, new_text)
+    if not unchanged:
+        backend.write_spec(info, new_text)
     # ONE heading answers in the shape it always answered — `heading` and `action`, flat —
     # so no caller written against the singular write has to learn a second reading of it.
     # `sections` is what the plural form ADDS, and only it.

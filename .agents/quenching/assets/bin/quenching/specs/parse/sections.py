@@ -132,13 +132,14 @@ def section_version(sections: dict, heading: str, root: str) -> str:
 
 
 def versions_answer(args, info: dict, new_text: str, heading: str, root: str) -> dict:
-    """The versions a write left and reached, for the portal alone: it is the one caller that
-    sets `expect`, so the command line's answer is unchanged."""
+    """The versions a write left and reached, and the text it stored, for the portal alone: it is
+    the one caller that sets `expect`, so the command line's answer is unchanged."""
     if not hasattr(args, "expect"):
         return {}
+    after = parse_sections(body_after_frontmatter(new_text))
     return {"section": heading, "previous": section_version(info["sections"], heading, root),
-            "version": section_version(parse_sections(body_after_frontmatter(new_text)),
-                                       heading, root)}
+            "version": section_version(after, heading, root),
+            "body": after.get(heading, {}).get("body", "")}
 
 
 def stray_headings(sections: dict, schema: dict | None = None) -> list[str]:
