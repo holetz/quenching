@@ -388,10 +388,11 @@ repository off them. The rules below hold for any backend that keeps a spec in a
   to `azurePlacement.iterationPath` or, with none declared, to the project's root.
 - **A creation in more than one call never hides the item it made.** What can refuse without the
   item (board field, description ceiling) refuses before the create. A refusal after it names the
-  item's id and URL, says it was ALREADY created and what to do before running `new` again. On
-  `azure-boards` that is deleting the item on the board; when the create's answer brought no id, the
-  refusal says the item may exist and to look for its title first. A process killed between the two
-  calls leaves the item behind: an accepted limit.
+  item's id and URL, says it was ALREADY created and what to do before running `new` again, and
+  never says nothing was written. On `azure-boards` that is deleting the item on the board. A create
+  that timed out, answered 5xx or returned no readable id may have made the item: the refusal says so
+  and to look for its title first. A 429 or a 4xx keeps its own refusal. A process killed between
+  the two calls leaves the item behind: an accepted limit.
 - **Azure placement is declared, never guessed, and reaffirmed on every write** in the same request
   the write already makes (`azurePlacement`: area, iteration, board column, state; `areaPath` has no
   default). Ops are diffed against the item as read, and a field whose read shape differs from its

@@ -662,6 +662,18 @@ AZURE_ARTIFACT_LINK_NAME = {"branch": "Branch", "commit": "Fixed in Commit"}
 # The failures of a create that leave unknown whether the item was born: no id came back.
 AZ_CREATE_UNKNOWN_CODES = frozenset({"sp-az-timeout", "sp-az-empty-response",
                                      "sp-az-bad-response"})
+# A 5xx by number or by the name `az` prints in its place: the service broke while answering, so
+# it may have created the item first. A 429 or a 4xx turned the request down.
+_AZ_SERVER_ERROR_RE = re.compile(
+    r"\b5\d\d\b|internal ?server ?error|bad ?gateway|service ?unavailable|gateway ?time-?out",
+    re.IGNORECASE)
+
+
+def azure_create_outcome_unknown(err: dict) -> bool:
+    """Whether a refused create leaves unknown if the item was born."""
+    return err.get("code") in AZ_CREATE_UNKNOWN_CODES or (
+        err.get("code") == "sp-az-api-error"
+        and bool(_AZ_SERVER_ERROR_RE.search(str(err.get("az") or ""))))
 
 
 class AzureBoardsBackend(SpecBackend):
@@ -1369,11 +1381,13 @@ class AzureBoardsBackend(SpecBackend):
                 raise BackendRefusal({"code": "sp-az-bad-response", "exit": 2,
                                       "action": "creating a work item"})
         except BackendRefusal as refusal:
-            if refusal.err.get("code") in AZ_CREATE_UNKNOWN_CODES:
+            if azure_create_outcome_unknown(refusal.err):
+                said = refusal.err.get("az")
                 refusal.err["message"] = (
                     f"`az` did not return the id of the work item it was asked to create, so the "
                     f"item MAY already exist — look for the title '{title}' on the board before "
-                    f"running `cq specs new` again, and delete the new item if it is there")
+                    f"running `cq specs new` again, and delete the new item if it is there"
+                    + (f"; az said: {said}" if said else ""))
             raise
         url = f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}"
         # A new item has no relations to read: every wanted predecessor is an add.
@@ -1384,10 +1398,12 @@ class AzureBoardsBackend(SpecBackend):
             self._az_patch(f"writing the new work item {item_id}", item_id, ops)
         except BackendRefusal as refusal:
             # The item EXISTS. A refusal that hid its id invites a blind retry of `new`, which
-            # duplicates it.
+            # duplicates it, and so does one that says nothing was written.
+            failed = refusal.err.get("message", "a step failed").replace(
+                "nothing was written", "the spec's text did not reach the item")
             refusal.err.update({
                 "item": item_id, "url": url,
-                "message": f"{refusal.err.get('message', 'a step failed')} — work item {item_id} "
+                "message": f"{failed} — work item {item_id} "
                            f"({url}) was ALREADY created; delete it on the board before "
                            f"running `cq specs new` again",
             })
