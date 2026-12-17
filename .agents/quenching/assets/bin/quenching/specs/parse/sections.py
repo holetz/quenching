@@ -11,7 +11,7 @@ from quenching.common.leak import normalize_paths
 from quenching.specs.parse.text import (BULLET_RE, FENCE_RE, HEADING_RE, PLACEHOLDER_RE,
                                         STANDARD_PATH_RE, SUBHEADING_RE, body_after_frontmatter,
                                         has_real_content, split_lines,
-                                        strip_comments)
+                                        section_text, strip_comments)
 from quenching.specs.schema import canonical_headings, load_schema, phase_spec
 
 
@@ -127,7 +127,7 @@ def section_version(sections: dict, heading: str, root: str) -> str:
     itself rewrites is never taken for somebody's edit."""
     if heading not in sections:
         return "absent"
-    body = normalize_paths(sections[heading]["body"], root).strip()
+    body = section_text(heading, normalize_paths(sections[heading]["body"], root))
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
 
 

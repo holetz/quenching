@@ -78,6 +78,7 @@ from quenching.specs.parse.epics import (derive_epic, parse_items, presentation_
 from quenching.specs.parse.fields import set_frontmatter_record
 from quenching.specs.parse.records import record_of, spec_records, unreadable_reason
 from quenching.specs.parse.sections import ready_report, section_state, section_version
+from quenching.specs.parse.text import section_text
 from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
 from quenching.specs.portal_settings import settings_payload, write_payload
@@ -810,7 +811,7 @@ class Portal:
             "name": title, "title": title, "verification": None,
             "subject": data.get("subject") or None, "type": data.get("type") or None,
             "tags": ",".join(tags) if isinstance(tags, list) else None,
-            "complexity": data.get("complexity") or None}, f"## Problem\n\n{problem}\n")
+            "complexity": data.get("complexity") or None}, f"## Problem\n\n{section_text('Problem', data['problem'])}\n")
 
     def _section(self, data: dict):
         spec, heading = str(data.get("spec", "")).strip(), self._text(data, "heading")
@@ -827,7 +828,8 @@ class Portal:
                           "`version` is a string and goes with one `heading`")
         return self._verb(cmd_section, {"spec": spec, "heading": heading, "moment": None,
                                         "write": True, "scope": None, "fold": None,
-                                        "expect": version}, body + "\n")
+                                        "expect": version},
+                          section_text(heading, data["body"]) + "\n")
 
     def _discovery(self, data: dict):
         spec, text = str(data.get("spec", "")).strip(), self._text(data, "text")

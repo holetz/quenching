@@ -1,0 +1,205 @@
+"""A section keeps the indentation of its first line on every write path and in every store (spec 2572).
+
+The git cases run the real CLI over a disposable repository whose origin is a local directory; the
+GitHub and Azure ones use the offline transports of `test_specs_backends`. No request leaves.
+"""
+import contextlib
+import io
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+import test_specs_backends as remotes
+from quenching.specs import activity, mcp
+from quenching.specs import backends as backends_mod
+from quenching.specs import portal as portal_mod
+from quenching.specs.backends.azure import AzureBoardsBackend
+from quenching.specs.backends.github import GitHubBackend
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.parse.sections import section_version
+from quenching.specs.parse.text import section_text
+
+CQ = pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq"
+CODE = "    first line of code\n    second line\n\nProse."
+DOC = ("---\ntitle: Alpha\ndate: 2026-01-01\ntags: [\"fixture\"]\n"
+       "assignee: fixture@example.test\n{extra}---\n\n# Alpha\n\n## Problem\n\nWrong.\n\n"
+       "## Tasks\n\n### 1. First\n\n- [ ] 1.1 one\n      files: a.py\n      verify: true\n")
+APPROVED = "approved: {date: 2026-01-01, by: human}\n"
+TOKEN, PORT = "t0ken", 4321
+HEADERS = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN,
+           "Origin": f"http://127.0.0.1:{PORT}", "Content-Type": "application/json"}
+
+
+class TheRule(unittest.TestCase):
+    def test_only_the_outer_blank_lines_go(self):
+        for body, kept in ((f"\n  \n\t\n{CODE}\n\n  ", CODE), ("\r\n\r\n  a\r\n", "  a"),
+                           ("- a\n  - b", "- a\n  - b"), (" \n\t", ""), ("", "")):
+            with self.subTest(body=body):
+                self.assertEqual(kept, section_text("Problem", body))
+        self.assertEqual("### 1. A", section_text("Tasks", "\n  ### 1. A\n"))
+
+    def test_the_version_sees_the_indentation_and_not_the_blank_lines(self):
+        def version(body, heading="Problem"):
+            return section_version({heading: {"body": body}}, heading, "/nowhere")
+        self.assertNotEqual(version("    a"), version("a"))
+        self.assertEqual(version("\n\n    a\n\n"), version("    a"))
+        self.assertEqual(version("  - [ ] 1.1 a", "Tasks"), version("- [ ] 1.1 a", "Tasks"))
+
+    def test_an_event_is_recorded_when_only_the_indentation_changed(self):
+        before, after = "## Problem\n\na\n", "## Problem\n\n    a\n"
+        self.assertTrue(activity.diff_events(before, after, "plans", "plans"))
+        self.assertFalse(activity.diff_events(before, "## Problem\n\n\na\n\n", "plans", "plans"))
+
+
+class OverAStore(unittest.TestCase):
+    """The portal and the MCP server over the three transports that need no repository."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = os.path.realpath(tmp.name)
+        subprocess.run(["git", "init", "-q", self.tmp], check=True)
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+
+    def open(self, backend, extra=""):
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.tmp] = backend
+        backend.create_spec("plans", DOC.format(extra=extra))
+        self.backend, self.spec = backend, backend.list_specs()[0]["id"]
+        self.portal = portal_mod.Portal(self.tmp, TOKEN, False, "127.0.0.1", PORT)
+
+    def stores(self):
+        yield "memory", MemoryBackend(), contextlib.nullcontext()
+        yield "github", GitHubBackend("owner/repo", self.tmp, open_issues=0), mock.patch.object(
+            remotes.gh_mod, "_gh_run", side_effect=remotes.GithubRemoteFixture())
+        yield "azure", AzureBoardsBackend(
+            "org", "proj", {"plans": "Active", "archive": "Closed"}, self.tmp,
+            discovery_tag="quenching-spec"), mock.patch.object(
+                remotes.az_mod, "_az_run", side_effect=remotes.AzureRemoteFixture())
+
+    def text(self):
+        return self.backend.read_spec(self.spec)[0]["text"]
+
+    def section(self, heading):
+        _, _, raw = self.portal.handle("GET", f"/api/specs/{self.spec}?refresh=1", HEADERS)
+        return next(s for s in json.loads(raw)["sections"] if s["heading"] == heading)
+
+    def post(self, route, **data):
+        status, _, raw = self.portal.handle("POST", f"/api/{route}", HEADERS,
+                                            json.dumps(data).encode())
+        return status, json.loads(raw)
+
+    def test_the_portal_and_mcp_keep_it_in_each_store(self):
+        for name, backend, transport in self.stores():
+            with self.subTest(name), transport, contextlib.redirect_stderr(io.StringIO()):
+                self.open(backend)
+                read = self.section("Problem")
+                status, answer = self.post("section", spec=self.spec, heading="Problem",
+                                           body=f"\n{CODE}\n", version=read["version"])
+                self.assertEqual((200, "replaced"), (status, answer.get("action")), answer)
+                self.assertIn(f"## Problem\n\n{CODE}\n", self.text())
+
+                stored, read = self.text(), self.section("Problem")
+                status, answer = self.post("section", spec=self.spec, heading="Problem",
+                                           body=read["body"], version=read["version"])
+                self.assertEqual((200, "unchanged"), (status, answer.get("action")), answer)
+                self.assertEqual(stored, self.text())
+
+                payload, failed = mcp.call_tool("specs_section_write", {
+                    "spec": self.spec, "sections": [
+                        {"heading": "Proposal", "body": f"\n{CODE}"},
+                        {"heading": "Design", "body": "  - nested"}]}, self.tmp)
+                self.assertFalse(failed, payload)
+                self.assertIn(f"## Proposal\n\n{CODE}\n", self.text())
+                self.assertIn("## Design\n\n  - nested\n", self.text())
+
+    def test_a_save_that_only_changes_the_indentation_is_written(self):
+        self.open(MemoryBackend())
+        for body in ("    Wrong.", "Wrong."):
+            status, answer = self.post("section", spec=self.spec, heading="Problem", body=body,
+                                       version=self.section("Problem")["version"])
+            self.assertEqual((200, "replaced"), (status, answer.get("action")), answer)
+            self.assertIn(f"## Problem\n\n{body}\n", self.text())
+
+    def test_a_refused_save_shows_the_current_text_with_its_indentation(self):
+        self.open(MemoryBackend())
+        read = self.section("Problem")["version"]
+        self.post("section", spec=self.spec, heading="Problem", body=CODE)
+        status, answer = self.post("section", spec=self.spec, heading="Problem", body="Mine.",
+                                   version=read)
+        self.assertEqual((409, CODE), (status, answer["current"]))
+
+    def test_the_captures_keep_it(self):
+        self.open(MemoryBackend())
+        status, answer = self.post("capture", title="From the portal", problem=f"\n{CODE}\n")
+        self.assertEqual(200, status, answer)
+        self.assertIn(f"## Problem\n\n{CODE}\n", self.backend.read_spec(answer["id"])[0]["text"])
+        payload, failed = mcp.call_tool("specs_create", {
+            "name": "from-mcp", "sections": [{"heading": "Problem", "body": CODE}]}, self.tmp)
+        self.assertFalse(failed, payload)
+        self.assertIn(f"## Problem\n\n{CODE}\n", self.backend.read_spec(payload["id"])[0]["text"])
+
+    def test_indented_approved_tasks_are_still_the_same_tasks(self):
+        self.open(MemoryBackend(), APPROVED)
+        tasks = self.section("Tasks")["body"].strip()
+        for body in (f"  {tasks}", f"\n   {tasks}\n\n- [ ] 1.2 two\n      files: b.py\n      verify: true"):
+            payload, failed = mcp.call_tool("specs_section_write", {
+                "spec": self.spec, "heading": "Tasks", "body": body}, self.tmp)
+            self.assertFalse(failed, payload)
+            self.assertIn("## Tasks\n\n### 1. First\n", self.text())
+        self.assertIn("1.2 two", self.text())
+        payload, failed = mcp.call_tool("specs_section_write", {
+            "spec": self.spec, "heading": "Tasks", "body": tasks.replace("one", "other")}, self.tmp)
+        self.assertTrue(failed)
+        self.assertEqual("sp-tasks-frozen", payload["code"])
+
+
+class OverGit(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        origin, self.repo = os.path.join(tmp.name, "origin.git"), os.path.join(tmp.name, "repo")
+        home = os.path.join(tmp.name, "home")
+        os.makedirs(home)
+        self.env = {**os.environ, "HOME": home}
+        for argv in (("init", "-q", "--bare", origin), ("init", "-q", "-b", "main", self.repo),
+                     ("-C", self.repo, "config", "user.email", "test@example.com"),
+                     ("-C", self.repo, "config", "user.name", "Test"),
+                     ("-C", self.repo, "remote", "add", "origin", origin)):
+            subprocess.run(["git", *argv], check=True, env=self.env)
+        pathlib.Path(self.repo, ".claude").mkdir()
+        pathlib.Path(self.repo, ".claude", "quenching.json").write_text('{"backend": "git"}',
+                                                                        encoding="utf-8")
+
+    def cli(self, *argv, stdin=""):
+        done = subprocess.run([sys.executable, str(CQ), "specs", "--root", self.repo, *argv],
+                              cwd=self.repo, env=self.env, input=stdin, capture_output=True,
+                              text=True, timeout=120)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        return json.loads(done.stdout)
+
+    def read(self, spec, heading):
+        return self.cli("section", spec, heading, "--json")["body"].strip("\n")
+
+    def test_the_command_line_keeps_it(self):
+        spec = str(self.cli("new", "fixture", "--json", stdin=f"## Problem\n\n{CODE}\n")["id"])
+        self.assertEqual(CODE, self.read(spec, "Problem"))
+        self.cli("section", spec, "Design", "--write", "--json", stdin=f"\n{CODE}\n")
+        self.assertEqual(CODE, self.read(spec, "Design"))
+        self.cli("section", spec, "Proposal,Risks", "--write", "--json",
+                 stdin=f"## Proposal\n\n{CODE}\n\n## Risks\n\n  - nested\n")
+        self.assertEqual((CODE, "  - nested"), (self.read(spec, "Proposal"), self.read(spec, "Risks")))
+
+
+if __name__ == "__main__":
+    unittest.main()

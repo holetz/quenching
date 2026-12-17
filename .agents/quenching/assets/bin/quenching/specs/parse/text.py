@@ -32,6 +32,16 @@ def split_lines(text: str, keepends: bool = False) -> list[str]:
     return out
 
 
+_OUTER_BLANK_RE = re.compile(r"\A(?:[^\S\n]*\n)+")
+
+
+def section_text(heading: str, body: str) -> str:
+    """A section's text as it is stored and compared: without the blank lines around it, and with
+    the first line's indentation, which is Markdown. `## Tasks` is a grammar, not prose: there the
+    indentation goes too, or `  ### 1. Section` would not be read as a section (spec 2572)."""
+    return body.strip() if heading == "Tasks" else _OUTER_BLANK_RE.sub("", body).rstrip()
+
+
 def strip_comments(text: str) -> str:
     return re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
 
