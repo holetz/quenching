@@ -27,12 +27,12 @@ import time
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
-from quenching.common.paths import native_path
 from quenching.common.identity import NONE, current_session
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)
 from quenching.git.push import remote_probe
+from quenching.git.worktree_list import worktree_list
 
 _NETWORK_REFUSALS = ("git-worktree-fetch-failed", "git-worktree-remote-unreadable")
 DEFAULTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30}
@@ -69,33 +69,6 @@ def setup_idempotent(repo: str) -> bool:
     survives running again over a slot that already holds its dependencies."""
     raw = namespace(load_config(repo), "shared").get("worktreeSlots")
     return isinstance(raw, dict) and raw.get("setupIdempotent") is True
-
-
-def _worktrees(cwd: str) -> list[dict]:
-    """Every registered worktree, the primary first, read NUL-separated so a lock reason arrives
-    unquoted."""
-    code, out, _err = _git_run(cwd, *SAFE, "worktree", "list", "--porcelain", "-z")
-    found, cur = [], {}
-    for field in (out.split("\0") if code == 0 else []):
-        if not field:
-            if cur:
-                found.append(cur)
-            cur = {}
-            continue
-        key, _, value = field.partition(" ")
-        if key == "worktree":
-            cur = {"path": native_path(value), "branch": None, "detached": False, "locked": None}
-        elif key == "branch":
-            cur["branch"] = value.removeprefix("refs/heads/")
-        elif key == "detached":
-            cur["detached"] = True
-        elif key == "locked":
-            cur["locked"] = value
-        elif key == "prunable":
-            cur["prunable"] = True
-    if cur:
-        found.append(cur)
-    return found
 
 
 def _slot_pattern(primary: str) -> re.Pattern:
@@ -180,7 +153,7 @@ def inert_locks(cwd: str) -> list[dict]:
 
 def survey(cwd: str) -> dict:
     """The slots and the other worktrees, as `slots` reports them."""
-    trees = _worktrees(cwd)
+    trees = worktree_list(cwd)
     primary = trees[0]["path"] if trees else cwd
     pattern = _slot_pattern(primary)
     parent = os.path.dirname(os.path.realpath(primary))
@@ -312,7 +285,7 @@ def _unlock(cwd: str, path: str) -> bool:
 def _lock_of(cwd: str, path: str) -> tuple[bool, str | None]:
     """`(registered, reason)` of the worktree at `path` as git holds it now."""
     want = os.path.realpath(path)
-    tree = next((t for t in _worktrees(cwd) if os.path.realpath(t["path"]) == want), None)
+    tree = next((t for t in worktree_list(cwd) if os.path.realpath(t["path"]) == want), None)
     return tree is not None, tree["locked"] if tree else None
 
 

@@ -25,6 +25,7 @@ from quenching.common.links import (_ignore_warning, _is_link, _link_path, _make
                                  _materialise, _remove_link, _store_names)
 from quenching.git.push import remote_probe
 from quenching.git.pull import _Quiet, _spec_vs_head
+from quenching.git.worktree_list import worktree_list
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.config import find_repo_root
 
@@ -276,8 +277,8 @@ def _adopt(args) -> int:
         return refuse({"code": "git-worktree-not-repository",
                         "message": "the current directory is not inside a git repository"},
                        args.json)
-    from quenching.git.slots import _default_base, _worktrees, is_outside_pool, is_slot_path
-    trees = _worktrees(repo)
+    from quenching.git.slots import _default_base, is_outside_pool, is_slot_path
+    trees = worktree_list(repo)
     primary = trees[0]["path"] if trees else repo
     worktree = native_path(repo)
     if os.path.realpath(worktree) == os.path.realpath(primary):
@@ -405,18 +406,7 @@ def _add(args) -> int:
 
 def _registered_worktrees(cwd: str) -> list[tuple[str, str | None]]:
     """(path, branch) of every worktree git registers, the primary checkout first."""
-    code, out, _err = _git_run(cwd, *SAFE, "worktree", "list", "--porcelain")
-    found: list[tuple[str, str | None]] = []
-    path = branch = None
-    for line in (out.splitlines() if code == 0 else []) + [""]:
-        if line.startswith("worktree "):
-            path = native_path(line[len("worktree "):])
-        elif line.startswith("branch "):
-            branch = line[len("branch "):].removeprefix("refs/heads/")
-        elif not line and path is not None:
-            found.append((path, branch))
-            path = branch = None
-    return found
+    return [(tree["path"], tree["branch"]) for tree in worktree_list(cwd)]
 
 
 def _retire(args) -> int:

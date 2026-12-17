@@ -5,6 +5,7 @@ Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
 import os
+import re
 
 COMMAND_TIMEOUT_S = 60
 TIMEOUT_ENV = "QUENCHING_GIT_TIMEOUT_S"
@@ -175,6 +176,18 @@ def quote_path(path: str) -> str:
     return '"' + "".join(
         "\\" + _ESCAPES[b] if b in _ESCAPES else chr(b) if 32 <= b < 127 else f"\\{b:03o}"
         for b in path.encode("utf-8", "surrogateescape")) + '"'
+
+
+_QUOTED = re.compile(rb"\\([0-7]{3}|.)", re.S)
+_UNESCAPES = {letter.encode(): bytes([code]) for code, letter in _ESCAPES.items()}
+
+
+def unquote_path(text: str) -> str:
+    """What git quoted as `text`: the inverse of `quote_path`. Text git left bare is returned as is."""
+    if len(text) < 2 or text[0] != '"' or text[-1] != '"':
+        return text
+    return _QUOTED.sub(lambda m: _UNESCAPES.get(m[1]) or bytes([int(m[1], 8)]),
+                       text[1:-1].encode("utf-8", "surrogateescape")).decode("utf-8", "surrogateescape")
 
 
 def path_text(path: str) -> str:

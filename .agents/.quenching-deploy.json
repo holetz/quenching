@@ -252,6 +252,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/worktree.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/worktree_list.py": "source",
+
     ".agents/quenching/assets/bin/quenching/knowledge/checks.py": "source",
 
     ".agents/quenching/assets/bin/quenching/knowledge/cli.py": "source",
