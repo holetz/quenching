@@ -1,4 +1,4 @@
-# The `knowledge/` front's cycle — pipeline and routing
+# The `/docs/` front's cycle — pipeline and routing
 
 Everything that is **not** front-specific lives elsewhere and is cited, never restated here: the
 probe-before-inventory rule, the one-plan-one-OK model and the blast-radius procedure in
@@ -49,7 +49,7 @@ read-only prefix with stage 2's execution — plan in parallel, write in series:
    landed can flip a unit's verdict from MOVE to **DEDUPE** (the fact now has a doc) — re-verify
    (a cheap `Grep` for coverage) only the units whose home/subject intersects the new docs; the
    rest of the table stands.
-5. **Writes to `knowledge/` are one stage at a time, always** — harness's writes start only after the
+5. **Writes to `/docs/` are one stage at a time, always** — harness's writes start only after the
    memory drain's writes have finished.
 
 When only ONE feeder has work, run it in the normal serial flow. The stages' own internal fan-outs

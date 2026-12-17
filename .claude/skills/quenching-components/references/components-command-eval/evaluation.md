@@ -108,7 +108,7 @@ command reported as run, a path *not* written.
 | Weak assertion | Why it fails | Stronger |
 | --- | --- | --- |
 | "the response is helpful" | nothing observable | "a file exists at communications/teams/\<slug>.md" |
-| "it mentions the glossary" | wording, not outcome | "knowledge/glossary.md gained an entry for the coined term" |
+| "it mentions the glossary" | wording, not outcome | "docs/glossary.md gained an entry for the coined term" |
 | "it does the right thing" | untestable | "no file is written outside communications/teams/" |
 
 **At least one declining case.** Assert on the absence — no write outside its scope — and on the
