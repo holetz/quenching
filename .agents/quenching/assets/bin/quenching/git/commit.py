@@ -14,7 +14,7 @@ import os
 import subprocess
 import time
 
-from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, refuse
+from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, refuse, shell_line
 
 
 def _git(*argv: str) -> subprocess.CompletedProcess:
@@ -26,7 +26,7 @@ def _index_lock_refusal(as_json: bool) -> int | None:
     lock = os.path.abspath(_git("rev-parse", "--git-path", "index.lock").stdout.strip() or ".git/index.lock")
     if not os.path.exists(lock):
         return None
-    remove = f'del "{lock}"' if os.name == "nt" else f"rm '{lock}'"
+    remove = shell_line(["del" if os.name == "nt" else "rm", lock])
     return refuse({"code": "git-index-lock", "lock": lock,
                    "ageSeconds": int(time.time() - os.path.getmtime(lock)), "remove": remove,
                    "message": "index.lock exists; remove it only when no git process runs in "

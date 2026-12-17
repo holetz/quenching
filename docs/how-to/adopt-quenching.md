@@ -50,6 +50,28 @@ projection are generated, and every command is `/quenching-<vertical> <flow>`
 same deploy from a newer checkout or tag; `--check` reports drift. See
 [deploy-mode.md](../standards/architecture/deploy-mode.md).
 
+### If the repository already has `.claude/commands/`
+
+Deploy refuses (exit 2) a repository that still holds `.claude/commands/` or `.claude/references/`,
+the old layout, and writes nothing. The refusal ends with `remedy:` and the exact lines to paste; run
+them, then run the same deploy again. They amount to this, from the same clone:
+
+```bash
+git -C <repo> add -- .claude/commands/<name>.md        # one path per file git does not track yet
+python3 quenching/assets/bin/cq components migrate --target <repo>           # the plan; exit 1 means there is something to move
+python3 quenching/assets/bin/cq components migrate --target <repo> --write
+```
+
+With `uvx`, replace `cq deploy` with `cq components migrate --target .` in the install command. Your
+commands are kept: `.claude/commands/<name>.md` becomes `.agents/skills/<name>/SKILL.md`, still
+`/<name>`, and a nested `/db:create` becomes `/db-create`. The move is staged, not committed. What the migration
+does not move (`opsx/`, a file that is not `.md`) and what it cannot decide (a `CLAUDE.md` and an
+`AGENTS.md` with different text) is named in the refusal, for you to settle first.
+
+Pasting does not settle a file git ignores, such as a `.env` under `.claude/references/`: the migration
+moves only what git tracks, and the remedy never stages an ignored file. The refusal names each one;
+you track it in git yourself, if it holds nothing secret, or move it out of `.claude/`.
+
 ## Uninstall or reverse
 
 Re-run deploy with a narrower `--modules` or `--harness` to drop part of the surface. To remove all
@@ -166,12 +188,25 @@ looping to a fixpoint until a pass changes nothing.
 
 ```bash
 cq=.agents/quenching/bin/cq
-python3 $cq knowledge validate docs          # 0 error(s) is the gate
+python3 $cq knowledge validate docs          # 0 error(s) is the gate, once /quenching-align knowledge created docs/
 python3 $cq components doctor --json         # "ok": true
 python3 $cq components lint --json           # zero error findings
+```
+
+The last two fronts answer only where they apply:
+
+```bash
 python3 $cq --root . ops doctor --json       # exit 0 is a clean operations front
 python3 $cq --root . proof doctor --json     # exit 0 is a clean proof front
 ```
+
+The default install (`core`) carries neither module, so there both exit 2 and say `not enabled`, with
+the command that adds the module; that is not a failed adoption. With the module installed:
+
+- `ops doctor` exits 2 until `.agents/quenching.json` declares `ops.opsRoot` and `ops.router`;
+- `proof doctor` reads `proof.proofRoot`, `tests` by default, and exits 2 when that folder does not exist;
+- exit 1 lists findings, such as no CI that runs the tests, for `/quenching-align ops` or
+  `/quenching-align proof` to close.
 
 Re-running an align after a green verify is cheap by design: the probe finds nothing and stops.
 

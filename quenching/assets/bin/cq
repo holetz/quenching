@@ -79,7 +79,7 @@ def _read(path: str) -> str | None:
         return None
 
 
-from quenching.common.output import CQArgumentParser, USAGE
+from quenching.common.output import CQArgumentParser, USAGE, shell_line
 from quenching.common.version import VERSION
 from quenching.common.doctor import run as run_doctor
 from quenching.common.lent import lend
@@ -192,6 +192,19 @@ def package_root(package: str) -> str | None:
 
 def present(package: str) -> bool:
     return package_root(package) is not None
+
+
+def _enable_command(module: str) -> str:
+    """How a target gains `module` and keeps the ones it has. This copy carries no other module's
+    source, so the deploy runs from a checkout only the person can name."""
+    target = os.path.dirname(os.path.dirname(os.path.dirname(ASSETS)))
+    try:
+        manifest = json.loads(_read(os.path.join(target, ".agents", ".quenching-deploy.json")) or "{}")
+    except ValueError:
+        manifest = {}
+    modules = [*(manifest.get("modules") or ["core"]), module]
+    return shell_line(["python3", "<quenching checkout>/quenching/assets/bin/cq", "deploy",
+                       "--target", target, "--modules", ",".join(map(str, modules)), "--write"])
 
 
 def absent_note(name: str) -> str:
@@ -351,8 +364,9 @@ def main(argv: list[str]) -> int:
             parser.error(f"{args.pillar} declares no --root")
         rest = ["--root", args.root] + rest
     if not present(args.pillar):
-        print(f"cq: {args.pillar} belongs to module {module_owners().get(args.pillar, '?')}, "
-              "which is not enabled; add it with `cq deploy --modules`", file=sys.stderr)
+        owner = module_owners().get(args.pillar, "?")
+        print(f"cq: {args.pillar} belongs to module {owner}, which is not enabled; add it with:\n  "
+              f"{_enable_command(owner)}", file=sys.stderr)
         return 2
     refused = _provider_refusal()
     if refused is not None:

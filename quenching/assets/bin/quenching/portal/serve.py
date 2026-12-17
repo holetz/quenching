@@ -21,7 +21,7 @@ import time
 from urllib.parse import quote, unquote, urlsplit
 
 from quenching.common.lent import borrow
-from quenching.common.output import OK, emit, emit_err, refuse
+from quenching.common.output import OK, emit, emit_err, refuse, shell_line
 from quenching.common.version import VERSION
 from quenching.portal import compat, registry
 from quenching.portal.registry import PortalRefusal
@@ -142,7 +142,8 @@ class Central:
             if _missing(portal.root):
                 return error(410, "portal-project-missing",
                              f"no git repository at {portal.root} any more: put the folder back, or "
-                             f'run `cq portal remove "{unquote(name)}"` and restart the portal',
+                             f"run `{shell_line(['cq', 'portal', 'remove', unquote(name)])}` "
+                             "and restart the portal",
                              path=portal.root)
             if method == "POST" and rest.removeprefix("api/").strip("/") not in OPEN_ROUTES:
                 state = compat.check(portal.root)

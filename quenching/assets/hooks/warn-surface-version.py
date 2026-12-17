@@ -13,6 +13,7 @@ Runs under Claude Code and the GitHub Copilot harness. Fails open: any crash pri
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 
@@ -88,9 +89,10 @@ def decide(raw: str) -> dict:
         remote = remote.splitlines()[0].strip() if remote else None
         if not remote or remote == local:
             return {}
+        word = shlex.quote(ref)  # a branch name may hold `$(…)`; this body imports nothing of `cq`
         message = (f"quenching: the surface deployed in this checkout is {local} but {ref} carries "
                    f"{remote}, so its hooks, commands and `cq` are not the base's. Update the "
-                   f"worktree with `git merge {ref}` or `git rebase {ref}`.")
+                   f"worktree with `git merge {word}` or `git rebase {word}`.")
         return {"hookSpecificOutput": {"hookEventName": "SessionStart",
                                        "additionalContext": message}}
     except Exception:

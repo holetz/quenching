@@ -92,7 +92,11 @@ IGNORE = {"__pycache__", "tests", "evals", "checks"}
 
 
 class DeployError(ValueError):
-    pass
+    """`remedy` is what the person does about it, when it is not a broken source."""
+
+    def __init__(self, message: str, remedy: str | None = None):
+        super().__init__(message)
+        self.remedy = remedy
 
 
 def source_root() -> Path:
@@ -220,7 +224,10 @@ def normalize_modules(values: list[str] | None, manifest: dict) -> list[str]:
                 continue
             name = part if part.startswith("quenching-") else "quenching-" + part
             if name not in known:
-                raise DeployError(f"unknown module: {part}")
+                raise DeployError(
+                    f"unknown module: {part}",
+                    "pass `--modules` with `core`, `all` or a comma list of: "
+                    + ", ".join(MODULE_SHORT.get(module, module) for module in owned))
             if name not in selected:
                 selected.append(name)
     if "quenching-specs" not in selected:
