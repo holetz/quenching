@@ -536,6 +536,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/portal_modules.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/portal_runtime.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/portal_settings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",

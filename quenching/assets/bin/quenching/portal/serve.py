@@ -86,6 +86,7 @@ class Central:
             project["path"], self.token, self.read_only, self.host, self.port,
             sessions=self.sessions,
             chat={**self.chat, "worktrees": self.list_worktrees} if self.chat else None)
+        portal.serve_cmd = self.door.serve_cmd
         portal.nonce = None  # only the door trades a nonce for the cookie
         return portal
 
@@ -310,16 +311,19 @@ class Central:
     def events(self, wait: float = EVENT_TICK_S, keepalive: float = KEEPALIVE_S,
                limit: int | None = None, sleep=time.sleep):
         """The SSE byte stream: `hello` with every project's signature, then `change` for each
-        project whose signature moved, and `: keepalive` comments. A project whose backend keeps
-        no signature never emits. `limit` ticks end the stream (tests); the server ends it when
-        the client closes."""
+        project whose signature moved, one `restart` with the command once the code on disk moved,
+        and `: keepalive` comments. A project whose backend keeps no signature never emits.
+        `limit` ticks end the stream (tests); the server ends it when the client closes."""
         known = self._signatures()
         yield b"retry: 3000\n\n" + self._frame("hello", {"projects": known})
-        idle, ticks = 0.0, 0
+        idle, ticks, told = 0.0, 0, False
         while limit is None or ticks < limit:
             sleep(wait)
             ticks += 1
             sent = False
+            if not told and self.specs.portal_runtime.changed():
+                told = sent = True
+                yield self._frame("restart", {"command": self.door.serve_cmd})
             for name, signature in self._signatures().items():
                 if signature is not None and signature != known.get(name):
                     known[name] = signature
@@ -334,8 +338,6 @@ class Central:
 def make_central_server(central: Central, host: str = "127.0.0.1", port: int = 0):
     """A bound, not yet serving `ThreadingHTTPServer` carrying `central` as `.central`."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-    max_body = central.specs.MAX_BODY
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "quenching-portal"
@@ -371,16 +373,7 @@ def make_central_server(central: Central, host: str = "127.0.0.1", port: int = 0
         def _run(self, method: str) -> None:
             if self._stream(method):
                 return
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(min(length, max_body + 1)) if length else b""
-            status, headers, payload = central.handle(method, self.path, dict(self.headers), body)
-            self.send_response(status)
-            for k, v in headers.items():
-                self.send_header(k, v)
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            if method != "HEAD":
-                self.wfile.write(payload)
+            central.specs.respond(self, method, central.handle, central.door.serve_cmd)
 
         def do_GET(self): self._run("GET")
         def do_HEAD(self): self._run("HEAD")
@@ -434,6 +427,7 @@ def cmd_serve(args) -> int:
         return refuse({k: v for k, v in refusal.items() if k != "exit"}, as_json)
     central = Central(specs, worktrees.list_worktrees, projects, secrets.token_urlsafe(24),
                       bool(args.read_only), args.host, sessions=sessions, chat=chat, warm=warm)
+    specs.portal_runtime.pin()
     try:
         server = make_central_server(central, args.host, args.port)
     except (OSError, OverflowError) as exc:
