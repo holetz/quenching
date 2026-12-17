@@ -469,7 +469,7 @@ LAYOUT = {".claude": ".agents", ".claude/commands": ".agents/skills",
           ".claude/skills": ".agents/skills", ".claude/references": ".agents/references",
           ".claude/rules": ".agents/rules", ".agents": ".agents", ".agents/skills": ".agents/skills"}
 HEIRS = {"CLAUDE.md": "AGENTS.md", ".agents/AGENTS.md": "AGENTS.md",
-         ".claude/quenching.json": ".agents/quenching.json"}
+         (CLAUDE / "quenching.json").as_posix(): (AGENTS / "quenching.json").as_posix()}
 
 
 def _places(plan: Plan, routers: list[dict]) -> tuple[dict[str, str], set[str]]:
