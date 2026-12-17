@@ -15,6 +15,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
 
 from quenching.knowledge.schema import EXEMPT
 
@@ -35,17 +36,30 @@ EXCLUDED_HOMES = ("catalog", "external")
 ROOT_FILES = ("index.md", "glossary.md")
 ROOT_ASSETS = "assets"
 MANIFEST_NAME = ".quenching-site-source.json"
-_MARKDOWN_LINK = re.compile(r"(?P<image>!?)[\[](?P<label>[^\]\n]*)\]\((?P<target>[^)\n]+)\)")
+_MARKDOWN_LINK = re.compile(r"(?P<image>!?)[\[](?P<label>[^\]\n]*)\]"
+                            r"\((?P<target>(?:[^()\n]|\([^()\n]*\))+)\)")
 # A run of backticks closes only on a run of the same length; an escaped one opens nothing.
 _CODE_SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
 # A line that starts a block of its own, so a stray backtick above it cannot reach its links.
 _BLOCK_START = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\|)")
+# A line whose indented continuation is its own prose: list item, admonition, tab, note, definition.
+_CONTAINER = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|(?:!!!|\?\?\?\+?|===[!+]?)\s+\S|\[\^[^\]]+\]:|:\s)")
+_ESCAPED = re.compile(r"\\[\\\[\]]")
+_DESTINATION = r"(?:<(?P<angled>/docs[^<>\n]*)>|(?P<bare>/docs(?:[^\s()<>]|\([^\s()]*\))*))"
+_INLINE_DESTINATION = re.compile(r"\]\(\s*" + _DESTINATION)
+_DEFINITION = re.compile(r"^[ \t>]*\[(?!\^)[^\]\n]+\]:\s*" + _DESTINATION, re.MULTILINE)
+_HTML_TAG = re.compile(r"""<[A-Za-z](?:"[^"]*"|'[^']*'|[^'"<>])*>""")
+_HTML_DESTINATION = re.compile(
+    r"""(?<=\s)(?:href|src)\s*=\s*(?:"(?P<double>/docs[^"]*)"|'(?P<single>/docs[^']*)'"""
+    r"""|(?P<plain>/docs[^\s"'<>]*))""", re.IGNORECASE)
 
 
 def _link_target(target: str, source_file: Path, source_root: Path,
                  selected: set[str]) -> str | None:
-    """Return a staged relative target, or ``None`` for external/fragment links."""
-    destination = target.strip().split(None, 1)[0].strip("<>")
+    """Return a staged target as the author spelled it, or ``None`` for external/fragment links."""
+    target = target.strip()
+    angled = re.match(r"<([^<>]*)>", target)
+    destination = angled.group(1) if angled else target.split(None, 1)[0].strip("<>")
     if not destination or "://" in destination or destination.startswith(("#", "mailto:", "//")):
         return None
     destination = destination.split("#", 1)[0].split("?", 1)[0]
@@ -68,13 +82,50 @@ def _link_target(target: str, source_file: Path, source_root: Path,
             return ""
     if relative == ".":
         relative = "index.md"
-    if relative in selected:
-        return relative
-    if f"{relative}.md" in selected:
-        return f"{relative}.md"
-    if f"{relative}/index.md" in selected:
-        return f"{relative}/index.md"
+    for name in (relative, unquote(relative)):
+        for suffix in ("", ".md", "/index.md"):
+            if name + suffix in selected:
+                return relative + suffix
     return ""
+
+
+def _opens_label(text: str, close: int) -> bool:
+    """Whether the bracket at ``close`` has an opening one, so that ``](`` really ends a label."""
+    depth = 0
+    for char in reversed(text[:close]):
+        if char == "]":
+            depth += 1
+        elif char == "[":
+            if not depth:
+                return True
+            depth -= 1
+    return False
+
+
+def _relink_block(block: str, source_file: Path, source_root: Path, selected: set[str]) -> str:
+    """One prose block with each published ``/docs/…`` destination relative to ``source_file``.
+
+    The bundle links across homes from the repository root, a path the site does not have. Only
+    the destination changes: label, title, query, anchor and percent-encoding stay as written.
+    """
+    if "/docs" not in block:
+        return block
+    masked = _CODE_SPAN.sub(lambda span: "\0" * len(span.group()), block)
+    masked = _ESCAPED.sub("\0\0", masked)
+    found = [match for match in _INLINE_DESTINATION.finditer(masked)
+             if _opens_label(masked, match.start())]
+    found += _DEFINITION.finditer(masked)
+    for tag in _HTML_TAG.finditer(masked):
+        found += _HTML_DESTINATION.finditer(masked, tag.start(), tag.end())
+    folder = source_file.parent.relative_to(source_root).as_posix()
+    for match in sorted(found, key=lambda item: item.start(), reverse=True):
+        start, end = match.span(match.lastgroup)
+        destination = block[start:end]
+        staged = _link_target(f"<{destination}>", source_file, source_root, selected)
+        if staged:
+            tail = destination[re.match(r"[^?#]*", destination).end():]
+            block = block[:start] + posixpath.relpath(staged, folder) + tail + block[end:]
+    return block
 
 
 def _unlink_block(block: str, source_file: Path, source_root: Path, selected: set[str]) -> str:
@@ -91,16 +142,36 @@ def _unlink_block(block: str, source_file: Path, source_root: Path, selected: se
 
 def _sanitize_markdown(text: str, source_file: Path, source_root: Path,
                        selected: set[str]) -> str:
-    """Remove links whose local destinations are absent from the published tree."""
+    """Remove links absent from the published tree and make its ``/docs/…`` links relative.
+
+    Indented code keeps its ``/docs/…`` links as written. It starts after a blank line, four
+    columns past the content of the containers still open above it.
+    """
     output: list[str] = []
     block: list[str] = []
     fenced: str | None = None
+    containers: list[int] = []
+    after_blank, indented_code = True, False
 
     def flush() -> None:
-        output.append(_unlink_block("".join(block), source_file, source_root, selected))
+        prose = _unlink_block("".join(block), source_file, source_root, selected)
+        if not indented_code:
+            prose = _relink_block(prose, source_file, source_root, selected)
+        output.append(prose)
         block.clear()
 
     for line in text.splitlines(keepends=True):
+        if fenced == "pre":
+            output.append(line)
+            if "</pre>" in line.lower():
+                fenced = None
+            continue
+        if fenced is None and re.match(r"\s*<pre\b", line, re.IGNORECASE):
+            flush()
+            output.append(line)
+            if "</pre>" not in line.lower():
+                fenced = "pre"
+            continue
         fence = re.match(r"^\s*(`{3,}|~{3,})", line)
         if fence:
             flush()
@@ -113,8 +184,22 @@ def _sanitize_markdown(text: str, source_file: Path, source_root: Path,
         elif fenced is not None:
             output.append(line)
         else:
-            if not line.strip() or _BLOCK_START.match(line):
+            blank = not line.strip()
+            if blank or _BLOCK_START.match(line):
                 flush()
+            if not blank:
+                columns = line.expandtabs(4)
+                indent = len(columns) - len(columns.lstrip())
+                container = _CONTAINER.match(line)
+                if after_blank or indented_code or container:
+                    outer = [column for column in containers if column < indent]
+                    code = (after_blank or indented_code) and indent >= 4 * (len(outer) + 1)
+                    if code != indented_code:
+                        flush()
+                        indented_code = code
+                    if not code:
+                        containers = outer + [indent] if container else outer
+            after_blank = blank
             block.append(line)
     flush()
     return "".join(output)
