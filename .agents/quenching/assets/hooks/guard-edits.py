@@ -263,13 +263,15 @@ def judge(path: str, change: dict) -> str | None:
         return None
     memory = rel == IMPORT_MEMORY[0] or rel.startswith(IMPORT_MEMORY[1])
     if memory and introduces(HAIKU, before, after):
-        return (f"quenching: `{rel}` must never downgrade classification or executor sub-agents "
-                "to `haiku`.")
+        return (f"quenching: `{rel}` pins an import-memory sub-agent to `haiku`. Remove the "
+                "`model:` pin: the sub-agent inherits the session model, because its self-check "
+                "authorizes deleting a memory.")
     if whole:
         before, after = _frontmatter(before), _frontmatter(after)
     if rel not in FORK_ALLOWED and introduces(FORK, before, after):
-        return (f"quenching: `{rel}` must not add `context: fork` beside a mid-flow gate; the "
-                "minimal building cycle is the only documented exception.")
+        return (f"quenching: `{rel}` adds `context: fork`, and a forked context cannot ask "
+                "the human. Keep the command in the session, and delegate the reading to a "
+                "sub-agent when isolation is the goal.")
     return None
 
 

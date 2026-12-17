@@ -4,10 +4,10 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-04
+timestamp: 2026-12-17
 audience: both
 authority: current
-source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); lineage in ADR 0004
+source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -72,6 +72,30 @@ deterministic 95% may share a matcher with a `prompt` rung for the judgment tail
   `PreToolUse`. The proof of a wiring runs the wired command from the root **and** from a subfolder;
   running the script alone does not exercise the path. `quenching/tests/test_hook_mold.py` holds the
   shipped mold to this rule.
+
+## When a prohibition becomes a mechanism
+
+A rule leaves the prose for code when code can decide it with no exception and no judgement. The
+preferred form is the first that fits:
+
+1. **A refusal inside `cq`.** It reaches every client.
+2. **A lint error in the repository gate.** It reaches every client, after the edit.
+3. **A hook.** It stops the act at once, only in the clients that run it, and it fails open.
+
+**The prose leaves only when every supported client is covered**: Claude Code, OpenCode and Copilot.
+A hook alone does not cover them while Copilot has no live proof, and a hook with a known open
+failure covers none. In both cases one mention stays, in the step where the act happens.
+
+**A mechanism covers the moment it reads.** A hook or a lint over a source file stops the edit, not
+the choice a model makes while running that file, so a line addressed to the running model stays.
+
+**The refusal teaches the right path.** Its message says what to do instead and why, in one
+sentence: the reader no longer has the prose.
+
+| Rule | Mechanism |
+| --- | --- |
+| no `context: fork` in a command with a human gate | `sk-fork-gate` (lint error) and `guard-edits` |
+| no `haiku` pin in the import-memory sources | `sk-import-memory-model` (lint error) and `guard-edits` |
 
 ## A stable prompt prefix
 

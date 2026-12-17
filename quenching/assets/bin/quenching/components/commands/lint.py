@@ -439,6 +439,20 @@ def _agent_skill_findings(tools: str, where: dict) -> list[dict]:
     return out
 
 
+def import_memory_model_findings(body: str, where: dict) -> list[dict]:
+    """The `guard-edits` rule for the import-memory sources, for the clients whose hook never ran."""
+    from quenching.deploy.rules import EDITS   # `deploy` imports this module at its top level
+    path = where["path"].replace(os.sep, "/")
+    if not any(source.removeprefix(EDITS["skillSources"]) in path for source in EDITS["importMemory"]):
+        return []
+    if not re.search(EDITS["haiku"]["source"], body, re.I):
+        return []
+    return [finding("sk-import-memory-model", "error",
+                    "an import-memory sub-agent is pinned to `haiku` — its self-check authorizes "
+                    "deleting a memory, so it inherits the session model",
+                    remedy="remove the `model:` pin", **where)]
+
+
 def lint_agents(root: str, base: str, source: bool = False) -> list[dict]:
     out: list[dict] = []
     for filename, fm in agent_definitions(root):
@@ -1341,6 +1355,7 @@ def cmd_lint(args, root: str) -> int:
                                       vendor, project, siblings))
     for ref in references:
         where = {"command": SURFACE_MISSING, "path": rel(ref["path"], base)}
+        findings.extend(import_memory_model_findings(ref["body"], where))
         if prefix:
             findings.extend(lint_citations(prefix, ref["body"], spellings, where))
         findings.extend(lint_dangling(ref["body"], invocations, where, prefix, fronts, routers,

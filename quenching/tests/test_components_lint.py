@@ -1057,6 +1057,31 @@ def ops_router(tmp: str, description: str) -> dict:
     return cmd
 
 
+class ImportMemoryModel(unittest.TestCase):
+    SOURCES = ("import-memory.md", "knowledge-import-memory/memory-routing.md")
+
+    def _codes(self, relpath: str, body: str) -> list[str]:
+        with tempfile.TemporaryDirectory() as d:
+            skill = pathlib.Path(d) / "skills" / "quenching-knowledge"
+            target = skill / "references" / relpath
+            target.parent.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("---\nname: quenching-knowledge\ndescription: x\n---\n\n# k\n")
+            target.write_text(body)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cmd_lint(SimpleNamespace(json=True, path=d), d)
+            return [f["code"] for f in json.loads(out.getvalue())["findings"]]
+
+    def test_a_haiku_pin_in_the_import_memory_sources_is_an_error(self):
+        for relpath in self.SOURCES:
+            with self.subTest(relpath=relpath):
+                self.assertIn("sk-import-memory-model", self._codes(relpath, "# m\n\nwith `model: haiku`\n"))
+
+    def test_naming_the_tier_and_pinning_it_elsewhere_are_clean(self):
+        self.assertNotIn("sk-import-memory-model", self._codes(self.SOURCES[0], "# m\n\nnot on haiku\n"))
+        self.assertNotIn("sk-import-memory-model", self._codes("glossary-backfill.md", "# m\n\n`model: haiku`\n"))
+
+
 class GenericSurface(unittest.TestCase):
     def test_lint_reads_skills_by_name_on_a_surface_root_and_on_one_skill_file(self):
         with tempfile.TemporaryDirectory() as tmp:

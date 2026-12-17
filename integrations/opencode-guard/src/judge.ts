@@ -1023,13 +1023,16 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
   const memory = Array.isArray(edits.importMemory) ? edits.importMemory.map(String) : []
   if ((rel === memory[0] || (memory[1] !== undefined && rel.startsWith(memory[1]))) &&
       introduces(expression(edits.haiku, true), before, after)) {
-    return `quenching: \`${rel}\` must never downgrade classification or executor sub-agents to \`haiku\`.`
+    return `quenching: \`${rel}\` pins an import-memory sub-agent to \`haiku\`. Remove the ` +
+      "`model:` pin: the sub-agent inherits the session model, because its self-check authorizes " +
+      "deleting a memory."
   }
   if (whole) [before, after] = [frontmatter(before), frontmatter(after)]
   const allowed = Array.isArray(edits.forkAllowed) ? edits.forkAllowed.map(String) : []
   if (!allowed.includes(rel) && introduces(expression(edits.fork, true), before, after)) {
-    return `quenching: \`${rel}\` must not add \`context: fork\` beside a mid-flow gate; the ` +
-      "minimal building cycle is the only documented exception."
+    return `quenching: \`${rel}\` adds \`context: fork\`, and a forked context cannot ask ` +
+      "the human. Keep the command in the session, and delegate the reading to a sub-agent when " +
+      "isolation is the goal."
   }
   return null
 }
