@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-17
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558 and 2572; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572 and 2573; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -174,6 +174,19 @@ The read payloads the page consumes are fixed field by field:
   `previous` and `version`, so one page's successive writes follow one another. A body with no
   `version` is written unchecked; one that is not a string, or beside a comma-separated `heading`, is
   `400 sp-portal-bad-input`. `cq specs section --write` takes no version.
+- **The order saved.** `POST /api/reorder` takes `order`, the id list that becomes levels 1..N, and
+  `levels`, for each id of `order` what the page read as its priority: the level, else the criticality,
+  else an empty string. When one of them is another now, or a spec of the list was archived, it refuses
+  `409 sp-reorder-changed` and writes none of the levels. The refusal carries `changed` (`{id, read, current, archived}`)
+  and `current`, the open specs in the stored order (`{id, title, level}`). The check and the write run
+  under the project's lock, on refs read again at that moment. When another process writes one of the
+  documents in between, the git store refuses the whole batch and the server reads and checks again, up to
+  three times, so only a changed priority refuses. A change of a section, or of a spec outside `order`,
+  never does, and an order already stored passes with `written: 0`. A good answer carries the `levels` it
+  left. A body without `levels` comes from a page opened before the update: `409
+  sp-reorder-levels-missing`, in Portuguese because that page shows it as it comes, and nothing is
+  written. A store without a batch write (GitHub, Azure Boards) checks before the first write, but a
+  failure in the middle leaves the earlier levels written and says how many (`written`, `pending`).
 - `GET /api/epics` answers `{supported, epics[]}`. The route keeps its historical name; a row is
   one composite — any spec whose `## Tasks` names a member — and carries `id, title, level, items[],
   groups[], cycle, criticalPath, children[], done, total`; an item carries `{label, title, spec,
@@ -383,7 +396,9 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   (§The settings route). A refusal is shown with its message and remedy.
 - **Write pages (M7).** `ui/write.js` registers `capture` (`#/capture`: title, problem and size →
   `POST /api/capture`), `reorder` (`#/reorder`: the ranking with up/down buttons, "Salvar ordem" sends
-  the whole id list to `POST /api/reorder`) and `push` (`#/push`: the pending writes of `GET /api/specs`
+  the whole id list and the priorities read to `POST /api/reorder`; refused, the moved order stays in the
+  list, and below it the page shows what changed, the stored order and two buttons, one that writes the
+  person's order over it and one that takes the stored order) and `push` (`#/push`: the pending writes of `GET /api/specs`
   and "Enviar" → `POST /api/push`, never with `drop`, so a stale write is shown as a refusal). Each page
   reads `GET /api/config` and, when `writable` is false, shows `readOnlyReason` and disables its buttons.
 - **Detail actions (M7).** `ui/detail.js` registers `detailActions(spec, {h, api, base})`, which `ui.js`
