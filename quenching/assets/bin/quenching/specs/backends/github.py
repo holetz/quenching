@@ -12,7 +12,7 @@ import time
 
 from quenching.common.cache import cache_path
 from quenching.common.git import COMMAND_TIMEOUT_S, _git
-from quenching.common.remote import github_slug, is_github, normalize_remote, remote_host
+from quenching.common.remote import github_slug, is_github, normalize_remote, remote_host, without_credentials
 from quenching.common.config import config_name_for, find_repo_root
 from quenching.common.io import read_text, write_text
 from quenching.common.leak import guard_store_write
@@ -232,8 +232,8 @@ def _gh_said(stdout: str, stderr: str) -> str:
     except (json.JSONDecodeError, TypeError, ValueError):
         detail = ""
     if detail and detail.lower() not in head.lower():
-        return f"{head} — {detail}" if head else detail
-    return head or "gh failed without saying why"
+        head = f"{head} — {detail}" if head else detail
+    return without_credentials(head) or "gh failed without saying why"
 
 
 def gh_refusal(action: str, code: int, stdout: str, stderr: str, attempts: int = 1) -> dict:
@@ -483,6 +483,7 @@ def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
     if "github" in declared:
         return declared["github"]["repository"], None, {}
     remote = _git(cwd, "remote", "get-url", "origin").strip()
+    shown = without_credentials(remote)
     normalized_remote = normalize_github_remote(remote)
     unproven = bool(remote) and not is_github(remote)
     cached = {} if unproven else github_cache_read(normalized_remote)
@@ -504,9 +505,10 @@ def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
         real_host = remote_host(str(view.get("url") or "")) if unproven else ""
         if name and unproven and real_host != "github.com":
             return "", None, {
-                "code": "sp-gh-host-unsupported", "exit": 2, "remote": remote, "host": real_host,
+                "code": "sp-gh-host-unsupported", "exit": 2, "remote": shown,
+                "host": real_host,
                 "message": f"specs and cards are kept on github.com, and `gh` says origin "
-                           f"({remote}) is on {real_host or 'an unnamed host'}; declare "
+                           f"({shown}) is on {real_host or 'an unnamed host'}; declare "
                            "`specs.store.github.repository` to keep them in a github.com "
                            "repository. Nothing was sent to GitHub"}
         if name:
@@ -525,11 +527,11 @@ def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
         github_cache_write(normalized_remote, name, None)
         return name, None, {}
     return "", None, {
-        "code": "sp-gh-repo-unresolved", "exit": 2, "remote": url or None,
+        "code": "sp-gh-repo-unresolved", "exit": 2, "remote": shown or None,
         "gh": _gh_said(out, err),
         "message": f"backend 'github' could not tell which repository holds the specs — "
                    f"`gh repo view` failed ({_gh_said(out, err)}) and origin "
-                   f"({url or 'absent'}) is not a github.com remote; add one, or pick the "
+                   f"({shown or 'absent'}) is not a github.com remote; add one, or pick the "
                    f"repository with `gh repo set-default`"
                    + (" or with `specs.store.github.repository`" if unproven else ""),
     }

@@ -15,7 +15,7 @@ from quenching.common.git import COMMAND_TIMEOUT_S, _git
 from quenching.common.config import config_name, config_name_for, find_repo_root
 from quenching.common.io import write_text
 from quenching.common.leak import guard_store_write
-from quenching.common.remote import azure_org, azure_target, host_provider, remote_host
+from quenching.common.remote import azure_org, azure_target, host_provider, remote_host, without_credentials
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
                                            read_only_refusal, transport_read_only)
@@ -239,9 +239,9 @@ def _az_said(stdout: str, stderr: str) -> str:
         line = line.strip()
         if not line:
             continue
-        return line[6:].strip() if line.upper().startswith("ERROR:") else line
+        return without_credentials(line[6:].strip() if line.upper().startswith("ERROR:") else line)
     head = next((ln.strip() for ln in (stdout or "").splitlines() if ln.strip()), "")
-    return head or "az failed without saying why"
+    return without_credentials(head) or "az failed without saying why"
 
 
 def az_refusal(action: str, code: int, stdout: str, stderr: str) -> dict:
@@ -416,8 +416,8 @@ def resolve_azure_project(cwd: str) -> tuple[tuple[str, str], dict]:
     if host_provider(remote_host(remote)) == "azure-boards":
         return ("", ""), {
             "code": "sp-az-no-project", "exit": 2, "missing": "organization and project",
-            "message": f"origin ({remote}) is on Azure DevOps but names no organization and "
-                       "project; declare `specs.store.azure.organization` and "
+            "message": f"origin ({without_credentials(remote)}) is on Azure DevOps but names no "
+                       "organization and project; declare `specs.store.azure.organization` and "
                        "`specs.store.azure.project`; no spec was read or written",
         }
     (org, project), refusal = _machine_defaults(cwd)
