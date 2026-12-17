@@ -299,7 +299,7 @@ def _adopt(args) -> int:
     if refusal:
         return refuse(refusal, args.json)
     regenerable = _project_regenerable(worktree, primary, config)
-    gitdir = native_path(_git(worktree, "rev-parse", "--path-format=absolute", "--git-dir").strip())
+    gitdir = native_path(_git(worktree, "rev-parse", "--absolute-git-dir").strip())
     setup, already = (_adopt_setup(worktree, gitdir, config, args.no_setup)
                       if gitdir else (None, False))
     payload = {

@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from quenching.common import access
+from quenching.common.git import real_git_path
 from quenching.common.deploy import MANIFEST, dumps_hash_manifest, read_manifest
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
@@ -363,13 +364,15 @@ def _user_text(path: Path) -> str | None:
 def _primary_checkout(target: Path) -> str | None:
     """The primary checkout of the target's repository (a slot resolves to it), else None."""
     try:
-        done = subprocess.run(["git", "-C", str(target), "rev-parse", "--path-format=absolute",
-                               "--git-common-dir"], capture_output=True, text=True,
+        done = subprocess.run(["git", "-C", str(target), "rev-parse", "--git-common-dir"], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=15)
     except (OSError, subprocess.SubprocessError):
         return None
     common = done.stdout.strip()
-    if done.returncode != 0 or not common or os.path.basename(common) != ".git":
+    if done.returncode != 0 or not common:
+        return None
+    common = real_git_path(str(target), common)
+    if os.path.basename(common) != ".git":
         return None
     return os.path.dirname(common)
 

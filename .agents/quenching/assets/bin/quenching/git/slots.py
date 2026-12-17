@@ -25,7 +25,7 @@ import sys
 import time
 
 from quenching.common.config import load_config, namespace
-from quenching.common.git import _git_run
+from quenching.common.git import _git_run, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
@@ -252,9 +252,8 @@ def _default_base(cwd: str, remote: str) -> str:
 def _creation_lock(cwd: str, timeout: float = 60.0):
     """Serialise slot creation across processes with an `O_EXCL` file in git's common directory;
     a lock older than `timeout` is a crashed taker's and is broken."""
-    code, out, _err = _git_run(cwd, *SAFE, "rev-parse", "--path-format=absolute",
-                               "--git-common-dir")
-    lock = os.path.join(out.strip() if code == 0 else cwd, "quenching-slots.lock")
+    code, out, _err = _git_run(cwd, *SAFE, "rev-parse", "--git-common-dir")
+    lock = os.path.join(real_git_path(cwd, out.strip()) if code == 0 else cwd, "quenching-slots.lock")
     start = time.monotonic()
     while True:
         try:
@@ -385,6 +384,13 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 path = os.path.join(view["parent"], f"{view['name']}-slot-{n}")
                 code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--detach", "--lock",
                                            "--reason", reason, "--", path, base_sha)
+                if code == 129:
+                    # git's usage exit: before 2.33 `add` takes no `--reason`, and nothing was cut.
+                    # The lock follows the cut; every taker claims under the mutex held here.
+                    code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--detach", "--",
+                                               path, base_sha)
+                    if code == 0 and not _lock(cwd, path, reason):
+                        code, err = 1, "the new slot could not be locked; it stays in the pool, free"
                 if code == 0:
                     return {"path": path, "n": n, "branch": None}, True, None
                 # Room was there and git refused the cut (a long path, an antivirus holding a
@@ -432,12 +438,11 @@ def mark_primary(path: str) -> str | None:
     only when a session starts inside the worktree; a runner that starts in the primary and moves
     to its slot never hits that hook, so the slot's taker writes it. Returns None on success, else
     the reason the marker was not written (the slot stays valid)."""
-    code, out, err = _git_run(path, *SAFE, "rev-parse", "--path-format=absolute", "--git-dir",
-                              "--git-common-dir")
+    code, out, err = _git_run(path, *SAFE, "rev-parse", "--git-dir", "--git-common-dir")
     lines = out.splitlines()
     if code != 0 or len(lines) != 2:
         return err.strip() or "git rev-parse did not name the git dirs"
-    git_dir, common = (os.path.realpath(line.strip()) for line in lines)
+    git_dir, common = (real_git_path(path, line.strip()) for line in lines)
     if git_dir == common or os.path.basename(common) != ".git":
         return None
     try:

@@ -5,7 +5,6 @@ Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
 import os
-import re
 
 COMMAND_TIMEOUT_S = 60
 TIMEOUT_ENV = "QUENCHING_GIT_TIMEOUT_S"
@@ -181,16 +180,12 @@ def quote_path(path: str) -> str:
 SAFE = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
         "-c", "log.showSignature=false")
 
-_QUOTED = re.compile(rb"\\([0-7]{3}|.)", re.S)
-_UNESCAPES = {letter.encode(): bytes([code]) for code, letter in _ESCAPES.items()}
 
-
-def unquote_path(text: str) -> str:
-    """What git quoted as `text`: the inverse of `quote_path`. Text git left bare is returned as is."""
-    if len(text) < 2 or text[0] != '"' or text[-1] != '"':
-        return text
-    return _QUOTED.sub(lambda m: _UNESCAPES.get(m[1]) or bytes([int(m[1], 8)]),
-                       text[1:-1].encode("utf-8", "surrogateescape")).decode("utf-8", "surrogateescape")
+def real_git_path(cwd: str, said: str) -> str:
+    """The real absolute path of one line `git rev-parse` printed in `cwd`, where a relative path
+    starts. `--path-format=absolute` is not used for it: a git older than 2.31 does not refuse the
+    option, it prints it back as a first line and exits 0."""
+    return os.path.realpath(os.path.join(cwd, said))
 
 
 def path_text(path: str) -> str:

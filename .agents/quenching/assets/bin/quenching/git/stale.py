@@ -12,7 +12,7 @@ import subprocess
 
 from quenching.common.config import (azure_repository, declared_alias_provider, detect_provider,
                                      load_config)
-from quenching.common.git import _git, _git_run
+from quenching.common.git import _git, _git_run, real_git_path
 from quenching.common.output import emit
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _reflog
@@ -132,10 +132,10 @@ def _orphan_worktrees(cwd: str) -> list[dict]:
 
 
 def _unregistered_worktrees(cwd: str) -> list[dict]:
-    common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    common = _git(cwd, "rev-parse", "--git-common-dir").strip()
     if not common:
         return []
-    common = os.path.realpath(common)
+    common = real_git_path(cwd, common)
     registered = {os.path.realpath(tree["path"]) for tree in worktree_list(cwd)}
 
     siblings = os.path.dirname(os.path.dirname(common))

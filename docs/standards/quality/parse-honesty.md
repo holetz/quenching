@@ -116,12 +116,18 @@ prints, because git translates it, nor on git's version number:
   form when the first one fails, and a second failure is a refusal. An empty answer from a failed
   read is never taken for "there is none".
 - **An older form that cannot represent the value refuses.** `git worktree list --porcelain` without
-  `-z` prints a path raw, so a folder name with a line break reads as another folder. The reader
-  (`quenching/assets/bin/quenching/common/worktree_list.py`) proves that no registered path carries one
-  before it trusts the list.
+  `-z` prints a path raw, so a folder name with a line break reads as another folder, and before git
+  2.31 it prints no lock. The reader (`quenching/assets/bin/quenching/common/worktree_list.py`) takes
+  both from the files git keeps under `worktrees/` before it trusts the list.
+- **An option that an older git prints back is not used.** `git rev-parse` does not refuse an option
+  it does not know: it prints it and exits 0, so no failure announces the misread. A path comes from
+  the plain answer, resolved by `real_git_path` (`quenching/assets/bin/quenching/common/git.py`).
 - **A missing remote ref is proved by `git ls-remote --exit-code`**: exit 2 means the remote answered
   without it. Any other failure (network, credentials, permission) stays an error. It is asked only
   after a `fetch` failed, so the common path pays no extra request.
+
+The oldest git the `cq` is written for is 2.30; its slots and its store are tested only against a fake
+that answers as 2.30 does by the release notes, never against a real 2.30.
 
 ## Where this applies
 

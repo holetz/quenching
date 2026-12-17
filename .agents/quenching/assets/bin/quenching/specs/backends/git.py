@@ -32,7 +32,7 @@ from datetime import datetime
 from quenching.common import identity
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
-from quenching.common.git import (remember_remote_absent, remember_remote_url,
+from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
 from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
@@ -616,8 +616,8 @@ class GitBackend(SpecBackend):
         """The git directory the `list --lean` cache sits in: untracked, shared by worktrees."""
         if self.mirror_dir:
             return self.mirror_dir if os.path.isdir(self.mirror_dir) else None
-        code, out, _ = self._git("rev-parse", "--path-format=absolute", "--git-common-dir")
-        path = out.decode("utf-8", "replace").strip()
+        code, out, _ = self._git("rev-parse", "--git-common-dir")
+        path = real_git_path(self.repo_root, out.decode("utf-8", "replace").strip())
         return path if code == 0 and os.path.isdir(path) else None
 
     def read_spec(self, spec_id: str | int) -> tuple[dict | None, dict]:
@@ -1579,9 +1579,9 @@ class GitBackend(SpecBackend):
     def _objects_dir(self) -> str:
         """The object directory this repository writes to, asked of git once per instance."""
         if self._objdir is None:
-            self._objdir = os.path.abspath(os.path.join(self.repo_root, self._git_ok(
-                "locating the object directory", "rev-parse", "--path-format=absolute",
-                "--git-path", "objects").decode("utf-8", "replace").strip()))
+            self._objdir = real_git_path(self.repo_root, self._git_ok(
+                "locating the object directory", "rev-parse",
+                "--git-path", "objects").decode("utf-8", "replace").strip())
         return self._objdir
 
     def _algo(self, sample: str | None) -> str:

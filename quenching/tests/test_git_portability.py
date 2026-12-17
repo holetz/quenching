@@ -1,7 +1,7 @@
-"""The `cq` against a git older than 2.36 and against a git that speaks another language.
+"""The `cq` against git 2.30 and against a git that speaks another language.
 
-A fake `git` first on PATH plays each one: it refuses `worktree list -z` with git's own usage exit
-(129), or rewrites the sentence git prints, and hands everything else to the real git. Every
+A fake `git` first on PATH plays each one: it answers the options git 2.30 lacks the way 2.30 does,
+or rewrites the sentence git prints, and hands everything else to the real git. Every
 repository, its `origin` and the HOME are throwaway directories, and only the `file` transport is
 allowed."""
 from __future__ import annotations
@@ -14,6 +14,7 @@ import pathlib
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -27,8 +28,26 @@ from quenching.specs.backends.git import GitBackend
 DOC = canonical._case_doc()
 REAL_GIT = shutil.which("git") or "git"
 
-NO_Z = '''case " $* " in
+# What git 2.30 does, by the release notes: `worktree list` has no `-z` (2.36) and prints no lock
+# (2.31), `worktree add` has no `--reason` (2.33), `GIT_CONFIG_COUNT` is not read (2.31), and
+# `rev-parse` prints an option it does not know and goes on (`--path-format` is 2.31).
+GIT_2_30 = '''unset GIT_CONFIG_COUNT
+case " $* " in
   *" worktree list "*" -z "*) echo "error: unknown switch \\`z'" >&2; exit 129 ;;
+  *" worktree list "*" --porcelain "*)
+    said=$("$REAL" "$@"; echo "$?"); code=${said##*
+}
+    printf '%s\\n' "${said%$code}" | sed -e '$d' -e '/^locked$/d' -e '/^locked /d' -e '/^prunable /d'
+    exit $code ;;
+  *" worktree add "*" --reason "*) echo "error: unknown option \\`reason'" >&2; exit 129 ;;
+  *" rev-parse "*)
+    for arg do
+      shift
+      case $arg in
+        --path-format=*) echo "$arg" ;;
+        *) set -- "$@" "$arg" ;;
+      esac
+    done ;;
 esac
 '''
 NO_LIST = '''case " $* " in
@@ -118,7 +137,7 @@ class Portability(unittest.TestCase):
 
 class SlotsOnAnOldGit(Portability):
     def test_a_slot_is_taken_listed_reused_and_released(self):
-        self.fake(NO_Z)
+        self.fake(GIT_2_30)
         code, first = self.cq("worktree", "acquire", "--branch", "plan/1-a", "--base", "main",
                               "--session", "s1")
         self.assertEqual(code, 0, first)
@@ -145,11 +164,12 @@ class SlotsOnAnOldGit(Portability):
             code, out = self.cq("worktree", *argv)
             self.assertEqual((code, out["code"]), (2, "git-worktree-list-failed"), out)
             self.assertIn("lista ilegivel", out["message"])
+            self.assertIn("worktree list", out["message"].split("nothing was changed. ")[1])
         self.assertEqual(sorted({*os.listdir(self.base)} - {"calls.log"}),
                          [name for name in before if name != "calls.log"])
 
     def test_a_path_with_a_space_and_an_accent_is_read_whole(self):
-        self.fake(NO_Z)
+        self.fake(GIT_2_30)
         path = os.path.join(self.base, "pasta com ção 'x' \"y\"")
         self.git(self.main, "worktree", "add", "-q", "-b", "side", path)
         self.git(self.main, "worktree", "lock", "--reason", "linha 1\nlinha \"2\" · é", path)
@@ -157,6 +177,76 @@ class SlotsOnAnOldGit(Portability):
         self.assertEqual((code, [o["path"] for o in out["others"]]), (0, [path]), out)
         from quenching.common.worktree_list import worktree_list
         self.assertEqual(worktree_list(self.main)[1]["locked"], "linha 1\nlinha \"2\" · é")
+
+    def test_the_whole_cycle_of_the_pool(self):
+        self.fake(GIT_2_30)
+        acquire = ("worktree", "acquire", "--base", "main", "--branch")
+        got = [self.cq(*acquire, f"plan/{n}-x", "--session", f"s{n}") for n in (1, 2, 3)]
+        self.assertEqual([code for code, _ in got], [0, 0, 0], got)
+        paths = [out["path"] for _, out in got]
+        self.assertEqual(len(set(paths)), 3, "a held slot was handed over twice")
+        for path in paths:
+            gitdir = self.git(path, "rev-parse", "--absolute-git-dir").strip()
+            self.assertEqual(pathlib.Path(gitdir, "quenching-primary").read_text(), self.main)
+        code, out = self.cq(*acquire, "plan/4-x", "--session", "s4")
+        self.assertEqual((code, out["code"]), (2, "git-worktree-slots-full"), out)
+        code, seen = self.cq("worktree", "slots")
+        self.assertEqual([s["holder"]["session"] for s in seen["slots"]], ["s1", "s2", "s3"])
+        code, out = self.cq("stale")
+        self.assertEqual((code, out["counts"]["heldSlots"]), (0, 3), out)
+        self.assertEqual(out["unregisteredWorktrees"], [])
+        code, out = self.cq("worktree", "adopt", "--path", paths[0])
+        self.assertEqual((code, out["code"]), (2, "git-worktree-slot"), out)
+        self.assertEqual(self.cq("audit", "--worktree", paths[0], "--branch", "plan/1-x",
+                                 "--base", "main")[1].get("code"), None)
+        self.assertEqual(self.cq("worktree", "release", "--path", paths[1], "--base", "main")[0], 0)
+        code, out = self.cq(*acquire, "plan/4-x", "--session", "s4")
+        self.assertEqual((code, out["path"]), (0, paths[1]), out)
+        self.assertEqual(sorted(n for n in os.listdir(self.main) if n.startswith("--path")), [])
+
+    def test_adopt_links_a_worktree_cut_elsewhere(self):
+        self.fake(GIT_2_30)
+        path = os.path.join(self.base, "fora")
+        self.git(self.main, "worktree", "add", "-q", "-b", "side", path)
+        code, out = self.cq("worktree", "adopt", "--path", path)
+        self.assertEqual((code, out["primary"]), (0, self.main), out)
+
+    def test_the_shared_readers_find_the_primary_from_a_subfolder_and_from_a_worktree(self):
+        from quenching.common import access, links, workarea
+        from quenching.portal import registry
+
+        self.fake(GIT_2_30)
+        sub = os.path.join(self.main, "a", "b")
+        os.makedirs(sub)
+        path = os.path.join(self.base, "fora")
+        self.git(self.main, "worktree", "add", "-q", "-b", "side", path)
+        for cwd in (self.main, sub, path):
+            with self.subTest(cwd=cwd):
+                self.assertEqual(access.primary(cwd), (self.main, None))
+                self.assertEqual(workarea.primary_checkout(cwd), self.main)
+                self.assertEqual(registry.repo_root(cwd), self.main)
+                self.assertEqual(links._store_names(cwd, ".tmp")[0], self.main + ".tmp")
+        self.assertEqual(GitBackend(path)._objects_dir(), os.path.join(self.main, ".git", "objects"))
+
+    def test_the_session_hook_marks_the_primary(self):
+        self.fake(GIT_2_30)
+        path = os.path.join(self.base, "fora")
+        self.git(self.main, "worktree", "add", "-q", "-b", "side", path)
+        hook = pathlib.Path(__file__).parent.parent / "assets" / "hooks" / "adopt-worktree.py"
+        subprocess.run([sys.executable, str(hook)], input=json.dumps({"cwd": path}), text=True,
+                       check=True, capture_output=True, cwd=path)
+        gitdir = self.git(path, "rev-parse", "--absolute-git-dir").strip()
+        self.assertEqual(pathlib.Path(gitdir, "quenching-primary").read_text(), self.main)
+
+    def test_outside_a_repository_there_is_nothing_to_list(self):
+        outside = os.path.join(self.base, "nada")
+        os.mkdir(outside)
+        os.chdir(outside)
+        for body in ("", GIT_2_30):
+            self.fake(body)
+            code, out = self.cq("worktree", "slots")
+            self.assertEqual((code, out["slots"]), (0, []), out)
+            self.assertEqual(self.cq("stale")[0], 0)
 
 
 class NeverAnotherFolder(Portability):
@@ -176,7 +266,7 @@ class NeverAnotherFolder(Portability):
         self.assertTrue(os.path.isdir(self.broken))
 
     def test_without_z_every_verb_refuses_and_names_the_folder(self):
-        self.fake(NO_Z)
+        self.fake(GIT_2_30)
         for argv in (("worktree", "slots"), ("stale",),
                      ("worktree", "release", "--path", self.victim, "--base", "main"),
                      ("worktree", "retire", "--path", self.victim, "--branch", "side",
@@ -211,7 +301,7 @@ class NeverAnotherFolder(Portability):
     def test_the_handoff_facts_and_the_slot_release_after_an_archive_do_not_fail(self):
         from quenching.specs.commands import handoff, reconcile
 
-        self.fake(NO_Z)
+        self.fake(GIT_2_30)
         self.assertEqual(handoff.inflight(self.main)["worktrees"], [])
         got = reconcile._release_slot(self.main, {"work": "side", "base": "main"}, "origin")
         self.assertEqual((got["released"], "fim" in got["message"]), (False, True), got)
@@ -221,7 +311,7 @@ class NeverAnotherFolder(Portability):
 
 class RetireOnAnOldGit(Portability):
     def test_a_path_with_a_space_and_an_accent_is_the_one_removed(self):
-        self.fake(NO_Z)
+        self.fake(GIT_2_30)
         path = os.path.join(self.base, "pasta com ção")
         neighbour = os.path.join(self.base, "pasta")
         os.mkdir(neighbour)
@@ -233,7 +323,7 @@ class RetireOnAnOldGit(Portability):
         self.assertTrue(os.path.isdir(neighbour))
 
     def test_a_free_slot_above_the_floor_is_the_one_pruned(self):
-        self.fake(NO_Z)
+        self.fake(GIT_2_30)
         paths = [self.cq("worktree", "acquire", "--branch", f"plan/{n}-x", "--base", "main",
                          "--session", "s1")[1]["path"] for n in (1, 2)]
         for path in paths:
