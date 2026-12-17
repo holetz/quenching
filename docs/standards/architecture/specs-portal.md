@@ -162,9 +162,12 @@ The read payloads the page consumes are fixed field by field:
   blank lines around it, with the first line's indentation and with its paths normalized as the store
   writes them (`absent` for a section that does not exist). The rule is one function, `section_text`
   (`parse/text.py`), which every section write of the CLI, the MCP server and the portal uses too, so
-  a change of indentation alone is written. Only in `## Tasks` does the first line's indentation go:
-  there it is grammar, and an indented `### 1.` would not be read as a section. `POST /api/section` takes it back as `version` and refuses `409 sp-section-changed`, writing
-  nothing, when the stored section is another; the refusal carries `section`, `current` (the stored
+  a change of indentation alone is written. Every text print of a section uses it as well, so what
+  `cq specs section` prints can be written back and the section's text stays the same. Only in
+  `## Tasks` and `## Handoff` does the first line's indentation go: both are cut by `### N.` at
+  column 0, and an indented `### 1.` would not be read as a section. Even there it stays before a
+  `## ` or a fence, which at column 0 would open what the writer did not write. `POST /api/section`
+  takes it back as `version` and refuses `409 sp-section-changed`, writing nothing, when the stored section is another; the refusal carries `section`, `current` (the stored
   text) and its `version`. The check runs on the read the write itself splices into, so the store's
   compare-and-swap covers a change made after it. Another section's change never refuses, and a text
   equal to the stored one passes and is not written: the answer says `action: "unchanged"` and no byte

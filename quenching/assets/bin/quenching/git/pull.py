@@ -473,6 +473,7 @@ def _spec_body(spec: str) -> str:
     sections under their headings, then a `Tasks` count. A malformed task line of an open
     spec counts as not done and is named. Empty string when the spec has none."""
     from quenching.specs.parse.sections import parse_sections
+    from quenching.specs.parse.text import section_text
     backend, err = open_backend(find_repo_root(os.getcwd()))
     info, err2 = (None, err) if err else read_one(backend, spec, _Quiet())
     if err2 or not info or not info.get("text"):
@@ -482,7 +483,7 @@ def _spec_body(spec: str) -> str:
     for heading in ("Problem", "Proposal", "Impact", "Validation"):
         entry = sections.get(heading)
         if entry and entry.get("filled"):
-            parts.append(f"## {heading}\n\n{entry['body'].strip()}")
+            parts.append(f"## {heading}\n\n{section_text(heading, entry['body'])}")
     tasks = info.get("tasks") or []
     unread = info.get("malformed") or []
     if tasks or unread:

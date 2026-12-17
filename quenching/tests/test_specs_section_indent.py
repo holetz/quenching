@@ -26,8 +26,10 @@ from quenching.specs import portal as portal_mod
 from quenching.specs.backends.azure import AzureBoardsBackend
 from quenching.specs.backends.github import GitHubBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.parse.handoff import parse_handoff
 from quenching.specs.parse.sections import section_version
 from quenching.specs.parse.text import section_text
+from quenching.specs.schema import canonical_headings
 
 CQ = pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq"
 CODE = "    first line of code\n    second line\n\nProse."
@@ -46,7 +48,9 @@ class TheRule(unittest.TestCase):
                            ("- a\n  - b", "- a\n  - b"), (" \n\t", ""), ("", "")):
             with self.subTest(body=body):
                 self.assertEqual(kept, section_text("Problem", body))
-        self.assertEqual("### 1. A", section_text("Tasks", "\n  ### 1. A\n"))
+        for heading in ("Tasks", "Handoff"):
+            self.assertEqual("### 1. A", section_text(heading, "\n  ### 1. A\n"))
+            self.assertEqual("  ## A", section_text(heading, "\n  ## A\n"))
 
     def test_the_version_sees_the_indentation_and_not_the_blank_lines(self):
         def version(body, heading="Problem"):
@@ -59,6 +63,94 @@ class TheRule(unittest.TestCase):
         before, after = "## Problem\n\na\n", "## Problem\n\n    a\n"
         self.assertTrue(activity.diff_events(before, after, "plans", "plans"))
         self.assertFalse(activity.diff_events(before, "## Problem\n\n\na\n\n", "plans", "plans"))
+
+
+class RoundTrip(unittest.TestCase):
+    """What `cq specs section` prints, written back, leaves the document as it was."""
+
+    PROSE = (CODE, "  - nested\n  - list\n- top", "  ## Not a section\n\nProse.",
+             "    ```\n    quoted fence\n\nProse.", "Plain.", "  ### 1. Indented\n\n    code")
+    TASKS = ("  ### 1. First\n\n- [ ] 1.1 one\n      files: a.py\n      verify: true",
+             "  - [ ] 1.1 one\n        files: a.py\n- [ ] 1.2 two",
+             "    ```\n    quoted fence\n\n### 1. First\n\n- [ ] 1.1 one")
+    # Joined as a section write joins them: it drops the blank line before the next heading.
+    OTHERS = "".join(f"## {h}\n\n{'- [ ] 1.1 x' if h == 'Tasks' else h + ' text.'}\n"
+                     for h in canonical_headings())
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = os.path.realpath(tmp.name)
+        subprocess.run(["git", "init", "-q", self.tmp], check=True)
+        self.backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.tmp] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        self.backend.create_spec("plans", f"---\ntitle: A\ndate: 2026-01-01\n---\n\n{self.OTHERS}")
+
+    def section(self, *argv, stdin=None):
+        from quenching.specs.commands.cli import main
+        out = io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(stdin or "")), contextlib.redirect_stdout(out):
+            code = main(["--root", self.tmp, "section", "1", *argv])
+        self.assertEqual(0, code, out.getvalue())
+        return out.getvalue()
+
+    def text(self):
+        return self.backend.docs[1][1]
+
+    def cases(self):
+        for heading in canonical_headings():
+            for body in self.TASKS if heading == "Tasks" else self.PROSE:
+                yield heading, body
+
+    def test_every_section_returns_as_text_as_json_and_beside_another(self):
+        for heading, body in self.cases():
+            with self.subTest(heading=heading, body=body):
+                self.section(heading, "--write", stdin=f"\n{body}\n\n")
+                stored = self.text()
+                self.assertIn(f"## {heading}\n\n{section_text(heading, body)}\n", stored)
+                other = "Risks" if heading != "Risks" else "Design"
+                both = f"{heading},{other}"
+                for named, carried in (
+                        (heading, self.section(heading)), (both, self.section(both)),
+                        (heading, json.loads(self.section(heading, "--json"))["body"])):
+                    self.section(named, "--write", stdin=carried)
+                    self.assertEqual(stored, self.text())
+                self.assertEqual(sorted(canonical_headings()), sorted(
+                    self.backend.read_spec(1)[0]["sections"]))  # none opened, none swallowed
+
+    def test_the_whole_document_returns_in_one_call(self):
+        for body in self.PROSE:
+            for heading in canonical_headings():
+                if heading != "Tasks":
+                    self.section(heading, "--write", stdin=body)
+            stored, every = self.text(), ",".join(canonical_headings())
+            self.section(every, "--write", stdin=self.section(every))
+            self.assertEqual(stored, self.text())
+
+    def test_an_indented_handoff_is_still_cut_by_its_blocks(self):
+        for how in ((), ("--scope", "global")):
+            with self.subTest(how):
+                self.section("Handoff", "--write", *how, stdin="  ### 1. Um\n\nAntes.\n")
+                self.section("Handoff", "--write", "--scope", "current", stdin="Depois.\n")
+                blocks = parse_handoff(self.text())["blocks"]
+                self.assertEqual([("1. Um", "Depois.")],
+                                 [(b["title"], b["body"].strip()) for b in blocks])
+                self.section("Handoff", "--write", "--clear", stdin="")
+
+    def test_a_scoped_handoff_returns_as_text(self):
+        self.section("Handoff", "--write", stdin="Antes.\n")
+        self.section("Handoff", "--write", "--scope", "global", stdin=f"{CODE}\n")
+        stored = self.text()
+        self.section("Handoff", "--write", stdin=self.section("Handoff"))
+        self.assertEqual(stored, self.text())
+
+    def test_the_body_of_a_pull_request_keeps_it(self):
+        from quenching.git import pull
+        self.section("Problem", "--write", stdin=CODE)
+        with mock.patch.object(pull, "find_repo_root", return_value=self.tmp):
+            self.assertIn(f"## Problem\n\n{CODE}\n", pull._spec_body("1"))
 
 
 class OverAStore(unittest.TestCase):
@@ -198,7 +290,13 @@ class OverGit(unittest.TestCase):
         self.assertEqual(CODE, self.read(spec, "Design"))
         self.cli("section", spec, "Proposal,Risks", "--write", "--json",
                  stdin=f"## Proposal\n\n{CODE}\n\n## Risks\n\n  - nested\n")
-        self.assertEqual((CODE, "  - nested"), (self.read(spec, "Proposal"), self.read(spec, "Risks")))
+        for heading in ("Design", "Proposal,Risks"):
+            printed = subprocess.run([sys.executable, str(CQ), "specs", "--root", self.repo,
+                                      "section", spec, heading], cwd=self.repo, env=self.env,
+                                     capture_output=True, text=True, check=True).stdout
+            self.cli("section", spec, heading, "--write", "--json", stdin=printed)
+        self.assertEqual((CODE, CODE, "  - nested"),
+                         tuple(self.read(spec, h) for h in ("Design", "Proposal", "Risks")))
 
 
 if __name__ == "__main__":

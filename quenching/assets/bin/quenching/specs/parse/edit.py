@@ -10,7 +10,8 @@ from quenching.specs.parse.handoff import (current_handoff_section, parse_handof
                                            task_section_title)
 from quenching.specs.parse.sections import section_spans
 from quenching.specs.parse.tasks import parse_tasks
-from quenching.specs.parse.text import FENCE_RE, HEADING_RE, body_after_frontmatter, split_lines
+from quenching.specs.parse.text import (FENCE_RE, HEADING_RE, body_after_frontmatter, section_text,
+                                        split_lines)
 from quenching.specs.schema import canonical_headings, section_guidance
 
 
@@ -308,6 +309,6 @@ def write_handoff_block(info: dict, scope: str, body: str) -> tuple[str, str]:
 
     parts = [global_text] if global_text else []
     parts += [f"### {b['title']}\n\n{b['body'].strip(chr(10))}" for b in blocks]
-    section_text = "\n\n".join(p for p in parts if p.strip())
-    block = f"## Handoff\n\n{section_text}\n" if section_text else section_guidance("Handoff")
+    whole = section_text("Handoff", "\n\n".join(p for p in parts if p.strip()))
+    block = f"## Handoff\n\n{whole}\n" if whole else section_guidance("Handoff")
     return upsert_section(info, "Handoff", block)

@@ -35,11 +35,21 @@ def split_lines(text: str, keepends: bool = False) -> list[str]:
 _OUTER_BLANK_RE = re.compile(r"\A(?:[^\S\n]*\n)+")
 
 
+# The sections a parser cuts by `### N.` at column 0 (`parse_tasks`, `parse_handoff`).
+_GRAMMAR_HEADINGS = ("Tasks", "Handoff")
+# At column 0 these would open a section or a fence the writer indented out of the grammar.
+_OPENS_AT_COLUMN_0 = re.compile(r"##\s|```|~~~")
+
+
 def section_text(heading: str, body: str) -> str:
-    """A section's text as it is stored and compared: without the blank lines around it, and with
-    the first line's indentation, which is Markdown. `## Tasks` is a grammar, not prose: there the
-    indentation goes too, or `  ### 1. Section` would not be read as a section (spec 2572)."""
-    return body.strip() if heading == "Tasks" else _OUTER_BLANK_RE.sub("", body).rstrip()
+    """A section's text as it is stored, compared and printed: without the blank lines around it,
+    and with the first line's indentation, which is Markdown. `## Tasks` and `## Handoff` are
+    grammars, not prose: there the indentation goes too, or `  ### 1. Section` would not be read
+    as a section (spec 2572)."""
+    text = body.strip()
+    if heading in _GRAMMAR_HEADINGS and not _OPENS_AT_COLUMN_0.match(text):
+        return text
+    return _OUTER_BLANK_RE.sub("", body).rstrip()
 
 
 def strip_comments(text: str) -> str:

@@ -180,9 +180,9 @@ def _read_sections(args, out: Emitter, info: dict, headings: list[str], scope) -
             if r["state"] == "absent":
                 print(f"(## {r['heading']} is absent)")
             elif len(rows) == 1:
-                print(r["body"].strip())
+                print(section_text(r["heading"], r["body"]))
             else:
-                print(f"## {r['heading']}\n\n{r['body'].strip()}\n")
+                print(f"## {r['heading']}\n\n{section_text(r['heading'], r['body'])}\n")
     return 0 if not absent else 1
 
 
