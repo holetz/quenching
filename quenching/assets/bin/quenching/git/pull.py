@@ -34,7 +34,8 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-from quenching.common.config import config_name_for
+from quenching.common.config import (alias_remedy, azure_detect, azure_repository,
+                                     config_name_for, declared_backend)
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _branch_ok
@@ -499,7 +500,7 @@ def _spec_body(spec: str) -> str:
 def _real_head(number: int, url: str) -> tuple[int, str] | str:
     """The PR's own `(number, head branch)` as the provider reports it, or gh's/az's message."""
     if _provider() == "azure-boards":
-        code, out, err = _az("repos", "pr", "show", f"--id={number}", "--detect=true",
+        code, out, err = _az("repos", "pr", "show", f"--id={number}", *azure_detect(os.getcwd()),
                              "--output=json")
         keys = ("pullRequestId", "sourceRefName")
     else:
@@ -583,7 +584,7 @@ def _azure_comment(raw: dict, number: int, body: str) -> dict:
     except OSError as e:
         return {"ok": False, "message": f"could not write the comment payload: {e}"}
     try:
-        code, out, err = _az("devops", "invoke", "--detect=true", "--area=git",
+        code, out, err = _az("devops", "invoke", *azure_detect(os.getcwd()), "--area=git",
                              "--resource=pullRequestThreads", "--route-parameters",
                              f"project={project_ref}", f"repositoryId={repository_id}",
                              f"pullRequestId={number}", "--http-method=POST",
@@ -606,7 +607,7 @@ def _open_azure(args) -> tuple[int, str, dict] | str:
     """`az repos pr create` with no `--auto-complete`, `--bypass-policy` or merge option. A body
     past Azure's description limit goes in cut (`_azure_description`) and, once the PR exists,
     whole as its first comment thread; a comment that fails is a finding, the PR stands."""
-    argv = ["repos", "pr", "create", "--detect=true", f"--source-branch={args.head}",
+    argv = ["repos", "pr", "create", *azure_repository(os.getcwd()), f"--source-branch={args.head}",
             f"--target-branch={args.base}", f"--title={args.title}"]
     description = _azure_description(args.body) if args.body else ""
     if description:
@@ -730,12 +731,14 @@ def _probe(args) -> int:
     """Read-only: does this checkout have an authenticated PR route on its provider?"""
     provider = _provider()
     if provider == "azure-boards":
-        code, out, err = _az("repos", "pr", "list", "--status=all", "--top=1", "--detect=true",
-                             "--output=json")
+        code, out, err = _az("repos", "pr", "list", "--status=all", "--top=1",
+                             *azure_repository(os.getcwd()), "--output=json")
     elif provider == "github":
         code, out, err = _gh("repo", "view", "--json", "nameWithOwner")
     else:
-        code, out, err = 1, "", "origin names neither github nor azure-boards"
+        remedy = alias_remedy(os.getcwd(), declared_backend(os.getcwd()))
+        code, out, err = 1, "", ("origin names neither github nor azure-boards"
+                                 + (f"; {remedy}" if remedy else ""))
     payload = {"ok": code == 0, "provider": provider}
     if code != 0:
         message = (err or out).strip()
@@ -756,7 +759,7 @@ def _read_pr(number: int) -> dict:
     `ok: false` with the provider's message when it cannot be read."""
     provider = _provider()
     if provider == "azure-boards":
-        code, out, err = _az("repos", "pr", "show", f"--id={number}", "--detect=true",
+        code, out, err = _az("repos", "pr", "show", f"--id={number}", *azure_detect(os.getcwd()),
                              "--output=json")
     else:
         provider = "github"

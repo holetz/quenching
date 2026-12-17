@@ -11,7 +11,7 @@ import re
 import os
 import subprocess
 
-from quenching.common.config import detect_provider
+from quenching.common.config import azure_detect, declared_alias_provider, detect_provider
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, front_fields
@@ -65,7 +65,8 @@ def _pr_target(member: dict) -> str:
 def _provider(root: str | None) -> str | None:
     """`github`, `azure-boards`, or None when the origin names neither host."""
     try:
-        return detect_provider(root or os.getcwd())[0]
+        root = root or os.getcwd()
+        return detect_provider(root)[0] or declared_alias_provider(root)
     except Exception:  # an unreadable origin keeps the GitHub route
         return None
 
@@ -79,8 +80,8 @@ def _pr_view(member: dict, provider: str | None, root: str | None,
         argv = ["gh", "pr", "view", _pr_target(member), "--repo", repo,
                 "--json", "state,headRefName,headRefOid"]
     elif provider == "azure-boards":
-        argv = ["az", "repos", "pr", "show", f"--id={pr_number(member)}", "--detect=true",
-                "--output=json"]
+        argv = ["az", "repos", "pr", "show", f"--id={pr_number(member)}",
+                *azure_detect(root or os.getcwd()), "--output=json"]
     else:
         argv = ["gh", "pr", "view", _pr_target(member), "--json", "state,headRefName,headRefOid"]
     try:
