@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -494,6 +495,76 @@ class Migrate(unittest.TestCase):
         self.assertNotIn("mine", self.git("diff", "--cached"))
         self.assertIn("wiki/clean.md", self.git("diff", "--cached", "--name-only"))
         self.assertEqual(sorted(["AGENTS.md", "README.md", moved]), payload["unstaged"])
+
+    def test_a_moved_file_that_took_a_pending_edit_into_the_index_is_named(self):
+        for where, options in ((".agents/skills/bi-{}/SKILL.md", ["--json"]),
+                               (".claude/commands/bi/{}.md", [])):
+            with self.subTest(where):
+                self.setUp()
+                for flow in ("alfa", "beta", "gama"):
+                    self.write(where.format(flow), f"---\ndescription: {flow}.\n---\nBody.\n")
+                self.commit()
+                path = where.format("alfa")
+                self.write(path, (self.repo / path).read_text() + "mine\n")
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = components_main(["migrate", "--target", str(self.repo), "--write",
+                                            "--router", "bi", *options])
+                moved = ".agents/skills/bi/references/alfa.md"
+                self.assertEqual(0, code)
+                self.assertIn("mine", self.git("show", f":{moved}"))
+                if options:
+                    payload = json.loads(out.getvalue())
+                    self.assertEqual(([moved], []), (payload.get("stagedWithEdits"), payload["unstaged"]))
+                else:
+                    self.assertIn(f"staged with your pending edit: {moved}", out.getvalue())
+                    self.assertNotIn("beta.md — the move", out.getvalue())
+
+    def lock(self, *rels):
+        for rel in rels:
+            (self.repo / rel).chmod(0o444)
+        if os.access(self.repo / rels[0], os.W_OK):
+            self.skipTest("this user writes to a read-only file")
+
+    def test_a_file_that_cannot_be_written_stops_no_other_and_is_named(self):
+        self.add_linked_family()
+        self.git("rm", "-q", "-f", "CLAUDE.md")
+        self.write("AGENTS.md", "Run /bi-alfa, see [k](.agents/skills/bi-alfa/SKILL.md#s).\n")
+        self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md#s) and [b](.agents/skills/bi-beta)\n")
+        self.write("wiki/guide.md", "[k](../.agents/skills/bi-alfa/SKILL.md)\n")
+        self.write(".agents/skills/bi-gama/SKILL.md",
+                   "---\nname: bi-gama\ndescription: D.\n---\n[k](../bi-alfa/SKILL.md)\n")
+        self.commit()
+        before = (self.repo / "README.md").read_text()
+        self.lock("README.md", "AGENTS.md", ".agents/skills/bi-gama/SKILL.md")
+        code, payload = self.run_cli("--write", "--router", "bi")
+        self.assertEqual((1, False, "ct-migrate-unwritten", ["bi"]),
+                         (code, payload["ok"], payload["code"], payload["applied"]))
+        self.assertEqual("[k](../.agents/skills/bi/references/alfa.md)\n",
+                         (self.repo / "wiki/guide.md").read_text())
+        self.assertEqual(before, (self.repo / "README.md").read_text())
+        alfa = ".agents/skills/bi/references/alfa.md#s"
+        self.assertEqual({
+            "README.md": [{"from": ".agents/skills/bi-alfa/SKILL.md#s", "to": alfa},
+                          {"from": ".agents/skills/bi-beta", "to": ".agents/skills/bi/references/beta.md"}],
+            "AGENTS.md": [{"from": "/bi-alfa,", "to": "/bi alfa,"},
+                          {"from": ".agents/skills/bi-alfa/SKILL.md#s", "to": alfa}],
+            ".agents/skills/bi/references/gama.md": [{"from": "name: bi-gama", "to": ""},
+                                                     {"from": "../bi-alfa/SKILL.md", "to": "alfa.md"}],
+        }, {item["path"]: item["changes"] for item in payload["unwritten"]})
+        self.assertTrue(all(item["error"] for item in payload["unwritten"]))
+
+    def test_the_text_output_names_the_file_not_written_and_its_link(self):
+        self.add_linked_family()
+        self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md)\n")
+        self.commit()
+        self.lock("README.md")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = components_main(["migrate", "--target", str(self.repo), "--write", "--router", "bi"])
+        self.assertEqual(1, code)
+        self.assertIn("not written: README.md", out.getvalue())
+        self.assertIn(".agents/skills/bi-alfa/SKILL.md -> .agents/skills/bi/references/alfa.md", out.getvalue())
 
     def test_the_text_output_names_the_file_left_out_of_the_index(self):
         self.add_linked_family()

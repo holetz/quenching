@@ -350,8 +350,16 @@ target's own files. A family not named is not touched, and align offers it again
 **Links survive the move.** In the same write, every relative Markdown link that worked before still
 works, also when the family comes straight from `.claude/`: in the files that moved, and in any
 tracked `.md` that pointed at one. A link inside code, or one whose target was already missing or is
-deleted by the run, stays as written. A file that already had an unstaged edit is rewritten but left
-out of the index, and the output names it in `unstaged`. Without `--router` no link is recomputed.
+deleted by the run, stays as written. Without `--router` no link is recomputed.
+
+**An edit of the person's that was not staged yet.** A file whose content the move itself rewrites,
+such as a member's `SKILL.md`, goes into the index whole, with the edit: the output names it in
+`stagedWithEdits`. Any other rewritten file keeps the edit and the new links out of the index, and
+the output names it in `unstaged`.
+
+**A file that cannot be written** does not stop the others. The run finishes, exits 1 with
+`ct-migrate-unwritten`, and names in `unwritten` the file and each `from`/`to` to change by hand,
+because the same command is refused once the family is grouped.
 
 **What is never grouped.** Whatever `.agents/.quenching-deploy.json` lists, and any name with the
 `quenching-` prefix, which belongs to the installed modules: the migrate reports it as a conflict and
