@@ -12,7 +12,7 @@ import time
 
 from quenching.common.cache import cache_path
 from quenching.common.git import COMMAND_TIMEOUT_S, _git
-from quenching.common.remote import github_slug, normalize_remote
+from quenching.common.remote import alias_provider, github_slug, normalize_remote, remote_host
 from quenching.common.config import config_name_for, find_repo_root
 from quenching.common.io import read_text, write_text
 from quenching.common.leak import guard_store_write
@@ -447,7 +447,7 @@ def announce_listing_suspect(repo: str, open_issues: int | None) -> None:
     print(f"warning: {message}; {GH_LISTING_SUSPECT_REMEDY}", file=sys.stderr)
 
 
-def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
+def resolve_github_repo(cwd: str, for_store: bool = False) -> tuple[str, int | None, dict]:
     """`owner/name` for the repository this checkout points at, how many issues it has open,
     and a refusal — the count being `None` wherever it could not be learned for free.
 
@@ -470,6 +470,11 @@ def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
     of zero specs be told apart from a repository that has no issues at all; the `--jq` this
     call used to carry is gone because two fields need the object, not one scalar.
 
+    `for_store` adds one proof when `origin` sits behind an SSH alias: `gh repo view` follows the
+    alias to its real host, while every `gh api` after it goes to the default one, so the store
+    opens only when `gh` says the repository is on github.com. The cache is skipped there, because
+    the card layer writes it without that proof.
+
     Never guesses a repository it cannot name. A wrong answer here does not fail — it
     silently reads and writes somebody else's issues."""
     declared, refusal = store.declared_store(cwd)
@@ -479,12 +484,13 @@ def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
         return declared["github"]["repository"], None, {}
     remote = _git(cwd, "remote", "get-url", "origin").strip()
     normalized_remote = normalize_github_remote(remote)
-    cached = github_cache_read(normalized_remote)
+    alias = for_store and alias_provider(remote) == "github"
+    cached = {} if alias else github_cache_read(normalized_remote)
     if cached:
         return cached["repo"], cached.get("openIssues"), {}
 
     code, out, err, attempts = _gh_result(
-        _gh_run(cwd, "repo", "view", "--json", "nameWithOwner,issues"))
+        _gh_run(cwd, "repo", "view", "--json", "nameWithOwner,issues" + (",url" if alias else "")))
     if code == 0 and out.strip():
         try:
             parsed = json.loads(out)
@@ -495,6 +501,14 @@ def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
         # way gh fails to answer — the repository name is what has to survive.
         view = parsed if isinstance(parsed, dict) else {}
         name = str(view.get("nameWithOwner") or "").strip()
+        real_host = remote_host(str(view.get("url") or "")) if alias else ""
+        if name and alias and real_host != "github.com":
+            return "", None, {
+                "code": "sp-gh-host-unsupported", "exit": 2, "remote": remote, "host": real_host,
+                "message": f"backend 'github' keeps the specs on github.com, and `gh` says origin "
+                           f"({remote}) is on {real_host or 'an unnamed host'}; declare "
+                           "`specs.store.github.repository` to keep them in a github.com "
+                           "repository. No spec was read or written"}
         if name:
             issues = view.get("issues")
             open_issues = issues.get("totalCount") if isinstance(issues, dict) else None
@@ -1261,7 +1275,7 @@ def open_github_backend(root: str) -> tuple[SpecBackend | None, dict]:
     the missing-binary and not-logged-in refusals arrive at the START of a command instead
     of halfway through a write."""
     cwd = find_repo_root(root)
-    repo, open_issues, err = resolve_github_repo(cwd)
+    repo, open_issues, err = resolve_github_repo(cwd, for_store=True)
     if err:
         return None, err
     cfg = load_config(root)
