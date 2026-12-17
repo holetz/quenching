@@ -151,7 +151,7 @@ def _missing_payload(report: dict) -> dict:
         "requirements": report["requirements"],
         "missing": missing,
         "message": f"required dependency {names} is not on PATH",
-        "remedy": f"install {names}, then run `cq doctor` again before starting work",
+        "remedy": f"install {names}, then run this command again before starting work",
     }
 
 
@@ -201,7 +201,7 @@ def _config_line(config: dict | None, path: str | None = None) -> str | None:
 def _run_setup(as_json: bool, root: str, write: bool) -> int:
     result, error = (write_minimal_config(root) if write else prepare_minimal_config(root))
     if error:
-        return refuse(error, as_json)
+        return refuse(error, as_json, [])
     assert result is not None
     action = "written" if write else "preview"
     human = (f"cq doctor setup — {result['path']}\n"
@@ -531,7 +531,7 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
             "root": resolved_root,
             "message": f"target root does not exist: {resolved_root}",
             "remedy": "pass `--root` a directory that contains the target repository",
-        }, as_json)
+        }, as_json, [])
     if setup:
         return _run_setup(as_json, resolved_root, write)
     if antivirus:
@@ -539,31 +539,31 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
             return refuse({
                 "code": "cq-setup-write-without-setup",
                 "message": "`--write` is valid only with `--setup`; `--antivirus` writes nothing",
-                "remedy": "run `cq doctor --antivirus` and apply what it prints yourself",
-            }, as_json)
+                "remedy": "run the same command without `--write` and apply what it prints yourself",
+            }, as_json, [])
         return run_antivirus(as_json, resolved_root)
     if access:
         if write:
             return refuse({
                 "code": "cq-setup-write-without-setup",
                 "message": "`--write` is valid only with `--setup`; `--access` writes nothing",
-                "remedy": "run `cq doctor --access` and paste the block it prints yourself",
-            }, as_json)
+                "remedy": "run the same command without `--write` and paste the block it prints yourself",
+            }, as_json, [])
         return run_access(as_json, resolved_root)
     if workspace:
         if write:
             return refuse({
                 "code": "cq-setup-write-without-setup",
                 "message": "`--write` is valid only with `--setup`; `--workspace` writes nothing",
-                "remedy": "run `cq doctor --workspace` and apply what it prints yourself",
-            }, as_json)
+                "remedy": "run the same command without `--write` and apply what it prints yourself",
+            }, as_json, [])
         return run_workspace(as_json, resolved_root)
     if write:
         return refuse({
             "code": "cq-setup-write-without-setup",
             "message": "`--write` is valid only with `--setup`",
-            "remedy": "run `cq doctor --setup --write` when you intend to create the config",
-        }, as_json)
+            "remedy": "add `--setup` to this command when you intend to create the config",
+        }, as_json, [])
     report = inspect_environment(resolved_root)
     if not report["python"]["available"]:
         return refuse({
@@ -573,9 +573,9 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
             "message": (f"Python {PYTHON_FLOOR[0]}.{PYTHON_FLOOR[1]} or newer is required; "
                          f"found {report['python']['version']}"),
             "remedy": "install or select a supported Python runtime before starting work",
-        }, as_json)
+        }, as_json, [])
     if report["missing"]:
-        return refuse(_missing_payload(report), as_json)
+        return refuse(_missing_payload(report), as_json, [])
 
     tools = ", ".join(f"{item['name']} ({item['found']})" for item in report["requirements"])
     profile = report["profile"]

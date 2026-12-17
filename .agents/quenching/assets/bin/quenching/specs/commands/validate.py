@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 from quenching.common.frontmatter import frontmatter_anomalies
-from quenching.common.output import exit_for
+from quenching.common.output import exit_for, shell_line
 from quenching.common.paths import repo_path
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import SpecBackend
@@ -297,8 +297,9 @@ def validate_spec(backend: SpecBackend, s: dict,
                             # refused a non-canonical heading before it ever looked at
                             # `--write`, so the only way to close the finding was to edit the
                             # document outside the tool. `--fold` is that action now.
-                            remedy=(f"close it with `cq specs section --fold` — `cq specs "
-                                    f"section {spec_id} --fold \"{h}\"` demotes it into the "
+                            remedy=("close it with `cq specs section --fold` — `"
+                                    + shell_line(["cq", "specs", "section", spec_id, "--fold", h])
+                                    + "` demotes it into the "
                                     "canonical section above, text preserved")))
 
     # A fence the document never closes makes `parse_sections` read every later `## ` as code:
@@ -314,10 +315,12 @@ def validate_spec(backend: SpecBackend, s: dict,
                             f"never closes — every `## ` after it reads as code",
                             spec=spec_id, path=where, line=lineno, opener=opener,
                             heading=holder,
-                            remedy=(f"close the block: `cq specs section {spec_id} \"{holder}\"` "
+                            remedy=("close the block: `"
+                                    + shell_line(["cq", "specs", "section", spec_id, holder]) + "` "
                                     "reads the swallowed sections back inside its body; write "
-                                    f"them back with the fence closed through `cq specs section "
-                                    f"{spec_id} \"{holder},<each swallowed heading>\" --write`"
+                                    "them back with the fence closed through `"
+                                    + shell_line(["cq", "specs", "section", spec_id,
+                                                  f"{holder},<each swallowed heading>", "--write"]) + "`"
                                     if holder else
                                     f"close the block opened at line {lineno}")))
 
@@ -328,7 +331,7 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.append(_finding("sp-gate-unmet", "warn",
                             f"{where}: `## {h}` is required in {s['phase']}/ and is absent",
                             spec=spec_id, path=where, heading=h,
-                            remedy=f"cq specs section {spec_id} \"{h}\" --write"))
+                            remedy=shell_line(["cq", "specs", "section", spec_id, h, "--write"])))
     # Malformed is NOT phase-scoped. Once a heading exists it must say something, in any
     # phase: it is neither an answer nor a not-yet, and leaving it for the promote to catch
     # means a spec looks fine right up until the gate refuses it.
@@ -344,8 +347,8 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.append(_finding("sp-duplicate-heading", "error",
                             f"{where}: `## {h}` appears more than once — the parser reads only "
                             f"the first", spec=spec_id, path=where, heading=h,
-                            remedy=f"cq specs section {spec_id} \"{h}\" --write  (the rewrite "
-                                   "drops the later copies)"))
+                            remedy=shell_line(["cq", "specs", "section", spec_id, h, "--write"])
+                            + "  (the rewrite drops the later copies)"))
     # `Handoff` is warned on by the derived ready gate: a spec that is buildable but has
     # no executor context is incomplete for the next command.
     ready = ready_report({"sections": sections}, schema) if s["phase"] == "plans" else None

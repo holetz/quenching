@@ -26,7 +26,7 @@ import time
 
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
-from quenching.common.output import FINDINGS, emit, refuse
+from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.paths import native_path
 from quenching.common.identity import NONE, current_session
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
@@ -135,7 +135,7 @@ def harness_kind(path: str) -> str | None:
 def migrate_hint(path: str) -> str:
     """How to move the work of an OpenCode worktree into a slot; `<branch>` and `<base>` are the
     caller's to fill, so the hint resolves nothing."""
-    return (f"commit the work on a branch there, `git -C {path} switch --detach`, then "
+    return (f"commit the work on a branch there, `{shell_line(['git', '-C', path, 'switch', '--detach'])}`, then "
             "`cq git worktree acquire --branch <branch> --base <base>`; cleanup collects it "
             "once clean and merged")
 
@@ -442,7 +442,7 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
 def _holders(view: dict) -> list[dict]:
     return [{"slot": s["n"], "path": s["path"], "branch": s["branch"],
              **(s["holder"] or {"lock": s["locked"]}),
-             "release": f"cq git worktree release --path {s['path']}"}
+             "release": shell_line(["cq", "git", "worktree", "release", "--path", s["path"]])}
             for s in view["slots"] if s["state"] == "held"]
 
 
@@ -1025,7 +1025,7 @@ def workspace(args) -> int:
         with open(target, "w", encoding="utf-8") as fh:
             fh.write(text)
         written = True
-    command = f'code -n "{target}"'
+    command = shell_line(["code", "-n", target])
     payload = {"ok": True, "path": target, "written": written, "folders": document["folders"],
                "command": command, "document": text}
     human = ([f"wrote {target} ({len(document['folders'])} folder(s))"] if written

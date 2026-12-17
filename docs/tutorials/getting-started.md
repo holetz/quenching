@@ -56,6 +56,11 @@ OpenCode by default (`--harness` narrows it). It never creates `CLAUDE.md`; Clau
 [deploy-mode.md](../standards/architecture/deploy-mode.md). Start Claude Code in the target once
 the files exist; every command is `/quenching-<vertical> <flow>`, such as `/quenching-specs create`.
 
+If the repository already has `.claude/commands/` or `.claude/references/`, the deploy stops with exit
+2 and writes nothing. Paste the lines it prints after `remedy:`, which move your commands to
+`.agents/skills/`, and run the same deploy again; the details are in
+[Adopt quenching](../how-to/adopt-quenching.md#if-the-repository-already-has-claudecommands).
+
 ### Stop or undo the installation
 
 See what would leave, then remove it:

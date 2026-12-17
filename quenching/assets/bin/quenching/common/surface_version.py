@@ -10,6 +10,7 @@ import os
 import subprocess
 
 from quenching.common.config import load_config, namespace
+from quenching.common.output import shell_line
 
 VERSION = ".agents/quenching/VERSION"
 SOURCE = "quenching/VERSION"
@@ -57,4 +58,5 @@ def report(root: str) -> dict | None:
 
 def line(found: dict) -> str:
     return (f"surface: {found['local']} deployed here, {found['base']} on {found['ref']} — update "
-            f"the worktree with `git merge {found['ref']}` or `git rebase {found['ref']}`")
+            f"the worktree with `{shell_line(['git', 'merge', found['ref']])}` or "
+            f"`{shell_line(['git', 'rebase', found['ref']])}`")

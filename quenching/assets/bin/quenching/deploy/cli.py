@@ -17,9 +17,10 @@ from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
 from quenching.common import workspace as workspace_settings
 from quenching.common.config import config_name_for, repository_document
-from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
+from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable, refuse, shell_line
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge as bridge_cmd
+from quenching.components.commands import migrate as migrate_cmd
 from quenching.deploy import mcpfiles
 from quenching.deploy import settings as claude_settings
 from quenching.deploy import tree as deploy_tree
@@ -567,6 +568,83 @@ def _mode_drift(path: Path, mode: int) -> bool:
     return os.name != "nt" and bool(path.stat().st_mode & 0o111) != bool(mode & 0o111)
 
 
+def _migrate_command(target: Path) -> str:
+    """The migration run by the `cq` of this process: before the first deploy the target has none,
+    and nothing says one is on PATH."""
+    return shell_line([sys.executable, str(deploy_tree.source_root() / "assets/bin/cq"), "components",
+                   "migrate", "--target", str(target), "--write"])
+
+
+def _legacy_files(target: Path, rel: str) -> list[str]:
+    """Every file under `rel`, a symbolic link counted as one, as git lists them."""
+    root = target / rel
+    if root.is_file() or root.is_symlink():
+        return [rel]
+    found = []
+    for folder, names, files in os.walk(root):
+        links = [name for name in names if (Path(folder) / name).is_symlink()]
+        found += [(Path(folder) / name).relative_to(target).as_posix() for name in files + links]
+    return sorted(found)
+
+
+def _git_listed(target: Path, *argv: str) -> set[str] | None:
+    """The paths `git ls-files` prints for the legacy surface, or None outside a checkout."""
+    try:
+        done = subprocess.run(["git", "-C", str(target), "ls-files", "-z", *argv, "--", *LEGACY],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return {name for name in done.stdout.split("\0") if name} if done.returncode == 0 else None
+
+
+def _listed(names) -> str:
+    return "".join(f"  - {printable(name)}\n" for name in names)
+
+
+def _legacy_remedy(target: Path) -> str:
+    """What the person does next, one kind of step at a time.
+
+    The migration moves only what git tracks, and leaves `opsx/` and any command file that is no
+    `.md` in place: without this, the printed command would answer "conformant" and the deploy
+    would refuse again. A file git ignores is never staged for the person: it may hold a secret."""
+    again = "then run the same deploy again"
+    present = [rel for rel in LEGACY if (target / rel).exists()]
+    files = {rel: _legacy_files(target, rel) for rel in present}
+    empty = [rel for rel in present if not files[rel]]
+    if empty:
+        return f"delete each empty folder below, {again}:\n{_listed(empty)}".rstrip("\n")
+    commands = LEGACY[0]
+    stays = [name for rel in present for name in files[rel]
+             if name in LEGACY[:2] or (rel == commands and (
+                 not name.endswith(".md") or migrate_cmd.legacy_openspec(name)))]
+    if stays:
+        return (f"the migration does not move the files below; move each one out of {commands}/ "
+                f"(or delete it after review), {again}:\n{_listed(stays)}").rstrip("\n")
+    tracked = _git_listed(target)
+    if tracked is None:
+        return ("the migration moves only what git tracks, and this folder is no git repository; "
+                f"create it, {again} for the next step:\n"
+                f"  {shell_line(['git', '-C', target, 'init'])}")
+    ignored = _git_listed(target, "--others", "--ignored", "--exclude-standard") or set()
+    if ignored:
+        return ("no command here settles this: git ignores the files below, and the migration moves "
+                "only what git tracks. Decide for each one: track it in git yourself, if it holds "
+                f"nothing secret, or move it out of .claude/; {again}:\n"
+                + _listed(sorted(ignored))).rstrip("\n")
+    conflicts = migrate_cmd.conflict_lines(migrate_cmd.build_plan(target).conflicts)
+    if conflicts:
+        return f"{migrate_cmd.CONFLICT_REMEDY}, {again}:\n{_listed(conflicts)}".rstrip("\n")
+    untracked = [name for rel in present for name in files[rel] if name not in tracked]
+    # Each file by name, read literally: a folder or a `*` would stage what nobody listed.
+    steps = [shell_line(["git", "--literal-pathspecs", "-C", target, "add", "--", *untracked])] \
+        if untracked else []
+    steps.append(_migrate_command(target))
+    return ("move them to .agents/ with the migration"
+            + (" (it moves only what git tracks, so the untracked ones are staged first)"
+               if untracked else "")
+            + ":\n" + "".join(f"  {step}\n" for step in steps) + again)
+
+
 def _legacy_refusal(target: Path) -> dict | None:
     for rel in LEGACY:
         if (target / rel).exists():
@@ -575,7 +653,7 @@ def _legacy_refusal(target: Path) -> dict | None:
                 "path": rel.removeprefix(".agents/").removeprefix(".claude/"),
                 "message": f"{target / rel} is the legacy .claude surface; deploy will not mix "
                            "the two layouts",
-                "remedy": "run `cq components migrate --target . --write`, then rerun `cq deploy`",
+                "remedy": _legacy_remedy(target),
             }
     return None
 
@@ -590,8 +668,8 @@ def _seed_plan(target: Path, seeds: dict[str, str],
         if not (target / rel).exists():
             changes.append(_change("seed", rel))
     if legacy_config:
-        warnings.append("legacy .claude/quenching.json is still read; run `cq components migrate` "
-                        "before seeding .agents/quenching.json")
+        warnings.append("legacy .claude/quenching.json is still read; track it in git, then move it "
+                        f"to .agents/quenching.json with: {_migrate_command(target)}")
     if (target / "CLAUDE.md").is_file():
         text = (target / "CLAUDE.md").read_text(encoding="utf-8").strip()
         if text == "@AGENTS.md":
@@ -946,10 +1024,10 @@ def _precompile(target: Path, python: list[str]) -> str | None:
                               capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=120)
     except (OSError, subprocess.SubprocessError) as exc:
-        return f"the payload bytecode was not precompiled with `{' '.join(python)}`: {exc}"
+        return f"the payload bytecode was not precompiled with `{shell_line(python)}`: {exc}"
     if done.returncode != 0:
         detail = (done.stderr or done.stdout).strip().splitlines()
-        return (f"the payload bytecode was not precompiled with `{' '.join(python)}` "
+        return (f"the payload bytecode was not precompiled with `{shell_line(python)}` "
                 f"(exit {done.returncode}){': ' + detail[-1] if detail else ''}")
     return None
 
@@ -1079,13 +1157,14 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
                                        dispatch=dispatch)
     except (OSError, ValueError) as exc:
         return {"code": "ct-deploy-source", "message": str(exc),
-                "remedy": "run deploy from a complete quenching checkout or wheel"}, None
+                "remedy": getattr(exc, "remedy", None)
+                or "run deploy from a complete quenching checkout or wheel"}, None
     try:
         built["merged"] = _settings_merge(target, built, previous, keep=args.check)
     except claude_settings.SettingsRefusal as exc:
         return {"code": "ct-deploy-settings", "path": SETTINGS,
                 "message": f"{target / SETTINGS} cannot be merged: {exc}; nothing was written",
-                "remedy": "fix the file by hand, or remove it, then rerun `cq deploy`"}, None
+                "remedy": "fix the file by hand, or remove it, then run the same deploy again"}, None
     wanted = {rel: deploy_tree.mcp_argv(mcp) for rel in built["manifest"].get("mcpFiles", [])} \
         if mcp else {}
     built["mcpMerge"] = _mcp_merge(target, wanted, previous, keep_patterns=args.check)
@@ -1160,13 +1239,13 @@ def main(argv: list[str]) -> int:
                        "message": "the target is not a directory"}, args.json)
     refusal = _legacy_refusal(target)
     if refusal:
-        return refuse(refusal, args.json)
+        return refuse(refusal, args.json, [])
     previous = read_manifest(str(target))
     if args.remove:
         return _remove_main(target, previous, args)
     refusal, state = _evaluate(args, target, previous)
     if refusal:
-        return refuse(refusal, args.json)
+        return refuse(refusal, args.json, [])
     built, result, hooks_python = state["built"], state["result"], state["hooks_python"]
     edited = [change["path"] for change in result["changes"] if change["change"] == "edited"]
     if args.write and edited and not args.force and not result["conflicts"]:
@@ -1175,7 +1254,7 @@ def main(argv: list[str]) -> int:
                                   "discard those edits, so nothing was written",
                        "remedy": "move each edit to a target-owned skill or into the quenching "
                                  "source, or revert it; rerun with --force to discard the edits"},
-                      args.json)
+                      args.json, edited)
     regress = state["regress"]
     if args.write and regress and not args.allow_regress:
         return refuse({"code": "ct-deploy-regress", "recorded": regress["recorded"],
@@ -1185,12 +1264,13 @@ def main(argv: list[str]) -> int:
                                   f"{len(regress['lost'])} commit(s) of the vendored runtime "
                                   "(listed in `lost`); nothing was written",
                        "remedy": "rebase or merge the source onto that commit and rerun, or rerun "
-                                 "with --allow-regress to accept the loss"}, args.json)
+                                 "with --allow-regress to accept the loss"}, args.json,
+                      regress["lost"])
     if args.write and result["conflicts"]:
         return refuse({"code": "ct-deploy-unowned", "conflicts": result["conflicts"],
                        "message": "the target holds files no deploy manifest owns; nothing was written",
                        "remedy": "move or rename the listed files, or remove them after review"},
-                      args.json)
+                      args.json, [f"{c['path']} — {c['why']}" for c in result["conflicts"]])
     written = False
     if args.write:
         write(target, built, result, args.prune_legacy)
@@ -1244,14 +1324,14 @@ def _remove_main(target: Path, previous: dict | None, args) -> int:
                        "message": "the target carries no deploy manifest: nothing is owned, so "
                                   "nothing is removed",
                        "remedy": "a surface installed before the manifest existed is removed by "
-                                 "reverting the commit that installed it"}, args.json)
+                                 "reverting the commit that installed it"}, args.json, [])
     try:
         result = remove_plan(target, previous)
     except claude_settings.SettingsRefusal as exc:
         return refuse({"code": "ct-deploy-settings", "path": SETTINGS,
                        "message": f"{target / SETTINGS} cannot be merged: {exc}; nothing was removed",
-                       "remedy": "fix the file by hand, or remove it, then rerun `cq deploy --remove`"},
-                      args.json)
+                       "remedy": "fix the file by hand, or remove it, then run the same command again"},
+                      args.json, [])
     kept = [c["path"] for c in result["changes"] if c["change"] == "edited" and not args.force]
     written = False
     if args.write:

@@ -12,6 +12,7 @@ from typing import Protocol
 
 from quenching.common.git import _git, remember_remote_url
 from quenching.common.remote import remote_host as _remote_host
+from quenching.common.output import shell_line
 from quenching.common.io import read_text, write_text
 from quenching.common.paths import native_path
 
@@ -292,9 +293,11 @@ def resolve_flow(cfg: dict, origin_head: str | None, init_default: str | None,
             "code": "git-flow-branch-missing", "exit": 2, "base": integration,
             "releaseBranch": primary,
             "message": f"shared.git.integrationBranch is `{integration}`, which origin does not carry",
-            "remedy": f"create it from the primary (`git push origin "
-                      f"origin/{primary}:refs/heads/{integration}`) or `git fetch origin` "
-                      f"when it already exists"})
+            "remedy": "create it from the primary (`"
+                      + shell_line(["git", "push", "origin",
+                                    f"origin/{primary}:refs/heads/{integration}"])
+                      + "`) or `git fetch origin` "
+                      "when it already exists"})
     return {"flow": "integration", "base": integration, "releaseBranch": primary}
 
 
@@ -624,7 +627,7 @@ def prepare_minimal_config(root: str) -> tuple[dict | None, dict]:
             "config": path,
             "provider": host,
             "message": "first-use setup could not detect a GitHub or Azure DevOps provider",
-            "remedy": "configure an origin remote for GitHub or Azure DevOps, then rerun `cq doctor --setup`",
+            "remedy": "configure an origin remote for GitHub or Azure DevOps, then run the same command again",
         }
     profile = detect_profile(repo, backend)
     document = {

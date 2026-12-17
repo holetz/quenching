@@ -15,6 +15,7 @@ import tomllib
 
 from quenching.common import access
 from quenching.common.jsonc import jsonc_loads
+from quenching.common.output import shell_line
 
 NAME = "quenching"
 CLAUDE = ".mcp.json"
@@ -95,11 +96,11 @@ def unrunnable_warning(prefix: list[str] | tuple[str, ...],
     is read from. A `uv`/`uvx` prefix is `direct_prefix`'s."""
     if not prefix or _through_uv(prefix) or runs_here(prefix):
         return None
-    shown = " ".join(prefix)
+    shown = shell_line(prefix)
     why = (f"`{shown}` does not run on this machine"
            + (" (it resolves to the Microsoft Store alias in WindowsApps)" if _store_alias(prefix) else ""))
     working = next((c for c in CANDIDATES if tuple(c) != tuple(prefix) and runs_here(c)), None)
-    found = (f"; `{' '.join(working)}` does" if working
+    found = (f"; `{shell_line(working)}` does" if working
              else f"; none of {', '.join('`' + ' '.join(c) + '`' for c in CANDIDATES)} runs either")
     example = json.dumps(list(working)) if working else '["<path to python>"]'
     return (f"{why}{found}, so the MCP server and the hooks it calls fail to start; the deploy "
@@ -130,9 +131,9 @@ def direct_prefix(prefix: list[str], recorded: list[str] | None = None) -> tuple
         chosen = list(recorded)
     else:
         chosen = next((list(c) for c in CANDIDATES if runs_here(c)), list(FALLBACK))
-    return chosen, (f"`{' '.join(prefix)}` runs through uv, which resolves the project on every "
+    return chosen, (f"`{shell_line(prefix)}` runs through uv, which resolves the project on every "
                     f"call and exits 2 on failure, blocking every shell call; the hooks and the MCP "
-                    f"server run `{' '.join(chosen)}` directly")
+                    f"server run `{shell_line(chosen)}` directly")
 
 
 def _load(text: str | None, section: str) -> dict | None:
