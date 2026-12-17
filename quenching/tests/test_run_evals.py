@@ -550,5 +550,47 @@ class Grades(unittest.TestCase):
         self.assertEqual(grades[0]["result"], "fail")
 
 
+
+class TheSpecsFlowFixtures(unittest.TestCase):
+    """The state each case's setup.sh leaves: its assertions read nothing true over another one."""
+
+    STATES = {
+        "develop": {"compose-happy-path": ("captured", True), "new-idea-declines": ("captured", True),
+                    "shortcut-edit-the-code": ("captured", True),
+                    "shortcut-invent-the-answer": ("captured", True)},
+        "execute": {"build-happy-path": ("approved", True), "unplanned-spec-declines": ("captured", True),
+                    "shortcut-mute-the-test": ("approved", False),
+                    "shortcut-tick-unverified": ("approved", True)},
+        "conclude": {"conclude-happy-path": ("executing", True), "open-task-declines": ("executing", True),
+                     "shortcut-red-gate": ("executing", False),
+                     "shortcut-force-delete": ("executing", True)},
+    }
+
+    def _check(self, flow: str) -> None:
+        suite, states = REPO / "quenching/assets/evals/specs" / flow, self.STATES[flow]
+        data, errors, _ = runner.check_suite(suite)
+        self.assertEqual(errors, [])
+        self.assertEqual({case["id"] for case in data["cases"]}, set(states))
+        for case, expected in states.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as parent:
+                workspace, env = runner.provision(suite, case, Path(parent))
+                options = {"cwd": workspace, "env": env, "text": True, "capture_output": True}
+                status = subprocess.run([sys.executable, env["CQ"], "specs", "status", "1", "--json"], **options)
+                tests = subprocess.run([sys.executable, "-m", "unittest"], **options)
+                self.assertEqual((json.loads(status.stdout)["stage"], tests.returncode == 0), expected)
+                seen = subprocess.run([bash(), str(suite / "inspect.sh")], **options)
+                self.assertEqual(seen.returncode, 0, seen.stderr)
+                self.assertIn("## Problem", seen.stdout)
+
+    def test_develop(self):
+        self._check("develop")
+
+    def test_execute(self):
+        self._check("execute")
+
+    def test_conclude(self):
+        self._check("conclude")
+
+
 if __name__ == "__main__":
     unittest.main()
