@@ -454,12 +454,10 @@ def _rewrites(cwd: str, ref: str, env: dict[str, str] | None = None,
 
 
 def _registered(cwd: str, path: str) -> bool:
-    code, out = _run(cwd, "worktree", "list", "--porcelain")
-    if code != 0:
-        return False
+    from quenching.git.worktree_list import worktree_list   # deferred: it reads `SAFE` from here
+
     want = os.path.realpath(path)
-    return any(os.path.realpath(line[len("worktree "):]) == want
-               for line in out.splitlines() if line.startswith("worktree "))
+    return any(os.path.realpath(tree["path"]) == want for tree in worktree_list(cwd))
 
 
 def _commit(cwd: str, ref: str, env: dict[str, str] | None = None) -> str | None:

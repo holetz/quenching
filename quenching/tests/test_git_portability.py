@@ -161,5 +161,92 @@ class SlotsOnAnOldGit(Portability):
         self.assertEqual(worktree_list(self.main)[1]["locked"], "linha 1\nlinha \"2\" · é")
 
 
+class NeverAnotherFolder(Portability):
+    """The folder `alvo` exists; a worktree is named `alvo`, a line break and a tail. Read line by
+    line, that path is `alvo`, so every verb that removes or reads a worktree must refuse."""
+
+    def setUp(self):
+        super().setUp()
+        self.victim = os.path.join(self.base, "alvo")
+        os.mkdir(self.victim)
+        pathlib.Path(self.victim, "guardado.txt").write_text("x")
+        self.broken = self.victim + "\nfim"
+        self.merged("side", self.broken)
+
+    def standing(self):
+        self.assertTrue(os.path.isfile(os.path.join(self.victim, "guardado.txt")))
+        self.assertTrue(os.path.isdir(self.broken))
+
+    def test_without_z_every_verb_refuses_and_names_the_folder(self):
+        self.fake(NO_Z)
+        for argv in (("worktree", "slots"), ("stale",),
+                     ("worktree", "release", "--path", self.victim, "--base", "main"),
+                     ("worktree", "retire", "--path", self.victim, "--branch", "side",
+                      "--base", "main"),
+                     ("prune", "--worktree", self.victim, "--confirm-inactive"),
+                     ("audit", "--worktree", self.victim, "--branch", "side", "--base", "main")):
+            with self.subTest(argv=argv[:2]):
+                code, out = self.cq(*argv)
+                self.assertEqual((code, out["code"]), (2, "git-worktree-list-failed"), out)
+                self.assertIn("fim", out["message"])
+                self.standing()
+
+    def test_with_z_the_path_is_whole_and_the_neighbour_is_not_a_worktree(self):
+        self.fake("")
+        code, out = self.cq("worktree", "retire", "--path", self.victim, "--branch", "side",
+                            "--base", "main")
+        self.assertEqual((code, out["code"]), (2, "git-worktree-retire-unregistered"), out)
+        self.standing()
+        code, out = self.cq("worktree", "retire", "--path", self.broken, "--branch", "side",
+                            "--base", "main")
+        self.assertEqual((code, out["path"], out["worktreeRemoved"]), (0, self.broken, True), out)
+        self.assertTrue(os.path.isdir(self.victim))
+
+    def test_stale_reports_no_folder_that_git_does_not_register(self):
+        from quenching.git import stale
+
+        shutil.rmtree(self.broken)
+        shutil.rmtree(self.victim)
+        self.assertEqual(stale._orphan_worktrees(self.main),
+                         [{"path": self.broken, "branch": "side"}])
+
+    def test_the_handoff_facts_and_the_slot_release_after_an_archive_do_not_fail(self):
+        from quenching.specs.commands import handoff, reconcile
+
+        self.fake(NO_Z)
+        self.assertEqual(handoff.inflight(self.main)["worktrees"], [])
+        got = reconcile._release_slot(self.main, {"work": "side", "base": "main"}, "origin")
+        self.assertEqual((got["released"], "fim" in got["message"]), (False, True), got)
+        self.assertIn("fim", reconcile._release_archived_holders(
+            None, self.main, "origin", True)["unreadable"])
+
+
+class RetireOnAnOldGit(Portability):
+    def test_a_path_with_a_space_and_an_accent_is_the_one_removed(self):
+        self.fake(NO_Z)
+        path = os.path.join(self.base, "pasta com ção")
+        neighbour = os.path.join(self.base, "pasta")
+        os.mkdir(neighbour)
+        self.merged("side", path)
+        code, out = self.cq("worktree", "retire", "--path", path, "--branch", "side",
+                            "--base", "main")
+        self.assertEqual((code, out["path"], out["worktreeRemoved"]), (0, path, True), out)
+        self.assertFalse(os.path.exists(path))
+        self.assertTrue(os.path.isdir(neighbour))
+
+    def test_a_free_slot_above_the_floor_is_the_one_pruned(self):
+        self.fake(NO_Z)
+        paths = [self.cq("worktree", "acquire", "--branch", f"plan/{n}-x", "--base", "main",
+                         "--session", "s1")[1]["path"] for n in (1, 2)]
+        for path in paths:
+            self.assertEqual(self.cq("worktree", "release", "--path", path, "--base", "main")[0], 0)
+        with mock.patch("quenching.git.stale._open_pr_heads", return_value=set()):
+            tip = self.git(paths[1], "rev-parse", "HEAD").strip()
+            code, out = self.cq("prune", "--worktree", paths[1], "--expect-tip", tip,
+                                "--confirm-inactive")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([os.path.isdir(p) for p in paths], [True, False])
+
+
 if __name__ == "__main__":
     unittest.main()
