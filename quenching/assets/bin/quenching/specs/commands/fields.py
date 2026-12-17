@@ -266,6 +266,12 @@ def cmd_record(args, root: str, out: Emitter) -> int:
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
+    # The portal's own condition, judged on the `info` written below, so the store's
+    # compare-and-swap covers whatever changes after it.
+    guard = getattr(args, "guard", None)
+    if guard and (refusal := guard(info)):
+        out.emit(args.json, {"ok": False, **refusal}, f"refused: {refusal['message']}")
+        return 2
     unreadable = unreadable_reason(info, args.name) if fields else None
     if unreadable:
         out.emit(args.json, {"ok": False, "code": "sp-record-unreadable", "id": info["id"],

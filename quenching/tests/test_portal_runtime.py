@@ -162,7 +162,10 @@ class DeployUnderAnOpenPortal(unittest.TestCase):
                         ("push", {})):
                     status, _, body = at.call("POST", route, data)
                     self.assertEqual((200, True), (status, body["ok"]), (route, body))
-                status, _, body = at.call("POST", "approve", {"spec": spec})
+                page = at.call("GET", f"specs/{spec}?refresh=1")[2]
+                status, _, body = at.call("POST", "approve", {
+                    "spec": spec, "title": page["spec"]["title"],
+                    "versions": {s["heading"]: s["version"] for s in page["sections"]}})
                 self.assertEqual((422, "sp-portal-not-ready"), (status, body["code"]))
                 status, _, body = at.call("GET", f"specs/{spec}")
                 self.assertEqual("kept", next(s["body"] for s in body["sections"]

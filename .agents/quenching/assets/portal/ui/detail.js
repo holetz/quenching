@@ -3,7 +3,8 @@
    POST /api/section, /api/discovery e /api/approve — com o cookie do portal e sem guardar token.
    Script próprio, carregado antes do ui.js: registra window.QUIViews.detailActions(spec, {h, api,
    base, sections}), que o ui.js chama ao fim do detalhe e que devolve o painel (ou null). A aprovação é só
-   do servidor: ele checa o gate `ready` e carimba `by=human`; a recusa lista o que falta.
+   do servidor: ele checa o gate `ready` e carimba `by=human`; a recusa lista o que falta. Ela vai com a
+   versão de cada seção mostrada: se o texto mudou, nada é carimbado, e o atual aparece com um botão próprio.
    O campo abre com o texto atual da seção e troca com ela; o que foi digitado e não gravado fica
    guardado por seção. A seção vai com a versão que a tela leu: se ela mudou, o servidor recusa, o texto digitado fica e
    o atual aparece com um botão próprio para gravar no lugar dele. */
@@ -46,8 +47,13 @@
       (cfg.headings || []).map((name) => h("option", { value: name }, name)));
     /* What this page read of each section, moved by the answers of its own writes. */
     const versions = {}, texts = {}; /* the text each version stands for */
+    /* What the person was shown, which is what they approve. Apart from `versions`: reading the
+       current text of a section does not let a draft of it be written over that text. */
+    const seen = {};
+    let title = spec.title;
     for (const s of ctx.sections || []) {
       versions[s.heading] = s.version;
+      if (s.state === "filled") seen[s.heading] = s.version;
       texts[s.heading] = trimmed(s.body);
     }
     const current = h("div", { class: "wr-current" });
@@ -80,7 +86,7 @@
       saveSection.disabled = heading.disabled = off;
       if (r.ok) { heading.dataset.saved = sent.heading; body.dataset.saved = typed; } /* ui.js may redraw again */
       else delete body.dataset.saved; /* a refused text is unsaved, even one an earlier write saved */
-      if (r.ok) { versions[name] = r.version; texts[name] = sent.body; shown = name; }
+      if (r.ok) { versions[name] = seen[name] = r.version; texts[name] = sent.body; shown = name; }
       if (r.code === "sp-section-changed") { showCurrent(r); return; }
       if (r.action === "unchanged") say("Nada mudou nesta seção, e nada foi gravado.");
       else say(r.ok ? "Seção gravada. Use Enviar para publicar." : refusal(r));
@@ -121,7 +127,9 @@
       const r = await request(base(), "discovery", { spec: id, text: sent });
       saveNote.disabled = off;
       /* Only from the version this page holds: one's own discovery never hides another person's. */
+      const known = r.ok && (seen[r.section] || versions[r.section]) === r.previous;
       if (r.ok && versions[r.section] === r.previous) follow(r);
+      if (known) seen[r.section] = r.version;
       if (r.ok && note.value === sent) note.value = ""; /* typed while the request ran: a new draft */
       say(r.ok ? "Descoberta registrada." : refusal(r));
     });
@@ -129,12 +137,32 @@
     const stage = spec.stage || "captured";
     const approve = APPROVABLE.includes(stage)
       ? h("button", { type: "button", class: "primary", disabled: off }, "Aprovar") : null;
-    if (approve) approve.addEventListener("click", async () => {
+    async function stamp() {
       approve.disabled = true; say("Aprovando…");
-      const r = await request(base(), "approve", { spec: id });
+      current.replaceChildren();
+      const r = await request(base(), "approve", { spec: id, title, versions: seen });
       approve.disabled = off;
+      if (r.code === "sp-approve-changed") { showChanged(r); return; }
       say(r.ok ? "Aprovada por você." : refusal(r));
-    });
+    }
+    if (approve) approve.addEventListener("click", stamp);
+
+    /* Approving it is a button of its own, below the text: a repeated click on "Aprovar" is refused again. */
+    function showChanged(r) {
+      const agree = h("button", { type: "button", class: "ghost" }, "Aprovar o texto atual");
+      agree.addEventListener("click", () => {
+        for (const c of r.changed) seen[c.section] = c.version;
+        title = r.title;
+        return stamp();
+      });
+      const renamed = r.title !== title;
+      current.replaceChildren(...(renamed ? [h("h4", {}, "Título atual"), h("pre", {}, r.title || "(sem título)")] : []),
+        ...r.changed.flatMap((c) => [h("h4", {}, "Texto atual de " + c.section),
+          h("pre", {}, c.current || "(a seção está vazia ou não existe mais)")]), agree);
+      say("Recusado: a spec mudou depois que esta tela a leu (" +
+        [...(renamed ? ["título"] : []), ...r.changed.map((c) => c.section)].join(", ") + "), e nada foi aprovado. O que você digitou e não gravou continua no campo. " +
+        "Leia o texto atual, abaixo, e use “Aprovar o texto atual” se concordar com ele.");
+    }
 
     return h("section", { class: "wr-act", "aria-label": "Ações da spec" },
       h("h3", {}, "Ações"),

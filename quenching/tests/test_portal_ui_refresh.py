@@ -421,6 +421,62 @@ class AutomaticRefresh(unittest.TestCase):
             assert.equal(sent().version, "d2");
         """)
 
+    APPROVE = READ + """
+        const asks = () => calls.filter((c) => c.route === "approve").map((c) => c.body);
+        const approve = () => button("Aprovar").fire("click");
+        const AGREE = "Aprovar o texto atual";
+        const changed = (title, ...rows) => ({ ok: false, code: "sp-approve-changed", title,
+          changed: rows.map(([section, version, current]) => ({ section, version, current })) });
+    """
+
+    def test_an_approval_sends_what_the_page_showed(self):
+        self.run_page(self.APPROVE + """
+            replies.approve = { ok: true };
+            await approve();
+            assert.deepEqual(asks(), [{ spec: "7", title: "Sete", versions: { Problem: "p1" } }]);
+            assert.match(main.textContent, /Aprovada por você/); assert.equal(button(AGREE), undefined);
+        """)
+
+    def test_a_refused_approval_shows_the_text_and_keeps_the_draft(self):
+        self.run_page(self.APPROVE + """
+            $("act-body").value = "meu";
+            replies.approve = changed("Sete, novo", ["Problem", "p2", "da outra pessoa"], ["Discoveries", "d1", "- achado"]);
+            await approve();
+            for (const text of [/nada foi aprovado/, /Sete, novo/, /da outra pessoa/, /- achado/]) assert.match(main.textContent, text);
+            assert.equal($("act-body").value, "meu");
+            await change(); await pass(60000);
+            assert.ok(button(AGREE), "the refresh keeps it while there is a draft");
+            await approve();
+            assert.deepEqual(asks()[1], asks()[0], "the same button is refused again");
+            replies.approve = changed("Sete, novo", ["Problem", "p3", "mais uma"]);
+            await button(AGREE).fire("click");
+            assert.deepEqual(asks()[2], { spec: "7", title: "Sete, novo", versions: { Problem: "p2", Discoveries: "d1" } });
+            assert.match(main.textContent, /mais uma/);
+            replies.approve = { ok: true };
+            await button(AGREE).fire("click");
+            assert.equal(asks()[3].versions.Problem, "p3"); assert.equal(button(AGREE), undefined);
+            assert.equal($("act-body").value, "meu");
+            replies.section = { ok: false, code: "sp-section-changed", section: "Problem", version: "p3", current: "mais uma" };
+            await save();
+            assert.equal(sent().version, "p1", "the draft still does not write over the text approved");
+        """)
+
+    def test_the_person_s_own_writes_count_as_shown(self):
+        self.run_page(self.APPROVE + """
+            replies.approve = { ok: true };
+            replies.section = answer("Problem", "p1", "p2");
+            $("act-body").value = "meu"; await save();
+            const note = (previous, version) => {
+              replies.discovery = { ...answer("Discoveries", previous, version), body: "- x" };
+              $("act-note").value = "x";
+              return button("Registrar descoberta").fire("click");
+            };
+            await note("absent", "d1"); await approve();
+            assert.deepEqual(asks()[0].versions, { Problem: "p2", Discoveries: "d1" });
+            await note("da outra pessoa", "d3"); await approve();
+            assert.equal(asks()[1].versions.Discoveries, "d1", "another person's line was never shown");
+        """)
+
     def test_the_moved_order_stays_until_it_is_saved(self):
         self.run_page("""
             const first = () => main.all().find((e) => e.tagName === "LI").textContent;

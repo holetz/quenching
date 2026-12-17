@@ -91,7 +91,7 @@ COOKIE_NAME = "qtoken"
 TTL_SECONDS = 5.0
 FETCH_REFRESH_S = 30.0  # the background fetch period; reads never wait on the remote
 MAX_BODY = 1_000_000
-REORDER_ATTEMPTS = 3
+CHECKED_ATTEMPTS = 3
 STAGE_ORDER = ["captured", "ready", "approved", "executing", "blocked", "review",
                "archived"]
 CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed")
@@ -872,27 +872,67 @@ class Portal:
         return _json(*deploy_payload(self.root, data, _STDIO_LOCK, stale))
 
     def _approve(self, data: dict):
-        """A human clicked: stamp `approved: {by: human}` through the CLI's own `record` verb.
-        The ready gate is checked first, exactly as `execute` does before it stamps."""
-        spec = str(data.get("spec", "")).strip()
+        """A human clicked: stamp `approved: {by: human}` through the CLI's own `record` verb, only
+        over the text the page showed (`versions`, `title`). The ready gate is checked too, exactly
+        as `execute` does before it stamps."""
+        spec, read, title = str(data.get("spec", "")).strip(), data.get("versions"), data.get("title")
         if not spec:
             return _error(400, "sp-portal-bad-input", "`spec` is required")
+        if read is None:
+            # A page opened before the update shows this text as it comes, so it is in its language.
+            return _error(409, "sp-approve-versions-missing",
+                          "esta tela foi aberta antes de o portal ser atualizado e não informa o "
+                          "texto que mostrou; nada foi aprovado",
+                          remedy="copie o que digitou e não gravou, recarregue a página, leia a "
+                                 "spec e aprove de novo")
+        if not isinstance(title, str) or not isinstance(read, dict) or not all(
+                isinstance(v, str) for v in read.values()):
+            return _error(400, "sp-portal-bad-input",
+                          "`versions` maps each section the page showed to its version, and `title` "
+                          "is a string")
         backend, err = open_backend(self.root)
         if err:
             return _json(_status_for(err), {"ok": False, **{k: v for k, v in err.items()
                                                             if k != "exit"}})
-        info, rerr = backend.read_spec(spec)
-        if rerr:
-            return _json(_status_for(rerr), {"ok": False, **{k: v for k, v in rerr.items()
-                                                             if k != "exit"}})
-        if info["phase"] == "plans":
-            ready = ready_report(info)
-            if not ready["ok"]:
-                return _error(422, "sp-portal-not-ready",
-                              "the ready gate is not met; fill the missing sections first",
-                              missing=ready["missing"], malformed=ready["malformed"])
-        return self._verb(cmd_record, {"spec": spec, "name": "approved",
-                                       "set": [f"date={today()}", "by=human"]})
+        self._relist(backend)
+        for attempts_left in reversed(range(CHECKED_ATTEMPTS)):
+            self._signature(backend)  # drops the backend's tip memo: a write made outside is seen
+            answer = self._verb(cmd_record, {
+                "spec": spec, "name": "approved", "set": [f"date={today()}", "by=human"],
+                "guard": lambda info: self._unapprovable(info, read, title)})
+            # Another process wrote the document after the check: judge again what it changed.
+            if (isinstance(answer, dict) or not attempts_left
+                    or "expectedBlob" not in json.loads(answer[2])):
+                return answer
+
+    def _unapprovable(self, info: dict, read: dict, title: str) -> dict | None:
+        """Why this document cannot be approved by who read `read` and `title`: they say something
+        else now, or the ready gate is not met. A section the page did not show is absent from
+        `read`, and counts only once it has text."""
+        changed = []
+        for heading in canonical_headings():
+            filled = section_state(info["sections"], heading) == "filled"
+            version = section_version(info["sections"], heading, self.root)
+            if read.get(heading, "") not in ((version,) if filled else (version, "")):
+                body = info["sections"][heading]["body"] if filled else ""
+                changed.append({"section": heading, "version": version if filled else "",
+                                "current": section_text(heading, body)})
+        current = str(info["frontmatter"].get("title") or "")
+        if changed or current != title:
+            return {"code": "sp-approve-changed", "changed": changed, "title": current,
+                    "message": "the text changed after the page read it; nothing was approved"}
+        ready = ready_report(info)
+        if info["phase"] == "plans" and not ready["ok"]:
+            return {"code": "sp-portal-not-ready", "missing": ready["missing"],
+                    "malformed": ready["malformed"],
+                    "message": "the ready gate is not met; fill the missing sections first"}
+        return None
+
+    @staticmethod
+    def _relist(backend) -> None:
+        """GitHub and Azure Boards answer reads from a listing in memory: read it once more."""
+        if getattr(backend, "write_specs", None) is None:
+            backend.relist()
 
     def _reorder(self, data: dict):
         """Write `priority.level` 1..N for the ids in `order`: ONE commit through the backend's
@@ -919,9 +959,8 @@ class Portal:
         if err:
             return _json(_status_for(err), {"ok": False, **{k: v for k, v in err.items()
                                                             if k != "exit"}})
-        if getattr(backend, "write_specs", None) is None:
-            backend.relist()  # GitHub and Azure Boards answer reads from a listing in memory
-        for attempts_left in reversed(range(REORDER_ATTEMPTS)):
+        self._relist(backend)
+        for attempts_left in reversed(range(CHECKED_ATTEMPTS)):
             self._signature(backend)  # drops the backend's tip memo: a write made outside is seen
             items = self._reordered(backend, order, read)
             if isinstance(items, tuple):
