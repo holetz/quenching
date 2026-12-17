@@ -583,10 +583,11 @@ def rehearse(plan: Plan, places: dict[str, str], gone: set[str],
 
 def preread(plan: Plan, gone: set[str], grouping: bool, writes: Writes) -> None:
     """Read every file the run rewrites while nothing has moved: one that cannot be read is named
-    and left alone."""
+    and left alone. A destination is not read: what it will hold is at the source."""
+    filled = {op["to"] for op in plan.ops if op["op"] == "move"}
     moved = {op["from"] for op in plan.ops if op["op"] == "move" and op["to"].endswith(".md")}
     cited = (SKILLS.as_posix() + "/", (AGENTS / "references").as_posix() + "/")
-    for rel in sorted(plan.tracked - gone):
+    for rel in sorted(plan.tracked - gone - filled):
         if rel in moved or (grouping and rel.endswith(".md")
                             and (rel.startswith(cited) or rel == "AGENTS.md")):
             writes.read(rel)

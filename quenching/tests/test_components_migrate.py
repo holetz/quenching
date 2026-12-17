@@ -866,6 +866,33 @@ class Migrate(unittest.TestCase):
                     self.assertEqual((0, ["AGENTS.md"]), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))
                 self.assertEqual(["S AGENTS.md", "S other.md", "h third.md"], marked())
 
+    def test_a_destination_deleted_on_disk_gets_the_source_rewritten(self):
+        for router, names in (([], "/bi-alfa"), (["--router", "bi"], "/bi alfa")):
+            for link in (False, True):
+                with self.subTest(router=router, link=link):
+                    self.setUp()
+                    self.write("CLAUDE.md", self.CITED + "Run /bi:alfa.\n")
+                    if link:
+                        (self.repo / "AGENTS.md").symlink_to("CLAUDE.md")
+                    else:
+                        self.write("AGENTS.md", "# Old\n")
+                    self.add_family()
+                    (self.repo / "AGENTS.md").unlink()
+                    code, payload = self.run_cli("--write", *router)
+                    self.assertEqual((0, None, []), (code, payload.get("unwritten"), payload["unstaged"]))
+                    self.assertEqual(f"{self.MOVED}Run {names}.\n", (self.finish() / "AGENTS.md").read_text())
+
+    def test_a_tracked_destination_of_any_other_move_missing_on_disk_is_refused(self):
+        for rel, router in ((".agents/skills/bi/references/alfa.md", ["--router", "bi"]),
+                            (self.SKILL, []), (".agents/references/bundle/rules.md", [])):
+            with self.subTest(rel):
+                self.setUp()
+                self.add_family()
+                self.write(rel, "old\n")
+                self.commit()
+                (self.repo / rel).unlink()
+                self.assertIn(rel, json.dumps(self.refuses(*router)))
+
     def test_a_marked_pointer_without_an_edit_is_removed(self):
         for flags in self.MARKS:
             with self.subTest(flags):
