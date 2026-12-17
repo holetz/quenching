@@ -160,7 +160,8 @@ The read payloads the page consumes are fixed field by field:
   nothing, when the stored section is another; the refusal carries `section`, `current` (the stored
   text) and its `version`. The check runs on the read the write itself splices into, so the store's
   compare-and-swap covers a change made after it. Another section's change never refuses, and a text
-  equal to the stored one passes. The answers of `/api/section` and `/api/discovery` carry `section`,
+  equal to the stored one passes and is not written: the answer says `action: "unchanged"` and no byte
+  of the spec moves. The answers of `/api/section` and `/api/discovery` carry `section`, `body` (the text left),
   `previous` and `version`, so one page's successive writes follow one another. A body with no
   `version` is written unchecked; one that is not a string, or beside a comma-separated `heading`, is
   `400 sp-portal-bad-input`. `cq specs section --write` takes no version.
@@ -379,10 +380,16 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
 - **Detail actions (M7).** `ui/detail.js` registers `detailActions(spec, {h, api, base})`, which `ui.js`
   calls at the end of the detail and appends: a section write (`POST /api/section`), a discovery
   (`POST /api/discovery`) and, for a `captured` or `ready` spec, "Aprovar" (`POST /api/approve`). The
+  field opens with the stored text of the chosen section, empty when the section does not exist, and
+  changes with the choice. Unsaved text is kept per section until the page is left: the section list
+  marks it "(não gravado)", and it holds the automatic redraw even when its section is not the one
+  in the field. A form that replaces stored text always shows that text first. The
   section goes with the version the page read (§Routes, the section version). On `sp-section-changed`
   the typed text stays, the stored one is shown below it, and only the button "Gravar no lugar do
   atual" writes over it: "Gravar seção" keeps sending the version first read, so a repeated click is
-  refused again. A discovery moves the page's version only when its `previous` is the one held. The
+  refused again. A discovery moves the page's version only when its `previous` is the one held and its
+  `body` continues the text held, and then its line enters the field or the draft too, so saving
+  Discoveries afterwards keeps it. The
   script never says who approved: the server checks the `ready` gate (`sp-portal-not-ready` lists what is
   missing) and stamps `by=human`.
 - **Sessões and Chat (M7).** `ui/sessions.js` registers `sessions` (`#/sessions`, `GET /api/sessions`)
