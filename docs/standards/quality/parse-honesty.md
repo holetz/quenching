@@ -117,7 +117,7 @@ prints, because git translates it, nor on git's version number:
   read is never taken for "there is none".
 - **An older form that cannot represent the value refuses.** `git worktree list --porcelain` without
   `-z` prints a path raw, so a folder name with a line break reads as another folder. The reader
-  (`quenching/assets/bin/quenching/git/worktree_list.py`) proves that no registered path carries one
+  (`quenching/assets/bin/quenching/common/worktree_list.py`) proves that no registered path carries one
   before it trusts the list.
 - **A missing remote ref is proved by `git ls-remote --exit-code`**: exit 2 means the remote answered
   without it. Any other failure (network, credentials, permission) stays an error. It is asked only

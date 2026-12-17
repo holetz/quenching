@@ -178,6 +178,9 @@ def quote_path(path: str) -> str:
         for b in path.encode("utf-8", "surrogateescape")) + '"'
 
 
+SAFE = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+        "-c", "log.showSignature=false")
+
 _QUOTED = re.compile(rb"\\([0-7]{3}|.)", re.S)
 _UNESCAPES = {letter.encode(): bytes([code]) for code, letter in _ESCAPES.items()}
 

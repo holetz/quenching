@@ -155,7 +155,7 @@ class SlotsOnAnOldGit(Portability):
         self.git(self.main, "worktree", "lock", "--reason", "linha 1\nlinha \"2\" · é", path)
         code, out = self.cq("worktree", "slots")
         self.assertEqual((code, [o["path"] for o in out["others"]]), (0, [path]), out)
-        from quenching.git.worktree_list import worktree_list
+        from quenching.common.worktree_list import worktree_list
         self.assertEqual(worktree_list(self.main)[1]["locked"], "linha 1\nlinha \"2\" · é")
 
 

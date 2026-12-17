@@ -13,7 +13,7 @@ import os
 import re
 
 from quenching.common.config import GitFlowRefusal
-from quenching.common.git import _git_run, unquote_path
+from quenching.common.git import SAFE, _git_run, unquote_path
 from quenching.common.output import REFUSAL
 from quenching.common.paths import native_path
 
@@ -26,10 +26,10 @@ def _refusal(message: str) -> GitFlowRefusal:
                            "message": f"{message}; nothing was changed"})
 
 
-def _broken_path(cwd: str, safe: tuple[str, ...]) -> str | None:
+def _broken_path(cwd: str) -> str | None:
     """The first registered path that carries a line break, from the files git keeps; raises when
     they do not read."""
-    code, out, err = _git_run(cwd, *safe, "rev-parse", "--path-format=absolute",
+    code, out, err = _git_run(cwd, *SAFE, "rev-parse", "--path-format=absolute",
                               "--git-common-dir", raw=True)
     if code != 0:
         raise _refusal(f"git could not name its common directory: {err.strip() or code}")
@@ -95,8 +95,6 @@ def worktree_list(cwd: str) -> list[dict]:
     """`{path, head, branch, detached, locked, prunable}` of every registered worktree, the primary
     first; `branch` is None when detached, `locked` is the reason (`""` for none given) or None.
     Raises `GitFlowRefusal` when git does not answer or the answer names no path for certain."""
-    from quenching.git.audit import SAFE   # deferred: `audit` reads this list too
-
     argv = (*SAFE, "worktree", "list", "--porcelain")
     code, out, err = _git_run(cwd, *argv, "-z", raw=True)
     plain = code != 0 and code not in _NO_ANSWER
@@ -107,7 +105,7 @@ def worktree_list(cwd: str) -> list[dict]:
     end = "\n" if plain else "\0"
     records = [record.split(end) for record in out.split(end * 2) if record]
     if plain:
-        broken = _broken_path(cwd, SAFE)
+        broken = _broken_path(cwd)
         if broken is not None:
             raise _refusal(f"the worktree path {broken!r} has a line break, which this git cannot "
                            "list apart from another path: rename the folder with `git worktree "

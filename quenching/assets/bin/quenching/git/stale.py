@@ -19,7 +19,7 @@ from quenching.git.audit import _reflog
 from quenching.git.base import branch_flow
 from quenching.git.ignored import classify, declared_regenerable, ignored_entries
 from quenching.git.slots import harness_kind, has_own_work, is_outside_pool, migrate_hint
-from quenching.git.worktree_list import worktree_list
+from quenching.common.worktree_list import worktree_list
 from quenching.session.worktrees import worktree_branch as _worktree_branch
 from quenching.session.worktrees import worktree_gitdir as _worktree_gitdir
 

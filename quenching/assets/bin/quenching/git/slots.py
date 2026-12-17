@@ -32,7 +32,7 @@ from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)
 from quenching.git.push import remote_probe
-from quenching.git.worktree_list import worktree_list
+from quenching.common.worktree_list import worktree_list
 
 _NETWORK_REFUSALS = ("git-worktree-fetch-failed", "git-worktree-remote-unreadable")
 DEFAULTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30}

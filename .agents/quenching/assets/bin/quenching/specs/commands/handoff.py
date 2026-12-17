@@ -29,7 +29,6 @@ from pathlib import Path
 from quenching.common.config import GitFlowRefusal
 from quenching.common.git import _git_run, status_lines
 from quenching.common.io import write_text
-from quenching.git.worktree_list import worktree_list
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.find import find_match
@@ -110,6 +109,7 @@ def inflight(root: str) -> dict:
         ahead = int(count[0]) if count and count[0].isdigit() else 0
     stashes = len(_git(root, "stash", "list") or [])
     here = str(Path(root).resolve())
+    from quenching.common.worktree_list import worktree_list   # deferred: every `cq specs` loads this
     try:
         trees = [tree["path"] for tree in worktree_list(root)]
     except GitFlowRefusal:

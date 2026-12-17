@@ -25,7 +25,7 @@ from quenching.common.links import (_ignore_warning, _is_link, _link_path, _make
                                  _materialise, _remove_link, _store_names)
 from quenching.git.push import remote_probe
 from quenching.git.pull import _Quiet, _spec_vs_head
-from quenching.git.worktree_list import worktree_list
+from quenching.common.worktree_list import worktree_list
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.config import find_repo_root
 
