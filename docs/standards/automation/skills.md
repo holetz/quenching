@@ -348,8 +348,10 @@ existing family whose reference exists, and rewrite `/<family>-<flow>` to `/<fam
 target's own files. A family not named is not touched, and align offers it again next pass.
 
 **Links survive the move.** In the same write, every relative Markdown link that worked before still
-works: in the files that moved, and in any tracked `.md` that pointed at one. A link inside code, or
-one whose target was already missing, stays as written. Without `--router` no link is recomputed.
+works, also when the family comes straight from `.claude/`: in the files that moved, and in any
+tracked `.md` that pointed at one. A link inside code, or one whose target was already missing or is
+deleted by the run, stays as written. A file that already had an unstaged edit is rewritten but left
+out of the index, and the output names it in `unstaged`. Without `--router` no link is recomputed.
 
 **What is never grouped.** Whatever `.agents/.quenching-deploy.json` lists, and any name with the
 `quenching-` prefix, which belongs to the installed modules: the migrate reports it as a conflict and

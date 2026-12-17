@@ -151,7 +151,7 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         self.assertIn("catalog-publication-check.py", build)
         self.assertIn("catalog route", build)
         self.assertIn("not-applicable", build)
-        self.assertIn("reference/catalog/index.md", build)
+        self.assertIn("project/catalog/index.md", build)
         self.assertIn("--glossary-term", build)
 
     def test_build_checks_all_generated_paths_for_tracking(self):

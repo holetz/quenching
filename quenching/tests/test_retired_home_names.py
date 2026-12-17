@@ -22,9 +22,13 @@ KEPT = {
     "references/specs-execute/execution-delegation.md": (1, "the roots `specs estimate` tests"),
     "skills/quenching-components/references/components-command-eval/evaluation.md":
         (3, "command and eval paths, not a bundle folder"),
-    "skills/quenching-knowledge/references/documentation-build.md":
-        (1, "the path `catalog-publication-check.py` reads"),
 }
+
+REMEDY = """
+A shipped text gained or lost `knowledge/`, `reference/` or `explanation/`. Where it means the
+bundle or one of its homes, write the current name: `/docs/`, `concepts/`, `external/` (or
+`project/` on the site), `documentation/`. Where the old name is meant, update the file's count and
+its reason in `KEPT`, in this test."""
 
 
 class RetiredHomeNames(unittest.TestCase):
@@ -38,7 +42,7 @@ class RetiredHomeNames(unittest.TestCase):
                 count = len(FOLDER.findall(text))
                 if count:
                     found[path.relative_to(SURFACE).as_posix()] = count
-        self.assertEqual({name: count for name, (count, _) in KEPT.items()}, dict(found))
+        self.assertEqual({name: count for name, (count, _) in KEPT.items()}, dict(found), REMEDY)
 
     def test_the_exact_lookup_of_the_import_searches_the_bundle(self) -> None:
         text = (REFERENCES / "knowledge-import/sources.md").read_text(encoding="utf-8")

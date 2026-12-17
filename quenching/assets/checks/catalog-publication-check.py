@@ -11,7 +11,7 @@ REQUIRED = ("id", "layer", "schema", "lineage")
 
 
 def check(root: Path) -> list[str]:
-    index = root / "reference" / "catalog" / "index.md"
+    index = root / "project" / "catalog" / "index.md"
     errors: list[str] = []
     if not index.is_file():
         return [f"site-catalog-index-missing: {index}"]
