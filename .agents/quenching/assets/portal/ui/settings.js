@@ -43,7 +43,7 @@
     }
     const box = h("div", { class: "cfg-preview", role: "status" });
     const confirm = h("button", { type: "button", class: "primary", disabled: true }, "Confirmar e gravar");
-    let pending = null;
+    let pending = null, shown = "";
     const body = (action) => {
       const value = row.type === "boolean" ? typed(row, "", input.checked) : typed(row, input.value, false);
       return action === "unset" ? { key: row.key, layer: layer.value, action } : { key: row.key, layer: layer.value, action, value };
@@ -53,7 +53,7 @@
       const r = await request(base(), body(action));
       if (!r.ok) { box.textContent = "Recusado: " + (r.message || r.code) + (r.remedy ? " — " + r.remedy : ""); return; }
       if (!r.changed) { box.textContent = "Nada a mudar nesta camada."; return; }
-      pending = body(action);
+      pending = body(action); shown = input.value;
       box.textContent = `${r.action === "unset" ? "Remover" : "Gravar"} ${r.key} em ${r.path}: ${fmt(r.previous)} → ${r.action === "unset" ? "valor da camada abaixo" : fmt(r.value)}. Nada foi escrito ainda.`;
       confirm.disabled = false;
     }
@@ -63,6 +63,7 @@
       const r = await request(base(), { ...pending, confirm: true });
       pending = null;
       if (!r.ok) { box.textContent = "Recusado: " + (r.message || r.code) + (r.remedy ? " — " + r.remedy : ""); return; }
+      input.dataset.sent = shown; /* ui.js: leaving loses nothing */
       box.textContent = `Gravado em ${r.path}. Confira o diff no git antes de commitar.`;
       notice.textContent = `${r.key} atualizada; recarregue a página para ver o valor em vigor.`;
     });

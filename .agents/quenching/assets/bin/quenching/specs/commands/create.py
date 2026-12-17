@@ -23,6 +23,7 @@ from quenching.specs.parse.fields import (scalar_break, set_frontmatter_record,
                                           yaml_title_scalar)
 from quenching.specs.parse.sections import section_state
 from quenching.specs.parse.tasks import malformed_tasks_error
+from quenching.specs.parse.text import section_text
 from quenching.specs.schema import (DEFAULT_VERIFICATION, canonical_headings, capture_form,
                                     load_schema, section_guidance)
 
@@ -188,7 +189,7 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         # section's write invalidates the next one's line offsets.
         cur = derive_info({"phase": "plans"}, body)
         for heading, section_body in blocks:
-            block = (f"## {heading}\n\n{section_body.strip()}\n"
+            block = (f"## {heading}\n\n{section_text(heading, section_body)}\n"
                      if section_body.strip() else section_guidance(heading))
             body, _ = upsert_section(cur, heading, block)
             cur = derive_info({"phase": "plans"}, body)
@@ -212,7 +213,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         item = backend.read_card(args.card)
         cur = derive_info({"phase": "plans"}, body)
         if item["body"].strip() and section_state(cur["sections"], "Problem") != "filled":
-            body, _ = upsert_section(cur, "Problem", f"## Problem\n\n{item['body'].strip()}\n")
+            body, _ = upsert_section(
+                cur, "Problem", f"## Problem\n\n{section_text('Problem', item['body'])}\n")
         if malformed := malformed_tasks_error({"text": body}, "nothing was written"):
             malformed["message"] += ("; or send your own `## Problem` on stdin, which replaces "
                                      "the text of the adopted item")

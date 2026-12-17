@@ -114,13 +114,14 @@
     }
     const form = h("form", { class: "wr-form", on: { submit: async (ev) => {
       ev.preventDefault();
-      const text = question.value.trim();
+      const asked = question.value, text = asked.trim();
       if (!text) return;
       const body = { question: text };
       if (st.worktree) body.worktree = st.worktree;
       send.disabled = true;
       const r = await request(base(), "chat", body);
       if (!r.ok) { st.error = r.message || r.code; st.job = null; paint(); send.disabled = false; return; }
+      question.dataset.sent = asked; /* ui.js: leaving loses nothing */
       Object.assign(st, { job: r.job, status: "running", events: [], next: 0, cost: null, error: "" });
       paint();
       poll(r.job);

@@ -22,7 +22,7 @@ NODE = shutil.which("node")
 
 HARNESS = r"""
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
-const [dir, body, hash, stream] = process.argv.slice(1);
+const [dir, body, hash, stream, before] = process.argv.slice(1);
 
 class El {
   constructor(tag) { this.tagName = tag.toUpperCase(); this.attrs = {}; this.kids = []; this.parent = null;
@@ -114,19 +114,25 @@ class EventSource {
   addEventListener(ev, fn) { this.on[ev] = fn; }
   emit(ev, data) { this.on[ev]({ data: JSON.stringify(data || {}) }); return settle(); }
 }
-const location = { hash, search: "", href: "http://127.0.0.1/" };
-const win = { on: {}, addEventListener(ev, fn) { this.on[ev] = fn; }, dispatchEvent() {},
+const location = { hash, search: "", get href() { return "http://127.0.0.1/" + this.hash; } };
+const history = { replaceState: (data, title, url) => { location.hash = new URL(url).hash; } };
+/* The human at the confirmation: `asked` keeps each question, `stay` is the answer "do not leave". */
+const asked = []; let stay = false;
+class CustomEvent {}
+const win = { on: {}, confirm: (text) => { asked.push(text); return !stay; }, addEventListener(ev, fn) { this.on[ev] = fn; }, dispatchEvent() {},
   QMarkdown: { render: () => new El("div") }, QVList: { mount() {} } };
-const ctx = vm.createContext({ window: win, document, location, fetch, URLSearchParams, URL, console,
+const ctx = vm.createContext({ window: win, document, location, history, CustomEvent, fetch, URLSearchParams, URL, console,
   setTimeout: later(false), setInterval: later(true), clearTimeout: clear, clearInterval: clear,
   ...(stream === "sse" ? { EventSource } : {}) });
-for (const f of ["write.js", "detail.js", "ui.js"]) vm.runInContext(fs.readFileSync(dir + "/" + f, "utf8"), ctx);
+eval(before);
+for (const f of ["write.js", "detail.js", "sessions.js", "settings.js", "ui.js"]) vm.runInContext(fs.readFileSync(dir + "/" + f, "utf8"), ctx);
 
 const $ = (id) => document.getElementById(id);
 const button = (text) => main.all().find((e) => e.tagName === "BUTTON" && e.textContent === text);
 const reads = () => calls.filter((c) => c.route === "specs").length;
 const change = () => es.emit("change", {});
 const go = (to) => { location.hash = to; win.on.hashchange(); return settle(); };
+const unload = () => { const ev = { asks: false, preventDefault() { this.asks = true; } }; win.on.beforeunload(ev); return ev.asks; };
 const submit = () => main.all().find((e) => e.tagName === "FORM").fire("submit");
 (async () => { await settle(); await eval("(async () => {" + body + "})()"); })()
   .then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
@@ -135,8 +141,8 @@ const submit = () => main.all().find((e) => e.tagName === "FORM").fire("submit")
 
 @unittest.skipUnless(NODE, "node is not installed")
 class AutomaticRefresh(unittest.TestCase):
-    def run_page(self, body, page="#/capture", stream="sse"):
-        done = subprocess.run([NODE, "-e", HARNESS, str(UI), body, page, stream],
+    def run_page(self, body, page="#/capture", stream="sse", before=""):
+        done = subprocess.run([NODE, "-e", HARNESS, str(UI), body, page, stream, before],
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -432,6 +438,7 @@ class AutomaticRefresh(unittest.TestCase):
             await change(); await go("#/reorder");
             assert.equal($("cap-title"), null); assert.equal($("held"), null);
             assert.ok(button("Salvar ordem"));
+            assert.equal(asked.length, 1);
         """)
 
     def test_the_timer_stops_when_the_stream_returns_after_one_read(self):
@@ -453,6 +460,109 @@ class AutomaticRefresh(unittest.TestCase):
             const n = reads();
             await es.emit("hello"); await pass(120000);
             assert.equal(reads(), n);
+        """)
+
+    def test_a_change_made_before_the_stream_started_is_read_once(self):
+        self.run_page("""
+            const n = reads();
+            await es.emit("hello", { projects: { one: ["a", null], other: ["z", null] } });
+            assert.equal(reads(), n, "the same signature");
+            replies.specs.signature = ["b", null];
+            await es.emit("hello", { projects: { one: ["b", null] } });
+            assert.equal(reads(), n + 1, "the signature moved");
+            await es.emit("hello", { projects: { one: ["b", null] } });
+            await es.emit("hello", { projects: { one: null } });
+            assert.equal(reads(), n + 1);
+        """, before="""
+            replies.projects = { projects: [{ name: "one", prefix: "/p/one" }], recent: [] };
+            replies.specs.signature = ["a", null];
+        """)
+
+    def test_staying_keeps_the_screen_the_text_and_the_address(self):
+        self.run_page("""
+            const field = $("cap-problem");
+            field.value = "P"; stay = true;
+            await go("#/reorder");
+            assert.equal($("cap-problem"), field); assert.equal(field.value, "P");
+            assert.equal(location.hash, "#/capture");
+            assert.equal(win.QUI.switchProject("two"), false);
+            assert.equal($("cap-problem"), field); assert.equal(win.QUI.current(), "one");
+            assert.equal(asked.length, 2); assert.ok(unload());
+            stay = false;
+            assert.equal(win.QUI.switchProject("two"), true); await settle();
+            assert.equal($("cap-problem"), null); assert.equal(location.hash, "#/board");
+            assert.equal(asked.length, 3); assert.ok(!unload());
+            await go("#/capture"); await go("#/reorder");
+            assert.equal(asked.length, 3);
+        """, before="""
+            replies.projects = { projects: ["one", "two"].map((name) => ({ name, prefix: "/p/" + name })), recent: [] };
+        """)
+
+    def test_leaving_without_a_draft_asks_nothing(self):
+        for name, act in (
+                ("untouched", ""), ("focused", '$("cap-title").focus();'),
+                ("a choice", '$("cap-size").value = "low";'),
+                ("erased", '$("cap-title").value = "T"; $("cap-title").value = "";'),
+                ("saved", '$("cap-title").value = "T"; $("cap-problem").value = "P"; await submit();')):
+            with self.subTest(name):
+                self.run_page("%s assert.ok(!unload()); await go('#/reorder'); "
+                              "assert.equal(asked.length, 0); assert.ok(button('Salvar ordem'));" % act)
+
+    def test_a_refused_text_still_asks(self):
+        self.run_page("""
+            replies.capture = { ok: false, code: "x", message: "m" };
+            $("cap-title").value = "T"; $("cap-problem").value = "P"; await submit();
+            assert.ok(unload());
+        """)
+
+    def test_the_detail_asks_for_the_field_the_hidden_draft_and_the_discovery(self):
+        self.run_page("""
+            assert.ok(!unload());
+            $("act-heading").value = "Proposal"; await $("act-heading").fire("change");
+            assert.ok(!unload(), "only another section chosen");
+            $("act-body").value = "B"; assert.ok(unload());
+            $("act-heading").value = "Problem"; await $("act-heading").fire("change");
+            assert.ok(unload(), "the draft out of sight");
+            $("act-heading").value = "Proposal"; await $("act-heading").fire("change");
+            await button("Gravar seção").fire("click");
+            assert.ok(!unload(), "saved");
+            $("act-note").value = "N"; assert.ok(unload());
+            await button("Registrar descoberta").fire("click");
+            assert.ok(!unload());
+            await go("#/board"); assert.equal(asked.length, 0);
+        """, page="#/spec/7")
+
+    def test_a_moved_order_asks_until_it_is_saved(self):
+        self.run_page("""
+            assert.ok(!unload());
+            await main.all().find((e) => e.attrs["aria-label"] === "Descer #7").fire("click");
+            assert.ok(unload());
+            await button("Salvar ordem").fire("click");
+            assert.ok(!unload());
+        """, page="#/reorder")
+
+    def test_a_sent_question_and_a_written_setting_do_not_ask(self):
+        self.run_page("""
+            $("chat-question").value = " Q "; assert.ok(unload());
+            await submit();
+            assert.ok(!unload());
+            $("chat-question").value = "Another"; assert.ok(unload());
+        """, page="#/chat", before="""
+            replies.config.chat = true; replies.chat = { ok: true, job: "j" };
+            replies["chat/j?after=0"] = { ok: true, events: [], next: 0, status: "done" };
+        """)
+        self.run_page("""
+            const field = main.all().find((e) => e.attrs["aria-label"] === "Valor");
+            main.all().find((e) => e.attrs.type === "search").value = "k"; assert.ok(!unload());
+            field.value = "new"; assert.ok(unload());
+            await button("Ver prévia").fire("click"); assert.ok(unload(), "only previewed");
+            await button("Confirmar e gravar").fire("click");
+            assert.ok(!unload());
+        """, page="#/settings", before="""
+            const copy = { en: { title: "K", summary: "S" } };
+            replies.settings = { ok: true, changed: true, key: "k", path: "p", previous: "", value: "new",
+              categories: [{ id: "c", title: { en: "C" } }], values: {},
+              keys: [{ key: "k", category: "c", type: "string", scope: "project", editable: true, copy }] };
         """)
 
 
