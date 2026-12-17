@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Deterministic structural checks for a built Zensical site."""
+"""Deterministic structural checks for a built Zensical site.
+
+A site published below the host root (`https://host/shop/`) carries that path in its absolute
+links. It is read from the site's own `sitemap.xml`, never from the configuration; when the
+sitemap does not prove one, absolute links resolve from the host root.
+"""
 
 from __future__ import annotations
 
 import argparse
 import html
+import posixpath
 import re
 import tempfile
 from os.path import normpath
+from collections.abc import Collection
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
 
 
@@ -76,6 +83,47 @@ def local_target(base: Path, raw: str, site_root: Path) -> tuple[Path | None, st
     # URL resolution is lexical, so a `../`-relative href must be normalized before it is
     # compared against the normalized page keys; an unnormalized path never matches them.
     return (Path(normpath(base / path)), parsed.fragment)
+
+
+def _published_path(site: Path, built: Collection[Path]) -> tuple[str, ...]:
+    """The decoded path segments the site is published under; empty at the host root.
+
+    The shortest one that leaves a built page in every sitemap URL. A sitemap that is missing,
+    unreadable or names a page this site does not have proves none: the host root stands.
+    """
+    try:
+        root = ElementTree.parse(site / "sitemap.xml").getroot()
+        urls = [urlsplit((node.text or "").strip()) for node in root.iter()
+                if node.tag.endswith("loc")]
+    except (OSError, ElementTree.ParseError, ValueError):
+        return ()
+    hosts = {(url.scheme, url.netloc) for url in urls}
+    if len(hosts) != 1 or not urls[0].netloc:
+        return ()
+    routes = {path.as_posix() for path in built}
+    routes |= {path.parent.as_posix() + "/" for path in built if path.name == "index.html"}
+    if Path("index.html") in built:
+        routes.add("")
+    paths = [unquote(url.path).removeprefix("/") for url in urls]
+    segments = paths[0].split("/")[:-1]
+    for depth in range(len(segments) + 1):
+        prefix = "".join(f"{segment}/" for segment in segments[:depth])
+        if all(path.startswith(prefix) and path[len(prefix):] in routes for path in paths):
+            return tuple(segments[:depth])
+    return ()
+
+
+def _from_site_root(raw: str, published: tuple[str, ...]) -> str | None:
+    """`raw` with the published path taken off; None when it points outside that path."""
+    parsed = urlsplit(raw)
+    if not published or parsed.scheme or not (parsed.netloc or parsed.path.startswith("/")):
+        return raw
+    path = posixpath.normpath("/" + parsed.path.lstrip("/"))
+    segments = path.split("/")[1:]
+    depth = len(published)
+    if parsed.netloc or tuple(map(unquote, segments[:depth])) != published:
+        return None
+    return parsed._replace(path="/" + "/".join(segments[depth:])).geturl()
 
 
 def _asset_reference(raw: str) -> bool:
@@ -174,11 +222,16 @@ def check(site: Path, *, local: bool = False,
           require_glossary: bool = False) -> list[Finding]:
     found: list[Finding] = []
     parsed_pages = pages(site)
+    published = _published_path(site, parsed_pages.keys())
     linked_pages: set[Path] = {Path("index.html")}
     for relative, page in parsed_pages.items():
         base = (site / relative).parent
         for asset in page.assets:
-            target, kind = local_target(base, asset, site)
+            resolved = _from_site_root(asset, published)
+            if resolved is None:
+                found.append(Finding("site-asset-missing", relative, asset))
+                continue
+            target, kind = local_target(base, resolved, site)
             if kind == "remote":
                 found.append(Finding("site-remote-resource", relative, asset))
             elif target and (not target.exists() or target.is_dir()):
@@ -188,12 +241,17 @@ def check(site: Path, *, local: bool = False,
             # anchor that is consumed by the theme, not by the page body.
             if link == "#__skip":
                 continue
-            target, kind = local_target(base, link, site)
+            resolved = _from_site_root(link, published)
+            if resolved is None:
+                code = "site-asset-missing" if _asset_reference(link) else "site-anchor-missing"
+                found.append(Finding(code, relative, link))
+                continue
+            target, kind = local_target(base, resolved, site)
             if kind == "remote":
                 continue
             if not target:
                 continue
-            if _asset_reference(link):
+            if _asset_reference(resolved):
                 if not target.exists():
                     found.append(Finding("site-asset-missing", relative, link))
                 continue
