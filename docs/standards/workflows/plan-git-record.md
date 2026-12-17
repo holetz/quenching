@@ -533,7 +533,7 @@ execution.
 A worktree slot held under a quenching lock is reported apart, as `kind: slot` in the `manifest`
 and with its evidence in `heldSlots`, never as `kind: worktree`. It is a `candidate` with reason
 `archived-holder` only with every piece of evidence in favour: the spec its lock names is in
-`archive` — or is not archived but its HEAD is no commit of that spec (subject `plan/<id>-…`), so
+`archive` — or is not archived but its HEAD is no commit of that spec (subject `<branch>: …`, or a semantic one with a task id, which names no spec and so counts as its own), so
 a parked spec with no work of its own, whose lock is older than 60 minutes and which has no live claim (the claims are always read from `origin`, the remote `specs next` reads, whatever `--remote` the cleanup got; claims that cannot be read, or a `lease.json` that is absent, corrupt or empty, keep it `preserved`, `claims-unreadable`; a repository with no remote reads its local claims), gives the slot back, with reason `parked-holder` instead of `archived-holder` — its HEAD is contained in the already fetched `<remote>/<base>`, its porcelain is clean,
 no ignored content sits outside the regenerable class (`.quenching/handoff/`
 excepted, because the release carries it to the main checkout), and `/proc` shows no process with
@@ -570,6 +570,9 @@ Before the first commit of a run, `/docs/standards/git/` is checked **once**. An
 governs verbatim; partial coverage splits (the target's docs for what they cover, the plugin
 defaults for the rest); an `authority: background` git standard still wins over the defaults. The
 report states which one governed.
+
+A declared semantic convention — branch `<type>/<id>-<handle>`, subject `<type>(<scope>): <text>` — is read
+as spec work by every tool and hook that reads the default (`quenching/assets/bin/quenching/common/workref.py`).
 
 With nothing declared, the plugin's defaults apply — branch `plan/<id>-<handle>`, one commit per task with
 the subject `plan/<id>-<handle>: <task-id> <task title>` throughout execution, an optional merge-time

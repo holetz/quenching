@@ -34,7 +34,7 @@ MIRROR_FLOOR = 1000
 MIRROR_SHARE = 0.8
 MIRROR_WINDOW = 60
 SKILL_KEY = "core/skill-guidance"
-# A spec runner is briefed with `Spec: <id>` and works on `plan/<id>-<handle>`.
+# A spec runner is briefed with `Spec: <id>` and works on the spec's branch.
 SPEC_SCAN = 60
 SPEC_RE = re.compile(r"(?:\bSpec:\s*#?|\bplan/)(\d+)\b")
 # Equivalent cost in input tokens: what a request weighs at the published 5-minute multipliers.
@@ -83,6 +83,7 @@ def _claude_spec(path: Path) -> str:
     """The spec a Claude Code transcript worked on: the branch it ran on, else its first prompt.
 
     A subagent transcript inherits its parent session's spec. Only the id is taken, never content."""
+    from quenching.common.workref import branch_spec
     try:
         with path.open(encoding="utf-8", errors="replace") as fh:
             for n, line in enumerate(fh):
@@ -94,7 +95,10 @@ def _claude_spec(path: Path) -> str:
                     continue
                 if not isinstance(rec, dict):
                     continue
-                found = SPEC_RE.search(str(rec.get("gitBranch") or ""))
+                branch = str(rec.get("gitBranch") or "")
+                if spec := branch_spec(branch):
+                    return spec
+                found = SPEC_RE.search(branch)
                 if found is None and rec.get("type") == "user":
                     msg = rec.get("message")
                     content = msg.get("content") if isinstance(msg, dict) else None

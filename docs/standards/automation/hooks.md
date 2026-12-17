@@ -139,8 +139,8 @@ runs the source body.
 It judges only where `shared.git.testRequired` is declared
 ([plugin-configuration.md](../workflows/plugin-configuration.md)); absent, nothing is judged. Then:
 
-- a commit is a task's when `HEAD` is a `plan/<id>-…` branch and the subject is that branch, a colon
-  and a task id (`1.2`); `record`, `conclude` and `merge` subjects, any other branch and a detached
+- a commit is a task's when `HEAD` is a `plan/<id>-…` or a semantic `<type>/<id>-…` branch and the
+  subject is that branch, or on the latter `<type>(<scope>)`, a colon and a task id (`1.2`); `record`, `conclude` and `merge` subjects, any other branch and a detached
   `HEAD` are not judged;
 - a staged set (`git diff --cached`) touching a `code` glob and no `tests` glob is warned about
   (`mode: warn`, the default, exit 0) or refused (`mode: block`, exit 1), the message naming the
@@ -352,7 +352,7 @@ process. The rules only save cost: the body still matches the command itself, so
 ignores `if` gets the same result, and the PowerShell tool, never measured, keeps the unfiltered
 handler. Shipped with `quenching-specs`: `spec-pointer` shares the
 `SessionStart` pair of `adopt-worktree` and, on `source: compact` only, reads `.git/HEAD` and answers
-a constant pointer to `cq specs status <id>` for a `plan/<id>-…` branch (`{}` elsewhere);
+a constant pointer to `cq specs status <id>` for a `plan/<id>-…` or semantic `<type>/<id>-…` branch (`{}` elsewhere);
 `report-check` runs on `SubagentStop` of the spec runner and verifier and, when the event carries
 `last_assistant_message`, blocks once asking to redo a report that lacks lines of the fixed format
 — without the field it answers `{}` and the check is not delivered.
@@ -456,7 +456,7 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 a body: `cq deploy` writes `rules.json` beside the dispatcher, in the payload's `assets/hooks/`
 (`version`, `constants`, `edits`, `git`, `generated`). `constants` holds what the bodies used to carry — the
 agents whose co-authorship is refused, their `noreply` domains, the opt-out variables, the `plan/`
-branch pattern, the subject length limit, the spec-store branch and the release opt-out variable;
+branch pattern, the work branch pattern (`workBranch`, the semantic commit types included), the subject length limit, the spec-store branch and the release opt-out variable;
 `git` holds the `shared.git` keys `subjectPatterns`, `branchPattern`, `protectBranches`,
 `integrationBranch`, `releaseBranch`, `worktreeGuard` and `testRequired`, resolved from the repository's configuration (the legacy
 `.claude/quenching.json` wins while it exists); `generated` is the surface `guard-edits` protects; `edits` carries what `guard-edits` refuses by

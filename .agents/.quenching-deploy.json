@@ -102,6 +102,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/workarea.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/workref.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/workspace.py": "source",
 
     ".agents/quenching/assets/bin/quenching/components/bench.py": "source",

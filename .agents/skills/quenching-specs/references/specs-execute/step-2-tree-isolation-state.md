@@ -20,7 +20,7 @@ git_read(verb="base")   # `base`, `flow`, `releaseBranch` — exit 2 is a declar
 
 ```bash
 git status --porcelain
-git branch --list "plan/<id>-<handle>"
+git branch --list "*/<id>-*"
 git branch --show-current
 git worktree list
 # and the hook probe of 2b, in this same turn
@@ -51,7 +51,7 @@ it and build without a reservation: the lease protects, and a remote that cannot
 blocks the build.
 
 **Then resolve the work ref, and check before offering.** The spec's work branch is the `branch`
-record's `work` when the `status` payload carries one, else `plan/<id>-<handle>` — the ref already listed.
+record's `work` when the `status` payload carries one, else the `<prefix>/<id>-…` ref already listed, whatever prefix `branchName` declares.
 A record naming something else costs one more `git branch --list "<work>"` to know whether it is
 alive. Two outcomes end the question here:
 

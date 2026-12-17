@@ -29,6 +29,7 @@ from quenching.common.git import _git_run
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.paths import native_path
 from quenching.common.identity import NONE, current_session
+from quenching.common.workref import is_own_subject
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)
@@ -813,10 +814,10 @@ def spec_phases(cwd: str, ids: list[str]) -> dict[str, str | None]:
 
 def _has_own_commit(path: str, spec: str) -> bool:
     """Whether the slot's HEAD is a commit of its holder spec: task commits carry the subject
-    `plan/<spec>-<handle>: …`. A slot cut and never worked sits on the base tip, which carries
-    none, so a parked holder gives its slot back. A subject that cannot be read counts as own."""
+    `<branch>: …`, or the semantic form, which names no spec and so always counts as own. A slot cut
+    and never worked sits on the base tip, which carries none, so a parked holder gives its slot back. A subject that cannot be read counts as own."""
     code, subject = _run(path, "log", "-1", "--format=%s", "HEAD")
-    return code != 0 or subject.strip().startswith(f"plan/{spec}-")
+    return code != 0 or is_own_subject(subject.strip(), spec)
 
 
 def _lock_is_recent(holder: dict) -> bool:
