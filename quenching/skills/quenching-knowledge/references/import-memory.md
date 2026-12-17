@@ -6,7 +6,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, Bash(python3:*), Ba
 
 **Input**: `$ARGUMENTS` (an optional subset or scope; omit to drain all project memory).
 
-Promotes the durable facts in **project memory** (`~/.claude/projects/<cwd>/memory/`) into the
+Promotes the durable facts in **project memory** (the folder step 1 resolves) into the
 canonical OKF `/docs/` bundle, then clears them from memory. Assumes the bundle already exists (run `/quenching-align knowledge` first if not). The memory-type → home routing
 and the deletion contract are in [knowledge-import-memory/memory-routing.md](.agents/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md)
 §Routing table — memory `type` → likely home (content overrides) §Deletion contract;
@@ -79,10 +79,8 @@ the home boundaries, `type` vocabulary, and molds are shared with
 - **Feed the glossary.** When a migrated memory introduces a repo-specific term, add its entry to
   `glossary.md` (the fixed A–Z lookup) as the tail of that memory's insert — the same
   step `/quenching-knowledge add`/`/quenching-knowledge learn` run — so the term is resolvable once the doc lands.
-- **One resolver, both platforms.** The memory directory is derived from the **native** working
-  directory in Python, never from `pwd` or shell string-munging (Windows Git Bash reports the MSYS
-  form `/c/Users/…`, whose encoding names no directory). Resolution is by data — exact match, then
-  nearest ancestor, then the candidate list — and **case-insensitive**.
+- **One resolver, every platform.** The memory directory comes from `components_read(verb="session_memory")`,
+  never from `pwd`, a hand-spelled folder name or a folder above the repository.
 
 Resolve `cq` per
 [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
@@ -91,50 +89,28 @@ Resolve `cq` per
 ## Workflow
 
 ### 1. Locate the memory dir
-The project's memory lives at `~/.claude/projects/<encoded-cwd>/memory/`, where `<encoded-cwd>` is
-the **native** absolute working directory with every `\`, `/`, `:` and `.` replaced by `-`
-(`c:\repos\app` → `c--repos-app`; `/home/me/repos/app` → `-home-me-repos-app`). Run the resolver
-below **as-is** on every platform:
-
-```bash
-python3 - <<'PY'
-import sys
-from pathlib import Path
-# the host replaces \ / : . with '-'. chr(92) IS the backslash, spelled this way so no
-# quoting layer can eat the escape; Path.cwd() reports the native path on every platform.
-PUNCT = set(chr(92) + "/:.")
-enc = lambda p: "".join("-" if c in PUNCT else c for c in str(p))
-cwd = Path.cwd().resolve()
-# .lower(): a Windows drive letter's case is not stable (c:\ vs C:\), the rest is exact.
-have = {d.name.lower(): d for d in (Path.home() / ".claude" / "projects").glob("*")
-        if (d / "memory").is_dir()}
-hit = None
-for p in (cwd, *cwd.parents):   # nearest first: a worktree or subdir falls back to its checkout
-    if enc(p).lower() in have:
-        hit = (have[enc(p).lower()], "exact" if p == cwd else "ancestor " + str(p))
-        break
-if hit is None:
-    print("NO MATCH for", enc(cwd))
-    for k in sorted(have):
-        print("  candidate:", have[k])
-    sys.exit(1)
-mem = hit[0] / "memory"
-files = sorted(f.name for f in mem.glob("*.md"))
-print("dir:", mem, "| matched:", hit[1], "| memories:", len(files))
-for f in files:
-    print("  ", f)
-PY
+```text
+components_read(verb="session_memory")   # root=<worktree> when the work is in one
 ```
 
-Use `py - <<'PY'` where `python3` is not on PATH (common on Windows). Branch on what it printed,
-never on a guess:
-- **`matched: exact`** — proceed.
-- **`matched: ancestor <path>`** — the cwd is a git **worktree** or a subdirectory; memory is keyed
-  to the main checkout, which is what the walk found. Confirm the path names this repo before any
-  deletion, since a parent directory could carry unrelated memory.
-- **`NO MATCH`** — pick the candidate whose de-encoded name is this repo, or ask. Never invent one.
-- **`memories: 0`** or no directory at all — report that and stop.
-**Done when:** the exact memory directory and its scope are resolved, or the run stops without
+The tool spells the folder name as Claude Code does and never looks above the current repository.
+Branch on the exit code, never on a guess:
+- **0** — `directory` is this repository's memory and `files` its content. `memories: 0` → report
+  that and stop.
+- **1 `se-memory-unconfirmed`** — the folder may hold another project's memory: two paths such as
+  `a_b` and `a-b` share one. Show the person `directory`, `of`, `ownSessions` and `foreignSessions`
+  and ask whether the folder is this repository's, before step 2. Without a yes, delete nothing there and
+  go to `other`, or stop when there is none. A cycle-authorized run asks too; with nobody to ask, report it and do the same.
+- **2 `se-no-memory`** — there is none: report that and stop. Never look for a folder by hand; a
+  path the person names is used as given.
+
+`other`, when present, is a second folder of the same directory that also holds memories. Treat it
+after the first: once step 5 finishes `directory`, run steps 2 to 5 again on `other.directory`, with
+its own plan. Its proof is its own: `other.code` `se-memory-unconfirmed` follows the exit 1 branch
+above even when the first folder was proven, and the same holds the other way round. A first folder
+left untouched does not skip the second.
+
+**Done when:** the exact memory directory, the `other` one when there is one, and their scope are resolved, or the run stops without
 deleting anything.
 
 ### 2. Take inventory (metadata-first)
@@ -206,6 +182,8 @@ if it ends empty.
 ## Invariants to never violate
 
 - Never delete a memory before its doc is written **and** passes the self-check.
+- Never delete from a folder step 1 reported `se-memory-unconfirmed`, `other` included, without the person confirming its path.
+- Never finish with `other` unmentioned: treat it, or report it as left.
 - Never delete a `user` memory or an unroutable fact without the user's explicit say-so.
 - Never fabricate a `resource` or `source`; never clobber a filled key on merge.
 - Never add frontmatter to an `index.md`; keep every touched index honest.

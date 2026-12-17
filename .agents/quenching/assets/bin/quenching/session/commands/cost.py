@@ -15,7 +15,7 @@ from pathlib import Path
 
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session.model import bare_agent
-from quenching.session.transcript import own_sessions, resolve_project_dir, resolve_transcript
+from quenching.session.transcript import own_sessions, resolve_project_dirs, resolve_transcript
 
 UNKNOWN = "unknown"
 
@@ -29,9 +29,11 @@ def subagents_dir(arg: str | None) -> tuple[Path | None, str]:
             return (sub if sub.is_dir() else p), "explicit directory"
     if not arg:
         cwd = Path.cwd().resolve()
-        project, _ = resolve_project_dir(cwd)
-        if project is not None:
-            live = sorted(f.stem for f in own_sessions(project, cwd) if (f.with_suffix("") / "subagents").is_dir())
+        dirs, _ = resolve_project_dirs(cwd)
+        if dirs:
+            found = {f.stem: f for f in own_sessions(
+                dirs, cwd, lambda f: (f.with_suffix("") / "subagents").is_dir())}
+            live = sorted(found)
             if len(live) > 1:
                 return None, ("several sessions have subagents here, pass the session id of the one to "
                               "cost: " + ", ".join(live))
@@ -40,7 +42,7 @@ def subagents_dir(arg: str | None) -> tuple[Path | None, str]:
                 if current is not None and current.stem != live[0]:
                     return None, (f"the most recent session {current.stem} has no subagents yet; "
                                   f"pass the session id to cost another one: {live[0]}")
-                return project / live[0] / "subagents", "the only session with subagents in the project dir"
+                return found[live[0]].with_suffix("") / "subagents", "the only session with subagents in the project dir"
     path, how = resolve_transcript(arg, Path.cwd().resolve())
     if path is None:
         return None, how
