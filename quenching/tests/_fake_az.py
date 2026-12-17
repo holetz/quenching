@@ -16,7 +16,7 @@ Not named `test*.py`, therefore never collected as a test.
 import json
 import re
 
-ORG = "https://example.invalid/org"
+ORG = "https://dev.azure.com/example"
 PROJECT = "Proj"
 TIMED_OUT = 124
 DATES = ("Microsoft.VSTS.Scheduling.StartDate", "Microsoft.VSTS.Scheduling.TargetDate")

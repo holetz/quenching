@@ -7,6 +7,7 @@
 .wr .primary:disabled, .wr-act .primary:disabled { opacity: 0.5; cursor: default; }
 .wr-notice { color: var(--muted); font-size: var(--step--1); }
 .wr-current pre { max-height: 20rem; overflow: auto; white-space: pre-wrap; border: 1px solid var(--line); border-radius: var(--radius-2); padding: var(--space-2) var(--space-3); }
+.wr-cards:not(:empty) { border: 1px solid var(--warn); border-radius: var(--radius-2); padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
 .wr-off { color: var(--bad); }
 .wr-rank { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-2); }
 .wr-row { display: flex; gap: var(--space-2); align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-2); padding: var(--space-2) var(--space-3); }

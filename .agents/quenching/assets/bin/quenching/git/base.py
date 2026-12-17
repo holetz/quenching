@@ -21,6 +21,7 @@ import time
 
 from quenching.common.git import git_timeout_s, _git, origin_head_branch, short_branch
 from quenching.common.output import emit, emit_err
+from quenching.common.remote import azure_target
 from quenching.common.config import (GitFlowRefusal, declared_flow, find_repo_root, load_config,
                                      resolve_flow)
 from quenching.specs.backends.azure import _az_run
@@ -62,8 +63,8 @@ def branch_flow(cwd: str, cfg: dict | None = None, remote: str = "origin") -> di
     return resolve_flow(cfg, _remote_head_branch(cwd, remote), _init_default_branch(cwd), carries)
 
 
-def _is_host_default(cwd: str, backend: str, base: str) -> bool | None:
-    """Whether `base` is the host's own default branch.
+def _is_host_default(cwd: str, backend: str, base: str, origin: str = "") -> bool | None:
+    """Whether `base` is the host's own default branch; on Azure, of the repository `origin` names.
 
     A host CLI that is missing, unauthenticated, or answers with no remote to name reads the
     same way `_git` reads git's own absence — as "unknown", not as an error.
@@ -72,9 +73,12 @@ def _is_host_default(cwd: str, backend: str, base: str) -> bool | None:
         argv = ["gh", "repo", "view", "--json", "defaultBranchRef",
                 "-q", ".defaultBranchRef.name"]
     elif backend == "azure-boards":
+        found = azure_target(origin)
+        target = ([f"--organization={found[0]}", f"--project={found[1]}",
+                   f"--repository={found[2]}"] if found else [])
         try:
             code, stdout, _stderr = _az_run(
-                cwd, "repos", "show", "--query", "defaultBranch", "-o", "tsv")
+                cwd, "repos", "show", *target, "--query", "defaultBranch", "-o", "tsv")
         except BackendRefusal:
             return None
         if code != 0:
@@ -143,7 +147,7 @@ def _host_default_cached(cwd: str, backend: str, base: str) -> bool | None:
     hit = _cached_default(cwd, key)
     if hit is not None:
         return hit
-    value = _is_host_default(cwd, backend, base)
+    value = _is_host_default(cwd, backend, base, url)
     if value is not None:
         _store_default(cwd, key, value)
     return value

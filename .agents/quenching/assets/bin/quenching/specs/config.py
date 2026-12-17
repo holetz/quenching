@@ -12,9 +12,10 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_nam
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
-                                     load_config as load_envelope, namespace, posix_path)
+                                     load_config as load_envelope, namespace, origin_remote,
+                                     posix_path)
 from quenching.common.git import _git
-from quenching.common.remote import remote_host as _remote_host
+from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
 from quenching.specs.areas import read_areas
 from quenching.specs.iterations import read_iterations, read_milestones
 from quenching.specs.forecast import read_flow
@@ -169,12 +170,7 @@ def detect_provider(root: str) -> tuple[str | None, str | None]:
     if not remote:
         return _common_detect_provider(root)
     host = _remote_host(remote)
-    if host == "github.com" or host.endswith(".github.com"):
-        return "github", host
-    if (host == "dev.azure.com" or host.endswith(".dev.azure.com")
-            or host == "visualstudio.com" or host.endswith(".visualstudio.com")):
-        return "azure-boards", host
-    return None, host
+    return host_provider(host), host
 
 
 def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
@@ -416,6 +412,12 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         out["storeRefusal"] = refusal
     obj = raw
     _read_backend(out, obj, values, root)
+    if out["unknownProvider"] and out["backend"] == "git":
+        # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
+        card = (out.get("card") or {}).get("provider")
+        out["provider"] = declared_provider(origin_remote(root), card if card == "github" else None)
+        if out["provider"]:
+            out["unknownProvider"] = None
     _read_scalars(out, values)
     _read_azure_states(out, values)
     _read_hooks(out, values)

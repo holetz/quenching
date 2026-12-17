@@ -18,7 +18,7 @@ rules and recommendation vocabulary used below.
 Read the specs backend, the `origin` URL and the current branch. A `spec:<id>` selector reads the
 spec status and its recorded PR; a provider URL or number selects that PR; an omitted selector
 uses the PR for the current branch. Confirm the host matches the configured provider before using
-`gh` or `az`. **Done when:** the provider route and one selector are known, or a refusal names the
+`gh` or `az`; under an SSH alias, the `provider` of `specs_read(verb="config")` stands for the host. **Done when:** the provider route and one selector are known, or a refusal names the
 missing, ambiguous, mismatched or unauthenticated route.
 
 For the initial facts, use the bundled `cq` route and the local git identity:
@@ -73,7 +73,7 @@ read-only snapshot is returned and its evidence boundaries are explicit.
 
 ## Invariants
 
-- Use only the provider selected by `specs_read(verb="config")` and the matching `origin` host.
+- Use only the provider selected by `specs_read(verb="config")` and the matching `origin` host or SSH alias.
 - Keep the normalized **Link para revisão** and **API URL** labels distinct; never expose an
   Azure `/_apis/` endpoint as the human review link.
 - Preserve not-found, authentication, permission and unknown states; none is a green result.

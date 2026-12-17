@@ -28,9 +28,10 @@ git_read(verb="state")   # `remotes`: every remote and its URL
 git_read(verb="base")
 git_read(verb="pr_probe")   # the provider's read-only probe: exit 0 route, exit 1 `reason`
 ```
-Confirm the selected remote's host matches the configured provider. A missing/mismatched origin,
+Confirm the selected remote's host matches the configured provider; under an SSH alias the host names
+none, and the `provider` of `specs_read(verb="config")` stands for it. A missing/mismatched origin,
 `NO-ROUTE`, or a probe exiting 1 (`no-route`, `unauthenticated`) → say plainly there is no PR route
-here and stop.
+here and stop, with the key the probe's `message` names.
 `git_read(verb="base")` supplies the base and `isDefault`: the integration branch when
 `shared.git.integrationBranch` is declared (`flow: integration`), else the primary. With a spec id,
 the spec's own `branch.base` record wins over it — write-once, so a spec cut before a flow change
@@ -125,7 +126,9 @@ Where the specs or their cards live on Azure Boards, both verbs first read those
 lands before a 401 leaves a branch with no record and no PR. Exit 2 `sp-az-unauthenticated` means
 nothing was published: stop and tell the person to run `az login --allow-no-subscriptions` in
 their own terminal (a sub-agent returns `STATE: blocked`, `NOTE: needs-human:` with that line),
-then retry the same call; never start or relay a device code yourself. **Done when:**
+then retry the same call; never start or relay a device code yourself. A payload with `boards`
+(`sp-az-destination-conflict`) means the code was published and no card was touched: show its message
+and let the person choose which `specs.store.azure` to declare; never choose for them. **Done when:**
 the PR exists, or the
 push/create failed and its error is reported verbatim.
 **Done when:** the provider-specific publication succeeded or its failure is reported.

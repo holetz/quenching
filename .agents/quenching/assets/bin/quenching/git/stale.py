@@ -10,7 +10,8 @@ import json
 import os
 import subprocess
 
-from quenching.common.config import detect_provider, load_config
+from quenching.common.config import (azure_repository, declared_alias_provider, detect_provider,
+                                     load_config)
 from quenching.common.git import _git, _git_run
 from quenching.common.output import emit
 from quenching.common.paths import native_path
@@ -205,12 +206,12 @@ def _open_pr_heads(cwd: str) -> set[str] | None:
     """Head branches of open PRs, or None when the lookup is unavailable (no `gh`/`az`, no
     host). An Azure DevOps origin is read with `az repos pr list`, any other with `gh`."""
     try:
-        provider = detect_provider(cwd)[0]
+        provider = detect_provider(cwd)[0] or declared_alias_provider(cwd)
     except Exception:  # an unreadable origin keeps the GitHub route
         provider = None
     if provider == "azure-boards":
-        argv = ["az", "repos", "pr", "list", "--status=active", "--top=500", "--detect=true",
-                "--output=json"]
+        argv = ["az", "repos", "pr", "list", "--status=active", "--top=500",
+                *azure_repository(cwd), "--output=json"]
         key = "sourceRefName"
     else:
         argv = ["gh", "pr", "list", "--state", "open", "--limit", "500", "--json", "headRefName"]

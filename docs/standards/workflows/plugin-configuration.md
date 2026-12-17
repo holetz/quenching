@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-16
+timestamp: 2026-12-17
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; spec 656; spec 2349; spec 2516
+source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; specs 656, 2349, 2516, 2580
 maintainer: quenching
 ---
 
@@ -240,7 +240,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
-| root | `backend` | legacy/provider metadata only; provider selection comes from `origin` |
+| root | `backend` | legacy/provider metadata; provider selection comes from `origin`, and from this value only when its host is an SSH alias |
 | `shared` | `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `chat`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
@@ -484,13 +484,36 @@ The provider is derived from the repository's `origin` remote:
 
 - a `github.com` host selects GitHub Issues;
 - an Azure DevOps host selects Azure Boards;
-- no recognized remote host is an exit-2 refusal, never a silent switch to another provider.
+- an unrecognized host in an SSH `origin` (an SSH alias, `git@github-work:org/repo.git`) takes the
+  provider the repository declares: `backend: github` or `backend: azure-boards`, or
+  `specs.card.provider: github` under `backend: git`;
+- no recognized remote host is an exit-2 refusal, never a silent switch to another provider. For an
+  SSH host the refusal names the key to declare.
+
+The declaration for an SSH alias is bounded:
+
+- a recognized host wins over it, and `gitlab.com`, `bitbucket.org`, `codeberg.org` and every HTTPS
+  host ignore it;
+- the path of `origin` must have the provider's shape: `<owner>/<repo>` for GitHub,
+  `v3/<org>/<project>/<repo>` for Azure;
+- on Azure, the `az` pull request calls take the organization from `origin`, and the ones that name a
+  repository take the project and repository from it too;
+- the GitHub store and the GitHub card resolve only when `gh repo view` places the repository on
+  github.com; when `gh` cannot say, they refuse before any write. A GitHub Enterprise is refused with
+  `sp-gh-host-unsupported`, unless `specs.store.github.repository` names a github.com repository.
+  Only an `origin` on `github.com`, `ssh.github.com` or `www.github.com`, compared whole, needs no
+  proof;
+- an Azure alias under `backend: git` has no key: `origin` must use `ssh.dev.azure.com`.
 
 The root `backend` value selects the store: `git` for the `quenching` branch, otherwise a
 deprecated tracker backend established from the remote. Unsupported or retired backend values are
 refused. Specs are read and written only after that selection succeeds.
 
 <!-- rationale -->
+
+The alias is never resolved with `ssh -G`: reading the SSH configuration runs its `Match exec`
+commands. `az --detect` recognizes no alias and falls back to the machine's default organization,
+which is why the target is read from `origin`.
 
 The `specs` namespace does not name a local specs root, archive, or storage branch.
 The retired `specsBranch` key is no longer read.
@@ -512,7 +535,14 @@ say which store the specs live in; it never carries anything that authenticates.
                           "github": {"source": "env",   "env": "<VARIABLE_NAME>"}}}}
 ```
 
-- **Declared wins; nothing declared is the previous behaviour.** A declared Azure pair is returned
+- **Declared wins, then `origin`, then the machine.** Nothing declared, an Azure `origin` gives the
+  Boards their organization and project, and the defaults of `az devops configure` serve only when
+  `origin` is not on Azure. A default that is set and names another organization or project than an
+  Azure `origin` is refused as `sp-az-destination-conflict` before any Boards read or write, for the
+  store and for the card; each field is compared alone, ignoring case, `%20` and the
+  `dev.azure.com`/`visualstudio.com` spelling. `cq git push` and `cq git pr create` still publish the
+  code and report that refusal under `boards`. Half an Azure pair is `sp-store-invalid`, never
+  completed from elsewhere. A declared Azure pair is returned
   without `az devops configure --list` and without the project-name round trip; a declared GitHub
   repository is returned without `gh repo view` (the open-issue count is then unknown). A bare
   organisation name is normalised to `https://dev.azure.com/<name>`.

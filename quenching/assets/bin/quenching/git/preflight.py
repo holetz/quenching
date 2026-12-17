@@ -25,7 +25,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from quenching.common.config import find_repo_root
+from quenching.common.config import azure_repository, find_repo_root
 from quenching.common.git import git_timeout_s, timeout_message
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.tools import spawn_argv
@@ -182,7 +182,7 @@ def _gh_auth(cwd: str, provider: str | None) -> dict:
     stays `ghAuth` on both, because the autopilot reads it by that name."""
     if provider == "azure-boards":
         code, _out, err = _tool(cwd, "az", "repos", "pr", "list", "--status=all", "--top=1",
-                                "--detect=true", "--output=json")
+                                *azure_repository(cwd), "--output=json")
         if code in (124, 127):
             return _check("ghAuth", "unknown", err.strip() or "az unavailable")
         return _check("ghAuth", "ok" if code == 0 else "fail",

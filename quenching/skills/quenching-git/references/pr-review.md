@@ -16,6 +16,7 @@ resolved.
 ```text
 # Read `backend` from this result before choosing a host CLI.
 specs_read(verb="config")
+git_read(verb="state")   # Azure only, `remotes`: the `origin` URL
 ```
 
 ```bash
@@ -23,14 +24,17 @@ git branch --show-current
 # github
 gh repo view --json owner,name -q '.owner.login + " " + .name'
 gh pr view <$ARGUMENTS, or the current branch's PR> --json number,headRefName,isCrossRepository
-# azure-boards
-az repos pr list --status all --top 1 --detect true --output json
-az repos pr show --id <id> --detect true --output json
+# azure-boards — <org-url>, <project> and <repo> come from the `origin` URL:
+# `v3/<org>/<project>/<repo>` or `<org>/<project>/_git/<repo>`; <org-url> is https://dev.azure.com/<org>
+az repos pr list --status all --top 1 --organization "<org-url>" --project "<project>" \
+  --repository "<repo>" --output json
+az repos pr show --id <id> --organization "<org-url>" --output json
 az repos pr list --source-branch "$(git branch --show-current)" --status active \
-  --detect true --output json
+  --organization "<org-url>" --project "<project>" --repository "<repo>" --output json
 ```
-Run only the configured provider's probe; never judge by the `origin` URL, which may be an SSH alias. On
-Azure, an explicit argument goes to `show`; with no argument, `list` is filtered to the current
+Run only the configured provider's probe; never judge by the `origin` URL, which may be an SSH alias.
+Never use `--detect` on Azure: it recognizes no alias and answers from the machine's default
+organization. On Azure, an explicit argument goes to `show`; with no argument, `list` is filtered to the current
 branch. No PR resolves for the current branch and none was given → say so and stop. More than one
 active Azure PR → show the ids and ask which one to work.
 
@@ -59,7 +63,7 @@ gh api graphql -f query='
 # azure-boards — use the repository/project ids from `az repos pr show`.
 az devops invoke --area git --resource pullRequestThreads \
   --route-parameters project=<project-id> repositoryId=<repository-id> pullRequestId=<pr-id> \
-  --api-version 7.1 --output json
+  --organization "<org-url>" --api-version 7.1 --output json
 ```
 For GitHub filter to `isResolved: false`; if `hasNextPage` is true, paginate until it is false, and
 report any truncated comment connection (`comments(first:10)`) rather than calling it complete. For Azure filter to non-terminal thread `status` values
@@ -82,7 +86,7 @@ Whatever the push returned, read the PR's remote head and look for each fix's co
 # github
 gh pr view <number> --json headRefOid -q .headRefOid
 # azure-boards
-az repos pr show --id <pr-id> --detect true --query lastMergeSourceCommit.commitId --output tsv
+az repos pr show --id <pr-id> --organization "<org-url>" --query lastMergeSourceCommit.commitId --output tsv
 # both — prints a branch only when the PR's head contains the fix
 git branch --all --contains <fix sha> --points-at <head sha>
 # both — an error, or no branch printed, means this clone does not know the head

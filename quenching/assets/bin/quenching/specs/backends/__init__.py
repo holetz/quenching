@@ -9,7 +9,7 @@ PEP 420 namespace one — an `__init__.py` that carries the factory, never an em
 for its own sake."""
 from __future__ import annotations
 
-from quenching.common.config import load_config
+from quenching.common.config import alias_remedy, load_config
 from quenching.specs.backends.azure import open_azure_backend
 from quenching.specs.backends.base import SpecBackend
 from quenching.specs.backends.git import open_git_backend
@@ -92,10 +92,13 @@ def open_backend(root: str) -> tuple[SpecBackend | None, dict]:
         backend = wrap_if_enabled(az)                       # type: ignore[assignment]
     else:
         provider = cfg.get("unknownProvider") or "no recognized repository provider"
+        remedy = alias_remedy(root) if cfg.get("unknownProvider") else ""
         return None, {
             "code": "sp-provider-unknown", "exit": 2, "provider": provider,
             "message": f"repository provider '{provider}' is not recognized; supported "
-                       "providers are GitHub and Azure DevOps — no spec was read or written",
+                       "providers are GitHub and Azure DevOps — no spec was read or written"
+                       + (f"; {remedy}" if remedy else ""),
+            **({"remedy": remedy} if remedy else {}),
         }
     _BACKEND_CACHE[root] = backend
     return backend, {}

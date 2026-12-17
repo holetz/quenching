@@ -10,8 +10,9 @@ import json
 import os
 from typing import Protocol
 
-from quenching.common.git import _git, remember_remote_url
-from quenching.common.remote import remote_host as _remote_host
+from quenching.common.git import _git, remember_remote_url, remembered_remote_url
+from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
+                                     remote_host as _remote_host)
 from quenching.common.output import shell_line
 from quenching.common.io import read_text, write_text
 from quenching.common.paths import native_path
@@ -231,12 +232,52 @@ def detect_provider(root: str) -> tuple[str | None, str | None]:
         return None, None
     remember_remote_url(repo, "origin", remote)
     host = _remote_host(remote)
-    if host == "github.com" or host.endswith(".github.com"):
-        return "github", host
-    if (host == "dev.azure.com" or host.endswith(".dev.azure.com")
-            or host == "visualstudio.com" or host.endswith(".visualstudio.com")):
-        return "azure-boards", host
-    return None, host
+    return host_provider(host), host
+
+
+def origin_remote(root: str) -> str:
+    """The `origin` URL of the repository holding `root`, or an empty string."""
+    repo = find_repo_root(root)
+    return (remembered_remote_url(repo, "origin")
+            or _git(repo, "remote", "get-url", "origin").strip())
+
+
+def declared_backend(root: str) -> object:
+    """The root `backend` as the repository declares it, or None."""
+    return (repository_document(root)[0] or {}).get("backend")
+
+
+def declared_alias_provider(root: str) -> str | None:
+    """The provider `backend` declares for an `origin` whose host is an SSH alias, or None."""
+    return declared_provider(origin_remote(root), declared_backend(root))
+
+
+def alias_remedy(root: str, backend: object = None) -> str:
+    """The key that resolves an unrecognized SSH host of `origin`; empty when it is not one."""
+    shape = alias_provider(origin_remote(root))
+    if shape is None:
+        return ""
+    name = config_name_for(root)
+    if backend != "git":
+        return f'if the host of origin is an SSH alias, declare `"backend": "{shape}"` in {name}'
+    if shape == "github":
+        return ("if the host of origin is an SSH alias, declare "
+                f'`"specs": {{"card": {{"provider": "github"}}}}` in {name}')
+    return "if the host of origin is an SSH alias, use `ssh.dev.azure.com` as its host"
+
+
+def azure_detect(root: str) -> list[str]:
+    """`--detect=true`, or the organization read from an `origin` whose host `az` does not
+    recognize, where it would answer from the machine's default organization."""
+    found = azure_undetected(origin_remote(root))
+    return ["--detect=false", f"--organization={found[0]}"] if found else ["--detect=true"]
+
+
+def azure_repository(root: str) -> list[str]:
+    """`azure_detect` for the verbs that also take a project and a repository."""
+    found = azure_undetected(origin_remote(root))
+    return azure_detect(root) + ([f"--project={found[1]}", f"--repository={found[2]}"]
+                                 if found else [])
 
 
 class GitFlowRefusal(Exception):
@@ -495,6 +536,10 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         return out
 
     out["data"] = obj
+    if out["unknownProvider"]:
+        out["provider"] = declared_provider(origin_remote(root), obj.get("backend"))
+        if out["provider"]:
+            out["unknownProvider"] = None
     for name in NAMESPACES:
         value = obj.get(name)
         if isinstance(value, dict):
@@ -627,7 +672,8 @@ def prepare_minimal_config(root: str) -> tuple[dict | None, dict]:
             "config": path,
             "provider": host,
             "message": "first-use setup could not detect a GitHub or Azure DevOps provider",
-            "remedy": "configure an origin remote for GitHub or Azure DevOps, then run the same command again",
+            "remedy": alias_remedy(repo) or "configure an origin remote for GitHub or Azure DevOps, "
+                                            "then run the same command again",
         }
     profile = detect_profile(repo, backend)
     document = {
