@@ -62,7 +62,10 @@ class SiteChecks(unittest.TestCase):
                 ("zensical-capability-check.py",
                  [str(FIXTURES / "zensical-capabilities/healthy"), "--enabled", "tags"], 0),
                 ("catalog-publication-check.py",
-                 [str(FIXTURES / "catalog-publication/healthy")], 0)):
+                 [str(FIXTURES / "catalog-publication/healthy")], 0),
+                ("catalog-publication-check.py",
+                 [str(FIXTURES / "catalog-publication/healthy-project")], 0),
+                ("catalog-publication-check.py", [str(FIXTURES / "catalog-publication")], 1)):
             with self.subTest(name=name, code=code):
                 self.assertEqual(code, self.run_check(target, name, *argv))
 

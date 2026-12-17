@@ -1,7 +1,7 @@
-# Distill — the OKF bridge from a concluded spec to `knowledge/`
+# Distill — the OKF bridge from a concluded spec to `/docs/`
 
 How `/quenching-specs conclude` offers to carry the **durable** knowledge a spec produced into the
-repo's OKF `knowledge/` bundle: this file decides **what crosses**; the insert mechanics live with
+repo's OKF `/docs/` bundle: this file decides **what crosses**; the insert mechanics live with
 `/quenching-knowledge add` ([knowledge-add/homes.md](.agents/quenching/references/knowledge-add/homes.md)).
 
 ## What crosses, what stays
@@ -14,15 +14,15 @@ repo's OKF `knowledge/` bundle: this file decides **what crosses**; the insert m
 | a **repo-specific term** the spec coined or clarified | yes | an entry in `glossary.md` (`homes.md` §Enriching the glossary) |
 | a **recurring finding** — the same finding code or review correction already recorded in archived specs | yes | **promover a check**: propose a gate check (`scripts/verify_repo.sh`, `quenching/assets/checks/`) or a hook (`/quenching-components hook-new`) as the owner, built by a fresh spec via `/quenching-specs create` — never prose in `standards/` alone |
 | a **recurring finding** — the same finding code or review correction already recorded in archived specs | yes | **promover a check**: propose a gate check (`scripts/verify_repo.sh`, `quenching/assets/checks/`) or a hook (`/quenching-components hook-new`) as the owner, built by a fresh spec via `/quenching-specs create` — never prose in `standards/` alone |
-| a **follow-up** the spec surfaced but did not pursue | yes | a fresh spec in `specs/plans/` via `/quenching-specs create` — outside the `knowledge/` bundle, and never stamped with an OKF `type:` |
-| `## Proposal` / `## Design` / `## Tasks` as documents | no | they are the archive's history; copying them into `knowledge/` duplicates a source of truth |
+| a **follow-up** the spec surfaced but did not pursue | yes | a fresh spec in `specs/plans/` via `/quenching-specs create` — outside the `/docs/` bundle, and never stamped with an OKF `type:` |
+| `## Proposal` / `## Design` / `## Tasks` as documents | no | they are the archive's history; copying them into `/docs/` duplicates a source of truth |
 | task checklists, progress notes, transient debugging chatter | no | transient by nature |
 
-The `specs/` ↔ `knowledge/` boundary is owned by
+The `specs/` ↔ `/docs/` boundary is owned by
 [`specs-develop/spec-driven.md`](.agents/quenching/references/specs-develop/spec-driven.md)
 §Boundary — when it and this table seem to disagree, the boundary wins and this table is wrong.
 
-Boundary tie-breakers **within** `knowledge/` (standards vs concepts vs external) are the ones in
+Boundary tie-breakers **within** `/docs/` (standards vs concepts vs external) are the ones in
 [homes.md](.agents/quenching/references/knowledge-add/homes.md) §Classification — apply them verbatim.
 
 ## Two moments, one table
@@ -43,7 +43,7 @@ the checkout holding `<base>` for `abandoned`, because there is no merge to carr
 The top row is the load-bearing difference from the old delta model: because a task writes the
 binding rule **straight into `docs/standards/`** while it is built, concluding is not a *sync* — it
 is catching the **by-products** (a decision left in `## Design`, an understanding, a term, a
-follow-up) that were never committed to a home. Most of what a spec proves is already in `knowledge/` by
+follow-up) that were never committed to a home. Most of what a spec proves is already in `/docs/` by
 the time it closes; the harvest is usually small.
 
 A rule the code demonstrates belongs beside that code in history; a by-product of the *thinking* has
@@ -66,7 +66,7 @@ Runs **after** `## Outcome` is written, as the command's distillation step:
 
 1. **Harvest candidates.** Read the spec's sections (`## Problem`, `## Proposal`,
    `## Design`, `## Discoveries`, `## Outcome`) and the conversation's own context, and check what
-   `knowledge/` already received — during execution, and at the emergent moment above. For each
+   `/docs/` already received — during execution, and at the emergent moment above. For each
    `## Discoveries` line and each branch-review finding, search the `## Discoveries` and
    `## Outcome` of the archived specs for the same finding code or correction: a second occurrence makes it a
    **recurring finding**, listed as *promover a check* with its owner command, because a rule in
@@ -75,7 +75,7 @@ Runs **after** `## Outcome` is written, as the command's distillation step:
    above). Expect **zero to a few** — a spec that captured its rules as it went, and taught nothing
    else durable, is normal; say so and skip to done.
 2. **One plan, one OK.** Present the candidate list as a single distillation plan and ask one
-   confirmation. The user may strike items. If the OKF bundle is missing (no `knowledge/index.md` with
+   confirmation. The user may strike items. If the OKF bundle is missing (no `/docs/index.md` with
    `okf_version`), offer `/quenching-align knowledge` first — only when `quenching-align` is
    enabled ([tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
    §Routing into another module) — or skip distillation entirely — never scaffold ad hoc.
@@ -100,7 +100,7 @@ merge — so the append edits no archived file.
 
 ## Invariants
 
-- **Never bulk-copy** an artifact into `knowledge/` — distill the durable unit, cite the archive.
+- **Never bulk-copy** an artifact into `/docs/` — distill the durable unit, cite the archive.
 - **Never delete or revise** what the spec claimed while distilling. The one write permitted here
   is step 4's append to `## Outcome`, which records what the distillation produced.
 - **Never mint without the one confirmation**, and never fabricate a candidate to have something

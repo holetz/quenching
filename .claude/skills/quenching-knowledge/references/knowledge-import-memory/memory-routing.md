@@ -7,7 +7,7 @@ chosen, the concept is filed exactly as `/quenching-knowledge add` would — see
 [knowledge-align/taxonomy.md](.agents/quenching/references/knowledge-align/taxonomy.md) for the
 boundaries.
 
-This skill writes to **only three destinations** — two `knowledge/` homes, `standards/` and
+This skill writes to **only three destinations** — two `/docs/` homes, `standards/` and
 `concepts/`, plus `specs/plans/` for a **unit of work** (a quenching-managed folder outside the OKF
 bundle). `vision/`, `documentation/`, `external/` (and `catalog/`) are out of scope.
 
