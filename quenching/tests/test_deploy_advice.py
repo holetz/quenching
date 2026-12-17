@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.components.commands.migrate import build_plan
 from quenching.deploy.cli import main as deploy_main
 
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent
@@ -111,6 +113,85 @@ class TheClaudeMd(Advice):
         warning = self.advice("specs")
         self.assertNotIn("/quenching-", warning)
         self.assertIn("AGENTS.md by hand", warning)
+
+
+class FollowingTheClaudeMdAdvice(Advice):
+    """The front the warning names reaches `harness-align`, and what that step does clears it."""
+
+    MINE = "# Mine\n\nRun `make test` first.\n\n- Never touch `legacy/`.\n"
+
+    def conflicts(self) -> list[dict]:
+        return [c for c in build_plan(self.target).conflicts if "CLAUDE.md" in (c["path"], c["with"])]
+
+    def test_with_and_without_agents_md_and_skills(self):
+        for agents in (True, False):
+            for skills in (True, False):
+                with self.subTest(agents=agents, skills=skills):
+                    self.fresh_target()
+                    claude, harness = self.target / "CLAUDE.md", self.target / "AGENTS.md"
+                    claude.write_text(self.MINE, encoding="utf-8")
+                    if agents:
+                        harness.write_text("# Agents\n\nUse pnpm.\n", encoding="utf-8")
+                    if skills:
+                        skill = self.target / ".agents/skills/mine/SKILL.md"
+                        skill.parent.mkdir(parents=True)
+                        skill.write_text("---\nname: mine\ndescription: Mine.\n---\n# mine\n",
+                                         encoding="utf-8")
+                    subprocess.run(["git", "-C", str(self.target), "add", "-A"], check=True)
+                    self.assertTrue([w for w in self.warnings("core") if w.startswith("CLAUDE.md")])
+                    # The signal the front's first probe row reads, whatever the skills.
+                    self.assertEqual(1, len(self.conflicts()))
+                    kept = harness.read_text(encoding="utf-8")
+                    harness.write_text(f"{kept}\n{self.MINE}", encoding="utf-8")
+                    claude.unlink()
+                    self.assertEqual([], [w for w in self.warnings("core") if "CLAUDE.md" in w])
+                    self.assertEqual([], self.conflicts())
+                    self.assertEqual(f"{kept}\n{self.MINE}", harness.read_text(encoding="utf-8"))
+
+    def test_the_front_sends_the_conflict_to_the_step_before_any_stop(self):
+        front = (PLUGIN / "references/components-align/align.md").read_text(encoding="utf-8")
+        rows = [line for line in front.splitlines() if line.startswith("| ")]
+        first = rows[rows.index("| Probe result | What happens |") + 2]
+        self.assertIn("a `migrate` conflict names `CLAUDE.md`, skills or none", first)
+        self.assertIn("harness-align.md", first)
+
+    def test_the_secret_check_names_the_line_of_an_ignored_file_and_never_the_value(self):
+        step = (PLUGIN / "references/components-align/harness-align.md").read_text(encoding="utf-8")
+        [code] = re.findall(r'^python3 -c "(.*leak_patterns.*)"$', step, re.M)
+        self.warnings("core")  # the guard ships with the smallest install that has the flow
+        secret = "AKIA" + "ABCDEFGHIJKLMNOP"
+        (self.target / "CLAUDE.md").write_text(f"{self.MINE}\nkey {secret}\n", encoding="utf-8")
+        (self.target / ".gitignore").write_text("CLAUDE.md\n", encoding="utf-8")
+        ignored = subprocess.run(["git", "check-ignore", "CLAUDE.md"], cwd=self.target)
+        self.assertEqual(0, ignored.returncode)
+        found = subprocess.run([sys.executable, "-B", "-c", code], cwd=self.target, check=True,
+                               capture_output=True, text=True, encoding="utf-8").stdout
+        self.assertEqual("7 ['aws-access-key-id']\n", found)
+        # An install with no guard on disk: the command fails, and the text says what that means.
+        shutil.rmtree(self.target / ".agents")
+        bare = subprocess.run([sys.executable, "-B", "-c", code], cwd=self.target, capture_output=True)
+        self.assertNotEqual(0, bare.returncode)
+        self.assertIn("When it does not run (a `--runtime uvx` install has no guard on disk), every unit is "
+                      "suspect and needs its own yes.", step)
+
+    def test_every_text_gives_the_persons_claude_md_its_own_confirmation(self):
+        for path, said in (
+                ("references/components-align/harness-align.md",
+                 "removing or rewriting a `CLAUDE.md` with its own instructions, still confirm on their own, always"),
+                ("references/components-align/align.md",
+                 "removing or rewriting the `CLAUDE.md` has its own confirmation, even under `/quenching-align`"),
+                ("references/align/convergence.md",
+                 "`harness-align` does it, always on its own confirmation"),
+                ("references/align/sweep-doctrine.md", "besides the `CLAUDE.md` confirmations of `harness-align`"),
+                ("references/components-align/harness-routing.md",
+                 "after the secret check and on its own confirmation"),
+                ("skills/quenching-align/SKILL.md", "`harness-align` step settles on its own confirmation")):
+            with self.subTest(path):
+                self.assertIn(said, " ".join((PLUGIN / path).read_text(encoding="utf-8").split()))
+
+    def test_no_flow_is_called_by_a_name_no_router_has(self):
+        for path in (PLUGIN / "references").rglob("*.md"):
+            self.assertNotIn("quenching-components harness-align", path.read_text(encoding="utf-8"))
 
 
 class TheFlowsCqNames(unittest.TestCase):

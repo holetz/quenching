@@ -82,6 +82,7 @@ plus one `Glob` for the legacy pairs the tool cannot see (below). Branch as
 
 | Probe result | What happens |
 | --- | --- |
+| a `migrate` conflict names `CLAUDE.md`, skills or none | **Before any other row**, follow [harness-align.md](.agents/quenching/references/components-align/harness-align.md) on the root pair; removing or rewriting the `CLAUDE.md` has its own confirmation, even under `/quenching-align`. Then probe again. Declined → the conflict stays, listed in §4. |
 | all four exit 0 with no findings (`migrate` `conformant: true` and `routers` empty, the bridge in step) and no legacy pair | **STOP.** Report "`.agents/` conformant, N skills, bridge in step, nothing to align" and end. No inventory, no plan, no confirmation. |
 | all four exit 0, `routers` empty, and the only findings are the report-only wider surface (`sk-agent-*`, `sk-hook-*`) | STOP the same way, then list them with the mint that closes each. Nothing here is this sweep's to write. |
 | the only findings are description codes (`sk-metadata-cap`, `sk-description-portable`, `sk-trigger-position`, `sk-no-boundary`) | **Skip to §8.** There is nothing to migrate, and an inventory, a plan and a confirmation for zero renames is ceremony — §8 carries its own gate. |

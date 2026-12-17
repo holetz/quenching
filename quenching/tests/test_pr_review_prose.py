@@ -1,5 +1,7 @@
-"""Contract: `/quenching-git pr-review` resolves a thread only when its fix is in the PR's remote head."""
+"""Contract: `/quenching-git pr-review` works only on the branch of its PR, and resolves a thread only
+when its fix is in the PR's remote head."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -135,6 +137,96 @@ class HeadCheckTests(unittest.TestCase):
         git(self.clone, "fetch", "-q", "origin")
         self.assertTrue(self.knows(head))
         self.assertIn("work", self.check())
+
+
+# Each fake answers one PR; `gh` gives only the fields the documented call asks for.
+FAKES = {
+    "gh": """#!{python}
+import json, os, sys
+pr, args = json.loads(os.environ["PR"]), sys.argv[1:]
+if args[:2] != ["pr", "view"]:
+    sys.exit("unexpected: " + " ".join(args))
+print(json.dumps({{name: pr[name] for name in args[args.index("--json") + 1].split(",")}}))
+""",
+    "az": """#!{python}
+import json, os, sys
+pr, args = json.loads(os.environ["PR"]), sys.argv[1:]
+if args[:3] not in (["repos", "pr", "show"], ["repos", "pr", "list"]):
+    sys.exit("unexpected: " + " ".join(args))
+print(json.dumps([pr] if args[2] == "list" else pr))
+"""}
+# Only text: nothing here connects, and no host of these URLs is the provider's.
+ORIGINS = ("git@github-work:owner/repo.git", "ssh://git@work-alias/owner/old-name.git")
+
+
+@unittest.skipUnless(os.name == "posix", "the fakes are scripts with a shebang")
+class TheBranchIsThePrs(unittest.TestCase):
+    """Step 1's documented calls carry what its rule reads, whatever `origin` is called."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.bin, self.clone = Path(tmp.name) / "bin", Path(tmp.name) / "clone"
+        self.bin.mkdir()
+        for name, body in FAKES.items():
+            (self.bin / name).write_text(body.format(python=sys.executable), encoding="utf-8")
+            (self.bin / name).chmod(0o755)
+        git(tmp.name, "init", "-q", "-b", "feature-a", str(self.clone))
+        git(self.clone, "commit", "-q", "--allow-empty", "-m", "base")
+        git(self.clone, "remote", "add", "origin", ORIGINS[0])
+
+    def goes_on(self, provider, number=True, branch="feature-a", fork=False):
+        """Run the documented calls, then apply the rule as written."""
+        block = re.search(r"```bash\n(.*?)```", step(1), re.S).group(1).replace("\\\n", " ")
+        self.assertNotIn("git remote", block)
+        self.assertIn("git branch --show-current\n", block)
+        start = {("github", True): "gh pr view", ("github", False): "gh pr view",
+                 ("azure-boards", True): "az repos pr show",
+                 ("azure-boards", False): "az repos pr list --source-branch"}[provider, number]
+        call = re.search(rf"^{start}.*$", block, re.M).group(0)
+        call = re.sub(r"<\$ARGUMENTS.*?>", "42" if number else "", call).replace("<id>", "42")
+        pr = ({"number": 42, "headRefName": branch, "isCrossRepository": fork} if provider == "github" else
+              {"pullRequestId": 42, "sourceRefName": f"refs/heads/{branch}",
+               "forkSource": {"repository": {"name": "repo"}} if fork else None})
+        done = subprocess.run(["bash", "-c", call], cwd=self.clone, capture_output=True, text=True, check=True,
+                              env={**os.environ, "PR": json.dumps(pr),
+                                   "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})
+        found = json.loads(done.stdout)
+        found = found[0] if isinstance(found, list) else found
+        head = found.get("headRefName") or found["sourceRefName"].removeprefix("refs/heads/")
+        return (git(self.clone, "branch", "--show-current") == head
+                and not (found.get("isCrossRepository") or found.get("forkSource")))
+
+    def test_the_right_pr_goes_on_and_any_other_stops_under_an_ssh_alias(self):
+        for origin in ORIGINS:
+            git(self.clone, "remote", "set-url", "origin", origin)
+            for provider in HEADS:
+                for name, expected, case in (
+                        ("the current branch", True, {}),
+                        ("no number", True, {"number": False}),
+                        ("another branch", False, {"branch": "feature-b"}),
+                        ("a fork with the same branch name", False, {"fork": True})):
+                    with self.subTest(name, origin=origin, provider=provider):
+                        self.assertEqual(expected, self.goes_on(provider, **case))
+
+    def test_a_detached_head_stops(self):
+        git(self.clone, "checkout", "-q", "--detach")
+        for provider in HEADS:
+            with self.subTest(provider=provider):
+                self.assertFalse(self.goes_on(provider))
+
+
+class TheStopProseTests(unittest.TestCase):
+    def test_a_stop_comes_before_the_threads_and_says_the_way_out(self):
+        text = flat(step(1))
+        for said in ("never judge by the `origin` URL, which may be an SSH alias",
+                     "Being ahead of or behind the PR is fine",
+                     "Otherwise **stop, with nothing read or edited**",
+                     "`isCrossRepository` false (Azure: no `forkSource`)",
+                     "before the PR probe when no number was given",
+                     "pushes to the fork by hand and resolves the threads on the host"):
+            self.assertIn(said, text)
+        self.assertIn("never switch branches here", flat(FLOW.read_text(encoding="utf-8")))
 
 
 # `az rest` finds the token's resource only for the endpoints of `az cloud show`, never dev.azure.com.
