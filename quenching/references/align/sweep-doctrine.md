@@ -91,7 +91,8 @@ That authorization covers every routine write a stage performs — frontmatter s
 docs, index/log/glossary entries, routine renames, variant migrations and the deletions they
 require, structural repairs — **as long as it touches no product code**. It covers nothing else.
 Two classes still gate individually, exactly as when the align runs standalone, and after the
-run-start OK they are the only possible stops:
+run-start OK they are the only possible stops, besides the `CLAUDE.md` confirmations of `harness-align`
+([convergence.md](.agents/quenching/references/align/convergence.md)):
 
 1. **Code-coupled items** — the exception above, unchanged. No authorization from any conductor
    ever absorbs one.

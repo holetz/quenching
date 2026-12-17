@@ -153,11 +153,12 @@ later fronts.
 
 ### Front: `components`
 
-When the automation surface is empty, skip it rather than scaffolding a taxonomy. Otherwise follow
+When the automation surface is empty and `migrate` names no `CLAUDE.md` conflict, skip it rather than
+scaffolding a taxonomy. Otherwise follow
 `.agents/quenching/references/components-align/align.md` with the inherited authorization after
 `design` has completed. The run-start OK covers the migration plan shown in Authorization: the
 front applies `migrate --write` and then `bridge --write` without asking again; a migrate conflict
-is never covered and stays the human's. Its rule and registry changes belong to the knowledge
+is never covered and stays the human's, except the `CLAUDE.md` one, which the `harness-align` step settles on its own confirmation. Its rule and registry changes belong to the knowledge
 bundle; its doctrine findings remain report-only.
 
 ### Front: `ops`

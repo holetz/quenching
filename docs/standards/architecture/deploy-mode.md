@@ -4,7 +4,7 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py, integrations/opencode-vitrine/**
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-12-12
+timestamp: 2026-12-17
 audience: both
 authority: current
 source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
@@ -474,8 +474,8 @@ Claude Code approval of the `quenching` MCP server needs no item: the settings m
 - It does not touch `.claude/settings.local.json` or the user's `~/.claude`, and edits
   `.claude/settings.json` only through the merge above.
 - It does not choose the specs backend, license, release provider or any product policy.
-- It does not merge a content-bearing `CLAUDE.md`; the target's
-  `quenching-components` skill (flow `harness-align`) owns that, and a pointer-only file is removed only on
+- It does not merge a content-bearing `CLAUDE.md`; the `harness-align` step of
+  `/quenching-align components` owns that, with or without skills and `/docs/`, and a pointer-only file is removed only on
   `--prune-legacy`.
 
 ## Surface translation
