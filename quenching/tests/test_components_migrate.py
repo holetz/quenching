@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -908,7 +909,7 @@ class Migrate(unittest.TestCase):
 
     def test_a_folder_where_a_file_has_to_be_is_refused_before_anything_moves(self):
         (self.repo / ".agents/references/bundle/rules.md").mkdir(parents=True)
-        self.assertIn("rules.md: a folder", " ".join(self.refuses()["refused"]))
+        self.assertIn("rules.md: the destination already exists", " ".join(self.refuses()["refused"]))
 
     def test_an_ignored_agents_folder_stops_no_run(self):
         self.write(".gitignore", ".agents/\n")
@@ -950,6 +951,69 @@ class Migrate(unittest.TestCase):
                 self.git("update-index", flag, ".claude/commands/bi/alfa.md")
                 self.assertNotIn("not staged: ", self.paste("--router", "bi", only=[]))
                 self.assertFalse((self.finish() / ".agents/skills/bi-alfa").exists())
+
+    def newer_git(self):
+        """A `git` first in PATH that, as 2.56 does, refuses `mv` (`-n` or not) into a missing folder."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        fake = pathlib.Path(tmp.name) / "git"
+        fake.write_text(f"""#!{sys.executable} -IS
+import os, sys
+argv, base = sys.argv[1:], "."
+at = 0
+while at < len(argv) and argv[at].startswith("-"):
+    if argv[at] in ("-C", "-c"):
+        at += 1
+        base = argv[at] if argv[at - 1] == "-C" else base
+    at += 1
+if argv[at:at + 1] == ["mv"] and not os.path.isdir(os.path.dirname(os.path.join(base, argv[-1]))):
+    sys.exit(f"fatal: destination directory does not exist, source={{argv[-2]}}, destination={{argv[-1]}}")
+os.execv({shutil.which("git")!r}, ["git", *argv])
+""")
+        fake.chmod(0o755)
+        return mock.patch.dict(os.environ, {"PATH": f"{tmp.name}{os.pathsep}{os.environ['PATH']}"})
+
+    @unittest.skipIf(os.name == "nt", "the stand-in is a POSIX script")
+    def test_a_git_that_refuses_a_missing_destination_folder_stops_no_run(self):
+        for legacy in (False, True):
+            for router in ([], ["--router", "bi"]):
+                with self.subTest(legacy=legacy, router=router):
+                    self.setUp()
+                    self.add_family()
+                    if legacy:
+                        rows = "".join(f"| `{flow}` | x | y |\n" for flow in ("alfa", "beta", "gama"))
+                        self.write(".claude/commands/bi.md", f"---\ndescription: Router.\n---\n{rows}")
+                        for flow in ("alfa", "beta", "gama"):
+                            self.write(f".claude/references/bi-flows/{flow}.md", f"flow {flow}\n")
+                        self.commit()
+                    with self.newer_git():
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            self.git("mv", "-n", "CLAUDE.md", "missing/CLAUDE.md")
+                        self.assertEqual(0, self.run_cli("--write", *router)[0])
+                    clone = self.finish()
+                    self.assertTrue((clone / self.SKILL).is_file())
+                    self.assertEqual(bool(router), (clone / ".agents/skills/bi/references/beta.md").is_file())
+
+    def test_a_source_in_conflict_or_missing_is_refused_before_anything_moves(self):
+        for rel in ("CLAUDE.md", ".claude/references/bundle/rules.md"):
+            with self.subTest(rel):
+                self.setUp()
+                self.git("branch", "other")
+                self.write(rel, "ours\n")
+                self.commit()
+                self.git("checkout", "-q", "other")
+                self.write(rel, "theirs\n")
+                self.commit()
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.git("-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "-")
+                payload = self.refuses()
+                if rel == "CLAUDE.md":
+                    self.assertEqual([f"{rel}: it has a merge conflict"], payload["refused"])
+                self.assertFalse((self.repo / ".agents").exists())
+        self.git("add", "-A")
+        (self.repo / rel).unlink()
+        self.assertEqual([f"{rel}: it is tracked, but it is not on disk"], self.refuses()["refused"])
+        self.assertFalse((self.repo / ".agents").exists())
 
     def lock(self, *rels):
         for rel in rels:

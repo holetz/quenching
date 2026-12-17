@@ -14,8 +14,8 @@ conflict for the human to settle, and nothing is written. The legacy `openspec-*
 
 Without `--write` it only plans: exit 0 with `conformant: true` when there is nothing to do, exit
 1 with the operations otherwise. Two editable copies that disagree are a conflict: reported, and
-nothing is written. `--write` first reads every file it will rewrite and asks git about every move
-and removal, so a refusal comes before anything changes; then it applies the plan with `git mv` and
+nothing is written. `--write` first reads every file it will rewrite and checks every move and
+removal, so a refusal comes before anything changes; then it applies the plan with `git mv` and
 `git rm`, so history follows the moved files, then rewrites the citations inside them. Grouping a family under a router also
 recomputes every relative Markdown link the run would break. A pending edit stays out of the
 index: there the file only changes path, the rewrite stays on disk, and `unstaged` names it for the
@@ -526,11 +526,37 @@ def _changes(old: str, new: str) -> list[dict]:
     return [change for at, change in enumerate(out) if change not in out[:at]]
 
 
+def _immovable(repo: Path, moves: set[tuple[str, str]], gone: set[str]) -> list[str]:
+    """What stops each move, read off the disk and the index. `git mv -n` is not asked: whether it
+    wants the destination folder to exist already depends on the git installed."""
+    stages: dict[str, set[str]] = {}
+    for line in _git(repo, "ls-files", "-s", "-z").split("\0"):
+        if line:
+            head, rel = line.split("\t", 1)
+            stages.setdefault(rel, set()).add(head.split()[2])
+    refused = []
+    for src, dst in sorted(moves):
+        if src not in stages:
+            refused.append(f"{src}: git does not track it")
+        elif stages[src] != {"0"}:
+            refused.append(f"{src}: it has a merge conflict")
+        elif not os.path.lexists(repo / src):
+            refused.append(f"{src}: it is tracked, but it is not on disk")
+        if dst in gone:
+            continue
+        if os.path.lexists(repo / dst):
+            refused.append(f"{dst}: the destination already exists, and {src} would replace it")
+        elif dst in stages and (dst != "AGENTS.md" or stages[dst] != {"0"}):
+            # An AGENTS.md the person deleted gives way to CLAUDE.md.
+            refused.append(f"{dst}: the destination is tracked, though it is not on disk")
+    return list(dict.fromkeys(refused))
+
+
 def rehearse(plan: Plan, places: dict[str, str], gone: set[str],
              marks: dict[str, tuple[str, ...]]) -> tuple[list[str], set[str]]:
-    """What git would refuse of the run's removals and moves, asked before any of them, and the files
-    with an edit not staged. It asks over a copy of the index with no file marked, so an edit in a
-    marked file counts and the mark alone does not."""
+    """What would stop the run's removals and moves, found before any of them, and the files with an
+    edit not staged. Git is asked about the removals and the edits over a copy of the index with no
+    file marked, so an edit in a marked file counts and the mark alone does not."""
     repo, refused = plan.repo, []
     moves = {(op["from"], op["to"]) for op in plan.ops if op["op"] == "move"}
     moves |= {(rel, places[rel]) for rel in plan.tracked - gone if places.get(rel, rel) != rel}
@@ -541,15 +567,13 @@ def rehearse(plan: Plan, places: dict[str, str], gone: set[str],
         for rel, names in marks.items():
             for name in names:
                 _git(repo, "update-index", f"--no-{name}", "--", rel, index=index)
-        asked = [["mv", "-n", "--", src, dst] for src, dst in sorted(moves) if dst not in gone]
-        for argv in ([["rm", "-n", "-q", "--", *sorted(gone)]] if gone else []) + asked:
+        if gone:
             try:
-                _git(repo, *argv, index=index)
+                _git(repo, "rm", "-n", "-q", "--", *sorted(gone), index=index)
             except subprocess.CalledProcessError as error:
                 refused += [line for line in error.stderr.splitlines() if line.strip()]
         edited = set(_edited(repo, index))
-    refused += [f"{dst}: a folder stands where the file has to be" for _, dst in sorted(moves)
-                if (repo / dst).is_dir() and not (repo / dst).is_symlink()]
+    refused += _immovable(repo, moves, gone)
     for parent in sorted({parent for _, dst in moves for parent in Path(dst).parents}):
         path = repo / parent
         if parent != Path(".") and (path.is_symlink() or path.exists() and not path.is_dir()):
@@ -968,8 +992,8 @@ def cmd_migrate(args, _root: str) -> int:
         refused, edited = rehearse(plan, places, gone, marks)
         if refused:
             return refuse({"code": "ct-migrate-git", "refused": refused,
-                           "message": "git refuses part of the plan; nothing was written",
-                           "remedy": "settle what git names (commit or undo an edit, move a file away), then rerun"},
+                           "message": "part of the plan cannot run; nothing was written",
+                           "remedy": "settle each file named (commit or undo an edit, move a file away), then rerun"},
                           args.json, refused)
         writes = Writes(repo, edited, marks)
         preread(plan, gone, bool(chosen), writes)
