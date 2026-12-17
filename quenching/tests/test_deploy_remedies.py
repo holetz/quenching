@@ -129,6 +129,7 @@ class Remedies(unittest.TestCase):
         self.assertEqual(0, self.deploy("--write").returncode)
         refused = self.run_in([sys.executable, ".agents/quenching/bin/cq", "--root", ".", "ops", "doctor"])
         self.assertEqual(2, refused.returncode)
+        self.assertIn(f" --target {shlex.quote(str(self.target))} --modules ", refused.stderr)
         self.follow(refused.stderr.replace("<quenching checkout>", str(ROOT)))
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
         self.assertIn("quenching-ops", manifest["modules"])
