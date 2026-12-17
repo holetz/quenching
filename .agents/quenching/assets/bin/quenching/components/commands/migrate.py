@@ -43,6 +43,7 @@ from quenching.common.deploy import generated_skills, read_manifest
 from quenching.common.io import keep_eol
 from quenching.common.output import FINDINGS, OK, emit, printable, refuse, shell_line
 from quenching.common.prose import mask_code, opens_label, rewrite_prose
+from quenching.common.remote import without_credentials
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.commands.bridge import MANIFEST as BRIDGE_MANIFEST
 from quenching.components.commands.lint import _split_tools
@@ -571,7 +572,7 @@ def rehearse(plan: Plan, places: dict[str, str], gone: set[str],
             try:
                 _git(repo, "rm", "-n", "-q", "--", *sorted(gone), index=index)
             except subprocess.CalledProcessError as error:
-                refused += [line for line in error.stderr.splitlines() if line.strip()]
+                refused += [line for line in without_credentials(error.stderr).splitlines() if line.strip()]
         edited = set(_edited(repo, index))
     refused += _immovable(repo, moves, gone)
     for parent in sorted({parent for _, dst in moves for parent in Path(dst).parents}):
@@ -1006,7 +1007,7 @@ def cmd_migrate(args, _root: str) -> int:
             write_links(links, writes)
         except subprocess.CalledProcessError as error:
             return refuse({"code": "ct-migrate-git", "command": shell_line(error.cmd),
-                           "message": f"git failed mid-migration: {error.stderr.strip()}",
+                           "message": f"git failed mid-migration: {without_credentials(error.stderr).strip()}",
                            "remedy": "inspect `git status` in the target; the index holds "
                                      "what was applied so far"}, args.json, [])
     pending = [] if args.write else plan.ops

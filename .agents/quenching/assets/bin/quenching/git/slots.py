@@ -29,6 +29,7 @@ from quenching.common.git import _git_run
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.paths import native_path
 from quenching.common.identity import NONE, current_session
+from quenching.common.remote import without_credentials
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)
@@ -239,7 +240,7 @@ def _fetch_base(cwd: str, remote: str, base: str) -> tuple[str | None, str, dict
     has_remote = remote_probe(cwd, remote)
     if has_remote is None:
         return None, "", {"code": "git-worktree-remote-unreadable",
-                          "message": f"git could not read the remote: {remote}"}
+                          "message": f"git could not read the remote: {without_credentials(remote)}"}
     if has_remote:
         for attempt in range(5):
             # Concurrent takers fetch into the same repository: the loser of a ref lock retries,
@@ -505,7 +506,7 @@ def acquire(args) -> int:
     for label, value in (("branch", args.branch), ("base", args.base), ("remote", args.remote)):
         if not value or value.startswith("-") or not _branch_ok(cwd, value):
             return refuse({"code": "git-worktree-ref-invalid",
-                           "message": f"{label} is not a usable name: {value}"}, args.json)
+                           "message": f"{label} is not a usable name: {without_credentials(value)}"}, args.json)
     args.base = _strip_remote(args.base, args.remote)
     if args.spec:
         bad = _spec_vs_head(args.spec, args.branch, by_name=False)

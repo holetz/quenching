@@ -15,6 +15,7 @@ import sys
 from quenching.common import identity, leak
 from quenching.common.front import resolve_root
 from quenching.common.output import NoAbbrevParser, emit, refuse
+from quenching.common.remote import without_credentials
 from quenching.common.version import VERSION
 from quenching.controls.evaluate import owner_controls, summary_line
 from quenching.security.probe import build_report
@@ -108,7 +109,8 @@ def _leak(args: argparse.Namespace, root: str, as_json: bool) -> int:
         found += identity.findings(mode, root, allow, hook_input, args.remote)
     except subprocess.CalledProcessError as failed:
         return refuse({"code": "leak-git-failed",
-                       "message": f"git failed while scanning: {(failed.stderr or '').strip()}"}, as_json)
+                       "message": "git failed while scanning: "
+                                  f"{without_credentials(failed.stderr or '').strip()}"}, as_json)
     payload = {"ok": not found, "mode": mode, "genericOnly": bool(args.generic_only),
                "findings": [f.as_dict() for f in found]}
     emit(as_json, payload, identity.render("leak gate", mode, found))

@@ -18,6 +18,7 @@ import os
 import subprocess
 
 from quenching.common.config import GitFlowRefusal
+from quenching.common.remote import without_credentials
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -232,7 +233,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
         rows.append(row)
     leases = _release_terminal_claims(backend, root, remote, bool(args.write), unproven)
     archived_slots = _release_archived_holders(backend, root, remote, bool(args.write))
-    payload = {"ok": True, "remote": remote, "write": bool(args.write),
+    payload = {"ok": True, "remote": without_credentials(remote), "write": bool(args.write),
                "count": len(rows), "specs": rows, "claims": leases, "slots": archived_slots}
     merged_rows = len(rows) - undecided - contradicted - short
     human = (f"reconcile — {merged_rows} merged spec(s) not archived" if merged_rows else
