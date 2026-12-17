@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from quenching.common import leak_patterns
+from quenching.common import leak_patterns, workref
 
 VERSION = 1
 PATH = ".agents/quenching/assets/hooks/rules.json"
@@ -29,6 +29,8 @@ CONSTANTS = {
     "optOuts": ["QUENCHING_ALLOW_AGENT_COAUTHOR", "QUENCHING_ALLOW_CLAUDE_COAUTHOR"],
     # A branch whose commit subject must carry its own name as prefix.
     "planBranch": r"plan/\d+-.+",
+    # A branch a spec's work may live on, the semantic commit types included.
+    "workBranch": workref.BRANCH,
     "subjectLimit": 72,
     "storeBranch": "quenching",
     "releaseExempt": "QUENCHING_RELEASE",
