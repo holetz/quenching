@@ -522,16 +522,19 @@ workItemType: epic
         self.assertEqual(self.backend.docs[1][1], before)
 
     def test_approve_records_a_human_and_is_write_once(self):
+        page = self.get("/api/specs/1")[1]
+        shown = {"spec": 1, "title": page["spec"]["title"],
+                 "versions": {s["heading"]: s["version"] for s in page["sections"]}}
         # The ready gate is not met by a Problem-only document: refused, nothing written.
-        status, body = self.post("approve", {"spec": 1})
+        status, body = self.post("approve", shown)
         self.assertEqual((status, body["code"]), (422, "sp-portal-not-ready"))
         self.assertNotIn("approved", self.backend.docs[1][1])
         with mock.patch.object(portal_mod, "ready_report",
                                return_value={"ok": True, "missing": [], "malformed": []}):
-            status, body = self.post("approve", {"spec": 1})
+            status, body = self.post("approve", shown)
             self.assertEqual(status, 200, body)
             self.assertIn("by: human", self.backend.docs[1][1])
-            status, body = self.post("approve", {"spec": 1})
+            status, body = self.post("approve", shown)
         self.assertEqual((status, body["ok"]), (409, False))
         self.assertEqual(body["code"], "sp-record-write-once")
 

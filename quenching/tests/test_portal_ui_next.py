@@ -324,7 +324,7 @@ class DetailActions(unittest.TestCase):
         self.assertEqual(self.JS.count('method: "POST"'), 1)
         self.assertEqual(set(re.findall(r'request\(base\(\), "([^"?]+)"', self.JS)),
                          {"config", "section", "discovery", "approve"})
-        self.assertIn('request(base(), "approve", { spec: id })', self.JS)
+        self.assertIn('request(base(), "approve", { spec: id, title, versions: seen })', self.JS)
         self.assertNotIn("by:", self.JS)
 
     def test_it_builds_no_html_and_keeps_no_token(self):
@@ -377,7 +377,10 @@ class WriteRoutesAnswer(unittest.TestCase):
         self.assertEqual((status, body["ok"]), (200, True), body)
 
     def test_approve_before_ready_is_refused_with_what_is_missing(self):
-        status, body = self.call("POST", "approve", {"spec": "1"})
+        detail = self.call("GET", "specs/1")[1]
+        status, body = self.call("POST", "approve", {
+            "spec": "1", "title": detail["spec"]["title"],
+            "versions": {s["heading"]: s["version"] for s in detail["sections"] if s["state"] == "filled"}})
         self.assertEqual((status, body["ok"], body["code"]), (422, False, "sp-portal-not-ready"))
         self.assertTrue(body["missing"])
 

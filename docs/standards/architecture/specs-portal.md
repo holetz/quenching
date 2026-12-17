@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-17
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573 and 2576; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576 and 2578; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -191,6 +191,17 @@ The read payloads the page consumes are fixed field by field:
   after that, during the write, stops it there with the store's own refusal: the earlier levels stay
   written, the answer says how many (`written`, `pending`, `levels`), the page shows both numbers, and
   saving again writes the rest.
+- **The approval.** `POST /api/approve` takes `spec`, `title` and `versions`, the version of each section
+  with text that the page showed. When the title or one of those sections is another now, or a section
+  the page did not show has text, it refuses `409 sp-approve-changed` and stamps nothing. The refusal
+  carries `title` and `changed` (`{section, current, version}`, both empty when the section lost its
+  text). What the page does not show (a priority, the card, another record, a section created empty)
+  never refuses. The check and the `ready` gate run on the read the stamp is written over, after the same
+  fresh read as the order's: refs read again, or the listing read once more (`relist`). When another
+  process writes the document in between, the git store refuses and the server reads and checks again, up
+  to three times; GitHub and Azure Boards answer with the store's own refusal, and nothing is stamped. A
+  body without `versions` comes from a page opened before the update: `409 sp-approve-versions-missing`,
+  in Portuguese like the order's. `cq specs record` takes no version.
 - `GET /api/epics` answers `{supported, epics[]}`. The route keeps its historical name; a row is
   one composite — any spec whose `## Tasks` names a member — and carries `id, title, level, items[],
   groups[], cycle, criticalPath, children[], done, total`; an item carries `{label, title, spec,
@@ -442,7 +453,10 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   atual" writes over it: "Gravar seção" keeps sending the version first read, so a repeated click is
   refused again. A discovery moves the page's version only when its `previous` is the one held and its
   `body` continues the text held, and then its line enters the field or the draft too, so saving
-  Discoveries afterwards keeps it. The
+  Discoveries afterwards keeps it. "Aprovar" sends what the page showed (§Routes, the approval). On
+  `sp-approve-changed` the page shows the current text of what changed and, below it, the button "Aprovar
+  o texto atual"; "Aprovar" keeps sending what was first shown, so a repeated click is refused again.
+  Typed text stays in the field, and approving the current text does not let a draft be written over it. The
   script never says who approved: the server checks the `ready` gate (`sp-portal-not-ready` lists what is
   missing) and stamps `by=human`.
 - **Sessões and Chat (M7).** `ui/sessions.js` registers `sessions` (`#/sessions`, `GET /api/sessions`)
