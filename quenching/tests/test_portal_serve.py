@@ -622,6 +622,27 @@ class Events(CentralCase):
         text = self.drive([{}, {}, {}])
         self.assertNotIn("event: change", text)
 
+    def test_the_read_after_a_change_event_is_not_the_held_index(self):
+        backend, portal = self.backends["alpha"], self.central.portals["alpha"]
+        backend.index_signature = lambda: (len(backend.docs), None)
+        before = self.call("GET", "/p/alpha/api/specs")[1]
+        self.assertEqual([2, None], before["signature"])
+        stream = self.central.events(wait=1, sleep=lambda _: backend.create_spec(
+            "plans", DOC.format(title="A3")))
+        self.assertIn(b'"alpha": [2, null]', next(stream))
+        self.assertIn(b'"project": "alpha", "signature": [3, null]', next(stream))
+        stream.close()
+        after = self.call("GET", "/p/alpha/api/specs")[1]
+        self.assertEqual((3, [3, None]), (after["count"], after["signature"]))
+        with mock.patch.object(backend, "list_specs") as listed:  # an unmoved index is still held
+            portal.change_token()
+            self.assertEqual(3, self.call("GET", "/p/alpha/api/specs")[1]["count"])
+        listed.assert_not_called()
+
+    def test_the_contract_read_carries_no_signature(self):
+        status, body = self.call("GET", "/p/alpha/api/specs?contract=management/v1")
+        self.assertEqual((200, False), (status, "signature" in body))
+
     def test_a_real_socket_streams_events_with_the_token(self):
         for portal in self.central.portals.values():
             portal.change_token = lambda: "sig"

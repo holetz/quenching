@@ -15,7 +15,7 @@ from quenching.specs.parse.edit import nested_heading
 from quenching.specs.parse.epics import parse_items
 from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, scalar_break
 from quenching.specs.parse.sections import versions_answer
-from quenching.specs.parse.text import split_lines
+from quenching.specs.parse.text import section_text, split_lines
 from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, INLINE_META_RE, CHECKBOX_RE, COMMIT_SHA_RE,
                                          SUBJECT_RE, verify_pipe_masked)
 
@@ -166,7 +166,7 @@ def _record_descope(info: dict, lines: list[str], ident: str, reason: str) -> li
     # outcome facts or a reason recorded for another descoped task.
     info["text"] = "".join(lines)
     outcome = info["sections"].get("Outcome")
-    prior = outcome["body"].strip() if outcome and outcome["filled"] else ""
+    prior = section_text("Outcome", outcome["body"]) if outcome and outcome["filled"] else ""
     entry = f"- task {ident} descoped: {reason}"
     outcome_body = f"{prior}\n\n{entry}" if prior else entry
     edited, _ = upsert_section(info, "Outcome", f"## Outcome\n\n{outcome_body}\n")

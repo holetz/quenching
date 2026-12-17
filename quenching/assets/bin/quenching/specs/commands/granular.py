@@ -23,7 +23,7 @@ from quenching.specs.parse.sections import (section_state, section_version, stra
                                             versions_answer)
 from quenching.specs.parse.tasks import (TAIL_RE, malformed_field, malformed_lines,
                                          malformed_tasks_error, parse_tasks, spec_label_tasks)
-from quenching.specs.parse.text import body_after_frontmatter, strip_comments
+from quenching.specs.parse.text import body_after_frontmatter, section_text, strip_comments
 from quenching.specs.schema import canonical_headings, headings_for_moment, section_guidance
 
 
@@ -180,9 +180,9 @@ def _read_sections(args, out: Emitter, info: dict, headings: list[str], scope) -
             if r["state"] == "absent":
                 print(f"(## {r['heading']} is absent)")
             elif len(rows) == 1:
-                print(r["body"].strip())
+                print(section_text(r["heading"], r["body"]))
             else:
-                print(f"## {r['heading']}\n\n{r['body'].strip()}\n")
+                print(f"## {r['heading']}\n\n{section_text(r['heading'], r['body'])}\n")
     return 0 if not absent else 1
 
 
@@ -289,7 +289,7 @@ def _splice_stream(args, out: Emitter, info: dict, headings: list[str],
     # hand the backend the one text they all landed in.
     new_text, results, cur = info["text"], [], info
     for heading, body in pairs:
-        block = (f"## {heading}\n\n{body.strip()}\n"
+        block = (f"## {heading}\n\n{section_text(heading, body)}\n"
                  if body.strip() else section_guidance(heading))
         new_text, action = upsert_section(cur, heading, block)
         results.append({"heading": heading, "action": action})
@@ -351,7 +351,7 @@ def _section_changed(info: dict, heading: str, expect: str, content: str,
     if current == expect or _same_section(info, heading, content, root):
         return None
     return {"ok": False, "code": "sp-section-changed", "section": heading, "version": current,
-            "current": info["sections"].get(heading, {}).get("body", "").strip(),
+            "current": section_text(heading, info["sections"].get(heading, {}).get("body", "")),
             "message": f"`## {heading}` changed after it was read; nothing was written",
             "remedy": "read the current text, then write again with its version"}
 
