@@ -153,6 +153,11 @@ class UnderTheLock(OrderCase):
         self.addCleanup(env.stop)
         backends_mod._BACKEND_CACHE.clear()
         self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        # Without the endless fetch thread, which would outlive the test in this process.
+        still = mock.patch.object(portal_mod.Portal, "_start_refresher",
+                                  lambda _, backend: setattr(backend, "fetch_on_read", False))
+        still.start()
+        self.addCleanup(still.stop)
         self.portal = portal_mod.Portal(self.repo, "t0ken", False, "127.0.0.1", PORT)
         self.read = dict(zip(self.ids, "1234"))
 
