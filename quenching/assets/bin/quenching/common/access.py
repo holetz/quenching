@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 
+from quenching.common.git import real_git_path
 from quenching.common.jsonc import jsonc_loads
 from quenching.common.output import shell_line
 
@@ -60,15 +61,14 @@ _TIMEOUT = 15
 def primary(root: str) -> tuple[str | None, str | None]:
     """`(primary checkout, reason)` from the git common dir: a slot resolves to its primary."""
     try:
-        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute",
-                               "--git-common-dir"], capture_output=True, text=True,
+        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-common-dir"], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as error:
         return None, str(error)
     common = done.stdout.strip()
     if done.returncode != 0 or not common:
         return None, "not a git checkout"
-    common = os.path.normpath(common)
+    common = real_git_path(str(root), common)
     if os.path.basename(common) != ".git":
         return None, "the git directory does not end in .git"
     return os.path.dirname(common), None

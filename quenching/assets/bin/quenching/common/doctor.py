@@ -26,7 +26,7 @@ from typing import Callable
 from quenching.common import access as client_access
 from quenching.common import workspace as workspace_settings
 from quenching.common.cache import cache_root
-from quenching.common.git import COMMAND_TIMEOUT_S, _git
+from quenching.common.git import COMMAND_TIMEOUT_S, _git, real_git_path
 from quenching.common.config import (active_provider, config_name, config_path, detect_profile,
                                      find_repo_root, load_config, prepare_minimal_config,
                                      write_minimal_config)
@@ -296,7 +296,8 @@ def _primary_root(root: str) -> tuple[str | None, bool]:
     if not top:
         return None, False
     top = os.path.normpath(top)
-    common = _git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    common = _git(root, "rev-parse", "--git-common-dir").strip()
+    common = real_git_path(root, common) if common else ""
     git_dir = _git(root, "rev-parse", "--absolute-git-dir").strip()
     if not common or _canonical(git_dir) == _canonical(common):
         return top, True
@@ -387,7 +388,8 @@ def antivirus_report(root: str, *, which: Callable[[str], str | None] | None = N
         "what": "system temp — not printed as an exclusion: a common malware drop location"}]
     informational += [{"path": p["path"], "what": f"{p['what']} — too broad to exclude"}
                       for p in paths if _too_broad(p["path"])]
-    common = _git(primary, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    common = _git(primary, "rev-parse", "--git-common-dir").strip()
+    common = real_git_path(primary, common) if common else ""
     if common and not _canonical(common).startswith(_canonical(primary).rstrip(os.sep) + os.sep):
         informational.append({"path": common, "what": "git dir outside the worktree — not listed: "
                                                       "its folder is not the repository"})

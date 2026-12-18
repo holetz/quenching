@@ -42,13 +42,12 @@ import posixpath
 import re
 import shlex
 import subprocess
-from quenching.common.git import git_timeout_s, path_text, status_lines, _git_run
+from quenching.common.git import SAFE, git_timeout_s, path_text, status_lines, _git_run
 from quenching.common.output import emit, refuse
 from quenching.common.workref import is_conclude
+from quenching.common.worktree_list import worktree_list
 
 FILTER_KEY = re.compile(r"^filter\.(.+)\.(clean|smudge|process)$", re.S)
-SAFE = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-        "-c", "log.showSignature=false")
 NO_FETCH = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
 
 
@@ -455,12 +454,8 @@ def _rewrites(cwd: str, ref: str, env: dict[str, str] | None = None,
 
 
 def _registered(cwd: str, path: str) -> bool:
-    code, out = _run(cwd, "worktree", "list", "--porcelain")
-    if code != 0:
-        return False
     want = os.path.realpath(path)
-    return any(os.path.realpath(line[len("worktree "):]) == want
-               for line in out.splitlines() if line.startswith("worktree "))
+    return any(os.path.realpath(tree["path"]) == want for tree in worktree_list(cwd))
 
 
 def _commit(cwd: str, ref: str, env: dict[str, str] | None = None) -> str | None:

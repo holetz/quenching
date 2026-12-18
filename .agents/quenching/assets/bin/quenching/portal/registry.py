@@ -13,6 +13,7 @@ import pathlib
 import socket
 import subprocess
 
+from quenching.common.git import real_git_path
 from quenching.common.io import read_text, write_text
 
 SCHEMA_VERSION = 1
@@ -56,12 +57,11 @@ def repo_root(folder: str) -> str:
     folder = os.path.abspath(os.path.expanduser(folder))
     if not os.path.isdir(folder):
         raise PortalRefusal("portal-not-a-repo", f"not a directory: {folder}")
-    run = subprocess.run(["git", "-C", folder, "rev-parse", "--path-format=absolute",
-                          "--git-common-dir"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    run = subprocess.run(["git", "-C", folder, "rev-parse", "--git-common-dir"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     common = run.stdout.strip()
     if run.returncode != 0 or not common:
         raise PortalRefusal("portal-not-a-repo", f"not inside a git repository: {folder}")
-    common_path = pathlib.Path(common).resolve()
+    common_path = pathlib.Path(real_git_path(folder, common))
     if common_path.name != ".git":
         raise PortalRefusal("portal-not-a-repo", f"bare repository, no working root: {folder}")
     return str(common_path.parent)

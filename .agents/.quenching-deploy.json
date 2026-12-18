@@ -106,6 +106,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/workspace.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/worktree_list.py": "source",
+
     ".agents/quenching/assets/bin/quenching/components/bench.py": "source",
 
     ".agents/quenching/assets/bin/quenching/components/bench_cycle.py": "source",
