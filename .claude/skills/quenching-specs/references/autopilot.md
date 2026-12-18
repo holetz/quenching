@@ -40,8 +40,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
   present) in the round record beside the relaunch. A second stall goes to the
   final report.
 - **Git is read-only for every agent this session briefs, except the orchestrator's workers.**
-  Each brief forbids `git stash`, `checkout`, `switch`, `reset`, `restore`, `rebase`, `clean`,
-  `commit --amend` and force-push. After every agent returns, audit `git status --short`,
+  Each brief forbids the destructive git verbs (`stash`, `checkout`, `reset`, `rebase`, `clean`, `commit --amend`, force-push). After every agent returns, audit `git status --short`,
   `git stash list` and `git worktree list`; any change is reported and left as found.
 - **Cost.** At most `maxWorkers` workers at a time (`--max-workers <n>` within 1–8, else `shared.autonomy.maxWorkers`, default 3; a valid flag wins over the key, one outside 1–8 is ignored and named in the report); each brief ≤ 1,500 characters, each return ≤ 800 words.
   Wait for completion notifications. One correctness review per epic. The conductor reads summaries.
@@ -52,7 +51,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
   and reports `continue`. The count covers what the conductor and the returned reports show; what
   is in flight is declared `not measured`.
 - **The tree-token ceiling is opt-in and per model.** With `--max-tree-tokens <n>`, before each
-  launch the conductor reads `components_read(verb="session_cost")` with `transcript=<session id>` (`<session id>` is `$OPENCODE_SESSION_ID`, else `$CLAUDE_CODE_SESSION_ID`, read from the shell; neither set → not measured, and the report says so) and
+  launch the conductor reads `components_read(verb="session_cost")` with `transcript=<session id>` (`<session id>`: `$OPENCODE_SESSION_ID`, else `$CLAUDE_CODE_SESSION_ID`; neither set → not measured, and the report says so) and
   compares, per model, the measured tokens (`input + cacheRead + cacheWrite + output` of that
   model's `byModel` row) with `<n>`, one tier at a time. A model already at the ceiling, or with no
   margin (its measured total plus the largest measured total of a single agent of that model in the
@@ -117,13 +116,13 @@ push); the autopilot asks for it on the CLI, under the human's delegation for th
 .agents/quenching/bin/cq git preflight --probe-claims --json
 ```
 
-The existing `Bash` grant covers the call. Write its
+Write its
 six checks (`store`, `types`, `push`, `ghAuth`, `ci`, `claims`) in the round block as `preflight:`. `store`,
 `push` or `ghAuth` in `fail` → fixing it is this round's first spec, like a red gate. `claims` in
 `fail` (or `skipped`, the probe not run) → the remote refuses the reservation refs, or nothing proved it accepts them: the round runs unreserved (execute reports its
 exit 2 and builds), and the report says another machine could pick the same spec. `mergesAllowed:
 false` (CI unavailable) → steps 4–5 plan no merges and no chain that depends on a merge, and the
-report says why. Hooks stay enabled and `--no-verify` stays unused. Read the
+report says why. Read the
 round record first: an `open` round whose start ref is still reachable from `main` resumes at its
 recorded next step and keeps its `launches`; any other record opens a new round. Record the
 round's start ref: `git rev-parse main`.
@@ -206,8 +205,7 @@ id, the worktree, the epic id and the decision it carries. A fixed prefix lets t
 prompts of the same type share a cacheable prefix; the gain between distinct agents is assumed (the table of `context-discipline.md` §The prompt cache is a
 per-harness measurement covers generations inside one agent), and `components_read(verb="session_cache")` would confirm or refute it. Two members with a
 dependency run in series; without one, in parallel (up to `maxWorkers` workers). Every launch counts
-in `launches`, and the ceilings of the invariants above bind it. This session already
-holds `Agent` and `Task`.
+in `launches`, and the ceilings above bind it.
 **Otherwise** (3 or more members, or any `high`/`xhigh`), start `quenching-spec-orchestrator` on
 the epic with the word `autonomous`, the base branch and the deadline (≤ 1,500 characters), its
 brief ordered the same way: the fixed sentence and the word `autonomous` first, the epic id, the
@@ -226,8 +224,7 @@ merges (`git log --merges <round start>..main`); the orchestrator does not launc
 read-only, and the gate is the only thing it executes. It reports the findings it **reproduced** —
 a command, its output, the `path:line` — and omits style, plus a security review of the same range when
 the epic touched a grant, a hook or anything that executes. That review hunts the widening a worker
-makes by mistake; deliberate evasion of the audit (symlink, BOM, line separators, a diff
-driver in `.git/config`) is outside it, the audit being no sandbox. The range gets one review.
+makes by mistake; deliberate evasion of the audit is outside it. The range gets one review.
 
 Each finding the reviewer reproduced becomes a loose spec (`specs_write(verb="create")`, then its `## Problem` with
 the reproduction), queued for the next round; `NONE` creates none.

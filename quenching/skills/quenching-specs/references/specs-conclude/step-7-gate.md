@@ -14,8 +14,7 @@ branch-delete offer → keep, recorded in the report. A red gate is `STATE: fail
 — unless the red is a pre-existing error (below). For a `done` outcome this step opens the PR
 itself; for `abandoned` there is no handoff to make.
 
-Nothing after this point writes anything — the last commit this run makes is step 5's, and step 6
-writes only the spec store.
+After step 5 no authored content is committed: step 6 writes only the spec store, and this step's own writes are the base merge, a `[fix-preexistente]` commit and the PR.
 
 **First the gate: re-run whatever the repo's `## Validation` names — on the WORK BRANCH, before
 merging.** Run it from the checkout that carries the work. **One full gate per spec:** under `autonomous` the branch takes the base (the merge below) before this run, so the gate runs once over the merged tree, and again only after a `[fix-preexistente]` commit. Execute does not run the full gate, so this is the spec's only full run; the reviewer and the verifier read its `GATE_EXIT` and the CI run.

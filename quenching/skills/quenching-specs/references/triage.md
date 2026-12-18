@@ -13,19 +13,12 @@ writes each spec's `priority` record, with the class of service and the cost of 
 **This is the only command that ranks.** `specs_read(verb="next")` consumes what this writes; with no
 `priority` anywhere its ordering falls back to age alone.
 
-**It ranks.** Closing out is `/quenching-specs conclude`'s, resolving
-`## Discoveries` is `/quenching-specs develop`'s discoveries stage.
-
-The layout, the derived stages and the front's on-write check live in
+The derived stages live in
 [specs-develop/spec-driven.md](.agents/quenching/references/specs-develop/spec-driven.md)
-§The spec document §Derived stages. The `.agents/quenching/bin/cq specs` surface lives in
-[specs-surface.md](.agents/quenching/references/specs-develop/specs-surface.md)
-§The `.agents/quenching/bin/cq specs` tool surface; the report mold, which owns the shape of both the step 2 table and
-the step 6 report, lives in
+§The spec document §Derived stages; the report mold, which owns the shape of the step 2 table and
+the step 6 report, in
 [report-mold.md](.agents/quenching/references/specs-develop/report-mold.md)
-§The report mold. How the tool is resolved and its path written lives in
-[align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
-§Resolving the tool §Write the resolved path literally on every invocation.
+§The report mold.
 
 ## Resolving the tool
 
@@ -77,8 +70,7 @@ specs_read(verb="list", phase="plans")   # every spec in plans/: folder, derived
 specs_read(verb="section", spec=<id>, headings="Problem")   # per spec being ranked, for the reason column
 specs_read(verb="rank")   # the class, effective due, WSJF and missing components of every open spec
 ```
-`specs_read(verb="list", phase="plans")` carries the `records` for exactly the front this sweep ranks, so the
-current `priority` of every spec in scope arrives in that one call, so no spec is opened to read it. Read `/docs/vision/` when present, to ground the ordering in where the repo is going rather
+The `list` call carries each spec's current `priority`, so no spec is opened to read it. Read `/docs/vision/` when present, to ground the ordering in where the repo is going rather
 than in what is loudest.
 
 Note what the table will have to explain: specs already ranked, specs whose ranking predates their
@@ -94,12 +86,9 @@ then the four this command adds:
 
 Rules for the table:
 - **Every spec in scope gets a row** — including "stays unranked, because …".
-- `level` values are **contiguous from 1** across the ranked rows. A gap or a duplicate is a bug in
-  the proposal, not a nuance.
+- `level` values are **contiguous from 1** across the ranked rows.
 - A spec already carrying a `priority` appears with its current value and a **stated reason** for
-  any change; no reason means no change. `Complexity` and `Proposed complexity` are two columns for
-  that reason: the value on disk and the value being proposed sit side by side, so a re-judgement is
-  visible as one and an unchanged row repeats itself.
+  any change; no reason means no change. 
 - **Every ranked row proposes a `complexity`** — `medium` when the spec is too thin to judge, and
   the reason column says which of the two it is ("floored at `medium`, no `## Proposal` yet" reads
   differently from "`medium` — the pattern is proven in the tree"). `low` appears only where the
@@ -136,10 +125,7 @@ merges, so a component not named survives:
 specs_write(verb="service", spec=<id1>, value="<class>")
 specs_write(verb="record", spec=<id1>, name="costOfDelay", fields={"business": "<n>", "time": "<n>", "risk": "<n>", "date": "<today>"})
 ```
-One fully-formed `priority` call per approved row — all four fields on every call, since `complexity` is
-floored at `medium`. The tool merges: a field not named survives, and the spec's
-`id`, `title`, `date`, `verification` and its other records stay out of reach of this write. The
-record's own `date` is a different key from the spec's capture `date:`.
+One fully-formed `priority` call per approved row — all four fields on every call. The tool merges: a field not named survives, and the spec's own frontmatter stays out of reach.
 **Done when:** each approved row is recorded through `.agents/quenching/bin/cq specs` and no unapproved row was touched.
 
 ### 5. Check
@@ -169,8 +155,7 @@ Emit §The report mold. Two body blocks:
    values now on disk. Specs that stayed unranked keep their row, `Priority` and `Complexity` both
    reading `—`.
 
-   **`--order priority` is required:** the default ordering leads with what is in flight, and the
-   unranked sort last under `priority`. Quote the output as it is.
+   **`--order priority` is required:** the default ordering leads with what is in flight.
 2. **Observations** — optional, omitted whole when there are none. §The observations table, each
    row's `Recommended action` **runnable as printed**: the command with its real argument
    substituted, never a bare command name the reader has to complete.
@@ -182,9 +167,7 @@ spec the approved ranking put first — the first thing the `priority` this just
 ## Invariants
 
 - Write after the single consolidated confirmation; a rejected plan applies nothing.
-- A human-set `priority` changes with an explicit reason and an
-  explicit approval.
-- `level` values are unique and contiguous, and a spec the
+- A human-set `priority` changes with an explicit reason and approval; a spec the
   sweep cannot honestly place stays unranked.
 - Every ranked row carries a `complexity`, floored at `medium`. `low` is a
   claim that the work can run almost unattended, so it is written where the reason names what
@@ -192,9 +175,7 @@ spec the approved ranking put first — the first thing the `priority` this just
 - Writes cover the `priority` record, the `classOfService` key and the `costOfDelay`
   record, with a class or a cost of delay the sweep had grounds for. This command ranks;
   develop, execute and conclude are other flows.
-- `specs_write(verb="record")` is the writer of a spec's frontmatter.
 - Specs stay in place, checkboxes stay as they are, and `## Discoveries` lines stay unresolved.
 - Completion and abandonment are the human's to declare; staleness is no evidence of either.
-- The sweep runs in this session, and `specs_read(verb="validate")` is the check: report what it says.
 - **An observation's `Recommended action` is runnable as printed**: a bare
   command name, or a literal `<id>` reaching the output, is a defect.

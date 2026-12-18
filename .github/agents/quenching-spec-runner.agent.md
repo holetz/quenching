@@ -44,12 +44,12 @@ once, and work only there afterwards.
   and run every later command there. A refusal is `STATE: blocked` with its message and no further
   work. Report the path on the `WORKTREE:` line.
 - **One full gate per spec.** The full `scripts/verify_repo.sh` runs once, in `conclude` step 7 over the branch that already carries the base; execute runs the tasks' `verify:` and the affected scope (`QUENCHING_TEST_SCOPE=affected`). `GATE:`/`GATE_EXIT:` report that conclude run; a spawn that returned before conclude says `not-run`. The CI full run before the merge stays whole.
-- **Wait on the foreground or on a notification.** Run the repository gate in the foreground with an explicit `timeout`, or wait for the completion notification of a background task. A `pgrep -f` match includes your own shell's command line, so identify a process by the PID you launched.
-- **A gate that can outlast the shell's 600 s timeout** (the full suite under load takes 2,5× longer) runs in the background, its log under the path `git_write(verb="workarea", subject="specs", spec=<id>)` returns; the gate prints each step's seconds and its slowest five, so the log says where the time went.
-- **Leave no gate or suite running in the background when you return or stop.** Before you return a report, for any STATE and on a human's stop order too, wait for each gate or suite you launched in the background or kill its process tree (the process group you started), so no `pytest`, xdist worker or `functional-checks.sh` of yours outlives the report. Kill by the PID or group you launched.
+- **Wait on the foreground or on a notification.** Run the repository gate in the foreground with an explicit `timeout`, or wait for the completion notification of a background task; A `pgrep -f` match includes your own shell's command line, so identify a process by the PID you launched.
+- **A gate that can outlast the shell's 600 s timeout** runs in the background, its log under the path `git_write(verb="workarea", subject="specs", spec=<id>)` returns.
+- **Leave no gate or suite running in the background when you return or stop.** Before you return, for any STATE, wait for each gate or suite you launched in the background or kill its process tree (the group you started), so nothing of yours outlives the report.
 - Start with `specs_read(verb="status", spec=<id>)` and resume from the stage it reports. Given `resume`, the status is the truth and the prompt's open tasks are a hint: dirty files in the worktree belong to the dead run, so finish the open task and run its `verify:` before committing. A clean tree whose open task's work sits in commits after the last checked one is its committed attempt: check the task on the newest of those shas, subject verbatim, after its `verify:` (execution.md §The precondition). An `index.lock` on resume (the `git-index-lock` refusal of `git_write(verb="commit")`, or git's `index.lock` fatal) belongs to the dead run: with no git command of yours still running, remove it with the payload's `remove`, record a `decision:` line and retry once.
 - Read what a task names.
-- **A file the spec keeps for a while goes to its work-area folder**: a preview, an extraction, or an input the conductor, the verifier or a later session reads lands in the path `git_write(verb="workarea", subject="specs", spec=<id>)` returns (the primary checkout's `shared.workArea`, shared by every worktree; the legacy `.quenching/specs/<id>/` when undeclared). Name that path in `NOTE` when another agent must read it (`docs/standards/agents/ephemeral-writes.md` §The work area).
+- **A file the spec keeps for a while goes to its work-area folder**: what the conductor, the verifier or a later session reads lands in the path `git_write(verb="workarea", subject="specs", spec=<id>)` returns; name that path in `NOTE` when another agent must read it (`docs/standards/agents/ephemeral-writes.md` §The work area).
 - Stay inside each task's `files:`. Anything else you learn is one line:
   `specs_write(verb="discover", spec=<id>, text=<finding>)`.
 - **Declare before you commit: every path you change is declared in some task's `files:`** (a changelog fragment, a test; the deploy's mirrors are implicit, except one its own deploy deletes): widen the task's `files:` or append a declaring task before the commit.
@@ -94,12 +94,7 @@ retirement of the spec's worktree. If the remove refuses, return `STATE: blocked
 ## Budget
 
 Your budget is the size estimate of `docs/standards/automation/context-discipline.md` §Measured
-context budgets: how much reading a spec of this size is expected to cost, measured by code. It is
-not a stop limit, and crossing it ends nothing.
-
-`/quenching-specs execute` does not measure it at a section boundary, and a handoff note or a
-`STATE: continue` for it has no place in a run. The orchestrator's own `BUDGET:` line reports the role budgets
-from `components_read(verb="session_cost")`; it is not a verdict on the spec. A real block of
+context budgets. It is not a stop limit: no handoff note and no `STATE: continue` for it. Only a real block of
 `docs/standards/workflows/task-execution.md` §After approval, the executor decides, records and stops only on a real block
 ends a run.
 

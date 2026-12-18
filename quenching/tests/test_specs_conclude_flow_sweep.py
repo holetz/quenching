@@ -36,7 +36,7 @@ class ConcludeFlowSweep(unittest.TestCase):
     def test_the_sweep_is_its_own_step_before_the_gate(self):
         self.assertIn("### 6. Sweep the flow itself", CONCLUDE)
         self.assertIn("### 7. Prove the gate green", CONCLUDE)
-        self.assertIn("step 6\nwrites only the spec store", CONCLUDE)
+        self.assertIn("step 6 writes only the spec store", CONCLUDE)
 
     def test_the_candidate_needs_evidence_and_never_judges_the_change(self):
         text = step(6)

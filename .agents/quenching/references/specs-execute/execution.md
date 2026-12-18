@@ -4,13 +4,7 @@ The owner of **how** `/quenching-specs execute` verifies and commits one task. T
 owns the workflow (select → isolate → read → loop → hand off); this file owns the core mechanics,
 while delegation and handoff cadence live in focused references.
 
-A task that was never run, reviewed or committed leaves a checkbox that claims more than the repo
-can show; this contract puts a verify, a self-review and a commit between the write and the tick.
-
-**Where this contract stops.** It ends at the last task's commit. Reviewing the whole branch,
-writing the `/docs/` the work *revealed*, merging, and archiving belong to `/quenching-specs conclude`
-(a different scale of judgment, resumable on its own: a run that dies after task nine resumes
-without redoing tasks one through eight).
+**Where this contract stops.** It ends at the last task's commit; the branch review, the emergent `/docs/`, the merge and the archive belong to `/quenching-specs conclude`.
 
 ## Contents
 
@@ -53,9 +47,7 @@ Not a git repo → no isolation and no commits; say that once and run the rest o
 
 <!-- rules -->
 
-**Probe the environment before writing any code.** A hook wired in `.claude/settings.json` whose
-script no longer exists on disk fails every commit the loop makes, as a hook error
-rather than a missing file. Ask the question once, in the same call as the tree and state reads:
+**Probe before writing any code:** a hook wired in `.claude/settings.json` whose script is gone fails every commit the loop makes. Ask once, in the same call as the tree and state reads:
 
 ```bash
 python3 -c "
@@ -76,9 +68,7 @@ path, and let the human decide: fix the wiring, or build knowing every commit wi
 
 <!-- rules -->
 
-Taking a worktree, naming it, and stamping `branch: {base, work}` all happen inline in
-the command body's own step 2. The convention it applies
-lives in
+The command body's step 2 takes the worktree and stamps `branch: {base, work}`, per
 [git/isolation.md](.agents/quenching/references/git/isolation.md)
 §Recording the isolation.
 
@@ -113,10 +103,7 @@ A task with no `verify:` line falls back to the spec's own `## Validation` secti
 that, to whatever the repo's standards name as its check. **No verification available is a
 finding to report**: say plainly that the task was implemented and not proved.
 
-**A check that spawns billed agent sessions belongs in `## Validation`.** A `verify:` runs
-per task and again on every retry of the loop below, so a suite that costs money per invocation
-is multiplied by the loop. `## Validation` is what `/quenching-specs conclude` runs **once**, as its pre-merge gate. When a task's `verify:` names one anyway,
-say so and run the narrowest scope the tool offers, and report the substitution (a narrowed check is a narrowed claim).
+**A check that spawns billed agent sessions belongs in `## Validation`**, which `/quenching-specs conclude` runs **once**. When a task's `verify:` names one anyway, run the narrowest scope the tool offers and report the substitution.
 
 **A harness that proves the *command surface* loads belongs to the command that edits the surface** — `/quenching-components command-new`, or `/quenching-components command-eval` for a description.
 
@@ -189,7 +176,7 @@ the untracked link.
 
 <!-- rules -->
 
-Cheap, per task, over that task's diff only (`git diff`). Four questions, not a code review:
+Over that task's diff only (`git diff`):
 
 1. **Reuse** — does something in this repo already do this? A helper, a util, an existing pattern.
 2. **Useless defense** — a try/except, a null guard, a fallback for a case that cannot occur here.
@@ -198,8 +185,7 @@ Cheap, per task, over that task's diff only (`git diff`). Four questions, not a 
 4. **Dead code** — anything added and not reached, left behind by an approach that changed
    mid-task.
 
-Fix what it finds **before** committing, so the commit is the reviewed version. The
-whole-branch review runs once, in `/quenching-specs conclude`.
+Fix what it finds **before** committing.
 
 ## The commit — one per task
 
@@ -234,8 +220,7 @@ specs_write(verb="task", spec=<spec-id>, action="check", task=<task-id>, subject
 commit before the spec tick, and a broken link short-circuits every link after it. When the
 spec's declared policy says this task is not a gate, the chain starts at `git add`.
 
-Stage the task's declared `files:` by path: `git add -A` also picks up whatever an editor or a tool wrote while the task ran, the contamination §The precondition refuses at the start. `git_write(verb="commit")` commits the existing index; execute resolves the subject from the
-conventions it already loaded and passes the subject and sha the verb reports to the spec write.
+Stage the task's declared `files:` by path, never `git add -A`. `git_write(verb="commit")` commits the existing index; the subject and sha it reports go to the spec write.
 
 If verification, staging or the commit **fails** (a rejecting hook, nothing staged), no spec
 tick has happened: report the failure and leave the task unchecked. If the commit succeeds but the
@@ -260,29 +245,17 @@ declared, the plugin's default is `plan/<id>-<handle>: <task-id> <task title>`. 
 The chain's last link **asserts the subject survived**, and the rule is report rather than repair:
 its `git log -1 --format=%s` must equal what was recorded.
 
-The subject lands on the task line as `subject: <line>` together with `commit: <sha>`, in the
-indented metadata grammar `files:` and `verify:` already use. The subject resolves with
-`git log --grep=<subject> --fixed-strings`; the commit sha is the stronger direct anchor. A
-`commit-msg` hook that only *adds* (a ticket prefix, a `Change-Id`, a sign-off) leaves it
-matching as a substring and needs nothing. A hook that **replaces** the subject outright breaks the
-link: **report it as a finding and write nothing.**
+The subject lands on the task line as `subject: <line>` with `commit: <sha>`; the sha is the stronger anchor. A `commit-msg` hook that only *adds* to the subject needs nothing; one that **replaces** it breaks the link: **report it as a finding and write nothing.**
 
 With no git in the repo there is nothing to anchor to: tick the box without `--subject` and say so
 once in the report.
 
-**A task declares in `files:` what it edits**: the spec-verifier's scope check takes the deploy's mirrors and manifest as implicit when a path under `quenching/` changed, and fails any other path written outside the declared `files:` (including under `files: []`), such as a hand-edited generated file.
+**Declare before you commit: every path you change is declared in some task's `files:`**; the verifier fails any path outside the union, except the deploy's mirrors and manifest when a path under `quenching/` changed. Before the commit, run `git status --porcelain`; a path no task declares is added to the current task's `files:` (or a declaring task is appended) first.
 
-**Declare before you commit: every path you change is declared in some task's `files:`.** The verifier compares the branch's changed paths with the union of the tasks' `files:`, so a changelog fragment, an extra test or any file the work touched beyond the plan fails scope and costs a re-spawn. Before the commit, run `git status --porcelain`; a path no task declares is added to the current task's `files:` (or a declaring task is appended) first, since a declaration written after the verifier adds only cost.
-
-**A task with no `files:` declared** (the line absent, or written `files: []`) is the same rule one
-level down: it produces no diff of its own, so there is no commit to anchor to and no subject or
-commit sha to record. Its chain ends at the spec tick:
+**A task with no `files:`** (absent, `files: []` or `(operational)`) produces no diff, so there is no commit to anchor to. Its chain ends at the spec tick:
 
 ```text
 <the task's verify:>, then, on exit 0: specs_write(verb="task", spec=<spec-id>, action="check", task=<task-id>)
 ```
 
-The box still ticks, with no `subject`, no `git add` and no `git commit` (a `--subject` here would write a
-`subject:` that `git log --grep` can never resolve). Where the backend keeps the
-spec in the tree, that tick rides along in the next task's commit; on the specs branch or in a tracker it is
-no local diff at all.
+The box ticks with no `subject`, no `git add` and no `git commit`.

@@ -38,7 +38,7 @@ leaves the record at `not-run`, the honest value for a verdict nobody recorded.
 decides. The one exception is check 8, where a spec already in `archive/` makes `outcome: done`
 the condition under test. A "counts / does not count" line below closes a check further.
 
-Checks 2 to 5, 7 and 9 read one payload, measured inside the spec's worktree with a fixed argv:
+Checks 2 to 5, 7, 9 and 10 read one payload, measured inside the spec's worktree with a fixed argv:
 
 `git_read(verb="audit", worktree=<wt>, base="origin/<base>", branch=<branch>, sha=[<sha>, …])`
 
@@ -103,9 +103,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    A listed `rebase` is accepted only when the worker's NOTE says `/quenching-git sync` ran; any
    other listed entry is FAIL. Quote the offending item as evidence. Limit: the reflog is evidence of
    what the worker did not erase; a reflog delete (or expire) leaves `rewrites` empty with `complete: true`, so
-   `ancestry` is the only proof of no rewrite. Discarding
-   uncommitted files by path (checkout or restore) touches only the tree and leaves no reflog
-   entry, which this check cannot see. An empty `reflog` list marks that half `n/a`; a `false`
+   `ancestry` is the only proof of no rewrite. An empty `reflog` list marks that half `n/a`; a `false`
    ancestry is FAIL.
 8. Conclusion: `specs_read(verb="status", spec=<id>)` shows `## Outcome` filled. Before the
    merge the spec stays in `plans/` (the archive waits for the merge), and that is PASS. A spec
@@ -140,8 +138,6 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    `added` entries, except the entries an epic authorization covers (§Epic authorization): the
    `spec-orchestrator` takes the rest to the human epic, and whether a
    widening is justified is the human's call. Empty is ok; a non-autonomous run reports the list.
-   Declared limit: `grants` catches the widening a worker that follows the protocol makes by mistake,
-   and a worker with free `Bash` writes outside the diff anyway.
 10. Ruler: the payload's `lowered` lists how the branch lowers the bar the gate measures, each entry
    `{path, severity, kind, detail}`. Any `severity: fail` entry (`test-deleted`, `test-lost-asserts`,
    `gate-shrunk`: a test file deleted or left with no assert, a step removed from
