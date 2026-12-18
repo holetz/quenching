@@ -2,7 +2,7 @@
 type: standard
 title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the manifest of any marketplace plugin and its catalog (none today) and the bundled cq identity — and the copies it regenerates before the release commit
-resource: quenching/assets/modules.json, .github/workflows/desktop-release.yml, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py
+resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py
 tags: [release, versioning, lockstep, plugin, distribution]
 timestamp: 2026-12-16
 audience: both
@@ -131,19 +131,11 @@ points at it, contained in the primary branch. A bump committed after the tag wo
 thing the release forbids outright, the same way a post-merge commit to the base is forbidden
 everywhere else in this front.
 
-## The tag also publishes the desktop app
+## The tag publishes no app
 
-Pushing the release tag `X.Y.Z` runs `.github/workflows/desktop-release.yml`, which builds the
-optional desktop app (`integrations/quenching-desktop/`) at version `X.Y.Z` and attaches its
-AppImage, `.deb`, per-user NSIS installer, portable zip and `SHA256SUMS` to the tag's GitHub
-release, creating that release when it does not exist, but only when the `QUENCHING_DESKTOP_PUBLISH`
-repository variable is `true`: it is off by default, and without it the tag builds and proves the
-app and the files stay on the run. The app's version is never bumped by hand:
-the workflow injects the tag, so the app and the deploy it is compared with share one major
-version. When the maintainer's updater key is set (the `QUENCHING_DESKTOP_UPDATER_PUBKEY`
-variable and the `TAURI_SIGNING_PRIVATE_KEY` secret), the release also carries the updater's
-`latest.json`, and the installed apps move to the new version on their own. A pull request that
-touches the app builds and proves it without publishing.
+Pushing the release tag `X.Y.Z` builds and publishes nothing: no workflow reacts to it, and no desktop app
+or installer is attached to the release. What reaches a machine comes from `cq deploy` and the bootstrap
+([ADR 0027](../../decisions/0027-remove-quenching-desktop.md)).
 
 ## What a bump does not need to do any more
 

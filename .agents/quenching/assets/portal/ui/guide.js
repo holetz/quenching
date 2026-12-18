@@ -41,11 +41,11 @@
   ];
 
   const STEPS = [
-    ["Instale o app ou rode o portal", "O app de bandeja abre este portal numa janela; sem o app, rode `cq portal serve` no terminal e abra o endereço que ele imprime."],
+    ["Rode o portal", "No terminal, rode `cq portal serve` e abra o endereço que ele imprime."],
     ["Escolha o projeto", "O projeto é uma pasta com o quenching instalado (`cq deploy --write`). Worktrees e slots aparecem agrupados sob o repositório principal."],
     ["Capture um problema", "Em Capturar, escreva o Problema em poucas linhas. A spec nasce capturada."],
     ["Deixe a spec pronta", "No terminal, `/quenching-specs develop <id>` completa as seções. Pronta é a etapa em que todas as seções obrigatórias existem."],
-    ["Aprove", "Em Decidir, leia a spec pronta e aprove. A aprovação é a sua palavra: o app nunca aprova sozinho."],
+    ["Aprove", "Em Decidir, leia a spec pronta e aprove. A aprovação é a sua palavra: o portal nunca aprova sozinho."],
     ["Construa e conclua", "`/quenching-specs execute <id>` e `/quenching-specs conclude <id>` fazem o resto; o quadro acompanha ao vivo."],
   ];
 
@@ -58,11 +58,9 @@
   ];
 
   const TROUBLE = [
-    ["O ícone não aparece na bandeja (GNOME)", "O GNOME não mostra ícones de bandeja sem a extensão AppIndicator (“AppIndicator and KStatusNotifierItem Support”). Instale e ative a extensão; sem ela o app abre só a janela e funciona do mesmo jeito."],
-    ["O Windows bloqueou o instalador (SmartScreen)", "O instalador é por usuário e não pede administrador. Se o SmartScreen avisar, escolha “Mais informações” e “Executar assim mesmo”, ou use o zip portátil, que dispensa instalação."],
     ["“Python não encontrado”", "O serviço roda com o `cq` em Python 3. No Windows, instale o Python por usuário (python.org, sem administrador) e confirme com `py -3 --version`; no Linux, `python3 --version`."],
-    ["A janela abre em branco ou diz “sem conexão”", "O serviço do portal não respondeu. Feche o app pela bandeja, abra de novo; se persistir, rode `cq portal serve` no terminal e leia a mensagem."],
-    ["Projeto marcado como incompatível", "A parte maior da versão instalada no projeto difere da do app. Atualize pela página Módulos: o plano mostra o salto antes de aplicar."],
+    ["A página abre em branco ou diz “sem conexão”", "O serviço do portal não respondeu. Pare o `cq portal serve` e rode de novo no terminal; leia a mensagem se persistir."],
+    ["Projeto marcado como incompatível", "A parte maior da versão instalada no projeto difere da do `cq` que roda o portal. Atualize pela página Módulos: o plano mostra o salto antes de aplicar."],
     ["Uma escrita foi recusada", "O portal só escreve com o token do servidor e fora do modo somente leitura. Recarregue a página; se o servidor foi aberto com `--read-only`, reabra sem a flag."],
   ];
 
@@ -138,8 +136,8 @@
       section(h, "board", "O que cada tela faz", h("dl", {}, SCREENS.map(([k, t, d]) =>
         h("div", { class: "gd-screen", id: "g-screen-" + k }, h("dt", {}, t), h("dd", {}, d))))),
       section(h, "write", "Telas que escrevem", h("p", {}, "Capturar, Reordenar, Enviar e as ações do detalhe escrevem no store de specs, nunca no código. O portal pede o token do servidor e recusa a escrita no modo somente leitura.")),
-      section(h, "modules", "Módulos e atualização", h("p", {}, "Na página Módulos, marque os módulos, veja o plano e confirme. O app roda `cq deploy --write` só para o plano que você viu e não faz commit do que ele escreve.")),
-      section(h, "settings", "Configuração", h("p", {}, "Na página Configuração, edite uma chave nas camadas project ou local: primeiro a prévia, depois a confirmação. A gravação passa pelo próprio `cq config` e o app não faz commit.")),
+      section(h, "modules", "Módulos e atualização", h("p", {}, "Na página Módulos, marque os módulos, veja o plano e confirme. O portal roda `cq deploy --write` só para o plano que você viu e não faz commit do que ele escreve.")),
+      section(h, "settings", "Configuração", h("p", {}, "Na página Configuração, edite uma chave nas camadas project ou local: primeiro a prévia, depois a confirmação. A gravação passa pelo próprio `cq config` e o portal não faz commit.")),
       section(h, "catalog", "Catálogo de comandos", h("label", { for: "gd-search" }, "Busca"), search, count,
         docsNote ? h("p", { class: "err", role: "alert" }, docsNote) : null, list),
       section(h, "keys", "Atalhos", h("dl", {}, SHORTCUTS.map(([k, d]) => h("div", { class: "gd-screen" }, h("dt", {}, h("kbd", {}, k)), h("dd", {}, d))))),

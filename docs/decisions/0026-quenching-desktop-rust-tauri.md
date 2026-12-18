@@ -2,7 +2,7 @@
 type: decision
 title: Rust and Node are confined to integrations/quenching-desktop
 description: Why the quenching tray app is a Tauri 2 shell in Rust, why that stack and any Node it needs stay inside integrations/quenching-desktop/, and why the cq core and the repository gate stay standard-library Python
-resource: integrations/quenching-desktop/README.md, scripts/verify_repo.sh
+resource: scripts/verify_repo.sh
 tags: [decision, architecture, desktop, tauri, rust, integrations]
 timestamp: 2026-11-29
 audience: both

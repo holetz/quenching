@@ -200,6 +200,7 @@
       "decisions/0024-repasse-de-resultado-de-worker-por-referencia.md",
       "decisions/0025-mapa-por-diretorio-codemap.md",
       "decisions/0026-quenching-desktop-rust-tauri.md",
+      "decisions/0027-remove-quenching-desktop.md",
     ] },
     "glossary.md",
   ]

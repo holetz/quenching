@@ -21,7 +21,7 @@ from quenching.deploy.cli import main as deploy_main
 ABSENT = {"design": "quenching-design", "ops": "quenching-ops", "proof": "quenching-proof",
           "delivery": "quenching-delivery", "toolchain": "quenching-toolchain",
           "security": "quenching-security", "opensource": "quenching-opensource"}
-INSTALLED = ("specs", "git", "knowledge", "components", "config", "portal", "app", "mcp")
+INSTALLED = ("specs", "git", "knowledge", "components", "config", "portal", "mcp")
 
 
 class DeployedLint(unittest.TestCase):
