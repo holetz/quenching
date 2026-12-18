@@ -1,7 +1,6 @@
 """The per-user bootstrap script the deploy generates: read-only `--check`, listed and backed-up
 `--write`, idempotence, and JSON with comments left alone. Every run uses a temporary HOME."""
 
-import hashlib
 import json
 import os
 import pathlib
@@ -37,18 +36,7 @@ class Machine:
         self.launcher_dir = self.home / ".local" / "bin"
         self.on_path = [str(self.launcher_dir)]
         self.calls = root / "calls.txt"
-        self.releases = root / "releases"
         self.env = {}
-
-    def release(self, version, files, sums=None):
-        """A GitHub-release stand-in served by file://, with its SHA256SUMS."""
-        folder = self.releases / version
-        folder.mkdir(parents=True)
-        for name, data in files.items():
-            (folder / name).write_bytes(data)
-        listed = sums if sums is not None else {n: hashlib.sha256(d).hexdigest() for n, d in files.items()}
-        (folder / "SHA256SUMS").write_text("".join(f"{h}  {n}\n" for n, h in listed.items()), encoding="utf-8")
-        self.env["QUENCHING_DESKTOP_RELEASES"] = self.releases.as_uri()
 
     def fake(self, name):
         """A stand-in executable on PATH that records its argv."""
@@ -299,59 +287,13 @@ class TheBootstrapScript(unittest.TestCase):
                          [c for c in calls if "--install-extension" in c])
 
 
-@unittest.skipUnless(sys.platform.startswith("linux"), "the AppImage offer is the Linux half")
-class TheDesktopOffer(unittest.TestCase):
-    APPIMAGE = "quenching_8.1.0_amd64.AppImage"
-
-    def machine(self):
+class TheDesktopAppIsGone(unittest.TestCase):
+    def test_the_check_no_longer_offers_the_desktop_app(self):
         machine = Machine([], version="8.1.0")
         self.addCleanup(machine.close)
-        return machine
-
-    def target(self, machine):
-        return machine.home / ".local" / "bin" / "quenching.AppImage"
-
-    def test_without_the_flag_it_is_only_a_hint(self):
-        machine = self.machine()
         done = machine.run("--check")
-        self.assertEqual(1, done.returncode)
-        self.assertIn("rerun with --desktop", done.stdout)
+        self.assertNotIn("--desktop", done.stdout)
         self.assertNotIn("desktop-app", done.stdout)
-
-    def test_the_check_names_the_version_installer_and_writes_nothing(self):
-        machine = self.machine()
-        before = machine.tree()
-        done = machine.run("--check", "--desktop")
-        self.assertIn(f"todo   desktop-app: download {self.APPIMAGE} from the 8.1.0 release", done.stdout)
-        self.assertNotIn("rerun with --desktop", done.stdout)
-        self.assertEqual(before, machine.tree())
-
-    def test_write_installs_the_checked_appimage_once(self):
-        machine = self.machine()
-        machine.release("8.1.0", {self.APPIMAGE: b"appimage bytes"})
-        first = machine.run("--write", "--desktop")
-        self.assertEqual(0, first.returncode, first.stdout + first.stderr)
-        target = self.target(machine)
-        self.assertEqual(b"appimage bytes", target.read_bytes())
-        self.assertTrue(target.stat().st_mode & stat.S_IXUSR)
-        second = machine.run("--write", "--desktop")
-        self.assertIn("ok     desktop-app", second.stdout)
-        self.assertIn("nothing to write", second.stdout)
-
-    def test_a_sha256_mismatch_installs_nothing(self):
-        machine = self.machine()
-        machine.release("8.1.0", {self.APPIMAGE: b"tampered"}, sums={self.APPIMAGE: "0" * 64})
-        done = machine.run("--write", "--desktop")
-        self.assertEqual(2, done.returncode)
-        self.assertIn("does not match its SHA-256", done.stderr)
-        self.assertFalse(self.target(machine).exists())
-
-    def test_a_release_without_the_installer_is_a_failure_not_a_guess(self):
-        machine = self.machine()
-        machine.release("8.1.0", {"quenching_8.1.0_amd64.deb": b"deb"})
-        done = machine.run("--write", "--desktop")
-        self.assertEqual(2, done.returncode)
-        self.assertIn(f"lists no {self.APPIMAGE}", done.stderr)
 
 
 class ThePythonItem(unittest.TestCase):
