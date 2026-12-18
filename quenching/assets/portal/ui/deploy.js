@@ -69,10 +69,11 @@
     const show = h("button", { type: "button" }, "Ver plano");
 
     function selection() { return mods.modules.map((m) => m.name).filter((n) => chosen.has(n)); }
-    function reset() { plan = null; apply.disabled = true; planBox.replaceChildren(); }
+    function reset() { plan = null; apply.disabled = true; planBox.replaceChildren(); planBox.removeAttribute("data-keep"); }
     function paint(p) {
       plan = p;
       planBox.replaceChildren(planBlock(h, p));
+      planBox.setAttribute("data-keep", ""); /* ui.js: the plan to confirm is only on this screen */
       const pending = (p.changes || []).some((c) => c.change !== "unchanged");
       apply.disabled = busy || !pending || (p.conflicts || []).length > 0;
     }

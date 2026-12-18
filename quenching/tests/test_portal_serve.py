@@ -668,6 +668,42 @@ class Events(CentralCase):
             conn.sendall(f"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
             self.assertIn(b" 401 ", conn.recv(4096))
 
+    def test_a_page_that_left_before_the_answer_is_not_an_error(self):
+        for where in ("end_headers", "wfile.write"):
+            with self.subTest(where):
+                request = mock.MagicMock(headers={}, path="/api/events", close_connection=False)
+                request.configure_mock(**{f"{where}.side_effect": BrokenPipeError})
+                portal_mod.respond(request, "GET", lambda *_: (404, {}, b"{}"), "cq")
+                self.assertTrue(request.close_connection)
+
+    def test_a_closed_stream_gives_its_thread_back_before_the_next_keepalive(self):
+        for portal in self.central.portals.values():
+            portal.change_token = lambda: "sig"
+        server = serve_mod.make_central_server(self.central)
+        ended, finish = [], server.shutdown_request
+        server.shutdown_request = lambda request: (finish(request), ended.append(request))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        ask = (f"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+               f"{portal_mod.TOKEN_HEADER}: {TOKEN}\r\n\r\n").encode()
+        conns = [socket.create_connection(("127.0.0.1", port), timeout=5) for _ in range(10)]
+        for conn in conns:
+            self.addCleanup(conn.close)
+            conn.sendall(ask)
+            data = b""
+            while b"event: hello" not in data:
+                data += conn.recv(4096)
+        for conn in conns[1:]:
+            conn.close()
+        deadline = time.monotonic() + 5
+        while len(ended) < 9 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(9, len(ended), "the open stream stays, the closed ones end")
+
 
 class Discovery(unittest.TestCase):
     def setUp(self):

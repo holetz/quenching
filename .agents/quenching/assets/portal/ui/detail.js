@@ -42,6 +42,8 @@
     const id = String(spec.id);
     const notice = h("p", { class: "wr-notice", role: "status" });
     const say = (text) => { notice.textContent = text; };
+    /* ui.js: no automatic redraw while the answer of an approval is awaited or its refusal is open. */
+    const keep = (on) => notice.toggleAttribute("data-keep", on);
 
     const heading = h("select", { id: "act-heading", disabled: off },
       (cfg.headings || []).map((name) => h("option", { value: name }, name)));
@@ -74,11 +76,11 @@
       body.toggleAttribute("data-unsaved", Object.keys(drafts).length > 0);
       for (const o of heading.options) o.textContent = o.value + (o.value in drafts ? " (não gravado)" : "");
     }
-    heading.addEventListener("change", () => { current.replaceChildren(); show(heading.value); });
+    heading.addEventListener("change", () => { current.replaceChildren(); keep(false); show(heading.value); });
 
     const saveSection = h("button", { type: "button", class: "primary", disabled: off }, "Gravar seção");
     async function save() {
-      saveSection.disabled = heading.disabled = true; say("Gravando a seção…");
+      saveSection.disabled = heading.disabled = true; say("Gravando a seção…"); keep(false);
       current.replaceChildren();
       const name = heading.value, typed = body.value;
       const sent = { spec: id, heading: name, body: typed === shownAs(name) ? texts[name] || "" : typed, version: versions[name] };
@@ -138,11 +140,12 @@
     const approve = APPROVABLE.includes(stage)
       ? h("button", { type: "button", class: "primary", disabled: off }, "Aprovar") : null;
     async function stamp() {
-      approve.disabled = true; say("Aprovando…");
+      approve.disabled = true; say("Aprovando…"); keep(true);
       current.replaceChildren();
       const r = await request(base(), "approve", { spec: id, title, versions: seen });
       approve.disabled = off;
       if (r.code === "sp-approve-changed") { showChanged(r); return; }
+      keep(false);
       say(r.ok ? "Aprovada por você." : refusal(r));
     }
     if (approve) approve.addEventListener("click", stamp);

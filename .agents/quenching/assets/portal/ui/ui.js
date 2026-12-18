@@ -10,7 +10,7 @@
   const HELD_MS = 5000;
 
   const state = { base: "", project: "", projects: [], recent: [], specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
-    signature: null, conn: "init", cleanups: [], turn: 0, held: null, restart: "" };
+    signature: null, conn: "init", cleanups: [], turn: 0, held: null, scroll: null, restart: "" };
   const main = document.getElementById("main");
 
   function h(tag, attrs, ...kids) {
@@ -362,6 +362,15 @@
     redraw();
   }
 
+  /* The tab is in front again: one read, and a redraw only when the stored state moved or cannot be
+     compared. The live sessions are in no signature, and an error on the screen is tried again. */
+  async function comeBack() {
+    const before = JSON.stringify(state.signature);
+    try { await loadSpecs(); loadHuman().catch(() => {}); } catch (e) { return; }
+    const same = state.signature && JSON.stringify(state.signature) === before;
+    if (!same || parseRoute().view === "sessions" || main.querySelector(".err")) redraw();
+  }
+
   /* ── unsaved edits ── */
   /* The value a field was drawn with, or the one its page last saved (`data-saved`). */
   function cleanValue(el) {
@@ -372,9 +381,10 @@
     return first ? first.value : "";
   }
   /* A focused field counts even when empty: redrawing it would drop the next keystrokes. What is not a
-     field (the order in Reordenar) marks itself with `data-unsaved`. */
+     field (the order in Reordenar) marks itself with `data-unsaved`; what a redraw would erase and
+     leaving may drop (a refusal, a conversation, a request with no answer yet), with `data-keep`. */
   function editing() {
-    if (main.querySelector("[data-unsaved]")) return true;
+    if (main.querySelector("[data-unsaved], [data-keep]")) return true;
     return [...main.querySelectorAll("input, textarea, select")].some((el) => el === document.activeElement ||
       (el.type === "checkbox" ? el.checked !== el.defaultChecked : el.value !== cleanValue(el)));
   }
@@ -402,41 +412,77 @@
   /* An automatic redraw waits for the edit to be saved, erased or left; `render` is the human's own move. */
   function redraw() {
     clearTimeout(state.held);
-    if (!editing()) { render(); return; }
+    if (!editing()) { redrawInPlace(); return; }
     if (!document.getElementById("held")) {
       main.prepend(h("p", { class: "meta", id: "held", role: "status" },
-        "Esta tela não se atualiza enquanto você edita. Ela volta a se atualizar quando você gravar ou apagar o texto, ou sair da página."));
+        "Esta tela não se atualiza enquanto você edita ou enquanto mostra uma resposta que se perderia. Ela volta a se atualizar quando você gravar ou apagar o texto, ou sair da página."));
     }
     state.held = setTimeout(redraw, HELD_MS);
   }
 
+  /* The lists of the new drawing open where the old ones were. */
+  const SCROLLERS = "article, div, section, ul";
+  const scrollKey = (el) => el.className + "|" + (el.closest("[aria-label]") || main).getAttribute("aria-label");
+  async function redrawInPlace() {
+    const moved = [...main.querySelectorAll(SCROLLERS)].filter((el) => el.scrollTop || el.scrollLeft);
+    /* A redraw that starts over another's "Carregando…" keeps what that one had measured. */
+    if (moved.length || !main.querySelector(".loading")) {
+      state.scroll = { hash: location.hash, at: new Map(moved.map((el) => [scrollKey(el), [el.scrollTop, el.scrollLeft]])) };
+    }
+    const kept = state.scroll;
+    await render();
+    if (!kept || kept.hash !== location.hash || !kept.at.size) return;
+    for (const el of main.querySelectorAll(SCROLLERS)) {
+      const at = kept.at.get(scrollKey(el));
+      if (at) [el.scrollTop, el.scrollLeft] = at;
+    }
+  }
+
   /* ── live: SSE with a slow fallback ── */
+  /* A browser opens six HTTP/1.1 connections per server, for all its tabs, and a stream holds one:
+     only a visible tab keeps it. */
   function watch() {
-    let timer = null;
+    let timer = null, es = null, back = false;
+    const returned = () => { const was = back; back = false; return was; };
     const fallback = () => { if (!timer) timer = setInterval(refresh, FALLBACK_MS); };
     if (typeof EventSource === "undefined") { fallback(); return; }
     /* The central server's one stream, for every project: only the open project's change refreshes. */
-    const es = new EventSource("/api/events");
-    es.addEventListener("hello", (ev) => {
-      setConn("live");
-      if (!timer) {
+    function open() {
+      es = new EventSource("/api/events");
+      es.addEventListener("hello", (ev) => {
+        setConn("live");
+        const down = timer !== null;
+        clearInterval(timer);
+        timer = null;
+        if (returned()) { comeBack(); return; }
+        if (down) { refresh(); return; } /* what changed while the stream was down sent no event */
         /* What changed between this page's read and the stream's start sends no event. */
         let now = null;
         try { now = JSON.parse(ev.data).projects[state.project]; } catch (e) { /* no signature to compare */ }
         if (now && state.signature && JSON.stringify(now) !== JSON.stringify(state.signature)) refresh();
-        return;
-      }
+      });
+      es.addEventListener("change", (ev) => {
+        let who = null;
+        try { who = JSON.parse(ev.data).project; } catch (e) { /* no payload: refresh */ }
+        if (!who || who === state.project) refresh();
+      });
+      es.addEventListener("restart", (ev) => { mustRestart(JSON.parse(ev.data).command); });
+      es.onerror = () => {
+        setConn("offline");
+        fallback();
+        if (returned()) comeBack(); /* a server with no stream still answers the read */
+      };
+    }
+    function follow() {
+      if (!document.hidden) { if (!es) open(); return; }
+      back = true;
+      if (es) es.close();
+      es = null;
       clearInterval(timer);
       timer = null;
-      refresh(); /* what changed while the stream was down sent no event */
-    });
-    es.addEventListener("change", (ev) => {
-      let who = null;
-      try { who = JSON.parse(ev.data).project; } catch (e) { /* no payload: refresh */ }
-      if (!who || who === state.project) refresh();
-    });
-    es.addEventListener("restart", (ev) => { mustRestart(JSON.parse(ev.data).command); });
-    es.onerror = () => { setConn("offline"); fallback(); };
+    }
+    document.addEventListener("visibilitychange", follow);
+    follow();
   }
 
   window.QUI = { projects: () => state.projects, recent: () => state.recent, current: () => state.project,
