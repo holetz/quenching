@@ -2,7 +2,7 @@
 type: standard
 title: Source layout — what lives under quenching/ and integrations/
 description: one editable source, quenching/, reaches a repository only through cq deploy, and the satellites that install into no repository sit beside it under integrations/<name>/; in the source, skills/<name>/SKILL.md is the only entry point and the skill name is the folder name, a reference lives inside the skill that cites it or in the common references/ when two skills cite it, and everything that is not an entry point lives under assets/ or references/ and is cited by absolute path in the target dialect
-resource: quenching/skills/**, quenching/references/**, quenching/agents/**, quenching/assets/**, quenching/tests/**, integrations/claude-hud/**, integrations/claude-vitrine/**, integrations/claude-cache/**, integrations/opencode-cache/**, integrations/opencode-quota/**, integrations/opencode-vitrine/**, integrations/opencode-guard/**
+resource: quenching/skills/**, quenching/references/**, quenching/agents/**, quenching/assets/**, quenching/tests/**, integrations/opencode-guard/**
 tags: [architecture, source, skills, layout, deploy]
 timestamp: 2026-12-16
 audience: both
@@ -25,13 +25,7 @@ one folder per harness satellite. The skill surface reaches a repository only th
 | Path | What it is | Owner |
 |---|---|---|
 | `quenching/` | the source, the only editable tree of the skill surface, never published; `cq deploy` installs it into a target ([deploy-mode.md](deploy-mode.md)) | — |
-| `integrations/claude-hud/` | the band above the Claude Code prompt, an entry of `.claude-plugin/marketplace.json` | hand-written; the gate runs `claude plugin validate` and `claude plugin test`, and `tests/hud.check.mjs` runs `hud.test.ts` under `node` with or without `claude` (the CI has no `claude`) |
-| `integrations/claude-vitrine/` | the Specs pane and the configuration view for Claude Desktop and the terminal, a hooks-module mod (TypeScript, no build) and the second entry of `.claude-plugin/marketplace.json`; it installs with `/plugin install quenching-vitrine@quenching`, separately from the skills, and `cq deploy` neither installs nor references it | hand-written, outside every translation; the gate runs `claude plugin validate` and `claude plugin test`, and `tests/vitrine.check.mjs` runs the pure tests under `node` with or without `claude` (the CI has no `claude`) |
-| `integrations/claude-cache/` | `quenching-cache`, the prompt-cache band above the Claude Code prompt, an entry of `.claude-plugin/marketplace.json`; derived from [cache-maxxing](https://github.com/5m0k3/cache-maxxing) by 5m0k3 (MIT), both copyrights in its `LICENSE` and every change in its `NOTICE.md`. It reads `shared.cache` and writes handoffs through `cq`; `hooks/prices.ts` and `hooks/handoff-template.md` are generated from `session/pricing.json` and the `quenching-specs` handoff template by `scripts/cache_plugin_sync.py` | hand-written but the two generated copies; the gate checks the copies, runs `claude plugin validate` and `claude plugin test`, and `tests/cache.check.mjs` runs the pure tests under `node` with or without `claude` (the CI has no `claude`) |
-| `integrations/opencode-cache/` | the OpenCode port of `quenching-cache` (TypeScript + Solid, `npm run build` writes the committed `dist/gui-experimental.cjs`); same derivation, `LICENSE` and `NOTICE.md` as the Claude Code band. `src/core/` is the shared logic generated from `integrations/claude-cache/hooks/` by `scripts/cache_plugin_sync.py` | hand-written but `src/core/`; the gate checks the copy, typechecks the port and runs its tracker, handoff and load checks |
-| `integrations/opencode-vitrine/` | the OpenCode Desktop GUI plugin (TypeScript + Solid); `npm run build` writes the committed `dist/gui-experimental.cjs`, `node_modules/` is ignored, and OpenCode installs it from the `plugins` array of its configuration | hand-written |
 | `integrations/opencode-guard/` | `quenching-guard`, the OpenCode plugin (V2 `Plugin.define`, TypeScript, no build output) that applies the hook rules in process because OpenCode does not run `.claude/settings.json` hooks; it reads the `rules.json` the deploy writes and answers through the permission, shell and session hooks; OpenCode installs it from the `plugins` array of its configuration | hand-written; `npm run build` typechecks it and `npm test` runs the shared conformance corpus (`quenching/tests/fixtures/hooks/cases.json`) and the cost checks under vitest; the gate runs both, and under `CI` it runs `npm ci` there first |
-| `integrations/opencode-quota/` | `quenching-quota`, the Claude subscription's 5-hour and weekly band for OpenCode (a Desktop composer pill beside the cache band, the TUI's `prompt.footer.status`, `/quenching-quota`); derived from the Anthropic provider of [opencode-quota](https://github.com/slkiser/opencode-quota) by slkiser (MIT), both copyrights in its `LICENSE` and every change in its `NOTICE.md`. It reads `shared.quota` through `cq`, reads the OAuth token without writing or refreshing it, and talks only to `api.anthropic.com/api/oauth/usage`; `npm run build` writes the committed `dist/gui-experimental.cjs` | hand-written; the gate typechecks it and runs its checks, the security contour included |
 
 Inside `quenching/` each folder has one job:
 
@@ -43,17 +37,9 @@ Inside `quenching/` each folder has one job:
 | `assets/` | everything that is not an entry point or a reference: the `cq` tool, molds, hooks, checks, evals |
 | `tests/` | the suite, importing from `assets/bin` |
 
-`assets/modules.json` declares the HUD, the Claude vitrine and the cache band under `plugins`, which is what keeps them
-in the marketplace and the release lockstep ([versioning-release.md](../ci-cd/versioning-release.md)).
-The OpenCode vitrine carries no skill prose and no generated byte: edit its `src/` and rebuild `dist/`.
-The Claude vitrine is the same kind of satellite: a mod loads only files inside its own folder, and the
-copy step that could have shared code between the two vitrines was retired with ADR 0017, so each keeps
-its own code over the same pinned `cq` JSON contracts.
-The cache band carries two generated copies, `hooks/prices.ts` and `hooks/handoff-template.md`:
-edit `session/pricing.json` or the `quenching-specs` handoff template, then run
-`python3 scripts/cache_plugin_sync.py --write`. The OpenCode port has no logic of its own to drift: its
-`src/core/` is the Claude Code band's `logic`, `handoff`, `i18n`, `message` and `prices` copied by the same
-command, so the core is edited only in `integrations/claude-cache/hooks/`.
+`assets/modules.json` declares no marketplace plugin: `plugins` is empty and the manifest has no `marketplace` key, so the
+release lockstep carries only the source `VERSION` and the version constant ([versioning-release.md](../ci-cd/versioning-release.md)).
+The OpenCode guard carries no skill prose and no generated byte.
 
 A new harness gets a new first-level directory under `integrations/`, never a `quenching-<harness>/`
 sibling of the source. A move between these paths is a `git mv` followed by the path changes in the

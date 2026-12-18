@@ -381,7 +381,7 @@ with open(os.path.join(plugin, "assets", "modules.json"), encoding="utf-8") as h
     manifest = json.load(handle)
 for module in manifest["modules"]:
     commands.update(module["owned"]["skills"])
-# A mod the marketplace publishes answers to a slash command of its own name (`/quenching-vitrine`).
+# A plugin the manifest declares answers to a slash command of its own name.
 commands.update(entry["name"] for entry in manifest.get("plugins", []))
 
 FROZEN_DATA = (plugin + "/tests/fixtures/golden/", plugin + "/tests/capture_golden.py",
