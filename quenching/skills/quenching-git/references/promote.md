@@ -56,7 +56,7 @@ the PR body lists, with the merge day (UTC):
 ```text
 specs_write(verb="record", spec=<id>, name="released", fields={"date": "<YYYY-MM-DD>"})
 ```
-`cq specs flow` reads it as the lead time to production and as the wait of the specs still
+`specs_read(verb="flow")` reads it as the lead time to production and as the wait of the specs still
 awaiting the promote. The stamp is idempotent: a spec that already carries `released` is left as
 it is, and a stamp that failed is retried once and reported, never blocking the promote. A merge
 that carried no spec id stamps nothing. **Done when:** the promote PR merged and its listed specs
