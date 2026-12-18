@@ -47,11 +47,20 @@ A sub-agent without it returns `STATE: blocked`, `NOTE: needs-human:` carrying t
 git_external(verb="pr_create", base=<releaseBranch>, head=<base>, title="<title>", body="<body>")
 git_external(verb="pr_merge", url=<url>, wait=<seconds>)
 ```
-No `spec=`: the promote stamps no spec record — a spec is `done` when it enters the integration
-branch. `pr_merge` reads the PR's base from the provider, so `shared.ci.enforce` and a `full` gate
-record apply; a red, pending or unproven check is reported verbatim with the PR left open, never
-retried with a weaker value. **Done when:** the promote PR merged, or its refusal is reported with
-the PR's URL.
+No `spec=` on the PR: a spec is `done` when it enters the integration branch. `pr_merge` reads the
+PR's base from the provider, so `shared.ci.enforce` and a `full` gate record apply; a red, pending
+or unproven check is reported verbatim with the PR left open, never retried with a weaker value.
+
+**Once the promote PR merged, stamp the day the carried specs reached production** — each spec id
+the PR body lists, with the merge day (UTC):
+```text
+specs_write(verb="record", spec=<id>, name="released", fields={"date": "<YYYY-MM-DD>"})
+```
+`cq specs flow` reads it as the lead time to production and as the wait of the specs still
+awaiting the promote. The stamp is idempotent: a spec that already carries `released` is left as
+it is, and a stamp that failed is retried once and reported, never blocking the promote. A merge
+that carried no spec id stamps nothing. **Done when:** the promote PR merged and its listed specs
+carry `released`, or its refusal is reported with the PR's URL.
 
 ### 4. Back-merge, when the primary carries what the integration branch lacks
 ```bash
