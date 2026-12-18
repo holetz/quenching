@@ -112,7 +112,9 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   with `{projects: {<name>: <signature>}}`, then `event: change` with `{project, signature}` each
   time a project's ref signature (`Portal.change_token`, no network) moves, and a `: keepalive`
   comment every 15 s; a project whose backend keeps no signature never emits `change`. It is the
-  push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`. A
+  push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`. The
+  handler waits between two ticks on the socket itself, so a stream the client closed gives its thread
+  back at once, not at the next `keepalive`. A
   signature that moved also expires the index the `Portal` holds, so the read a `change` provokes is
   never the older one;
 - a `POST` under `/p/<name>/api/` to a project whose installed major differs from the app's is
@@ -495,9 +497,19 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   stops that timer and rereads once, for what changed while the stream was down. Any other `hello`
   rereads only when its signature for the open project is not the `signature` of the page's own read:
   a change between that read and the stream's start sends no event.
+- **Only a visible tab holds the stream.** A browser opens six HTTP/1.1 connections per server for all
+  its tabs and every project together, and each stream holds one. A tab that becomes hidden closes its stream and its 30 s
+  timer, and one opened in the background connects when it is first seen. Back in front, the tab opens
+  one stream and, on its `hello` or its error (`cq specs serve` has no `/api/events`), rereads once. It
+  redraws only when the signature moved, when there is none to compare, in `#/sessions`, or over an
+  error; otherwise the screen stays as it was. An automatic redraw gives each list its scroll back. The
+  chat does not use the stream: its short polls go on in a hidden tab. The limit left is six visible windows
+  of the same browser: the sixth loads and its requests wait until one of them is hidden or closed.
 - **An automatic redraw never discards an edit.** The data is reread, but the page waits while a field
   of `main` has the focus or a value other than the one it was drawn with, or while an element
-  carries `data-unsaved` (an edit that is not a field, such as the moved rows of `#/reorder`). The
+  carries `data-unsaved` (an edit that is not a field, such as the moved rows of `#/reorder`) or
+  `data-keep` (what a redraw would erase and leaving may drop: a refused approval, the chat's answer,
+  the deploy plan on display, an approval or a push with no answer yet). The
   page says it is paused and checks again every 5 s. A page that keeps a field filled after saving
   sets its `data-saved` to the value sent, and clears a field only if it still holds that value:
   what was typed while the request ran is a new draft. When two draws overlap, only the latest

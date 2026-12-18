@@ -9,7 +9,8 @@
     "planBranch": "plan/\\d+-.+",
     "releaseExempt": "QUENCHING_RELEASE",
     "storeBranch": "quenching",
-    "subjectLimit": 72
+    "subjectLimit": 72,
+    "workBranch": "(?:plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)/(?!\\d{4}-\\d{2}-\\d{2})\\d+-.+"
   },
   "edits": {
     "configs": [

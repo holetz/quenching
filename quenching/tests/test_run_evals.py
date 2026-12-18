@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401
 from _tools import bash
@@ -253,12 +254,56 @@ class Runner(unittest.TestCase):
         self.assertNotIn("--auto", argv)
         self.assertNotIn("docker", argv)
 
-    def test_no_profile_but_opencode_declares_a_permission_block(self):
+    def test_a_permission_lives_only_in_the_container_block(self):
         profiles = json.loads((REPO / "scripts/eval_harnesses.json").read_text())["profiles"]
-        self.assertEqual({n for n, p in profiles.items() if "container" in p}, {"opencode"})
+        self.assertEqual({n for n, p in profiles.items() if "container" in p}, {"claude", "opencode"})
         for name, profile in profiles.items():
             self.assertNotIn("--auto", profile["argv"], name)
+            self.assertNotIn("bypassPermissions", profile["argv"], name)
             self.assertNotIn("{permission}", profile["argv"], name)
+
+    def test_the_claude_profile_bypasses_permissions_only_inside_the_image(self):
+        argv = self.dry_lines("--harness", "claude", "--image", "img")[0]["argv"]
+        image = argv.index("img")
+        self.assertEqual(argv[image + 1:image + 3], ["claude", "-p"])
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "bypassPermissions")
+        self.assertGreater(argv.index("--permission-mode"), image)
+        self.assertNotIn("bypassPermissions", self.dry_lines("--harness", "claude", "--host")[0]["argv"])
+
+    def test_the_container_drops_every_capability(self):
+        argv = self.dry_lines("--harness", "opencode", "--image", "img")[0]["argv"]
+        self.assertEqual(argv[argv.index("--cap-drop") + 1], "ALL")
+        self.assertEqual(argv[argv.index("--security-opt") + 1], "no-new-privileges")
+        self.assertLess(argv.index("--security-opt"), argv.index("img"))
+
+    def test_the_claude_profile_refuses_anything_but_one_exported_credential(self):
+        names = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+        one, both = {names[0]: "SECRET"}, dict.fromkeys(names, "SECRET")
+        flags = ["--env", names[0], "--env", names[1]]
+        for env, passed, refused in (({}, flags, True), (one, [], True), (both, flags, True), (one, flags, False)):
+            args = runner.parser().parse_args(["--harness", "claude", "--image", "i", *passed])
+            profile = runner.load_profiles(Path(runner.PROFILES))["claude"]
+            with mock.patch.dict(runner.os.environ, env):
+                for name in set(names) - set(env):
+                    runner.os.environ.pop(name, None)
+                reason = runner.refusal_without_container(args, profile)
+            self.assertEqual(bool(reason), refused, (env, passed, reason))
+            self.assertNotIn("SECRET", reason or "")
+
+    @unittest.skipIf(runner.WINDOWS, "the fake runtime is a POSIX script")
+    def test_a_timeout_kills_the_container_by_its_name(self):
+        log = self.tmp / "runtime.log"
+        runtime = self.tmp / "runtime"
+        script(runtime, f'#!/bin/sh\necho "$@" >> "{log}"\n[ "$1" = kill ] || sleep 5\n')
+        runtime.chmod(0o755)
+        args = runner.parser().parse_args(["--harness", "opencode", "--model", "m", "--image", "img", "--timeout", "1"])
+        args.runtime = str(runtime)
+        case = {"id": "c1", "prompt": "p", "assertions": ["a"]}
+        profiles = {"opencode": {"arms": {"with": []}, "container": {"argv": ["agent"]}}}
+        record = runner.run_arm(args, profiles, self.suite, case, "with")
+        self.assertIn("timeout", record["error"])
+        started, killed = log.read_text().splitlines()
+        self.assertEqual(killed, f"kill {started.split()[started.split().index('--name') + 1]}")
 
     def test_a_dry_run_in_the_default_mode_needs_no_image(self):
         out, err = io.StringIO(), io.StringIO()
@@ -292,7 +337,8 @@ class Runner(unittest.TestCase):
         self.assertIn("-e", argv)
 
     def test_the_default_mode_refuses_without_an_image_or_a_container_block(self):
-        for argv, needle in ((("--harness", "opencode"), "--image"), (("--harness", "claude", "--image", "i"), "container")):
+        for argv, needle in ((("--harness", "opencode"), "--image"), (("--harnesses", str(self.profiles), "--harness", "fake", "--grader-harness", "grader",
+                                                           "--image", "i"), "container")):
             buffer = io.StringIO()
             with contextlib.redirect_stderr(buffer):
                 code = runner.main(["--suite", str(self.suite), "--model", "m", "--grader-model", "g",

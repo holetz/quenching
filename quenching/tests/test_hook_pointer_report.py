@@ -36,6 +36,12 @@ class SpecPointer(unittest.TestCase):
         self.assertEqual("SessionStart", inner["hookEventName"])
         self.assertIn("cq specs status 42", inner["additionalContext"])
 
+    def test_a_typed_branch_points_at_its_spec_and_a_dated_one_does_not(self):
+        text = self.ask(self.repo("feat/42-x"))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("cq specs status 42", text)
+        self.assertIn("branch feat/42-", text)
+        self.assertEqual({}, self.ask(self.repo("chore/2026-12-17-nota")))
+
     def test_the_base_and_other_sources_answer_nothing(self):
         self.assertEqual({}, self.ask(self.repo("develop")))
         self.assertEqual({}, self.ask(self.repo("plan/42-x"), source="startup"))

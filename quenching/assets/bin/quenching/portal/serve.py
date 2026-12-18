@@ -343,6 +343,19 @@ def make_central_server(central: Central, host: str = "127.0.0.1", port: int = 0
         server_version = "quenching-portal"
         protocol_version = "HTTP/1.1"
 
+        def _wait(self, seconds: float) -> None:
+            """Sleep between two ticks of the stream, ending it as soon as the client closes. The
+            request is whole by now, so the only thing the client still sends is the end."""
+            self.connection.settimeout(seconds)
+            try:
+                gone = not self.connection.recv(1)
+            except TimeoutError:
+                return
+            finally:
+                self.connection.settimeout(None)
+            if gone:
+                raise ConnectionAbortedError("the client closed the stream")
+
         def _stream(self, method: str) -> bool:
             if not central.is_events(method, self.path):
                 return False
@@ -363,7 +376,7 @@ def make_central_server(central: Central, host: str = "127.0.0.1", port: int = 0
             self.end_headers()
             self.close_connection = True
             try:
-                for chunk in central.events():
+                for chunk in central.events(sleep=self._wait):
                     self.wfile.write(chunk)
                     self.wfile.flush()
             except OSError:

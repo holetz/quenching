@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from quenching.common.config import azure_repository, find_repo_root
 from quenching.common.git import git_timeout_s, timeout_message
 from quenching.common.output import FINDINGS, OK, emit, refuse
+from quenching.common.remote import without_credentials
 from quenching.common.tools import spawn_argv
 from quenching.git.base import resolve_base
 from quenching.git.push import remote_probe
@@ -47,7 +48,7 @@ def _tool(cwd: str, *argv: str) -> tuple[int, str, str]:
         return 124, "", timeout_message(argv[1:], seconds).replace("git", tool, 1)
     except OSError as e:
         return 127, "", str(e)
-    return done.returncode, done.stdout, done.stderr
+    return done.returncode, done.stdout, without_credentials(done.stderr)
 
 
 def _gh() -> str:
@@ -296,7 +297,7 @@ def cmd_preflight(args) -> int:
     cwd = os.getcwd()
     if remote_probe(cwd, args.remote) is not True:
         return refuse({"code": "git-preflight-remote-unknown",
-                       "message": f"not a configured remote: {args.remote}"}, args.json)
+                       "message": f"not a configured remote: {without_credentials(args.remote)}"}, args.json)
     cfg = load_config(find_repo_root(cwd))
     backend = cfg.get("backend") or "git"
     base, _default = resolve_base(cwd, host_default=False)

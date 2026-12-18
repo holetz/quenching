@@ -71,6 +71,18 @@ class TestRequired(unittest.TestCase):
         self.stage("notes/a.md", "tests/test_a.py")
         self.assertEqual("", self.run_hook().stderr)
 
+    def test_a_typed_branch_is_judged_in_both_subject_forms(self):
+        self.git("symbolic-ref", "HEAD", "refs/heads/feat/1-x")
+        self.stage("src/a.py")
+        for subject, code in (("feat(api): 1.1 add a\n", 1), ("feat/1-x: 1.1 add a\n", 1),
+                              ("feat(api): conclude docs: a\n", 0), ("feat(api): adds a\n", 0)):
+            with self.subTest(subject=subject):
+                self.assertEqual(code, self.run_hook(subject).returncode)
+
+    def test_the_semantic_form_is_not_judged_on_a_plan_branch(self):
+        self.stage("src/a.py")
+        self.assertEqual((0, ""), (lambda d: (d.returncode, d.stderr))(self.run_hook("feat(api): 1.1 add a\n")))
+
     def test_conclude_record_and_merge_subjects_are_not_judged(self):
         self.stage("src/a.py")
         for subject in ("plan/1-x: conclude docs: x\n", "plan/1-x: record approved\n",

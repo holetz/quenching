@@ -51,9 +51,9 @@ the branch was cut, a green gate says nothing about the merged tree:
 
 ```bash
 if git remote get-url origin >/dev/null 2>&1; then
-  git fetch origin <base> && git rev-list --count plan/<id>-<handle>..origin/<base>
+  git fetch origin <base> && git rev-list --count <branch.work>..origin/<base>
 else
-  git rev-list --count plan/<id>-<handle>..<base>     # NO-REMOTE: the local base is the only one
+  git rev-list --count <branch.work>..<base>     # NO-REMOTE: the local base is the only one
 fi                                                     # commits on the base the branch does not have
 ```
 

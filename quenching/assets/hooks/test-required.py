@@ -4,7 +4,8 @@ nothing is judged.
 
 Run by the shipped `commit-msg` githook after `commit-msg.py`, because only that hook has the subject
 and the staged files together. A commit is a task's when the checked-out branch is a `plan/<id>-…`
-branch and the subject is that branch, a colon and a task id (`1.2`): `record`, `conclude` and
+or `<type>/<id>-…` branch and the subject is that branch, or on the latter `<type>(<scope>)`, a colon
+and a task id (`1.2`): `record`, `conclude` and
 `merge` subjects are not judged. A staged set touching a `code` glob and no `tests` glob is warned
 about (`warn`, the default) or refused with exit 1 (`block`); a staged file matching `tests` is a
 test even when it also matches `code`. A value that cannot judge is warned about and judges nothing;
@@ -22,6 +23,7 @@ import sys
 KEY = "shared.git.testRequired"
 MODES = ("warn", "block")
 TASK_ID = re.compile(r"\d+(?:\.\d+)*\s")
+SEMANTIC = re.compile(r"[a-z]+(?:\([^)]*\))?!?")
 
 
 def warn(text: str) -> None:
@@ -85,10 +87,13 @@ def declared(value) -> tuple[list, list, str] | None:
 def is_task_commit(root: str, subject: str) -> bool:
     branch = _load("commit-msg").current_branch(root)
     constants = _load("_rules").constants(root)
-    if not branch or not re.fullmatch(constants["planBranch"], branch):
+    # A `rules.json` of an older deploy carries no `workBranch`.
+    pattern = constants.get("workBranch") or constants["planBranch"]
+    if not branch or not re.fullmatch(pattern, branch):
         return False
-    prefix = branch + ": "
-    return subject.startswith(prefix) and bool(TASK_ID.match(subject[len(prefix):]))
+    prefix, _, text = subject.partition(": ")
+    named = prefix == branch or (not branch.startswith("plan/") and bool(SEMANTIC.fullmatch(prefix)))
+    return named and bool(TASK_ID.match(text))
 
 
 def staged(root: str) -> list[str]:

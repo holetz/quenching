@@ -100,6 +100,7 @@
         st.error ? h("p", { class: "wr-off" }, st.error) : null,
         st.cost != null ? h("p", { class: "meta" }, `custo: US$ ${Number(st.cost).toFixed(4)}`) : null);
       send.disabled = !!running;
+      log.toggleAttribute("data-keep", !!st.job); /* ui.js: the answer is only on this screen */
     }
     async function poll(job) {
       while (st.job === job && !DONE.includes(st.status) && root.isConnected) {

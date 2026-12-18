@@ -17,6 +17,7 @@ import pathlib
 INTEGRATION_MODULES = frozenset({
     "test_deploy.py",
     "test_deploy_remedies.py",
+    "test_eval_claude_image.py",
     "test_git.py",
     "test_run_evals.py",
     "test_specs_epics.py",

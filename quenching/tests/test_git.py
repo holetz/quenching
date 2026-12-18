@@ -2771,7 +2771,7 @@ class PullRequestPayload(unittest.TestCase):
         combined = f"{command}\n{reference}"
         for phrase in (
             "specs_read(verb=\"config\")",
-            "git remote get-url origin",
+            "git_read(verb=\"state\")",
             "gh repo view",
             "gh pr view",
             "gh api graphql",
@@ -2822,8 +2822,7 @@ class PullRequestPayload(unittest.TestCase):
         for phrase in (
             "git status --porcelain --untracked-files=all",
             "git branch --show-current",
-            "git remote -v",
-            "git remote get-url <remote>",
+            "git_read(verb=\"state\")",
             "git_read(verb=\"base\")",
             "git ls-remote",
             "git rev-list --left-right --count",

@@ -1,10 +1,47 @@
-"""The one parser for git remote URLs: host, provider, cache key and GitHub `owner/name`."""
+"""The one parser for git remote URLs: host, provider, cache key, GitHub `owner/name`, and the form
+a message may show."""
 from __future__ import annotations
 
 import re
 from urllib.parse import unquote, urlsplit
 
 _GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+
+
+# What stands before the host's `@`: the whole authority up to its last `@`, or, when a password
+# carries a raw `/`, everything up to the next one (a numeric port is no password).
+_USERINFO_RE = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9+.-]{0,30})://"
+    r"([^\s/]*|[^\s/@:\[]*:(?!\d+(?:[/\s]|$))[^\s@]*)@")
+# `user:password@host:`, the way ssh names the destination it was given in its own errors.
+_SSH_LOGIN_RE = re.compile(r"(?<![^\s'\"(])([^\s/:@'\"(]+:[^\s/]+)@(?=[\w.-]+:)")
+_SSH_SCHEMES = ("ssh", "git+ssh", "ssh+git")
+
+
+def _shown_login(userinfo: str) -> str:
+    """The part of an SSH `user:password` a message keeps: the `git` every forge shares, or nothing."""
+    return "git@" if re.split(r":|%3a", userinfo, maxsplit=1, flags=re.I)[0] == "git" else ""
+
+
+def without_credentials(text: str) -> str:
+    """`text`, a remote URL or a message that quotes one, with no embedded credential. Host, port and
+    path stay. An SSH user with no password stays too: it is the login the command needs.
+
+    For what is shown or written to a file only: a command, a comparison or the choice of a provider
+    reads the real URL."""
+    if "@" not in text:
+        return text
+
+    def shown(match: re.Match) -> str:
+        scheme, userinfo = match.groups()
+        if scheme.lower() not in _SSH_SCHEMES:
+            return f"{scheme}://"
+        if ":" not in userinfo and "%3a" not in userinfo.lower():
+            return match.group(0)
+        return f"{scheme}://{_shown_login(userinfo)}"
+
+    text = _USERINFO_RE.sub(shown, text)
+    return _SSH_LOGIN_RE.sub(lambda match: _shown_login(match.group(1)), text)
 
 
 # The hosts that are GitHub itself. Any other name, `work.github.com` included, may be an SSH alias.

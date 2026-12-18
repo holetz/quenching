@@ -118,12 +118,13 @@ def _git_refs(root: str) -> tuple[set[str], str | None]:
     return heads, (current if current and current != "HEAD" else None)
 
 
-def _work_ref(fm: dict, spec_id: str | int, title: str) -> str | None:
+def _work_ref(fm: dict, spec_id: str | int, title: str,
+              heads: set[str] | frozenset[str] = frozenset()) -> str | None:
     """The branch this spec's work would live on, or `None` when it never left the base.
 
-    The `branch:` record when one was stamped, else the default `plan/<id>-<handle>` — because a
-    human may have cut the branch by hand, with no record at all. The record alone is NEVER
-    the signal: what counts is whether the ref is alive.
+    The `branch:` record when one was stamped, else the default `plan/<id>-<handle>`, else a live
+    `<type>/<id>-…` branch — because a human may have cut the branch by hand, with no record at
+    all. The record alone is NEVER the signal: what counts is whether the ref is alive.
 
     `work == base` is the ONE case where the record is the whole signal, and it is why this
     returns `None` rather than the base's own name: `execute` stamps that pair when the human
@@ -131,6 +132,9 @@ def _work_ref(fm: dict, spec_id: str | int, title: str) -> str | None:
     alive. Read as a work ref it would make every spec built in place rank as permanently in
     flight — `live` and `current` both true forever — on a ref it never took."""
     default = f"plan/{spec_handle(spec_id, title)}"
+    if default not in heads:
+        from quenching.common.workref import branch_spec
+        default = min((h for h in heads if branch_spec(h) == str(spec_id)), default=default)
     rec = fm.get("branch")
     if not isinstance(rec, dict):
         return default
@@ -161,7 +165,7 @@ def _candidate(backend: SpecBackend, s: dict, schema: dict, heads: set[str],
     progress = (checked / total) if total else 0.0
     executing = stage == "executing"
     title = str(fm.get("title") or s.get("title") or "").strip()
-    work = _work_ref(fm, s["id"], title)
+    work = _work_ref(fm, s["id"], title, heads)
     live = work is not None and work in heads
     # A record whose ref is gone stops counting: the branch was merged or deleted, so the
     # spec is no more "in flight" than one that never had a branch at all. A spec built in

@@ -48,8 +48,8 @@ re-verification is **this** skill.
   target with no `pyproject.toml` receives the payload's pinned `requirements.txt`. Never create a
   second dependency source just because the payload has one.
 - **Publication metadata has ordered evidence.** Existing non-placeholder config wins. Otherwise,
-  derive `repo_url` from `git remote get-url origin`; derive `edit_uri_template` only for a host
-  whose URL shape is known and testable (Azure DevOps uses `?path=/{path}&version=GB<branch>`).
+  derive `repo_url` from the `origin` URL of `git_read(verb="state")`, which carries no credential;
+  derive `edit_uri_template` only for a host whose URL shape is known and testable (Azure DevOps uses `?path=/{path}&version=GB<branch>`).
   `site_url` comes only from the selected delivery destination. Language and identity come only
   from a target contract or owned asset. Missing evidence is a finding, never a public placeholder.
 - **Glossary projection has one source.** When the accepted map exposes the glossary, derive the
@@ -183,9 +183,9 @@ Collect, without writing anything:
 - root `/docs/glossary.md` and the generated `assets/glossary-abbreviations.txt`.
 - root `zensical.toml` — parse it: `docs_dir`, `site_name`, `site_description`, `nav`,
   `site_url`, `repo_url`, `edit_uri_template`, theme language/identity, `theme.features`,
-  `markdown_extensions`, `extra_css`; note every key a human added. Also read `git remote get-url
-  origin` and the plan's delivery destination. A root `mkdocs.yml`/`mkdocs.yaml` is inventoried
-  the same way and is `site-config-legacy`.
+  `markdown_extensions`, `extra_css`; note every key a human added. Also read the `origin`
+  URL of `git_read(verb="state")` and the plan's delivery destination. A root
+  `mkdocs.yml`/`mkdocs.yaml` is inventoried the same way and is `site-config-legacy`.
 - the dependency source and manager pinning the docs toolchain (`pyproject.toml` + `uv.lock`,
   `requirements.txt`, or another target-owned manifest); record which one wins and whether a
   duplicate source exists.

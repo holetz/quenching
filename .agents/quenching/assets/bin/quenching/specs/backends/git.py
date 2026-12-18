@@ -32,9 +32,10 @@ from datetime import datetime
 from quenching.common import identity
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
-from quenching.common.git import (remember_remote_absent, remember_remote_url,
+from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
 from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal
+from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
@@ -57,6 +58,7 @@ TIP_MEMO_S = 1.0   # one read pass resolves the tip once; a longer-lived process
 MAX_ATTEMPTS = 5
 CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
+GIT_NO_ANSWER = 127   # git did not run, or ran past the timeout
 NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 PENDING_PREFIX = "refs/quenching/pending/"
 
@@ -271,8 +273,9 @@ class GitBackend(SpecBackend):
             run = subprocess.run([*self._base(), *argv], input=stdin, capture_output=True,
                                  timeout=GIT_TIMEOUT_S, env=env)
         except (OSError, subprocess.SubprocessError) as exc:
-            return 127, b"", str(exc)
-        return run.returncode, run.stdout, run.stderr.decode("utf-8", "replace")
+            # A timeout names the whole command, and a mirror's fetch names its source by URL.
+            return GIT_NO_ANSWER, b"", without_credentials(str(exc))
+        return run.returncode, run.stdout, without_credentials(run.stderr.decode("utf-8", "replace"))
 
     def _git_ok(self, action: str, *argv: str, stdin: bytes | None = None,
                 env: dict | None = None) -> bytes:
@@ -310,13 +313,21 @@ class GitBackend(SpecBackend):
         argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                 source, f"+refs/heads/{self.branch}:{self.tracking_ref}")
         code, _, err = self._git(*argv)
-        if code != 0 and "cannot lock ref" in err:
-            # Another clone sharing this `.git` won the compare-and-swap on the tracking ref;
-            # one more fetch rereads the ref. A second failure of any kind surfaces below.
-            code, _, err = self._git(*argv)
+        absent = False
+        if code not in (0, GIT_NO_ANSWER):
+            # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
+            # translates: 2 is a remote that answered without the branch.
+            probe = self._git("ls-remote", "--exit-code", "--heads", source,
+                              f"refs/heads/{self.branch}")[0]
+            absent = probe == 2
+            if probe == 0:
+                # The remote answers and has the branch, so the fetch failed on this side: another
+                # clone sharing this `.git` won the compare-and-swap on the tracking ref. One more
+                # fetch rereads the ref; a second failure of any kind surfaces below.
+                code, _, err = self._git(*argv)
         self._fetched_at = time.monotonic()
         if code != 0:
-            if "couldn't find remote ref" in err:
+            if absent:
                 self._git("update-ref", "-d", self.tracking_ref)
                 self._touch_cache()
                 return None
@@ -607,8 +618,8 @@ class GitBackend(SpecBackend):
         """The git directory the `list --lean` cache sits in: untracked, shared by worktrees."""
         if self.mirror_dir:
             return self.mirror_dir if os.path.isdir(self.mirror_dir) else None
-        code, out, _ = self._git("rev-parse", "--path-format=absolute", "--git-common-dir")
-        path = out.decode("utf-8", "replace").strip()
+        code, out, _ = self._git("rev-parse", "--git-common-dir")
+        path = real_git_path(self.repo_root, out.decode("utf-8", "replace").strip())
         return path if code == 0 and os.path.isdir(path) else None
 
     def read_spec(self, spec_id: str | int) -> tuple[dict | None, dict]:
@@ -1356,7 +1367,7 @@ class GitBackend(SpecBackend):
             said = out.decode("utf-8", "replace") + err
             if code != 0:
                 said = f"{said.rstrip()}\n{_RETRIED_LINE}"
-        return code, said
+        return code, without_credentials(said)
 
     def _close(self, sent: str | None, pushed: str | None, observed: str | None) -> None:
         """Move the tracking ref from `observed` (the tip the sync read) to `pushed`, and retire
@@ -1570,9 +1581,9 @@ class GitBackend(SpecBackend):
     def _objects_dir(self) -> str:
         """The object directory this repository writes to, asked of git once per instance."""
         if self._objdir is None:
-            self._objdir = os.path.abspath(os.path.join(self.repo_root, self._git_ok(
-                "locating the object directory", "rev-parse", "--path-format=absolute",
-                "--git-path", "objects").decode("utf-8", "replace").strip()))
+            self._objdir = real_git_path(self.repo_root, self._git_ok(
+                "locating the object directory", "rev-parse",
+                "--git-path", "objects").decode("utf-8", "replace").strip())
         return self._objdir
 
     def _algo(self, sample: str | None) -> str:

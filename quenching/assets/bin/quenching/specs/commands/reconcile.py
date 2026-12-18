@@ -18,6 +18,7 @@ import os
 import subprocess
 
 from quenching.common.config import GitFlowRefusal
+from quenching.common.remote import without_credentials
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -34,7 +35,11 @@ def _release_slot(root: str, branch: dict, remote: str) -> dict | None:
     conclude's `retire`)."""
     from quenching.git import slots
 
-    held = [s for s in slots.survey(root)["slots"] if s["branch"] == branch.get("work")]
+    try:
+        view = slots.survey(root)
+    except GitFlowRefusal as exc:
+        return {"path": None, "released": False, "message": exc.err["message"]}
+    held = [s for s in view["slots"] if s["branch"] == branch.get("work")]
     if not held:
         return None
     return _release_path(root, held[0]["path"], branch.get("base"), remote,
@@ -69,13 +74,17 @@ def _release_archived_holders(backend, root: str, remote: str, write: bool) -> d
     archived before this run, so no row of the archive loop gave its slot back. Only a slot that
     `slots.reclaim_evidence` (the evidence `cq git stale` uses) finds eligible is released;
     `would-release` without `--write`, `released` once given back. A slot that stays held lands
-    under `kept` with its blockers, never under `released`."""
+    under `kept` with its blockers, never under `released`. `unreadable` says why git could not
+    list the slots, when it could not."""
     from quenching.common.config import load_config
     from quenching.git import slots
     from quenching.git.ignored import declared_regenerable
 
-    held = [s for s in slots.survey(root)["slots"]
-            if s["state"] == "held" and os.path.isdir(s["path"])]
+    try:
+        view = slots.survey(root)
+    except GitFlowRefusal as exc:
+        return {"released": [], "kept": [], "unreadable": exc.err["message"]}
+    held = [s for s in view["slots"] if s["state"] == "held" and os.path.isdir(s["path"])]
     ids = sorted({h["spec"] for s in held if (h := s["holder"]) and h["spec"].isdigit()})
     if not ids:
         return {"released": [], "kept": []}
@@ -232,7 +241,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
         rows.append(row)
     leases = _release_terminal_claims(backend, root, remote, bool(args.write), unproven)
     archived_slots = _release_archived_holders(backend, root, remote, bool(args.write))
-    payload = {"ok": True, "remote": remote, "write": bool(args.write),
+    payload = {"ok": True, "remote": without_credentials(remote), "write": bool(args.write),
                "count": len(rows), "specs": rows, "claims": leases, "slots": archived_slots}
     merged_rows = len(rows) - undecided - contradicted - short
     human = (f"reconcile — {merged_rows} merged spec(s) not archived" if merged_rows else
@@ -252,5 +261,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     for slot in archived_slots["released"] + archived_slots["kept"]:
         human += f"\n  {slot['action']:<13} slot {slot['slot']} of {slot['spec']}" + \
             (f"  ({', '.join(slot['blockers'])})" if slot["blockers"] else "")
+    if archived_slots.get("unreadable"):
+        human += f"\n  slots not read: {archived_slots['unreadable']}"
     out.emit(args.json, payload, human)
     return 0
