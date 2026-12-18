@@ -219,12 +219,18 @@ def render(profile: dict, arm: str | None, values: dict, extra: list[str], conta
     return argv
 
 
+def container_name(mount: str) -> str:
+    """The arm's container, named after its run directory so a timeout can stop it."""
+    return f"quenching-{Path(mount).name}"
+
+
 def container_argv(args, inner: list[str], mount: str, workdir: str) -> list[str]:
     """The disposable container around one arm: only `mount` is bound, variables travel by name."""
     names = ["EVAL_CASE", "EVAL_BASE", *args.env]
     # The bind mount keeps the caller's ownership on POSIX; Windows has no uid to hand over.
     user = ["--user", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else []
-    return [args.runtime, "run", "--rm", "-i", "--network", "bridge",
+    return [args.runtime, "run", "--rm", "-i", "--name", container_name(mount), "--network", "bridge",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             *user, "-e", "HOME=/tmp/eval-home",
             *[a for k, v in GIT_ENV.items() for a in ("-e", f"{k}={v}")],
             *[a for name in names for a in ("-e", name)],
@@ -444,6 +450,9 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
             arm_env.pop("CQ", None)  # the without arm gets no path to the tool or the skill bodies
         values = arm_values(args, case, str(workspace))
         record = invoke(arm_argv(args, profile, arm, values, temporary), workspace, arm_env, args.timeout)
+        if not args.host and (record["error"] or "").startswith("timeout"):
+            # The timeout killed the runtime's client; the container goes on, and spends, until it is killed.
+            subprocess.run([args.runtime, "kill", container_name(temporary)], capture_output=True, check=False)
         text, tokens = output_text(profile, record["stdout"])
         output = text + (f"\n[stderr]\n{record['stderr'][-4000:]}" if record["stderr"] else "")
         try:
@@ -544,6 +553,11 @@ def refusal_without_container(args, profile: dict) -> str | None:
                 "where no permission is widened and the mode comes through --extra-arg")
     if not args.image and not args.dry_run:
         return "the default mode runs each arm in a container: pass --image, or --host to run on the host"
+    accepted = profile["container"].get("credentials", [])
+    given = [name for name in accepted if name in args.env and os.environ.get(name)]
+    if accepted and len(given) != 1 and not args.dry_run:
+        return (f"harness {args.harness!r} needs exactly one credential, exported and passed by name with --env: "
+                f"{', '.join(accepted)}; got {', '.join(given) or 'none'}")
     return None
 
 
