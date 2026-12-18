@@ -47,6 +47,12 @@
             "timeout": 30
           },
           {
+            "name": "warn-deploy-health",
+            "event": "SessionStart",
+            "matcher": "startup|resume|clear|compact",
+            "timeout": 30
+          },
+          {
             "name": "spec-pointer",
             "event": "SessionStart",
             "matcher": "startup|resume|clear|compact",
