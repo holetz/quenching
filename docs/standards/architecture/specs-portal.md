@@ -73,6 +73,17 @@ Recent use lives beside it, in `~/.config/quenching/recent.json` (`{"schemaVersi
 (`portal-project-not-found`); an absent or unreadable file is an empty list and a name no longer
 registered is dropped on read. The tray reads both files directly, with no token.
 
+## The one interface
+
+`cq portal serve`, opened in the browser (`--open`, or the printed URL), is the only interface of
+configuration and board: the board, the ranking, Decidir, epics, Gantt and sessions live in the page,
+and the **Configuração** page (`#/settings`, §The new interface) edits every key of the registry
+through `POST /api/settings`, which runs `cq config set|unset` in process with a preview and a
+confirmation. No other editor exists, and `cq config set` stays the only writer behind it. The
+portal runs on demand from the CLI; nothing starts it by itself, and no daemon or service keeps it
+alive. `projects.json` and `recent.json` serve only the project selector of this portal: they name
+which repositories the page lists and in what order, and never carry configuration.
+
 ## Central server
 
 `cq portal serve [--host] [--port] [--read-only] [--open] [--sessions] [--chat] [--chat-budget-usd N]` binds one loopback
