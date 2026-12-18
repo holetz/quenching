@@ -395,11 +395,15 @@ class SlotBaseOnATranslatedGit(Portability):
         return self.cq("worktree", "acquire", "--branch", "plan/1-a", "--base", "main",
                        "--session", "s1")
 
+    def base_fetches(self):
+        """The fetches of the base: the work ref's own fetch (a branch with no local ref) is another ask."""
+        return [line for line in self.asked("fetch") if "refs/heads/main" in line]
+
     def test_a_lost_ref_race_is_fetched_again(self):
         self.fake(LOST_RACE)
         code, out = self.acquire()
         self.assertEqual(code, 0, out)
-        self.assertEqual(len(self.asked("fetch")), 2)
+        self.assertEqual(len(self.base_fetches()), 2)
 
     def test_a_remote_that_does_not_answer_is_asked_once(self):
         os.rename(self.origin, self.origin + ".down")
@@ -411,7 +415,7 @@ class SlotBaseOnATranslatedGit(Portability):
     def test_a_fetch_that_works_asks_the_remote_nothing_else(self):
         self.fake("")
         self.assertEqual(self.acquire()[0], 0)
-        self.assertEqual((len(self.asked("fetch")), self.asked("ls-remote")), (1, []))
+        self.assertEqual((len(self.base_fetches()), self.asked("ls-remote")), (1, []))
 
 
 if __name__ == "__main__":
