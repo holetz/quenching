@@ -44,6 +44,7 @@ def _read(args, root: str, out: Emitter):
     rows, counts = fc.departures(archived, store["events"], cfg, policy["cycleStart"])
     return {"cfg": cfg, "scope": scope, "store": store, "policy": policy, "day": day,
             "rows": rows, "hist": fc.history(rows, day, policy, counts),
+            "archived": archived,
             "open": [i for i in store["open"]
                      if fc.in_scope(i, cfg, scope.get("team"), scope.get("area"))]}, 0
 
@@ -82,6 +83,25 @@ def _weeks(samples: list[int]) -> list[int]:
     return [sum(tail[i:i + 7]) for i in range(0, len(tail), 7)]
 
 
+def _production_lines(prod: dict) -> list[str]:
+    lead, waiting = prod["leadTime"], prod["awaiting"]
+    if lead["status"] == "ok":
+        pct, seg = lead["percentiles"], lead["segments"]
+        parts = " · ".join(f"{name} {b['percentiles']['50']}d"
+                           for name, b in seg.items() if b["percentiles"])
+        lines = [f"  lead time to production ({lead['count']} released): {pct['85']}d at 85% · "
+                 f"50% {pct['50']}d · 95% {pct['95']}d" + (f" — p50 by stretch: {parts}"
+                                                           if parts else "")]
+    else:
+        lines = ["  lead time to production: " + _insufficient_line(lead)]
+    lines.append(f"  awaiting production: {waiting['count']} done since the first release stamp"
+                 + (f", the oldest {waiting['maxWaitDays']}d" if waiting["count"] else "")
+                 + (f"; {prod['unreleased']} older without a stamp" if prod["unreleased"] else ""))
+    lines += [f"    {str(r['id']):<8} {r['waitDays']:>4}d  {r['title'][:48]}"
+              for r in waiting["specs"]]
+    return lines
+
+
 def cmd_flow(args, root: str, out: Emitter) -> int:
     """Throughput of the window, the SLE (cycle-time percentiles from the configured start
     signal to the archive) and every open spec in progress aged against it."""
@@ -97,7 +117,8 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
                                          for p in fc.PERCENTILES}
     sle = fc.sle(hist, policy)
     aged = fc.aging(ctx["open"], ctx["store"]["events"], sle, policy, ctx["day"])
-    obj = {**_head(ctx), "throughput": throughput, "sle": sle,
+    prod = fc.production(ctx["archived"], ctx["store"]["events"], policy, ctx["day"])
+    obj = {**_head(ctx), "throughput": throughput, "sle": sle, "production": prod,
            "aging": {"count": len(aged),
                      "overSle": sum(1 for r in aged if r["flag"] == "over-sle"),
                      "specs": aged}}
@@ -111,6 +132,7 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
                      f"{pct['85']}d at 85% · 50% {pct['50']}d · 95% {pct['95']}d")
     else:
         lines.append("  SLE: " + _insufficient_line(sle))
+    lines += _production_lines(prod)
     lines.append(f"  aging WIP: {len(aged)} in progress, {obj['aging']['overSle']} over the SLE")
     for r in aged:
         lines.append(f"    {str(r['id']):<8} {r['ageDays']:>4}d  {r['flag']:<20} "
