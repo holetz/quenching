@@ -71,7 +71,7 @@ Recent use lives beside it, in `~/.config/quenching/recent.json` (`{"schemaVersi
 [{"name", "at"}]}`, newest first, at most 20, replaced atomically). `cq portal recent [--touch <name>]
 [--json]` prints the registered names by recent use or marks one as used, refusing an unregistered name
 (`portal-project-not-found`); an absent or unreadable file is an empty list and a name no longer
-registered is dropped on read. The tray reads both files directly, with no token.
+registered is dropped on read.
 
 ## Central server
 
@@ -137,7 +137,6 @@ replaced atomically) once bound: `schemaVersion`, `pid`, `host`, `port`, `token`
 `startedAt`, `version`; it removes it on exit only when the `pid` is its own. `read_discovery` returns
 it only when a TCP connect to `host:port` succeeds (never a signal to the `pid`, which is destructive
 on Windows), and `cq portal info [--json]` prints it, refusing `portal-not-running` (exit 2) otherwise.
-The desktop shell and `cq app open` read this file.
 
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
 `host`, `port`, the reason and the way out, under `cq portal serve`, `cq specs serve` and
@@ -366,7 +365,7 @@ Kept as `portal.py` documents them in its docstring:
   accepted in a URL (`?token=` is refused). The URL the portal prints and `--open` hands to the
   browser holds only a random one-use nonce: `GET /?nonce=` trades it once for the cookie with a
   200 that sets it and carries a minimal page with `<meta http-equiv="refresh" content="0; url=/">`
-  (with `?p=` when the app asked for a project), never a 303: the WebKitGTK of the desktop app drops
+  (with `?p=` when a project was asked for), never a 303: some webviews drop
   the `Strict` cookie on the request that follows a redirect. A used or wrong nonce is a 401. The token never reaches the argv, the history
   or any script of `ui/`.
 - `Host` must name the bound loopback address; `Origin`, when sent, must be this server, and
@@ -400,7 +399,7 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 
 ## The new interface
 
-The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
+The interface of the portal (epic 732, member M5) is served by the same server under `/ui/`
 (`assets/portal/ui/`: `index.html`, `ui.css`, `icons.js`, `vlist.js`, `markdown.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`). It is the only interface: `/`, `/index.html`, `/ui` and `/ui/` all
 answer with `ui/index.html` (the page itself needs the cookie; the nonce redirect keeps `?p=<project>`), and the old page (`app.js`, `app.css`, `index.html` and the settings, modules and docs tabs of the portal root) was retired in epic 732, member M12. Its security and token-parity tests live in `test_portal_ui_next.py`. It needs no server code: `_static` serves any file under the
 assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
@@ -427,9 +426,7 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   Choosing a project calls `window.QUI.switchProject`, which `ui.js` exposes and which changes the open
   project in place and announces `quenching:project`; the switcher then sends `POST /api/recent`. It
   is the second file of `ui/` that sends a POST, and only to `recent` and `projects`. The default
-  project is `?p=`, else the latest used, else the first. The tray's **Projetos recentes** submenu
-  (`recents.rs`, rebuilt only when the list changes) shows the window and runs `window.QUI.switchProject`
-  in the page.
+  project is `?p=`, else the latest used, else the first.
 - **Configuração page.** `ui/settings.js` (and `ui/settings.css`) registers `settings`
   (`#/settings`): the keys of `GET /api/settings` by category with their effective value and source,
   and, for an editable key, a layer (`project`, or `local` when the key's scope allows it), the
