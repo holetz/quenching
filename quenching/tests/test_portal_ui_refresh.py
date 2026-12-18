@@ -32,6 +32,8 @@ class El {
   removeAttribute(k) { delete this.attrs[k]; }
   toggleAttribute(k, on) { if (on) this.attrs[k] = ""; else delete this.attrs[k]; }
   set className(v) { this.attrs.class = v; }
+  get className() { return this.attrs.class || ""; }
+  closest(sel) { for (let e = this; e; e = e.parent) if (sel.slice(1, -1) in e.attrs) return e; return null; }
   set disabled(v) { this.toggleAttribute("disabled", v); }
   get disabled() { return "disabled" in this.attrs; }
   get type() { return this.attrs.type || ""; }
@@ -41,11 +43,13 @@ class El {
   prepend(k) { k.parent = this; this.kids.unshift(k); }
   replaceChildren(...ks) { for (const k of this.kids) if (k instanceof El) k.parent = null; this.kids = []; this.append(...ks); }
   remove() { this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
+  get isConnected() { return this === page || !!this.parent && this.parent.isConnected; }
   get children() { return this.kids.filter((k) => k instanceof El); }
   all() { return this.children.flatMap((k) => [k, ...k.all()]); }
   querySelectorAll(sel) {
     const parts = sel.split(",").map((s) => s.trim());
     return this.all().filter((e) => parts.some((p) => p === "button:not(:disabled)" ? e.tagName === "BUTTON" && !e.disabled
+      : p[0] === "." ? e.className.split(" ").includes(p.slice(1))
       : p[0] === "[" ? p.slice(1, -1) in e.attrs : e.tagName === p.toUpperCase()));
   }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
@@ -71,7 +75,8 @@ for (const id of ["main", "conn", "conn-text", "human-count", "project-name", "h
   shell[id] = new El("div"); shell[id].setAttribute("id", id); page.append(shell[id]);
 }
 const main = shell.main;
-const document = { activeElement: page, createElement: (t) => new El(t), addEventListener() {},
+const document = { activeElement: page, hidden: false, on: {}, createElement: (t) => new El(t),
+  addEventListener(ev, fn) { this.on[ev] = fn; },
   getElementById: (id) => page.all().find((e) => e.attrs.id === id) || null, querySelectorAll: () => [] };
 
 /* The server: `replies[route]` is what it answers, `hold(route)` keeps the answer until released. */
@@ -109,8 +114,11 @@ async function pass(ms) {
 }
 
 let es = null;
+const streams = []; /* every stream the page opened; `live()` are the ones it did not close */
+const live = () => streams.filter((s) => !s.closed).length;
 class EventSource {
-  constructor() { this.on = {}; es = this; }
+  constructor() { this.on = {}; es = this; streams.push(this); }
+  close() { this.closed = true; }
   addEventListener(ev, fn) { this.on[ev] = fn; }
   emit(ev, data) { this.on[ev]({ data: JSON.stringify(data || {}) }); return settle(); }
 }
@@ -131,6 +139,8 @@ const $ = (id) => document.getElementById(id);
 const button = (text) => main.all().find((e) => e.tagName === "BUTTON" && e.textContent === text);
 const reads = () => calls.filter((c) => c.route === "specs").length;
 const change = () => es.emit("change", {});
+const tab = (hidden) => { document.hidden = hidden; document.on.visibilitychange(); return settle(); };
+const hide = () => tab(true), show = () => tab(false);
 const go = (to) => { location.hash = to; win.on.hashchange(); return settle(); };
 const unload = () => { const ev = { asks: false, preventDefault() { this.asks = true; } }; win.on.beforeunload(ev); return ev.asks; };
 const submit = () => main.all().find((e) => e.tagName === "FORM").fire("submit");
@@ -604,6 +614,139 @@ class AutomaticRefresh(unittest.TestCase):
             assert.match(told(), /A spec foi capturada.*card não foi atualizado:um/);
             await press("Fechar");
             assert.equal(told(), "");
+        """)
+
+    SIGNED = """
+        replies.projects = { projects: [{ name: "one", prefix: "/p/one" }], recent: [] };
+        replies.specs.signature = ["a", null];
+    """
+    BACK = """
+        const hello = () => es.emit("hello", { projects: { one: replies.specs.signature } });
+        const moved = () => { replies.specs.signature = [replies.specs.signature[0] + "x", null]; };
+        await hello();
+    """
+
+    def test_a_hidden_tab_holds_no_stream_and_no_timer(self):
+        self.run_page(self.BACK + """
+            assert.equal(live(), 1);
+            es.onerror();
+            const n = reads();
+            await hide(); await pass(120000);
+            assert.equal(live(), 0); assert.equal(reads(), n);
+            for (let i = 0; i < 20; i++) { await show(); await hide(); }
+            await show(); await show();
+            assert.equal(live(), 1); assert.equal(reads(), n);
+            await hello();
+            assert.equal(reads(), n + 1); await pass(120000);
+            assert.equal(reads(), n + 1, "one read for the whole trip");
+        """, before=self.SIGNED)
+
+    def test_a_tab_opened_in_the_background_connects_when_it_is_seen(self):
+        self.run_page("""
+            assert.equal(streams.length, 0); assert.ok($("cap-title"));
+            const n = reads();
+            await show();
+            assert.equal(live(), 1);
+            await es.emit("hello", { projects: { one: ["a", null] } });
+            assert.equal(reads(), n + 1);
+        """, before=self.SIGNED + "document.hidden = true;")
+
+    def test_coming_back_redraws_only_what_moved(self):
+        self.run_page(self.BACK + """
+            const drawn = $("cap-title");
+            await hide(); await show(); await hello();
+            assert.equal($("cap-title"), drawn);
+            await hide(); moved(); await show(); await hello();
+            assert.ok($("cap-title") !== drawn);
+        """, before=self.SIGNED)
+
+    def test_coming_back_redraws_when_nothing_can_be_compared(self):
+        for name, act in (("no signature", "replies.specs.signature = null; await change();"),
+                          ("sessions", 'await go("#/sessions");'),
+                          ("an error", 'replies.config = null; replies.human = null; await go("#/human");')):
+            with self.subTest(name):
+                self.run_page(self.BACK + act + """
+                    const drawn = main.children[0];
+                    await hide(); await show(); await es.emit("hello", { projects: { one: null } });
+                    assert.ok(main.children[0] !== drawn);
+                """, before=self.SIGNED)
+
+    def test_a_server_without_events_is_read_at_once_on_the_way_back(self):
+        self.run_page("""
+            es.onerror();
+            await hide();
+            const n = reads();
+            await show(); es.onerror(); await settle();
+            assert.equal(reads(), n + 1); assert.equal($("conn-text").textContent, "ao vivo");
+            await pass(30000);
+            assert.equal(reads(), n + 2, "and the slow timer goes on, once");
+        """)
+
+    def test_a_draft_a_moved_order_and_the_warnings_survive_the_trip(self):
+        self.run_page(self.BACK + """
+            await es.emit("restart", { command: "cq portal serve" });
+            $("cap-problem").value = "P"; $("cap-title").focus();
+            const field = $("cap-title");
+            await hide(); moved(); await show(); await hello(); await pass(60000);
+            assert.equal($("cap-problem").value, "P"); assert.equal(document.activeElement, field);
+            assert.equal($("cap-title"), field); assert.ok($("restart"));
+            document.activeElement = page;
+            await go("#/reorder");
+            await main.all().find((e) => e.attrs["aria-label"] === "Descer #7").fire("click");
+            await hide(); moved(); await show(); await hello(); await pass(60000);
+            assert.match(main.all().find((e) => e.tagName === "LI").textContent, /#8/); assert.ok($("restart"));
+        """, before=self.SIGNED)
+
+    def test_the_redraw_gives_each_list_its_scroll_back(self):
+        self.run_page(self.BACK + """
+            const column = () => main.all().find((e) => e.className === "col-list");
+            column().scrollTop = 320;
+            const free = hold("specs"), old = column();
+            await hide(); moved(); await show(); await hello();
+            await change();
+            free(); await settle();
+            assert.ok(column() !== old); assert.equal(column().scrollTop, 320);
+            await go("#/reorder"); await go("#/board");
+            assert.ok(!column().scrollTop, "the human's own move starts at the top");
+        """, page="#/board", before=self.SIGNED)
+
+    def test_a_refused_approval_survives_the_trip_without_a_draft(self):
+        self.run_page(self.APPROVE + """
+            replies.approve = changed("Sete", ["Problem", "p2", "da outra pessoa"]);
+            await approve();
+            await hide(); await show(); await es.emit("hello"); await pass(60000);
+            assert.ok(button(AGREE)); assert.match(main.textContent, /da outra pessoa/); assert.ok(!unload());
+            replies.approve = { ok: true };
+            await button(AGREE).fire("click"); await pass(5000);
+            assert.equal(button(AGREE), undefined); assert.equal($("held"), null);
+        """)
+
+    def test_a_request_with_no_answer_yet_is_not_offered_again(self):
+        self.run_page(self.READ + """
+            for (const [route, text, page] of [["approve", "Aprovar", "#/spec/7"], ["push", "Enviar", "#/push"]]) {
+              await go(page);
+              replies[route] = { ok: true };
+              const free = hold(route), sent = button(text).fire("click");
+              await hide(); await show(); await es.emit("hello"); await pass(60000);
+              assert.ok(button(text).disabled, text);
+              free(); await sent; await pass(5000);
+              assert.equal(calls.filter((c) => c.route === route).length, 1);
+              assert.equal($("held"), null);
+            }
+        """, before=self.PENDING)
+
+    def test_a_conversation_goes_on_while_the_tab_is_hidden(self):
+        self.run_page("""
+            replies.config.chat = true;
+            replies.chat = { ok: true, job: "j" };
+            replies["chat/j?after=0"] = { ok: true, status: "running", next: 1, events: [{ kind: "text", text: "um" }] };
+            replies["chat/j?after=1"] = { ok: true, status: "done", next: 2, events: [{ kind: "result", text: "dois" }] };
+            await go("#/chat");
+            $("chat-question").value = "?"; await submit();
+            $("chat-question").value = "";
+            await pass(1500);
+            await hide(); await pass(1500); await show(); await es.emit("hello"); await pass(60000);
+            assert.match($("chat-log").textContent, /um.*dois/); assert.ok(!unload());
         """)
 
     def test_a_late_draw_never_replaces_the_form_in_use(self):
