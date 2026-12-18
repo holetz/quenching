@@ -1,3 +1,0 @@
-{ "extends": "./tsconfig.json",
-  "compilerOptions": { "noEmit": false, "outDir": "node_modules/.vitrine-bench", "rootDir": ".", "jsx": "preserve" },
-  "include": ["src/index.ts", "src/cq.ts", "src/specs.ts", "src/quenching.ts", "src/rpc.ts", "bench"] }
