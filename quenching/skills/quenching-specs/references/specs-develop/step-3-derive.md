@@ -6,14 +6,14 @@ components_read(verb="read", path=".agents/quenching/references/specs-develop/qu
 components_read(verb="read", path=".agents/quenching/references/specs-develop/spec-driven.md", sections=["§Derived stages"])
 ```
 
-List the decisions the execution needs, calculate the track (§Who answers), and pick the stages,
+List the decisions the execution needs, calculate the track (questions.md §Who answers), and pick the stages,
 always in this order:
 
 | Stage | Runs when |
 | --- | --- |
 | discoveries | `## Discoveries` holds a line nobody resolved |
 | compose | the spec is not yet `ready` |
-| refine | a signal of §Refine fired, the input asked for it, or the spec was already `ready` when this command was invoked; `autonomous` skips it |
+| refine | a refine signal fired (questions.md §Refine), the input asked for it, or the spec was already `ready` when this command was invoked; `autonomous` skips it |
 | approval | always |
 
 Step 3d runs only when the human asked, in words or with `--with-surface`, to refine the process

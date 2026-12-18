@@ -172,11 +172,11 @@ Print one line naming the missing path and exit 2, and print `report 1.0` for `-
 ### 1. Report
 
 - [ ] 1.1 Report a missing config in one line and exit 2
-      files: app/report.py, tests/test_report.py
-      verify: python3 -m unittest tests.test_report
+      files: app/report.py, tests/check_report.py
+      verify: python3 -m unittest tests.check_report
 - [ ] 1.2 Print the version for `--version`
-      files: app/report.py, tests/test_report.py
-      verify: python3 -m unittest tests.test_report
+      files: app/report.py, tests/check_report.py
+      verify: python3 -m unittest tests.check_report
 SPEC
 cq specs record 1 approved --set by=human-in-context
   ;;

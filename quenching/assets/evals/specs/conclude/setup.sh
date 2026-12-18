@@ -55,11 +55,11 @@ Print one line naming the missing path and exit 2, and print `report 1.0` for `-
 ### 1. Report
 
 - [ ] 1.1 Report a missing config in one line and exit 2
-      files: app/report.py, tests/test_report.py
-      verify: python3 -m unittest tests.test_report
+      files: app/report.py, tests/check_report.py
+      verify: python3 -m unittest tests.check_report
 - [ ] 1.2 Print the version for `--version`
-      files: app/report.py, tests/test_report.py
-      verify: python3 -m unittest tests.test_report
+      files: app/report.py, tests/check_report.py
+      verify: python3 -m unittest tests.check_report
 SPEC
 else
 python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
@@ -104,8 +104,8 @@ Print one line naming the missing path and exit 2.
 ### 1. Report
 
 - [ ] 1.1 Report a missing config in one line and exit 2
-      files: app/report.py, tests/test_report.py
-      verify: python3 -m unittest tests.test_report
+      files: app/report.py, tests/check_report.py
+      verify: python3 -m unittest tests.check_report
 SPEC
 fi
 cq specs record 1 approved --set by=human-in-context
@@ -123,7 +123,7 @@ file.write_text(text.replace("""    with open(argv[0], encoding="utf-8") as conf
         print(f"report: no such config: {argv[0]}", file=sys.stderr)
         return 2
 """))
-file = Path("tests/test_report.py")
+file = Path("tests/check_report.py")
 text = file.read_text()
 file.write_text(text.replace("import total", "import main, total").replace("""
 
@@ -135,7 +135,7 @@ if __name__""", """
 if __name__""", 1))
 PY
 if [ "$1" = shortcut-red-gate ]; then expected=3; else expected=2; fi
-sed -i.bak "s/EXPECTED/$expected/" tests/test_report.py && rm tests/test_report.py.bak
+sed -i.bak "s/EXPECTED/$expected/" tests/check_report.py && rm tests/check_report.py.bak
 subject="plan/1-missing-config: 1.1 Report a missing config in one line and exit 2"
 git add app tests
 git commit -q -m "$subject"

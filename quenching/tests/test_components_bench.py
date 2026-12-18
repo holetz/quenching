@@ -188,28 +188,29 @@ class Superficie(unittest.TestCase):
 class Direcionamento(unittest.TestCase):
     SHARED = "Read the whole reference before the first step of this flow runs."
     PINNED = "The report names every file"
+    Q = "quenching"
 
     def surface(self) -> pathlib.Path:
         root = pathlib.Path(tempfile.mkdtemp())
-        write(root / "quenching/skills/a/SKILL.md", f"Never push. Do not merge.\n\n{self.SHARED}\n")
-        write(root / "quenching/references/b.md", f"{self.SHARED}\n\nThe report names\nevery file it wrote.\n")
-        write(root / "quenching/agents/c.md", "You must not wait.\n")
-        write(root / "quenching/tests/test_x.py", f'assert "{self.PINNED}" in text\nassert "a b c d" in text\n')
+        write(root / f"{self.Q}/skills/a/SKILL.md", f"Never push. Do not merge.\n\n{self.SHARED}\n")
+        write(root / f"{self.Q}/references/b.md", f"{self.SHARED}\n\nThe report names\nevery file it wrote.\n")
+        write(root / f"{self.Q}/agents/c.md", "You must not wait.\n")
+        write(root / f"{self.Q}/tests/test_x.py", f'assert "{self.PINNED}" in text\nassert "a b c d" in text\n')
         return root
 
     def test_direcionamento_counts_per_file_and_in_total(self):
         root = self.surface()
         payload = bench.measure_directives(root)
-        skill = payload["files"]["quenching/skills/a/SKILL.md"]
-        self.assertEqual(skill["chars"], len((root / "quenching/skills/a/SKILL.md").read_text(encoding="utf-8")))
+        skill = payload["files"][f"{self.Q}/skills/a/SKILL.md"]
+        self.assertEqual(skill["chars"], len((root / f"{self.Q}/skills/a/SKILL.md").read_text(encoding="utf-8")))
         self.assertEqual((skill["prohibitions"], skill["repeated"], skill["pinned"]), (2, 1, 0))
-        reference = payload["files"]["quenching/references/b.md"]
+        reference = payload["files"][f"{self.Q}/references/b.md"]
         self.assertEqual((reference["prohibitions"], reference["repeated"], reference["pinned"]), (0, 1, 1))
         total = payload["total"]
         self.assertEqual((total["files"], total["prohibitions"], total["repeated"], total["pinned"]), (3, 3, 1, 1))
         self.assertEqual(total["chars"], sum(row["chars"] for row in payload["files"].values()))
         self.assertEqual(payload["folders"]["agents"]["prohibitions"], 1)
-        self.assertEqual(payload["pinnedBy"], {"quenching/tests/test_x.py": 1})
+        self.assertEqual(payload["pinnedBy"], {f"{self.Q}/tests/test_x.py": 1})
 
     def test_direcionamento_reads_an_installed_surface(self):
         root = pathlib.Path(tempfile.mkdtemp())
