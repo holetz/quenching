@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2026-12-17
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 (task 3.2) — the leak guard on every store write; spec 2123 — local pending writes; spec 2138 — spec artifacts and the handoff as a sync point; spec 2586 — a capture reports only its own sync
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 — leak guard on store writes; spec 2123 — pending writes; spec 2138 — artifacts and handoff sync; spec 2586 — a capture reports its own sync
 maintainer: quenching
 ---
 
