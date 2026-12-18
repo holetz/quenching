@@ -264,6 +264,56 @@ class TheSleAndTheAging(unittest.TestCase):
                          {r["flag"] for r in fc.aging(wip, {}, thin, POLICY, TODAY)})
 
 
+class TheLeadTimeToProduction(unittest.TestCase):
+    """Spec 2594: capture → production, the release branch, and what still waits for it."""
+
+    @staticmethod
+    def shipped(ident, captured, approved, archived, released=None):
+        extra = {"released": {"date": released}} if released else {}
+        return spec(ident, date=captured, outcome="done", reviewed={"date": archived},
+                    approved={"date": approved, "by": "human"}, **extra)
+
+    def test_the_lead_time_runs_from_capture_to_the_release_with_three_stretches(self):
+        archived = [self.shipped(i, "2026-11-01", "2026-11-03", "2026-11-10",
+                                 released=fc.add_days("2026-11-20", i % 3))
+                    for i in range(1, 11)]
+        out = fc.production(archived, {}, POLICY, TODAY)
+        lead = out["leadTime"]
+        self.assertEqual(("ok", 10, {"50": 20, "85": 21, "95": 21}),
+                         (lead["status"], lead["count"], lead["percentiles"]))
+        seg = {k: v["percentiles"] for k, v in lead["segments"].items()}
+        self.assertEqual((2, 7, 11, 12), (seg["toApproval"]["50"], seg["build"]["50"],
+                                          seg["promoteWait"]["50"], seg["promoteWait"]["85"]))
+        self.assertEqual((0, 0), (out["awaiting"]["count"], out["unreleased"]))
+
+    def test_a_thin_history_carries_no_number(self):
+        out = fc.production([self.shipped(1, "2026-11-01", "2026-11-03", "2026-11-10",
+                                          released="2026-11-20")], {}, POLICY, TODAY)
+        self.assertEqual((fc.INSUFFICIENT, 1), (out["leadTime"]["status"],
+                                                out["leadTime"]["samples"]))
+        self.assertNotIn("percentiles", out["leadTime"])
+
+    def test_done_after_the_first_stamp_and_not_released_is_awaiting_and_older_is_unreleased(self):
+        archived = [self.shipped(1, "2026-10-01", "2026-10-02", "2026-10-05"),
+                    self.shipped(2, "2026-11-01", "2026-11-02", "2026-11-10",
+                                 released="2026-11-20"),
+                    self.shipped(3, "2026-11-10", "2026-11-11", "2026-11-22"),
+                    self.shipped(4, "2026-11-15", "2026-11-16", "2026-11-25"),
+                    spec(5, outcome="abandoned", reviewed={"date": "2026-11-26"})]
+        out = fc.production(archived, {}, POLICY, TODAY)
+        self.assertEqual([(3, 7), (4, 4)], [(r["id"], r["waitDays"])
+                                            for r in out["awaiting"]["specs"]])
+        self.assertEqual((2, 7, 1, "2026-11-20"),
+                         (out["awaiting"]["count"], out["awaiting"]["maxWaitDays"],
+                          out["unreleased"], out["firstReleased"]))
+
+    def test_with_no_stamp_anywhere_nothing_is_awaiting(self):
+        out = fc.production([self.shipped(1, "2026-11-01", "2026-11-02", "2026-11-10")], {},
+                            POLICY, TODAY)
+        self.assertEqual((0, 1, None), (out["awaiting"]["count"], out["unreleased"],
+                                        out["firstReleased"]))
+
+
 class TheCapacity(unittest.TestCase):
     ITERATIONS = [{"id": "s1", "team": "core", "start": "2026-11-02", "end": "2026-11-15"},
                   {"id": "s2", "team": "core", "start": "2026-11-16", "end": "2026-12-06"},
@@ -382,6 +432,17 @@ class TheFlowVerb(Fixture):
         flags = {r["title"]: r["flag"] for r in obj["aging"]["specs"]}
         self.assertEqual({"old": "over-sle", "fresh": "ok"}, flags)
         self.assertEqual(1, obj["aging"]["overSle"])
+
+    def test_the_production_block_names_the_lead_time_and_the_wait_for_the_promote(self):
+        code, obj = self.call(self.cmd.cmd_flow)
+        prod = obj["production"]
+        self.assertEqual((0, fc.INSUFFICIENT, 0, 12),
+                         (code, prod["leadTime"]["status"], prod["awaiting"]["count"],
+                          prod["unreleased"]))
+        code, text = run_verb(self.cmd.cmd_flow, self.root, as_json=False)
+        self.assertIn("lead time to production: insufficient history", text)
+        self.assertIn("awaiting production: 0 done since the first release stamp; "
+                      "12 older without a stamp", text)
 
     def test_the_scope_narrows_history_and_wip_and_says_when_it_is_thin(self):
         code, obj = self.call(self.cmd.cmd_flow, team="docs")
