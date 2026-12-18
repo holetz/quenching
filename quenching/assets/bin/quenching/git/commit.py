@@ -15,6 +15,7 @@ import subprocess
 import time
 
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, refuse, shell_line
+from quenching.common.remote import without_credentials
 
 
 def _git(*argv: str) -> subprocess.CompletedProcess:
@@ -47,7 +48,7 @@ def cmd_commit(args) -> int:
                                     "exit": REFUSAL})
     done = _git("commit", "-m", subject)
     if done.returncode != 0:
-        detail = (done.stderr or done.stdout).strip()
+        detail = without_credentials(done.stderr or done.stdout).strip()
         return emit_err(args.json, {"message": f"git commit failed: {detail}",
                                     "exit": FINDINGS})
     sha = _git("rev-parse", "HEAD").stdout.strip()

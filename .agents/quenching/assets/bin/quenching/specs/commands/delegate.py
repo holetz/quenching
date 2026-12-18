@@ -25,6 +25,7 @@ import subprocess
 from quenching.common.config import repository_document
 from quenching.common.git import _git
 from quenching.common.output import shell_line
+from quenching.common.remote import without_credentials
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, display_locator
 from quenching.specs.config import load_config
@@ -100,7 +101,8 @@ def _gh_agent_task(root: str, base: str, agent: str,
             "--custom-agent", agent]
     done = subprocess.run(argv, cwd=root, input=brief, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=GH_TIMEOUT_S)
-    return done.returncode, done.stdout.strip(), done.stderr.strip()
+    said = [without_credentials(text).strip() for text in (done.stdout, done.stderr)]
+    return done.returncode, *said
 
 
 def cmd_delegate(args, root: str, out: Emitter) -> int:

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import os
 
+from quenching.common.remote import without_credentials
+
 COMMAND_TIMEOUT_S = 60
 TIMEOUT_ENV = "QUENCHING_GIT_TIMEOUT_S"
 
@@ -142,7 +144,8 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
     has no git facts", which is a real state and never an error. Creating a worktree needs the
     opposite reading — the difference between "the branch is not there" and "git could not
     answer" is what decides whether a branch gets created — and it needs git's own message to
-    quote back in a refusal.
+    quote back in a refusal. That message names the remote's URL, so it comes back without the
+    credential the URL may carry.
 
     A cwd that does not exist is `127` and no subprocess, where `_git` falls back to `"."`.
     That fallback is harmless when the answer is only ever read as a fact; here it would run
@@ -160,11 +163,11 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
         out = subprocess.run(["git", *argv], capture_output=True, timeout=seconds, cwd=cwd,
                              input=None if stdin is None else stdin.encode("utf-8"), env=env)
         text = out.stdout.decode("utf-8", "surrogateescape") if raw else _text(out.stdout)
-        return out.returncode, text, _text(out.stderr)
+        return out.returncode, text, without_credentials(_text(out.stderr))
     except subprocess.TimeoutExpired:
         return 124, "", timeout_message(argv, seconds)
     except (OSError, ValueError, subprocess.SubprocessError) as e:   # noqa: BLE001
-        return 127, "", str(e)
+        return 127, "", without_credentials(str(e))
 
 
 _ESCAPES = {7: "a", 8: "b", 9: "t", 10: "n", 11: "v", 12: "f", 13: "r", 34: '"', 92: "\\"}

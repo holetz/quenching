@@ -37,6 +37,7 @@ from types import SimpleNamespace
 from quenching.common.config import (alias_remedy, azure_detect, azure_repository,
                                      config_name_for, declared_backend)
 from quenching.common.output import FINDINGS, OK, emit, refuse
+from quenching.common.remote import without_credentials
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _branch_ok
 from quenching.specs.commands.fields import cmd_record
@@ -73,7 +74,9 @@ def _tool(tool: str, *argv: str, stdin: str | None = None) -> tuple[int, str, st
                               timeout=GH_TIMEOUT_S, env={**os.environ, "LC_ALL": "C", "LANG": "C"})
     except (OSError, subprocess.SubprocessError) as e:
         return 127, "", str(e)
-    return done.returncode, done.stdout, done.stderr
+    # A failure is quoted from either stream; an answer is data and stays as the host wrote it.
+    out = without_credentials(done.stdout) if done.returncode else done.stdout
+    return done.returncode, out, without_credentials(done.stderr)
 
 
 def _gh(*argv: str, stdin: str | None = None) -> tuple[int, str, str]:

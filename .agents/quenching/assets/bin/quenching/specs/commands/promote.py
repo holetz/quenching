@@ -5,6 +5,7 @@ import re
 import subprocess
 
 from quenching.common.output import shell_line
+from quenching.common.remote import without_credentials
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import epic
@@ -63,7 +64,7 @@ def merge_exit(info: dict, remote: str = "origin", tasks: str = "", reason: str 
     """The ways out of a `merge` record the git contradicts: the record is write-once, so a merge
     the git cannot recognise closes only on a person's word. `tasks` is `tasks_exit`: with work
     still open, that comes first and `--force` is not offered. A `PrRefusal` names its own step."""
-    base = record_of(info, "branch").get("base") or "<base>"
+    base, remote = record_of(info, "branch").get("base") or "<base>", without_credentials(remote)
     if tasks:
         return (f"{tasks}: it archives once the merge is in {remote}/{base} "
                 f"(`{shell_line(['git', 'fetch', remote, base])}` when that copy is stale) and "
@@ -258,10 +259,10 @@ def merge_evidence(info: dict, root: str, remote: str = "origin", *, fetch: bool
                 and not (_recorded_subject(merge) or merge.get("commit"))):
             return True, stands
         return False, (f"the `merge` record says `{strategy}`, but {work} has commits that are not "
-                       f"in {remote}/{base} and nothing there shows that merge")
+                       f"in {without_credentials(remote)}/{base} and nothing there shows that merge")
     if unmoved:
         return False, f"{work} has no commits of its own and no merged PR is recorded"
-    return False, f"{work} is not in {remote}/{base} and no merged PR is recorded"
+    return False, f"{work} is not in {without_credentials(remote)}/{base} and no merged PR is recorded"
 
 
 def _pr_refusal(info: dict, git, pr: tuple, work_tip: str | None, base_ref: str | None,
