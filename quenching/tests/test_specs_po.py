@@ -68,16 +68,16 @@ class Playbooks(unittest.TestCase):
 
     def test_priority_and_approved_stay_with_their_flows(self):
         body = section(PLAYBOOKS, "The proposal")
-        self.assertIn("**Two writes are never the agent's.**", body)
+        self.assertIn("**Two writes belong to other flows.**", body)
         self.assertIn("/quenching-specs triage", body)
         self.assertIn("/quenching-specs develop", body)
         self.assertNotRegex(PLAYBOOKS.read_text(encoding="utf-8"), r'name="(priority|approved)"')
 
     def test_the_guard_rails_are_written(self):
         body = section(PLAYBOOKS, "The guard rails")
-        for rule in ("**Never invent a number.**", '`status: "insufficient-history"`',
-                     "**Never write without the human's confirmation in this conversation.**",
-                     "**Never store an e-mail.**", "**Never invent an override.**",
+        for rule in ("**Every number is read.**", '`status: "insufficient-history"`',
+                     "**Write after the human's confirmation in this conversation**",
+                     "**Store no e-mail.**", "**An override is the human's.**",
                      "`sp-role-forbidden`", "`QUENCHING_ACTOR`", "`Language:`"):
             with self.subTest(rule=rule):
                 self.assertIn(rule, body)
@@ -91,7 +91,7 @@ class Playbooks(unittest.TestCase):
         body = section(PLAYBOOKS, "Deadlines")
         self.assertIn("Explain the percentiles in plain words", body)
         self.assertIn("85 in 100", body)
-        self.assertIn("never hours", section(PLAYBOOKS, "Intake and triage of critical demands"))
+        self.assertIn("(`xs`..`xl`)", section(PLAYBOOKS, "Intake and triage of critical demands"))
 
     def test_no_bare_cli_citation_and_no_pipe_inside_a_table_cell(self):
         text = PLAYBOOKS.read_text(encoding="utf-8")
@@ -127,8 +127,8 @@ class Flow(unittest.TestCase):
 
     def test_the_flow_keeps_the_guards_and_never_forks(self):
         body = flat(FLOW)
-        for rule in ("Never write before the human's OK", "insufficient-history",
-                     "Never write `priority` or `approved`", "never invent an override"):
+        for rule in ("The human's OK on the table that shows the write comes first", "insufficient-history",
+                     "`priority` and `approved` belong to `triage` and `develop`", "no override the human did not state"):
             with self.subTest(rule=rule):
                 self.assertIn(rule, body)
         self.assertNotRegex(FLOW.read_text(encoding="utf-8").split("---")[1], r"context:")
