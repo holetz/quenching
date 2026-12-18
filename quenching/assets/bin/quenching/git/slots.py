@@ -25,15 +25,15 @@ import sys
 import time
 
 from quenching.common.config import load_config, namespace
-from quenching.common.git import _git_run
+from quenching.common.git import _git_run, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
-from quenching.common.paths import native_path
 from quenching.common.identity import NONE, current_session
 from quenching.common.workref import is_own_subject
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)
 from quenching.git.push import remote_probe
+from quenching.common.worktree_list import worktree_list
 
 _NETWORK_REFUSALS = ("git-worktree-fetch-failed", "git-worktree-remote-unreadable")
 DEFAULTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30}
@@ -70,33 +70,6 @@ def setup_idempotent(repo: str) -> bool:
     survives running again over a slot that already holds its dependencies."""
     raw = namespace(load_config(repo), "shared").get("worktreeSlots")
     return isinstance(raw, dict) and raw.get("setupIdempotent") is True
-
-
-def _worktrees(cwd: str) -> list[dict]:
-    """Every registered worktree, the primary first, read NUL-separated so a lock reason arrives
-    unquoted."""
-    code, out, _err = _git_run(cwd, *SAFE, "worktree", "list", "--porcelain", "-z")
-    found, cur = [], {}
-    for field in (out.split("\0") if code == 0 else []):
-        if not field:
-            if cur:
-                found.append(cur)
-            cur = {}
-            continue
-        key, _, value = field.partition(" ")
-        if key == "worktree":
-            cur = {"path": native_path(value), "branch": None, "detached": False, "locked": None}
-        elif key == "branch":
-            cur["branch"] = value.removeprefix("refs/heads/")
-        elif key == "detached":
-            cur["detached"] = True
-        elif key == "locked":
-            cur["locked"] = value
-        elif key == "prunable":
-            cur["prunable"] = True
-    if cur:
-        found.append(cur)
-    return found
 
 
 def _slot_pattern(primary: str) -> re.Pattern:
@@ -181,7 +154,7 @@ def inert_locks(cwd: str) -> list[dict]:
 
 def survey(cwd: str) -> dict:
     """The slots and the other worktrees, as `slots` reports them."""
-    trees = _worktrees(cwd)
+    trees = worktree_list(cwd)
     primary = trees[0]["path"] if trees else cwd
     pattern = _slot_pattern(primary)
     parent = os.path.dirname(os.path.realpath(primary))
@@ -242,22 +215,26 @@ def _fetch_base(cwd: str, remote: str, base: str) -> tuple[str | None, str, dict
         return None, "", {"code": "git-worktree-remote-unreadable",
                           "message": f"git could not read the remote: {remote}"}
     if has_remote:
-        for attempt in range(5):
-            # Concurrent takers fetch into the same repository: the loser of a ref lock retries,
-            # and so does a fetch whose connectivity check read a sibling worktree's HEAD that
-            # `git worktree add` had not finished writing (`bad object worktrees/<slot>/HEAD`).
-            code, _out, err = _git_run(cwd, *SAFE, "fetch", "--no-recurse-submodules", "--",
-                                       remote, f"refs/heads/{base}")
-            if code == 0 or not (".lock" in err or "bad object worktrees/" in err):
-                break
-            time.sleep(0.2 * (attempt + 1))
+        fetch = (*SAFE, "fetch", "--no-recurse-submodules", "--", remote, f"refs/heads/{base}")
+        code, _out, err = _git_run(cwd, *fetch)
         # A fetch that timed out (124) is not asked again: the second call would hang as long.
-        if code not in (0, 124) and _git_run(cwd, *SAFE, "ls-remote", "--exit-code", "--heads",
-                                             "--", remote, f"refs/heads/{base}")[0] == 2:
-            return None, "", {"code": "git-worktree-base-missing", "base": base,
-                              "needsHuman": True,
-                              "message": f"{remote} answered and has no branch {base} (deleted, "
-                                         f"renamed or never pushed): {err.strip()}"}
+        if code not in (0, 124):
+            probe = _git_run(cwd, *SAFE, "ls-remote", "--exit-code", "--heads", "--", remote,
+                             f"refs/heads/{base}")[0]
+            if probe == 2:
+                return None, "", {"code": "git-worktree-base-missing", "base": base,
+                                  "needsHuman": True,
+                                  "message": f"{remote} answered and has no branch {base} (deleted, "
+                                             f"renamed or never pushed): {err.strip()}"}
+            for attempt in range(4 if probe == 0 else 0):
+                # The remote has the base, so the fetch failed on this side. Concurrent takers fetch
+                # into the same repository: the loser of a ref lock retries, and so does a fetch
+                # whose connectivity check read a sibling worktree's HEAD that `git worktree add`
+                # had not finished writing.
+                time.sleep(0.2 * (attempt + 1))
+                code, _out, err = _git_run(cwd, *fetch)
+                if code in (0, 124):
+                    break
         if code != 0:
             return None, "", {"code": "git-worktree-fetch-failed",
                               "message": f"git fetch {remote} {base} failed: {err.strip()}"}
@@ -276,9 +253,8 @@ def _default_base(cwd: str, remote: str) -> str:
 def _creation_lock(cwd: str, timeout: float = 60.0):
     """Serialise slot creation across processes with an `O_EXCL` file in git's common directory;
     a lock older than `timeout` is a crashed taker's and is broken."""
-    code, out, _err = _git_run(cwd, *SAFE, "rev-parse", "--path-format=absolute",
-                               "--git-common-dir")
-    lock = os.path.join(out.strip() if code == 0 else cwd, "quenching-slots.lock")
+    code, out, _err = _git_run(cwd, *SAFE, "rev-parse", "--git-common-dir")
+    lock = os.path.join(real_git_path(cwd, out.strip()) if code == 0 else cwd, "quenching-slots.lock")
     start = time.monotonic()
     while True:
         try:
@@ -313,7 +289,7 @@ def _unlock(cwd: str, path: str) -> bool:
 def _lock_of(cwd: str, path: str) -> tuple[bool, str | None]:
     """`(registered, reason)` of the worktree at `path` as git holds it now."""
     want = os.path.realpath(path)
-    tree = next((t for t in _worktrees(cwd) if os.path.realpath(t["path"]) == want), None)
+    tree = next((t for t in worktree_list(cwd) if os.path.realpath(t["path"]) == want), None)
     return tree is not None, tree["locked"] if tree else None
 
 
@@ -409,6 +385,13 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 path = os.path.join(view["parent"], f"{view['name']}-slot-{n}")
                 code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--detach", "--lock",
                                            "--reason", reason, "--", path, base_sha)
+                if code == 129:
+                    # git's usage exit: before 2.33 `add` takes no `--reason`, and nothing was cut.
+                    # The lock follows the cut; every taker claims under the mutex held here.
+                    code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--detach", "--",
+                                               path, base_sha)
+                    if code == 0 and not _lock(cwd, path, reason):
+                        code, err = 1, "the new slot could not be locked; it stays in the pool, free"
                 if code == 0:
                     return {"path": path, "n": n, "branch": None}, True, None
                 # Room was there and git refused the cut (a long path, an antivirus holding a
@@ -456,12 +439,11 @@ def mark_primary(path: str) -> str | None:
     only when a session starts inside the worktree; a runner that starts in the primary and moves
     to its slot never hits that hook, so the slot's taker writes it. Returns None on success, else
     the reason the marker was not written (the slot stays valid)."""
-    code, out, err = _git_run(path, *SAFE, "rev-parse", "--path-format=absolute", "--git-dir",
-                              "--git-common-dir")
+    code, out, err = _git_run(path, *SAFE, "rev-parse", "--git-dir", "--git-common-dir")
     lines = out.splitlines()
     if code != 0 or len(lines) != 2:
         return err.strip() or "git rev-parse did not name the git dirs"
-    git_dir, common = (os.path.realpath(line.strip()) for line in lines)
+    git_dir, common = (real_git_path(path, line.strip()) for line in lines)
     if git_dir == common or os.path.basename(common) != ".git":
         return None
     try:

@@ -177,6 +177,17 @@ def quote_path(path: str) -> str:
         for b in path.encode("utf-8", "surrogateescape")) + '"'
 
 
+SAFE = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+        "-c", "log.showSignature=false")
+
+
+def real_git_path(cwd: str, said: str) -> str:
+    """The real absolute path of one line `git rev-parse` printed in `cwd`, where a relative path
+    starts. `--path-format=absolute` is not used for it: a git older than 2.31 does not refuse the
+    option, it prints it back as a first line and exits 0."""
+    return os.path.realpath(os.path.join(cwd, said))
+
+
 def path_text(path: str) -> str:
     """How a payload writes a path of a `raw` read: as it is on disk, or quoted when it is not
     UTF-8. A name that itself looks quoted is quoted too, so two files never share one text."""

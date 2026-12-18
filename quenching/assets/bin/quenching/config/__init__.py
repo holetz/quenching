@@ -17,7 +17,7 @@ from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name
                                       DEFAULT_PROVIDER, PROVIDER_ENV, active_provider,
                                       find_repo_root, local_config_path, posix_path,
                                       repository_document)
-from quenching.common.git import _git
+from quenching.common.git import _git, real_git_path
 from quenching.common.io import keep_eol, write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
 from quenching.common.version import VERSION
@@ -165,10 +165,10 @@ def cmd_check(args) -> int:
 
 def _exclude_local(repo: str) -> str | None:
     """Add the local layer to `.git/info/exclude` once; the path written, or None outside git."""
-    common = _git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    common = _git(repo, "rev-parse", "--git-common-dir").strip()
     if not common:
         return None
-    path = os.path.join(common, "info", "exclude")
+    path = os.path.join(real_git_path(repo, common), "info", "exclude")
     line = "/" + LOCAL_CONFIG_FILE.replace(os.sep, "/")
     try:
         with open(path, encoding="utf-8") as fh:

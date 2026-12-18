@@ -12,14 +12,14 @@ import subprocess
 
 from quenching.common.config import (azure_repository, declared_alias_provider, detect_provider,
                                      load_config)
-from quenching.common.git import _git, _git_run
+from quenching.common.git import _git, _git_run, real_git_path
 from quenching.common.output import emit
-from quenching.common.paths import native_path
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _reflog
 from quenching.git.base import branch_flow
 from quenching.git.ignored import classify, declared_regenerable, ignored_entries
 from quenching.git.slots import harness_kind, has_own_work, is_outside_pool, migrate_hint
+from quenching.common.worktree_list import worktree_list
 from quenching.session.worktrees import worktree_branch as _worktree_branch
 from quenching.session.worktrees import worktree_gitdir as _worktree_gitdir
 
@@ -127,30 +127,16 @@ def _merged_remote_branches(cwd: str, base: str, protected: set[str],
 
 
 def _orphan_worktrees(cwd: str) -> list[dict]:
-    out = _git(cwd, "worktree", "list", "--porcelain")
-    orphans = []
-    path = branch = None
-    for line in out.splitlines() + [""]:
-        if line.startswith("worktree "):
-            path = native_path(line[len("worktree "):])
-        elif line.startswith("branch "):
-            branch = line[len("branch "):].removeprefix("refs/heads/")
-        elif not line and path is not None:
-            if not os.path.isdir(path):
-                orphans.append({"path": path, "branch": branch})
-            path = branch = None
-    return orphans
+    return [{"path": tree["path"], "branch": tree["branch"]} for tree in worktree_list(cwd)
+            if not os.path.isdir(tree["path"])]
 
 
 def _unregistered_worktrees(cwd: str) -> list[dict]:
-    common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    common = _git(cwd, "rev-parse", "--git-common-dir").strip()
     if not common:
         return []
-    common = os.path.realpath(common)
-    registered = set()
-    for line in _git(cwd, "worktree", "list", "--porcelain").splitlines():
-        if line.startswith("worktree "):
-            registered.add(os.path.realpath(line[len("worktree "):]))
+    common = real_git_path(cwd, common)
+    registered = {os.path.realpath(tree["path"]) for tree in worktree_list(cwd)}
 
     siblings = os.path.dirname(os.path.dirname(common))
     found = []
@@ -197,9 +183,7 @@ def _directory_size(path: str) -> int | None:
 
 
 def _checked_out_branches(cwd: str) -> set[str]:
-    out = _git(cwd, "worktree", "list", "--porcelain")
-    return {line[len("branch "):].removeprefix("refs/heads/")
-            for line in out.splitlines() if line.startswith("branch ")}
+    return {tree["branch"] for tree in worktree_list(cwd) if tree["branch"]}
 
 
 def _open_pr_heads(cwd: str) -> set[str] | None:
@@ -240,31 +224,6 @@ def _tip_date(cwd: str, tip: str | None, cache: dict) -> str | None:
     return cache[tip]
 
 
-def _registered_worktrees(cwd: str) -> list[dict]:
-    """Registered worktrees with path, HEAD, branch (None when detached) and lock state."""
-    out = _git(cwd, "worktree", "list", "--porcelain")
-    rows, row = [], None
-    for line in out.splitlines() + [""]:
-        if line.startswith("worktree "):
-            row = {"path": native_path(line[len("worktree "):]), "head": None, "branch": None,
-                   "locked": False, "lockReason": None}
-        elif row is None:
-            continue
-        elif line.startswith("HEAD "):
-            row["head"] = line[len("HEAD "):]
-        elif line.startswith("branch "):
-            row["branch"] = line[len("branch "):].removeprefix("refs/heads/")
-        elif line == "locked":
-            row["locked"] = True
-        elif line.startswith("locked "):
-            row["locked"] = True
-            row["lockReason"] = line[len("locked "):]
-        elif not line:
-            rows.append(row)
-            row = None
-    return rows
-
-
 def _free_lock(reason: str | None) -> bool:
     """Whether a lock reason is the pool's own; a free slot is warm, not held."""
     from quenching.git import slots as slot_pool
@@ -274,7 +233,7 @@ def _free_lock(reason: str | None) -> bool:
 def _assess_worktrees(cwd: str, base: str, open_prs: set[str] | None) -> list[dict]:
     """Assess each linked worktree whose directory exists. `eligible` is eligibility for a
     guarded removal, never evidence of inactivity: the owner confirms that separately."""
-    registered = _registered_worktrees(cwd)
+    registered = worktree_list(cwd)
     primary = registered[0]["path"] if registered else cwd
     here = os.path.realpath(_git(cwd, "rev-parse", "--show-toplevel").strip() or cwd)
     rules = declared_regenerable(load_config(cwd))
@@ -287,7 +246,7 @@ def _assess_worktrees(cwd: str, base: str, open_prs: set[str] | None) -> list[di
         blockers = []
         if real == here:
             blockers.append("current-checkout")
-        if row["locked"] and not _free_lock(row.get("lockReason")):
+        if row["locked"] is not None and not _free_lock(row["locked"]):
             blockers.append("locked")
         if row["branch"] == base:
             blockers.append("base-branch")
