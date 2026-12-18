@@ -24,6 +24,7 @@ import os
 
 from quenching.common.git import _git_run
 from quenching.common.output import FINDINGS, OK, emit, refuse
+from quenching.common.remote import without_credentials
 from quenching.git.audit import SAFE, _branch_ok, _commit, _run
 
 _HOOKS_OFF = SAFE.index("core.hooksPath=/dev/null")
@@ -85,10 +86,10 @@ def cmd_push(args) -> int:
                        "message": f"no local branch named {args.branch}"}, args.json)
     if remote_probe(cwd, args.remote) is None:
         return refuse({"code": "git-push-remote-unreadable",
-                       "message": f"git could not read the remote: {args.remote}"}, args.json)
+                       "message": f"git could not read the remote: {without_credentials(args.remote)}"}, args.json)
     if not remote_ok(cwd, args.remote):
         return refuse({"code": "git-push-remote-unknown",
-                       "message": f"not a configured remote: {args.remote}"}, args.json)
+                       "message": f"not a configured remote: {without_credentials(args.remote)}"}, args.json)
     gate = boards_gate(cwd)
     if stops_publication(gate):
         return refuse(gate, args.json)

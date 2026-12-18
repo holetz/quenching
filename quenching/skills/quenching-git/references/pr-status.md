@@ -25,10 +25,10 @@ For the initial facts, use the bundled `cq` route and the local git identity:
 
 ```text
 specs_read(verb="config")
+git_read(verb="state")   # `remotes`: the `origin` URL, without the credential it may embed
 ```
 
 ```bash
-git remote get-url origin
 git branch --show-current
 ```
 

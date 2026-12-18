@@ -14,6 +14,7 @@ from quenching.common.config import (azure_repository, declared_alias_provider, 
                                      load_config)
 from quenching.common.git import _git, _git_run, real_git_path
 from quenching.common.output import emit
+from quenching.common.remote import without_credentials
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _reflog
 from quenching.git.base import branch_flow
@@ -473,7 +474,7 @@ def stale_report(cwd: str, remote: str = "origin") -> dict:
     kept_branches = [{"branch": b, "reasons": sorted(r)} for b, r in sorted(kept.items())]
     remote_branches = _merged_remote_branches(cwd, base, protected, remote, chain,
                                               remote_base, remote_state)
-    report = {"ok": True, "base": base, "remote": remote, "remoteBase": remote_base,
+    report = {"ok": True, "base": base, "remote": without_credentials(remote), "remoteBase": remote_base,
               "remoteBaseState": remote_state, "staleBranches": branches,
               "keptBranches": kept_branches,
               "prLookup": "ok" if open_prs is not None else "unavailable",

@@ -225,6 +225,7 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         card_args["push"] = False
     if parent:
         held, backend.parent_id = backend.parent_id, parent
+    synced = getattr(backend, "last_sync", None)
     try:
         path = backend.create_spec("plans", body, **card_args)
     finally:
@@ -241,9 +242,10 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     target = f"--spec {spec_id}" if spec_id is not None else "--spec <id>"
     next_step = (f"cq specs validate {target}" if wrote
                  else "write ## Problem, then continue with the provider-native spec ID")
-    # The sync that wrote the spec may have carried other pending specs whose card could not
-    # follow: the spec exists either way, so that is a warning beside it, never a failure.
-    failures = card_failures(backend)
+    # A creation that synced may have carried other pending specs whose card could not follow: the
+    # spec exists either way, so that is a warning beside it, never a failure. A server keeps the
+    # backend between commands, so an earlier command's sync is told apart and left out.
+    failures = card_failures(backend, synced)
     out.emit(args.json,
              {"ok": True, "id": spec_id, "title": title, "verification": policy,
               "workItemType": type_key,

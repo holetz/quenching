@@ -18,6 +18,7 @@ from quenching.common.git import _git, _git_run, status_lines
 from quenching.common.config import load_config, namespace
 from quenching.common.output import FINDINGS, emit, refuse
 from quenching.common.paths import native_path
+from quenching.common.remote import without_credentials
 from quenching.common.workarea import declared as declared_area
 from quenching.git.audit import SAFE, _branch_ok, _commit, _run, _strip_remote
 from quenching.git.ignored import declared_regenerable, ignored_entries, undeclared
@@ -339,7 +340,7 @@ def _add(args) -> int:
     for label, value in (("branch", args.branch), ("base", args.base), ("remote", args.remote)):
         if not value or value.startswith("-") or not _branch_ok(cwd, value):
             return refuse({"code": "git-worktree-ref-invalid",
-                           "message": f"{label} is not a usable name: {value}"}, args.json)
+                           "message": f"{label} is not a usable name: {without_credentials(value)}"}, args.json)
     args.base = _strip_remote(args.base, args.remote)
     if args.spec:
         bad = _spec_vs_head(args.spec, args.branch, by_name=False)
@@ -352,7 +353,7 @@ def _add(args) -> int:
     has_remote = remote_probe(cwd, args.remote)
     if has_remote is None:
         return refuse({"code": "git-worktree-remote-unreadable",
-                       "message": f"git could not read the remote: {args.remote}"}, args.json)
+                       "message": f"git could not read the remote: {without_credentials(args.remote)}"}, args.json)
     if has_remote:
         code, _out, err = _git_run(cwd, *SAFE, "fetch", "--no-recurse-submodules", "--",
                                    args.remote, f"refs/heads/{args.base}")
@@ -430,7 +431,7 @@ def _retire(args) -> int:
     for label, value in (("branch", args.branch), ("base", args.base), ("remote", args.remote)):
         if not value or value.startswith("-") or not _branch_ok(cwd, value):
             return refuse({"code": "git-worktree-ref-invalid",
-                           "message": f"{label} is not a usable name: {value}"}, args.json)
+                           "message": f"{label} is not a usable name: {without_credentials(value)}"}, args.json)
     args.base = _strip_remote(args.base, args.remote)
     if args.branch == args.base:
         return refuse({"code": "git-worktree-retire-base",
@@ -454,7 +455,7 @@ def _retire(args) -> int:
     has_remote = remote_probe(cwd, args.remote)
     if has_remote is None:
         return refuse({"code": "git-worktree-remote-unreadable",
-                       "message": f"git could not read the remote: {args.remote}"}, args.json)
+                       "message": f"git could not read the remote: {without_credentials(args.remote)}"}, args.json)
     if has_remote:
         code, _out, err = _git_run(cwd, *SAFE, "fetch", "--no-recurse-submodules", "--",
                                    args.remote, f"refs/heads/{args.base}")

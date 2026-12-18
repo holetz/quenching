@@ -21,6 +21,7 @@ import time
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
 from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL, NONE, current_session
+from quenching.common.remote import without_credentials
 from quenching.config.autonomy import coerce as coerce_autonomy
 
 CLAIMS = CLAIM_REFS
@@ -99,13 +100,13 @@ class Store:
         self.remote = remote
         code, _, _ = _git_run(root, "remote", "get-url", "--", remote)
         if code not in (0, 2):
-            raise ClaimError(f"git could not read the remote: {remote}")
+            raise ClaimError(f"git could not read the remote: {without_credentials(remote)}")
         self.scope = "remote" if code == 0 else "local"
 
     def _git(self, *argv: str) -> str:
         code, out, err = _git_run(self.root, *argv)
         if code != 0:
-            raise ClaimError(f"git {argv[0]} failed: {(err or out).strip()}")
+            raise ClaimError(f"git {argv[0]} failed: {without_credentials(err or out).strip()}")
         return out
 
     # — reading —

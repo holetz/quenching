@@ -14,8 +14,10 @@ proves or breaks it — task 1.2 there is why it stays a hypothesis rather than 
 measurement."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 
@@ -99,18 +101,33 @@ def _is_host_default(cwd: str, backend: str, base: str, origin: str = "") -> boo
 
 CACHE_FILE = os.path.join(".quenching", "git-base-cache.json")
 CACHE_TTL_S = 24 * 3600
+_DIGEST_KEY_RE = re.compile(r"[0-9a-f]{64}\|")
 
 
 def _cache_path(cwd: str) -> str:
     return os.path.join(find_repo_root(cwd) or cwd, CACHE_FILE)
 
 
-def _cached_default(cwd: str, key: str) -> bool | None:
+def _cache_key(url: str, base: str) -> str:
+    """The real URL compared by digest: the file never holds the credential a URL may carry."""
+    return f"{hashlib.sha256(url.encode('utf-8', 'surrogateescape')).hexdigest()}|{base}"
+
+
+def _read_cache(cwd: str) -> dict:
     try:
         with open(_cache_path(cwd), encoding="utf-8") as fh:
-            entry = json.load(fh).get(key)
-    except (OSError, ValueError, AttributeError):
-        return None
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _cached_default(cwd: str, key: str) -> bool | None:
+    data = _read_cache(cwd)
+    if not all(_DIGEST_KEY_RE.match(k) for k in data):
+        # An older version keyed the file by the whole URL, credential included.
+        _write_cache(cwd, data)
+    entry = data.get(key)
     if not isinstance(entry, dict) or not isinstance(entry.get("isDefault"), bool):
         return None
     if time.time() - float(entry.get("at", 0)) > CACHE_TTL_S:
@@ -119,15 +136,13 @@ def _cached_default(cwd: str, key: str) -> bool | None:
 
 
 def _store_default(cwd: str, key: str, value: bool) -> None:
+    _write_cache(cwd, {**_read_cache(cwd), key: {"isDefault": value, "at": time.time()}})
+
+
+def _write_cache(cwd: str, data: dict) -> None:
+    """Replace the cache file, keeping only the entries keyed by digest."""
     path = _cache_path(cwd)
-    try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-        if not isinstance(data, dict):
-            data = {}
-    except (OSError, ValueError):
-        data = {}
-    data[key] = {"isDefault": value, "at": time.time()}
+    data = {k: v for k, v in data.items() if _DIGEST_KEY_RE.match(k)}
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.{os.getpid()}.tmp"
@@ -143,7 +158,7 @@ def _host_default_cached(cwd: str, backend: str, base: str) -> bool | None:
     url = _git(cwd, "config", "--get", "remote.origin.url").strip()
     if not url:
         return _is_host_default(cwd, backend, base)
-    key = f"{url}|{base}"
+    key = _cache_key(url, base)
     hit = _cached_default(cwd, key)
     if hit is not None:
         return hit

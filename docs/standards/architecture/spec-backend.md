@@ -4,10 +4,10 @@ title: Spec backend interface
 description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-11-01
+timestamp: 2026-12-17
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 (task 3.2) — the leak guard on every store write; spec 2123 — local pending writes; spec 2138 — spec artifacts and the handoff as a sync point
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 — leak guard on store writes; spec 2123 — pending writes; spec 2138 — artifacts and handoff sync; spec 2586 — a capture reports its own sync
 maintainer: quenching
 ---
 
@@ -276,7 +276,9 @@ and discuss under. The spec on the branch stays the source of truth.
   at creation, where there is no spec yet). A card write that fails after the push landed, or a
   card provider the sync cannot resolve, is reported beside the successful result, as
   `cardFailures` entries (`sp-card-failed`, naming the spec) and a warning line, and never turns
-  the sync into a failure; the next transition refreshes the card.
+  the sync into a failure; the next transition refreshes the card. A capture reports only the
+  failures of a sync it made itself: a server keeps the backend between commands, and the failure of
+  an earlier push may be solved by now.
 - **Migration.** `cq specs migrate --to git` is a dry run unless `--write`. It writes every spec
   under its own ID in one commit (open in `specs/`, closed in `specs/archive/`), copies the
   specs-axis keys into the branch `quenching.json`, and prints the `.agents/quenching.json`

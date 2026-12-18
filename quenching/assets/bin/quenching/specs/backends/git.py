@@ -35,6 +35,7 @@ from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
 from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal
+from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
@@ -272,8 +273,9 @@ class GitBackend(SpecBackend):
             run = subprocess.run([*self._base(), *argv], input=stdin, capture_output=True,
                                  timeout=GIT_TIMEOUT_S, env=env)
         except (OSError, subprocess.SubprocessError) as exc:
-            return GIT_NO_ANSWER, b"", str(exc)
-        return run.returncode, run.stdout, run.stderr.decode("utf-8", "replace")
+            # A timeout names the whole command, and a mirror's fetch names its source by URL.
+            return GIT_NO_ANSWER, b"", without_credentials(str(exc))
+        return run.returncode, run.stdout, without_credentials(run.stderr.decode("utf-8", "replace"))
 
     def _git_ok(self, action: str, *argv: str, stdin: bytes | None = None,
                 env: dict | None = None) -> bytes:
@@ -1365,7 +1367,7 @@ class GitBackend(SpecBackend):
             said = out.decode("utf-8", "replace") + err
             if code != 0:
                 said = f"{said.rstrip()}\n{_RETRIED_LINE}"
-        return code, said
+        return code, without_credentials(said)
 
     def _close(self, sent: str | None, pushed: str | None, observed: str | None) -> None:
         """Move the tracking ref from `observed` (the tip the sync read) to `pushed`, and retire

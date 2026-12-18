@@ -432,6 +432,37 @@ class CardTransitions(GitStoreFixture):
                                          "quenching"))
         self.assertEqual([10], [f["id"] for f in backend.last_sync["cardFailures"]])
 
+    def _capture(self, backend, title):
+        buf = io.StringIO()
+        args = argparse.Namespace(name=title, title=None, verification=None, subject=None,
+                                  type=None, tags=None, complexity=None, card=None, json=True)
+        with mock.patch.object(create_mod, "open_backend", lambda _r: (backend, {})), \
+                mock.patch.object(create_mod.sys, "stdin", io.StringIO("")), \
+                contextlib.redirect_stdout(buf):
+            code = create_mod.cmd_new(args, backend.repo_root, Emitter())
+        self.assertEqual(0, code, buf.getvalue())
+        return json.loads(buf.getvalue())
+
+    def test_a_create_never_repeats_the_failure_of_an_earlier_push(self):
+        backend, fake = self._spec()                     # one backend, as the portal keeps it
+        info, _ = backend.read_spec(10)
+        backend.write_spec(info, info["text"].replace("- [ ] 1.1 first", "- [x] 1.1 first"))
+        fake.fail_updates = True
+        self.assertEqual([10], [f["id"] for f in backend.push()["cardFailures"]])
+        for title in ("Eleven", "Twelve"):
+            self.assertNotIn("cardFailures", self._capture(backend, title))
+
+    def test_a_create_that_syncs_reports_the_failure_of_its_own_push(self):
+        backend, fake = self._spec()
+        info, _ = backend.read_spec(10)
+        backend.write_spec(info, info["text"].replace("- [ ] 1.1 first", "- [x] 1.1 first"))
+        fake.fail_updates = True
+        stored = backend.create_spec
+        with mock.patch.object(backend, "create_spec",
+                               lambda phase, text, **kw: stored(phase, text, **{**kw, "push": True})):
+            got = self._capture(backend, "Eleven")
+        self.assertEqual([10], [f["id"] for f in got["cardFailures"]])
+
     def test_a_batch_costs_one_request_per_changed_spec(self):
         fake = FakeCard(next_number=20)
         backend = GitBackend(self.clone("a"), card=fake)

@@ -2,12 +2,12 @@
 type: standard
 title: Security pillar
 description: A read-only pillar that reports workflow permissions, secret and ignore coverage, advisory dependency configuration and access ownership without owning a converged tree
-resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**, integrations/*/hooks/**, integrations/*/src/cq.ts
+resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/bin/quenching/common/remote.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**, integrations/*/hooks/**, integrations/*/src/cq.ts
 tags: [architecture, security, pillar, read-only, permissions]
-timestamp: 2026-11-29
+timestamp: 2026-12-17
 audience: both
 authority: current
-source: specs 1071, 2097, 2164, 2251, 2268; spec 211 — an integration never runs the repository's launcher
+source: specs 1071, 2097, 2164, 2251, 2268, 2586; spec 211 — an integration never runs the repository's launcher
 maintainer: quenching
 ---
 
@@ -217,6 +217,21 @@ artifacts; `leak` is read-only too, and the refusal it causes belongs to the hoo
 The status/audit body presents the route's structured results and names the owner of any action.
 It is not a dry-run mode of an align command, and it does not invent a security-specific
 convergence plan.
+
+## A remote's URL in a message
+
+A remote's URL may embed a credential (`https://user:token@host`). What `cq` prints, returns in
+`--json` or writes to a file passes through `without_credentials` (`quenching/common/remote.py`):
+the URL itself, the error text of `git`, `gh` and `az`, and an exception that names a command. Host,
+port, owner and repository stay, so the message still says which repository it is about.
+
+- The cleaning happens where the text is born: the runner that returns stderr, or the line that
+  names the remote. A new runner does the same. Never a filter over a whole output, which would
+  change spec text the portal shows and edits.
+- A command, a comparison and the choice of a provider read the real URL. A file that needs the URL
+  as a key keeps its SHA-256.
+- An SSH user with no password (`git@host`, `ssh://org@host`) is a login, not a credential, and stays.
+- A command body reads the URL from `git_read(verb="state")`, never from `git remote get-url`.
 
 ## Deliberate absences
 
