@@ -132,7 +132,7 @@ class TheBootstrapScript(unittest.TestCase):
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"experimental": {"todo": True}}), encoding="utf-8")
         done = machine.run("--write")
-        self.assertEqual(1, done.returncode, done.stdout)  # the vitrine has no checkout: manual
+        self.assertEqual(0, done.returncode, done.stdout)
         document = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual({"todo": True, "subagent_depth": 4}, document["experimental"])
         self.assertEqual(1, len(list((machine.repo / ".quenching").rglob("*opencode.json"))))
@@ -141,9 +141,6 @@ class TheBootstrapScript(unittest.TestCase):
         """Only the key the item sets is new: CRLF, LF and mixed endings, tabs and inline arrays stay."""
         for ending, other in (("\r\n", "\r\n"), ("\n", "\n"), ("\r\n", "\n")):
             machine = self.machine(["opencode"], vscode=True)
-            package = machine.repo / "integrations" / "opencode-vitrine"
-            (package / "dist").mkdir(parents=True)
-            (package / "package.json").write_text("{}", encoding="utf-8")
             opencode = machine.home / ".config" / "opencode" / "opencode.json"
             code = machine.home / ".config" / "Code" / "User" / "settings.json"
             if os.name == "nt" or sys.platform == "darwin":
@@ -154,11 +151,9 @@ class TheBootstrapScript(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 path.write_bytes(before.encode("utf-8"))
             machine.run("--write")
-            listed = json.dumps(str(package))
             self.assertEqual(
                 before.replace(f'true{ending}\t}}{ending}',
-                               f'true,{ending}\t\t"subagent_depth": 4{ending}\t}},{ending}'
-                               f'\t"plugins": [{ending}\t\t{listed}{ending}\t]{ending}'),
+                               f'true,{ending}\t\t"subagent_depth": 4{ending}\t}}{ending}'),
                 opencode.read_bytes().decode("utf-8"))
             if code:
                 self.assertEqual(
@@ -184,66 +179,79 @@ class TheBootstrapScript(unittest.TestCase):
         done = machine.run("--check")
         self.assertIn("ok     opencode-depth", done.stdout)
 
-    def test_the_vitrine_is_listed_when_a_checkout_is_given(self):
-        machine = self.machine(["opencode"])
-        package = machine.repo / "integrations" / "opencode-vitrine"
-        (package / "dist").mkdir(parents=True)
-        (package / "package.json").write_text("{}", encoding="utf-8")
-        done = machine.run("--write")
-        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        config = machine.home / ".config" / "opencode" / "opencode.json"
-        self.assertEqual([str(package)], json.loads(config.read_text(encoding="utf-8"))["plugins"])
-        self.assertEqual(0, machine.run("--check").returncode)
-
-    def test_two_items_on_one_file_back_up_the_original_once(self):
-        machine = self.machine(["opencode"])
-        package = machine.repo / "integrations" / "opencode-vitrine"
-        (package / "dist").mkdir(parents=True)
-        (package / "package.json").write_text("{}", encoding="utf-8")
+    def retired_config(self, machine, extra=None):
         config = machine.home / ".config" / "opencode" / "opencode.json"
         config.parent.mkdir(parents=True)
-        original = json.dumps({"experimental": {"todo": True}})
-        config.write_text(original, encoding="utf-8")
+        document = {"experimental": {"todo": True},
+                    "plugins": ["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/"]}
+        document.update(extra or {})
+        config.write_text(json.dumps(document), encoding="utf-8")
+        return config
+
+    def test_no_plugin_is_installed_and_a_retired_one_is_only_a_hint(self):
+        machine = self.machine(["opencode", "claude"])
+        machine.fake("claude")
+        config = self.retired_config(machine)
         done = machine.run("--write")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        self.assertIn("todo   opencode-depth", done.stdout)
-        self.assertIn("todo   opencode-plugin", done.stdout)
+        self.assertIn("rerun with --cleanup-plugins", done.stdout)
+        self.assertNotIn("opencode-plugin", done.stdout)
+        self.assertNotIn("claude-plugins", done.stdout)
+        self.assertFalse(machine.calls.exists(), "the bootstrap ran `claude` without being asked to clean up")
+        self.assertEqual(["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/"],
+                         json.loads(config.read_text(encoding="utf-8"))["plugins"])
+
+    def test_the_cleanup_unlists_only_the_retired_opencode_plugins_and_backs_the_file_up_once(self):
+        machine = self.machine(["opencode"])
+        config = self.retired_config(machine)
+        original = config.read_text(encoding="utf-8")
+        done = machine.run("--write", "--cleanup-plugins")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("todo   opencode-cleanup", done.stdout)
+        self.assertNotIn("rerun with --cleanup-plugins", done.stdout)
+        document = json.loads(config.read_text(encoding="utf-8"))
+        self.assertEqual(["/x/mine"], document["plugins"])
+        self.assertEqual(4, document["experimental"]["subagent_depth"])
         saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*opencode.json"))
         self.assertEqual(1, len(saved))
         self.assertEqual(original, saved[0].read_text(encoding="utf-8"))
-        self.assertEqual(1, done.stdout.count(f"backed up {config}"))
-        document = json.loads(config.read_text(encoding="utf-8"))
-        self.assertEqual(4, document["experimental"]["subagent_depth"])
-        self.assertEqual([str(package)], document["plugins"])
+        self.assertIn("nothing to write", machine.run("--write", "--cleanup-plugins").stdout)
 
-    def test_claude_plugins_run_only_what_is_missing(self):
+    def test_a_config_with_comments_is_never_rewritten_by_the_cleanup(self):
+        machine = self.machine(["opencode"])
+        config = machine.home / ".config" / "opencode" / "opencode.jsonc"
+        config.parent.mkdir(parents=True)
+        text = '{\n  // mine\n  "plugins": ["/x/integrations/opencode-cache"]\n}\n'
+        config.write_text(text, encoding="utf-8")
+        done = machine.run("--write", "--cleanup-plugins")
+        self.assertIn("manual opencode-cleanup", done.stdout)
+        self.assertIn('"/x/integrations/opencode-cache"', done.stdout)
+        self.assertEqual(text, config.read_text(encoding="utf-8"))
+
+    def test_the_cleanup_uninstalls_only_the_retired_claude_plugins_that_are_installed(self):
         machine = self.machine(["claude"])
         machine.fake("claude")
-        done = machine.run("--write")
-        # the stand-in installs nothing, so the re-check after the write still finds it pending
-        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        plugins = machine.home / ".claude" / "plugins"
+        plugins.mkdir(parents=True)
+        installed = plugins / "installed_plugins.json"
+        installed.write_text(json.dumps({"plugins": {
+            "quenching-hud@quenching": [{}], "quenching-cache@quenching": [{}], "other@elsewhere": [{}]}}),
+            encoding="utf-8")
+        check = machine.run("--check", "--cleanup-plugins")
+        self.assertIn("todo   claude-cleanup", check.stdout)
+        self.assertFalse(machine.calls.exists(), "--check must not run `claude`")
+        machine.run("--write", "--cleanup-plugins")
         calls = machine.calls.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(["claude plugin marketplace add holetz/quenching",
-                          "claude plugin install quenching-hud@quenching --scope user",
-                          "claude plugin install quenching-cache@quenching --scope user"], calls)
-        plugins = machine.home / ".claude" / "plugins"
-        plugins.mkdir(parents=True)
-        (plugins / "known_marketplaces.json").write_text('{"quenching": {}}', encoding="utf-8")
-        (plugins / "installed_plugins.json").write_text(json.dumps({"plugins": {
-            "quenching-hud@quenching": [{}], "quenching-cache@quenching": [{}]}}), encoding="utf-8")
-        again = machine.run("--check")
-        self.assertEqual(0, again.returncode, again.stdout)
-        self.assertEqual(3, len(machine.calls.read_text(encoding="utf-8").splitlines()))
-
-    def test_claude_files_are_backed_up_before_the_cli_changes_them(self):
-        machine = self.machine(["claude"])
-        machine.fake("claude")
-        plugins = machine.home / ".claude" / "plugins"
-        plugins.mkdir(parents=True)
-        (plugins / "installed_plugins.json").write_text('{"plugins": {}}', encoding="utf-8")
-        machine.run("--write")
+        self.assertEqual(["claude plugin uninstall quenching-hud@quenching --scope user",
+                          "claude plugin uninstall quenching-cache@quenching --scope user"], calls)
         saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*installed_plugins.json"))
         self.assertEqual(1, len(saved))
+
+    def test_nothing_retired_means_no_cleanup_item_and_no_hint(self):
+        machine = self.machine(["claude", "opencode"])
+        done = machine.run("--check", "--cleanup-plugins")
+        self.assertNotIn("cleanup", done.stdout)
+        self.assertNotIn("--cleanup-plugins", machine.run("--check").stdout)
 
     def test_vscode_items_only_when_declared(self):
         machine = self.machine(["claude"])
