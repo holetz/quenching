@@ -380,6 +380,63 @@ def aging(open_infos: list[dict], evs: dict[str, list[dict]], sle_block: dict, p
     return rows
 
 
+# -- the lead time to production ------------------------------------------------- #
+def _stretch(start: str | None, end: str | None) -> int | None:
+    """The days from `start` to `end`, or None when an end is missing or they are reversed."""
+    if not start or not end or start > end:
+        return None
+    return days_between(start, end)
+
+
+def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, day: str) -> dict:
+    """Where the specs done in the integration branch stand against production, the release
+    branch (spec 2594): the `leadTime` from capture to the `released` record with its three
+    stretches (capture → approval, approval → archive, archive → released), and the `awaiting`
+    list — done, archived after the first `released` stamp known and not stamped — each with the
+    days it has waited for the promote. A done spec archived before that first stamp is only
+    counted (`unreleased`): the promote carried no per-spec record then, and the old backlog never
+    reads as a pile waiting. Below `minSamples` the lead time carries no number."""
+    since = add_days(day, -(policy["historyDays"] - 1))
+    done_rows = []
+    for info in archived:
+        fm = info.get("frontmatter") or {}
+        if str(fm.get("outcome", "")).strip() != "done":
+            continue
+        mine = evs.get(str(info["id"]), [])
+        departed, _ = departure_of(info, mine)
+        if not departed:
+            continue
+        captured = _day(info.get("date") or fm.get("date"))
+        approved, _ = cycle_start(info, mine, "commitment")
+        done_rows.append({"id": info["id"], "title": fm.get("title", ""), "captured": captured,
+                          "approved": approved, "departed": departed,
+                          "released": _record_day(fm, "released")})
+    released = [r for r in done_rows if r["released"] and since <= r["released"] <= day]
+    first = min((r["released"] for r in done_rows if r["released"]), default=None)
+    waiting = [r for r in done_rows if not r["released"] and first and r["departed"] > first]
+    leads = [v for r in released if (v := _stretch(r["captured"], r["released"])) is not None]
+    block = {"status": "ok", "count": len(leads), "minSamples": policy["minSamples"]} \
+        if len(leads) >= policy["minSamples"] else \
+        {"status": INSUFFICIENT, "samples": len(leads), "minSamples": policy["minSamples"]}
+    if block["status"] == "ok":
+        stretches = {"toApproval": ("captured", "approved"), "build": ("approved", "departed"),
+                     "promoteWait": ("departed", "released")}
+        block["percentiles"] = {str(p): percentile(leads, p) for p in PERCENTILES}
+        block["segments"] = {}
+        for name, (a, b) in stretches.items():
+            vals = [v for r in released if (v := _stretch(r[a], r[b])) is not None]
+            block["segments"][name] = {"count": len(vals),
+                                       "percentiles": {str(p): percentile(vals, p)
+                                                       for p in PERCENTILES} if vals else None}
+    specs = sorted(({"id": r["id"], "title": r["title"], "departed": r["departed"],
+                     "waitDays": days_between(r["departed"], day)} for r in waiting),
+                   key=lambda r: (-r["waitDays"], str(r["id"])))
+    return {"leadTime": block, "firstReleased": first,
+            "unreleased": sum(1 for r in done_rows if not r["released"]) - len(waiting),
+            "awaiting": {"count": len(specs), "maxWaitDays": specs[0]["waitDays"] if specs else 0,
+                         "specs": specs}}
+
+
 # -- the capacity of an iteration ------------------------------------------------- #
 def iteration_history(rows: list[dict], iterations: list[dict], team: str | None,
                       day: str) -> list[dict]:

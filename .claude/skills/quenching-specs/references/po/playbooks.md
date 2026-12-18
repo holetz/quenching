@@ -166,11 +166,17 @@ The weekly briefing, for a team (`team=<id>`) or the person asking (`person="@me
    `specs_read(verb="activity", since="7d", team=<id>, limit=50)`. `omitted` above zero → the
    briefing says the list covers only the newest `count` events of the period and takes its totals
    from the snapshot.
-2. **What is aging** — `specs_read(verb="flow")` aging rows with `flag` `over-sle` or `near-sle`,
+2. **Time to production** — `specs_read(verb="flow")` `production`: `leadTime` percentiles from
+   capture to production (the release branch) with the stretch that dominates (`toApproval`,
+   `build` or `promoteWait`), and `awaiting` — the specs done and not yet promoted, each with
+   `waitDays`. A long `toApproval` or `promoteWait` is where a human gate lengthens the path, and
+   the briefing names it. The lane a spec sits in is never the headline: agents cross the lanes in
+   hours.
+3. **What is aging** — `specs_read(verb="flow")` aging rows with `flag` `over-sle` or `near-sle`,
    each with `ageDays` against `sleDays`.
-3. **What is at risk** — the dues not on track, the expedite count against its limit, the current
+4. **What is at risk** — the dues not on track, the expedite count against its limit, the current
    iterations whose capacity verdict is `tight` or `over`.
-4. **What to decide** — one proposal table built from 1–3 under §The proposal, and the next steps
+5. **What to decide** — one proposal table built from 1–4 under §The proposal, and the next steps
    that are other flows' (`/quenching-specs triage`, `/quenching-specs develop <id>`).
 
 The briefing is short: one line per fact, each with its spec id and its source verb, and the

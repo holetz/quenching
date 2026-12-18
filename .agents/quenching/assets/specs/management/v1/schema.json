@@ -331,6 +331,38 @@
           },
           "additionalProperties": true
         },
+        "production": {
+          "type": "object",
+          "description": "Where the specs done in the integration branch stand against production, the release branch (spec 2594): `leadTime` from capture to the `released` record with its three stretches, and the `awaiting` specs with the days they waited for the promote.",
+          "properties": {
+            "leadTime": {
+              "type": "object",
+              "properties": {
+                "status": {"type": "string"},
+                "percentiles": {"$ref": "#/$defs/percentiles"}
+              },
+              "additionalProperties": true
+            },
+            "unreleased": {"type": "integer"},
+            "awaiting": {
+              "type": "object",
+              "properties": {
+                "count": {"type": "integer"},
+                "maxWaitDays": {"type": "integer"},
+                "specs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"id": {"$ref": "#/$defs/id"}, "waitDays": {"type": "integer"}},
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        },
         "aging": {
           "type": "object",
           "properties": {
