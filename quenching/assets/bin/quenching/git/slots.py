@@ -243,6 +243,18 @@ def _fetch_base(cwd: str, remote: str, base: str) -> tuple[str | None, str, dict
     return _commit(cwd, f"refs/heads/{base}"), base, None
 
 
+def _remote_work(cwd: str, remote: str, branch: str) -> str | None:
+    """The sha of `remote`'s work ref `branch` when it exists there, else `None`: the ref a local
+    clone that never saw it must follow, instead of being cut again from the base. The fetch is
+    best effort: a missing branch or a network failure leaves the cut on the base."""
+    if not remote_probe(cwd, remote):
+        return None
+    mirror = f"refs/remotes/{remote}/{branch}"
+    _git_run(cwd, *SAFE, "fetch", "--no-recurse-submodules", "--", remote,
+             f"+refs/heads/{branch}:{mirror}")
+    return _commit(cwd, mirror)
+
+
 def _default_base(cwd: str, remote: str) -> str:
     """The base `cq git base` resolves for `remote`; raises `GitFlowRefusal` like it."""
     from quenching.git.base import branch_flow   # deferred: base imports the backends
@@ -584,7 +596,8 @@ def acquire(args) -> int:
     if _commit(cwd, f"refs/heads/{args.branch}") is not None:
         switch = ("switch", args.branch)
     else:
-        switch = ("switch", "--no-track", "-c", args.branch, base_sha)
+        switch = ("switch", "--no-track", "-c", args.branch, _remote_work(cwd, args.remote,
+                                                                            args.branch) or base_sha)
     code, _out, err = _git_run(path, *SAFE, *switch)
     if code != 0:
         _git_run(path, *SAFE, "switch", "--detach", base_sha)
