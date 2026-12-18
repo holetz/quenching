@@ -451,12 +451,6 @@ them. The user runs the script by hand:
   extensions when the repository declares `shared.workspace.vscode` or the `github` projection.
 - A JSON file carrying comments is never rewritten: the item is `manual` and prints the exact
   snippet. Nothing edits a shell profile.
-- The quenching desktop app is opt-in: without `--desktop` the script only prints a hint, adds no
-  item and keeps its exit code. With `--desktop` the `desktop-app` item downloads the installer
-  of the deploy's own version from that version's GitHub release, refuses it when its SHA-256
-  differs from the release's `SHA256SUMS`, and installs it per user, with no administrator: the
-  NSIS installer run with `/S` on Windows, the AppImage placed at `~/.local/bin/quenching.AppImage`
-  on Linux. An app already there (or a `quenching-desktop` from a package) is `ok`.
 
 Nothing calls the script: no hook, no CI step, no grant and no `allowed-tools` entry. The three
 files are not in the manifest's `files`, because `.quenching/` is not versioned and a clone would

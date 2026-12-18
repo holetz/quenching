@@ -216,8 +216,8 @@ def discovery_path() -> pathlib.Path:
 
 
 def write_discovery(info: dict) -> None:
-    """`portal.json`, mode 0600, replaced atomically: the port and token the app and `cq app open`
-    read. Written by `cq portal serve` once bound."""
+    """`portal.json`, mode 0600, replaced atomically: the port and token `cq portal info`
+    reads. Written by `cq portal serve` once bound."""
     path = discovery_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")

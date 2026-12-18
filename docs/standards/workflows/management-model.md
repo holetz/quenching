@@ -591,8 +591,7 @@ the MCP management tools, and writes proposals a human confirms — §The digita
 
 Emitting the envelope on every `--json` would change the output of every installed target and of
 the tests that pin today's shapes, which the epic's additive rule forbids. One flag costs the
-consumer one word; making the contract the default is a later decision, taken when the desktop app
-(epic 732) consumes it.
+consumer one word; making the contract the default is a later decision, taken when a consumer of the portal needs it.
 
 ## Why describe the existing payload
 
