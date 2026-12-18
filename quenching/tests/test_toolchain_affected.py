@@ -345,13 +345,13 @@ class PathCitations(unittest.TestCase):
         self.assertNotIn(f"{TESTS}/test_other.py", got.tests)
 
     def test_integrations_and_fixtures_keep_the_full_suite_fallback(self):
-        for path in ("integrations/opencode-vitrine/src/warnings.ts",
+        for path in ("integrations/opencode-guard/src/guard.ts",
                      f"{TESTS}/fixtures/hooks/cases.json",
                      f"{TESTS}/fixtures/golden/a.json"):
             with self.subTest(path=path):
                 self.assertTrue(affected.select(REPO_ROOT, files=[path]).complete)
 
-    SAMPLE = ("integrations/opencode-vitrine/src/warnings.ts", "integrations/x/y.ts",
+    SAMPLE = ("integrations/opencode-guard/src/guard.ts", "integrations/x/y.ts",
               f"{TESTS}/fixtures/hooks/cases.json", f"{TESTS}/fixtures/golden/a.json",
               "scripts/run_evals.py", "scripts/hooks/pending.py", "docs/project/commands.md",
               ".github/workflows/desktop-release.yml", "quenching/assets/bin/quenching/git/audit.py",
