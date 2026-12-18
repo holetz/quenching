@@ -4180,6 +4180,116 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "session: a deployed checkout with no cq on PATH warns with the deploy command",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".agents/quenching/VERSION": "8.5.0",
+    ".agents/quenching/a.txt": "alpha\n",
+    ".agents/.quenching-deploy.json": "{\"version\": \"8.5.0\", \"files\": {\".agents/quenching/VERSION\": \"9d93a25eee02c976820c569d7f2169b8099f4b02bba9d116c96f81122eee95e1\", \".agents/quenching/a.txt\": \"b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\"}}"
+   },
+   "env": {
+    "PATH": "$ROOT/nowhere"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "not on PATH"
+   }
+  },
+  {
+   "name": "session: an edited deployed file warns and names the path",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".agents/quenching/VERSION": "8.5.0",
+    ".agents/quenching/a.txt": "edited\n",
+    ".agents/.quenching-deploy.json": "{\"version\": \"8.5.0\", \"files\": {\".agents/quenching/VERSION\": \"9d93a25eee02c976820c569d7f2169b8099f4b02bba9d116c96f81122eee95e1\", \".agents/quenching/a.txt\": \"b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\"}}",
+    "bin/cq": "#!/bin/sh\n"
+   },
+   "executable": [
+    "bin/cq"
+   ],
+   "env": {
+    "PATH": "$ROOT/bin"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": ".agents/quenching/a.txt differs from the deploy"
+   }
+  },
+  {
+   "name": "session: a manifest of another version warns",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".agents/quenching/VERSION": "8.5.0",
+    ".agents/quenching/a.txt": "alpha\n",
+    ".agents/.quenching-deploy.json": "{\"version\": \"8.4.0\", \"files\": {\".agents/quenching/VERSION\": \"9d93a25eee02c976820c569d7f2169b8099f4b02bba9d116c96f81122eee95e1\", \".agents/quenching/a.txt\": \"b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\"}}",
+    "bin/cq": "#!/bin/sh\n"
+   },
+   "executable": [
+    "bin/cq"
+   ],
+   "env": {
+    "PATH": "$ROOT/bin"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "manifest 8.4.0"
+   }
+  },
+  {
+   "name": "session: a healthy deploy with cq on PATH is silent",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".agents/quenching/VERSION": "8.5.0",
+    ".agents/quenching/a.txt": "alpha\n",
+    ".agents/.quenching-deploy.json": "{\"version\": \"8.5.0\", \"files\": {\".agents/quenching/VERSION\": \"9d93a25eee02c976820c569d7f2169b8099f4b02bba9d116c96f81122eee95e1\", \".agents/quenching/a.txt\": \"b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\"}}",
+    "bin/cq": "#!/bin/sh\n"
+   },
+   "executable": [
+    "bin/cq"
+   ],
+   "env": {
+    "PATH": "$ROOT/bin"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "session: a repository that was never deployed is silent",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "PATH": "$ROOT/nowhere"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
   }
  ]
 }

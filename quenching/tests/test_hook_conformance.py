@@ -34,6 +34,8 @@ def of_output(out: dict) -> tuple[str, str]:
         return "deny", inner.get("permissionDecisionReason", "")
     if out.get("systemMessage"):
         return "warn", out["systemMessage"]
+    if inner.get("additionalContext"):
+        return "warn", inner["additionalContext"]
     return "allow", ""
 
 
@@ -65,16 +67,20 @@ class Corpus(unittest.TestCase):
         cases = json.loads(CORPUS.read_text(encoding="utf-8"))["cases"]
         for case in cases:
             with self.subTest(case=case["name"]):
-                with tempfile.TemporaryDirectory() as tmp, \
-                        mock.patch.dict(os.environ, OPT_OUTS):
+                with tempfile.TemporaryDirectory() as tmp:
                     root = pathlib.Path(tmp)
+                    env = {key: value.replace("$ROOT", str(root))
+                           for key, value in case.get("env", {}).items()}
                     (root / ".git").mkdir()
                     (root / ".git" / "HEAD").write_text(f"ref: refs/heads/{case['branch']}\n")
                     install(root, git=case.get("git"))
                     for rel, content in case.get("files", {}).items():
                         (root / rel).parent.mkdir(parents=True, exist_ok=True)
                         (root / rel).write_text(content, encoding="utf-8")
-                    decision, text = run(case, root)
+                    for rel in case.get("executable", []):
+                        (root / rel).chmod(0o755)
+                    with mock.patch.dict(os.environ, {**OPT_OUTS, **env}):
+                        decision, text = run(case, root)
                 expected = case["expect"]
                 self.assertEqual(expected["decision"], decision, text)
                 self.assertIn(expected.get("contains", ""), text)
