@@ -25,7 +25,7 @@ This repository runs the integration flow —
 integration branch (`develop`) through a reviewed pull request under the light CI, only
 `/quenching-git promote` carries it to the primary branch (`main`) under the full CI, and the
 release is the one deliberate act
-that moves the version-carrying artifacts (the source `VERSION`, the marketplace's, and each marketplace plugin's `plugin.json` — `integrations/claude-hud/`, `integrations/claude-vitrine/` and `integrations/claude-cache/`)
+that moves the version-carrying artifacts (the source `VERSION` and the version constant; a marketplace catalog and each marketplace plugin's `plugin.json` only where the manifest declares them — none today)
 ([docs/standards/ci-cd/versioning-release.md](/docs/standards/ci-cd/versioning-release.md))
 and creates a tag. This command is that deliberate act. The mechanical half — the artifact
 bump, the commit, the tag — is `quenching/assets/bin/cq specs release <version>`, already

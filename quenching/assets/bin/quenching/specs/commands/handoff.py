@@ -1,9 +1,7 @@
-"""`cq specs handoff`: the one handoff, with two doors.
+"""`cq specs handoff`: the one handoff.
 
-A session's handoff is written by whoever can afford it: `/quenching-specs handoff` when the chat's
-prompt cache is warm (the main model writes the judgement), and the `quenching-cache` plugin's
-`/quenching-cache handoff` when it has expired (Haiku writes it, and the expired chat is never
-resent). Both doors go through this verb, so both handoffs read the same and land in the same place.
+A session's handoff is written by `/quenching-specs handoff` (the main model writes the judgement)
+and goes through this verb, so every handoff reads the same and lands in the same place.
 
 `facts` is the half no model should write: the files the session edited, the commits it made, the
 user's last real message, the branch and the spec that owns it — read from the session's own
@@ -15,7 +13,7 @@ git specs store keeps it in the work area's `handoffs/` (`shared.workArea`; the 
 `.quenching/handoff/` when undeclared) and says so: the fallback is stated, never
 silent, and any other refusal stays the failure it is.
 
-The section list the two doors write is `quenching/skills/quenching-specs/references/handoff/template.md`.
+The section list a handoff carries is `quenching/skills/quenching-specs/references/handoff/template.md`.
 """
 from __future__ import annotations
 
@@ -366,7 +364,7 @@ def cmd_handoff(args, root: str, out: Emitter) -> int:
 
 
 def add_parser(sub, add_json) -> None:
-    sp = add_json(sub.add_parser("handoff", help="the session handoff both doors write: the facts "
+    sp = add_json(sub.add_parser("handoff", help="the session handoff: the facts "
                                                  "a transcript proves, and the stored, directed write"))
     hsub = sp.add_subparsers(dest="handoff_cmd", metavar="VERB")
     fp = add_json(hsub.add_parser("facts", help="edited files, commits, the last user message, the "

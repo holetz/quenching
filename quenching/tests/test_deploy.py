@@ -1867,15 +1867,15 @@ class TargetLauncher(unittest.TestCase):
         self.assertNotEqual(0, run.returncode)
         self.assertIn("nosuchā", run.stderr.decode("utf-8"))
 
-    def test_it_exposes_fifteen_pillars(self):
+    def test_it_exposes_fourteen_pillars(self):
         run = subprocess.run([sys.executable, str(REAL), "--help"], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         choices = next(line.strip() for line in run.stdout.splitlines()
                        if line.strip().startswith("{") and line.strip().endswith("}"))
         pillars = set(choices[1:-1].split(","))
-        self.assertEqual(15, len(pillars))
+        self.assertEqual(14, len(pillars))
         self.assertEqual({"specs", "knowledge", "design", "components", "ops", "proof", "git",
-                          "toolchain", "delivery", "security", "opensource", "portal", "app", "config", "mcp"}, pillars)
+                          "toolchain", "delivery", "security", "opensource", "portal", "config", "mcp"}, pillars)
 
     def test_it_answers_the_version_lockstep(self):
         run = subprocess.run([*launcher(self.shim), "--version"], capture_output=True, text=True)
@@ -1883,20 +1883,9 @@ class TargetLauncher(unittest.TestCase):
         self.assertEqual(run.stdout.strip(), VERSION)
 
     def test_every_published_version_surface_is_in_lockstep(self):
-        """Every published consumer must receive the same version."""
-        marketplace = json.loads(
-            (REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
-        marketplace_versions = {item["name"]: item["version"] for item in marketplace["plugins"]}
-        self.assertEqual({"quenching-hud", "quenching-vitrine", "quenching-cache"}, set(marketplace_versions))
-        self.assertEqual({VERSION}, set(marketplace_versions.values()), marketplace_versions)
-
-    def test_a_deploy_installs_nothing_of_the_marketplace_mods(self):
-        """The mods install through the marketplace, never through `cq deploy`."""
-        for selection, root in self.roots.items():
-            installed = [str(path.relative_to(root)) for path in root.rglob("*") if path.is_file()]
-            leaked = [path for path in installed if "claude-vitrine" in path or "claude-hud" in path
-                      or "quenching-vitrine" in path or "quenching-hud" in path]
-            self.assertEqual([], leaked, selection)
+        """The source VERSION and the version constant agree: the repository publishes no marketplace."""
+        self.assertEqual(VERSION, (REPO_ROOT / "quenching" / "VERSION").read_text(encoding="utf-8").strip())
+        self.assertFalse((REPO_ROOT / ".claude-plugin" / "marketplace.json").exists())
 
     def test_the_entrypoint_declares_and_checks_the_python_floor_before_package_imports(self):
         source = REAL.read_text(encoding="utf-8")

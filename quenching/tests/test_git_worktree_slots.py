@@ -196,6 +196,38 @@ class AcquireAndRelease(SlotRepo):
         self.assertEqual(again["path"], first["path"])
         self.assertEqual(len(slots.survey(self.main)["slots"]), 1)
 
+    def _push_work_from_elsewhere(self, branch):
+        """A work ref that exists only on origin: another machine pushed it, this clone never saw it."""
+        other = os.path.join(self.base, "other")
+        _git(self.base, "clone", "-q", self.origin, other)
+        _git(other, "switch", "-q", "-c", branch)
+        _git(other, "commit", "-q", "--allow-empty", "-m", "work from another machine")
+        _git(other, "push", "-q", "origin", branch)
+        return _git(other, "rev-parse", "HEAD").strip()
+
+    def test_a_work_ref_only_on_origin_is_cut_from_it_not_from_the_base(self):
+        pushed = self._push_work_from_elsewhere("plan/1-a")
+        self.assertEqual(_git(self.main, "branch", "--list", "plan/1-a").strip(), "")
+        code, out = self.run_verb("acquire", branch="plan/1-a")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(_git(out["path"], "rev-parse", "HEAD").strip(), pushed)
+        self.assertEqual(_git(out["path"], "branch", "--show-current").strip(), "plan/1-a")
+
+    def test_a_branch_on_neither_side_is_still_cut_from_the_base(self):
+        code, out = self.run_verb("acquire", branch="plan/1-a")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(_git(out["path"], "rev-parse", "HEAD").strip(), out["startSha"])
+
+    def test_a_local_work_ref_that_diverged_from_the_base_is_reclaimed_as_it_is(self):
+        _code, first = self.run_verb("acquire", branch="plan/1-a")
+        _git(first["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        mine = _git(first["path"], "rev-parse", "HEAD").strip()
+        self.assertEqual(self.run_verb("release", path=first["path"])[0], 0)
+        code, again = self.run_verb("acquire", branch="plan/1-a")
+        self.assertEqual(code, 0, again)
+        self.assertEqual(_git(again["path"], "rev-parse", "HEAD").strip(), mine)
+        self.assertNotEqual(mine, again["startSha"])
+
     def _taken_over(self):
         """Slot 1 released by plan/1-a's holder, then acquired by plan/2-b."""
         _code, first = self.run_verb("acquire", branch="plan/1-a")

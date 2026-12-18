@@ -14,7 +14,7 @@ carries `type: standard` + a derived `resource:`; add each to [../index.md](../i
   the suite each tier runs: one temp root outside the repository, a git configuration of the run's
   own, a shared worker budget and three scopes
 * [versioning-release.md](versioning-release.md) — The source version surfaces that
-  `cq specs release` bumps together, with the HUD manifest and every Claude marketplace entry moved to the same version
+  `cq specs release` bumps together, with any marketplace plugin manifest and catalog entry (none today) moved to the same version
 
 ## Candidate sub-standards
 
@@ -32,11 +32,11 @@ Per-subject ledger the verify gate reads. A subject is "done" only when every ca
 - `versioning-release` — **present**: [versioning-release.md](versioning-release.md).
 - `build` — **deferred, not applicable.** There is no build step: the plugin ships markdown
   command bodies and one dependency-free stdlib Python package, copied as-is.
-- `deploy` — **deferred for product code.** Distribution is `cq deploy` into a target repository
-  plus the HUD's marketplace upgrade; `cq deploy` is surface installation, not a product
+- `deploy` — **deferred for product code.** Distribution is `cq deploy` into a target repository;
+  `cq deploy` is surface installation, not a product
   deployment, and nothing reaches a running environment.
-- `manifest-generation` — **deferred.** Both manifests (`plugin.json`, `marketplace.json`) are
-  hand-edited and small; nothing generates them today.
+- `manifest-generation` — **deferred.** The manifest (`modules.json`) is
+  hand-edited and small; nothing generates it today.
 - `pipeline-stages` — **present, inline.** `.github/workflows/ci.yml` is the plugin's own pipeline:
   it runs on pushes to `main` and on pull requests (never on the `quenching` specs-store branch),
   with one run per ref (`concurrency` cancels superseded runs) and a timeout per job. Jobs: `gate`

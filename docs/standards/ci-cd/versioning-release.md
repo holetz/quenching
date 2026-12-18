@@ -1,8 +1,8 @@
 ---
 type: standard
 title: Versioning and release — the version lockstep
-description: The version surfaces cq specs release bumps together — the source VERSION, the HUD plugin manifest, every Claude marketplace entry and the bundled cq identity — and the copies it regenerates before the release commit
-resource: quenching/assets/modules.json, .github/workflows/desktop-release.yml, quenching/VERSION, integrations/claude-hud/**, integrations/claude-vitrine/**, integrations/claude-cache/.claude-plugin/plugin.json, .claude-plugin/marketplace.json, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py
+description: The version surfaces cq specs release bumps together — the source VERSION, the manifest of any marketplace plugin and its catalog (none today) and the bundled cq identity — and the copies it regenerates before the release commit
+resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py
 tags: [release, versioning, lockstep, plugin, distribution]
 timestamp: 2026-12-16
 audience: both
@@ -16,8 +16,8 @@ maintainer: quenching
 <!-- rules -->
 
 A release bumps the version surfaces in lockstep. The rule is not bookkeeping tidiness:
-Claude Code, the marketplace, `cq deploy` and the bundled `cq` identity read different halves of
-the set, and a partial bump makes one of them wrong.
+`cq deploy`, a marketplace (when the manifest declares one) and the bundled `cq` identity read different
+halves of the set, and a partial bump makes one of them wrong.
 
 `cq specs release <version>` — the tool this section's *Verifying* block names — requires a matching
 `## <version>` entry in `CHANGELOG.md`, then moves every surface in one release operation.
@@ -43,11 +43,11 @@ before the bump, so the surface-load checks are measured, not skipped.
 | # | Artifact | Read by |
 | --- | --- | --- |
 | 1 | `quenching/VERSION` (the unpublished source; it carries no `plugin.json`) | `cq deploy`, which records the version in a target's `.agents/.quenching-deploy.json` |
-| 2 | `.claude-plugin/plugin.json` of every entry of `plugins` with `marketplace: true` — today `integrations/claude-hud`, `integrations/claude-vitrine` and `integrations/claude-cache` | Claude Code, to detect and apply a mod's upgrade |
-| 3 | `.claude-plugin/marketplace.json` → **every** entry's `version` | the marketplace listing |
+| 2 | `.claude-plugin/plugin.json` of every entry of `plugins` with `marketplace: true` — none today: `plugins` is empty | Claude Code, to detect and apply a mod's upgrade |
+| 3 | the file the manifest's optional `marketplace` key names → **every** entry's `version` — none today: the manifest declares no catalog and the repository has no `.claude-plugin/marketplace.json` | the marketplace listing |
 | 4 | `quenching/assets/bin/quenching/common/version.py` → `VERSION` | every pillar's own `--version` (`cq specs`, `cq knowledge`, `cq components`) |
 
-Adding a marketplace plugin to `plugins` changes the derived set without editing the release code.
+Adding a marketplace plugin to `plugins` (with the `marketplace` key) changes the derived set without editing the release code.
 `cq specs release` loads the **target repository's** manifest; `RELEASE_ARTIFACTS` in `release.py`
 is a derived export of the bundled manifest for existing callers, not a separately maintained list.
 Artifact presence, the changelog entry, marketplace membership and existing version agreement must
@@ -61,10 +61,9 @@ all pass before any version moves.
 and moves only when `cq deploy --write` runs from the new release; a release that skipped the
 source would redeploy the old number.
 
-**Artifacts 2–3 are the HUD's upgrade route.** The HUD is the one plugin Claude Code still
-installs from the marketplace, so its `plugin.json` and the listing must agree with each other and
-with the release, or the upgrade either never fires or fires against a plugin that reports a
-version it does not have.
+**Artifacts 2–3 are a marketplace plugin's upgrade route**, and they exist only in a repository that
+publishes one. Its `plugin.json` and the listing must agree with each other and with the release, or
+the upgrade either never fires or fires against a plugin that reports a version it does not have.
 
 **Artifact 4 is the *tool identity*, held once.** Every command invokes the deployed `cq` at
 `.agents/quenching/bin/cq` ([deploy-mode.md](../architecture/deploy-mode.md);
@@ -76,20 +75,23 @@ shipped as its own script ([frontmatter-parser.md](../code/frontmatter-parser.md
 history). One package with internal imports has no such constraint: `common/version.py` is read by
 every pillar's `--version`, not duplicated by it.
 
-`cq specs release` rewrites the `version` of **every** plugin entry in
-`.claude-plugin/marketplace.json`, never only the first. A marketplace entry with no `version`, or
-a catalog that disagrees with the declared marketplace plugins, is refused.
-`test_specs_release.py` asserts that every one of these versions is equal. The manifests carry no
-hard-coded command counts, since they drift on the next command change.
+Where a catalog is declared, `cq specs release` rewrites the `version` of **every** plugin entry in
+it, never only the first. A marketplace entry with no `version`, or a catalog that disagrees with
+the declared marketplace plugins, is refused. `test_specs_release.py` proves that over a synthetic
+manifest that declares a catalog, and proves that the repository's own manifest declares none.
 
 ## Publication is checked before and after regeneration
 
-`distribution_findings` in `common/modules.py` proves that `.claude-plugin/marketplace.json` lists
-exactly the `plugins` entries with `marketplace: true`, each at its declared source path, with a
+`distribution_findings` in `common/modules.py` returns no finding for a manifest that declares no
+`marketplace` key. Where one is declared, it proves that the catalog lists exactly the `plugins` entries with `marketplace: true`, each at its declared source path, with a
 `plugin.json` bearing the declared name. `cq specs release` runs it before writing any version and
 again after regeneration, so a generator cannot remove a delivery route between the preflight and
 the tag. A missing catalog, a missing entry, a wrong source or a wrong identity is a failure even
 when version equality passes.
+
+Spec 2609 retired the accessory plugins (the HUD, the Specs panes, the prompt-cache band and the
+quota band) and with them the marketplace catalog: `modules.json` keeps `plugins: []` and no
+`marketplace` key.
 
 Spec 2160 retired the module plugins, the specs reader, the Codex plugin and its 6.4.0 upgrade
 baseline, and the OpenCode distribution
@@ -116,7 +118,7 @@ anything other than the release's own act:
   branch's own conclude, is a guess nothing downstream re-checks.
 - **Two specs concluding into the same base no longer collide.** Under the old rule both
   bumped from the same base to the same number, and the second to merge resolved a conflict in
-  `plugin.json`, `marketplace.json` and the version module by hand. With the bump moved to the
+  the version module by hand. With the bump moved to the
   release, no conclude touches the lockstep at all — the base accumulates any number of
   specs with nothing to conflict on, and the collision this section used to warn about does not
   arise.
@@ -129,19 +131,11 @@ points at it, contained in the primary branch. A bump committed after the tag wo
 thing the release forbids outright, the same way a post-merge commit to the base is forbidden
 everywhere else in this front.
 
-## The tag also publishes the desktop app
+## The tag publishes no app
 
-Pushing the release tag `X.Y.Z` runs `.github/workflows/desktop-release.yml`, which builds the
-optional desktop app (`integrations/quenching-desktop/`) at version `X.Y.Z` and attaches its
-AppImage, `.deb`, per-user NSIS installer, portable zip and `SHA256SUMS` to the tag's GitHub
-release, creating that release when it does not exist, but only when the `QUENCHING_DESKTOP_PUBLISH`
-repository variable is `true`: it is off by default, and without it the tag builds and proves the
-app and the files stay on the run. The app's version is never bumped by hand:
-the workflow injects the tag, so the app and the deploy it is compared with share one major
-version. When the maintainer's updater key is set (the `QUENCHING_DESKTOP_UPDATER_PUBKEY`
-variable and the `TAURI_SIGNING_PRIVATE_KEY` secret), the release also carries the updater's
-`latest.json`, and the installed apps move to the new version on their own. A pull request that
-touches the app builds and proves it without publishing.
+Pushing the release tag `X.Y.Z` builds and publishes nothing: no workflow reacts to it, and no desktop app
+or installer is attached to the release. What reaches a machine comes from `cq deploy` and the bootstrap
+([ADR 0027](../../decisions/0027-remove-quenching-desktop.md)).
 
 ## What a bump does not need to do any more
 

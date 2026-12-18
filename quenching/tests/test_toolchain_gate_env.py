@@ -76,7 +76,7 @@ class TheAffectedScopeSkipsStepsTheDiffDoesNotTouch(unittest.TestCase):
             self.assertEqual(self._flags([path]), {"SITE": "1", "PLUGINS": "0"}, path)
 
     def test_integrations_run_the_plugins_and_the_gate_itself_runs_everything(self):
-        self.assertEqual(self._flags(["integrations/claude-cache/x.json"]), {"SITE": "0", "PLUGINS": "1"})
+        self.assertEqual(self._flags(["integrations/opencode-guard/x.json"]), {"SITE": "0", "PLUGINS": "1"})
         self.assertEqual(self._flags(["scripts/verify_repo.sh"]), {"SITE": "1", "PLUGINS": "1"})
 
     def test_the_hooks_corpus_runs_the_plugins_because_the_opencode_guard_reads_it(self):
@@ -104,96 +104,6 @@ class TheGateRunsTheStaticFunctionalModesTheCiRuns(unittest.TestCase):
             command = re.escape("quenching/assets/checks/functional-checks.sh " + mode)
             step = re.search(r'^run_check "[^"]+" \\\n\s+"\$BASH" ' + command + "$", text, re.M)
             self.assertIsNotNone(step, f"verify_repo.sh does not run functional-checks.sh {mode} as the CI does")
-
-
-class TheGateTestsTheHud(unittest.TestCase):
-    """hud.test.ts runs in the local gate and in the CI, which has node but no `claude`."""
-
-    TEXT = SCRIPT.read_text(encoding="utf-8")
-
-    def test_the_host_runs_the_hud_tests_where_claude_is_present(self):
-        self.assertIn("claude plugin test integrations/claude-hud", self.TEXT)
-
-    def test_node_runs_the_hud_tests_outside_the_claude_probe(self):
-        command = "node --experimental-strip-types integrations/claude-hud/tests/hud.check.mjs"
-        self.assertIn(command, self.TEXT)
-        start = self.TEXT.index("# The same hud.test.ts runs under plain `node`")
-        block = self.TEXT[start:self.TEXT.index("\nfi\n", start)]
-        self.assertIn(command, block)
-        self.assertNotIn("command -v claude", block)
-
-    def test_ci_fails_the_hud_step_instead_of_skipping_it(self):
-        start = self.TEXT.index("# The same hud.test.ts runs under plain `node`")
-        block = self.TEXT[start:self.TEXT.index("\nfi\n", start)]
-        ci_branch = block[block.index('elif [ -n "${CI:-}" ]; then'):block.index("\nelse\n")]
-        self.assertIn('run_check "quenching-hud tests (node)"', ci_branch)
-        self.assertIn("exit 1", ci_branch)
-
-
-class TheGateTestsThePureCacheAndVitrineTests(unittest.TestCase):
-    """The cache's and the vitrine's pure tests run under node in the gate and in the CI, which has no `claude`."""
-
-    TEXT = SCRIPT.read_text(encoding="utf-8")
-    BANDS = {
-        "cache": "# The pure tests of the cache",
-        "vitrine": "# The pure tests of the vitrine",
-    }
-
-    def _block(self, band):
-        start = self.TEXT.index(self.BANDS[band])
-        return self.TEXT[start:self.TEXT.index("\nfi\n", start)]
-
-    def test_node_runs_each_runner_outside_the_claude_probe(self):
-        for band in self.BANDS:
-            with self.subTest(band=band):
-                command = f"node --experimental-strip-types integrations/claude-{band}/tests/{band}.check.mjs"
-                block = self._block(band)
-                self.assertIn(command, block)
-                self.assertNotIn("command -v claude", block)
-
-    def test_ci_fails_each_step_instead_of_skipping_it(self):
-        for band in self.BANDS:
-            with self.subTest(band=band):
-                block = self._block(band)
-                ci_branch = block[block.index('elif [ -n "${CI:-}" ]; then'):block.index("\nelse\n")]
-                self.assertIn(f'run_check "quenching-{band} tests (node)"', ci_branch)
-                self.assertIn("exit 1", ci_branch)
-
-    def test_the_affected_scope_may_skip_each_step(self):
-        for band in self.BANDS:
-            with self.subTest(band=band):
-                self.assertIn(f'skip_step "quenching-{band} tests (node)" "$INTEGRATIONS_SKIP_REASON"', self._block(band))
-
-
-class TheGateTypechecksTheOpencodeVitrine(unittest.TestCase):
-    """The affected scope may skip the typecheck, as the steps beside it; the full gate runs it."""
-
-    TEXT = SCRIPT.read_text(encoding="utf-8")
-
-    def _run_block(self, run_integrations, installed=True):
-        start = self.TEXT.index("# The OpenCode vitrine is TypeScript")
-        block = self.TEXT[start:self.TEXT.index("# The warnings bench", start)]
-        with tempfile.TemporaryDirectory() as tmp:
-            if installed:
-                pathlib.Path(tmp, "integrations", "opencode-vitrine", "node_modules").mkdir(parents=True)
-            program = (
-                'set -Eeuo pipefail\nnpx() { :; }\n'
-                'run_check() { echo "RUN $*"; }\nskip_step() { echo "SKIP $1: $2"; }\n'
-                f'RUN_INTEGRATIONS={run_integrations}\nINTEGRATIONS_SKIP_REASON="no integrations/"\n{block}'
-            )
-            run = subprocess.run([_tools.bash(), "-c", program], cwd=tmp, capture_output=True, text=True)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        return run.stdout
-
-    def test_the_affected_scope_skips_it_with_the_reason_of_the_steps_beside_it(self):
-        self.assertEqual(self._run_block(0), "SKIP opencode-vitrine typecheck: no integrations/\n")
-
-    def test_the_full_gate_and_a_diff_in_integrations_run_it(self):
-        self.assertEqual(self._run_block(1), "RUN opencode-vitrine typecheck npx --prefix integrations/opencode-vitrine "
-                                             "tsc --noEmit -p integrations/opencode-vitrine\n")
-
-    def test_without_node_modules_the_full_gate_says_so(self):
-        self.assertIn("SKIPPED: integrations/opencode-vitrine/node_modules is absent", self._run_block(1, installed=False))
 
 
 class TheGateTestsTheOpencodeGuard(unittest.TestCase):

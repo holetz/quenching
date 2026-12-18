@@ -648,6 +648,10 @@ the deployed one for the same command names. Migrate a target once:
    `AGENTS.md` (legacy `CLAUDE.md`), hooks and scripts — from `/quenching-<module>:<front>:<verb>`
    to `/quenching-<vertical> <flow>`.
 
+The accessory plugins (the HUD, the Specs panes, the prompt-cache band and the quota band, for
+Claude Code and OpenCode) are retired too: the per-user bootstrap installs none of them, and `.quenching/bootstrap/bootstrap.sh --cleanup-plugins` (`--write` to apply)
+unregisters the ones still installed.
+
 Nothing in the target's `/docs/`, `.agents/quenching.json` (or legacy `.claude/quenching.json`) or
 spec store changes. A project that only read another project's specs through the retired reader
 deploys `core` instead: the read verbs ship with it.
