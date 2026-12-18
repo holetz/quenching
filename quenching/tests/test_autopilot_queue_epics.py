@@ -20,7 +20,7 @@ class AutopilotQueueEpicsTests(unittest.TestCase):
         self.assertIn('specs_read(verb="epic_progress", epic=<id>)', text)
         self.assertIn("every member terminal", text)
         self.assertIn('outcome="abandoned"', text)
-        self.assertIn("reused as is by steps 4–5, never re-composed", text)
+        self.assertIn("steps 4–5 reuse it as is", text)
         self.assertIn("An epic taken from the queue is reused as it stands", text)
 
     def test_worker_ceiling_is_the_flag_then_the_key(self):

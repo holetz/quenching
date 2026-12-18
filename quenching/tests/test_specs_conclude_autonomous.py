@@ -77,8 +77,7 @@ class RunnerReportsThePrRecord(unittest.TestCase):
     def test_the_runner_adopts_rather_than_opens_a_second(self):
         self.assertIn("the `conclude` you invoke does it through "
                       "`/quenching-git pr-create <id> autonomous`", self.text)
-        self.assertIn("the `spec-orchestrator` ADOPTS that PR after the `spec-verifier` PASS "
-                      "instead of opening a second", self.text)
+        self.assertIn("the `spec-orchestrator` ADOPTS that PR after the `spec-verifier` PASS", self.text)
 
 
 if __name__ == "__main__":

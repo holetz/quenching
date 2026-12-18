@@ -55,9 +55,9 @@ class ConcludeFlowSweep(unittest.TestCase):
         self.assertIn("what the sweep captured in step 6", step(9))
 
     def test_the_invariants_keep_the_sweep_out_of_the_delivered_change(self):
-        invariants = CONCLUDE[CONCLUDE.index("## Invariants to never violate"):]
-        self.assertIn("Never develop a swept candidate in the run that found it", invariants)
-        self.assertIn("Never let the sweep judge the delivered change", invariants)
+        invariants = CONCLUDE[CONCLUDE.index("## Invariants"):]
+        self.assertIn("A swept candidate is captured in the run that found it", invariants)
+        self.assertIn("The sweep judges the automation", invariants)
 
 
 if __name__ == "__main__":

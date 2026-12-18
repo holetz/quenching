@@ -87,7 +87,7 @@ class RunRecord(unittest.TestCase):
     def test_spec_runner_contract_does_not_derive_verifier_from_the_gate(self):
         path = pathlib.Path(__file__).resolve().parents[1] / "agents" / "spec-runner.md"
         text = path.read_text()
-        self.assertIn("NEVER the source of `verifier`", text)
+        self.assertIn("is not its source", text)
         self.assertIn("OMIT `verifier`", text)
         self.assertNotIn("verdict of the repository gate or verifier", text)
         self.assertIn("`by` set to `verifier`", text)

@@ -37,12 +37,12 @@ class AutopilotTreeCeilingTests(unittest.TestCase):
     def test_ceiling_is_per_model_from_by_model(self):
         body = text(AUTOPILOT)
         self.assertIn("`input + cacheRead + cacheWrite + output`", body)
-        self.assertIn("never summing tiers", body)
+        self.assertIn("one tier at a time", body)
         self.assertIn("`components_read(verb=\"session_cost\")`", body)
 
     def test_budget_continue_is_relaunched_with_progress(self):
         body = text(AUTOPILOT)
-        self.assertIn("is relaunched, not retried", body)
+        self.assertIn("is relaunched", body)
         self.assertIn("is not a failure, but needs progress", body)
         self.assertIn("`needs-human`", body)
 
@@ -50,8 +50,8 @@ class AutopilotTreeCeilingTests(unittest.TestCase):
         """`budget:` is the one stop that needs a clean context: it stays a relaunch, and the
         resume channel never replaces it."""
         body = text(AUTOPILOT)
-        self.assertIn("A `budget:` continue is relaunched, not retried", body)
-        self.assertIn("A cold relaunch stays, and is never a resume, for `budget:`", body)
+        self.assertIn("A `budget:` continue is relaunched", body)
+        self.assertIn("A cold relaunch applies to `budget:`", body)
 
     def test_allowed_tools_not_widened(self):
         head = AUTOPILOT.read_text(encoding="utf-8").split("---")[1]

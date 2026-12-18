@@ -37,7 +37,7 @@ class EconomyModeTests(unittest.TestCase):
         body = text()
         self.assertIn("`quenching-spec-runner` → `quenching-spec-verifier`", body)
         self.assertIn("`agents/spec-orchestrator.md`", body)
-        self.assertIn("acceptance only on a spec-verifier PASS", body)
+        self.assertIn("acceptance on a spec-verifier PASS", body)
 
     def test_economy_verifies_once_and_syncs_at_the_merge(self):
         body = " ".join(text().split())

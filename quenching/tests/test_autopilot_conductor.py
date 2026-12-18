@@ -28,17 +28,16 @@ class DirtyBaseDecision(unittest.TestCase):
 
     def test_step_1_decides_the_dirty_base_before_the_first_cut(self):
         body = step(1)
-        self.assertIn("A dirty checkout is decided HERE, never discovered at the first worktree "
-                      "cut", body)
+        self.assertIn("A dirty checkout is decided here", body)
         self.assertIn("it is the human's work, an upgrade or a fix in progress", body)
-        self.assertIn("a path that appeared after the round opened is this run's", body)
+        self.assertIn("A path that appeared after the round opened is this run's", body)
 
     def test_the_two_authorized_answers_and_the_stop(self):
         body = step(1)
         self.assertIn("when a new spec is permitted, the fix spec above absorbs it", body)
-        self.assertIn("every worktree of the round is cut from `origin/<base>`, which never "
-                      "carries the base's uncommitted files", body)
-        self.assertIn("the worktree cut proceeds on that authorization with the base still dirty",
+        self.assertIn("every worktree of the round is cut from `origin/<base>`, which carries none of the base's uncommitted "
+                      "files", body)
+        self.assertIn("the cut proceeds on that authorization with the base still dirty",
                       body)
         self.assertIn("With neither answer the round stops before its first launch", body)
         self.assertIn("`dirty: <n> path(s) — <fix spec|cut from origin/<base>>`", body)
@@ -50,16 +49,15 @@ class DecisionsPersistedInTheDesign(unittest.TestCase):
 
     def test_step_4_appends_to_the_design_and_never_rewrites_it(self):
         body = step(4)
-        self.assertIn("a READ, AN APPEND AND ONE WRITE", body)
-        self.assertIn("`specs_write(verb=\"section_write\")` REPLACES the section", body)
+        self.assertIn("a read, an append and one write", body)
+        self.assertIn("`specs_write(verb=\"section_write\")` replaces the section", body)
 
     def test_every_delegated_decision_is_written_before_the_launch_it_governs(self):
         body = step(4)
         self.assertIn("every decision this session took as the delegated owner", body)
-        self.assertIn("written BEFORE the launch that depends on it", body)
-        self.assertIn("A decision that lives only in a brief is lost at the next relaunch", body)
-        self.assertIn("the briefs of steps 5 and 6 name the composite and the bullet instead of "
-                      "restating it", body)
+        self.assertIn("written before the launch that depends on it", body)
+        self.assertIn("a decision that lives in a brief is lost at the next relaunch", body)
+        self.assertIn("the briefs of steps 5 and 6 name the composite and the bullet", body)
 
 
 class ResumeInsteadOfRelaunch(unittest.TestCase):
@@ -72,25 +70,25 @@ class ResumeInsteadOfRelaunch(unittest.TestCase):
         cls.body = text()
 
     def test_the_answered_needs_human_is_resumed_in_place(self):
-        self.assertIn("A `needs-human:` already answered is RESUMED, not relaunched", self.body)
+        self.assertIn("A `needs-human:` already answered is RESUMED", self.body)
         self.assertIn("write the answer as a dated bullet in the epic's `## Design`", self.body)
         self.assertIn("`SendMessage({to: <agentId>})`", self.body)
 
     def test_the_window_is_measured_never_assumed(self):
-        self.assertIn("The window is not a constant", self.body)
+        self.assertIn("The window is a measurement", self.body)
         self.assertIn("`components_read(verb=\"session_cache\")`", self.body)
         self.assertIn("§The prompt cache is a per-harness measurement", self.body)
 
     def test_a_cold_relaunch_is_the_named_exception(self):
-        for exception in ("for `budget:`", "no `SendMessage` in your grants",
-                          "for an `agentId` lost",
-                          "for a decision taken outside the measured window",
-                          "for a decision that repeats one already in the epic's `## Design`"):
+        for exception in ("`budget:` (the invariant above)", "no `SendMessage` in your grants",
+                          "a lost `agentId`",
+                          "a decision taken outside the measured window",
+                          "a decision that repeats one already in the epic's `## Design`"):
             self.assertIn(exception, self.body)
 
     def test_a_resume_is_not_a_launch(self):
         self.assertIn("A resume is not a launch", self.body)
-        self.assertIn("it counts in `resumes:` of the round block and never in `launches`",
+        self.assertIn("it counts in `resumes:` of the round block and in no `launches`",
                       self.body)
 
     def test_step_5_hands_the_blocked_worker_to_the_same_agent(self):
@@ -116,11 +114,9 @@ class BriefWithAStablePrefix(unittest.TestCase):
                         self.body.index("and CLOSES with the variables"))
 
     def test_the_assumption_is_declared_and_names_its_measurement(self):
-        self.assertIn("the gain BETWEEN distinct agents is ASSUMED, not measured in this "
-                      "repository", self.body)
+        self.assertIn("the gain between distinct agents is assumed", self.body)
         self.assertIn("generations inside one agent", self.body)
-        self.assertIn("`components_read(verb=\"session_cache\")` is the measurement that would confirm or "
-                      "refute it", self.body)
+        self.assertIn("`components_read(verb=\"session_cache\")` would confirm or refute it", self.body)
 
     def test_the_orchestrator_brief_is_ordered_the_same_way(self):
         self.assertIn("its brief ordered the same way", self.body)

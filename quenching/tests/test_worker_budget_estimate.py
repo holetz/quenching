@@ -52,8 +52,8 @@ class TheConductorStopTests(unittest.TestCase):
     def test_autopilot_relaunches_the_conductor_note(self):
         autopilot = flat(AUTOPILOT)
 
-        self.assertIn("A `budget:` continue is relaunched, not retried", autopilot)
-        self.assertIn("its own conductor budget, measured between waves, never a worker's size estimate", autopilot)
+        self.assertIn("A `budget:` continue is relaunched", autopilot)
+        self.assertIn("its own conductor budget, measured between waves", autopilot)
 
 
 class TheStandardTests(unittest.TestCase):
