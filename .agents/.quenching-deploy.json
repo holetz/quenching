@@ -606,6 +606,8 @@
 
     ".agents/quenching/assets/hooks/test-required.py": "source",
 
+    ".agents/quenching/assets/hooks/warn-deploy-health.py": "source",
+
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
     ".agents/quenching/assets/hooks/warn-hooks-inactive.py": "source",
@@ -1369,6 +1371,7 @@
       "adopt-worktree",
       "warn-hooks-inactive",
       "warn-surface-version",
+      "warn-deploy-health",
       "spec-pointer",
       "report-check",
       "warn-git-add-all",
