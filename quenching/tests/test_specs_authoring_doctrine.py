@@ -20,39 +20,30 @@ def text(path: Path) -> str:
     return re.sub(r"\s+", " ", path.read_text(encoding="utf-8"))
 
 
-class FilesDeclaresItsTests(unittest.TestCase):
-    def test_artifacts_names_the_tests_the_task_produces(self):
+class FilesNamesWhatTheVerifierCompares(unittest.TestCase):
+    """The codes and the paths a program or the gate reads; the wording around them is free."""
+
+    def test_artifacts_documents_the_codes_of_files_and_of_the_operational_marker(self):
         body = text(ARTIFACTS)
-        self.assertIn("Every test whose diff the task produces belongs in its `files:`", body)
-        self.assertIn("which tests does this touch?", body)
-        self.assertIn("The verifier compares the branch's changed paths with the union", body)
+        for token in ("files: (operational)", "`sp-files-annotation`", "`sp-files-unreadable`",
+                      "`sp-files-operational`", "`sp-operational-no-verify`", "`operational: true`",
+                      "`sp-tasks-frozen`"):
+            self.assertIn(token, body)
 
-    def test_artifacts_documents_the_operational_marker(self):
+    def test_artifacts_names_the_derived_files_the_gate_checks(self):
         body = text(ARTIFACTS)
-        self.assertIn("A task that writes no repository file declares `files: (operational)`",
-                      body)
-        self.assertIn("`sp-files-operational`", body)
-        self.assertIn("`sp-operational-no-verify`", body)
-        self.assertIn("without a commit sha because it has no path to hang one on", body)
-        self.assertIn("that flag — never the empty list — is what excuses the sha", body)
+        for path in ("quenching/assets/bin/quenching/mcp/catalog.py",
+                     "quenching/assets/bin/quenching/mcp/coverage.py",
+                     "quenching/tests/test_quenching_mcp_coverage.py", "zensical.toml",
+                     "quenching/README.md"):
+            self.assertIn(f"`{path}`", body)
+            self.assertTrue((ROOT / path).exists(), path)
 
-
-class FilesDeclaresTheDerivedArtifacts(unittest.TestCase):
-    def test_artifacts_names_the_two_triggers_and_what_each_brings(self):
-        body = text(ARTIFACTS)
-        self.assertIn("A new published document under `docs/` brings `zensical.toml`", body)
-        self.assertIn("A new `cq` verb cited in a skill, reference or agent body brings "
-                      "`quenching/assets/bin/quenching/mcp/catalog.py`", body)
-        self.assertIn("`## Tasks` is append-only after `approved`", body)
-
-
-class ComposeAsksForTheTests(unittest.TestCase):
-    def test_develop_asks_the_question_beside_the_three_execution_decisions(self):
+    def test_compose_settles_the_execution_metadata_of_each_task(self):
         body = text(DEVELOP)
-        self.assertIn("The fourth execution question is asked here", body)
-        self.assertIn("which tests does this task touch?", body)
-        self.assertIn("beside them, per task", body)
-        self.assertIn("the out-of-scope diff the verifier charges at the door", body)
+        for token in ("`[P]`", "`files:`", "`pattern:`", "which tests does this task touch?",
+                      "§Execution metadata"):
+            self.assertIn(token, body)
 
 
 class TheReportAndTheOperationalTask(unittest.TestCase):

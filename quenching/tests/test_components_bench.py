@@ -185,6 +185,46 @@ class Superficie(unittest.TestCase):
         self.assertEqual(budget["prefix"], bench.DEFAULT_BUDGET["prefix"])
 
 
+class Direcionamento(unittest.TestCase):
+    SHARED = "Read the whole reference before the first step of this flow runs."
+    PINNED = "The report names every file"
+    Q = "quenching"
+
+    def surface(self) -> pathlib.Path:
+        root = pathlib.Path(tempfile.mkdtemp())
+        write(root / f"{self.Q}/skills/a/SKILL.md", f"Never push. Do not merge.\n\n{self.SHARED}\n")
+        write(root / f"{self.Q}/references/b.md", f"{self.SHARED}\n\nThe report names\nevery file it wrote.\n")
+        write(root / f"{self.Q}/agents/c.md", "You must not wait.\n")
+        write(root / f"{self.Q}/tests/test_x.py", f'assert "{self.PINNED}" in text\nassert "a b c d" in text\n')
+        return root
+
+    def test_direcionamento_counts_per_file_and_in_total(self):
+        root = self.surface()
+        payload = bench.measure_directives(root)
+        skill = payload["files"][f"{self.Q}/skills/a/SKILL.md"]
+        self.assertEqual(skill["chars"], len((root / f"{self.Q}/skills/a/SKILL.md").read_text(encoding="utf-8")))
+        self.assertEqual((skill["prohibitions"], skill["repeated"], skill["pinned"]), (2, 1, 0))
+        reference = payload["files"][f"{self.Q}/references/b.md"]
+        self.assertEqual((reference["prohibitions"], reference["repeated"], reference["pinned"]), (0, 1, 1))
+        total = payload["total"]
+        self.assertEqual((total["files"], total["prohibitions"], total["repeated"], total["pinned"]), (3, 3, 1, 1))
+        self.assertEqual(total["chars"], sum(row["chars"] for row in payload["files"].values()))
+        self.assertEqual(payload["folders"]["agents"]["prohibitions"], 1)
+        self.assertEqual(payload["pinnedBy"], {f"{self.Q}/tests/test_x.py": 1})
+
+    def test_direcionamento_reads_an_installed_surface(self):
+        root = pathlib.Path(tempfile.mkdtemp())
+        write(root / ".agents/skills/a/SKILL.md", "Never push.\n")
+        write(root / ".agents/quenching/references/b.md", "Push once.\n")
+        payload = bench.measure_directives(root)
+        self.assertEqual((payload["total"]["files"], payload["total"]["prohibitions"]), (2, 1))
+
+    def test_direcionamento_is_a_signal_without_findings_and_refuses_a_target_with_no_surface(self):
+        status, payload = run(layers=("direcionamento",), target=str(self.surface()))
+        self.assertEqual((status, payload["findings"]), (0, []))
+        self.assertEqual(run(layers=("direcionamento",), target=tempfile.mkdtemp())[0], 2)
+
+
 class EstagiosDoDevelop(unittest.TestCase):
     def test_every_develop_stage_of_this_repository_fits_15k_tokens(self):
         payload, findings = bench.measure(REPO, ("claude",))

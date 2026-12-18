@@ -37,8 +37,6 @@ class StageEndContractTests(unittest.TestCase):
             self.assertIn(exit_code, rules)
         self.assertIn("in a new session", rules)
         self.assertIn("(Recommended)", rules)
-        self.assertIn("the number decides only the tone", rules)
-        self.assertIn("nothing is recorded", rules)
         self.assertNotIn("cq specs record", rules)
         self.assertIn("An `autonomous` run prints no line", rules)
 

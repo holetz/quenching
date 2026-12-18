@@ -316,7 +316,6 @@ command, or explicitly states that no residue remains.
 ## Invariants to never violate
 - Never inventory before the probe, and never run a stage to find out whether it had work — the
   one stage with no cheap signal is **offered**, not entered.
-- Never put a concept `type` on an `index.md`; never leave a concept doc without one.
 - Never invent a `resource:` — derive it as a **glob set** of what the doc governs (standards) or
   the asset URI (catalog/external); empty is disallowed, and self-pointing (`resource-self`) is
   too, except a bundle-level aggregate like `glossary.md`.
@@ -327,7 +326,6 @@ command, or explicitly states that no residue remains.
   a real asset; anglicizing it breaks the greppable tie.
 - Never leave a directory that holds concept docs without an `index.md`, and never leave a
   listing that links to a nonexistent file (a lying index).
-- Never hand-edit a `<!-- BEGIN/END GENERATED -->` zone — regenerate it from disk.
 - Never reimplement a content stage's logic here — **invoke** it, and never let two stages write
   `/docs/` concurrently.
 - Never author content to close a gap that needs human input — **surface** it with its per-item

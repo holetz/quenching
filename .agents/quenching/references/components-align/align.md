@@ -334,6 +334,3 @@ are reported.
   folder moved there would register every file in it as a phantom command.
 - Never leave the GENERATED zone stale, and never write inside its markers by hand — the run
   ends on a `registry reindex` that reports `changed: false`.
-- Never edit a `.claude/skills/<name>/` the bridge generated; edit `.agents/skills/<name>/` and
-  rerun `bridge --write`.
-- Never hand this command file `context: fork` — both gates are mid-flow.

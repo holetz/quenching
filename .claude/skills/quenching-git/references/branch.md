@@ -140,6 +140,5 @@ stayed in the base — the round reports them, and nothing of them is in the wor
 - Never fall back to a branch or the base after a failed `git worktree add` — report the failure and
   stop.
 - Never leave the work on the base — no form of the isolation commits there.
-- Stamp `branch:` only once per id — a record already present is read, never overwritten.
 - Never install `docs/standards/git/**` into the target, and never write `gitConventions` into its
   `.agents/quenching.json`; a repo's own conventions are read, never written, by this command.

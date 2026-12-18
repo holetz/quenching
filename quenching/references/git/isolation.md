@@ -26,7 +26,7 @@ session is standing on the repository's base branch:
 | on the base, no work ref | cuts a **worktree** from the remote base, stamps `branch:`, and starts the loop |
 
 **Under the integration flow, `releaseBranch` counts as the base** in this table: the primary only
-receives the promote, so it is never adopted, and `record branch` refuses it as `work`
+receives the promote, and `record branch` refuses it as `work`
 (`sp-record-branch-release`).
 
 **The build always runs in a worktree, and the worktree is the default.** Standing on the base is
@@ -309,8 +309,7 @@ ancestral to three branches identifies none of them.
 
 The record is `writeOnce: true`, and `specs_write(verb="record")` enforces it: a second stamp refuses (exit 2)
 naming the value already held. A later run **reads** it rather than rewriting it, and a current
-branch that disagrees with `work` is a finding to report, never a value to correct. Never edit the
-frontmatter to get past that refusal — the refusal is the rule, working.
+branch that disagrees with `work` is a finding to report.
 
 **A rebuilt branch has one audited route, and only on an authorized rebuild** (the human's
 decision, or the epic's recorded policy): `specs_write(verb="record", spec=<id>, name="branch",

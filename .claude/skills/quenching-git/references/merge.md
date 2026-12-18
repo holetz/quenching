@@ -67,7 +67,7 @@ its failure.
 ```text
 specs_write(verb="record", spec=<id>, name="merge", fields={"strategy": "<strategy>", "subject": "<the merge commit's subject, or 'none — <why>' under fast-forward/rebase>"})
 ```
-Only after step 3 is done. Write-once — a record already present is read, never overwritten. No ID → nothing to stamp.
+Only after step 3 is done. No ID → nothing to stamp.
 A local merge is not a sync point of the git spec store, so the stamp stays in the clone's pending
 commit; send it, with every other pending write, in the same call:
 ```text

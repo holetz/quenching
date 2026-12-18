@@ -278,7 +278,7 @@ class VerifierBody(unittest.TestCase):
         verifier = (root / "agents" / "spec-verifier.md").read_text()
         self.assertIn('or is itself `"operational": true`', verifier)
         doctrine = (root / "references" / "specs-develop" / "artifacts.md").read_text()
-        self.assertIn("is checked and\n`(operational)`", doctrine)
+        self.assertIn("is checked and `(operational)`", " ".join(doctrine.split()))
 
     def test_a_descoped_task_with_no_replacement_owes_no_sha(self):
         root = pathlib.Path(__file__).resolve().parents[1]

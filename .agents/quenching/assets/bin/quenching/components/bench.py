@@ -7,6 +7,10 @@ the router plus the flow reference plus every cited `§` section, measured by th
 `cq components cost` uses. A measure above its budget, a skill name visible twice to one harness
 (the bridge projection of its `.agents/skills` source excepted, ADR 0022) and a citation that does not resolve are findings; the verb exits 1 on any of them.
 
+Layer `direcionamento` measures the text itself: the characters, direct prohibitions, sentences
+repeated across files and sentences a test pins literally, per file and in total. It is a signal
+with no budget yet, so it reports and never finds.
+
 The budget is a non-regression ruler, not a cut target: `DEFAULT_BUDGET` carries the numbers of
 this repository, and `--budget FILE` carries a target's own, in the same shape.
 """
@@ -325,7 +329,7 @@ def measure(root: Path, harnesses: tuple[str, ...], budget: dict | None = None) 
                     "ct-bench-agent-over", "error",
                     f"{harness}: agent {name} is {size} tokens, budget {ceiling}",
                     harness=harness, agent=name, tokens=size, budget=ceiling,
-                    remedy="cut the agent definition (/commands-tighten), or raise the budget with the reason"))
+                    remedy="cut the agent definition (/surface-tighten), or raise the budget with the reason"))
         for name, folders in row["duplicateSkills"].items():
             findings.append(finding(
                 "ct-bench-skill-duplicate", "warning",
@@ -357,3 +361,75 @@ def load_budget(path: str | None) -> dict:
     if not path:
         return DEFAULT_BUDGET
     return load_budget_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+#: The instruction text, as the plugin's source keeps it and as a deploy installs it. The first
+#: layout whose `skills` folder exists is the one measured.
+TEXT_LAYOUTS: tuple[dict[str, str], ...] = (
+    {"skills": "quenching/skills", "references": "quenching/references", "agents": "quenching/agents"},
+    {"skills": ".agents/skills", "references": ".agents/quenching/references", "agents": ".claude/agents"},
+)
+TESTS_DIR = "quenching/tests"
+PROHIBITION_RE = re.compile(r"\b(?:never|do not|don't|must not|nunca)\b", re.I)
+SENTENCE_RE = re.compile(r"(?<=[.;:])\s+|\n+")
+STRING_RE = re.compile(r"""(["'])((?:(?!\1)[^\\\n]){25,})\1""")
+#: Shorter runs repeat by chance, or are names rather than sentences.
+REPEATED_WORDS, PINNED_WORDS = 9, 4
+
+
+def _sentences(text: str) -> set[str]:
+    found = (re.sub(r"\W+", " ", part.lower()).strip() for part in SENTENCE_RE.split(text))
+    return {sentence for sentence in found if len(sentence.split()) >= REPEATED_WORDS}
+
+
+def _pinned_literals(root: Path) -> dict[str, list[str]]:
+    """The prose-sized string literals of each test file, whitespace collapsed."""
+    out: dict[str, list[str]] = {}
+    for path in sorted((root / TESTS_DIR).rglob("*.py")):
+        literals = (" ".join(m.group(2).split()) for m in STRING_RE.finditer(path.read_text(encoding="utf-8")))
+        out[path.relative_to(root).as_posix()] = [x for x in literals if len(x.split()) >= PINNED_WORDS]
+    return out
+
+
+def measure_directives(root: Path) -> dict:
+    """Characters, prohibitions, repeated sentences and test-pinned sentences of the instruction text."""
+    layout = next((x for x in TEXT_LAYOUTS if (root / x["skills"]).is_dir()), None)
+    if layout is None:
+        raise FileNotFoundError(f"no instruction surface in {root}: {' or '.join(x['skills'] for x in TEXT_LAYOUTS)}")
+    texts: dict[str, str] = {}
+    folder_of: dict[str, str] = {}
+    for kind, folder in layout.items():
+        for path in sorted((root / folder).rglob("*.md")):
+            name = path.relative_to(root).as_posix()
+            texts[name], folder_of[name] = path.read_text(encoding="utf-8"), kind
+    where: dict[str, list[str]] = {}
+    for name, text in texts.items():
+        for sentence in _sentences(text):
+            where.setdefault(sentence, []).append(name)
+    repeated = {sentence: names for sentence, names in where.items() if len(names) > 1}
+    files = {name: {"chars": len(text), "prohibitions": len(PROHIBITION_RE.findall(text)), "repeated": 0, "pinned": 0}
+             for name, text in texts.items()}
+    for names in repeated.values():
+        for name in names:
+            files[name]["repeated"] += 1
+    flat = {name: " ".join(text.split()) for name, text in texts.items()}
+    pinned_by: dict[str, int] = {}
+    for test, literals in _pinned_literals(root).items():
+        for literal in literals:
+            holders = [name for name, text in flat.items() if literal in text]
+            for name in holders:
+                files[name]["pinned"] += 1
+            if holders:
+                pinned_by[test] = pinned_by.get(test, 0) + 1
+    folders = {kind: {"files": 0, "chars": 0, "prohibitions": 0} for kind in layout}
+    for name, row in files.items():
+        folder = folders[folder_of[name]]
+        folder["files"] += 1
+        folder["chars"] += row["chars"]
+        folder["prohibitions"] += row["prohibitions"]
+    total = {key: sum(row[key] for row in folders.values()) for key in ("files", "chars", "prohibitions")}
+    # A sentence counts once here however many files carry it; `repeatedChars` is what its copies cost.
+    total.update(repeated=len(repeated),
+                 repeatedChars=sum(len(s) * (len(names) - 1) for s, names in repeated.items()),
+                 pinned=sum(pinned_by.values()))
+    return {"total": total, "folders": folders, "files": files, "pinnedBy": pinned_by}

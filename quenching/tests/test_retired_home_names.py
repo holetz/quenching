@@ -18,7 +18,6 @@ KEPT = {
     "references/knowledge-align/conformance.md": (5, "the retired names the validator reports"),
     "references/knowledge-align/migration.md": (15, "the retired names a migration starts from"),
     "references/knowledge-align/taxonomy.md": (3, "the retired names, cited as retired"),
-    "references/specs-develop/report-mold.md": (1, "a command path, not a bundle folder"),
     "references/specs-execute/execution-delegation.md": (1, "the roots `specs estimate` tests"),
     "skills/quenching-components/references/components-command-eval/evaluation.md":
         (3, "command and eval paths, not a bundle folder"),

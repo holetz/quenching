@@ -81,4 +81,3 @@ plainly when the delta is **zero**.
   the single exception, and only under step 7's own confirmation.
 - Never duplicate an unchanged `components_read(verb="lint")` check; after editing a description, rerun it and
   report the new findings by code.
-- Never hand this command file `context: fork` — steps 4 and 7 gate mid-flow.

@@ -111,4 +111,3 @@ the report states the description's parsed character count.
   says so when that is the choice.
 - Never mint a verifier that edits; findings re-enter through the command that owns
   authoring.
-- Never hand this command file `context: fork` — the plan gate is mid-flow.

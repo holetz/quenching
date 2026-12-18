@@ -108,8 +108,8 @@ each is absolute. The three whose failure is **silent and permanent**:
   anchor repair is part of a section close.
 - Never refuse over a missing `approved`; ask inline and stamp it with `specs_write(verb="record")`, never by
   editing the frontmatter. The one exception is `autonomous`, where it is a real block.
-- Stamp `branch:` once the work ref is resolved, taken or declined (`work` then equals `base`) —
-  never over an existing record, through `specs_write(verb="record")`, never the frontmatter.
+- Stamp `branch:` once the work ref is resolved, taken or declined (`work` then equals `base`),
+  through `specs_write(verb="record")`.
 - Write **only** the `/docs/` a task explicitly names. Emergent findings are one `specs_write(verb="discover")`
   line — never an unrequested standard, and never a loose code comment. A pre-existing error is the
   exception (5i): a declared `[fix-preexistente]` task, or a captured spec resolved `promoted: <id>`.

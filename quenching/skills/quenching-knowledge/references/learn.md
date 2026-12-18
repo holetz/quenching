@@ -61,8 +61,8 @@ links absolute (`/docs/...`); within-home links relative. Body prose MAY be the 
 ### 6. Update `concepts/index.md`
 Add a bullet-link with the doc's `description`
 (`* [<title>](<rel-path>.md) — <description>`) under the right subject. If you created a new
-subfolder, create its frontmatter-free `index.md` and link it from `concepts/index.md`. Never
-add frontmatter to an `index.md`. **Done when:** the concept and all required index links are in
+subfolder, create its frontmatter-free `index.md` and link it from `concepts/index.md`. **Done
+when:** the concept and all required index links are in
 place.
 
 ### 7. Enrich the glossary
@@ -85,7 +85,7 @@ file list are reported.
 - Never file a **contract / decision / procedure / external-asset fact** under `concepts/` —
   route it to its home via `/quenching-knowledge add`.
 - Never write an empty or self-pointing `resource`, and never fabricate a `source`.
-- Never add frontmatter to an `index.md`; never leave a new subfolder without one.
+- Never leave a new subfolder without an `index.md`.
 - Never overwrite a filled key on merge; never leave the index un-updated.
 - Never skip the glossary tail step when the concept names a repo-specific term — but never
   clobber a filled glossary entry, and never fold a term's full explanation into the glossary

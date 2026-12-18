@@ -195,7 +195,4 @@ with its eval command, and every remaining `warn` is named in the report with it
 - Never delete a command, and never clobber an existing body — MERGE.
 - Never path a generic command under a folder; never mint a directory-scoped surface
   (accepted variation when found, never generated — taxonomy.md §Placement).
-- Never write under `.claude/skills/` by hand — it is the bridge's generated copy; edit the
-  `.agents/skills/<name>/` source and rerun `bridge --write`.
 - Never write a nested skill folder: `<name>` is one segment.
-- Never hand this command file `context: fork` — the plan gate is mid-flow.

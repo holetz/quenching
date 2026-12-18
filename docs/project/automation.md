@@ -17,12 +17,12 @@ maintainer: Israel Holetz
 
 This repository's **own** automation surface is small by design: it is the source of
 quenching and runs its own deployed copy, so nearly every command a session here reaches for is
-*contributed* rather than local. The four local commands are development instruments for
+*contributed* rather than local. The three local commands are development instruments for
 building this repo's documentation and diagrams, classified on the single axis the rule
 defines. Commands without an evident category are read on the axis's second question alone — a
-**domain-bound** command is pathed after the one folder it serves
-(`/commands:tighten` acts on `commands/`), a **generic** one is a flat `verb-object` at the top
-level (`/skill-map` maps whatever it is pointed at, so no single folder claims it). A command
+**domain-bound** command is pathed after the one folder it serves, a **generic** one is a flat name
+at the top level (`/surface-tighten` takes any instruction file and `/skill-map` maps whatever it is
+pointed at, so no single folder claims either). A command
 that did belong to a subject would path under it instead (`/git:commit`). The rule
 itself is the internal `standards/automation/skills.md` contract.
 
@@ -41,10 +41,9 @@ them is overwritten by the next run, not merged.
 <!-- GENERATED:BEGIN -->
 | Command | Serves | Typical trigger |
 | --- | --- | --- |
-| /commands:tighten | commands/ | "enxugar esse comando" |
-| /references:tighten | references/ | "enxugar a prosa das references" |
-| /release | generic | "publish a release" |
-| /skill-map | generic | "kit map" |
+| /release | release/ | "publish a release" |
+| /skill-map | skill-map/ | "kit map" |
+| /surface-tighten | surface-tighten/ | "enxugar esse comando" |
 <!-- GENERATED:END -->
 
 ## The ops CLI

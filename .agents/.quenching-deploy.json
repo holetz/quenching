@@ -1090,13 +1090,7 @@
 
     ".claude/agents/quenching-spec-verifier.md": "source",
 
-    ".claude/rules/command-fork.md": "source",
-
-    ".claude/rules/import-memory-models.md": "source",
-
     ".claude/skills/.generated-files.json": "source",
-
-    ".claude/skills/commands-tighten/SKILL.md": "source",
 
     ".claude/skills/quenching-align/SKILL.md": "source",
 
@@ -1302,11 +1296,11 @@
 
     ".claude/skills/quenching-specs/references/triage.md": "source",
 
-    ".claude/skills/references-tighten/SKILL.md": "source",
-
     ".claude/skills/release/SKILL.md": "source",
 
     ".claude/skills/skill-map/SKILL.md": "source",
+
+    ".claude/skills/surface-tighten/SKILL.md": "source",
 
     ".github/agents/quenching-spec-orchestrator.agent.md": "source",
 
@@ -1317,10 +1311,6 @@
     ".github/agents/quenching-spec-scout.agent.md": "source",
 
     ".github/agents/quenching-spec-verifier.agent.md": "source",
-
-    ".github/instructions/command-fork.instructions.md": "source",
-
-    ".github/instructions/import-memory-models.instructions.md": "source",
 
     ".github/workflows/copilot-setup-steps.yml": "source",
 
