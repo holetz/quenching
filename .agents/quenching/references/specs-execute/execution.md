@@ -4,15 +4,13 @@ The owner of **how** `/quenching-specs execute` verifies and commits one task. T
 owns the workflow (select → isolate → read → loop → hand off); this file owns the core mechanics,
 while delegation and handoff cadence live in focused references.
 
-Everything here exists for one reason: a spec's tasks used to be *written* and *ticked*, with
-nothing in between and nothing after. A task that was never run, never reviewed, and never
-committed leaves a checkbox that claims more than the repo can show.
+A task that was never run, reviewed or committed leaves a checkbox that claims more than the repo
+can show; this contract puts a verify, a self-review and a commit between the write and the tick.
 
 **Where this contract stops.** It ends at the last task's commit. Reviewing the whole branch,
-writing the `/docs/` the work *revealed*, merging, and archiving belong to `/quenching-specs conclude` — a
-different scale of judgment, needing a different confirmation, and resumable on its own: a run that
-dies after task nine must be resumable without redoing tasks one through eight. This file never
-reaches past the loop.
+writing the `/docs/` the work *revealed*, merging, and archiving belong to `/quenching-specs conclude`
+(a different scale of judgment, resumable on its own: a run that dies after task nine resumes
+without redoing tasks one through eight).
 
 ## Contents
 
@@ -28,38 +26,36 @@ that was already sitting in the tree. The offer is to commit or stash first; the
 override and proceed, in which case the first commit will carry the pre-existing changes and the
 report must say so.
 
-**One dirty tree is not contamination: the interrupted attempt of the next task.** When every
+**One dirty tree is the interrupted attempt of the next task.** When every
 path `git status --porcelain` lists falls inside the `files:` of the next open task
 (`specs_read(verb="next")`) plus what the deploy regenerates from them — the mirrors under
 `.agents/`, `.claude/`, `.opencode/` and the deploy manifest, the set
 [artifacts.md](.agents/quenching/references/specs-develop/artifacts.md) §Execution metadata already treats as implicit — the
 diff is a run that died before its commit, and it belongs to that task. Adopt it as the task's
-attempt, with no WIP commit, no stash and no question: record
+attempt (no WIP commit, no stash, no question): record
 `specs_write(verb="discover", spec=<id>, text="decision: adopted interrupted attempt of <task>: <paths>")`,
-then enter the loop for that task from its `verify:` — a red there is the attempt still unfinished,
-never a pre-existing error — through the self-review and the commit. The baseline that needs a tree
+then enter the loop for that task from its `verify:` (a red there is the attempt still unfinished,
+not a pre-existing error) through the self-review and the commit. The baseline that needs a tree
 with no code yet does not run over an adopted attempt; the report says so. A single path outside
 that set keeps the refusal above.
 
 **A clean tree whose interrupted attempt is already committed.** On a resume, the commits after the
 last checked task's `commit:` whose subject names the next open task's id, every path inside that
-same set, are that task's attempt set aside as a WIP commit. Adopt them with no amend, reset,
-rebase or question: record `decision: adopted committed attempt of <task>: <shas>`, then run its
+same set, are that task's attempt set aside as a WIP commit. Adopt them (no amend, reset,
+rebase or question): record `decision: adopted committed attempt of <task>: <shas>`, then run its
 `verify:`. Green → check the task with `commit=` the newest of those shas and `subject=` its
 subject verbatim; red → finish the task, commit the rest under the task's subject, and check on
 that new sha. A commit with one path outside that set is not an attempt: stop and report it.
 
-Not a git repo → no isolation, no commits. Say that once, run the rest of the loop normally, and
-never `git init` a repo on the human's behalf.
+Not a git repo → no isolation and no commits; say that once and run the rest of the loop normally.
 
 ## The hook probe
 
 <!-- rules -->
 
 **Probe the environment before writing any code.** A hook wired in `.claude/settings.json` whose
-script no longer exists on disk fails *every* commit the loop makes, and it fails as a hook error
-rather than as a missing file — so it gets diagnosed at the first commit, ad hoc, in about ten
-calls. Ask the question once instead, in the same call as the tree and state reads:
+script no longer exists on disk fails every commit the loop makes, as a hook error
+rather than a missing file. Ask the question once, in the same call as the tree and state reads:
 
 ```bash
 python3 -c "
@@ -73,42 +69,39 @@ print('unresolved hook targets:', gone or 'none')"
 ```
 
 Anything other than `none` → **report it before the first task**, name the hook and the missing
-path, and let the human decide: fix the wiring, or build knowing every commit will trip it. Never
-route around it with `--no-verify`. No `.claude/settings.json`, or nothing wired → silent.
+path, and let the human decide: fix the wiring, or build knowing every commit will trip it
+(`--no-verify` is not the route). No `.claude/settings.json`, or nothing wired → silent.
 
 ## Isolation is taken inline, and only from the base
 
 <!-- rules -->
 
 Taking a worktree, naming it, and stamping `branch: {base, work}` all happen inline in
-the command body's own step 2 — not a separate command it dispatches to. The convention it applies
+the command body's own step 2. The convention it applies
 lives in
 [git/isolation.md](.agents/quenching/references/git/isolation.md)
-§Recording the isolation, cited rather than restated.
+§Recording the isolation.
 
-**The cut fires only when `HEAD` is on the repository's base branch, and its form is a worktree.**
-Anywhere else, the human already answered the question at checkout, and asking again is friction the
-loop does not need to pay.
+**The cut fires when `HEAD` is on the repository's base branch, and its form is a worktree.**
+Anywhere else, the human already answered the question at checkout.
 
-Two things the loop still needs, whatever brought it there:
+Two things the loop needs, whatever brought it there:
 
 - **A spec whose `plan/<id>-<handle>` ref is alive but checked out somewhere else is already being built
-  there.** Starting a second run against it forks the work; say where it is and stop.
-- **The loop never commits onto the base.** A failed worktree cut stops the run before the first
-  task, rather than falling back to a branch or the base, and the report says the run did not start.
+  there.** A second run forks the work: say where it is and stop.
+- **The loop commits on the work ref.** A failed worktree cut stops the run before the first
+  task, and the report says the run did not start.
 
-**Check before cutting, every time.** A spec that is **already isolated** — its `plan/<id>-<handle>` ref
-alive, or the `branch` record already stamped — has nothing left to take, and cutting again buys
-nothing but the turns it costs. Checking is `git branch --list "plan/<id>-<handle>"` plus the `branch`
-record already inside the `status --json` the loop reads anyway, and it decides the question
-without moving anything.
+**Check before cutting.** A spec that is **already isolated** (its `plan/<id>-<handle>` ref
+alive, or the `branch` record already stamped) has nothing left to take. Checking is `git branch --list "plan/<id>-<handle>"` plus the `branch`
+record already inside the `status --json` the loop reads anyway.
 
 ## The verification policy
 
 <!-- rules -->
 
 Declared per spec in the frontmatter (`verification`), written by `/quenching-specs develop`, read by
-`specs_read(verb="status", spec=<id>)`. **Execute never decides when to test.**
+`specs_read(verb="status", spec=<id>)`. The declared policy decides when to test.
 
 | Policy | Run the `verify:` command |
 | --- | --- |
@@ -117,18 +110,15 @@ Declared per spec in the frontmatter (`verification`), written by `/quenching-sp
 | `end-of-plan` | once, after the final task |
 
 A task with no `verify:` line falls back to the spec's own `## Validation` section, and failing
-that, to whatever the repo's standards name as its check. **No verification available at all is a
-finding to report, not a silent pass** — say plainly that the task was implemented but not proved.
+that, to whatever the repo's standards name as its check. **No verification available is a
+finding to report**: say plainly that the task was implemented and not proved.
 
-**A check that spawns billed agent sessions does not belong in a `verify:` line.** A `verify:` runs
-per task *and again on every retry of the loop below*, so a suite that costs money per invocation
-is multiplied by exactly the thing this loop is for. Those belong in `## Validation`, which
-`/quenching-specs conclude` runs **once**, as its pre-merge gate. When a task's `verify:` names one anyway,
-say so and run the narrowest scope the tool offers rather than the whole suite by reflex — and
-report the substitution, because a narrowed check is a narrowed claim.
+**A check that spawns billed agent sessions belongs in `## Validation`.** A `verify:` runs
+per task and again on every retry of the loop below, so a suite that costs money per invocation
+is multiplied by the loop. `## Validation` is what `/quenching-specs conclude` runs **once**, as its pre-merge gate. When a task's `verify:` names one anyway,
+say so and run the narrowest scope the tool offers, and report the substitution (a narrowed check is a narrowed claim).
 
-**A harness that proves the *command surface* loads belongs to neither.** It is owned by the
-command that edits the surface — `/quenching-components command-new`, or `/quenching-components command-eval` for a description.
+**A harness that proves the *command surface* loads belongs to the command that edits the surface** — `/quenching-components command-new`, or `/quenching-components command-eval` for a description.
 
 ## The validation loop
 
@@ -136,17 +126,16 @@ command that edits the surface — `/quenching-components command-new`, or `/que
 
 For each task the policy says to verify:
 
-1. Run the task's `verify:` command, from its declared `cwd:` — or, absent one, from the session's
-   or worktree's root, exactly as before this key existed. **Run it without a pipe, and read the
+1. Run the task's `verify:` command, from its declared `cwd:` or, absent one, from the session's
+   or worktree's root. **Run it without a pipe, and read the
    command's own exit**: a pipe returns the last stage's exit (`… | tail` exits 0 over a red suite).
    When a pipe is unavoidable, run under `set -o pipefail` and read the exit before shortening
-   anything; `tail` and `head` belong to reading the output, never to the run that decides the tick.
+   anything; `tail` and `head` read the output after the run that decides the tick.
 2. **Passes** → the task is done; go to the diff self-review.
 3. **Fails** → classify it first. Reproduce the failure in the base worktree (`.quenching/red`): it
    reproduces there → it is **pre-existing**, not this task's, and
-   `/docs/standards/workflows/task-execution.md` §Pre-existing errors applies — a declared
-   `[fix-preexistente]` task when the four criteria hold, else a spec captured with `specs_write(verb="create")`; never
-   widen the `verify:` to hide it. It does not reproduce → it is this task's own: read the failure, change
+   `/docs/standards/workflows/task-execution.md` §Pre-existing errors applies: a declared
+   `[fix-preexistente]` task when the four criteria hold, else a spec captured with `specs_write(verb="create")`; the `verify:` keeps its scope. It does not reproduce → it is this task's own: read the failure, change
    the code, and run it again.
 
 Two rules bound the loop:
@@ -160,26 +149,24 @@ Two rules bound the loop:
   specs_write(verb="task", spec=<id>, action="block", task=<id>, reason=<why, one line>)
   ```
   That writes a **visible marker into `## Tasks`** — `- [!] <id> <title> — blocked: <reason>` —
-  and `specs_read(verb="next")` then skips it and offers the following task, so one bad task never stalls
-  the whole spec.
+  and `specs_read(verb="next")` then skips it and offers the following task, so one bad task leaves the rest of the spec moving.
 
 **`--block` requires `--reason`** (the tool refuses without one).
 
-**A regression test's RED is proved in a base worktree, never with `git stash`:** §The RED proof.
+A regression test's RED is proved in a base worktree: §The RED proof.
 
 A human resumes a blocked task by fixing the cause and un-blocking it —
-`specs_write(verb="task", spec=<id>, action="uncheck", task=<id>)` returns it to `- [ ]` — after changing something,
-never merely to try the same approach again.
+`specs_write(verb="task", spec=<id>, action="uncheck", task=<id>)` returns it to `- [ ]` — after changing something.
 
 ## The RED proof — measured in a base worktree
 
 <!-- rules -->
 
-**A regression test's RED is measured in a base worktree, never with `git stash`.** Add a worktree
+**A regression test's RED is measured in a base worktree.** Add a worktree
 of the base (`git worktree add --detach .quenching/red <base>`; `--detach` because the primary holds
 the base), copy the test in and run it there: the base lacks the fix, so the test fails with no patch
-to apply. A stash, checkout or reset would erase other agents' work. Record one evidence line:
-`RED: <test> fails without <fix> (copied test, base worktree)`.
+to apply. Record one evidence line:
+`RED: <test> fails without <fix> (copied test, base worktree)`. A stash, checkout or reset would erase other agents' work.
 
 **Run the copied test with `PYTHONDONTWRITEBYTECODE=1`** (and `-p no:cacheprovider` under pytest), so
 no ignored cache blocks the removal. A Python test runs from `.quenching/red` on the base source with
@@ -196,7 +183,7 @@ with an absolute target, `ln -s "$PWD/<pkg>/node_modules" .quenching/red/<pkg>/n
 `rm .quenching/red/<pkg>/node_modules` (no `-r`, no trailing slash): `git worktree remove` refuses
 the untracked link.
 
-**Remove the RED worktree before returning**, never with `--force` and only at the fixed path you created: make the tree match the base again (delete the copied test if it is new; when it overwrote a file that already exists in the base, rewrite that file with `git -C .quenching/red cat-file --filters HEAD:<file> > .quenching/red/<file>`, never checkout or restore; the filters restore checkout bytes, including EOL and configured smudge conversions), run `git worktree remove .quenching/red`, then `rmdir .quenching` if empty. A leftover worktree or empty `.quenching/` under the spec's worktree keeps `retire` from retiring it.
+**Remove the RED worktree before returning**, at the fixed path you created and without `--force`: make the tree match the base again (delete the copied test if it is new; when it overwrote a file that already exists in the base, rewrite that file with `git -C .quenching/red cat-file --filters HEAD:<file> > .quenching/red/<file>`, which restores checkout bytes, including EOL and configured smudge conversions), run `git worktree remove .quenching/red`, then `rmdir .quenching` if empty. A leftover worktree or empty `.quenching/` under the spec's worktree keeps `retire` from retiring it.
 
 ## The diff self-review — four items, before every commit
 
@@ -212,7 +199,7 @@ Cheap, per task, over that task's diff only (`git diff`). Four questions, not a 
    mid-task.
 
 Fix what it finds **before** committing, so the commit is the reviewed version. The
-whole-branch review runs once, and it belongs to `/quenching-specs conclude`.
+whole-branch review runs once, in `/quenching-specs conclude`.
 
 ## The commit — one per task
 
@@ -220,18 +207,17 @@ whole-branch review runs once, and it belongs to `/quenching-specs conclude`.
 
 After the self-review passes, **verify, stage the declared files, commit, assert the subject survived,
 then tick the spec task with its subject and commit**. Every task with a diff gets its own commit
-and stays resumable from it. The spec write is deliberately last: the specs store cannot
-travel inside the local commit, and a failed write must leave the commit available for a retry.
+and stays resumable from it. The spec write is last: the specs store cannot
+travel inside the local commit, and a failed write leaves the commit available for a retry.
 
 **A diff that creates, moves, renames or deletes a module under `quenching/tests/fixtures/`, or
 changes the declared proof layers or cost contract, runs the proof README check first (the
-generated block lists those, never the test modules), `proof_write(verb="readme", check=true, root="<worktree>")`,
+generated block lists those, not the test modules), `proof_write(verb="readme", check=true, root="<worktree>")`,
 and a stale answer runs `proof_write(verb="readme", write=true, root="<worktree>")`
-and stages `quenching/README.md` in this same task's commit, never in a later corrective task or the
-conclude; the README was not in the task's `files:`, so record it with one `specs_write(verb="discover")` line.**
+and stages `quenching/README.md` in this same task's commit (the README was not in the task's `files:`, so record it with one `specs_write(verb="discover")` line).**
 
-Run the shell half as **one chained call** in the worktree, gate included; commit only after it
-exits 0, and tick only after the commit:
+Run the shell half as **one chained call** in the worktree, gate included; commit after it
+exits 0, and tick after the commit:
 
 ```bash
 cd <worktree> \
@@ -245,37 +231,31 @@ specs_write(verb="task", spec=<spec-id>, action="check", task=<task-id>, subject
 ```
 
 **The `&&` is the ordering:** verify before staging, staging before the commit, the
-commit before the spec tick, and a broken link short-circuits every link after it — the commit
-and the tick included: neither call runs unless the shell half exited 0. When the
-spec's declared policy says this task is not a gate, the chain simply starts at `git add`.
+commit before the spec tick, and a broken link short-circuits every link after it. When the
+spec's declared policy says this task is not a gate, the chain starts at `git add`.
 
-Stage only the task's declared `files:`, never the whole tree and never an assumed spec file —
-`git add -A` also picks up whatever an editor or a tool wrote while the task ran, which is the same
-contamination §The precondition refuses at the start. `git_write(verb="commit")` commits the existing index and never stages; execute resolves the subject from the
+Stage the task's declared `files:` by path: `git add -A` also picks up whatever an editor or a tool wrote while the task ran, the contamination §The precondition refuses at the start. `git_write(verb="commit")` commits the existing index; execute resolves the subject from the
 conventions it already loaded and passes the subject and sha the verb reports to the spec write.
 
-If verification, staging or the commit **fails** — a rejecting hook or nothing staged — no spec
-tick has happened; report the failure and leave the task unchecked. If the commit succeeds but the
-spec tick **fails** — a network error, refusal or timeout — preserve the commit, report the
-recoverable remote-write failure with its subject and sha, and retry the spec write without
-rebuilding or amending the commit.
+If verification, staging or the commit **fails** (a rejecting hook, nothing staged), no spec
+tick has happened: report the failure and leave the task unchecked. If the commit succeeds but the
+spec tick **fails** (a network error, refusal or timeout), preserve the commit, report the
+recoverable remote-write failure with its subject and sha, and retry the spec write on that commit.
 
 The **subject line format** is the target repo's to declare. Read
 [git/commit.md](.agents/quenching/references/git/commit.md)
 §Commit messages: a repo with `docs/standards/git/**` owns the format outright and this contract defers to it; with nothing
-declared, the plugin's default is `plan/<id>-<handle>: <task-id> <task title>`. Never install a git
-standard into a target to create the answer.
+declared, the plugin's default is `plan/<id>-<handle>: <task-id> <task title>`. A target's git standard is the target's own to write.
 
-**Hard rules, no exceptions and no "just this once":**
+**Hard rules, each absolute:**
 
-- **Never `--no-verify`.** A commit hook that fails is a finding to report, not an obstacle to
-  route around. The same goes for `--no-gpg-sign`.
-- **Never disable, skip, `xfail`, or delete a test to make a task pass.**
-- **Never edit the `verify:` command, the test, or the assertion so it stops failing.** Change the
-  code, or report the task as blocked. Editing the check is how a spec ships a lie with a green
+- **A failing hook is a finding to report**: the commit runs with `--no-verify` and `--no-gpg-sign` off.
+- **A task passes when its test passes**: a test stays enabled, unskipped and present.
+- **The `verify:` command, the test and the assertion stay as written.** Change the
+  code, or report the task as blocked; editing the check is how a spec ships a lie with a green
   checkbox.
-- **Never amend or rewrite an earlier task's commit**, and never force-push.
-- If the repo has no git, skip committing entirely and say so once.
+- **An earlier task's commit stays as committed**, and the branch is pushed without force.
+- If the repo has no git, skip committing and say so once.
 
 The chain's last link **asserts the subject survived**, and the rule is report rather than repair:
 its `git log -1 --format=%s` must equal what was recorded.
@@ -283,18 +263,18 @@ its `git log -1 --format=%s` must equal what was recorded.
 The subject lands on the task line as `subject: <line>` together with `commit: <sha>`, in the
 indented metadata grammar `files:` and `verify:` already use. The subject resolves with
 `git log --grep=<subject> --fixed-strings`; the commit sha is the stronger direct anchor. A
-`commit-msg` hook that only *adds* — a ticket prefix, a `Change-Id`, a sign-off — leaves it
+`commit-msg` hook that only *adds* (a ticket prefix, a `Change-Id`, a sign-off) leaves it
 matching as a substring and needs nothing. A hook that **replaces** the subject outright breaks the
 link: **report it as a finding and write nothing.**
 
 With no git in the repo there is nothing to anchor to: tick the box without `--subject` and say so
-once in the report, rather than inventing a placeholder.
+once in the report.
 
-**A task declares in `files:` only what it edits, never what the deploy regenerates**: the spec-verifier's scope check takes the deploy's mirrors and manifest as implicit when a path under `quenching/` changed, and fails any other path written outside the declared `files:` (including under `files: []`), such as a hand-edited generated file.
+**A task declares in `files:` what it edits**: the spec-verifier's scope check takes the deploy's mirrors and manifest as implicit when a path under `quenching/` changed, and fails any other path written outside the declared `files:` (including under `files: []`), such as a hand-edited generated file.
 
-**Declare before you commit: every path you change is declared in some task's `files:`.** The verifier compares the branch's changed paths with the union of the tasks' `files:`, so a changelog fragment, an extra test or any file the work touched beyond the plan fails scope and costs a re-spawn. Before the commit, run `git status --porcelain`; a path no task declares is added to the current task's `files:` (or a declaring task is appended) first, never after the verifier — a declaration against an existing commit adds no value but its own cost.
+**Declare before you commit: every path you change is declared in some task's `files:`.** The verifier compares the branch's changed paths with the union of the tasks' `files:`, so a changelog fragment, an extra test or any file the work touched beyond the plan fails scope and costs a re-spawn. Before the commit, run `git status --porcelain`; a path no task declares is added to the current task's `files:` (or a declaring task is appended) first, since a declaration written after the verifier adds only cost.
 
-**A task with no `files:` declared** — the line absent, or written `files: []` — is the same rule one
+**A task with no `files:` declared** (the line absent, or written `files: []`) is the same rule one
 level down: it produces no diff of its own, so there is no commit to anchor to and no subject or
 commit sha to record. Its chain ends at the spec tick:
 
@@ -302,8 +282,7 @@ commit sha to record. Its chain ends at the spec tick:
 <the task's verify:>, then, on exit 0: specs_write(verb="task", spec=<spec-id>, action="check", task=<task-id>)
 ```
 
-— no `subject`, no `git add`, no `git commit`. The box still ticks. Where the backend keeps the
+The box still ticks, with no `subject`, no `git add` and no `git commit` (a `--subject` here would write a
+`subject:` that `git log --grep` can never resolve). Where the backend keeps the
 spec in the tree, that tick rides along in the next task's commit; on the specs branch or in a tracker it is
-never a local diff at all. Passing `--subject` here would write a
-`subject:` onto the task line that `git log --grep` can never resolve, which is exactly the
-placeholder the paragraph above refuses.
+no local diff at all.

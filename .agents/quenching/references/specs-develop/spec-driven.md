@@ -41,7 +41,7 @@ that needs a human or an actual blocker. An unattended build closes with
 `Skill("quenching-git", "pr-create <id>")` after the green gate; the others name that handoff for the
 human.
 
-Define in the session that can ask: a sub-agent returns only a summary and has no one to ask.
+Define in the session that can ask: a sub-agent without a question tool returns `STATE: blocked` with `NOTE: needs-human:` carrying the sheet ([questions.md](.agents/quenching/references/specs-develop/questions.md) §The residual sheet).
 
 ## The spec document
 

@@ -1,6 +1,6 @@
 # The specs report mold — one terminal shape for every command
 
-The literal report blocks of every `/quenching-specs-*` command. Load it when a report is emitted.
+The literal report blocks of every `/quenching-specs` flow. Load it when a report is emitted.
 
 ## The report mold
 
@@ -54,7 +54,7 @@ Quote what the tool prints:
 | `Tasks` | `tasks.checked`/`tasks.total`, then `· N blocked` | `total` is 0 |
 | `Priority` | `records.priority.level` and `.criticality` | the record is unset |
 | `Complexity` | `records.priority.complexity` — how much a human must be in the loop ([spec-driven.md](.agents/quenching/references/specs-develop/spec-driven.md) §The scale) | the spec was never ranked |
-| `Records` | which of the seven are set | none is |
+| `Records` | which of the spec's records are set | none is |
 | `Age` | `next --front[].ageDays`, or days since `list[].date`; say which | never |
 | `State` | `sp-task-malformed` with the line it names, `sp-spec-blocked`, `sp-spec-complete`, the branch fact, `sp-spec-stale` with the age | nothing to say |
 

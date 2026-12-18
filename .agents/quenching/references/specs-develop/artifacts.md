@@ -1,6 +1,6 @@
 # Authoring a spec's sections
 
-How every `/quenching-specs-*` command writes into a spec. The layout, the gates and the derived
+How every `/quenching-specs` flow writes into a spec. The layout, the gates and the derived
 stages are in [spec-driven.md](.agents/quenching/references/specs-develop/spec-driven.md).
 
 Two things in a spec are machine contracts, the `## Tasks` checkboxes and one sub-heading of

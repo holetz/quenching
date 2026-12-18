@@ -13,7 +13,7 @@ until the spec is `ready`. **Refine** argues with the composed spec and may rewr
 | --- | --- | --- | --- |
 | 0 | [discoveries](#discoveries) | `## Discoveries` holds a line nobody resolved | what did execution find that this spec has not absorbed? |
 | 1 | [compose](#compose) | the spec is not yet `ready` | what is this, and what has nobody answered yet? |
-| 2 | [refine](#refine) | a signal fired, or the human asked | is this the right thing to build at all? |
+| 2 | [refine](#refine) | a signal fired, the human asked, or the spec was already `ready` | is this the right thing to build at all? |
 | 3 | [approval](#approval--the-close-and-its-recommendation) | always | does this spec get a go, and what happens to it next? |
 
 The order is fixed: an argument about a spec needs its tasks, impact and validation on the page.
@@ -147,7 +147,7 @@ the calculation. Absent reads as `high`.
 | at least one decision depends on the human | **complex** | the session asks **in batches**, one round at a time, then decides | `name="approved", by="human-in-context"` |
 | `autonomous` declared | **declared autonomy** | the session, from evidence | `name="approved", by="orchestrator-forced"` |
 
-Every stage asks its full set of questions on every track. On the complex track, draft the answer
+Every stage asks its full set of questions on the complex track; the simple track asks none and announces. On the complex track, draft the answer
 first and put the draft to the human: *"here is what I would write for `## Out of Scope`; is the
 boundary right?"*
 
@@ -221,7 +221,7 @@ their idea. `specs_read(verb="parallel")` proves the `[P]` groups when the edit 
 
 ## Refine
 
-**Runs when** a signal fires or a human asks, outside declared autonomy. **Goal:** make the spec
+**Runs when** a signal fires, a human asks, or the spec was already `ready` when develop was invoked, outside declared autonomy. **Goal:** make the spec
 survive the argument, or change it. Refine may rewrite anything: cut the scope, convert a risk,
 re-table the alternatives. It **proposes** a change to `## Proposal`, and the human decides it.
 
@@ -312,7 +312,7 @@ returns one table: source URL, publication date (`undated` when none), retrieval
 what it would change in this spec. A claim without the three source facts is dropped. The pass
 chooses the alternative and cites the row in `## Alternatives Considered` or `## Design`. A web
 source supports an alternative or a rationale; a binding rule needs more than that
-(`quenching/references/align/evidence-doctrine.md` §3). A target with its own profile under
+(`.agents/quenching/references/align/evidence-doctrine.md` §3). A target with its own profile under
 `docs/standards/automation/agents.md` §The research profile uses that grant.
 
 **Stop when** every declared surface path is named by a task carrying `files:` and `verify:`,
