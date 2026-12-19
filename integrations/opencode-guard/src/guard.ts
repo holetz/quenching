@@ -3,12 +3,13 @@
  * superfície que o plugin usa vem como tipo estrutural, para o teste rodar sem o OpenCode.
  */
 import { hostname } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import {
   changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
   type Env, type Found,
 } from "./judge.ts"
 import { isAbsolute, resolve } from "node:path"
+import { realpathSync } from "node:fs"
 
 /** O teto de uma shell sem limite declarado: 10 minutos, em ms. */
 export const MAX_TIMEOUT_MS = 600_000
@@ -58,7 +59,11 @@ const LOCK_SEP = " · "
 const CACHE_MS = 5_000
 const PRIMARY_REASON =
   "quenching: this session works in a linked worktree and this path is in the primary checkout, outside it. " +
-  "Edit the same relative path inside the worktree; a deliberate write to the primary goes through `git -C`."
+  "Only the primary's work area (the folder `cq git workarea` returns) is writable from here; " +
+  "edit the same relative path inside the worktree; a deliberate write to the primary goes through `git -C`."
+/** Os arquivos de configuração, na ordem em que `cq` os lê, e a área de trabalho legada. */
+const CONFIGS = [join(".claude", "quenching.json"), join(".agents", "quenching.json")]
+const LEGACY_WORK_AREA = ".quenching"
 /** O id da ferramenta nativa, com ou sem o espaço de nomes (`opencode_`, `opencode.`). */
 const WORKTREE_TOOL = /(?:^|[._])worktree_create$/
 /** As ferramentas de edição, com ou sem o espaço de nomes: o `input` delas é o que o arquivo recebe. */
@@ -166,13 +171,60 @@ export function guard(
       return false
     })
 
+  /**
+   * A área de trabalho que `cq git workarea` resolve para o checkout primário `main`, relativa a ele:
+   * o `shared.workArea` declarado (relativo, sem `.` nem `..`), senão o `.quenching/` legado.
+   */
+  const workArea = (main: string): string => {
+    for (const name of CONFIGS) {
+      const text = env.probe.read(join(main, name))
+      if (text === null) continue
+      let value: unknown
+      try {
+        value = JSON.parse(text.replace(/^\uFEFF/, ""))?.shared?.workArea
+      } catch {
+        value = null
+      }
+      if (typeof value !== "string" || !value.trim()) return LEGACY_WORK_AREA
+      const candidate = value.trim().replace(/[\\/]+$/, "")
+      const full = resolve(main, candidate)
+      return isAbsolute(candidate) || full === main || inside(main, full) === null ? LEGACY_WORK_AREA : candidate
+    }
+    return LEGACY_WORK_AREA
+  }
+
+  /** O caminho real: o do ancestral mais fundo que existe, com o resto do caminho acrescentado. */
+  const real = (path: string): string => {
+    let head = resolve(path)
+    const tail: string[] = []
+    for (;;) {
+      try {
+        return join(realpathSync(head), ...tail.reverse())
+      } catch {
+        const parent = dirname(head)
+        if (parent === head) return resolve(path)
+        tail.push(basename(head))
+        head = parent
+      }
+    }
+  }
+
+  /** Se o caminho real fica na área de trabalho real de `main`, fora de um checkout aninhado nela. */
+  const inWorkArea = (main: string, full: string): boolean => {
+    const area = real(join(main, workArea(main)))
+    const target = real(full)
+    if (inside(area, target) === null) return false
+    const nested = repository(env, dirname(target))
+    return nested === null || inside(area, nested) === null
+  }
+
   /** Uma sessão dona de uma vaga editando um caminho do checkout primário (decidido por `sessionID`). */
   const holderInPrimary = (sessionID: string, path: string): boolean => {
     if (!sessionID || sessionID === "-") return false
     const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
     const root = repository(env, dirname(full))
     if (root === null || env.probe.isFile(join(root, ".git"))) return false
-    return holdsSlot(sessionID, root)
+    return holdsSlot(sessionID, root) && !inWorkArea(root, full)
   }
 
   const pointerText = (): string | null => {
@@ -196,6 +248,7 @@ export function guard(
     if (main) {
       await host.permissions(sessionID, [
         { action: "edit", resource: join(main, "**"), effect: "deny" },
+        { action: "edit", resource: join(main, workArea(main), "**"), effect: "allow" },
         { action: "edit", resource: join(base, "**"), effect: "allow" },
       ])
     }
@@ -206,7 +259,7 @@ export function guard(
     const main = primaryOf(sessionID)
     if (!main) return false
     const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
-    return inside(main, full) !== null && inside(base, full) === null
+    return inside(main, full) !== null && inside(base, full) === null && !inWorkArea(main, full)
   }
 
   const track = async (sessionID: string, paths: string[], command: string | null): Promise<void> => {
