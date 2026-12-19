@@ -4,10 +4,10 @@ title: Spec backend interface
 description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-12-17
+timestamp: 2026-12-18
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 — leak guard on store writes; spec 2123 — pending writes; spec 2138 — artifacts and handoff sync; spec 2586 — a capture reports its own sync
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 — leak guard on store writes; spec 2123 — pending writes; spec 2138 — artifacts and handoff sync; spec 2586 — a capture reports its own sync; spec 2613
 maintainer: quenching
 ---
 
@@ -386,8 +386,9 @@ repository off them. The rules below hold for any backend that keeps a spec in a
   tag, which reads exclude and every write re-adds.
 - **An explicit empty clears, silence keeps.** A key the write sets to empty leaves the item;
   a key the write does not mention stays as it is. On Azure Boards an empty `assignee` is a `remove` of
-  `System.AssignedTo`, sent only when the item has one, and a cleared `iteration` returns the item
-  to `azurePlacement.iterationPath` or, with none declared, to the project's root.
+  `System.AssignedTo`, sent only when the item has one. `System.IterationPath` follows only the
+  static `azurePlacement.iterationPath`: the per-iteration mirror of a spec's `iteration:` left with
+  the iterations (spec 2613), so a leftover `iteration:` moves no item.
 - **A creation in more than one call never hides the item it made.** What can refuse without the
   item (board field, description ceiling) refuses before the create. A refusal after it names the
   item's id and URL, says it was ALREADY created and what to do before running `new` again, and

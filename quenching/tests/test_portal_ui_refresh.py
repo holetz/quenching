@@ -626,6 +626,38 @@ class AutomaticRefresh(unittest.TestCase):
         await hello();
     """
 
+    BOARD = """
+        const card = (id, column, extra) => ({ ...spec, id, title: "S" + id, column, needsYou: false, ...extra });
+        replies.specs = { stages: [], columns: ["backlog", "andamento", "concluido"],
+          board: { concludedSince: "2026-06-01", concludedRecent: 2, recentDays: 7, leadTimeP85: "insufficient-history" },
+          specs: [card("1", "backlog", { needsYou: true, rank: 2 }), card("2", "backlog", { rank: 1 }),
+            card("3", "andamento", { needsYou: true }), card("4", "concluido", { concludedOn: "2026-06-20" }),
+            card("5", "concluido", { concludedOn: "2026-05-01" }), card("6", null)] };
+        globalThis.counts = () => main.all().filter((e) => e.tagName === "SECTION" && e.attrs.class === "col")
+          .map((c) => c.attrs["aria-label"] + ":" + c.children[0].children.find((k) => k.className === "count").textContent);
+    """
+
+    def test_the_board_draws_three_columns_and_its_head(self):
+        self.run_page("""
+            assert.deepEqual(counts(), ["Backlog:2", "Em andamento:1", "Concluído:1"]);
+            const head = main.all().find((e) => e.className === "board-head").textContent;
+            assert.match(head, /precisa de você 2/);
+            assert.match(head, /2 concluídas em 7 dias/);
+            assert.match(head, /histórico insuficiente/);
+            await button("ver todas (+1)").fire("click"); await settle();
+            assert.deepEqual(counts(), ["Backlog:2", "Em andamento:1", "Concluído:2"]);
+        """, page="#/board", before=self.BOARD)
+
+    def test_the_filter_shows_only_what_needs_the_human_and_turns_off(self):
+        self.run_page("""
+            const toggle = () => main.all().find((e) => e.tagName === "BUTTON" && "aria-pressed" in e.attrs);
+            await toggle().fire("click"); await settle();
+            assert.equal(toggle().attrs["aria-pressed"], "true");
+            assert.deepEqual(counts(), ["Backlog:1", "Em andamento:1", "Concluído:0"]);
+            await toggle().fire("click"); await settle();
+            assert.deepEqual(counts(), ["Backlog:2", "Em andamento:1", "Concluído:1"]);
+        """, page="#/board", before=self.BOARD)
+
     def test_a_hidden_tab_holds_no_stream_and_no_timer(self):
         self.run_page(self.BACK + """
             assert.equal(live(), 1);

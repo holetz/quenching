@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The local spec portal (cq specs serve) reads only the specs store open_backend reads, exposes a fixed set of GET and POST routes plus, under --chat, a read-only claude -p chat polled by job, keeps its loopback, token, Host/Origin and CSP guarantees, builds every node with textContent, carries the design system's tokens verbatim in a delimited block pinned by test, reuses cockpit UX patterns but never its code, shows the spec-runner's run record on the card, and redeploys the surface with every change
 resource: quenching/assets/bin/quenching/specs/portal.py, quenching/assets/bin/quenching/specs/chat.py, quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/session/portal.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-17
+timestamp: 2026-12-18
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576 and 2578; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578 and 2613; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -163,9 +163,15 @@ terminal's, and `/api/deploy`, delegating to `cq deploy`'s own `main` (§The dep
 
 The read payloads the page consumes are fixed field by field:
 
-- `GET /api/specs` answers `{ok, fetchedAt, ttlSeconds, count, specs[], stages[]}`. A spec row
-  carries `id, title, phase, stage, date, summary, priority, rank, complexity, progress{checked,
-  blocked, total}, subject, tags, assignee, run`; nothing else reaches the page. Without `contract`
+- `GET /api/specs` answers `{ok, fetchedAt, ttlSeconds, count, specs[], stages[], columns[],
+  board}`. A spec row carries `id, title, phase, stage, date, summary, priority, rank, complexity,
+  progress{checked, blocked, total}, subject, tags, assignee, run, column, needsYou`, and a
+  `concluido` row also `delivery`, `releaseVersion` and `concludedOn`; nothing else reaches the
+  page. `column` and `needsYou` are the board's projection (§The board, spec 2613); `stage` stays
+  the derived stage, which the pills and the Gantt still read. `board` is `{day, concludedSince,
+  concludedRecent, recentDays, leadTimeP85}`, computed once per snapshot by `forecast.py`'s own
+  `departures` and `production`; `leadTimeP85` is a number of days or the literal
+  `insufficient-history`, never a number drawn below the floor. Without `contract`
   the answer also carries `signature`, the refs' signature of the index it was read from (null when
   the backend keeps none), which the page compares with the one in `hello`.
 - `GET /api/specs/<id>` answers `{spec, sections, tasks, records, timeline, ready, executeCommand}`.
@@ -219,13 +225,16 @@ The read payloads the page consumes are fixed field by field:
   groups[], cycle, criticalPath, children[], done, total`; an item carries `{label, title, spec,
   after, group, groupTitle, waitingOn, status}`. `level` is the derived `story|feature|epic`.
   Dependencies and the critical path are the server's `derive_epic`, never the page's.
-- `GET /api/human` answers `{fetchedAt, count, epicMembers[], blocked[], awaitingApproval[]}`.
+- `GET /api/human` answers `{fetchedAt, count, epicMembers[], blocked[], awaitingApproval[],
+  awaitingMerge[]}`; `awaitingMerge` is an open spec carrying a `pr` record or `reviewed`, and
+  `count` covers all four queues. The queues and a spec row's `needsYou` come from ONE function
+  (`_queues`), so the Decidir view and the board's counter never disagree on a card.
   The rows carry ids and reasons, not dates; the page reads age from the matching spec row.
   It walks only the `plans` phase, so an archived spec is never in `blocked[]`: a blocked card
   carries its written reason only while the spec is open, and falls back to `(sem motivo escrito)`
   once it is archived. That is a limit of the payload, not a rendering bug.
-- `GET /api/config` answers `{writable, readOnlyReason, ttlSeconds, stages[], headings[],
-  sessions, chat, chatBudgetUsd}`.
+- `GET /api/config` answers `{writable, readOnlyReason, ttlSeconds, stages[], columns[], headings[],
+  sessions, chat, chatBudgetUsd}`; `columns` is `["backlog", "andamento", "concluido"]`.
 
 - `GET /api/settings[?category=<id>&key=<prefix>]` answers the payload of `cq config schema --values` (`categories[]`, `keys[]` with their pt-BR copy, `values{key: {value, source, path}}`, `layerPaths`), built by the same `config.schema_payload`; an unknown category is a 404 `cq-config-category-unknown`, and a `key` prefix matching nothing is a 404 `cq-config-key-unknown`. It is read-only: the Configuração page (`ui/settings.js`, its own script and `settings.css`, called by `ui.js` for the `#/settings` route) has no POST route behind it, and writing configuration stays in `cq config set`.
 - `GET /api/modules` answers `{ok, target, source, version, installedVersion, compatible, deployed, modules[], installed[], command}`: the registry's owning modules (`name`, `short`, `installed`, `core`, `packages`, `skills`), the version the target's deploy manifest records against the source's, `compatible` (`null` with no manifest, else whether the two major parts match, decision D14 of epic 732), and the `cq deploy` command a human runs from a terminal. `GET /api/deploy-plan[?modules=<name,name>]` answers the payload of `cq deploy --json` (`changes`, `conflicts`, `warnings`, `written: false`), built by `deploy.cli.deploy_plan` over the target for the chosen registry names (absent: what the manifest recorded; an unknown name is `400 sp-deploy-bad-modules`), plus `planId` and `versionJump` (§The deploy route). The Módulos page (`ui/deploy.js`, called by `ui.js` for `#/modules`) writes through `POST /api/deploy`; a project whose `compatible` is `false` is marked in the switcher and on every page, with the way to update it there.
@@ -568,14 +577,30 @@ page; the decision queue carries a badge and never replaces it. Theme is `auto|l
 density is `comfortable|compact`, both stored under `q2.*` and both left usable when storage is
 unavailable. The icon surface is CSS shapes and inline SVG of the brand, not a library.
 
-The board groups by stage, subject, priority, assignee, complexity or type; priority group names
-are the four bands the data actually carries (`P1 · crítica` to `P4 · baixa`, from `criticality`,
-falling back to a 1–4 level), and unknown complexity is “sem complexidade”. It sorts by rank,
-date, title or progress, filters by facets, hides empty columns, collapses a column with
-`aria-expanded` and saves at most twelve views locally. Board state lives in the URL
-(`group`, `sort`, `q`, repeated `f=key:value`) and is restored on load; a saved view is local
-preference, never store data. Cards never drag between stages: the stage is derived, so reorder
-is the ranking view's job, with buttons as the keyboard alternative and one commit per reorder.
+### The board
+
+The board is **continuous flow** (spec 2613): three columns, always drawn, and no lane per stage —
+when agents build, a spec crosses the middle in about a day, and what waits is the human.
+
+- **Backlog** — every open spec not being built: captured, in development, ready and approved,
+  in the Ranking's order. **Em andamento** — only what is being built: derived `executing`, or an
+  open spec with a `pr` record or `reviewed` waiting for its merge. **Concluído** — archived
+  `done`, newest first, the last 30 days by default with a "ver todas" toggle; an abandoned spec is
+  not on the board.
+- **Every card carries its stage as a badge** (capturada, em desenvolvimento, pronta, aprovada, em
+  execução, aguardando conclusão, PR aberto, bloqueada), and a Concluído card its delivery
+  (`delivery`): "em develop" before the promote stamps `released`, "em produção" after it, "release
+  X.Y.Z" once `/release` wrote `released.version`.
+- **"Precisa de você" is a badge, never a column**: a card with `needsYou` (a pending approval, a
+  blocked task, an open member of a "decidir com o humano" epic, a PR waiting for its merge). The
+  header counts them and the counter is the one-click filter (`aria-pressed`); it carries no WIP
+  limit and turns no colour. Beside it, the specs concluded in the last 7 days and the lead time
+  p85 to production, or "histórico insuficiente".
+- **Cards never drag between columns**: the column is derived, so reorder is the ranking view's
+  job, with buttons as the keyboard alternative and one commit per reorder.
+
+The six groupings, the facets and the twelve saved views that spec 2130 documented here were never
+built in `ui.js`; this section replaces them rather than describing a board the page does not draw.
 
 The detail is one builder used by both the drawer (`<dialog>`, focus returned to the opener) and
 the full page. It shows the nine definition sections in order, the markdown subset below, a

@@ -233,9 +233,7 @@ SCOPE = {"team": {"type": "string", "description": "only the specs of this team 
                                                     "or @me)"},
          "assignee": {"type": "string", "description": "only the specs assigned to this person "
                                                        "(id, handle or @me)"}}
-PLAN = {"iteration": {"type": "string", "description": "only the specs committed to this iteration "
-                                                   "id (@current: any current iteration)"},
-        "milestone": {"type": "string", "description": "only the specs that deliver this "
+PLAN = {"milestone": {"type": "string", "description": "only the specs that deliver this "
                                                        "milestone id"}}
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},
@@ -255,7 +253,7 @@ SECTIONS = {"type": "array", "minItems": 1, "maxItems": MAX_SECTIONS,
 TOOLS: dict[str, tuple] = {
     "specs_list": (
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
-        "`team`, `area`, `owner`, `assignee` narrow it to a scope, `iteration`, `milestone` to a "
+        "`team`, `area`, `owner`, `assignee` narrow it to a scope, `milestone` to a "
         "plan, and add both to each row.",
         _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE, **SCOPE, **PLAN,
                  **CONTRACT}),

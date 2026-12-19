@@ -101,10 +101,10 @@
         "why": "the proof that conclude's step 6 sweep ran (spec 663): an autonomous conclude once left three automation defects as loose Discoveries and archived the spec, and nothing could see it. captured is the comma-separated ids of the specs the sweep created, or none; declined is how many candidates it turned down, each with its reason on a `declined:` line of ## Discoveries. `promote --to archive --outcome done` refuses `sp-unswept` (not waived by --force) a spec approved by orchestrator-forced on or after 2026-11-30 that carries no swept; an empty sweep is `captured=none`, `declined=0`."
       },
       "released": {
-        "fields": ["date"],
+        "fields": ["date", "version"],
         "writtenBy": "git:promote",
         "writeOnce": false,
-        "why": "the day the spec reached production, which is the release branch (spec 2594): `/quenching-git promote` stamps it on every spec the promote PR carried, once the PR merged. `cq specs flow` reads it for the lead time from capture to production and for the specs done in the integration branch and still awaiting the promote; nothing derived from it is stored."
+        "why": "the day the spec reached production, which is the release branch (spec 2594): `/quenching-git promote` stamps it on every spec the promote PR carried, once the PR merged. `cq specs flow` reads it for the lead time from capture to production and for the specs done in the integration branch and still awaiting the promote; nothing derived from it is stored. `version` is the release that carried it (spec 2613): `cq specs release <X.Y.Z>`, after the tag, writes it into every `released` that names none, idempotently and never over a version already written; the portal's delivery badge reads it. A target without `/release` keeps `released` without `version`."
       },
       "costOfDelay": {
         "fields": ["business", "time", "risk", "size", "date"],

@@ -142,6 +142,8 @@ class Handlers(PortalCase):
         self.assertEqual(stuck["stage"], "blocked")
         self.assertIn("blocked", body["stages"])
         self.assertNotIn("blocked", [r["stage"] for r in body["specs"] if r["title"] != "Stuck"])
+        # On the three-column board a blocked spec stays in its column and asks for the human.
+        self.assertEqual((stuck["column"], stuck["needsYou"]), ("andamento", True))
 
     def test_detail_carries_sections_tasks_and_records(self):
         status, body = self.get("/api/specs/1")
@@ -299,7 +301,10 @@ date: 2026-01-01
         self.assertIn("needs a call", body["blocked"][0]["reasons"][0]["reason"])
         self.assertEqual(body["count"], len({str(m["id"]) for m in body["epicMembers"] if m["id"]}
                                             | {str(b["id"]) for b in body["blocked"]}
-                                            | {str(a["id"]) for a in body["awaitingApproval"]}))
+                                            | {str(a["id"]) for a in body["awaitingApproval"]}
+                                            | {str(a["id"]) for a in body["awaitingMerge"]}))
+        needs = {r["id"] for r in self.get("/api/specs")[1]["specs"] if r["needsYou"]}
+        self.assertIn(mid, needs)  # the open member of the epic, as the Decidir view lists it
 
     def test_human_ignores_plain_specs_and_archived_epics_titled_like_the_mark(self):
         plain = """---
@@ -573,6 +578,93 @@ workItemType: epic
                 status, body = self.post(route, data)
                 self.assertEqual((status, body["ok"], body["code"]), (409, False,
                                                                        "sp-gh-stale-write"))
+
+
+READY_FULL = "---\ntitle: {title}\ndate: 2026-01-01\n{extra}---\n\n" + "".join(
+    f"## {h}\n\nWritten.\n\n" for h in ("Problem", "Proposal", "Out of Scope", "Impact",
+                                         "Validation", "Design", "Alternatives Considered",
+                                         "Open Decisions", "Risks")) + "## Tasks\n\n- [ ] 1. first\n"
+DAY = "2026-06-30"
+
+
+class Board(PortalCase):
+    """The three-column board: the column, `needsYou`, the delivery badge and the header."""
+
+    def spec(self, title, extra="", phase="plans", text=None):
+        self.backend.create_spec(phase, text or READY_FULL.format(title=title, extra=extra))
+
+    def rows(self):
+        with mock.patch("quenching.specs.iterations.today", return_value=DAY):
+            body = self.get("/api/specs?refresh=1")[1]
+        return {r["title"]: r for r in body["specs"]}, body
+
+    def test_the_config_and_the_list_name_the_three_columns(self):
+        self.assertEqual(self.get("/api/config")[1]["columns"], ["backlog", "andamento", "concluido"])
+        _, body = self.rows()
+        self.assertEqual(body["columns"], ["backlog", "andamento", "concluido"])
+        self.assertIn("blocked", body["stages"])  # the Gantt and the pills still read the stages
+
+    def test_each_spec_lands_in_its_column(self):
+        self.spec("Approved", "approved: {by: human, date: 2026-01-02}\n")
+        self.spec("Reviewed", "reviewed: {date: 2026-01-03}\n")
+        self.spec("Opened", "pr: {url: https://x/pull/1, date: 2026-01-03}\n")
+        self.spec("Done", "outcome: done\n", phase="archive")
+        self.spec("Dropped", "outcome: abandoned\n", phase="archive")
+        rows, _ = self.rows()
+        self.assertEqual(rows["Approved"]["derivedStage"], "approved")
+        self.assertEqual({t: r["column"] for t, r in rows.items()},
+                         {"Alpha": "andamento", "Beta": "andamento", "Gamma": "andamento",
+                          "Approved": "backlog", "Reviewed": "andamento", "Opened": "andamento",
+                          "Done": "concluido", "Dropped": None})
+        self.assertEqual(rows["Alpha"]["derivedStage"], "executing")
+
+    def test_needs_you_marks_a_pending_approval_and_a_pr_waiting_for_the_merge(self):
+        self.spec("Ready")
+        self.spec("Approved", "approved: {by: human, date: 2026-01-02}\n")
+        self.spec("Opened", "pr: {url: https://x/pull/1, date: 2026-01-03}\n")
+        self.spec("Reviewed", "reviewed: {date: 2026-01-03}\n")
+        rows, _ = self.rows()
+        self.assertEqual(rows["Ready"]["derivedStage"], "ready")
+        self.assertEqual({t: r["needsYou"] for t, r in rows.items()},
+                         {"Alpha": False, "Beta": False, "Gamma": False, "Ready": True,
+                          "Approved": False, "Opened": True, "Reviewed": True})
+        human = self.get("/api/human")[1]
+        self.assertEqual(sorted(a["title"] for a in human["awaitingMerge"]), ["Opened", "Reviewed"])
+        self.assertEqual(human["count"], 3)
+
+    def test_a_concluded_spec_carries_where_it_was_delivered(self):
+        self.spec("Dev", "outcome: done\n", phase="archive")
+        self.spec("Prod", "outcome: done\nreleased: {date: 2026-06-20}\n", phase="archive")
+        self.spec("Rel", "outcome: done\nreleased: {date: 2026-06-20, version: 8.5.0}\n",
+                  phase="archive")
+        rows, _ = self.rows()
+        self.assertEqual([(rows[t]["delivery"], rows[t].get("releaseVersion"))
+                          for t in ("Dev", "Prod", "Rel")],
+                         [("develop", None), ("production", None), ("release", "8.5.0")])
+        self.assertNotIn("delivery", rows["Alpha"])
+
+    def test_the_header_counts_seven_days_and_the_column_opens_on_thirty(self):
+        for title, day in (("Fresh", "2026-06-28"), ("Week", "2026-06-24"),
+                           ("Month", "2026-06-01"), ("Old", "2026-05-31")):
+            self.spec(title, f"outcome: done\nreviewed: {{date: {day}}}\n", phase="archive")
+        rows, body = self.rows()
+        board = body["board"]
+        self.assertEqual((board["concludedSince"], board["concludedRecent"], board["recentDays"]),
+                         ("2026-06-01", 2, 7))
+        shown = sorted(t for t, r in rows.items()
+                       if r["column"] == "concluido" and r["concludedOn"] >= board["concludedSince"])
+        self.assertEqual(shown, ["Fresh", "Month", "Week"])
+        self.assertEqual(rows["Old"]["concludedOn"], "2026-05-31")
+
+    def test_the_lead_time_is_a_number_only_with_enough_releases(self):
+        self.spec("One", "outcome: done\nreviewed: {date: 2026-06-10}\nreleased: {date: 2026-06-20}\n",
+                  phase="archive")
+        self.assertEqual(self.rows()[1]["board"]["leadTimeP85"], "insufficient-history")
+        for n in range(9):
+            self.spec(f"R{n}", f"outcome: done\nreviewed: {{date: 2026-06-10}}\n"
+                               f"released: {{date: 2026-06-{11 + n}}}\n", phase="archive")
+        # captured 2026-01-01: the lead times are 161..170 days, the p85 of ten is the ninth.
+        self.assertEqual(self.rows()[1]["board"]["leadTimeP85"], 169)
 
 
 class Security(PortalCase):

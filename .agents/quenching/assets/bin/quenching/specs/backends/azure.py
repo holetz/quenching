@@ -24,7 +24,6 @@ from quenching.specs.backends.hybrid import (hybrid_project, hybrid_split, hybri
 from quenching.specs import store
 from quenching.specs.config import (AZ_DEFAULT_DISCOVERY_TAG, announce_unproved, load_config,
                                     resolve_work_item_type)
-from quenching.specs.iterations import azure_iteration_paths, native_iteration_path
 from quenching.specs.parse.deps import deps_of
 from quenching.specs.parse.records import record_of
 from quenching.specs.parse import (FIELD_KEYS, PHASES, board_state_of,
@@ -808,12 +807,8 @@ class AzureBoardsBackend(SpecBackend):
                 repository: str | None = None,
                 column_map: dict[str, str] | None = None,
                 tag_catalog: dict[str, str] | None = None,
-                types: dict[str, dict] | None = None,
-                iterations: dict[str, str] | None = None) -> None:
+                types: dict[str, dict] | None = None) -> None:
         self.org = org
-        # `{iteration id: iteration path}` of `specs.iterations[].handles.azure` (spec 753): a
-        # spec's `iteration:` that maps here wins over the static `iteration_path` on write.
-        self.iterations = iterations or {}
         self.project = project
         self.states = states
         self.cwd = cwd
@@ -1254,14 +1249,10 @@ class AzureBoardsBackend(SpecBackend):
                    "System.Description": hybrid_wrap(chunks[0][0], fmt="div")}
         if self.area_path:
             desired["System.AreaPath"] = self.area_path
-        iteration_path = native_iteration_path(fresh["frontmatter"], self.iterations) \
-            or self.iteration_path
-        if not iteration_path and native_iteration_path(info["frontmatter"], self.iterations):
-            # The spec left its iteration and no placement names another: the field cannot be
-            # empty, and the project's root is where an item with no iteration sits.
-            iteration_path = self.project
-        if iteration_path:
-            desired["System.IterationPath"] = iteration_path
+        # The static `azurePlacement.iterationPath` alone: the per-iteration mirror left with the
+        # iterations (spec 2613), so a leftover `iteration:` maps to nothing.
+        if self.iteration_path:
+            desired["System.IterationPath"] = self.iteration_path
         # CARRIED FORWARD, not read off `fresh` alone: `strip_frontmatter_keys` means an
         # ORDINARY write — a section edit, a ticked task — hands this method text that never
         # mentions `tags`/`assignee`/`start`/`target` at all, because they were never in the
@@ -1780,5 +1771,4 @@ def open_azure_backend(root: str) -> tuple[SpecBackend | None, dict]:
                               repository=placement.get("repository"),
                               column_map=cfg["azureColumns"],
                               tag_catalog=cfg["tagCatalog"],
-                              types=cfg["workItemTypes"],
-                              iterations=azure_iteration_paths(cfg["iterations"])), {}
+                              types=cfg["workItemTypes"]), {}

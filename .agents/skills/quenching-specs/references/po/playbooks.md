@@ -48,7 +48,7 @@ shown before anything is written:
 | `specs_write(verb="record", spec=…, name="costOfDelay", fields={…})` | `business`, `time`, `risk` on `1 2 3 5 8 13 20`, `size` on `xs`..`xl` | `prioritize` |
 | `specs_write(verb="team", …)`, `area`, `owner` | who answers for the spec | `scope` |
 | `specs_write(verb="assignees", spec=…, value=…)` | who works on it | `assign` |
-| `specs_write(verb="iteration", spec=…, value=…)`, `milestone` | where it is planned | `plan` |
+| `specs_write(verb="milestone", spec=…, value=…)` | the delivery date it serves | `plan` |
 | `specs_write(verb="link_add", epic=…, spec=…, after=…, group=…)` | a member of an epic or track | — (the flow only: outside the chat's tool contract) |
 | `specs_write(verb="discover", spec=…, text=…)` | a finding parked on the spec | — |
 
@@ -148,13 +148,16 @@ For "preparing specs, epics and tracks per team and per person without a PO":
 - **Scope.** Each row proposes `team`, `area`, `owner` and `assignees` from the directory
   (`specs_read(verb="people")`, `specs_read(verb="teams")`, `specs_read(verb="areas")`); a person
   is a directory id, never a name typed by the agent.
-- **Iteration planning against capacity.** `specs_read(verb="iterations", state="current",
-  team=<team>)` gives the sprint; `specs_read(verb="capacity", iteration=<id>)` gives `verdict`
-  (`fits`, `tight`, `over`), `probabilityFits` and `sizeVerdict`; the candidates are the top of
-  `rank` for that team. Propose `iteration` rows until the verdict would leave `fits`, and stop
-  there; a `teamMismatch` on a write payload is said to the human.
+- **The next items of the ranking, made ready.** The work flows continuously (spec 2613; the
+  iterations left quenching): `specs_read(verb="rank", team=<team>)` gives the front in order, and
+  the candidates are its top open items still short of building — captured, in development or
+  ready without the go. For each, propose what would let it start: the scope rows above, a split,
+  a due from `specs_read(verb="forecast")`, and the next step that is another flow's
+  (`/quenching-specs develop <id>` for the body and the go). Stop at the first items the team can
+  take; the ranking itself stays `/quenching-specs triage`'s.
 - **Load per person.** `specs_read(verb="list", assignee=<person>, phase="plans")` per member, set
-  against the team's capacity, shows who is overloaded; propose moving `assignees`, never hours.
+  against the team's recent throughput (`specs_read(verb="flow", team=<team>)`), shows who is
+  overloaded; propose moving `assignees`, never hours.
 
 ## Cadence review
 
@@ -174,8 +177,7 @@ The weekly briefing, for a team (`team=<id>`) or the person asking (`person="@me
    hours.
 3. **What is aging** — `specs_read(verb="flow")` aging rows with `flag` `over-sle` or `near-sle`,
    each with `ageDays` against `sleDays`.
-4. **What is at risk** — the dues not on track, the expedite count against its limit, the current
-   iterations whose capacity verdict is `tight` or `over`.
+4. **What is at risk** — the dues not on track and the expedite count against its limit.
 5. **What to decide** — one proposal table built from 1–4 under §The proposal, and the next steps
    that are other flows' (`/quenching-specs triage`, `/quenching-specs develop <id>`).
 
@@ -194,7 +196,7 @@ When the agent answers a person in a chat (the management interface, or a human 
 - **Stay inside the budget.** Quote fields, not payloads; a list longer than five lines is
   summarised with its count and the top rows.
 - **Cite spec ids** on every spec mentioned.
-- **Turn an intent into a proposal.** "Put #812 in this sprint" becomes one row of §The proposal
+- **Turn an intent into a proposal.** "Get #812 ready to build next" becomes one row of §The proposal
   with its evidence, shown and waiting — never a write in the same turn.
 - **With a human PO**, the proposals go to that PO's decision: the agent says whose call each row
   is (the role it needs) and does not lobby past a rejection.
@@ -216,5 +218,6 @@ The research artifact of epic 749 (`pesquisa-agente-po.md`) grounds each rule:
 - Assisted grooming detects duplicates (arXiv 2507.10753) and AI-assisted story splitting works
   when a human filters the irrelevant (arXiv 2605.07320): hence duplicates as `discover` lines and
   splits shown before any capture.
-- Sprint planning by capacity is where Jira Rovo and Linear stop; proposing `iteration` rows
-  against `capacity` is the gap this agent fills.
+- When agents build, a spec goes from approved to done in about a day (the cycle `flow` measures),
+  so the wait sits on the human gates, not on a cadence: preparing the next items of a continuously
+  ranked backlog, with the go and the decisions they need, is the gap this agent fills.
