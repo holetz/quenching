@@ -421,6 +421,158 @@ def plan_opencode_cleanup() -> list[dict]:
     return out
 
 
+# ---- access to the slots and the sibling stores ---------------------------------------------
+# The family names this machine's checkout, so its grants live in this user's files and never in
+# a versioned one. `family_patterns` and `family_rules` are copies of `access.patterns` and
+# `access.family_rules`; a conformance test ties them together.
+
+FILE_TOOLS = ("Read", "Edit", "Write")
+
+
+def primary_checkout() -> str | None:
+    """The primary checkout of this repository, from the git common dir (a slot resolves to it)."""
+    common = _run(["git", "-C", str(REPO), "rev-parse", "--path-format=absolute", "--git-common-dir"])
+    if not common:
+        return None
+    common = os.path.normpath(common)
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def family_patterns(primary: str, home_dir: str | None) -> list[str]:
+    """The slots (`<parent>/<repo>-slot-*`) and the store (`<primary>.*`), `~/` under the home."""
+    path = os.path.abspath(primary).replace(os.sep, "/")
+    parent, name = path.rsplit("/", 1)
+    found = [f"{parent}/{name}-slot-*", f"{path}.*"]
+    if home_dir:
+        home_dir = os.path.normpath(home_dir).replace(os.sep, "/").rstrip("/")
+        found = ["~" + item[len(home_dir):] if item.startswith(home_dir + "/") else item
+                 for item in found]
+    return found
+
+
+def family_rules(primary: str, home_dir: str | None) -> list[str]:
+    """The Claude Code `Read/Edit/Write` rules for the family: `~/` stays, absolute takes `//`."""
+    return [f"{tool}({pattern if pattern.startswith('~/') else '//' + pattern.lstrip('/')}/**)"
+            for pattern in family_patterns(primary, home_dir) for tool in FILE_TOOLS]
+
+
+def _no_family(item: str) -> list[dict]:
+    return [action(item, "n/a", f"{REPO} is not a git checkout: no slot or store to grant")]
+
+
+def _write_new(path: Path, document) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_document(path, document)
+
+
+def plan_claude_access() -> list[dict]:
+    """The family's `permissions.allow` rules in the user's Claude Code settings."""
+    primary = primary_checkout()
+    if primary is None:
+        return _no_family("claude-access")
+    wanted = family_rules(primary, str(home()))
+    target = claude_dir() / "settings.json"
+    document, strict, error = read_document(target) if target.is_file() else ({}, True, None)
+    snippet = 'add to its "permissions"."allow" list:  ' + ", ".join(json.dumps(r) for r in wanted)
+    if error or not isinstance(document, dict):
+        return [action("claude-access", "manual", f"{target} could not be read ({error})",
+                       snippet=snippet)]
+    permissions = document.get("permissions", {})
+    allow = permissions.get("allow", []) if isinstance(permissions, dict) else None
+    if not isinstance(allow, list):
+        return [action("claude-access", "manual", f"{target} has a `permissions.allow` that is not "
+                       "a list, so it is not rewritten", snippet=snippet)]
+    missing = [rule for rule in wanted if rule not in allow]
+    if not missing:
+        return [action("claude-access", "ok", f"{target} allows the slots and the stores")]
+    if not strict:
+        return [action("claude-access", "manual", f"{target} carries comments, so it is not rewritten",
+                       snippet=snippet)]
+
+    def apply() -> None:
+        doc = read_document(target)[0] if target.is_file() else {}
+        rules = doc.setdefault("permissions", {}).setdefault("allow", [])
+        rules.extend(rule for rule in wanted if rule not in rules)
+        _write_new(target, doc)
+    return [action("claude-access", "todo", f"allow the slots and the stores in {target}: "
+                   + ", ".join(missing), [target], apply)]
+
+
+def _opencode_allowed(document: dict) -> list[str]:
+    """The `external_directory` resources a config allows, V1 object and V2 rule list alike."""
+    found = []
+    permission = document.get("permission")
+    directories = permission.get("external_directory") if isinstance(permission, dict) else None
+    if isinstance(directories, dict):
+        found += [key for key, value in directories.items() if value == "allow"]
+    rules = document.get("permissions")
+    if isinstance(rules, list):
+        found += [rule.get("resource") for rule in rules if isinstance(rule, dict)
+                  and rule.get("action") == "external_directory" and rule.get("effect") == "allow"]
+    return found
+
+
+def _allow_directories(document: dict, patterns: list[str]) -> None:
+    """Add the patterns in the form the file already uses: the V2 `permissions` rule list when it
+    has one, else the V1 `permission.external_directory` object (OpenCode reads both)."""
+    rules = document.get("permissions")
+    if isinstance(rules, list):
+        rules.extend({"action": "external_directory", "resource": pattern, "effect": "allow"}
+                     for pattern in patterns)
+        return
+    directories = document.setdefault("permission", {}).setdefault("external_directory", {})
+    for pattern in patterns:
+        directories[pattern] = "allow"
+
+
+def _extendable(document: dict) -> bool:
+    """`_allow_directories` can extend this config without guessing at a shape it does not know."""
+    if "permissions" in document:
+        return isinstance(document["permissions"], list)
+    permission = document.get("permission")
+    if permission is None:
+        return True
+    return isinstance(permission, dict) and isinstance(permission.get("external_directory", {}), dict)
+
+
+def plan_opencode_access() -> list[dict]:
+    """The family's `external_directory` allows in the user's global OpenCode config."""
+    primary = primary_checkout()
+    if primary is None:
+        return _no_family("opencode-access")
+    wanted = family_patterns(primary, str(home()))
+    existing = opencode_files()
+    held: list[str] = []
+    for path in existing:
+        document = read_document(path)[0]
+        if isinstance(document, dict):
+            held += _opencode_allowed(document)
+    missing = [pattern for pattern in wanted if pattern not in held]
+    target = existing[0] if existing else Path(
+        os.environ.get("XDG_CONFIG_HOME") or str(home() / ".config")) / "opencode" / "opencode.json"
+    if not missing:
+        return [action("opencode-access", "ok", f"{target} allows the slots and the stores")]
+    document, strict, error = read_document(target) if target.is_file() else ({}, True, None)
+    snippet = 'add to its "permissions" list:  ' + ", ".join(json.dumps(
+        {"action": "external_directory", "resource": p, "effect": "allow"}) for p in missing)
+    if error or not isinstance(document, dict):
+        return [action("opencode-access", "manual", f"{target} could not be read ({error})",
+                       snippet=snippet)]
+    if not _extendable(document):
+        return [action("opencode-access", "manual", f"{target} holds a permission shape this script "
+                       "does not extend, so it is not rewritten", snippet=snippet)]
+    if not strict:
+        return [action("opencode-access", "manual", f"{target} carries comments, so it is not rewritten",
+                       snippet=snippet)]
+
+    def apply() -> None:
+        doc = read_document(target)[0] if target.is_file() else {}
+        _allow_directories(doc, [p for p in missing if p not in _opencode_allowed(doc)])
+        _write_new(target, doc)
+    return [action("opencode-access", "todo", f"allow the slots and the stores in {target}: "
+                   + ", ".join(missing), [target], apply)]
+
+
 # ---- Claude Code ----------------------------------------------------------------------------
 
 def claude_dir() -> Path:
@@ -576,9 +728,9 @@ def build_plan(backup: Path, cleanup: bool = False) -> list[dict]:
     harnesses = CONFIG.get("harnesses", [])
     out = plan_launcher(backup)
     if "claude" in harnesses:
-        out += plan_python()
+        out += plan_python() + plan_claude_access()
     if "opencode" in harnesses:
-        out += plan_opencode_depth()
+        out += plan_opencode_depth() + plan_opencode_access()
         if cleanup:
             out += plan_opencode_cleanup()
     if "claude" in harnesses and cleanup:
