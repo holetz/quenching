@@ -1395,10 +1395,7 @@
   "opencodeConfig": {
     "subagentDepth": null,
     "denyTools": [],
-    "externalDirectory": [
-      "~/Projetos/quenching-slot-*",
-      "~/Projetos/quenching.*"
-    ],
+    "externalDirectory": [],
     "bash": [
       ".agents/quenching/bin/cq",
       ".agents/quenching/bin/cq *",

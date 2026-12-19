@@ -617,9 +617,10 @@ and never cuts a second one.
 **Each harness gets what an orchestrated run needs.** Claude Code (and Copilot through the same
 file) gets `quenching` in `enabledMcpjsonServers`, so the registered server starts in a trusted
 folder without a prompt. OpenCode gets `experimental.subagent_depth: 4` in `opencode.json` for the
-conductor → orchestrator → runner → child chain, and `permission.external_directory` allows for the
-slots (`<repo>-slot-*`) and the sibling store (`<repo>.*`) only, so a worktree build never stops on
-an `ask`. A global OpenCode `experimental` block with other keys keeps the depth out, because a
+conductor → orchestrator → runner → child chain. The allows for the slots (`<repo>-slot-*`) and the
+sibling store (`<repo>.*`) name the machine's own checkout, so the per-user bootstrap writes them
+into the user's Claude Code settings and global OpenCode config, never into a versioned file, and a
+worktree build never stops on an `ask`. A global OpenCode `experimental` block with other keys keeps the depth out, because a
 project block would hide them; the deploy warns with the line to add by hand
 ([deploy-mode.md](../docs/standards/architecture/deploy-mode.md)). No `WorktreeCreate` hook is
 written: the slot is the flow's to take.

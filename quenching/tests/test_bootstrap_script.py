@@ -417,6 +417,97 @@ class ThePythonItem(unittest.TestCase):
             self.assertIn("does not read QUENCHING_PYTHON", item["detail"])
 
 
+@unittest.skipUnless(POSIX, "the `#!/bin/sh` stand-ins")
+class TheAccessItems(unittest.TestCase):
+    """The slot and store grants name this machine's checkout, so the bootstrap writes them into
+    the user's Claude Code settings and global OpenCode config, never into a versioned file."""
+
+    def machine(self, harnesses):
+        machine = Machine(harnesses)
+        self.addCleanup(machine.close)
+        subprocess.run(["git", "init", "-q", str(machine.repo)], check=True, capture_output=True)
+        primary = os.path.realpath(machine.repo).replace(os.sep, "/")
+        self.patterns = [f"{primary}-slot-*", f"{primary}.*"]
+        self.rules = [f"{tool}(//{pattern.lstrip('/')}/**)" for pattern in self.patterns
+                      for tool in ("Read", "Edit", "Write")]
+        return machine
+
+    def test_claude_rules_land_in_the_user_settings_and_a_second_run_writes_nothing(self):
+        machine = self.machine(["claude"])
+        settings = machine.home / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"permissions": {"allow": ["Bash(mine:*)"]}}), encoding="utf-8")
+        self.assertIn("todo   claude-access", machine.run("--check").stdout)
+        done = machine.run("--write")
+        self.assertIn("done   claude-access", done.stdout, done.stdout + done.stderr)
+        self.assertEqual(["Bash(mine:*)", *self.rules],
+                         json.loads(settings.read_text(encoding="utf-8"))["permissions"]["allow"])
+        self.assertTrue(list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*settings.json")))
+        again = machine.run("--check")
+        self.assertIn("ok     claude-access", again.stdout)
+        self.assertFalse((machine.repo / ".claude").exists())
+
+    def test_a_v2_global_opencode_config_gets_rules_in_its_list(self):
+        machine = self.machine(["opencode"])
+        config = machine.home / ".config" / "opencode" / "opencode.json"
+        config.parent.mkdir(parents=True)
+        mine = {"action": "*", "resource": "*", "effect": "ask"}
+        config.write_text(json.dumps({"permissions": [mine]}), encoding="utf-8")
+        done = machine.run("--write")
+        self.assertIn("done   opencode-access", done.stdout, done.stdout + done.stderr)
+        rules = json.loads(config.read_text(encoding="utf-8"))["permissions"]
+        self.assertEqual([mine, *({"action": "external_directory", "resource": p, "effect": "allow"}
+                                  for p in self.patterns)], rules)
+        self.assertIn("ok     opencode-access", machine.run("--check").stdout)
+
+    def test_no_global_opencode_config_gets_the_v1_object(self):
+        machine = self.machine(["opencode"])
+        done = machine.run("--write")
+        self.assertIn("done   opencode-access", done.stdout, done.stdout + done.stderr)
+        config = machine.home / ".config" / "opencode" / "opencode.json"
+        document = json.loads(config.read_text(encoding="utf-8"))
+        self.assertEqual({p: "allow" for p in self.patterns},
+                         document["permission"]["external_directory"])
+
+    def test_a_config_with_comments_is_manual_and_untouched(self):
+        machine = self.machine(["opencode", "claude"])
+        config = machine.home / ".config" / "opencode" / "opencode.jsonc"
+        settings = machine.home / ".claude" / "settings.json"
+        for path in (config, settings):
+            path.parent.mkdir(parents=True)
+            path.write_text('{\n  // mine\n  "theme": "dark"\n}\n', encoding="utf-8")
+        done = machine.run("--write")
+        for item in ("opencode-access", "claude-access"):
+            self.assertIn(f"manual {item}", done.stdout)
+        self.assertIn('"external_directory"', done.stdout)
+        for path in (config, settings):
+            self.assertEqual('{\n  // mine\n  "theme": "dark"\n}\n', path.read_text(encoding="utf-8"))
+
+    def test_outside_git_there_is_nothing_to_grant(self):
+        machine = Machine(["claude", "opencode"])
+        self.addCleanup(machine.close)
+        done = machine.run("--check")
+        self.assertIn("n/a    claude-access", done.stdout)
+        self.assertIn("n/a    opencode-access", done.stdout)
+
+
+class TheFamilyCopy(unittest.TestCase):
+    """The script runs alone, so it carries its own copy of the family derivation."""
+
+    def test_the_copy_matches_the_access_module(self):
+        from quenching.common import access
+        namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}
+        text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
+        exec(compile(text, str(TEMPLATE), "exec"), namespace)
+        for primary, home in (("/home/u/src/proj", "/home/u"), ("/srv/proj", "/home/u"),
+                              ("/home/u/proj", "/home/u/")):
+            with self.subTest(primary=primary, home=home):
+                self.assertEqual(access.patterns(primary, home),
+                                 namespace["family_patterns"](primary, home))
+                self.assertEqual(access.family_rules(primary, home),
+                                 namespace["family_rules"](primary, home))
+
+
 class ThePathHelper(unittest.TestCase):
     def load(self):
         namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}

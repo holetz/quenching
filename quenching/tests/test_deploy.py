@@ -1215,20 +1215,16 @@ class Deploy(unittest.TestCase):
             self.assertFalse((self.target / rel).exists(), rel)
         self.assertTrue(any("MCP" in w for w in payload["warnings"]))
 
-    def test_opencode_gets_the_depth_and_the_sibling_allows(self):
+    def test_opencode_gets_the_depth_and_the_cq_rules_but_no_sibling_path(self):
         code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
         self.assertEqual(0, code, payload)
         opencode = json.loads((self.target / "opencode.json").read_text())
         self.assertEqual(4, opencode["experimental"]["subagent_depth"])
-        primary = os.path.realpath(self.target).replace(os.sep, "/")
-        home = os.path.expanduser("~").replace(os.sep, "/")
-        wanted = [f"{os.path.dirname(primary)}/{os.path.basename(primary)}-slot-*", f"{primary}.*"]
-        wanted = ["~" + p[len(home):] if p.startswith(home + "/") else p for p in wanted]
-        self.assertEqual({p: "allow" for p in wanted}, opencode["permission"]["external_directory"])
+        self.assertNotIn("external_directory", opencode["permission"])
         self.assertEqual({p: "allow" for p in access.OPENCODE_BASH},
                          opencode["permission"]["bash"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
-        self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": wanted,
+        self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": [],
                           "bash": list(access.OPENCODE_BASH)}, manifest["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
@@ -1246,10 +1242,9 @@ class Deploy(unittest.TestCase):
         self.assertEqual(block, json.loads(manifest_path.read_text())["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
-    def test_check_keeps_the_patterns_another_machine_recorded(self):
-        self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
-                                            "--write")[0])
-        other = ["~/elsewhere/repo-slot-*", "~/elsewhere/repo.*"]
+    def _record_foreign_patterns(self, other):
+        """A checkout an earlier deploy wrote on another machine: its patterns in the file and
+        in the manifest."""
         manifest_path = self.target / ".agents/.quenching-deploy.json"
         manifest = json.loads(manifest_path.read_text())
         manifest["opencodeConfig"]["externalDirectory"] = other
@@ -1258,25 +1253,40 @@ class Deploy(unittest.TestCase):
         opencode["permission"]["external_directory"] = {p: "allow" for p in other}
         (self.target / "opencode.json").write_text(json.dumps(opencode, indent=2) + "\n",
                                                    encoding="utf-8")
-        self.assertEqual([], self.run_deploy("--check")[1]["changes"])
+        return manifest_path
+
+    def test_a_recorded_sibling_pattern_is_drift_and_a_write_strips_it(self):
+        self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
+                                            "--write")[0])
+        manifest_path = self._record_foreign_patterns(
+            ["~/elsewhere/repo-slot-*", "~/elsewhere/repo.*"])
+        self.assertIn("opencode.json",
+                      {c["path"] for c in self.run_deploy("--check")[1]["changes"]})
         self.assertEqual(0, self.run_deploy("--write")[0])
         rewritten = json.loads((self.target / "opencode.json").read_text())
-        self.assertEqual({p: "allow" for p in other}, rewritten["permission"]["external_directory"])
+        self.assertNotIn("external_directory", rewritten["permission"])
+        self.assertEqual(4, rewritten["experimental"]["subagent_depth"])
+        self.assertEqual([], json.loads(manifest_path.read_text())["opencodeConfig"]
+                         ["externalDirectory"])
+        self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
-    def test_write_keeps_what_the_checkout_already_declares(self):
-        # A checkout carrying another machine's patterns and a depth this machine's global config
-        # would hide: a write must leave `opencode.json` and the manifest block as they are.
+    def test_a_user_sibling_pattern_the_manifest_does_not_record_stays(self):
         self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
                                             "--write")[0])
-        other = ["~/elsewhere/repo-slot-*", "~/elsewhere/repo.*"]
-        manifest_path = self.target / ".agents/.quenching-deploy.json"
-        manifest = json.loads(manifest_path.read_text())
-        manifest["opencodeConfig"]["externalDirectory"] = other
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         opencode = json.loads((self.target / "opencode.json").read_text())
-        opencode["permission"]["external_directory"] = {p: "allow" for p in other}
+        opencode["permission"]["external_directory"] = {"~/mine/*": "allow"}
         (self.target / "opencode.json").write_text(json.dumps(opencode, indent=2) + "\n",
                                                    encoding="utf-8")
+        self.assertEqual(0, self.run_deploy("--write")[0])
+        kept = json.loads((self.target / "opencode.json").read_text())
+        self.assertEqual({"~/mine/*": "allow"}, kept["permission"]["external_directory"])
+
+    def test_write_keeps_the_depth_the_checkout_already_declares(self):
+        # A checkout carrying a depth this machine's global config would hide: a write must leave
+        # `opencode.json` and the manifest block as they are.
+        self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
+                                            "--write")[0])
+        manifest_path = self.target / ".agents/.quenching-deploy.json"
         (self.xdg / "opencode").mkdir()
         (self.xdg / "opencode" / "opencode.jsonc").write_text(
             '{"experimental": {"todo": true}}\n', encoding="utf-8")
@@ -1287,38 +1297,27 @@ class Deploy(unittest.TestCase):
         self.assertEqual(block, json.loads(manifest_path.read_text())["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
-    def test_write_derives_again_when_the_file_lost_a_recorded_value(self):
-        self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
-                                            "--write")[0])
-        manifest_path = self.target / ".agents/.quenching-deploy.json"
-        manifest = json.loads(manifest_path.read_text())
-        manifest["opencodeConfig"]["externalDirectory"] = ["~/elsewhere/repo.*"]
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        self.assertEqual(0, self.run_deploy("--write")[0])
-        derived = json.loads((self.target / "opencode.json").read_text())
-        self.assertNotIn("~/elsewhere/repo.*", derived["permission"]["external_directory"])
-        self.assertEqual(4, derived["experimental"]["subagent_depth"])
-
-    def test_write_keeps_the_claude_permission_rules_the_checkout_declares(self):
+    def test_the_claude_path_rules_an_earlier_deploy_recorded_leave(self):
         self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "claude",
                                             "--write")[0])
         manifest_path = self.target / ".agents/.quenching-deploy.json"
         settings_path = self.target / ".claude/settings.json"
         manifest = json.loads(manifest_path.read_text())
-        recorded = manifest["claudeSettings"]["permissions"]
-        self.assertTrue(recorded)
-        elsewhere = [rule.replace("quenching", "elsewhere") for rule in recorded]
-        manifest["claudeSettings"]["permissions"] = elsewhere
+        self.assertEqual(sorted(access.CLAUDE_BASH), manifest["claudeSettings"]["permissions"])
+        foreign = ["Read(~/elsewhere/repo-slot-*/**)", "Write(~/elsewhere/repo.*/**)"]
+        manifest["claudeSettings"]["permissions"] += foreign
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         settings = json.loads(settings_path.read_text())
-        settings["permissions"]["allow"] = [r for r in settings["permissions"]["allow"]
-                                            if r not in recorded] + elsewhere
+        settings["permissions"]["allow"] += [*foreign, "Bash(mine:*)"]
         settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
-        before = settings_path.read_bytes()
+        self.assertIn(".claude/settings.json",
+                      {c["path"] for c in self.run_deploy("--check")[1]["changes"]})
         self.assertEqual(0, self.run_deploy("--write")[0])
-        self.assertEqual(before, settings_path.read_bytes())
-        self.assertEqual(sorted(elsewhere),
+        allow = json.loads(settings_path.read_text())["permissions"]["allow"]
+        self.assertEqual([*access.CLAUDE_BASH, "Bash(mine:*)"], allow)
+        self.assertEqual(sorted(access.CLAUDE_BASH),
                          json.loads(manifest_path.read_text())["claudeSettings"]["permissions"])
+        self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
     def test_a_slot_resolves_to_its_primary_checkout(self):
         from quenching.deploy.cli import _primary_checkout
@@ -1336,7 +1335,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(0, code, payload)
         opencode = json.loads((self.target / "opencode.json").read_text())
         self.assertNotIn("experimental", opencode)
-        self.assertIn("external_directory", opencode["permission"])
+        self.assertIn("bash", opencode["permission"])
         self.assertTrue(any("subagent_depth" in w and "todo" in w for w in payload["warnings"]))
 
     def test_check_keeps_the_depth_a_global_key_kept_out_of_this_machine(self):

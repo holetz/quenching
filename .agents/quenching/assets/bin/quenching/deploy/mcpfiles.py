@@ -352,22 +352,13 @@ def opencode_strip(text: str | None, extras: dict) -> str | None:
     return _dump(document)
 
 
-def external_patterns(primary: str, home: str | None) -> list[str]:
-    """The `external_directory` patterns of the primary checkout's siblings: the slots
-    (`<parent>/<repo>-slot-*`) and the store (`<primary>.*`), `~/` when under `home`. One
-    derivation, in `common.access`, shared by every client's declaration and by the doctor."""
-    return access.patterns(primary, home)
-
-
-GLOBAL_NAMES = ("opencode.json", "opencode.jsonc", "config.json")
+GLOBAL_NAMES = access.OPENCODE_GLOBAL_NAMES
 
 
 def global_config_paths(env: dict) -> list[str]:
     """Where OpenCode looks for the user's config: `OPENCODE_CONFIG`, then
     `$XDG_CONFIG_HOME/opencode/` (default `~/.config/opencode/`)."""
-    paths = [env["OPENCODE_CONFIG"]] if env.get("OPENCODE_CONFIG") else []
-    home = env.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-    return [*paths, *(os.path.join(home, "opencode", name) for name in GLOBAL_NAMES)]
+    return access.opencode_global_paths(env)
 
 
 def _global_blocks(env: dict) -> tuple[dict[str, dict], list[str]]:
