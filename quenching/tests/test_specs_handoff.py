@@ -251,7 +251,7 @@ class Write(GitStoreFixture):
         self.assertEqual("handoff-2026-11-20-x-2.md", self.run_cli(*argv)[1]["name"])
 
     def test_a_draft_with_an_absolute_path_passes_its_own_readback_once(self):
-        Path(self.draft).write_text(BRIEF + f"\nSee {self.path}/docs/x.md\n", encoding="utf-8")
+        Path(self.draft).write_text(BRIEF + f"\nSee {self.path}/somewhere\n", encoding="utf-8")
         argv = ("handoff", "write", "--from", self.draft, "--focus", "abs", "--spec", "1",
                 "--date", "2026-11-20")
         code, got = self.run_cli(*argv)
