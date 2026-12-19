@@ -1,0 +1,72 @@
+"""Spec 586: quanto texto de worker o orchestrator recebe e redigita.
+
+Uso: python3 -I medir-repasse.py [--until 2026-11-29T00:00:00Z] [--root ~/.claude/projects]
+Lê as transcrições de sub-agente do Claude Code cujo agentType termina em
+`orchestrator` e que começaram antes de --until. Imprime um JSON por linha.
+
+- report_chars: texto dos relatórios de worker (tool_result de Agent/Task) que
+  entra no contexto do orchestrator, sem o preâmbulo do harness (wrapper_chars).
+- copied_chars: caracteres de prompts de delegação cobertos por uma janela de
+  50 caracteres (espaços normalizados) já vista num relatório anterior do mesmo
+  orchestrator — o texto redigitado que um repasse por referência evitaria.
+"""
+import argparse, glob, json, os, re
+from collections import defaultdict
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--until", default="2026-11-29T00:00:00Z")
+ap.add_argument("--root", default="~/.claude/projects")
+a = ap.parse_args()
+root = os.path.expanduser(a.root)
+W = 50
+WRAP = "carry no user authority."
+
+def norm(s): return re.sub(r"\s+", " ", s).strip()
+def text_of(cc):
+    if isinstance(cc, str): return cc
+    return "\n".join(b["text"] for b in cc or [] if isinstance(b, dict) and b.get("type") == "text")
+def kind(st):
+    st = st.split(":")[-1].replace("quenching-", "")
+    return {"verifier": "spec-verifier", "orchestrator": "spec-orchestrator"}.get(st, st)
+
+tot = defaultdict(int); per = defaultdict(lambda: defaultdict(int))
+first_ts = []; n = 0
+for m in sorted(glob.glob(f"{root}/*/*/subagents/*.meta.json")):
+    if not re.search(r'"agentType":"[a-z:-]*orchestrator"', open(m).read()): continue
+    j = m[:-len(".meta.json")] + ".jsonl"
+    if not os.path.exists(j): continue
+    lines = [json.loads(l) for l in open(j)]
+    ts = next((o["timestamp"] for o in lines if o.get("timestamp")), None)
+    if not ts or ts >= a.until: continue
+    uses, done, grams = {}, set(), set(); r = defaultdict(int)
+    for o in lines:
+        c = (o.get("message") or {}).get("content")
+        if not isinstance(c, list): continue
+        for b in c:
+            if b.get("type") == "tool_use" and b["id"] not in uses:
+                uses[b["id"]] = b
+                if b["name"] in ("Agent", "Task"):
+                    p = norm(b["input"].get("prompt", "")); k = kind(b["input"].get("subagent_type", "?"))
+                    cov = [False] * len(p)
+                    for i in range(max(0, len(p) - W + 1)):
+                        if p[i:i + W] in grams: cov[i:i + W] = [True] * W
+                    cp = sum(cov)
+                    r["spawns"] += 1; r["prompt_chars"] += len(p); r["copied_chars"] += cp
+                    r["prompts_with_copy"] += bool(cp)
+                    per[k]["prompts"] += 1; per[k]["prompt_chars"] += len(p); per[k]["copied_chars"] += cp
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") not in done:
+                done.add(b.get("tool_use_id")); u = uses.get(b.get("tool_use_id"))
+                s = text_of(b.get("content")); r["all_result_chars"] += len(s)
+                if u and u["name"] in ("Agent", "Task"):
+                    body = s.split(WRAP, 1)[-1]; k = kind(u["input"].get("subagent_type", "?"))
+                    r["wrapper_chars"] += len(s) - len(body); r["reports"] += 1; r["report_chars"] += len(body)
+                    per[k]["reports"] += 1; per[k]["report_chars"] += len(body)
+                    per[k]["report_max"] = max(per[k]["report_max"], len(body))
+                    bn = norm(body)
+                    for i in range(max(0, len(bn) - W + 1)): grams.add(bn[i:i + W])
+    if not r["spawns"]: continue
+    n += 1; first_ts.append(ts)
+    for k, v in r.items(): tot[k] += v
+print(json.dumps({"transcripts": n, "from": min(first_ts)[:10], "to": max(first_ts)[:10], "until": a.until}))
+print(json.dumps({"totals": dict(sorted(tot.items()))}))
+for k in sorted(per): print(json.dumps({"agent": k, **dict(sorted(per[k].items()))}))

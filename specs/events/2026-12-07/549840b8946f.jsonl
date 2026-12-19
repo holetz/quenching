@@ -1,0 +1,34 @@
+{"actor": null, "at": "2026-12-07T19:48:50Z", "fields": [], "id": "20261207T194850969566Z-549840b8946f-00", "kind": "create", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T19:49:41Z", "fields": ["Alternatives Considered", "Design", "Handoff", "Impact", "Open Decisions", "Out of Scope", "Problem", "Proposal", "Risks", "Tasks", "Validation"], "id": "20261207T194941371691Z-549840b8946f-00", "kind": "section", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T19:49:46Z", "fields": ["approved"], "id": "20261207T194946644540Z-549840b8946f-00", "kind": "record", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T19:50:13Z", "fields": ["Discoveries"], "id": "20261207T195013114883Z-549840b8946f-00", "kind": "section", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T19:50:15Z", "fields": ["branch"], "id": "20261207T195015004710Z-549840b8946f-00", "kind": "record", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T19:51:55Z", "fields": ["Tasks"], "id": "20261207T195155879339Z-549840b8946f-00", "kind": "section", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:02:42Z", "fields": ["Tasks"], "id": "20261207T200242850130Z-549840b8946f-00", "kind": "section", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:03:00Z", "fields": ["Tasks"], "id": "20261207T200300290832Z-549840b8946f-00", "kind": "section", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:03:08Z", "fields": ["Outcome"], "id": "20261207T200308696885Z-549840b8946f-00", "kind": "section", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:03:13Z", "fields": ["reviewed"], "id": "20261207T200313014622Z-549840b8946f-00", "kind": "record", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:03:13Z", "fields": ["swept"], "id": "20261207T200313694010Z-549840b8946f-00", "kind": "record", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:20:13Z", "fields": ["Discoveries"], "id": "20261207T202013728999Z-549840b8946f-00", "kind": "section", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:20:18Z", "fields": ["Outcome"], "id": "20261207T202018323326Z-549840b8946f-00", "kind": "section", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:46:40Z", "fields": ["pr"], "id": "20261207T204640321714Z-549840b8946f-00", "kind": "record", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:51:21Z", "fields": ["merge"], "id": "20261207T205121312143Z-549840b8946f-00", "kind": "record", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:51:38Z", "fields": ["outcome"], "id": "20261207T205138809387Z-549840b8946f-00", "kind": "record", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:51:38Z", "fields": [], "id": "20261207T205138872042Z-549840b8946f-00", "kind": "archive", "spec": 2345, "via": null}
+{"actor": null, "at": "2026-12-07T20:56:05Z", "fields": [], "id": "20261207T205605018780Z-549840b8946f-00", "kind": "create", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:31:43Z", "fields": ["Alternatives Considered", "Design", "Handoff", "Impact", "Open Decisions", "Out of Scope", "Proposal", "Risks", "Tasks", "Validation"], "id": "20261207T223143622955Z-549840b8946f-00", "kind": "section", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:31:44Z", "fields": ["refined"], "id": "20261207T223144456534Z-549840b8946f-00", "kind": "record", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:31:45Z", "fields": ["tags"], "id": "20261207T223145376512Z-549840b8946f-00", "kind": "field", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:31:53Z", "fields": ["tags"], "id": "20261207T223153388176Z-549840b8946f-00", "kind": "field", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:31:56Z", "fields": ["approved"], "id": "20261207T223156901225Z-549840b8946f-00", "kind": "record", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:32:14Z", "fields": ["branch"], "id": "20261207T223214853423Z-549840b8946f-00", "kind": "record", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:34:04Z", "fields": ["Tasks"], "id": "20261207T223404727297Z-549840b8946f-00", "kind": "section", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:34:10Z", "fields": ["Discoveries", "Tasks"], "id": "20261207T223410832203Z-549840b8946f-00", "kind": "section", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:34:12Z", "fields": ["Tasks"], "id": "20261207T223412253831Z-549840b8946f-00", "kind": "section", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:34:24Z", "fields": ["reviewed"], "id": "20261207T223424545982Z-549840b8946f-00", "kind": "record", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:34:25Z", "fields": ["Outcome"], "id": "20261207T223425649742Z-549840b8946f-00", "kind": "section", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:34:26Z", "fields": ["swept"], "id": "20261207T223426785637Z-549840b8946f-00", "kind": "record", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:45:48Z", "fields": ["pr"], "id": "20261207T224548270067Z-549840b8946f-00", "kind": "record", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:51:48Z", "fields": ["merge"], "id": "20261207T225148531424Z-549840b8946f-00", "kind": "record", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:51:58Z", "fields": ["outcome"], "id": "20261207T225158453825Z-549840b8946f-00", "kind": "record", "spec": 2346, "via": null}
+{"actor": null, "at": "2026-12-07T22:51:58Z", "fields": [], "id": "20261207T225158528494Z-549840b8946f-00", "kind": "archive", "spec": 2346, "via": null}
