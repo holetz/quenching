@@ -11,8 +11,7 @@ Under the integration flow (`shared.git.integrationBranch` declared) every spec 
 integration branch; only this flow reaches the primary (`releaseBranch`). It opens ONE PR
 integration → primary, merges it under `shared.ci.enforce` — the full CI, never
 `integrationEnforce` — and, when the primary carries content the integration branch lacks, opens
-the back-merge PR primary → integration. It never pushes straight to either long-lived branch and
-never versions or tags: a release is `/release`'s, which calls this flow first.
+the back-merge PR primary → integration. A release is `/release`'s, which calls this flow first; this flow versions and tags nothing.
 
 ## Workflow
 
@@ -35,7 +34,7 @@ Nothing ahead (`git rev-list --count <remote>/<releaseBranch>..<remote>/<base>` 
 "nothing to promote" and go to step 4. Otherwise the title is `Promote <base> → <releaseBranch>
 (<YYYY-MM-DD>)` and the body lists each integrated spec — the merge subjects, with the spec id
 and its `merge` record (`specs_read(verb="status", spec=<id>)`) where a subject names one — then a
-count of the commits carried. Nothing beyond what the log and the records say. **Done when:** the
+count of the commits carried. **Done when:** the
 title and body are fixed, or there is nothing to promote.
 
 ### 3. Open and merge, on one confirmation
@@ -49,7 +48,7 @@ git_external(verb="pr_merge", url=<url>, wait=<seconds>)
 ```
 No `spec=` on the PR: a spec is `done` when it enters the integration branch. `pr_merge` reads the
 PR's base from the provider, so `shared.ci.enforce` and a `full` gate record apply; a red, pending
-or unproven check is reported verbatim with the PR left open, never retried with a weaker value.
+or unproven check is reported verbatim with the PR left open.
 
 **Once the promote PR merged, stamp the day the carried specs reached production** — each spec id
 the PR body lists, with the merge day (UTC):
@@ -58,8 +57,7 @@ specs_write(verb="record", spec=<id>, name="released", fields={"date": "<YYYY-MM
 ```
 `specs_read(verb="flow")` reads it as the lead time to production and as the wait of the specs still
 awaiting the promote. The stamp is idempotent: a spec that already carries `released` is left as
-it is, and a stamp that failed is retried once and reported, never blocking the promote. A merge
-that carried no spec id stamps nothing. **Done when:** the promote PR merged and its listed specs
+it is, and a stamp that failed is retried once and reported. A merge that carried no spec id stamps nothing. **Done when:** the promote PR merged and its listed specs
 carry `released`, or its refusal is reported with the PR's URL.
 
 ### 4. Back-merge, when the primary carries what the integration branch lacks

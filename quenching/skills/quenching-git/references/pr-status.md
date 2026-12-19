@@ -32,10 +32,8 @@ git_read(verb="state")   # `remotes`: the `origin` URL, without the credential i
 git branch --show-current
 ```
 
-For `spec:<id>`, also read `specs_read(verb="status", spec=<id>)` and use only its recorded PR
-number or URL. Do not substitute an issue number for a PR number. **Done when:** the provider
-route and one selector are known, or a refusal names the missing, ambiguous, mismatched or
-unauthenticated route.
+For `spec:<id>`, also read `specs_read(verb="status", spec=<id>)` and use its recorded PR
+number or URL, never an issue number.
 
 ### 2. Collect the provider snapshot
 
@@ -48,14 +46,12 @@ complete, or its not-found, authentication, permission or unknown cause is prese
 
 Build one report with `provider`, `pullRequest`, `source`, `base`, `checks`, `approvals`,
 `unresolvedThreads`, `mergeability`, `spec` and `nextStep`. Keep provider-specific fields under
-their provider section. Represent unavailable evidence as `unknown` plus its cause; do not infer
-approval, green checks, clear threads or mergeability. **Done when:** every common field is present
+their provider section. Represent unavailable evidence as `unknown` plus its cause. **Done when:** every common field is present
 with a fact or an explained unknown.
 
 Within `pullRequest`, normalize the identity as `id`, `webUrl` and `apiUrl`. Render `webUrl` with
 the label **Link para revisão** and `apiUrl` with **API URL**. The first is the browser address a
-human opens; the second is the technical endpoint. A value containing `/_apis/` is never rendered
-as Link para revisão; if no safe browser link can be derived, report it as `unknown` with its cause.
+human opens; the second is the technical endpoint. A value containing `/_apis/` is no Link para revisão; if no safe browser link can be derived, report it as `unknown` with its cause.
 
 ### 4. Choose the textual next step
 

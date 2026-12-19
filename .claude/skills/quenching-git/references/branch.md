@@ -8,13 +8,12 @@ allowed-tools: Bash(cq git base:*), Bash(cq git conventions:*), Bash(cq git spec
 `quenching-specs:` marking) or a short name for standalone work with no spec behind it. Omitted →
 ask what the isolation is for.
 
-Cuts a **worktree** before the first line of code — the form is the default and is taken unasked; a
-plain branch in the current checkout only when the human asks for it. The mechanics — the names,
-`worktreeSetup`, `sharedPaths` and the two records a taken isolation leaves behind — are owned by
-[git/isolation.md](.agents/quenching/references/git/isolation.md), cited below rather
-than restated; this command is its standalone entry point for a caller with no build loop of its own.
+Cuts a **worktree** before the first line of code, unasked; a plain branch only when the human asks
+for it. The mechanics — names, `worktreeSetup`, `sharedPaths` and the two records a taken isolation
+leaves behind — are owned by [git/isolation.md](.agents/quenching/references/git/isolation.md); this
+command is its standalone entry point for a caller with no build loop of its own.
 
-**Grants.** `allowed-tools` holds only the `cq` verbs a caller that holds no `Skill` also holds, so the body stays followable from a `tools:` list of `cq` verbs and a call outside them here would leave the step blocked. `git checkout -b` and the `specs_write(verb="record")` stamps go through the normal permission prompt. The declared `worktreeSetup` runs inside `git_write(verb="worktree_add")`, so its grant covers it: the declaration in the target's tracked configuration is the consent ([git/isolation.md](.agents/quenching/references/git/isolation.md)).
+**Grants.** `allowed-tools` holds only the `cq` verbs a caller that holds no `Skill` also holds. `git checkout -b` and the `specs_write(verb="record")` stamps go through the normal permission prompt. The declared `worktreeSetup` runs inside `git_write(verb="worktree_add")`: the declaration in the target's tracked configuration is the consent ([git/isolation.md](.agents/quenching/references/git/isolation.md)).
 
 ## Workflow
 
@@ -63,12 +62,11 @@ holds them, and only a new slot pays that cost. `worktreeSetup`
 non-null is displayed **verbatim** there and runs as part of the cut; `sharedPaths` non-empty is
 displayed verbatim too. There is no decision sheet on the form.
 
-**A plain branch is the human's override, and only theirs.** When the request says so in its own
-words — "no worktree", "just a branch", "use this checkout" — run `git checkout -b <branch>` in this
-checkout instead (on the release branch, `git checkout -b <branch> --no-track origin/<base>`), and skip the setup: there is no new tree to prepare. Never offer the two as a
-choice, never pick Branch because the target looks awkward, and never fall back to it after a
-`git worktree add` failure: a failed cut is reported verbatim and the run stops, because a silent
-branch would leave the build in the main checkout. **Done when:** the form is resolved — Worktree by
+**A plain branch is the human's override.** When the request says so in its own words — "no
+worktree", "just a branch", "use this checkout" — run `git checkout -b <branch>` in this checkout
+instead (on the release branch, `git checkout -b <branch> --no-track origin/<base>`), and skip the
+setup. A failed `git worktree add` is reported verbatim and the run stops: a silent branch would
+leave the build in the main checkout. **Done when:** the form is resolved — Worktree by
 default, Branch only on an explicit request — or the run stops on a git error.
 
 ### 4. Take a slot, run the setup, and stamp

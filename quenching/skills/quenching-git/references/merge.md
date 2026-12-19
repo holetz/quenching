@@ -27,7 +27,7 @@ An ID in `$ARGUMENTS` → `specs_read(verb="status", spec=<id>)`, its `branch.wo
 to merge and `branch.base` the target (falling back to `git_read(verb="base")`'s answer where absent). A bare
 branch name → merge it into `git_read(verb="base")`'s answer. No checkout in the worktree list holds the base
 → **stop without merging**, naming the base and the fix (provide a checkout or add a worktree of it
-outside this command). Never check out the base here.
+outside this command).
 **Done when:** the branch, the base, and the checkout that holds it are all resolved, or the run has
 stopped for lack of one.
 
@@ -40,9 +40,9 @@ of `D1`, with A the recommended one:
 - **C rebase** — linear history, per-task commits preserved through the rewrite.
 - **D fast-forward** — nothing rewritten or added; only possible when the base has not moved.
 
-**Squash chosen → offer, separately, not to delete the branch** — deleting it strands every commit
-subject the archived record resolves against. The offer records the human's preference, but this
-command never deletes the branch. **Done when:** the strategy is chosen, and, under squash, the
+**Squash chosen → offer, separately, not to delete the branch**: deleting it strands every commit
+subject the archived record resolves against. The offer records the human's preference; this command
+deletes no branch. **Done when:** the strategy is chosen, and, under squash, the
 branch-survival preference is recorded.
 
 ### 3. Run it in the base's own checkout
@@ -54,9 +54,8 @@ The subject the strategy writes follows §The declared-directive layer's table:
 git -C <the checkout from step 1> <the chosen strategy's command>
 ```
 Rebase is the exception: run the commands of §Rebase runs where the branch is, from step 1's load.
-Never `git checkout <base>` — from inside a worktree it fails outright
-(`fatal: '<base>' is already used by worktree at …`, exit 128). A failure is reported verbatim; nothing downstream runs. A merge **stopped on a conflict** names
-`/quenching-git conflict-resolve` as the flow that resolves it, and this flow resolves nothing.
+`git checkout <base>` fails from inside a worktree (`fatal: '<base>' is already used by worktree at …`, exit 128), hence `git -C`. A failure is reported verbatim; nothing downstream runs. A merge **stopped on a conflict** names
+`/quenching-git conflict-resolve` as the flow that resolves it.
 
 Then prove it, except under squash: `git branch --merged <base> --list <branch>` prints the branch.
 Empty output means the work is not in the base: report it and record nothing. **Done when:** the
@@ -100,9 +99,7 @@ Any other worktree:
 ```bash
 git -C <the base's checkout> worktree remove <the worktree path>
 ```
-**Never `--force`.** `git worktree remove` refuses a tree holding modified or untracked files on its
-own; report the refusal and leave the worktree standing. This flow never deletes the branch itself,
-but releasing a slot does when the remote base (with no remote, the local one) already contains it:
+`git worktree remove` without `--force` refuses a tree holding modified or untracked files; report the refusal and leave the worktree standing. Releasing a slot deletes the branch when the remote base (with no remote, the local one) already contains it:
 report the release's `branchDeleted`. A release refused, or exiting 1, leaves the slot held: report
 its message. **Done when:** the worktree is removed or its slot released, refused with its own error
 reported, or the step was skipped because there was none to remove.
@@ -113,10 +110,7 @@ subject**, what was stamped, and the worktree's fate. **Done when:** all four ar
 
 ## Invariants
 
-- Never `git checkout <base>` to reach the checkout that merges — always `git -C`.
-- Never merge without a checkout that already holds the base; never manufacture one or check it out
-  from this command.
-- Never `--force` a worktree removal, and never remove one before step 3's merge is proven.
-- Offer the strategy; never choose it for the human.
-- Never install `docs/standards/git/**` into the target, and never write `gitConventions` into its
-  `.agents/quenching.json`; a declared convention is read here, never written back.
+- Merge with `git -C` in a checkout that already holds the base; remove the worktree, without `--force`, only after step 3's merge is proven.
+- Offer the strategy; the human chooses it.
+- Read declared conventions; never install `docs/standards/git/**` into the target or write
+  `gitConventions` into its `.agents/quenching.json`.

@@ -67,6 +67,6 @@ command. A `/quenching-git <flow>` the flow names as the next step is this route
 
 ## Invariants
 
-- Never run two flows in one invocation; the flow's own next-step block names the following one.
-- Never edit what a flow's reference says: a flow's behavior changes in its reference, never here.
-- Never choose `push`, `revert`, `cleanup` or `promote` unless the human's request names the flow, or, for `push` only, the running flow's reference calls it.
+- One flow per invocation; the flow's own next-step block names the following one.
+- A flow's behavior changes in its reference.
+- `push`, `revert`, `cleanup` and `promote` run when the human's request names the flow, or, for `push` only, the running flow's reference calls it.
