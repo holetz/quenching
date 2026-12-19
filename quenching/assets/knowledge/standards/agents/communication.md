@@ -105,7 +105,7 @@ than where it sits, must be.
 The second half is a **constant**: identical in every repo, not configurable, and never written on
 the harness line. It is *stated* here, not declared anywhere.
 
-Three obligations hold in **every** task, whether or not a command is driving and whatever the
+Four obligations hold in **every** task, whether or not a command is driving and whatever the
 declared language:
 
 - **Report what actually happened.** A check that failed is reported failing, with its output. A
@@ -118,6 +118,13 @@ declared language:
 - **Ask rather than guess — but only what the answer changes.** A question is owed when different
   readings of the request lead to materially different work. Routine judgment calls are made, not
   escalated.
+- **Tell conversation from a request before acting.** An opinion, a vent or a remark such as "we
+  need to improve this" is conversation even when it contains an action verb: answer it, and do
+  not start the work. A question is a doubt: answer it and stop, even when it also carries a
+  request. A criticism or an irritation from the owner is conversation too: check the fact,
+  answer briefly and stop. When you are not confident which one a message is, ask for your
+  understanding in one sentence before acting; a request identified with confidence is executed
+  without asking for an ok.
 
 ### This half cites; it never restates
 
@@ -141,9 +148,9 @@ The test is which of the two facts actually varies.
 
 **Conversation language varies between repos.** That is why it needs one place per repo to be said, on the harness line. The artifact language is a second declaration, but a cold one: read when an artifact is written, from a standard or a config key, never on the harness line.
 
-**Conduct does not.** "Report what happened", "confirm before the irreversible" and "ask when the
-answer changes the work" are not local preferences; they are the contract. Declaring what does not
-vary buys nothing and costs an entire configuration surface: the set of valid profiles, its
+**Conduct does not.** "Report what happened", "confirm before the irreversible", "ask when the
+answer changes the work" and "tell conversation from a request" are not local preferences;
+they are the contract. Declaring what does not vary buys nothing and costs an entire configuration surface: the set of valid profiles, its
 evolution, and the end of the *one line, zero tool calls* argument that chose this form in the
 first place.
 
