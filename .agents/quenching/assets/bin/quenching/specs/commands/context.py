@@ -3,7 +3,7 @@ talks about, read only, kind `chatContext` under `--contract management/v1`.
 
 One store read (`commands.forecast._read`) feeds every block through the derivations the
 dedicated verbs use — `rank` order (`service`), dues at risk (`forecast.due_risk`), the aging
-WIP (`forecast.aging`), capacity (`commands.forecast.capacity_rows`) — beside the actor and its
+WIP (`forecast.aging`) — beside the actor and its
 roles (`roles.role_report`), the feed (`activity.activity_payload`) and the directory. Scoped by
 the effective `--team`/`--area` and by `--person` (owner or assignee), bounded by `--budget`
 tokens (`specs.context.fit`). No email and no section body: ids, titles, names and derived
@@ -59,14 +59,13 @@ def _ranked(infos: list[dict], cfg: dict, day: str) -> list[tuple]:
 
 def _demand(ranked: list[tuple], cfg: dict) -> dict:
     from quenching.specs.areas import spec_scope
-    from quenching.specs.iterations import spec_plan
     from quenching.specs.service import rank_reason, tier_of
     policy = cfg["classesOfService"]
     rows = [{"rank": n, "tier": tier_of(service, policy), "id": info["id"],
              "title": (info.get("frontmatter") or {}).get("title", ""),
              "stage": info.get("stage"), "classOfService": service["classOfService"],
              "due": service["due"], "wsjf": service["wsjf"],
-             "team": spec_scope(info, cfg)["team"], "iteration": spec_plan(info, cfg)["iteration"],
+             "team": spec_scope(info, cfg)["team"],
              "reason": rank_reason(service, policy)}
             for n, (info, service) in enumerate(ranked, 1)]
     return cx.listed(rows, cx.CAPS["demand"])
@@ -86,14 +85,6 @@ def _activity(root: str, scope: dict, person: str | None, day: str) -> dict:
     return {"status": "ok", "since": obj["since"], **cx.activity_summary(obj["events"])}
 
 
-def _capacity(rows: list[dict]) -> dict:
-    items = [{"iteration": c["iteration"], "team": c["team"], "verdict": c["verdict"],
-              "probabilityFits": c.get("probabilityFits"),
-              **({"sizeVerdict": c["sizeVerdict"]} if c.get("sizeVerdict") else {}),
-              "open": c["load"]["open"], "done": c["load"]["done"]} for c in rows]
-    return cx.listed(items)
-
-
 def cmd_context(args, root: str, out: Emitter) -> int:
     budget = cx.clamp_budget(getattr(args, "budget", None))
     if budget is None:
@@ -101,7 +92,6 @@ def cmd_context(args, root: str, out: Emitter) -> int:
                        f"--budget takes {cx.MIN_BUDGET}..{cx.MAX_BUDGET} tokens",
                        given=getattr(args, "budget", None))
     from quenching.specs import forecast as fc
-    from quenching.specs import iterations
     from quenching.specs.commands import forecast as fcmd
     trials = getattr(args, "trials", None)
     if trials is not None and not 1 <= trials <= fc.MAX_TRIALS:
@@ -131,22 +121,12 @@ def cmd_context(args, root: str, out: Emitter) -> int:
     aged = fc.aging(infos, ctx["store"]["events"], sle, policy, day)
     teams = [t for t in cfg["teams"] if (not scope.get("team") or t["id"] == scope["team"])
              and (not person or person in t["members"])]
-    team_ids = {t["id"] for t in teams}
-    chosen = iterations.current_iterations(cfg["iterations"], day, team=scope.get("team"),
-                                           any_team=scope.get("team") is None)
-    if person and not scope.get("team"):
-        chosen = [i for i in chosen if i.get("team") is None or i.get("team") in team_ids]
     obj = {"ok": True, "day": day, **({"scope": {**scope, **({"person": person} if person
                                                               else {})}}
                                       if scope or person else {}),
            "actor": _actor_block(report, cfg),
            "teams": cx.listed([{"id": t["id"], "name": t["name"], "members": t["members"],
                                 "areas": t.get("areas") or []} for t in teams]),
-           "iterations": cx.listed([{"id": i["id"], "name": i.get("name"),
-                                     "team": i.get("team"), "start": i["start"],
-                                     "end": i["end"],
-                                     "daysLeft": fc.days_between(day, i["end"])}
-                                    for i in chosen]),
            "demand": _demand(ranked, cfg),
            "risks": {"dues": cx.dues_at_risk(dues),
                      "expedite": cx.expedite_wip([(i["id"], s) for i, s in ranked],
@@ -154,7 +134,6 @@ def cmd_context(args, root: str, out: Emitter) -> int:
                                                  ["wipLimit"]),
                      "aging": cx.aging_alerts(aged, sle["status"])},
            "activity": _activity(root, scope, person, day),
-           "capacity": _capacity(fcmd.capacity_rows(ctx, chosen, seed=seed, trials=trials)),
            "tools": cx.CHAT_TOOLS}
     obj = cx.fit(obj, budget)
     if args.json:
@@ -170,7 +149,6 @@ def _text(obj: dict) -> str:
                                                 else ""),
              f"  actor: {who} · may {', '.join(a['may']) or '—'}",
              f"  teams: {', '.join(t['id'] for t in obj['teams']['items']) or '—'}",
-             f"  iterations: {', '.join(i['id'] for i in obj['iterations']['items']) or '—'}",
              f"  demand: {obj['demand']['count']} open"]
     lines += [f"    {r['rank']:>3}. {str(r['id']):<8} {r['title'][:52]}"
               for r in obj["demand"]["items"]]
@@ -179,7 +157,6 @@ def _text(obj: dict) -> str:
                  f"{risks['aging']['count']} aging")
     lines.append(f"  activity since {obj['activity']['since'] or '—'}: "
                  f"{obj['activity']['count']} event(s)")
-    lines += [f"  capacity {c['iteration']}: {c['verdict']}" for c in obj["capacity"]["items"]]
     b = obj["budget"]
     lines.append(f"  budget: {b['used']}/{b['tokens']} tokens"
                  + (f", cut {', '.join(c['section'] for c in b['truncated'])}"

@@ -16,7 +16,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
-from quenching.specs.iterations import CURRENT, current_iterations, plan_matches, spec_plan
+from quenching.specs.iterations import plan_matches, spec_plan
 from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
@@ -89,18 +89,14 @@ def scope_row(scope: dict) -> dict:
     return {k: scope[k] for k in SCOPE_ROW}
 
 
-PLAN_FILTERS = ("iteration", "milestone")
+PLAN_FILTERS = ("milestone",)
 
 
 def plan_filters(args, cfg: dict) -> dict:
-    """The `--iteration/--milestone` the caller gave, as `plan_matches` keywords; empty when none
-    narrows. `@current` carries the ids of every iteration current today."""
+    """The `--milestone` the caller gave, as `plan_matches` keywords; empty when none narrows.
+    `cfg` is kept for the callers' signature."""
     given = {k: getattr(args, k, None) for k in PLAN_FILTERS}
-    given = {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
-    if given.get("iteration") == CURRENT:
-        given["current_ids"] = {i["id"] for i in current_iterations(cfg.get("iterations") or [],
-                                                                   any_team=True)}
-    return given
+    return {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
 
 
 def _matches(info: dict, cfg: dict, flt: dict, pflt: dict) -> bool:
@@ -369,7 +365,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         "promote": gates,
         # Who answers for it and where it sits — declared, or derived (spec 752).
         **scope_row(scope), "areaCandidates": scope["areaCandidates"],
-        # Which iteration it is committed to and which milestone it delivers (spec 753).
+        # Which milestone it delivers (spec 753; no iteration since 2613).
         **plan,
         # The class of service, the effective due and the WSJF drafted from them (spec 758).
         "service": service,
@@ -398,10 +394,6 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     elif scope["areaCandidates"]:
         print(f"  scope: area undecided between {', '.join(scope['areaCandidates'])}")
     held_plan = []
-    if plan["iteration"]:
-        held_plan.append(f"iteration {plan['iteration']}" + (
-            f" ({plan['iterationStart']}..{plan['iterationEnd']}, {plan['iterationState']})"
-            if plan["iterationStart"] else ""))
     if plan["milestone"]:
         held_plan.append(f"milestone {plan['milestone']}"
                          + (f" (due {plan['milestoneDue']})" if plan["milestoneDue"] else ""))

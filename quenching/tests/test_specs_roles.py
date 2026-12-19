@@ -100,7 +100,7 @@ class TheAction(unittest.TestCase):
 
     def test_setters_write_only_with_a_value_or_a_clear(self):
         for cmd, action in (("service", "prioritize"), ("due", "prioritize"),
-                            ("iteration", "plan"), ("milestone", "plan"), ("team", "scope"),
+                            ("milestone", "plan"), ("team", "scope"),
                             ("area", "scope"), ("owner", "scope"), ("assignees", "assign")):
             self.assertEqual(action, action_of(cmd, ns(value="x", clear=False)), cmd)
             self.assertEqual(action, action_of(cmd, ns(value=None, clear=True)), cmd)
@@ -318,7 +318,7 @@ class TheChokePoint(GitStoreFixture):
     def test_a_read_is_never_guarded(self):
         code, obj, _ = self.run_cli("record", "1", "priority", "--json")
         self.assertEqual((1, None), (code, obj["value"]), obj)    # absent, not refused
-        code, obj, _ = self.run_cli("iteration", "1", "--json")
+        code, obj, _ = self.run_cli("milestone", "1", "--json")
         self.assertEqual(0, code, obj)
 
     def test_in_role_writes_without_a_roles_block(self):
@@ -345,10 +345,10 @@ class TheChokePoint(GitStoreFixture):
 
     def test_an_agent_run_writes_with_a_warning(self):
         with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):
-            code, obj, _ = self.run_cli("iteration", "1", "--clear", "--json")
+            code, obj, _ = self.run_cli("milestone", "1", "--clear", "--json")
             self.assertEqual((0, "agent"), (code, obj["roles"]["why"]))
             self.configure({"people": PEOPLE, "rolePolicy": {"agents": "enforce"}})
-            code, obj, _ = self.run_cli("iteration", "1", "--clear", "--json")
+            code, obj, _ = self.run_cli("milestone", "1", "--clear", "--json")
             self.assertEqual((2, "sp-role-forbidden"), (code, obj["code"]))
 
     def test_no_people_is_unchanged(self):
@@ -380,7 +380,7 @@ class TheChokePoint(GitStoreFixture):
         schema = specs_mcp.WRITES["specs_create"][1]["properties"]
         self.assertEqual(list(roles.ROLES), schema["as_role"]["enum"])
         from quenching.mcp import catalog
-        props = catalog.describe("specs_iteration", catalog.CATALOG["specs_iteration"])
+        props = catalog.describe("specs_milestone", catalog.CATALOG["specs_milestone"])
         self.assertTrue({"as_role", "reason"} <= set(props["inputSchema"]["properties"]))
 
     def test_the_portal_refuses_a_reorder_out_of_role(self):

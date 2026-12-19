@@ -139,8 +139,6 @@ def _add_read(sub) -> None:
     sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
                     help="rows to skip")
     _add_scope_filters(sp)
-    sp.add_argument("--iteration", help="only the specs committed to this iteration id "
-                                        "(@current: any iteration current today)")
     sp.add_argument("--milestone", help="only the specs that deliver this milestone id")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present and skip the claims "
@@ -247,10 +245,8 @@ def _add_section_and_fields(sub) -> None:
                             help="write the area inferred from the tasks' `files:`")
         sp.set_defaults(field=field)
 
-    # The plan of a spec (spec 753): checked against `specs.iterations`/`specs.milestones`.
+    # The plan of a spec (spec 753): checked against `specs.milestones` (no iterations, 2613).
     for field, value_help in (
-        ("iteration", "omit to read; an iteration id of `specs.iterations`, or @current (the "
-                      "current iteration of the spec's team) to set"),
         ("milestone", "omit to read; a milestone id of `specs.milestones` to set"),
     ):
         sp = add_json(sub.add_parser(field, help=f"read or set ONE spec's `{field}` — checked "
@@ -463,14 +459,6 @@ def _add_inspection(sub) -> None:
                                                 "owning team"))
     sp.add_argument("--path", help="only the area(s) owning this repository-relative path")
     _add_contract(sp)
-    sp = add_json(sub.add_parser("iterations", help="the store's iterations (`specs.iterations`) "
-                                                     "with their state, or one and its specs"))
-    sp.add_argument("iteration", nargs="?", help="an iteration id: show it and the specs "
-                                                 "committed to it")
-    sp.add_argument("--team", help="only the iterations of this team id")
-    sp.add_argument("--state", choices=["future", "current", "past", "undated"],
-                    help="only the iterations in this state today (UTC)")
-    _add_contract(sp)
     sp = add_json(sub.add_parser("milestones", help="the store's milestones (`specs.milestones`) "
                                                      "with their state, or one and its specs"))
     sp.add_argument("milestone", nargs="?", help="a milestone id: show it and the specs that "
@@ -483,8 +471,6 @@ def _add_inspection(sub) -> None:
                             ("--area", "only the specs of this area id"),
                             ("--owner", "only the specs this person owns (id, handle or @me)"),
                             ("--assignee", "only the specs assigned to this person"),
-                            ("--iteration", "only the specs committed to this iteration id "
-                                            "(@current: any current iteration)"),
                             ("--milestone", "only the specs that deliver this milestone id"),
                             ("--service", "only the specs of this class of service")):
         sp.add_argument(flag, help=flag_help)
@@ -504,23 +490,12 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--epic", help="when will this epic's open members be done")
     sp.add_argument("--milestone", help="when will this milestone's open specs be done")
     sp.add_argument("--by", help="how many items by this YYYY-MM-DD day")
-    sp.add_argument("--by-iteration", dest="by_iteration",
-                    help="how many items by the end of this iteration id")
     sp.add_argument("--dues", action="store_true",
                     help="each open spec with a due, forecast at its place in the rank queue")
     sp.add_argument("--due", help="compare against this YYYY-MM-DD due (else the milestone's "
                                   "or the epic's effective due)")
     sp.add_argument("--team", help="only the history and items of this effective team id")
     sp.add_argument("--area", help="only the history and items of this effective area id")
-    sp.add_argument("--seed", type=int, help="a fixed seed: the same draw on every run")
-    sp.add_argument("--trials", type=int, help="simulated runs (default specs.flow.trials)")
-    _add_contract(sp)
-
-    sp = add_json(sub.add_parser("capacity", help="the load check of an iteration in items and "
-                                                  "relative size against the team's throughput"))
-    sp.add_argument("iteration", nargs="?", help="an iteration id (default: every iteration "
-                                                 "current today)")
-    sp.add_argument("--team", help="only this team's current iterations and history")
     sp.add_argument("--seed", type=int, help="a fixed seed: the same draw on every run")
     sp.add_argument("--trials", type=int, help="simulated runs (default specs.flow.trials)")
     _add_contract(sp)
@@ -541,9 +516,9 @@ def _add_inspection(sub) -> None:
                          "older ones left out and `hint` says how to read them")
     _add_contract(sp)
 
-    sp = add_json(sub.add_parser("context", help="the chat context: actor, teams, current "
-                                                  "iterations, top demand, risks, activity and "
-                                                  "capacity, in one bounded read"))
+    sp = add_json(sub.add_parser("context", help="the chat context: actor, teams, top "
+                                                  "demand, risks and activity, in one bounded "
+                                                  "read"))
     sp.add_argument("--team", help="only this effective team")
     sp.add_argument("--area", help="only this effective area")
     sp.add_argument("--person", help="only what this person owns or is assigned (id, handle "
@@ -721,7 +696,6 @@ DISPATCH: dict = _LazyDispatch({
     "area": "quenching.specs.commands.scope:cmd_scope_field",
     "owner": "quenching.specs.commands.scope:cmd_scope_field",
     "assignees": "quenching.specs.commands.scope:cmd_scope_field",
-    "iteration": "quenching.specs.commands.plan:cmd_plan_field",
     "milestone": "quenching.specs.commands.plan:cmd_plan_field",
     "service": "quenching.specs.commands.service:cmd_service_field",
     "due": "quenching.specs.commands.service:cmd_service_field",
@@ -749,13 +723,11 @@ DISPATCH: dict = _LazyDispatch({
     "whoami": "quenching.specs.commands.people:cmd_whoami",
     "roles": "quenching.specs.commands.roles:cmd_roles",
     "areas": "quenching.specs.commands.scope:cmd_areas",
-    "iterations": "quenching.specs.commands.plan:cmd_iterations",
     "milestones": "quenching.specs.commands.plan:cmd_milestones",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "flow": "quenching.specs.commands.forecast:cmd_flow",
     "forecast": "quenching.specs.commands.forecast:cmd_forecast",
-    "capacity": "quenching.specs.commands.forecast:cmd_capacity",
     "context": "quenching.specs.commands.context:cmd_context",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
