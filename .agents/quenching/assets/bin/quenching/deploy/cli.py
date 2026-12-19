@@ -378,25 +378,24 @@ def _primary_checkout(target: Path) -> str | None:
 
 
 def _opencode_wanted(target: Path, current: str | None, env: dict,
-                     patterns: list[str] | None = None,
                      recorded: dict | None = None) -> tuple[dict, list[str]]:
-    """The extras `opencode.json` gets, and why the depth was left out: the slot and store
-    patterns of a git target (`patterns` when given), and `experimental.subagent_depth` unless
-    writing a project `experimental` block would hide a global key (anomalyco/opencode#60410).
+    """The extras `opencode.json` gets, and why the depth was left out: the `cq` shell rules, and
+    `experimental.subagent_depth` unless writing a project `experimental` block would hide a
+    global key (anomalyco/opencode#60410).
+
+    No `external_directory` pattern is wanted: the slot and store patterns name one machine's
+    checkout, so they live in that machine's global config, written by the per-user bootstrap;
+    one a past deploy recorded is stripped before this merge and not written again.
 
     `recorded` (`--check`) hands back what the last deploy decided instead of deriving it: the
-    patterns name that machine's checkout and the depth its global config, so another clone of a
-    committed `opencode.json` is not drift."""
+    depth names that machine's global config, so another clone of a committed `opencode.json` is
+    not drift."""
     # No permission key refuses `worktree_create` (OpenCode v2.4.4), so nothing is denied; a
     # recorded deny of an earlier deploy is stripped before this merge and not written again.
     deny: list[str] = []
     if recorded is not None:
-        return {"subagentDepth": recorded.get("subagentDepth"),
-                "externalDirectory": list(recorded.get("externalDirectory") or []),
+        return {"subagentDepth": recorded.get("subagentDepth"), "externalDirectory": [],
                 "bash": list(recorded.get("bash") or []), "denyTools": deny}, []
-    if patterns is None:
-        primary = _primary_checkout(target)
-        patterns = mcpfiles.external_patterns(primary, os.path.expanduser("~")) if primary else []
     warnings: list[str] = []
     depth: int | None = mcpfiles.SUBAGENT_DEPTH
     try:
@@ -424,7 +423,7 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
         warnings.extend(f"{path} could not be read as JSONC; experimental.subagent_depth was "
                         "written without checking which global keys it hides"
                         for path in unreadable if depth is not None)
-    return {"subagentDepth": depth, "externalDirectory": patterns,
+    return {"subagentDepth": depth, "externalDirectory": [],
             "bash": list(access.OPENCODE_BASH), "denyTools": deny}, warnings
 
 
@@ -436,10 +435,10 @@ def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None
     no longer wanted loses only that entry. Nothing is touched that cannot be read safely.
     `opencode.json` also carries the extras of `_opencode_wanted`; what a past deploy recorded
     there (`opencodeConfig`) is taken out first, so a changed pattern never lingers.
-    `keep_patterns` (`--check`) reuses the recorded `external_directory` patterns and depth: they
-    name the deploying machine's checkout and global config, so another clone of a committed
-    `opencode.json` is not drift. A write does the same when the file already carries every
-    recorded value, so it never swaps a checkout's own for this machine's.
+    `keep_patterns` (`--check`) reuses the recorded depth: it names the deploying machine's
+    global config, so another clone of a committed `opencode.json` is not drift. A write does the
+    same when the file already carries every recorded value, so it never swaps a checkout's own
+    for this machine's. A recorded `external_directory` pattern is never reused: it is stripped.
     """
     files: list[dict] = []
     warnings: list[str] = []
@@ -816,17 +815,6 @@ def plan(target: Path, built: dict, previous: dict | None,
             "suggestions": _workspace_suggestions(target, workspace)}
 
 
-def _held_allow(text: str | None) -> list:
-    """The `permissions.allow` entries of a settings text, empty when it holds none."""
-    try:
-        document = json.loads(text) if text else None
-    except ValueError:
-        return []
-    permissions = document.get("permissions") if isinstance(document, dict) else None
-    allow = permissions.get("allow") if isinstance(permissions, dict) else None
-    return allow if isinstance(allow, list) else []
-
-
 def _settings_merge(target: Path, built: dict, previous: dict | None,
                     keep: bool = False) -> dict | None:
     """Merge quenching's own hooks and access rules into the user's `.claude/settings.json`
@@ -834,9 +822,12 @@ def _settings_merge(target: Path, built: dict, previous: dict | None,
 
     Returns None when there is nothing to do, else `{"text": <new text or None>, "delete": bool,
     "warnings": [...]}`; raises `SettingsRefusal` on a file that cannot be merged safely. With no
-    Claude harness the wanted set is empty, so only entries a past deploy wrote leave. `keep`
-    (`--check`) reuses the recorded permission rules: they name the deploying machine's checkout,
-    so another clone of a committed settings file is not drift.
+    Claude harness the wanted set is empty, so only entries a past deploy wrote leave.
+
+    The permission rules are the `cq` entry point only, the same on every machine: the
+    `Read/Edit/Write` rules for the slots and the stores name one machine's checkout, so they live
+    in that machine's user settings, written by the per-user bootstrap, and one a past deploy
+    recorded here leaves. `keep` is accepted for the caller's symmetry and changes nothing.
     """
     wanted = built.get("settings")
     recorded = (previous or {}).get("claudeSettings")
@@ -854,13 +845,7 @@ def _settings_merge(target: Path, built: dict, previous: dict | None,
     keys = keys if isinstance(keys, list) else []
     rules = recorded.get("permissions") if recorded else []
     rules = rules if isinstance(rules, list) else []
-    held = _held_allow(current)
-    if rules and (keep or all(rule in held for rule in rules)):
-        wanted_rules = list(rules)
-    else:
-        primary_root = _primary_checkout(target)
-        wanted_rules = (access.claude_rules(primary_root, os.path.expanduser("~"))
-                        if primary_root else [])
+    wanted_rules = list(access.CLAUDE_BASH) if _primary_checkout(target) else []
     merged = claude_settings.merge(current, wanted["hooks"] if wanted else [],
                                    wanted["attribution"] if wanted else None, keys,
                                    mcpjson=bool(wanted and wanted.get("mcpjson")),
