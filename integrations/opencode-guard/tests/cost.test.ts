@@ -171,3 +171,15 @@ describe("o custo de uma edição", () => {
     expect(Object.keys(edits.leak.patterns).length).toBeGreaterThan(5)
   })
 })
+
+describe("2476: a entrada gigante da revisão de fim", () => {
+  it("o caso C (340 heredocs que a regex não fecha) nega o push depois deles, em menos de 20 s", () => {
+    const command = "git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n".repeat(500) + "E-D\n").repeat(340) +
+      "git push --force origin x\n"
+    const { probe } = counting()
+    const env = { probe, rules: new RulesReader(probe), env: {} }
+    const began = Date.now()
+    expect(verdict(judgeShell(env, command, "/work/repo")).decision).toBe("deny")
+    expect(Date.now() - began).toBeLessThan(20_000)
+  }, 30_000)
+})
