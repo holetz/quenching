@@ -117,7 +117,7 @@ acceptance line and the next-step block are all reported.
 
 ## Invariants
 
-- The outcome is the human's word: `done` and `abandoned` come from the human or, under `autonomous`, from the explicit `--outcome` the caller passed (the `autonomous` answers in each step). The one exception (the human's decision of 2026-12-18, spec 2493): outside `autonomous`, the `spec-orchestrator` states `--outcome done` when every task is checked; it is still an explicit `--outcome`, and an open box still refuses it.
+- The outcome is the human's word: `done` and `abandoned` come from the human or, under `autonomous`, from the explicit `--outcome` the caller passed (the `autonomous` answers in each step). The one deliberate exception, the human's decision of 2026-12-18 (spec 2493): outside `autonomous`, the `spec-orchestrator` states `--outcome done` when every task is checked; it is still an explicit `--outcome`, and an open box still refuses it.
 - Staleness is no evidence of abandonment.
 - `--force` is passed on the human's word: a refusal is information.
 - An abandoned spec's branch is offered to keep or delete; no handoff toward a merge.
