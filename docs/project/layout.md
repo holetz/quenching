@@ -29,7 +29,6 @@ of a behaviour and editing a generated copy of it.
 | `.agents/skills/`, `.agents/quenching/`, `.claude/skills/` | this repository's own deployed surface, generated from `quenching/` | `cq deploy --target . --write` |
 | `.claude/` | this repository's own local command surface | `/quenching-components-*` |
 | `scripts/` | thin launchers CI calls | the owning spec |
-| `zensical.toml` | the site layer — outside the bundle, on purpose | `/quenching-knowledge documentation-build` |
 | `AGENTS.md` (legacy `CLAUDE.md`) | the harness pointer, kept thin over this bundle | `/quenching-align components` |
 
 Every generated tree is the trap: it is **regenerated wholesale**, so editing it by hand produces a
@@ -52,7 +51,6 @@ quenching/
     references/         the detail a command body cites instead of restating
     knowledge/          the OKF skeleton `knowledge:align` installs into a target repo
     checks/             the shipped verifiers, plus their fixtures
-    zensical/           the site-layer payload: config template, CSS, CI workflows
     templates/          moulds a command fills in
     specs/              spec-backend payloads
     evals/              command evaluation suites

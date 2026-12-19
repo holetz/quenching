@@ -154,12 +154,10 @@ TEST_SCOPE_BASE="${QUENCHING_TEST_BASE:-$(python3 -m scripts.toolchain.test --pr
 TARGETS=(quenching/tests)
 WITH_COVERAGE=1
 SUITE_SKIP=""
-# The site and the plugin steps are fixed cost the diff usually never touches. Only the affected
-# scope, with a readable diff, may skip them; every other path (full scope, a selector that failed,
-# an unreadable selection) keeps both at 1, so CI and `/release` run them as before.
-RUN_SITE=1
+# The plugin step is fixed cost the diff usually never touches. Only the affected scope, with a
+# readable diff, may skip it; every other path (full scope, a selector that failed, an unreadable
+# selection) keeps it at 1, so CI and `/release` run it as before.
 RUN_INTEGRATIONS=1
-SITE_SKIP_REASON=""
 INTEGRATIONS_SKIP_REASON=""
 if [ "$TEST_SCOPE" = affected ]; then
   WITH_COVERAGE=0
@@ -172,9 +170,6 @@ if [ "$TEST_SCOPE" = affected ]; then
     if CHANGED_LINES="$(printf '%s' "$SELECTION_JSON" | python3 -c '
 import json, sys
 doc = json.load(sys.stdin)
-site = ("docs/", "quenching/skills/", "quenching/references/", "zensical.toml",
-        "quenching/assets/zensical/", "quenching/assets/checks/documentation-site-check.py",
-        "quenching/assets/bin/quenching/knowledge/", "scripts/verify_repo.sh")
 plugins = ("integrations/", "scripts/verify_repo.sh")
 # The hooks conformance corpus is also read by the integrations/opencode-guard tests.
 plugins += ("quenching/tests/fixtures/hooks/",)
@@ -182,12 +177,10 @@ changed = doc["changed"]
 unreadable = doc.get("diffUnreadable", False)
 def hit(prefixes):
     return unreadable or any(p == q or p.startswith(q if q.endswith("/") else q + "/") for p in changed for q in prefixes)
-print("SITE\t" + ("1" if hit(site) else "0"))
 print("PLUGINS\t" + ("1" if hit(plugins) else "0"))
 ')"; then
       while IFS=$'\t' read -r tag value; do
         case "$tag" in
-          SITE) if [ "$value" = 0 ]; then RUN_SITE=0; fi ;;
           PLUGINS) if [ "$value" = 0 ]; then RUN_INTEGRATIONS=0; fi ;;
         esac
       done <<< "$CHANGED_LINES"
@@ -329,7 +322,6 @@ fi
 skip_step() {
   printf '\n==> %s\nSKIPPED: %s\n' "$1" "$2"
 }
-SITE_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no docs/, quenching/skills|references, zensical.toml or site tooling; the full gate (CI and /release) runs it."
 INTEGRATIONS_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no integrations/; the full gate (CI and /release) runs it."
 INTEGRATIONS_SKIP_REASON="$INTEGRATIONS_SKIP_REASON The hooks corpus (quenching/tests/fixtures/hooks/) counts as integrations/ here."
 # `$BASH` is the shell running this gate: a bare `bash` may be another one (WSL's launcher on Windows).
@@ -341,18 +333,6 @@ run_check "functional-checks selfcheck" \
   "$BASH" quenching/assets/checks/functional-checks.sh --selfcheck
 run_check "functional-checks selftest" \
   "$BASH" quenching/assets/checks/functional-checks.sh --selftest
-if [ "$RUN_SITE" = 1 ]; then
-  run_check "documentation site source" \
-    python3 quenching/assets/bin/cq knowledge site-source docs site-source --write
-  run_check "Zensical strict build" \
-    uv run zensical build --clean --strict
-  run_check "built-site checks" \
-    python3 quenching/assets/checks/documentation-site-check.py site --local --remote-policy error
-else
-  skip_step "documentation site source" "$SITE_SKIP_REASON"
-  skip_step "Zensical strict build" "$SITE_SKIP_REASON"
-  skip_step "built-site checks" "$SITE_SKIP_REASON"
-fi
 
 # quenching-guard applies the hook rules inside OpenCode and answers the same conformance corpus as
 # the Python hooks (quenching/tests/fixtures/hooks/cases.json), so a rule that drifts between the two

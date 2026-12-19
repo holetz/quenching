@@ -50,12 +50,12 @@ class TheGateEnvironment(unittest.TestCase):
 
 
 class TheAffectedScopeSkipsStepsTheDiffDoesNotTouch(unittest.TestCase):
-    """The site and plugin steps are fixed cost; only the affected scope may skip them, and says so."""
+    """The plugin step is fixed cost; only the affected scope may skip it, and says so."""
 
     TEXT = SCRIPT.read_text(encoding="utf-8")
 
     def _flags(self, changed, unreadable=False):
-        start = self.TEXT.index("import json, sys\ndoc = json.load(sys.stdin)\nsite = ")
+        start = self.TEXT.index("import json, sys\ndoc = json.load(sys.stdin)\nplugins = ")
         end = self.TEXT.index("')\"; then", start)
         code = self.TEXT[start:end]
         run = subprocess.run([sys.executable, "-c", code], input=json.dumps({"changed": changed, "diffUnreadable": unreadable}),
@@ -63,32 +63,33 @@ class TheAffectedScopeSkipsStepsTheDiffDoesNotTouch(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return dict(line.split("\t") for line in run.stdout.splitlines())
 
-    def test_a_diff_in_the_git_module_skips_the_site_and_the_plugins(self):
+    def test_a_diff_in_the_git_module_skips_the_plugins(self):
         flags = self._flags(["quenching/assets/bin/quenching/git/audit.py"])
-        self.assertEqual(flags, {"SITE": "0", "PLUGINS": "0"})
+        self.assertEqual(flags, {"PLUGINS": "0"})
 
-    def test_an_unreadable_diff_keeps_the_site_and_the_plugins(self):
-        self.assertEqual(self._flags([], unreadable=True), {"SITE": "1", "PLUGINS": "1"})
-        self.assertEqual(self._flags([]), {"SITE": "0", "PLUGINS": "0"})
+    def test_an_unreadable_diff_keeps_the_plugins(self):
+        self.assertEqual(self._flags([], unreadable=True), {"PLUGINS": "1"})
+        self.assertEqual(self._flags([]), {"PLUGINS": "0"})
 
-    def test_docs_and_skills_run_the_site_but_not_the_plugins(self):
-        for path in ("docs/index.md", "quenching/skills/quenching-align/SKILL.md", "quenching/references/align/convergence.md", "zensical.toml"):
-            self.assertEqual(self._flags([path]), {"SITE": "1", "PLUGINS": "0"}, path)
+    def test_docs_and_skills_do_not_run_the_plugins(self):
+        for path in ("docs/index.md", "quenching/skills/quenching-align/SKILL.md", "quenching/references/align/convergence.md"):
+            self.assertEqual(self._flags([path]), {"PLUGINS": "0"}, path)
 
     def test_integrations_run_the_plugins_and_the_gate_itself_runs_everything(self):
-        self.assertEqual(self._flags(["integrations/opencode-guard/x.json"]), {"SITE": "0", "PLUGINS": "1"})
-        self.assertEqual(self._flags(["scripts/verify_repo.sh"]), {"SITE": "1", "PLUGINS": "1"})
+        self.assertEqual(self._flags(["integrations/opencode-guard/x.json"]), {"PLUGINS": "1"})
+        self.assertEqual(self._flags(["scripts/verify_repo.sh"]), {"PLUGINS": "1"})
 
     def test_the_hooks_corpus_runs_the_plugins_because_the_opencode_guard_reads_it(self):
         flags = self._flags(["quenching/tests/fixtures/hooks/cases.json"])
-        self.assertEqual(flags, {"SITE": "0", "PLUGINS": "1"})
+        self.assertEqual(flags, {"PLUGINS": "1"})
 
     def test_the_skip_is_reachable_only_from_the_affected_scope(self):
-        self.assertIn("RUN_SITE=1\nRUN_INTEGRATIONS=1\n", self.TEXT)
-        self.assertLess(self.TEXT.index("RUN_SITE=1"), self.TEXT.index("if [ \"$TEST_SCOPE\" = affected ]; then"))
-        self.assertEqual(self.TEXT.count("RUN_SITE=0"), 1)
-        self.assertGreater(self.TEXT.index("RUN_SITE=0"), self.TEXT.index("if [ \"$TEST_SCOPE\" = affected ]; then"))
+        self.assertIn("RUN_INTEGRATIONS=1\n", self.TEXT)
+        self.assertLess(self.TEXT.index("RUN_INTEGRATIONS=1"), self.TEXT.index("if [ \"$TEST_SCOPE\" = affected ]; then"))
+        self.assertEqual(self.TEXT.count("RUN_INTEGRATIONS=0"), 1)
+        self.assertGreater(self.TEXT.index("RUN_INTEGRATIONS=0"), self.TEXT.index("if [ \"$TEST_SCOPE\" = affected ]; then"))
         self.assertIn("SKIPPED: %s", self.TEXT)
+        self.assertNotIn("RUN_SITE", self.TEXT)
 
 
 class TheGateRunsTheStaticFunctionalModesTheCiRuns(unittest.TestCase):

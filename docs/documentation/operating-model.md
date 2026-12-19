@@ -83,11 +83,6 @@ that owns it**:
 - The `specs` axis has no conductor: capture, definition, execution and close are
   separate commands, each with its own authorization and verification contract.
 
-The same ownership rule shapes the documentation pipeline:
-`/quenching-knowledge documentation-produce` conducts plan → write → review → build, where only
-`write` edits prose, `review` scores without changing a byte (eleven dimensions, bounded
-rounds), and `build` owns the site layer and the strict-build gate.
-
 ## Why one interface everywhere
 
 The bet is compounding familiarity. Learn the loop once — probe, inventory, one plan, one OK,
