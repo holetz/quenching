@@ -276,3 +276,25 @@ class ReconcileDeletesTerminalClaims(Reconcile):
             payload = self.run_reconcile(write=True)
         self.assertEqual({"available": False, "released": []}, payload["claims"])
         self.assertEqual("archived", payload["specs"][0]["action"])
+
+    def test_write_never_moves_the_checkout_it_runs_from(self):
+        """Spec 2623: `reconcile --write` from the base checkout archives and releases the slot,
+        and leaves that checkout's HEAD, branch and reflog exactly as they were — no switch,
+        reset, checkout or fast-forward ever lands on the base."""
+        self.git("checkout", "-q", "main")
+        slot = os.path.join(os.path.dirname(self.root),
+                            os.path.basename(self.root) + "-slot-1")
+        self.addCleanup(shutil.rmtree, slot, True)
+        self.git("worktree", "add", "-q", "--lock", "--reason", "quenching: 1 · s · h · d",
+                 slot, "plan/1-x")
+        self.spec()
+
+        def snapshot():
+            return (self.git("rev-parse", "HEAD"), self.git("symbolic-ref", "HEAD"),
+                    self.git("reflog", "show", "--format=%H %gs", "HEAD"),
+                    self.git("status", "--porcelain"))
+
+        before = snapshot()
+        for write in (False, True, True):
+            self.run_reconcile(write=write)
+            self.assertEqual(before, snapshot())
