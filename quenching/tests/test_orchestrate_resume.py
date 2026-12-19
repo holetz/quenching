@@ -36,7 +36,7 @@ class FlowTextTests(unittest.TestCase):
     def test_runner_knows_resume(self):
         body = flat(RUNNER)
         self.assertIn("Given `resume`", body)
-        self.assertIn("never discard", body)
+        self.assertIn("finish the open task and run its `verify:` before committing", body)
 
     def test_runner_clears_the_dead_runs_index_lock(self):
         body = flat(RUNNER)

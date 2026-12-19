@@ -13,7 +13,6 @@ repo's OKF `/docs/` bundle: this file decides **what crosses**; the insert mecha
 | **generic understanding** gained (domain insight, mental model, a learning from implementation) | yes | `concepts/<subject>/<slug>.md` (`type: concept`) |
 | a **repo-specific term** the spec coined or clarified | yes | an entry in `glossary.md` (`homes.md` §Enriching the glossary) |
 | a **recurring finding** — the same finding code or review correction already recorded in archived specs | yes | **promover a check**: propose a gate check (`scripts/verify_repo.sh`, `quenching/assets/checks/`) or a hook (`/quenching-components hook-new`) as the owner, built by a fresh spec via `/quenching-specs create` — never prose in `standards/` alone |
-| a **recurring finding** — the same finding code or review correction already recorded in archived specs | yes | **promover a check**: propose a gate check (`scripts/verify_repo.sh`, `quenching/assets/checks/`) or a hook (`/quenching-components hook-new`) as the owner, built by a fresh spec via `/quenching-specs create` — never prose in `standards/` alone |
 | a **follow-up** the spec surfaced but did not pursue | yes | a fresh spec in `specs/plans/` via `/quenching-specs create` — outside the `/docs/` bundle, and never stamped with an OKF `type:` |
 | `## Proposal` / `## Design` / `## Tasks` as documents | no | they are the archive's history; copying them into `/docs/` duplicates a source of truth |
 | task checklists, progress notes, transient debugging chatter | no | transient by nature |
@@ -40,24 +39,7 @@ when the doc has to exist:
 the checkout holding `<base>` for `abandoned`, because there is no merge to carry anything at all.**
 
 <!-- rationale -->
-The top row is the load-bearing difference from the old delta model: because a task writes the
-binding rule **straight into `docs/standards/`** while it is built, concluding is not a *sync* — it
-is catching the **by-products** (a decision left in `## Design`, an understanding, a term, a
-follow-up) that were never committed to a home. Most of what a spec proves is already in `/docs/` by
-the time it closes; the harvest is usually small.
-
-A rule the code demonstrates belongs beside that code in history; a by-product of the *thinking* has
-no code to ship with, and is cheapest to harvest once the spec is **closed** — which happens when
-`## Outcome` is written, in step 4, **on the branch**.
-
-This file used to put the second one "on the base branch, after the merge", reasoning that a
-by-product is cheapest to harvest once the spec is closed. The reasoning was right and the placement
-did not follow from it: **closing and merging were being conflated.** A spec is closed when
-`## Outcome` is written — on the branch, before anything is merged. Harvesting there satisfies the
-same argument and leaves nothing to write on the base afterwards, so reverting the merge reverts the
-spec's whole footprint, distilled docs included. The archive move is a different fact: the store is
-a git ref every reader sees at once, so it waits for the merge (conclude step 8), and the harvest
-does not need it.
+A task writes the binding rule straight into `docs/standards/` while it is built, so concluding catches only the by-products (a decision left in `## Design`, an understanding, a term, a follow-up) that never reached a home; the harvest is usually small. Closing is writing `## Outcome`, on the branch and before any merge, so reverting the merge reverts the spec's whole footprint, distilled docs included; the archive move waits for the merge (conclude step 8).
 
 ## The procedure (one confirmation)
 
@@ -69,11 +51,9 @@ Runs **after** `## Outcome` is written, as the command's distillation step:
    `/docs/` already received — during execution, and at the emergent moment above. For each
    `## Discoveries` line and each branch-review finding, search the `## Discoveries` and
    `## Outcome` of the archived specs for the same finding code or correction: a second occurrence makes it a
-   **recurring finding**, listed as *promover a check* with its owner command, because a rule in
-   prose binds only an agent that reads it and the same rule as a check fails on its own. List each
+   **recurring finding**, listed as *promover a check* with its owner command. A rule born of an incident follows the order of `components-command-new/doctrine.md` §The destination of a directive: code that refuses first, then an edit of the rule that already exists, then a higher effort, and a new line last; each candidate names which of the four it takes. List each
    **remaining** candidate as *one line*: what it is → proposed home + `type` + path (per the table
-   above). Expect **zero to a few** — a spec that captured its rules as it went, and taught nothing
-   else durable, is normal; say so and skip to done.
+   above). Zero candidates is normal: say so and skip to done.
 2. **One plan, one OK.** Present the candidate list as a single distillation plan and ask one
    confirmation. The user may strike items. If the OKF bundle is missing (no `/docs/index.md` with
    `okf_version`), offer `/quenching-align knowledge` first — only when `quenching-align` is
@@ -91,19 +71,12 @@ Runs **after** `## Outcome` is written, as the command's distillation step:
    [knowledge-align/conformance.md](.agents/quenching/references/knowledge-align/conformance.md).
 
 <!-- rationale -->
-**Why there.** The bundle's `log.md` is retired, and the provenance it used to carry has one
-honest home left: the record of the spec that produced the doc. `## Outcome` is mandatory at
-the archive and sits in the file a reader of the archived spec already has open, so the bridge
-costs no new artifact. It is appended *after* `## Outcome` is drafted because that is when the
-minted paths first exist. The spec is still in `plans/` then — the archive waits for the
-merge — so the append edits no archived file.
+The provenance of a distilled doc lives in the spec that produced it: `## Outcome` is mandatory at the archive, so the bridge costs no new artifact, and it is appended after the draft because that is when the minted paths exist.
 
 ## Invariants
 
-- **Never bulk-copy** an artifact into `/docs/` — distill the durable unit, cite the archive.
-- **Never delete or revise** what the spec claimed while distilling. The one write permitted here
-  is step 4's append to `## Outcome`, which records what the distillation produced.
-- **Never mint without the one confirmation**, and never fabricate a candidate to have something
-  to distill: an empty harvest is a valid outcome.
+- Distill the durable unit and cite the archive; copy no artifact into `/docs/`.
+- The one write to the spec here is step 4's append to `## Outcome`.
+- Mint only after the one confirmation; an empty harvest is a valid outcome.
 - A distilled `standard` claims `authority: current` **only** when the spec actually implemented
   and proved it; otherwise stamp `authority: background`.

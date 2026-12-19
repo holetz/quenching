@@ -28,7 +28,7 @@ class AutopilotRoundsTests(unittest.TestCase):
         self.assertIn("`superseded` (another spec or merge already absorbed the pain", body)
         self.assertIn("`stale` (a cited `path:line` or command no longer exists)", body)
         self.assertIn("`superseded` or `stale` → record the evidence in `## Outcome`", body)
-        self.assertIn("never widens a grant", body)
+        self.assertIn("within the forced-decisions invariant", body)
 
     def test_round_record_is_resumable(self):
         body = text()

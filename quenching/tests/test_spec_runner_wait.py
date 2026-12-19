@@ -14,14 +14,14 @@ LOOP_WITH_PGREP = re.compile(r"\b(until|while)\b[^;\n]*pgrep\s+-f")
 class SpecRunnerWaitTests(unittest.TestCase):
     def test_rule_is_declared(self):
         body = re.sub(r"\s+", " ", SPEC_RUNNER.read_text(encoding="utf-8"))
-        self.assertIn("Never wait in a loop", body)
+        self.assertIn("Wait on the foreground or on a notification", body)
         self.assertIn("foreground with an explicit `timeout`", body)
         self.assertIn("completion notification of a background task", body)
-        self.assertIn("Never match a process with `pgrep -f`", body)
+        self.assertIn("A `pgrep -f` match includes your own shell's command line", body)
 
     def test_no_background_gate_left_running(self):
         body = re.sub(r"\s+", " ", SPEC_RUNNER.read_text(encoding="utf-8"))
-        self.assertIn("Never leave a gate or suite running in the background", body)
+        self.assertIn("Leave no gate or suite running in the background", body)
         self.assertIn("kill its process tree", body)
 
     def test_no_surface_body_waits_with_pgrep(self):

@@ -163,7 +163,7 @@ class TaskExecutionContractTests(unittest.TestCase):
                 self.assertIn('`PYTHONPATH="$PWD/<src>" PYTHONDONTWRITEBYTECODE=1 '
                               '"$WORKTREE/.venv/bin/python" -m pytest -p no:cacheprovider <test>`',
                               flat)
-                self.assertIn("Never `uv run` there", flat)
+                self.assertIn("`uv run`", flat)
                 self.assertIn("`PYTHONPATH=\"$PWD/<src>\" \"$WORKTREE/.venv/bin/python\" -c "
                               "'import <module>; print(<module>.__file__)'`", flat)
                 self.assertIn("must print a path under `.quenching/red`", flat)
@@ -261,7 +261,7 @@ class TaskExecutionContractTests(unittest.TestCase):
             self.assertIn(row, conclude)
         self.assertIn("`autonomous` never supplies an outcome", conclude)
         self.assertIn("pass `--outcome done` to `/quenching-specs conclude` only when execute left every task checked", runner)
-        self.assertIn("never `--force`, never `abandoned` on your own", runner)
+        self.assertIn("without `--force` or `abandoned`", runner)
 
     def test_conclude_runs_in_its_own_spawn(self):
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())

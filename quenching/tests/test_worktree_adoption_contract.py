@@ -21,7 +21,7 @@ class TheRunnerAdopts(unittest.TestCase):
         self.assertIn("git rev-parse --git-dir", body)
         self.assertIn("git rev-parse --git-common-dir", body)
         self.assertIn("cq git worktree adopt --json", body)
-        self.assertIn("never cut a second worktree", body)
+        self.assertIn("the one worktree is the one you work in", body)
 
     def test_a_slot_is_used_as_it_stands_and_is_never_cut_again(self):
         body = text("quenching/agents/spec-runner.md")
