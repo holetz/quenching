@@ -34,6 +34,18 @@ class PublishedSchema(unittest.TestCase):
         for name in ENTITIES:
             self.assertIn(name, schema["$defs"])
 
+    def test_the_iterations_stay_declared_and_marked_deprecated(self):
+        """Spec 2613: nothing emits them any more, and v1 keeps them optional and says so."""
+        schema = contract.load_contract()
+        self.assertGreaterEqual(tuple(int(n) for n in schema["x-version"].split(".")), (1, 10, 0))
+        defs = schema["$defs"]
+        for name in ("iteration", "iterationList", "iterationDetail", "capacity"):
+            self.assertIn("DEPRECATED in spec 2613", defs[name]["description"], name)
+        for entity in ("specRow", "specStatus"):
+            props = defs[entity]["properties"]
+            self.assertIn("DEPRECATED in spec 2613", props["iteration"]["description"], entity)
+            self.assertNotIn("iteration", defs[entity].get("required", []), entity)
+
     def test_every_entity_is_open_so_v1_stays_additive(self):
         for name, node in contract.load_contract()["$defs"].items():
             if node.get("type") == "object":
