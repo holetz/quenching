@@ -228,6 +228,13 @@ def legacy_heredoc_at(command: str, index: int) -> tuple[int, str] | None:
     return end, found.group(3) + command[found.end():end]
 
 
+RECURSION_REASON = ("the command nests more heredocs than the guard can read (the reading hit Python's "
+                    "recursion limit), so what runs after them is never judged: split it into smaller commands.")
+# How deep the readings of heredocs that never close may nest before the command is denied as
+# unreadable (`RECURSION_REASON`): each level reads the rest of the command again, so the recursion
+# limit alone is reached only after seconds that a loaded host can stretch past `--deadline=25`.
+TAIL_DEPTH = 64
+_depth = 0
 DELIMITERS = ("regex", "bash", "word")  # the readings of the heredoc delimiter, in the order they run
 
 
@@ -344,17 +351,17 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
         if char == "<" and (quote is None or (quote == '"' and substitution)):
             found = opener(command, index, delimiter)
             if found:
-                end, delimiter = found
-                pending.append(delimiter)
+                end, word = found
+                pending.append(word)
                 out.append(command[index:end])
                 index = end
                 continue
         out.append(char)
         index += 1
         if char == "\n" and pending and not (deferred and quote and not (quote == '"' and substitution)):
-            for delimiter in pending:
+            for word in pending:
                 start = index
-                closed, index = closing(command, index, delimiter, paren)
+                closed, index = closing(command, index, word, paren)
                 if not closed and inline:
                     index = start
                     break
@@ -1130,7 +1137,8 @@ def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) 
 
 def merge(found: dict, part, *args, **mode) -> None:
     """Adds what one reading found; a reading that raises, or returns anything but a dict with a
-    `deny` and a `warn` list, adds nothing. The result is consumed inside the guard, so no error of
+    `deny` and a `warn` list, adds nothing, except a reading that hits the recursion limit, which
+    denies (`RECURSION_REASON`). The result is consumed inside the guard, so no error of
     one reading reaches `decide`."""
     try:
         extra = part(*args, **mode)
@@ -1141,6 +1149,8 @@ def merge(found: dict, part, *args, **mode) -> None:
             return
         deny = [item for item in deny if isinstance(item, str)]
         warn = [item for item in warn if isinstance(item, str)]
+    except RecursionError:  # an input too deep to read whole hides what follows: it is denied, never dropped
+        deny, warn = [RECURSION_REASON], []
     except Exception:
         return
     found["deny"] += deny
@@ -1189,8 +1199,15 @@ def judge_paren(command: str, split: bool, directory, delimiter: str = "bash") -
 def judge_extra(command: str, split: bool, directory, ansi: bool = False, **mode) -> dict:
     """The lines a heredoc that never closes swallowed, judged as a command of their own: the
     worst case, since bash runs none of them."""
+    global _depth
+    if _depth >= TAIL_DEPTH:
+        raise RecursionError("the heredoc tails nest past TAIL_DEPTH")
     found: dict = {"deny": [], "warn": []}
-    read(found, command, split, ansi, directory, **mode)
+    _depth += 1
+    try:
+        read(found, command, split, ansi, directory, **mode)
+    finally:
+        _depth -= 1
     return found
 
 

@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -728,6 +729,16 @@ class ReadingCost(Repository):
                 calls, out = self.processes(pathological(name))
                 self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
                 self.assertLessEqual(len(calls), 1)
+
+    def test_an_input_past_the_recursion_limit_is_denied_in_time(self):
+        """Case C of spec 2476: 340 heredocs the regex never closes chain the base reading past the
+        recursion limit; the push after them is denied, well inside the dispatcher's deadline."""
+        command = ("git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n" * 500 + "E-D\n") * 340
+                   + "git push --force origin x\n")
+        began = time.monotonic()
+        out = run(command, self.root)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
 
 
 class DeployedDispatcher(unittest.TestCase):
