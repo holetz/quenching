@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # The affected selector diffs against origin/develop: the whole history and that ref.
+      # The affected selector diffs against a base the next steps choose: the whole history and that ref.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -37,10 +37,25 @@ jobs:
         run: uv sync --frozen --all-groups
       - name: Ruff (E, F)
         run: uv run ruff check .
+      # The base of the affected scope: origin/develop on a PR; on a push, the commit develop was at
+      # before it (after a merge, HEAD is origin/develop itself and the diff would be empty), and the
+      # full gate when that commit is unknown (the first push, a force push, a commit not in the clone).
+      - name: Choose the base of the affected scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" != push ]; then
+            echo "QUENCHING_TEST_BASE=origin/develop" >> "$GITHUB_ENV"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
+              && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "QUENCHING_TEST_BASE=$BEFORE" >> "$GITHUB_ENV"
+          else
+            echo "QUENCHING_FULL_GATE=1" >> "$GITHUB_ENV"
+          fi
       - name: Repository gate, affected scope
         env:
           QUENCHING_TEST_SCOPE: affected
-          QUENCHING_TEST_BASE: origin/develop
           PYTEST_RANDOMLY_SEED: ${{ github.run_id }}
         run: QUENCHING_TEST_SLOTS="$(nproc)" uv run bash scripts/verify_repo.sh
       - name: Static guard (selfcheck)
