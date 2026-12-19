@@ -9,7 +9,7 @@ import type { Probe } from "./probe.ts"
 import type { Rules, RulesReader, Section } from "./rules.ts"
 import {
   azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, type Mode, moved, opener, optionValue, parts,
-  Overrun, segments, spent, tokensOf, withoutRedirects, type GitCall,
+  Overrun, quotedSubstitutions, segments, spent, tokensOf, withoutRedirects, type GitCall,
 } from "./shell.ts"
 
 export interface Found {
@@ -516,8 +516,9 @@ function extraReadings(command: string, splits: boolean[]): Array<[ExtraName, bo
 }
 
 /**
- * Uma leitura: os tokens dela, as leituras extras dos heredocs que ela deixa abertos e a leitura
- * tolerante e o prefixo dela quando não tokeniza; para na primeira negação dela.
+ * Uma leitura: os tokens dela, as leituras extras dos heredocs que ela deixa abertos e de cada `$(...)`
+ * entre aspas duplas, e a leitura tolerante e o prefixo dela quando não tokeniza; para na primeira
+ * negação dela.
  */
 function read(env: Env, found: Found, command: string, split: boolean, ansi: boolean, directory: string | null,
   mode: Mode = {}): void {
@@ -537,6 +538,11 @@ function read(env: Env, found: Found, command: string, split: boolean, ansi: boo
     if (found.deny.length) return
     check()
     merge(found, () => judgeParts.extra(env, tail, split, directory, ansi, mode))
+  }
+  for (const text of quotedSubstitutions(command)) {
+    if (found.deny.length) return
+    check()
+    merge(found, () => judgeParts.extra(env, text, split, directory, ansi, mode))
   }
 }
 

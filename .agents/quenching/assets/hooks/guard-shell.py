@@ -228,6 +228,13 @@ def legacy_heredoc_at(command: str, index: int) -> tuple[int, str] | None:
     return end, found.group(3) + command[found.end():end]
 
 
+RECURSION_REASON = ("the command nests more heredocs than the guard can read (the reading hit Python's "
+                    "recursion limit), so what runs after them is never judged: split it into smaller commands.")
+# How deep the readings of heredocs that never close may nest before the command is denied as
+# unreadable (`RECURSION_REASON`): each level reads the rest of the command again, so the recursion
+# limit alone is reached only after seconds that a loaded host can stretch past `--deadline=25`.
+TAIL_DEPTH = 64
+_depth = 0
 DELIMITERS = ("regex", "bash", "word")  # the readings of the heredoc delimiter, in the order they run
 
 
@@ -344,17 +351,17 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
         if char == "<" and (quote is None or (quote == '"' and substitution)):
             found = opener(command, index, delimiter)
             if found:
-                end, delimiter = found
-                pending.append(delimiter)
+                end, word = found
+                pending.append(word)
                 out.append(command[index:end])
                 index = end
                 continue
         out.append(char)
         index += 1
         if char == "\n" and pending and not (deferred and quote and not (quote == '"' and substitution)):
-            for delimiter in pending:
+            for word in pending:
                 start = index
-                closed, index = closing(command, index, delimiter, paren)
+                closed, index = closing(command, index, word, paren)
                 if not closed and inline:
                     index = start
                     break
@@ -374,6 +381,62 @@ def lex(text: str, literal: bool = False) -> list[str]:
     if literal:
         lexer.quotes, lexer.escape = "", ""
     return list(lexer)
+
+
+def substitution_end(command: str, index: int) -> int:
+    """The index of the `)` closing the `$(` whose text starts at `index`, reading quotes and nested
+    parentheses; `len(command)` when none closes it, as bash reads the rest into it."""
+    depth, quote = 1, None
+    while index < len(command):
+        char = command[index]
+        if char == "\\" and quote != "'":
+            index += 2
+            continue
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return len(command)
+
+
+def quoted_substitutions(command: str) -> list[str]:
+    """The text of each `$(...)` inside double quotes: the lexer reads it as part of one word, and
+    bash runs it as a command. `$((` is arithmetic and runs nothing; a comment is skipped."""
+    found, quote, index = [], None, 0
+    while index < len(command):
+        char = command[index]
+        if char == "\\" and quote != "'":
+            index += 2
+            continue
+        if quote == "'":
+            if char == "'":
+                quote = None
+        elif quote == '"':
+            if char == '"':
+                quote = None
+            elif command.startswith("$(", index) and not command.startswith("$((", index):
+                end = substitution_end(command, index + 2)
+                found.append(command[index + 2:end])
+                index = end + 1
+                continue
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (index == 0 or command[index - 1] in " \t\n;&|("):
+            end = command.find("\n", index)
+            if end < 0:
+                break
+            index = end
+            continue
+        index += 1
+    return found
 
 
 def tokens_of(command: str, split: bool = False, tails: list | None = None,
@@ -1046,8 +1109,9 @@ def extra_readings(command: str, splits) -> list:
 
 
 def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) -> None:
-    """One reading: its tokens, the extra readings of the heredocs it leaves open, and its tolerant
-    reading and its prefix when it does not tokenize; it stops at its first denial."""
+    """One reading: its tokens, the extra readings of the heredocs it leaves open and of each `$(...)`
+    inside double quotes, and its tolerant reading and its prefix when it does not tokenize; it stops
+    at its first denial."""
     check()
     tails: list = []
     try:
@@ -1064,11 +1128,17 @@ def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) 
             return
         check()
         merge(found, judge_extra, tail, split, directory, ansi, **mode)
+    for text in quoted_substitutions(command):
+        if found["deny"]:
+            return
+        check()
+        merge(found, judge_extra, text, split, directory, ansi, **mode)
 
 
 def merge(found: dict, part, *args, **mode) -> None:
     """Adds what one reading found; a reading that raises, or returns anything but a dict with a
-    `deny` and a `warn` list, adds nothing. The result is consumed inside the guard, so no error of
+    `deny` and a `warn` list, adds nothing, except a reading that hits the recursion limit, which
+    denies (`RECURSION_REASON`). The result is consumed inside the guard, so no error of
     one reading reaches `decide`."""
     try:
         extra = part(*args, **mode)
@@ -1079,6 +1149,8 @@ def merge(found: dict, part, *args, **mode) -> None:
             return
         deny = [item for item in deny if isinstance(item, str)]
         warn = [item for item in warn if isinstance(item, str)]
+    except RecursionError:  # an input too deep to read whole hides what follows: it is denied, never dropped
+        deny, warn = [RECURSION_REASON], []
     except Exception:
         return
     found["deny"] += deny
@@ -1127,8 +1199,15 @@ def judge_paren(command: str, split: bool, directory, delimiter: str = "bash") -
 def judge_extra(command: str, split: bool, directory, ansi: bool = False, **mode) -> dict:
     """The lines a heredoc that never closes swallowed, judged as a command of their own: the
     worst case, since bash runs none of them."""
+    global _depth
+    if _depth >= TAIL_DEPTH:
+        raise RecursionError("the heredoc tails nest past TAIL_DEPTH")
     found: dict = {"deny": [], "warn": []}
-    read(found, command, split, ansi, directory, **mode)
+    _depth += 1
+    try:
+        read(found, command, split, ansi, directory, **mode)
+    finally:
+        _depth -= 1
     return found
 
 

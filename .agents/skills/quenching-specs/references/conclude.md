@@ -121,6 +121,9 @@ acceptance line and the next-step block are all reported.
 
 - Never infer the outcome. `done` and `abandoned` are the human's word, always — under `autonomous`,
   the explicit `--outcome` the caller passed, and nothing else (the `autonomous` answers in each step).
+  The one deliberate exception, the human's decision of 2026-12-18 (spec 2493): outside `autonomous`,
+  the `spec-orchestrator` states `--outcome done` when every task is checked; it is still an explicit
+  `--outcome`, and an open box still refuses it.
 - Never treat staleness as evidence of abandonment.
 - Never pass `--force` unprompted — a refusal is information, not an obstacle.
 - Never hand off an abandoned spec's branch toward a merge — offer to keep or delete it instead.

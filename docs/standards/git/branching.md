@@ -38,7 +38,7 @@ nothing changes for any repository.
 
 | Branch | Role |
 | --- | --- |
-| `develop` | **Integrates.** The host's default branch and the base of every spec: each PR merges here under `ci-develop.yml`, the light gate (Ruff, the repository gate on the `affected` scope against `origin/develop`, the static functional guard), and `shared.ci.integrationEnforce`. |
+| `develop` | **Integrates.** The host's default branch and the base of every spec: each PR merges here under `ci-develop.yml`, the light gate (Ruff, the repository gate on the `affected` scope against `origin/develop` on a PR and, on the push a merge makes, against the commit `develop` was at before it — `github.event.before`, the full gate when that commit is unknown — and the static functional guard), and `shared.ci.integrationEnforce`. |
 | `main` | **Publishes.** Declared `releaseBranch`. It receives only the promote PR from `develop` (and a spec cut before the switch, whose write-once `branch.base` still names it) under `ci.yml`, the full gate, and `shared.ci.enforce`. The release is the only act that moves the version lockstep ([versioning-release.md](../ci-cd/versioning-release.md)) and creates the tag. |
 
 A spec is `done` when it enters `develop`: the archive gate reads its own `branch.base`, unchanged.
