@@ -376,6 +376,62 @@ def lex(text: str, literal: bool = False) -> list[str]:
     return list(lexer)
 
 
+def substitution_end(command: str, index: int) -> int:
+    """The index of the `)` closing the `$(` whose text starts at `index`, reading quotes and nested
+    parentheses; `len(command)` when none closes it, as bash reads the rest into it."""
+    depth, quote = 1, None
+    while index < len(command):
+        char = command[index]
+        if char == "\\" and quote != "'":
+            index += 2
+            continue
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return len(command)
+
+
+def quoted_substitutions(command: str) -> list[str]:
+    """The text of each `$(...)` inside double quotes: the lexer reads it as part of one word, and
+    bash runs it as a command. `$((` is arithmetic and runs nothing; a comment is skipped."""
+    found, quote, index = [], None, 0
+    while index < len(command):
+        char = command[index]
+        if char == "\\" and quote != "'":
+            index += 2
+            continue
+        if quote == "'":
+            if char == "'":
+                quote = None
+        elif quote == '"':
+            if char == '"':
+                quote = None
+            elif command.startswith("$(", index) and not command.startswith("$((", index):
+                end = substitution_end(command, index + 2)
+                found.append(command[index + 2:end])
+                index = end + 1
+                continue
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (index == 0 or command[index - 1] in " \t\n;&|("):
+            end = command.find("\n", index)
+            if end < 0:
+                break
+            index = end
+            continue
+        index += 1
+    return found
+
+
 def tokens_of(command: str, split: bool = False, tails: list | None = None,
               ansi: bool = False, **mode) -> list[str]:
     return lex(strip_noise(command, split, tails, ansi, **mode))
@@ -1046,8 +1102,9 @@ def extra_readings(command: str, splits) -> list:
 
 
 def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) -> None:
-    """One reading: its tokens, the extra readings of the heredocs it leaves open, and its tolerant
-    reading and its prefix when it does not tokenize; it stops at its first denial."""
+    """One reading: its tokens, the extra readings of the heredocs it leaves open and of each `$(...)`
+    inside double quotes, and its tolerant reading and its prefix when it does not tokenize; it stops
+    at its first denial."""
     check()
     tails: list = []
     try:
@@ -1064,6 +1121,11 @@ def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) 
             return
         check()
         merge(found, judge_extra, tail, split, directory, ansi, **mode)
+    for text in quoted_substitutions(command):
+        if found["deny"]:
+            return
+        check()
+        merge(found, judge_extra, text, split, directory, ansi, **mode)
 
 
 def merge(found: dict, part, *args, **mode) -> None:
