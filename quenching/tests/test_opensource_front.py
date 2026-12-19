@@ -237,7 +237,7 @@ def _showcase_target(root: str) -> pathlib.Path:
 
 def _showcase(root: str) -> dict:
     return {row["code"]: row for row in status(root)["advisories"]
-            if row["code"] in ("os-language-skew", "os-readme-media-missing")}
+            if row["code"] in ("os-language-skew", "os-readme-media-missing", "os-readme-visual-missing")}
 
 
 class ShowcaseTest(unittest.TestCase):
@@ -266,15 +266,43 @@ class ShowcaseTest(unittest.TestCase):
             _git(root, "add", "-A")
             self.assertEqual({}, _showcase(root))
 
-    def test_no_interface_and_no_repository_stay_silent(self):
+    def test_no_repository_stays_silent(self):
         with tempfile.TemporaryDirectory() as root:
             target = pathlib.Path(root)
             (target / "README.md").write_text("# Lib\n", encoding="utf-8")
             (target / "lib.py").write_text("x = 1\n", encoding="utf-8")
             self.assertEqual({}, _showcase(root))
-            _git(root, "init", "-q")
-            _git(root, "add", "-A")
-            self.assertEqual({}, _showcase(root))
+
+    def _lib(self, root, readme):
+        target = pathlib.Path(root)
+        (target / "README.md").write_text(readme, encoding="utf-8")
+        (target / "lib.py").write_text("x = 1\n", encoding="utf-8")
+        _git(root, "init", "-q")
+        _git(root, "add", "-A")
+
+    def test_a_library_readme_without_visual_gets_the_guide(self):
+        with tempfile.TemporaryDirectory() as root:
+            self._lib(root, "# Lib\n\n[![CI](https://img.shields.io/x.svg)](https://x)\n")
+            rows = _showcase(root)
+            code, payload = _cq("--root", root, "opensource", "status", "--json")
+        row = rows["os-readme-visual-missing"]
+        self.assertEqual(("info", "knowledge", "README.md"), (row["severity"], row["owner"], row["path"]))
+        self.assertTrue(row["guide"].endswith("opensource-align/readme-story.md"))
+        self.assertNotIn("os-readme-visual-missing", {r["code"] for r in payload["findings"]})
+        self.assertEqual(1 if payload["findings"] else 0, code)
+
+    def test_a_mermaid_block_or_an_image_clears_it(self):
+        for text in ("# Lib\n\n```mermaid\nflowchart LR\n  a --> b\n```\n", "# Lib\n\n![Fluxo](d.png)\n"):
+            with tempfile.TemporaryDirectory() as root:
+                self._lib(root, text)
+                self.assertEqual({}, _showcase(root))
+
+    def test_an_interface_asks_for_the_capture_with_the_guide(self):
+        with tempfile.TemporaryDirectory() as root:
+            _showcase_target(root)
+            rows = _showcase(root)
+        self.assertNotIn("os-readme-visual-missing", rows)
+        self.assertTrue(rows["os-readme-media-missing"]["guide"].endswith("readme-story.md"))
 
 
 class ReadinessRouteTest(unittest.TestCase):
