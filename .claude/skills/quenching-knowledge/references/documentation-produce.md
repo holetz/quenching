@@ -109,9 +109,8 @@ and the pending versioning policy.
 End with an explicit handoff to `/quenching-git commit`, naming the files awaiting review. This conductor does not stage or commit; the human-owned git command decides what crosses
 the repository boundary.
 
-## Invariants to never violate
+## Invariants
 
-- Never use `Write` or `Edit` from this conductor; it has no such grant.
-- Never bypass a stage's own write and read-only boundaries.
-- Never run more than three review→write rounds.
-- Never claim strict build or pixel QA when the environment reported `unverified` or static-only.
+- The conductor holds no `Write` or `Edit` grant, and each stage keeps its own write and read-only boundary.
+- The review→write loop runs at most three rounds.
+- A build or pixel QA that the environment reported `unverified` or static-only is reported that way.

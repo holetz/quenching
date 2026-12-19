@@ -100,7 +100,7 @@ Read `MEMORY.md` (the index) and, for each memory `.md`, its **frontmatter** (`n
 `description`, `metadata.type`) and MEMORY.md hook. Do **not** read every body here — that is what
 drowns a large dir at startup. Judge the volume: if the set is small enough to read+classify in one
 pass, read the bodies inline as you go; if it is large (dozens of files, or any very large ones),
-switch to the fan-out posture (see the *Scale* doctrine) — slice the dir and let a sub-agent
+switch to the fan-out posture (see the fan-out doctrine) — slice the dir and let a sub-agent
 (`model: sonnet`, `effort: low`) read the bodies for each slice. Full bodies are salvaged either
 inline (small dir) or by the per-slice sub-agent (large dir) — never all at once in the
 orchestrator.

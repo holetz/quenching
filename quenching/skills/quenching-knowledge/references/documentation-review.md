@@ -69,9 +69,8 @@ command, all in the response. A page below
 threshold after round three remains reported below threshold and is never silently shipped.
 **Done when:** the report is complete and the working tree is byte-identical to its pre-review state.
 
-## Invariants to never violate
+## Invariants
 
-- Never write, edit, delete, stamp or reformat any file.
-- Never claim a build or visual QA that was not run.
-- Never treat an unsupported claim as passing because the prose is attractive.
-- Never hide a zero dimension or a source gap in an aggregate score.
+- The review writes no file.
+- A build or visual QA that did not run is reported as not run.
+- An unsupported claim fails however attractive the prose, and a zero dimension or a source gap stays visible in the aggregate score.

@@ -88,9 +88,8 @@ green when a mandatory surface is missing.
 **Done when:** the diff contains only assigned documentation pages and ledger changes, with no
 invented fact and no unplanned destination.
 
-## Invariants to never violate
+## Invariants
 
-- Never change `zensical.toml` or any other site-layer file; route those findings to `build`.
-- Never overwrite an unassigned page or discard human prose; merge only the planned gap.
-- Never use `haiku` for a writing sub-agent.
-- Never hide a critical fact only in an image or diagram.
+- Site-layer files (`zensical.toml` and the rest) are `build`'s: route those findings there.
+- An unassigned page and human prose stay as they are; merge only the planned gap.
+- Writing sub-agents run on the session model, and a critical fact lives in text, with any image or diagram beside it.

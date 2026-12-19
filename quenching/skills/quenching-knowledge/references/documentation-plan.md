@@ -109,10 +109,9 @@ Re-read the written plan, check that every destination has one intent and that e
 allowed origin or `source gap:`. **Done when:** the record is internally consistent and the report
 lists its path, assignments and remaining gaps.
 
-## Invariants to never violate
+## Invariants
 
-- Never write a documentation page in this pass.
-- Never fabricate a fact, source, statistic, quote, title or destination.
-- Never infer that a home is internal or public from its name; the editorial map is the only publication boundary.
-- Keep the plan at `.quenching/documentation/plan.md`, never under `/docs/`.
+- The pass writes no documentation page.
+- Every fact, source, statistic, quote, title and destination traces to evidence; the editorial map alone is the publication boundary, whatever a home's name suggests.
+- The plan lives at `.quenching/documentation/plan.md`, outside `/docs/`.
 - A declined OK leaves the target unchanged.
