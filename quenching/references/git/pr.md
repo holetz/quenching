@@ -83,8 +83,7 @@ state and never reduce it to a boolean green value.
 ## Azure DevOps collection
 
 Take the organization, project and repository from the `origin` URL (`v3/<org>/<project>/<repo>` or
-`<org>/<project>/_git/<repo>`), with `<org-url>` as `https://dev.azure.com/<org>`. Never use
-`--detect`: under an SSH alias it answers from the machine's default organization.
+`<org>/<project>/_git/<repo>`), with `<org-url>` as `https://dev.azure.com/<org>`. `--detect` answers from the machine's default organization under an SSH alias, so pass the explicit org.
 Use `az repos pr show --id <id> --organization "<org-url>" --output json` for an explicit id and
 `az repos pr list --source-branch <branch> --status active --organization "<org-url>"
 --project "<project>" --repository "<repo>" --output json` for the current branch. Preserve the returned pull request id, URL, source/target refs, status, reviewers,

@@ -30,7 +30,7 @@ git rev-parse --verify HEAD
 ```
 
 Refuse a dirty tree, detached HEAD, missing repository, or a request to rewrite history. The
-operation runs on the current branch and never checks out another ref. **Done when:** the branch,
+operation runs on the current branch. **Done when:** the branch,
 HEAD, base and clean-index precondition are known, or the refusal is reported.
 
 ### 2. Resolve one target and its task anchor
@@ -38,7 +38,7 @@ HEAD, base and clean-index precondition are known, or the refusal is reported.
 For `commit:<ref>`, resolve exactly one commit with `git rev-parse --verify <ref>^{commit}`. For
 `spec:<id> task:<id>`, read `specs_read(verb="status", spec=<id>)`, select that task's recorded
 subject, and run `git log --grep=<subject> --fixed-strings` until exactly one commit matches. Zero
-or multiple matches refuse; a task SHA that no longer exists is not replaced by a guessed subject.
+or multiple matches refuse.
 **Done when:** one target SHA, its source selector and — when applicable — its task anchor are
 known, or the refusal names the ambiguity.
 
@@ -48,7 +48,7 @@ Confirm the target is an ancestor of the current branch with `git merge-base --i
 parents with `git rev-list --parents -n 1`; show author, date, subject, files and summary with
 `git show`; and show the inverse effect with `git diff <target>^ <target>`. A target outside the
 current branch, a missing parent or an unsupported shape refuses. A merge commit requires an
-explicit `mainline:<n>` naming one valid parent; never choose a mainline by position silently.
+explicit `mainline:<n>` naming one valid parent.
 **Done when:** the exact target, parent/mainline choice, reachability and inverse effect are shown.
 
 ### 4. Show the revert and ask once
@@ -56,15 +56,14 @@ explicit `mainline:<n>` naming one valid parent; never choose a mainline by posi
 Show the branch, target SHA, original subject, author/date, files, selected mainline, expected
 inverse effect and the native `git revert` command. For a task of an archived
 spec (`phase: archive` in step 2's status), say also that the spec goes back to `plans/`. Put a decision sheet ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1; A confirm, B decline) for confirmation of
-that exact new commit, and end the turn. Before confirmation, do not alter spec records, task checkboxes, remote refs
-or the target commit. **Done when:** the human confirms or declines the exact revert.
+that exact new commit, and end the turn. Spec records, task checkboxes and remote refs stay untouched until the confirmation. **Done when:** the human confirms or declines the exact revert.
 
 ### 5. Create and verify the compensating commit
 
 For a normal commit, run `git revert <target> --no-edit`; for a merge, run
-`git revert -m <mainline> <target> --no-edit`. Without the flag, a terminal opens an editor. Keep hooks enabled and use no history-rewriting or bypass option. If Git reports a conflict, stop
+`git revert -m <mainline> <target> --no-edit`. Without the flag, a terminal opens an editor. Keep hooks enabled. If Git reports a conflict, stop
 immediately, preserve its state and message, and leave `git revert --continue` or `git revert --abort`
-as the human's explicit recovery choice; do not run either one. On success, read `git rev-parse HEAD`
+as the human's recovery choice. On success, read `git rev-parse HEAD`
 and `git show --stat --summary HEAD`. If the input resolved through `spec:<id> task:<id>`, only after
 that new revert commit is verified, run:
 
@@ -94,8 +93,8 @@ and, for a task selector, the `--uncheck --reason` write to `## Discoveries`. Wh
 the archive, say so, name the records the second write reports in `retired`, and repeat its `next`.
 Over a proven merge, the redone work goes on a new branch, recorded before the first commit, and archives
 only after its own merge; with nothing to redo, the open task is checked or descoped and
-`promote` is the next step, naming whatever is still missing. Over an unproven one, the work resumes on the branch already recorded. For a direct commit selector, state that no spec record was selected. In either case no remote was changed. Name
-`/quenching-git push` only as a later human action; do not invoke it. **Done when:** the compensating
+`promote` is the next step, naming whatever is still missing. Over an unproven one, the work resumes on the branch already recorded. For a direct commit selector, state that no spec record was selected. No remote was changed; name
+`/quenching-git push` as a later human action. **Done when:** the compensating
 commit or the unchanged conflict state is fully reported.
 
 ## Invariants

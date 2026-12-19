@@ -106,6 +106,53 @@ class ReportTest(unittest.TestCase):
         os.makedirs(os.path.join(self.tmp, "proj-slot-1"))
         self.home = os.path.join(self.tmp, "home")
         os.makedirs(self.home)
+        # The report also reads the user's files: keep this machine's out of every test.
+        self.env = {"CLAUDE_CONFIG_DIR": os.path.join(self.home, ".claude"),
+                    "XDG_CONFIG_HOME": os.path.join(self.home, ".config")}
+        patcher = mock.patch.dict(os.environ, self.env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("OPENCODE_CONFIG", None)
+
+    def write_user(self, path, document):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(document, handle)
+
+    def project_cq_only(self):
+        """The project files as the deploy now writes them: the `cq` entry point and nothing else."""
+        self.write(access.OPENCODE, {"permission": {
+            "bash": {pattern: "allow" for pattern in access.OPENCODE_BASH}}})
+        self.write(access.CLAUDE, {"permissions": {"allow": list(access.CLAUDE_BASH)}})
+        self.write(access.VSCODE, access.vscode_block())
+
+    def test_the_family_grants_in_the_user_files_count(self):
+        self.project_cq_only()
+        patterns = access.patterns(self.repo, os.path.expanduser("~"))
+        self.write_user(os.path.join(self.env["XDG_CONFIG_HOME"], "opencode", "opencode.json"),
+                        {"permissions": [{"action": "external_directory", "resource": p,
+                                          "effect": "allow"} for p in patterns]})
+        self.write_user(os.path.join(self.env["CLAUDE_CONFIG_DIR"], "settings.json"),
+                        {"permissions": {"allow": access.family_rules(
+                            self.repo, os.path.expanduser("~"))}})
+        value = access.report(self.repo)
+        self.assertTrue(value["complete"], value)
+        self.assertEqual(2, len(value["opencode"]["sources"]))
+        self.assertEqual(2, len(value["claude"]["sources"]))
+        self.assertNotIn("remedy:", access.human(value))
+
+    def test_a_local_settings_file_counts_for_claude(self):
+        self.project_cq_only()
+        self.write(access.CLAUDE_LOCAL, {"permissions": {"allow": access.family_rules(
+            self.repo, os.path.expanduser("~"))}})
+        self.assertEqual([], access.report(self.repo)["claude"]["missingRules"])
+
+    def test_missing_family_grants_name_the_bootstrap(self):
+        self.project_cq_only()
+        value = access.report(self.repo)
+        self.assertEqual(2, len(value["opencode"]["missingPatterns"]))
+        self.assertEqual(6, len(value["claude"]["missingRules"]))
+        self.assertIn("bootstrap.sh --write", access.human(value))
 
     def write(self, rel, document):
         path = os.path.join(self.repo, rel)

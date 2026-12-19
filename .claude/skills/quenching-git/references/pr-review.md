@@ -7,8 +7,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Bash(gh pr view:*), Bash(gh repo view
 **Input**: `$ARGUMENTS` — a provider PR number/id. Omitted → the active PR open for the current
 branch.
 
-Reads **unresolved review threads** specifically — not every comment, and not ones already marked
-resolved.
+Reads **unresolved review threads** only.
 
 ## Workflow
 
@@ -32,9 +31,8 @@ az repos pr show --id <id> --organization "<org-url>" --output json
 az repos pr list --source-branch "$(git branch --show-current)" --status active \
   --organization "<org-url>" --project "<project>" --repository "<repo>" --output json
 ```
-Run only the configured provider's probe; never judge by the `origin` URL, which may be an SSH alias.
-Never use `--detect` on Azure: it recognizes no alias and answers from the machine's default
-organization. On Azure, an explicit argument goes to `show`; with no argument, `list` is filtered to the current
+Run only the configured provider's probe; never judge by the `origin` URL, which may be an SSH alias. On Azure `--detect`
+answers from the machine's default organization, so pass the explicit org. On Azure, an explicit argument goes to `show`; with no argument, `list` is filtered to the current
 branch. No PR resolves for the current branch and none was given → say so and stop. More than one
 active Azure PR → show the ids and ask which one to work.
 
@@ -65,12 +63,11 @@ az devops invoke --area git --resource pullRequestThreads \
   --route-parameters project=<project-id> repositoryId=<repository-id> pullRequestId=<pr-id> \
   --organization "<org-url>" --api-version 7.1 --output json
 ```
-For GitHub filter to `isResolved: false`; if `hasNextPage` is true, paginate until it is false, and
-report any truncated comment connection (`comments(first:10)`) rather than calling it complete. For Azure filter to non-terminal thread `status` values
+For GitHub filter to `isResolved: false`, paginate while `hasNextPage` is true, and
+report any truncated comment connection (`comments(first:10)`). For Azure filter to non-terminal thread `status` values
 (normally `active`/`pending`; omit `fixed`, `closed`, `wontFix` and `byDesign`). None → report the
-PR is clear and stop. Preserve each thread's id, file/line context and comment chain. **Done
-when:** the list of unresolved threads is in hand.
-**Done when:** every provider page was fetched or its pagination/truncation is reported.
+PR is clear and stop. Preserve each thread's id, file/line context and comment chain.
+**Done when:** every provider page was fetched or its pagination/truncation is reported, and the list of unresolved threads is in hand.
 
 ### 3. Work each thread, on its own confirmation
 For each unresolved thread, in the order returned: show the file, line, and comment chain, propose
@@ -116,9 +113,7 @@ fixes. **Done when:** all six are named.
 
 ## Invariants
 
-- Never edit, commit or push while the current branch is not the PR's, and never switch branches here.
-- Never resolve a thread that was skipped rather than fixed.
+- Edit, commit and push only on the PR's own branch, and never switch branches here.
 - Never resolve a thread whose fix is not in the PR's remote head.
-- Never batch-apply every thread's fix before any confirmation — one thread, one yes.
-- Never invent a fix for a thread whose ask is unclear — ask the human instead.
-- Never route an Azure PR through GitHub GraphQL, or a GitHub PR through Azure REST.
+- One thread, one yes; ask the human where a thread's ask is unclear.
+- GitHub PRs use GraphQL, Azure PRs use Azure REST.

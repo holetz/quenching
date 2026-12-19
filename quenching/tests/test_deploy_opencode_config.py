@@ -128,7 +128,7 @@ class TheWorktreeToolIsNeverDenied(unittest.TestCase):
                 target = guarded_target(tmp, key)
                 for recorded in (None, {"subagentDepth": None, "externalDirectory": [], "bash": [],
                                         "denyTools": [TOOL]}):
-                    extras, _ = cli._opencode_wanted(target, None, {}, patterns=[],
+                    extras, _ = cli._opencode_wanted(target, None, {},
                                                      recorded=recorded)
                     self.assertEqual([], extras["denyTools"])
 
@@ -196,16 +196,6 @@ class TheRecordIsOnlyWhatWasWritten(unittest.TestCase):
         self.assertEqual(4, out["experimental"]["subagent_depth"])
         self.assertEqual({PATTERNS[0]: "allow"}, out["permission"]["external_directory"])
         self.assertNotIn("mcp", out)
-
-
-class ThePatterns(unittest.TestCase):
-    def test_the_slots_and_the_store_are_siblings_of_the_primary(self):
-        self.assertEqual(["/srv/p/repo-slot-*", "/srv/p/repo.*"],
-                         mcpfiles.external_patterns("/srv/p/repo", "/home/u"))
-
-    def test_a_primary_under_home_is_written_with_a_tilde(self):
-        self.assertEqual(["~/p/repo-slot-*", "~/p/repo.*"],
-                         mcpfiles.external_patterns("/home/u/p/repo", "/home/u/"))
 
 
 class TheGlobalExperimental(unittest.TestCase):
