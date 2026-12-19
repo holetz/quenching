@@ -3,7 +3,7 @@
 The strategies `/quenching-git merge` offers once a spec's branch is reviewed, what
 each buys and costs, and how the worktree that held the work comes down afterward. Read
 [conventions.md](.agents/quenching/references/git/conventions.md) first: the read-if-present
-rule and the two prohibitions bind here too.
+rule and the prohibitions bind here too.
 
 ## Contents
 

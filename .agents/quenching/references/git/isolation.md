@@ -4,7 +4,7 @@ How a checkout gets onto its own branch or worktree before code is written, and 
 once it has — the default form, the names, and the two records that survive it: the
 `branch:` frontmatter record and the branch's own description line. Read
 [conventions.md](.agents/quenching/references/git/conventions.md) first: the read-if-present
-rule and the two prohibitions bind here too.
+rule and the prohibitions bind here too.
 
 ## Contents
 
