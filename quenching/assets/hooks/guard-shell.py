@@ -344,17 +344,17 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
         if char == "<" and (quote is None or (quote == '"' and substitution)):
             found = opener(command, index, delimiter)
             if found:
-                end, delimiter = found
-                pending.append(delimiter)
+                end, word = found
+                pending.append(word)
                 out.append(command[index:end])
                 index = end
                 continue
         out.append(char)
         index += 1
         if char == "\n" and pending and not (deferred and quote and not (quote == '"' and substitution)):
-            for delimiter in pending:
+            for word in pending:
                 start = index
-                closed, index = closing(command, index, delimiter, paren)
+                closed, index = closing(command, index, word, paren)
                 if not closed and inline:
                     index = start
                     break

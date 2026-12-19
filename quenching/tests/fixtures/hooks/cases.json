@@ -3280,6 +3280,58 @@
    }
   },
   {
+   "name": "shell: the second heredoc closes on its own delimiter, so the force push after it is denied (2476 A)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git status\ncat <<A\nA\ncat <<$(echo a b)\n$(echo a b)\ngit push --force origin x\n$\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a heredoc in a substitution after a first heredoc keeps its delimiter, so the force push is denied (2476 B)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git status\ncat <<A\nA\nx=\"$(cat <<\"E\\\\F\"\nE\\F\ngit push --force origin x\n)\"\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
    "name": "shell: a quoted CRLF heredoc delimiter closes the same way and the force push after it is denied",
    "body": "guard-shell",
    "branch": "plan/7-x",
