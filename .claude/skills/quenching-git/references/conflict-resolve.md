@@ -86,7 +86,9 @@ reports none in progress), or it is stopped on a conflict that step 3 sent to th
 
 ## Invariants
 
-- This flow ends a merge or rebase already in progress; `--skip`, `--abort` and publishing are not here.
-- Every hunk is read; incompatible intentions are decided by the operation's declared goal and
-  recorded, or asked.
-- A gate that failed because of the resolution stops the commit.
+- Never start a merge or rebase here, and never `--skip` or `--abort` one.
+- Never resolve a whole file with `--ours` or `--theirs`; every hunk is read.
+- Never write behaviour neither side had; incompatible intentions are decided by the operation's
+  declared goal and recorded, or asked.
+- Never commit or continue over a gate that failed because of the resolution.
+- Never publish; a rewritten branch's push is its own flow.

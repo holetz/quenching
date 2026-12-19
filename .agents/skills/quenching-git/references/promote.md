@@ -81,5 +81,9 @@ The two PRs (URL, merged or open and why), the specs promoted, and the ancestry 
 
 ## Invariants
 
-- Both long-lived branches move only by a merged PR, and the trunk flow stops at step 1.
-- The promote PR follows `shared.ci.enforce` and a `full` gate record, and keeps both source branches.
+- Never run under the trunk flow, and never push to the integration branch or the primary: both
+  move only by a merged PR.
+- The promote PR follows `shared.ci.enforce` and a `full` gate record; `integrationEnforce` never
+  applies to it.
+- Never version, tag or stamp a spec record here.
+- Never `--delete-source-branch`: both branches are long-lived.

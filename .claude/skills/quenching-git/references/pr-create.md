@@ -57,7 +57,7 @@ The default builder, and the fallback under a directive that shapes only one of 
 title; the non-empty `Problem`, `Proposal`, `Impact` and `Validation` sections under headings with
 those names; a `Tasks` summary using the status counts (`checked`/`total`); and the resolved
 branch facts when present, in that order.
-Omit an absent or empty optional section.
+Omit an absent or empty optional section — never replace it with invented prose.
 Build the body whole on both providers. On Azure the API refuses a PR description longer than 4000
 characters; past that limit `git_external(verb="pr_create")` cuts the description at the last
 `\n## ` section boundary that fits, with the closing note "Corpo completo no primeiro comentário
@@ -66,7 +66,8 @@ then carries `descriptionTruncated` and `bodyComment`. A failed comment does not
 verb still exits 0, and its `findings` carries `git-pr-azure-comment-failed`, which step 6 reports.
 
 The status `item` is the one fact about the spec's tracker item: `{provider, number}`, or `null`,
-decided by `cq` from the store and the `card` record. Read it; the spec id and the `path` (`quenching:specs/778.md`) are not the card's number. The PR's
+decided by `cq` from the store and the `card` record. Read it; never derive an item from `path`
+(`quenching:specs/778.md` carries the spec id, not the card's number) or from the spec id. The PR's
 own provider is the one step 1 confirmed. `item.provider` `github` and a PR on `github` → append
 exactly `Closes #<n>` to the generated body, `<n>` being `item.number`. `item.provider`
 `azure-boards` and a PR on `azure-boards` → pass `work_item=<n>` (`item.number`) to

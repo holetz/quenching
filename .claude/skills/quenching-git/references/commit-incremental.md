@@ -30,7 +30,7 @@ git diff --cached --name-status
 git ls-files --others --exclude-standard
 ```
 
-Tracked edits, staged edits, deletions and untracked files are the pending worktree. A clean
+Treat tracked edits, staged edits, deletions and untracked files as the pending worktree. A clean
 snapshot reports a no-op and ends. An unmerged status (`UU`, `AA`, `DD`, `AU`, `UA`, `DU` or `UD`),
 or a file that cannot be read safely is a pre-staging refusal: report the paths and keep every
 pending change in place. Read the content of each eligible file before staging, with a ceiling of
@@ -40,15 +40,17 @@ match report only the path and pattern, never the value. A size, unreadable-file
 also a refusal.
 
 **Done when:** the initial path lists, convention layer and safety disposition are reported, with
-no `git add` run before every guard passes.
+no `git add` run before every guard passes and no bypass path available.
 
 ### 2. Read and classify every pending path
 
 Read the complete current content of every eligible file with `Read`; for a deletion, read its
 complete staged or unstaged diff instead. Use the status and diff together when a path has both
-staged and unstaged content: the path's complete current state is committed. The ceilings and
-content scan from step 1 apply to the bytes read here.
-Classify each path by the single concern its change serves.
+staged and unstaged content, because this command commits the path's complete current state.
+The per-file and total-byte ceilings and content scan from step 1 still apply to the bytes read
+here.
+Classify each path by the single concern its change serves. Keep the classification in the current
+run; no external plan or confirmation is needed.
 
 **Done when:** every eligible path has a recorded classification, and no sensitive value appears in
 the report.
@@ -93,9 +95,10 @@ git commit -m "<resolved subject>"
 git log -1 --format="%H %s"
 ```
 
-Hooks stay enabled. If staging or a commit fails, stop the sequence at that group, leave earlier
-commits intact and the remaining worktree changes in place, and report the command output; the
-next invocation continues once the failure is fixed.
+Execute the sequence immediately after its group is resolved. Hooks stay enabled. If staging fails
+or a commit fails, stop the sequence at that group, leave earlier commits intact, preserve the remaining
+worktree changes, and report the command output. Continue only on a later invocation after the
+failure has been fixed.
 
 **Done when:** each successful group has one new commit whose logged subject and paths match the
 resolved group, or the first failure has stopped the run with its residue named.
@@ -111,6 +114,8 @@ after the last commit or refusal.
 
 ## Invariants
 
-- Stage paths explicitly with `git add --`, with hooks and signing enabled.
-- Create new commits only.
-- Keep secrets and credential values out of commit messages and the report.
+- Stage paths explicitly with `git add --`; the command never uses `git add -A`, `git add .`, or an
+  equivalent broad selector.
+- Keep hooks and signing enabled; never use `--no-verify` or `--no-gpg-sign`.
+- Create new commits only; never amend, reset, rewrite history or force-push.
+- Keep secrets and credential values out of both commit messages and the report.

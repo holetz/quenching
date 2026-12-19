@@ -44,7 +44,8 @@ Exit 129 is git's usage error: a git older than 2.38 has no `--update-refs`, and
 Run the same command without it, and name in step 4 that the stacked refs were not carried along.
 **Stops on conflict** → report the conflicting files and git's own message, and name
 `/quenching-git conflict-resolve` as the flow that resolves it (`git rebase --abort` stays the
-human's own move). **Done when:** the rebase
+human's own move). This flow never resolves a conflict itself, and never `--skip` a commit silently — a skipped
+commit is a silent loss the next read of `git log` would not reveal. **Done when:** the rebase
 completes clean, or it is stopped on a conflict with the resolution path stated.
 
 ### 4. Report which refs moved
@@ -54,10 +55,15 @@ git for-each-ref --format='%(refname:short) %(objectname)' refs/heads
 Diff against step 1's snapshot — every ref whose object changed besides the branch being synced is
 one `--update-refs` carried along; name each. State whether a remote was available and whether the
 base fetch succeeded. If the synced branch had a remote tip before the rebase, report that its next
-publication belongs to `/quenching-git push`'s confirmed `--force-with-lease` path; this command does not publish. **Done when:** the moved-refs list (possibly empty), the fetch outcome and any
+publication belongs to `/quenching-git push`'s confirmed `--force-with-lease` path; do not publish
+from this command. **Done when:** the moved-refs list (possibly empty), the fetch outcome and any
 required lease publication are stated alongside the rebase's own outcome.
 
 ## Invariants
 
-- Rebase a clean tree, onto a base this checkout just tried to freshen from its remote.
-- A conflict is reported and named to `/quenching-git conflict-resolve`; `--skip` and `--abort` are the human's.
+- Never rebase over a dirty tree.
+- Do not persist fetch configuration as a side effect; remote pruning is outside this command's
+  scope.
+- Never resolve a conflict or `--skip` a commit here — report and name `/quenching-git
+  conflict-resolve`; `git rebase --abort` is the human's own move.
+- Never rebase onto a base this checkout has not just tried to freshen from its remote.

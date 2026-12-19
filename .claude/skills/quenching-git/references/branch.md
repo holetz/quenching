@@ -26,13 +26,16 @@ git_read(verb="state")   # `branch`, `status` (porcelain), `staged`, `remotes`
 git_read(verb="base")
 specs_read(verb="config")   # `worktreeSetup`, `sharedPaths`, or their empty values — exit 0 either way
 ```
-`status` non-empty → the one exception is an **authorized cut**, and the authorization is the
-caller's word: the autopilot's step 1 authorizes a worktree cut from `origin/<base>` when the base is
-dirty and no fix spec may absorb it, and a caller that says so ("authorized cut", "cut from
-origin/<base> with the base dirty") proceeds. Name the dirty paths first, say they stay in the base
-and never enter the new worktree, then cut in step 3 from the remote tip. The exception is
-**worktree-only**: the Branch form would carry the dirt into the first commit on the new ref. Without
-that authorization, refuse, name the offending paths, and stop.
+`status` non-empty → **an authorized cut is the one exception, and the authorization is the
+caller's word, never this command's inference.** The autopilot's step 1 authorizes a worktree cut
+from `origin/<base>` when the base is dirty and no fix spec may absorb it; a caller that says so in
+its own words ("authorized cut", "cut from origin/<base> with the base dirty") proceeds. Name the
+dirty paths first, say plainly that they stay in the base and never enter the new worktree, then
+cut in step 3 from the remote tip, which carries none of them. The exception is **worktree-only**:
+the Branch form runs `git checkout -b` in this checkout and would carry the dirt into the first
+commit on the new ref, so a dirty tree there stays a refusal. Anything short of that explicit
+authorization → refuse, name the offending paths, and stop; isolating a dirty tree carries whatever
+was already sitting there into the first commit on the new ref, silently.
 **Done when:** the rules are loaded, the tree is confirmed clean or its dirty paths were named
 under an authorized cut, and the base branch is resolved.
 
@@ -126,9 +129,14 @@ stayed in the base — the round reports them, and nothing of them is in the wor
 
 ## Invariants
 
-- Isolate only a clean tree, except the authorized worktree cut from `origin/<base>`; the Branch form
-  in a dirty checkout is a refusal.
-- Take a worktree by default, unasked; a plain branch only on the human's own words.
-- Report a failed `git worktree add` and stop; no form of the isolation commits on the base.
+- Never isolate over a dirty tree, except the authorized worktree cut from `origin/<base>`: there
+  the dirty paths are named, reported as staying in the base, and never enter the new worktree. The
+  Branch form in a dirty checkout is always a refusal.
+- **Take a worktree by default, unasked.** No decision sheet on the form, no offer, and no sniffing
+  the target repo to pick something else; a plain branch only when the human asks for it in the
+  run's own words.
+- Never fall back to a branch or the base after a failed `git worktree add` — report the failure and
+  stop.
+- Never leave the work on the base — no form of the isolation commits there.
 - Never install `docs/standards/git/**` into the target, and never write `gitConventions` into its
   `.agents/quenching.json`; a repo's own conventions are read, never written, by this command.

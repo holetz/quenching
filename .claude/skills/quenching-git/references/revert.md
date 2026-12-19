@@ -99,9 +99,10 @@ commit or the unchanged conflict state is fully reported.
 
 ## Invariants
 
-- Create a new revert commit and leave the original untouched.
+- Create a new revert commit; never erase, amend, reset, rebase, force-push or alter the original.
 - Require a clean tree, attached current branch, unique target and explicit mainline for merges.
-- Leave conflicts, unrelated specs and remote state alone. For a confirmed `spec:<id> task:<id>`
-  selector, reopening that exact task with `specs_write(verb="task", action="uncheck", reason=…)` and
-  returning an archived spec to `plans/` is the post-revert bookkeeping, after the revert commit.
-- Preserve Git's own failure and conflict output; success is the verified new commit.
+- Never resolve a conflict, alter an unrelated spec, or change remote state in this command. For a
+  confirmed `spec:<id> task:<id>` selector, reopening that exact task with `specs_write(verb="task", action="uncheck",
+  reason=…)`, and returning an archived spec to `plans/`, is the required post-revert bookkeeping, and
+  happens only after the revert commit.
+- Preserve Git's own failure and conflict output; never infer a successful revert from a changed file.

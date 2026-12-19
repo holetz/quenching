@@ -69,7 +69,8 @@ read-only snapshot is returned and its evidence boundaries are explicit.
 
 ## Invariants
 
-- Use the provider selected by `specs_read(verb="config")` and the matching `origin` host or SSH alias.
-- Keep **Link para revisão** and **API URL** distinct; an Azure `/_apis/` endpoint is the API URL.
-- Not-found, authentication, permission and unknown states stay as they are; none is a green result.
-- The status read writes nothing.
+- Use only the provider selected by `specs_read(verb="config")` and the matching `origin` host or SSH alias.
+- Keep the normalized **Link para revisão** and **API URL** labels distinct; never expose an
+  Azure `/_apis/` endpoint as the human review link.
+- Preserve not-found, authentication, permission and unknown states; none is a green result.
+- Never push, create, edit, close, merge or resolve anything during this status read.
