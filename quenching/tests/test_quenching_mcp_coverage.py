@@ -53,7 +53,7 @@ class Coverage(unittest.TestCase):
 
     def test_prose_that_names_no_verb_is_not_counted(self):
         for text in ("the cq specs write operations", "cq git pr", "cq components session",
-                     "cq security", "cq is the launcher", "cq knowledge site-source docs"):
+                     "cq security", "cq is the launcher", "cq knowledge all-docs docs"):
             with self.subTest(text):
                 self.assertEqual(coverage.uncovered([("a.md", text)]), [])
 

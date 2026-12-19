@@ -160,11 +160,10 @@ Current subtrees, by the reason each is here:
 
 | Reason | Subtrees |
 | --- | --- |
-| payload copied whole by an align | `knowledge/` `specs/` `claude/` `zensical/` `design/` |
+| payload copied whole by an align | `knowledge/` `specs/` `claude/` `design/` |
 | payload applied per insert (molds) | `templates/` |
 | tool the surface executes | `bin/cq` |
 | artifact of developing this repository | `evals/`, the rest of `checks/` |
-| checker a site flow runs in the target, installed by name with the knowledge module | `checks/documentation-site-check.py` `checks/zensical-capability-check.py` `checks/catalog-publication-check.py` |
 
 ### A contract a skill reads at runtime is a reference, not a standard
 

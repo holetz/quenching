@@ -71,7 +71,7 @@ CATALOG: dict[str, Row] = {
     # Reads the target and builds its `ciclo` fixture in the temp area: nothing lands in the target.
     **_rows("components", "read", "bench"),
     **_rows("knowledge", "read", "validate", "status"),
-    **_rows("knowledge", "write", "site-source", "project", "nav", "listing"),
+    **_rows("knowledge", "write", "project", "listing"),
     **_rows("git", "read", "base", "state", "conventions", "history log", "history show",
             "history diff", "audit", "stale", "pr probe", "pr view", "pr checks"),
     # `--probe-claims` writes a ref to the remote: a read grant never reaches it.

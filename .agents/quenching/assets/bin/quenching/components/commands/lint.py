@@ -117,7 +117,7 @@ GATE_PATTERNS = (
 )
 
 SHELL_COMMANDS = ("git", "gh", "az", "python3", "py", "rm", "mv", "mkdir", "find",
-                  "grep", "rg", "mktemp", "npx", "uv", "zensical")
+                  "grep", "rg", "mktemp", "npx", "uv")
 SHELL_COMMAND_RE = re.compile(r"^(?:" + "|".join(SHELL_COMMANDS) + r")\b")
 
 

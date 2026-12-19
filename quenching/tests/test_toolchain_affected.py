@@ -344,7 +344,7 @@ class PathCitations(unittest.TestCase):
         # Assembled so the citation check does not read the throwaway paths as claims about this checkout.
         docs = "do" + "cs"
         root = self._root({f"{docs}/x/a.md": "",
-                           f"{TESTS}/test_surface_listings.py": "", f"{TESTS}/test_zensical_x.py": "",
+                           f"{TESTS}/test_surface_listings.py": "",
                            f"{TESTS}/test_chain.py": f'ROOT / "{docs}" / "x" / "a.md"\n',
                            f"{TESTS}/test_text.py": f'P = "{docs}/x/a.md"\n',
                            f"{TESTS}/test_other.py": f'P = "{docs}/y/a.md"\n'})

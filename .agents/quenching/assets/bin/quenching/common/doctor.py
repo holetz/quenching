@@ -27,7 +27,7 @@ from quenching.common import access as client_access
 from quenching.common import workspace as workspace_settings
 from quenching.common.cache import cache_root
 from quenching.common.git import COMMAND_TIMEOUT_S, _git, real_git_path
-from quenching.common.config import (active_provider, config_name, config_path, detect_profile,
+from quenching.common.config import (active_provider, config_name, config_path,
                                      find_repo_root, load_config, prepare_minimal_config,
                                      write_minimal_config)
 from quenching.common.gitcache import untracked_cache_line, untracked_cache_report
@@ -40,7 +40,7 @@ LOCAL_PROFILES = (
     "knowledge", "design", "components", "ops", "proof", "toolchain", "delivery", "opensource",
 )
 BACKEND_TO_TOOL = {"github": "gh", "azure-boards": "az"}
-TOOL_ORDER = ("gh", "az", "uv", "zensical")
+TOOL_ORDER = ("gh", "az")
 
 
 def _version_info() -> tuple[int, int, str]:
@@ -81,14 +81,6 @@ def _backend(config: dict) -> tuple[str | None, str]:
     return None, "not configured"
 
 
-def _uses_uv(root: str) -> bool:
-    path = Path(root)
-    if (path / "uv.lock").is_file():
-        return True
-    text = read_text(str(path / "pyproject.toml")) or ""
-    return "[tool.uv]" in text
-
-
 def required_tools(root: str, config: dict | None = None) -> tuple[str | None, dict, list[dict]]:
     """Resolve the external tools that the selected backend/profile can actually use."""
     config = config or load_config(root)
@@ -97,12 +89,6 @@ def required_tools(root: str, config: dict | None = None) -> tuple[str | None, d
     reasons: dict[str, str] = {}
     if backend in BACKEND_TO_TOOL:
         reasons[BACKEND_TO_TOOL[backend]] = f"backend `{backend}`"
-    effective = (set(profile["effective"]) if profile["declared"]
-                 else set(detect_profile(root, backend)))
-    if "knowledge" in effective:
-        reasons["zensical"] = "profile `knowledge`"
-        if _uses_uv(root):
-            reasons["uv"] = "profile `knowledge` and the target declares uv"
 
     tools = []
     for name in TOOL_ORDER:

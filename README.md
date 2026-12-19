@@ -112,15 +112,8 @@ the published `cq` requires Python 3.11 or newer.
 ```bash
 uv sync --all-groups
 bash scripts/verify_repo.sh
-python3 quenching/assets/bin/cq knowledge site-source docs site-source --write
-uv run zensical build --clean --strict
-python3 quenching/assets/checks/documentation-site-check.py site --local --remote-policy error
 uv run pytest quenching/tests -q
 ```
-
-The root `zensical.toml` is only the configuration of this repository's development site;
-artifacts in `site/` and `.cache/` stay out of Git. The site payload deploy carries into a target
-project remains in `quenching/assets/zensical/`.
 
 The `CI` workflow (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests. It installs the locked
 toolchain, runs the repository gate (coverage floor included) on Python 3.13 and the whole suite on 3.11, lints with ruff and reports the functional checks (exit 2 is inconclusive).

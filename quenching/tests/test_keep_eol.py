@@ -76,22 +76,6 @@ class KeepEol(unittest.TestCase):
         self.assertIn(b"| Added |\r\n", data)
         self.assertEqual(data.count(b"\n") - data.count(b"\r\n"), 1)
 
-    def nav(self, config: bytes) -> pathlib.Path:
-        self.put("docs/index.md", "# Home\n")
-        self.put("docs/how-to/index.md", "# How\n")
-        path = self.put("zensical.toml", config)
-        argv = ["--root", str(self.root), "docs", "--config", "zensical.toml"]
-        self.assertEqual(self.quiet(knowledge_cli.run_nav, [*argv, "--write"]), 0)
-        self.assertEqual(self.quiet(knowledge_cli.run_nav, argv), 0)
-        return path
-
-    def test_nav(self) -> None:
-        self.assert_all_crlf(self.nav(crlf('[project]\nnav = [\n  "index.md",\n]\ntheme = "x"\n')),
-                             "how-to/index.md", 'theme = "x"')
-
-    def test_nav_that_gains_a_final_line_break_in_a_mixed_file_is_current_after_the_write(self) -> None:
-        self.nav(b'# a\n[project]\r\nnav = [\r\n  "index.md",\r\n]')
-
     def test_ops_registry(self) -> None:
         inventory = Inventory(str(self.root), Router("pyproject.toml", "python-console-script", True),
                               (EntryPoint("run.py", "run", "/run", "Run it.", lifecycle="active"),))

@@ -81,8 +81,7 @@ computation is generic knowledge with an executable contract, not a home of its 
   rules included. **Declared divergence from OKF v0.2**, which names this home `explanation/`: the
   name is the one readers outside engineering look for (2026-11-04), and `explanation/` is now a
   retired home name `okf-legacy-home` reports. They are homes
-  at the bundle root, not subfolders of a wrapper. The Zensical input is the generated bounded
-  `site-source/` sibling; the complete bundle is never its `docs_dir`. `reference/`
+  at the bundle root, not subfolders of a wrapper. `reference/`
   is deliberately NOT among them — it is a retired home name that `okf-legacy-home` still claims.
   Boundary: a published-site page → the fitting quadrant; internal team understanding →
   `concepts/`; a current contract → `standards/`; a notice already sent to an audience →

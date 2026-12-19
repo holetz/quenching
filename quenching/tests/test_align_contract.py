@@ -25,10 +25,7 @@ class KnowledgeAlignmentContract(unittest.TestCase):
             "preflight",
             "source-gap",
             "plugin-package-gap",
-            "plan-drift",
             "not-applicable",
-            "### Publication map",
-            "Semantic resource ambiguity",
         ):
             self.assertIn(marker, align)
 
@@ -44,10 +41,6 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         checks = (
             "knowledge_read(verb=\"validate\")",
             "knowledge_write(verb=\"project\", check=true)",
-            "knowledge_write(verb=\"nav\", check=true)",
-            "knowledge_write(verb=\"site_source\", check=true)",
-            "strict site build",
-            "documentation-site-check.py",
         )
         positions = [verify.index(check) for check in checks]
         self.assertEqual(positions, sorted(positions))
@@ -142,40 +135,6 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         self.assertIn("`sk-unused`", authorization)
         self.assertIn("`sk-unused`", report)
         self.assertRegex(invariants, r"Never delete or retire a skill[^\n]*\n?[^\n]*`sk-unused`")
-
-    def test_build_gates_catalog_and_glossary_qa(self):
-        build = (ROOT / "skills" / "quenching-knowledge" / "references" / "documentation-build.md").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn("catalog-publication-check.py", build)
-        self.assertIn("catalog route", build)
-        self.assertIn("not-applicable", build)
-        self.assertIn("project/catalog/index.md", build)
-        self.assertIn("--glossary-term", build)
-
-    def test_build_checks_all_generated_paths_for_tracking(self):
-        build = (ROOT / "skills" / "quenching-knowledge" / "references" / "documentation-build.md").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn("git ls-files site .quenching site-source", build)
-        self.assertIn("site-source-tracked", build)
-
-    def test_embedded_documentation_references_use_current_paths(self):
-        architecture = (
-            ROOT / "skills" / "quenching-knowledge" / "references" / "knowledge-documentation" / "architecture.md"
-        ).read_text(encoding="utf-8")
-        validation = (
-            ROOT / "skills" / "quenching-knowledge" / "references" / "knowledge-documentation" / "validation.md"
-        ).read_text(encoding="utf-8")
-
-        legacy_home = "docs/" + "documentation"
-        self.assertNotIn(legacy_home, architecture)
-        self.assertNotIn(legacy_home, validation)
-        self.assertNotIn("--plan .quenching/documentation/plan.md --config", validation)
-        self.assertIn("site-source/assets/glossary-abbreviations.txt", validation)
-        self.assertIn("--glossary-term", validation)
 
     def _citation_check(self, files):
         """Run half 2 over a throwaway repository holding the check, the manifest, the `cq`

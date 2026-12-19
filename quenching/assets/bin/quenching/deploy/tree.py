@@ -76,17 +76,12 @@ FRONT_BY_MODULE = {
 }
 ASSETS_BY_MODULE = {
     "quenching-specs": ("assets/specs", "assets/portal"),
-    # The checkers the site flows run in the target, by name: the rest of `checks/` is this
-    # repository's own gate and fixtures.
-    "quenching-knowledge": ("assets/knowledge", "assets/zensical",
-                            "assets/checks/catalog-publication-check.py",
-                            "assets/checks/documentation-site-check.py",
-                            "assets/checks/zensical-capability-check.py"),
+    "quenching-knowledge": ("assets/knowledge",),
     "quenching-design": ("assets/design",),
     "quenching-opensource": ("assets/opensource",),
 }
 CONTROLS_CATALOG = "assets/opensource/controls.json"
-MARKDOWN_DIRS = ("references", "assets/templates", "assets/knowledge", "assets/zensical",
+MARKDOWN_DIRS = ("references", "assets/templates", "assets/knowledge",
                  "assets/design", "assets/opensource", "assets/specs")
 IGNORE = {"__pycache__", "tests", "evals", "checks"}
 

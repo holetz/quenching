@@ -412,10 +412,6 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   `/quenching-specs execute` runs once inside a newly
   created worktree so a repo with installed dependencies gets a usable tree rather than one that
   breaks at the first `verify:`.
-- [**Zensical**](external/tools/zensical-measured-behaviour.md) — the static site generator the
-  Material for MkDocs team now ships, and the one this plugin's `documentation/` site layer stamps
-  and verifies since spec 1003: it reads a `mkdocs.yml` natively but runs **no MkDocs plugin at
-  all**, so the nav moved from `.pages` sidecars into an explicit `nav` list in `zensical.toml`.
 
 ## How to enrich
 

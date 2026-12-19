@@ -58,11 +58,6 @@ Acts on the `/docs/` OKF bundle.
 | `/quenching-knowledge glossary-backfill` | Sweeps the whole bundle for terms nobody defined, and backfills them. |
 | `/quenching-knowledge import` | Imports an external source — files, folders, URLs — into the bundle as many docs, with provenance. |
 | `/quenching-knowledge import-memory` | Drains the project's Claude Code memory into the bundle, then clears it. |
-| `/quenching-knowledge documentation-produce` | Conducts the whole documentation pipeline: site layer, sourced pages, bounded review, strict-build QA. |
-| `/quenching-knowledge documentation-plan` | Builds the sourced architecture — reader journeys and the output contracts each page answers to. |
-| `/quenching-knowledge documentation-write` | Writes the Diátaxis pages from that plan, sourced and never invented. |
-| `/quenching-knowledge documentation-review` | Scores pages against the quality gate **without changing a byte**. |
-| `/quenching-knowledge documentation-build` | Owns the Zensical site layer — extensions, CSS, nav, and the strict build. |
 
 ## The specs front
 

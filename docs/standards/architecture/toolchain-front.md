@@ -2,7 +2,7 @@
 type: standard
 title: Toolchain front
 description: The target repository's toolchain surface — manifests, locks, language pins and tool configuration, with explicit ownership boundaries and stable tc-* findings
-resource: .agents/quenching.json, pyproject.toml, uv.lock, AGENTS.md, .github/workflows/**, quenching/assets/zensical/ci-github-pages.yml
+resource: .agents/quenching.json, pyproject.toml, uv.lock, AGENTS.md, .github/workflows/**
 tags: [architecture, toolchain, dependencies, build, configuration]
 timestamp: 2026-12-16
 audience: both
@@ -25,8 +25,7 @@ while target-specific policy remains with the owner of the build.
 This front was admitted from measured seams in the current repository, not from a promise about a
 future implementation:
 
-- `pyproject.toml` declares Python `>=3.11`, while `.github/workflows/ci.yml` runs a Python 3.11 and 3.13 matrix and
-  `quenching/assets/zensical/ci-github-pages.yml` uses the open-ended `3.x` runtime; no
+- `pyproject.toml` declares Python `>=3.11`, while `.github/workflows/ci.yml` runs a Python 3.11 and 3.13 matrix; no
   `.python-version` is present.
 - The development dependency group declares `pytest>=8.0`, while the repository harness in
   `AGENTS.md` runs `unittest` discovery.

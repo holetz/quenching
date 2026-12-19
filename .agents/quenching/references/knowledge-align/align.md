@@ -31,7 +31,7 @@ Read [align/sweep-doctrine.md](.agents/quenching/references/align/sweep-doctrine
 What follows is specific to `/docs/`:
 
 **Why `Bash` is unrestricted here.** This front probes and updates the target's bundle, harness,
-memory store, Git refs and site layer, which share no prefix to enumerate in `allowed-tools`; each
+memory store and Git refs, which share no prefix to enumerate in `allowed-tools`; each
 write stays gated by the workflow below.
 
 - **This is the one front with a real loop**: a fact the harness MOVEs in is a term the glossary
@@ -54,8 +54,7 @@ write stays gated by the workflow below.
   deferral.
 - **Residuals are classified, not hidden.** Deterministic local defects are `error-corrigible`;
   absent checkout evidence is `source-gap`; absent installed assets are `plugin-package-gap`;
-  disagreement with the accepted publication map is `plan-drift`; and a disabled publication or
-  capability is `not-applicable`. The final report names the evidence, owner and closing command
+  and a disabled publication or capability is `not-applicable`. The final report names the evidence, owner and closing command
   for every residual class.
 - **Folders over prefix-clusters.** Sibling files sharing a subject prefix
   (`nomenclatura-classes.md`, `nomenclatura-funcoes.md`, …) are promoted into a subfolder
@@ -104,12 +103,6 @@ capability row. A missing source is a `source-gap`; a missing installed payload 
 `plugin-package-gap`; report
 the evidence and the closing command for each. A checker whose publication the accepted map or capability
 register disables is `not-applicable`.
-
-When a site layer exists the preflight also reads the accepted `.quenching/documentation/plan.md`;
-its `### Publication map` is the authority for homes, routes and derived pages. A disagreement
-between that map and `nav` or `site-source/` is `plan-drift`, closed by regenerating through the
-documentation planning/build command. Semantic resource ambiguity stays a human-pending
-`source-gap`.
 
 ### 2. Inventory + map → the alignment plan (read-only)
 When `$ARGUMENTS` names a home or subtree, keep the fixed-root probe whole-bundle but restrict this
@@ -198,10 +191,10 @@ plan was rejected and nothing was written.
 
 **Done when:** every approved (a)–(f) item is on disk and no unapproved item was touched.
 
-### 5. Install the language declaration and the site layer — pass 1 only, offered
-Both are one-shot scaffolding, not loop stages; skip this step entirely on later passes.
+### 5. Install the language declaration — pass 1 only, offered
+One-shot scaffolding, not a loop stage; skip this step entirely on later passes.
 
-**The language declaration.** Ask **once**, and only when the target's **root** harness file
+Ask **once**, and only when the target's **root** harness file
 (`AGENTS.md`; a legacy root `CLAUDE.md` only while no `AGENTS.md` exists) carries no declaration
 yet. Ask for one BCP-47 tag — `pt-BR`, `en`,
 `ja` — and write a single line into that root file:
@@ -217,32 +210,7 @@ nothing becomes non-conformant for it. The tag is asked, not inferred from the b
 into the root harness file only (the one in context at session start); a repo that already declares
 one is read and left.
 
-**The documentation site.** Zensical builds every Markdown below `docs_dir`, so it receives a
-bounded generated sibling of the bundle that keeps high-volume data and external research out. First
-inspect the target root's `pyproject.toml`, `uv.lock` and `requirements.txt` and preserve the
-dependency manager in use. When the project declares uv (`uv.lock` exists or `pyproject.toml` has a
-`[tool.uv]` table), add `zensical>=0.0.57` with `uv add --dev` when absent, refresh with `uv lock`,
-install with `uv sync` and create no `requirements.txt`. A `pyproject.toml` owned by another manager
-stays with it. When no `pyproject.toml` exists, merge/copy the payload's pinned
-`requirements.txt`. A `uv.lock` is authoritative: verify with `uv sync --locked` and report a stale
-lock. If the selected manager is unavailable, report the missing toolchain and leave the project
-files untouched.
-
-Offer to copy from `.agents/quenching/assets/zensical/`: `zensical.toml.tmpl` → the repo
-**root** as `zensical.toml` **only if absent** (never clobber a customized one — show a diff and
-let the user merge), filling `site_name`/`site_description`; `quenching.css` → the bundle's own
-`assets/stylesheets/quenching.css`, the path `extra_css` names; on
-request, `ci-github-pages.yml` → `.github/workflows/docs.yml` (opt-in, platform-specific), or
-`azure-pipelines-docs.yml` → `azure-pipelines-docs.yml` only when the target remote is Azure DevOps.
-The first install also stages the bounded source with
-`knowledge_write(verb="site_source", write=true)`; `catalog/` and `external/` are absent from
-that tree.
-
-This is the **first install only**; every later update, dependency sync, nav regeneration, config
-merge and build verification is `/quenching-knowledge documentation-build`'s. Anything beyond
-stamping absent files — a customized config to merge, a `docs_dir` pointing elsewhere, a stale nav
-or `uv.lock` — hands off to that command.
-**Done when:** the two offers have been made once and answered, or the pass is >1 and this step
+**Done when:** the offer has been made once and answered, or the pass is >1 and this step
 was skipped.
 
 ### 6. Run the content stages that have work, in order
@@ -279,11 +247,8 @@ the offer was deliberately not made.
 
 ### 8. Verify, then decide: loop or stop
 Re-run the applicable convergence checks in this order: `knowledge_read(verb="validate")`,
-`knowledge_write(verb="project", check=true)`, `knowledge_write(verb="nav", check=true)`,
-`knowledge_write(verb="site_source", check=true)`, a strict site build, and the rendered site
-checker (`.agents/quenching/assets/checks/documentation-site-check.py`) immediately after that build. The projection, navigation and bounded-source checks are
-skipped only when their site layer is absent or the accepted map marks that publication
-`not-applicable`; a catalog checker runs only when the map exposes a catalog route. When the
+`knowledge_write(verb="project", check=true)`. The projection check is skipped only when the
+glossary projection is absent. When the
 glossary is mandatory, pass an explicitly evidenced renderable term with `--glossary-term` (for
 example `SCD2`), never the first lexical glossary entry. This sequence is the convergence gate:
 there must be no errors, no stale projections and no applicable checker failure.
@@ -297,7 +262,7 @@ Then re-run step 1's probe — never the step 2 inventory — and decide by the 
 [convergence.md](.agents/quenching/references/align/convergence.md)
 §The convergence contract: **progress** → another pass from step 2 under the same OK, narrating its
 plan; **converged** → step 9 only when the full applicable sequence above is clean; **residue** →
-stop and report each `error-corrigible`, `source-gap`, `plugin-package-gap`, `plan-drift` or
+stop and report each `error-corrigible`, `source-gap`, `plugin-package-gap` or
 `not-applicable` finding; **pass cap reached** → stop and report what remains. The guards there
 (pass cap, no-progress, never-widen-scope) apply unchanged.
 
@@ -324,6 +289,5 @@ command, or explicitly states that no residue remains.
 - A content stage is **invoked**, one at a time on `/docs/`.
 - A gap that needs human input is **surfaced** with its per-item command.
 - Every deterministic, safe residue is fixed in the pass, and each remaining residue is classified
-  `error-corrigible`, `source-gap`, `plugin-package-gap`, `plan-drift` or `not-applicable`. Convergence needs the editorial plan, the navigation, the `site-source` projection and the
-  checkers to agree about the published homes, and validator exit 0 alone does not prove it.
+  `error-corrigible`, `source-gap`, `plugin-package-gap` or `not-applicable`. Convergence needs the projection and the checkers to agree, and validator exit 0 alone does not prove it.
 - The loop stops at the pass cap, and a no-progress pass is not re-run.
