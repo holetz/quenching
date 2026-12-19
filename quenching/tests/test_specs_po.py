@@ -28,7 +28,7 @@ SECTIONS = {
                                               '"costOfDelay"', "risks.expedite", "Duplicates"),
     "Deadlines": ('specs_read(verb="forecast"', "suggestedDue", "probabilityByDue", "dues=true",
                   "insufficient-history"),
-    "Preparation": ('specs_read(verb="capacity"', 'specs_read(verb="iterations"', "assignees",
+    "Preparation": ('specs_read(verb="rank"', 'specs_read(verb="flow"', "assignees",
                     "link_add", "/quenching-specs develop"),
     "Cadence review": ('specs_read(verb="activity"', 'specs_read(verb="flow"', "over-sle"),
     "Chat mode": ('specs_read(verb="context"', "budget.truncated", "Cite spec ids"),

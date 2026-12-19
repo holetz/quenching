@@ -54,7 +54,7 @@ returns `STATE: blocked` with `NOTE: needs-human:` carrying it.
 | `improve` | [references/improve.md](.agents/skills/quenching-specs/references/improve.md) | a map of what to improve, turned into an epic |
 | `board` | [references/board.md](.agents/skills/quenching-specs/references/board.md) | the local spec portal (board, ranking and detail in the browser) |
 | `handoff` | [references/handoff.md](.agents/skills/quenching-specs/references/handoff.md) | compacting the conversation into a handoff stored beside its spec |
-| `po` | [references/po.md](.agents/skills/quenching-specs/references/po.md) | the digital PO: critical demands, deadlines, preparing specs and sprints per team or person, a weekly review, or a chat about the backlog, each write a confirmed proposal |
+| `po` | [references/po.md](.agents/skills/quenching-specs/references/po.md) | the digital PO: critical demands, deadlines, preparing the next items of the ranking per team or person, a weekly review, or a chat about the backlog, each write a confirmed proposal |
 | `autopilot` | [references/autopilot.md](.agents/skills/quenching-specs/references/autopilot.md) | the request names `autopilot` |
 
 **`autopilot` runs only on an explicit mention.** The human's request must name `autopilot`; a request picked by stage or by description never chooses it, because its invocation is the human's delegation for a whole run.
