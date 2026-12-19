@@ -29,7 +29,7 @@ class ReleasedRecord(unittest.TestCase):
 
     def test_declared_free_and_in_the_feed(self):
         rec = load_schema()["frontmatter"]["records"]["released"]
-        self.assertEqual(["date"], rec["fields"])
+        self.assertEqual(["date", "version"], rec["fields"])
         self.assertEqual("git:promote", rec["writtenBy"])
         self.assertFalse(rec["writeOnce"])
         self.assertIn("released", FREE_RECORDS)

@@ -2,7 +2,7 @@
 type: standard
 title: Security pillar
 description: A read-only pillar that reports workflow permissions, secret and ignore coverage, advisory dependency configuration and access ownership without owning a converged tree
-resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/bin/quenching/common/remote.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**, integrations/*/hooks/**, integrations/*/src/cq.ts
+resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/bin/quenching/common/remote.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**
 tags: [architecture, security, pillar, read-only, permissions]
 timestamp: 2026-12-17
 audience: both
@@ -162,7 +162,7 @@ Deriving the path patterns from the environment keeps the same property for user
 
 <!-- rules -->
 
-The plugin integrations (`integrations/claude-*`, `integrations/opencode-*`) call `cq` from hooks
+An integration under `integrations/` (today `integrations/opencode-guard`) that calls `cq` does it from hooks
 and mods that run in any folder the session opens. They never execute the open repository's own
 launcher (`.agents/quenching/bin/cq`) there: a hostile repository can plant that launcher and the
 deploy manifest beside it, so checking a hash protects nothing, and Claude Code runs the
@@ -172,17 +172,10 @@ An integration resolves `cq` from machine-owned places only, by fixed argv and n
 
 | Host | Resolution order |
 | --- | --- |
-| Claude Code (`claude-hud`, `claude-vitrine`, `claude-cache`) | `cq` on `PATH`, installed with `uv tool install` |
-| OpenCode (`opencode-vitrine`, `opencode-cache`, `opencode-quota`) | `QUENCHING_CQ`, the plugin's own checkout, then `PATH` |
 | OpenCode (`opencode-guard`) | runs no `cq`; it never points `core.hooksPath` at the open repository's githooks (they run its launcher), so those hooks run only when the clone itself declared `core.hooksPath` |
 
-With no reachable `cq` an integration says so (the HUD strip reads `spec <id> · cq fora do PATH`)
-instead of vanishing silently, and never falls back to the repository's launcher.
-
-The one narrow exception is the plugin's own checkout: `opencode-vitrine` uses the open repository's
-`quenching/assets/bin/cq` only when that file is the same file (by `realpath`) as the `cq` of the
-checkout the plugin runs from. A repository that merely imitates the source layout
-(`quenching/assets/bin/cq` plus `quenching/skills/`) is never trusted.
+With no reachable `cq` an integration says so instead of vanishing silently, and never falls back to
+the repository's launcher.
 
 <!-- rationale -->
 

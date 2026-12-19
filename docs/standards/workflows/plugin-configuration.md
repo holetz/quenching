@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-17
+timestamp: 2026-12-18
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; specs 656, 2349, 2516, 2580
+source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613
 maintainer: quenching
 ---
 
@@ -67,9 +67,11 @@ stays invalid. `present` and `path` still describe only the repository file.
 
 With root `"backend": "git"`, a third file counts: `quenching.json` on the `quenching` branch, whose
 `specs` namespace may declare `subjects`, `tagCatalog`, `workItemTypes`, `azurePlacement`,
-`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `iterations`, `milestones`, `classesOfService`, `flow` and `rolePolicy`. Each key present there
+`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow` and `rolePolicy`. Each key present there
 replaces the same key from the other layers, whole. Any other key on the branch is ignored, and
-with any other `backend` the branch is not read at all.
+with any other `backend` the branch is not read at all. `iterations` left with the sprints (spec
+2613): a leftover `specs.iterations`, on the branch or here, is ignored and `cq specs doctor` warns
+`sp-iterations-removed`.
 
 The precedence, lowest to highest, is `default` < `user` < `repository` < `branch`, with the
 `local` layer placed per key by its scope (below).
@@ -115,7 +117,9 @@ only writers. The value is JSON when it parses (`6`, `true`, `["a"]`) and text o
 validated against the registry's type, range and choices (`cq-config-value-invalid`), an unknown key
 is refused (`cq-config-key-unknown`), and a `project` key is refused in the local layer
 (`cq-config-scope-project`). Every other key keeps its value and its place; `unset` also removes
-the blocks it leaves empty. A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
+the blocks it leaves empty. The one interactive editor is the Configuração page of `cq portal serve`,
+which runs these same two verbs with a preview and a confirmation
+([specs-portal.md](../architecture/specs-portal.md) §The one interface). A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
 the file. `cq config schema --values` adds each key's effective value, the source layer and the
 `path` of the file that supplied it (`null` for a default), which is what the OpenCode settings
 page reads. `--category <id>` and `--key <prefix>` narrow the listing, and the values with it, to
@@ -420,7 +424,9 @@ second home for those keys:
 
 - `.claude/hooks/hooks-config.json` and `hooks-config.local.json` carry the checker's `okfValidate`
   block; `shared.okfValidate` wins key by key (`knowledge/config.py`).
-- `~/.config/quenching/projects.json` is the portal's registry of projects (`portal/registry.py`).
+- `~/.config/quenching/projects.json` is the portal's registry of projects (`portal/registry.py`), and
+  `recent.json` beside it orders them: both feed only the project selector of `cq portal serve`, never
+  a configuration key.
 - Constants in code: the `git` and `gh` timeouts and the probe's app-server deadline are not keys.
 - `$QUENCHING_GIT_TIMEOUT_S` (seconds, a positive number) overrides, per process, the 60 s default of the
   `git` commands `cq` runs through `common/git.py` and of every `cq git preflight` probe; absent or

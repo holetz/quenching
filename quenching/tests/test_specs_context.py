@@ -119,8 +119,9 @@ def doc(title: str, **fm) -> str:
 
 class Fixture(unittest.TestCase):
     """Twelve specs archived done over the last twelve days (team core); open: 1 `old` (core,
-    owner ana, due 2026-12-01, iteration s1), 2 `fresh` (core, assigned to bob, s1), 3 and 4
-    expedite (docs); feed events by ana and bob this week."""
+    owner ana, due 2026-12-01), 2 `fresh` (core, assigned to bob), 3 and 4 expedite (docs);
+    feed events by ana and bob this week. A leftover `specs.iterations` and `iteration:` (spec
+    2613) change nothing."""
 
     def setUp(self):
         from quenching.specs.commands import context as cmd_mod
@@ -174,22 +175,20 @@ class TheVerb(Fixture):
         self.assertEqual(("ana", ["po"], "Ana"),
                          (obj["actor"]["id"], obj["actor"]["roles"], obj["actor"]["name"]))
         self.assertEqual(["core", "docs"], [t["id"] for t in obj["teams"]["items"]])
-        self.assertEqual(["s1"], [i["id"] for i in obj["iterations"]["items"]])
-        self.assertEqual(7, obj["iterations"]["items"][0]["daysLeft"])
+        self.assertFalse({"iterations", "capacity"} & set(obj))
         self.assertEqual(4, obj["demand"]["count"])
         self.assertEqual({"count": 2, "limit": 1, "over": True,
                           "items": self.open_ids[2:]}, obj["risks"]["expedite"])
         self.assertEqual(["old"], [r["title"] for r in obj["risks"]["aging"]["items"]])
         self.assertEqual((3, {"ana": 2, "bob": 1}),
                          (obj["activity"]["count"], obj["activity"]["byActor"]))
-        self.assertEqual(["s1"], [c["iteration"] for c in obj["capacity"]["items"]])
         self.assertEqual("propose-then-confirm", obj["tools"]["confirm"])
 
     def test_the_demand_is_the_rank_order(self):
         from quenching.specs.commands import service as service_mod
         with mock.patch.object(service_mod, "open_backend", return_value=(self.backend, None)):
             _, raw = run_verb(service_mod.cmd_rank, self.root, owner=None, assignee=None,
-                              iteration=None, milestone=None, service=None)
+                              milestone=None, service=None)
         ranked = [r["id"] for r in json.loads(raw)["specs"]]
         self.assertEqual(ranked, [r["id"] for r in self.call()[1]["demand"]["items"]])
 
@@ -202,9 +201,7 @@ class TheVerb(Fixture):
         _, obj = self.call(team="docs")
         self.assertEqual({"team": "docs"}, obj["scope"])
         self.assertEqual(self.open_ids[2:], [r["id"] for r in obj["demand"]["items"]])
-        self.assertEqual((["docs"], [], []),
-                         ([t["id"] for t in obj["teams"]["items"]], obj["iterations"]["items"],
-                          obj["capacity"]["items"]))
+        self.assertEqual(["docs"], [t["id"] for t in obj["teams"]["items"]])
         _, obj = self.call(person="@me")
         self.assertEqual({"person": "ana"}, obj["scope"])
         self.assertEqual([self.open_ids[0]], [r["id"] for r in obj["demand"]["items"]])

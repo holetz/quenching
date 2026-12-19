@@ -42,7 +42,8 @@ HANDLERS = {
                    "Bash(*worktree add*)": GUARD, "Bash(*.env*)": GUARD,
                    "PowerShell(*worktree add*)": GUARD,
                    "Bash(az *repos pr *)": GUARD, "PowerShell(az *repos pr *)": GUARD, **EDITS},
-    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "warn-surface-version", "spec-pointer"]},
+    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "warn-surface-version",
+                      "warn-deploy-health", "spec-pointer"]},
     "SubagentStop": {None: ["report-check"]},
 }
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.

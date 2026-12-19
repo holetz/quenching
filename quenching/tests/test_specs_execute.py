@@ -275,6 +275,25 @@ class TaskExecutionContractTests(unittest.TestCase):
         self.assertIn("with `model` passed explicitly", orchestrator)
         self.assertIn("call the `spec-verifier` only after it returns", orchestrator)
 
+    def test_outside_autonomous_every_task_checked_concludes_as_done(self):
+        """Spec 2493, the human's decision of 2026-12-18: the orchestrator states `--outcome done` on
+        the conclude spawn when every task is checked, the runner passes it on, and the conclude names
+        the exception to "never infer the outcome"."""
+        runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
+        orchestrator = " ".join(
+            (ROOT / "quenching/agents/spec-orchestrator.md").read_text(encoding="utf-8").split())
+        conclude = " ".join((ROOT / "quenching/skills/quenching-specs/references/conclude.md")
+                            .read_text(encoding="utf-8").split())
+        step = " ".join((ROOT / "quenching/skills/quenching-specs/references/specs-conclude/step-1-resolve.md")
+                        .read_text(encoding="utf-8").split())
+
+        self.assertIn("and `--outcome done` when the NOTE reports `<n>/<n>` with both numbers equal", orchestrator)
+        self.assertIn("any other NOTE passes no outcome", orchestrator)
+        self.assertIn("Given `conclude --outcome done` without `autonomous`", runner)
+        self.assertIn("never add it yourself", runner)
+        self.assertIn("The one deliberate exception, the human's decision of 2026-12-18 (spec 2493)", conclude)
+        self.assertIn("the `spec-orchestrator` passes `--outcome done` when every task is checked", step)
+
     def test_autonomous_runner_concludes_in_the_same_spawn(self):
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
 

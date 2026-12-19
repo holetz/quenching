@@ -69,8 +69,7 @@ timeout, so a dispatcher never outlives the shell that started it.
   file quenching generates whole, and the proof README, stay LF.
 
 **What it does not cover:** the POSIX hook scripts and `scripts/githooks`, and `scripts/run_evals.py`.
-The `claude plugin test integrations/claude-cache` check is skipped on the runner, which has no
-`claude`; that is a skip, never a pass.
+A check that needs `claude` on the runner, which has none, is a skip, never a pass.
 
 **Proof:** two Windows jobs, with different triggers. `Windows (focused tests…)` is a
 `windows-latest` job in the PR gate (`.github/workflows/ci.yml`): it runs the Windows-sensitive unit

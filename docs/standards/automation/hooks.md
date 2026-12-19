@@ -576,6 +576,23 @@ absent, unreadable, or a source repository whose `quenching/VERSION` equals the 
 `cq doctor` prints the same comparison in one `surface:` line and never changes its exit code for it.
 It updates nothing: the worktree is the human's to rebase.
 
+**`warn-deploy-health`.** A `SessionStart` body of `quenching-specs`, same sources, 30-second timeout.
+It asks whether *this install* is whole and whether the user's machine can run `cq`, with no `cq`
+process and no `fetch`. **Bootstrap:** `shutil.which("cq")` on the session's `PATH`; absent → the
+bootstrap did not run, and the message carries `python3 .quenching/bootstrap/bootstrap.py --write` when
+that file exists, else the deploy command. **Deploy lockstep**, the file-level equivalent of
+`cq deploy --check`: it reads `.agents/.quenching-deploy.json` and reports drift when the manifest
+`version` differs from `.agents/quenching/VERSION`, a recorded file is missing, a recorded sha256
+matches neither the raw bytes nor the bytes with CRLF folded to LF (the two the deploy accepts), or,
+in the source repository (whose manifest records `source` instead of hashes), `quenching/VERSION`
+differs from the deployed one. Up to five paths are named, with the command that fixes it
+(`python3 quenching/assets/bin/cq deploy --target . --write` in the source repository,
+`python3 <quenching checkout>/quenching/assets/bin/cq deploy --target . --write` in a target). A
+repository with no manifest, a whole one or any failure → `{}`. It only warns: it never blocks the
+session, refuses a commit or writes. It does not compare a target with the payload tree (not on
+disk there); that stays `cq deploy --check`'s job. The shared corpus holds its cases for the Python
+runner only (a case may patch `env`, notably `PATH`).
+
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second
 timeout. Rung 4 because the condition is the session's own cwd — a linked worktree the harness cut —

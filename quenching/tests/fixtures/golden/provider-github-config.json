@@ -29,7 +29,7 @@
   "directoryIssues": [],
   "areas": [],
   "areaIssues": [],
-  "iterations": [],
+  "iterationsDeclared": false,
   "milestones": [],
   "planIssues": [],
   "classesOfService": {

@@ -442,6 +442,72 @@ export function lex(text: string, literal = false, tokens: string[] = []): strin
   return tokens
 }
 
+/**
+ * O índice do `)` que fecha o `$(` cujo texto começa em `index`, lendo aspas e parênteses aninhados;
+ * `command.length` quando nenhum fecha, como o bash lê o resto para dentro dele.
+ */
+function substitutionEnd(command: string, index: number): number {
+  let depth = 1
+  let quote: string | null = null
+  while (index < command.length) {
+    const char = command[index]
+    if (char === "\\" && quote !== "'") {
+      index += 2
+      continue
+    }
+    if (quote) {
+      if (char === quote) quote = null
+    } else if (char === "'" || char === '"') {
+      quote = char
+    } else if (char === "(") {
+      depth += 1
+    } else if (char === ")") {
+      depth -= 1
+      if (depth === 0) return index
+    }
+    index += 1
+  }
+  return command.length
+}
+
+/**
+ * O texto de cada `$(...)` entre aspas duplas: o lexer o lê como parte de uma palavra, e o bash o roda
+ * como comando. `$((` é aritmética e não roda nada; um comentário é pulado.
+ */
+export function quotedSubstitutions(command: string): string[] {
+  const found: string[] = []
+  let quote: string | null = null
+  let index = 0
+  while (index < command.length) {
+    const char = command[index]
+    if (char === "\\" && quote !== "'") {
+      index += 2
+      continue
+    }
+    if (quote === "'") {
+      if (char === "'") quote = null
+    } else if (quote === '"') {
+      if (char === '"') {
+        quote = null
+      } else if (command.startsWith("$(", index) && !command.startsWith("$((", index)) {
+        const end = substitutionEnd(command, index + 2)
+        found.push(command.slice(index + 2, end))
+        index = end + 1
+        continue
+      }
+    } else if (char === "'" || char === '"') {
+      quote = char
+    } else if (char === "#" && (index === 0 || " \t\n;&|(".includes(command[index - 1]))) {
+      const end = command.indexOf("\n", index)
+      if (end < 0) break
+      index = end
+      continue
+    }
+    index += 1
+  }
+  return found
+}
+
 export function tokensOf(command: string, split = false, tails?: string[], ansi = false, mode: Mode = {}): string[] {
   return lex(stripNoise(command, split, tails, ansi, mode))
 }

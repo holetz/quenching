@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
@@ -183,8 +183,73 @@ describe("a sessão", () => {
     expect(permissions).toHaveLength(1) // uma vez por sessão
     expect(permissions[0].rules).toEqual([
       { action: "edit", resource: join(primary, "**"), effect: "deny" },
+      { action: "edit", resource: join(primary, ".quenching", "**"), effect: "allow" },
       { action: "edit", resource: join(worktree, "**"), effect: "allow" },
     ])
+  })
+
+  describe("a área de trabalho do principal", () => {
+    const adopted = (name: string, workArea?: string) => {
+      const primary = repo(`${name}-primary`)
+      const worktree = repo(`${name}-worktree`)
+      writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+      if (workArea !== undefined) {
+        mkdirSync(join(primary, ".agents"), { recursive: true })
+        writeFileSync(join(primary, ".agents", "quenching.json"), JSON.stringify({ shared: { workArea } }))
+      }
+      const { host, permissions } = recorder()
+      const wired = guard(environment(), worktree, undefined, host)
+      const effect = async (path: string) => {
+        const event = evaluation("edit", { resources: [path] })
+        await wired.evaluate(event)
+        return event
+      }
+      return { primary, worktree, permissions, effect }
+    }
+
+    it("a legada passa; o resto do principal e um `..` que sai dela são negados", async () => {
+      const { primary, effect } = adopted("area-legacy")
+      expect((await effect(join(primary, ".quenching", "handoff", "h.md"))).effect).toBe("allow")
+      const other = await effect(join(primary, "a.ts"))
+      expect(other.effect).toBe("deny")
+      expect(other.message).toContain("work area")
+      expect((await effect(join(primary, ".quenching", "..", "a.ts"))).effect).toBe("deny")
+    })
+
+    it("a declarada passa, a legada deixa de passar, e a permissão nomeia a declarada", async () => {
+      const { primary, permissions, effect } = adopted("area-declared", ".tmp")
+      expect((await effect(join(primary, ".tmp", "handoffs", "h.md"))).effect).toBe("allow")
+      expect((await effect(join(primary, ".quenching", "h.md"))).effect).toBe("deny")
+      expect(permissions[0].rules[1]).toEqual({ action: "edit", resource: join(primary, ".tmp", "**"), effect: "allow" })
+    })
+
+    it("a declarada ligada ao depósito compartilhado passa", async () => {
+      const { primary, effect } = adopted("area-linked", ".tmp")
+      const store = join(scratch, "area-linked-store")
+      mkdirSync(store, { recursive: true })
+      symlinkSync(store, join(primary, ".tmp"), "dir")
+      expect((await effect(join(primary, ".tmp", "handoffs", "h.md"))).effect).toBe("allow")
+    })
+
+    it("uma declaração inválida cai na legada", async () => {
+      const { primary, effect } = adopted("area-invalid", "../fora")
+      expect((await effect(join(primary, ".quenching", "h.md"))).effect).toBe("allow")
+      expect((await effect(join(primary, "a.ts"))).effect).toBe("deny")
+    })
+
+    it("um link dentro da área que sai dela é negado", async () => {
+      const { primary, effect } = adopted("area-link-out")
+      mkdirSync(join(primary, ".quenching"), { recursive: true })
+      symlinkSync(primary, join(primary, ".quenching", "out"), "dir")
+      expect((await effect(join(primary, ".quenching", "out", "a.ts"))).effect).toBe("deny")
+    })
+
+    it("um checkout aninhado na área não faz parte dela", async () => {
+      const { primary, effect } = adopted("area-nested")
+      mkdirSync(join(primary, ".quenching", "wt"), { recursive: true })
+      writeFileSync(join(primary, ".quenching", "wt", ".git"), "gitdir: elsewhere\n")
+      expect((await effect(join(primary, ".quenching", "wt", "a.ts"))).effect).toBe("deny")
+    })
   })
 
   describe("a sessão dona de uma vaga", () => {
@@ -206,6 +271,9 @@ describe("a sessão", () => {
       const own = evaluation("edit", { resources: [join(slot, "src/a.ts")] })
       await wired.evaluate(own)
       expect(own.effect).toBe("allow")
+      const area = evaluation("edit", { resources: [join(primary, ".quenching", "h.md")] })
+      await wired.evaluate(area)
+      expect(area.effect).toBe("allow")
     })
 
     it("decide por sessionID: outra sessão, travas de outro host e pool livre continuam editando", async () => {

@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -728,6 +729,24 @@ class ReadingCost(Repository):
                 calls, out = self.processes(pathological(name))
                 self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
                 self.assertLessEqual(len(calls), 1)
+
+    def test_an_input_past_the_recursion_limit_is_denied_in_time(self):
+        """Case C of spec 2476: 340 heredocs the regex never closes chain the base reading past the
+        recursion limit; the push after them is denied at a bounded cost. The bound is a ratio
+        against the same reading of a quarter of the input, measured in this process (spec 2616):
+        the runner's load scales both, an exponential blow-up does not."""
+        def heredocs(count):
+            return ("git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n" * 500 + "E-D\n") * count
+                    + "git push --force origin x\n")
+
+        costs = {}
+        for count in (85, 340):
+            began = time.monotonic()
+            out = run(heredocs(count), self.root)
+            costs[count] = time.monotonic() - began
+            self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+        # Linear growth is 4x; allow 25x before calling it a blow-up.
+        self.assertLess(costs[340], 25 * costs[85] + 1)
 
 
 class DeployedDispatcher(unittest.TestCase):

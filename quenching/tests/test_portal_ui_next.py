@@ -176,6 +176,46 @@ class Client(unittest.TestCase):
         self.assertIn("createElementNS", self.JS)
         self.assertIn("earliestStart", gantt)
 
+    def test_the_board_has_three_columns_with_their_pt_br_labels(self):
+        self.assertIn('["backlog", "andamento", "concluido"]', self.JS)
+        for label in ('"Backlog"', '"Em andamento"', '"Concluído"'):
+            self.assertIn(label, self.JS)
+        board = self.JS[self.JS.index("function boardColumns"):self.JS.index("function viewRanking")]
+        self.assertIn("state.columns", board)
+        self.assertNotIn("state.stages", board)  # the stages still feed the pills and the Gantt
+
+    def test_each_card_carries_its_stage_the_human_and_the_delivery_in_pt_br(self):
+        cards = self.JS[self.JS.index("function badgeOf"):self.JS.index("const rankOf")]
+        for text in ("capturada", "em desenvolvimento", "pronta", "aprovada", "em execução",
+                     "aguardando conclusão", "PR aberto", "bloqueada",
+                     "em develop", "em produção", '"release "'):
+            with self.subTest(text=text):
+                self.assertIn(text, cards)
+        card = self.JS[self.JS.index("function cardOf"):self.JS.index("function viewRanking")]
+        self.assertIn("s.needsYou", card)
+        self.assertIn('"precisa de você"', card)
+
+    def test_the_head_counts_filters_and_never_warns(self):
+        head = self.JS[self.JS.index("function boardHead"):self.JS.index("function viewBoard")]
+        self.assertIn("state.onlyNeeds = !state.onlyNeeds", head)
+        self.assertIn('"aria-pressed"', head)
+        self.assertIn("concludedRecent", head)
+        self.assertIn('"insufficient-history"', head)
+        self.assertIn("histórico insuficiente", head)
+        self.assertNotIn("hot", head)
+        self.assertNotIn("WIP", self.JS)
+
+    def test_the_backlog_follows_the_ranking_and_concluded_opens_on_the_window(self):
+        cols = self.JS[self.JS.index("function boardColumns"):self.JS.index("function boardHead")]
+        self.assertIn('by.get("backlog").sort((a, b) => rankOf(a) - rankOf(b))', cols)
+        self.assertIn("concludedSince", cols)
+        self.assertIn("state.allDone", cols)
+
+    def test_the_decidir_view_also_lists_the_prs_waiting_for_the_merge(self):
+        human = self.JS[self.JS.index("async function viewHuman"):self.JS.index("async function viewEpics")]
+        for queue in ("Tarefas bloqueadas", "Aguardando aprovação", "Aguardando merge", "Membros de épicos"):
+            self.assertIn(queue, human)
+
     def test_the_human_queues_are_virtual_lists_of_fixed_height(self):
         human = self.JS[self.JS.index("function queue("):self.JS.index("async function viewHuman")]
         self.assertIn("mountLater(list", human)

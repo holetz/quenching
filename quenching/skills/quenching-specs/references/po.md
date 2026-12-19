@@ -11,7 +11,7 @@ A conversational recommender over the management model, for a project with no PO
 human PO's copilot and the engine of the management interface's chat. It reads the backlog through
 the management contract, and every write it wants is a **proposal** the human confirms in this
 conversation: the class of service and the cost of delay of a critical demand, a due from the
-forecast, a split into members, a scope, an iteration against capacity.
+forecast, a split into members, a scope, the next items of the ranking made ready to build.
 
 **It proposes.** Reordering the front is `/quenching-specs triage`'s, the go of a
 spec is `/quenching-specs develop`'s, and building is `/quenching-specs execute`'s; this flow names
@@ -56,7 +56,7 @@ The mode in the input picks it; with none, the request's words do:
 | --- | --- | --- |
 | `intake` | §Intake and triage of critical demands | a new demand, "what is critical", an expedite, a duplicate |
 | `deadlines` | §Deadlines | a date to set, "when will it be done", a due at risk |
-| `prepare` | §Preparation | an epic to split, a track per team or per person, a sprint to plan, who is overloaded |
+| `prepare` | §Preparation | an epic to split, a track per team or per person, the next items of the ranking to make ready, who is overloaded |
 | `review` | §Cadence review | a weekly review, a briefing, "what changed" |
 | `chat` | §Chat mode | a question about the project, with no write asked |
 

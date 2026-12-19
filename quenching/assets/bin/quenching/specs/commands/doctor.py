@@ -25,14 +25,15 @@ from quenching.specs.parse import derive_info
 from quenching.specs.service import spec_service
 
 
-def _iteration_line(item: dict) -> str:
-    window = f", {item['start']}..{item['end']}" if item.get("start") and item.get("end") else ""
-    return f"{item['id']} ({item.get('team') or 'shared'}{window})"
-
-
 def _policy_line(policy: dict) -> str:
     return ", ".join(f"{cls} " + ", ".join(f"{k} {v}" for k, v in knobs.items())
                      for cls, knobs in policy.items())
+
+
+def _iterations_removed(message: str, remedy: str, **extra) -> dict:
+    """`sp-iterations-removed` (spec 2613): iterations left quenching, and what remains of them
+    is ignored, never refused."""
+    return _finding("sp-iterations-removed", "warn", message, remedy=remedy, **extra)
 
 
 def _service_findings(root: str, cfg: dict) -> list[dict]:
@@ -49,9 +50,12 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
                          remedy="the open front could not be read, so no due date or class "
                                 "of service was checked")]
     policy = cfg["classesOfService"]
-    findings, expedite = [], []
+    findings, expedite, leftover = [], [], []
     for s in specs:
-        service = spec_service(batch.get(str(s["id"])) or derive_info(s, ""), cfg)
+        info = batch.get(str(s["id"])) or derive_info(s, "")
+        if (info.get("frontmatter") or {}).get("iteration") not in (None, ""):
+            leftover.append(s["id"])
+        service = spec_service(info, cfg)
         sid, cls, due = s["id"], service["classOfService"], service["due"]
         origin = f" (via milestone {service['dueMilestone']})" \
             if service["dueVia"] == "milestone" else ""
@@ -75,6 +79,11 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
                                      f"spec {sid} is fixed-date with no due", path=str(sid),
                                      remedy=f"`cq specs due {sid} <YYYY-MM-DD>`, or a milestone "
                                             f"with a due"))
+    if leftover:
+        findings.append(_iterations_removed(
+            f"{len(leftover)} open spec(s) still carry `iteration:`, which nothing reads since "
+            f"spec 2613: {', '.join(str(i) for i in leftover)}",
+            "delete the `iteration:` key from each (`cq specs` ignores it)", specs=leftover))
     limit = policy["expedite"]["wipLimit"]
     if len(expedite) > limit:
         findings.append(_finding("sp-expedite-wip-exceeded", "warn",
@@ -109,8 +118,6 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  areas: " + (", ".join(f"{a['id']} ({a.get('team') or 'no team'})"
                                       for a in cfg.get("areas", []))
                             if cfg.get("areas") else "(none declared)"),
-             "  iterations: " + (", ".join(_iteration_line(i) for i in cfg["iterations"])
-                                 if cfg.get("iterations") else "(none declared)"),
              "  milestones: " + (", ".join(m["id"] + (f" (due {m['due']})" if m.get("due") else "")
                                            for m in cfg["milestones"])
                                  if cfg.get("milestones") else "(none declared)"),
@@ -160,7 +167,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  remedy="compare it with the keys `cq config schema` lists, "
                                         "or remove it"))
     # The directory of people and teams (`quenching.specs.directory`) and the areas
-    # (`quenching.specs.areas`), the iterations and milestones (`quenching.specs.iterations`):
+    # (`quenching.specs.areas`), the milestones (`quenching.specs.iterations`):
     # the read kept what it could and named the rest; every issue is a `warn`, the remedy is an
     # edit of the file.
     for issue in (cfg.get("directoryIssues", []) + cfg.get("areaIssues", [])
@@ -170,6 +177,11 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
                                  remedy=f"fix `specs.{issue['key']}` in the store branch's "
                                         f"quenching.json (or {name})", **extra))
+    if cfg.get("iterationsDeclared"):
+        findings.append(_iterations_removed(
+            f"{name} (or the store branch's quenching.json) declares `specs.iterations`, which "
+            f"nothing reads since spec 2613 — iterations (sprints) left quenching; milestones "
+            f"and `due` stay", "delete the `iterations` key", path=CONFIG_FILE, key="iterations"))
     if cfg["unknownBackend"]:
         findings.append(_finding("sp-config-unknown-backend", "warn",
                                  f"{name} declares backend `{cfg['unknownBackend']}`, "

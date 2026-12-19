@@ -172,12 +172,12 @@ class TheOtherVerbs(_Readers):
         self.assertEqual(self.call(MODULES["granular"].cmd_show, **kw)[1]["malformedTasks"][0]["text"], BAD)
         self.assertIn(BAD, self.call(MODULES["granular"].cmd_show, as_json=False, **kw)[1])
 
-    def test_the_iteration_rows_count_the_line(self):
-        self.spec(HALF, fm="iteration: s1\n")
-        cfg = {"iterations": [{"id": "s1"}], "milestones": [], "teams": [], "areas": []}
-        with patch.object(MODULES["plan"], "spec_plan", return_value={"iteration": "s1", "milestone": None}), \
+    def test_the_milestone_rows_count_the_line(self):
+        self.spec(HALF, fm="milestone: r1\n")
+        cfg = {"milestones": [{"id": "r1"}], "teams": [], "areas": []}
+        with patch.object(MODULES["plan"], "spec_plan", return_value={"milestone": "r1", "milestoneDue": None}), \
                 patch.object(MODULES["plan"], "spec_scope", return_value={"team": None}):
-            rows, _ = MODULES["plan"]._committed(self.root, "iteration", "s1", cfg, Emitter(), True)
+            rows, _ = MODULES["plan"]._committed(self.root, "milestone", "r1", cfg, Emitter(), True)
         self.assertEqual((rows[0]["tasks"]["total"], rows[0]["malformedTasks"][0]["text"]), (2, BAD))
 
     def test_the_estimate_is_not_complete_over_the_line(self):
@@ -189,7 +189,7 @@ class TheOtherVerbs(_Readers):
     def test_the_epic_forecast_counts_the_unread_member(self):
         member = self.spec("- [ ] 1.1 a\n")
         epic = self.spec(f"- [ ] S1 One — spec: #{member}\n* [ ] S2 Two — spec: #9\n")
-        kw = dict(epic=epic, items=None, milestone=None, until=None, iteration=None, dues=False,
+        kw = dict(epic=epic, items=None, milestone=None, until=None, dues=False,
                   due=None, trials=None, seed=1, team=None, area=None)
         code, obj = self.call(MODULES["forecast"].cmd_forecast, **kw)
         self.assertEqual((code, obj["target"]["items"]), (0, 2), obj)

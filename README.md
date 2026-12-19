@@ -10,13 +10,9 @@ repository for Claude Code, OpenCode and VS Code with GitHub Copilot
 same generic layer and the generated Claude bridge; the client guide is
 [docs/how-to/work-in-vs-code.md](docs/how-to/work-in-vs-code.md). The single editable source lives in
 [`quenching/`](quenching/) ([source-layout](docs/standards/architecture/source-layout.md); the
-deploy contract is [deploy-mode](docs/standards/architecture/deploy-mode.md)). Four satellites that
-install into no repository sit beside it: the Claude Code band [`integrations/claude-hud/`](integrations/claude-hud/), the
-Claude Code Specs pane [`integrations/claude-vitrine/`](integrations/claude-vitrine/) and the prompt-cache band
-[`integrations/claude-cache/`](integrations/claude-cache/) (derived from
-[cache-maxxing](https://github.com/5m0k3/cache-maxxing) by 5m0k3, MIT) — the three entries of this
-repository's Claude marketplace, installed apart from the skills — and the OpenCode Desktop Specs panel
-[`integrations/opencode-vitrine/`](integrations/opencode-vitrine/).
+deploy contract is [deploy-mode](docs/standards/architecture/deploy-mode.md)). One satellite that
+installs into no repository sits beside it: the OpenCode guard
+[`integrations/opencode-guard/`](integrations/opencode-guard/).
 
 **Core fronts** — maintained actively, with reliability, adoption and cost as priorities:
 `knowledge`, `specs`, `git` and `components`. **Non-core fronts** — `design`, `ops`, `proof`,

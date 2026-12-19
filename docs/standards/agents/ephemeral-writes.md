@@ -7,7 +7,7 @@ tags: [agents, files, ephemeral, scratchpad, harness]
 timestamp: 2026-10-17
 audience: both
 authority: current
-source: spec 1058 — declare where an agent's ephemeral writes live and put the contract in session context; the plugin's fixed `.quenching/*` paths named by spec 1912; the work area (`shared.workArea`) by spec 2351
+source: spec 1058 — declare where an agent's ephemeral writes live and put the contract in session context; the plugin's fixed `.quenching/*` paths named by spec 1912; the work area (`shared.workArea`) by spec 2351; its guard exemption by spec 2538
 maintainer: quenching
 ---
 
@@ -86,6 +86,13 @@ in `.agents/quenching.json` (`".tmp"`, say). Declared, that path is the **work a
   `git_write(verb="workarea")`) creates the folder and prints its absolute path, linking the area
   first when the primary checkout has no link for it yet. An agent never assembles the path by hand
   from a worktree: the area belongs to the primary checkout.
+- **the one folder of the primary a worktree session may write.** The primary-checkout guard
+  (`guard-edits` in Claude, the OpenCode guard plugin) denies a session in a linked worktree, or one
+  holding a slot, any path of the primary checkout except the work area — the declared
+  `shared.workArea`, else the legacy `.quenching/`. The test is by real path: a path passes only
+  when its real path lies inside the area's real path and in no checkout nested there, so the
+  area's own link to the shared store passes while a `..` or a link that leaves the area is
+  denied.
 
 The root harness's `Ephemeral writes:` line names the same path (`Ephemeral writes: .tmp/ — …`), so
 a session that never runs `cq` (a chat, an analysis, an agent outside any spec) knows the

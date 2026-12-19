@@ -108,14 +108,14 @@ CATALOG: dict[str, Row] = {
     # Who answers for a spec and where it sits (spec 752).
     **_rows("specs", "write", "team", "area", "owner", "assignees"),
     **_rows("specs", "read", "areas"),
-    # Which iteration a spec is committed to and which milestone it delivers (spec 753).
-    **_rows("specs", "write", "iteration", "milestone"),
-    **_rows("specs", "read", "iterations", "milestones"),
+    # Which milestone a spec delivers (spec 753); iterations left with spec 2613.
+    **_rows("specs", "write", "milestone"),
+    **_rows("specs", "read", "milestones"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
     **_rows("specs", "read", "rank"),
     # Flow metrics and the probabilistic forecast over the store's history (spec 754).
-    **_rows("specs", "read", "flow", "forecast", "capacity"),
+    **_rows("specs", "read", "flow", "forecast"),
     # The chat context: one bounded snapshot over the reads above (spec 757).
     **_rows("specs", "read", "context"),
     # `--out` would write a file from a read tool: the artifact comes back in the payload.

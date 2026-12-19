@@ -71,9 +71,6 @@ class TheBodySendsTheHandoffThroughTheVerb(unittest.TestCase):
             self.assertIn(code, self.text)
         self.assertIn("never silently becomes the fallback", self.text)
 
-    def test_it_names_the_cold_door(self):
-        self.assertIn("/quenching-cache handoff", self.text)
-
 
 class TheTemplateCarriesTheRequiredSections(unittest.TestCase):
     def test_the_sections_the_verb_requires_are_headings_of_the_template(self):

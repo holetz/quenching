@@ -3280,6 +3280,58 @@
    }
   },
   {
+   "name": "shell: the second heredoc closes on its own delimiter, so the force push after it is denied (2476 A)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git status\ncat <<A\nA\ncat <<$(echo a b)\n$(echo a b)\ngit push --force origin x\n$\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a heredoc in a substitution after a first heredoc keeps its delimiter, so the force push is denied (2476 B)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git status\ncat <<A\nA\nx=\"$(cat <<\"E\\\\F\"\nE\\F\ngit push --force origin x\n)\"\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
    "name": "shell: a quoted CRLF heredoc delimiter closes the same way and the force push after it is denied",
    "body": "guard-shell",
    "branch": "plan/7-x",
@@ -4179,6 +4231,246 @@
    },
    "expect": {
     "decision": "allow"
+   }
+  },
+  {
+   "name": "session: a deployed checkout with no cq on PATH warns with the deploy command",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".agents/quenching/VERSION": "8.5.0",
+    ".agents/quenching/a.txt": "alpha\n",
+    ".agents/.quenching-deploy.json": "{\"version\": \"8.5.0\", \"files\": {\".agents/quenching/VERSION\": \"9d93a25eee02c976820c569d7f2169b8099f4b02bba9d116c96f81122eee95e1\", \".agents/quenching/a.txt\": \"b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\"}}"
+   },
+   "env": {
+    "PATH": "$ROOT/nowhere"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "not on PATH"
+   }
+  },
+  {
+   "name": "session: an edited deployed file warns and names the path",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".agents/quenching/VERSION": "8.5.0",
+    ".agents/quenching/a.txt": "edited\n",
+    ".agents/.quenching-deploy.json": "{\"version\": \"8.5.0\", \"files\": {\".agents/quenching/VERSION\": \"9d93a25eee02c976820c569d7f2169b8099f4b02bba9d116c96f81122eee95e1\", \".agents/quenching/a.txt\": \"b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\"}}",
+    "bin/cq": "#!/bin/sh\n"
+   },
+   "executable": [
+    "bin/cq"
+   ],
+   "env": {
+    "PATH": "$ROOT/bin"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": ".agents/quenching/a.txt differs from the deploy"
+   }
+  },
+  {
+   "name": "session: a manifest of another version warns",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".agents/quenching/VERSION": "8.5.0",
+    ".agents/quenching/a.txt": "alpha\n",
+    ".agents/.quenching-deploy.json": "{\"version\": \"8.4.0\", \"files\": {\".agents/quenching/VERSION\": \"9d93a25eee02c976820c569d7f2169b8099f4b02bba9d116c96f81122eee95e1\", \".agents/quenching/a.txt\": \"b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\"}}",
+    "bin/cq": "#!/bin/sh\n"
+   },
+   "executable": [
+    "bin/cq"
+   ],
+   "env": {
+    "PATH": "$ROOT/bin"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "manifest 8.4.0"
+   }
+  },
+  {
+   "name": "session: a healthy deploy with cq on PATH is silent",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".agents/quenching/VERSION": "8.5.0",
+    ".agents/quenching/a.txt": "alpha\n",
+    ".agents/.quenching-deploy.json": "{\"version\": \"8.5.0\", \"files\": {\".agents/quenching/VERSION\": \"9d93a25eee02c976820c569d7f2169b8099f4b02bba9d116c96f81122eee95e1\", \".agents/quenching/a.txt\": \"b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\"}}",
+    "bin/cq": "#!/bin/sh\n"
+   },
+   "executable": [
+    "bin/cq"
+   ],
+   "env": {
+    "PATH": "$ROOT/bin"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "session: a repository that was never deployed is silent",
+   "body": "warn-deploy-health",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "PATH": "$ROOT/nowhere"
+   },
+   "event": {
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: a force push in a $(...) inside double quotes is denied (2472)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "x=\"$(git push -f origin main)\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push on the heredoc line of a quoted $(...) is denied (2472)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --body \"$(cat <<'EOF'; git push --force origin main\nbody\nEOF\n)\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a force push after a closed heredoc in a quoted $(...) is denied (2472)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --body \"$(cat <<'END'\nEND\ngit push --force origin main\nEOF\nEND \n)\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: a harmless $(...) inside double quotes is allowed (2472)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "x=\"$(git rev-parse HEAD)\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+    
+   }
+  },
+  {
+   "name": "shell: a quoted heredoc body that only mentions a force push is allowed (2472)",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --title t --body \"$(cat <<'EOF'\nSummary: do not git push --force here\nEOF\n)\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+    
    }
   }
  ]

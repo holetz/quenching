@@ -29,7 +29,7 @@ DEFAULT_POLICY = {"mode": "enforce", "agents": "allow",
 AGENT_ENV = "QUENCHING_AGENT"
 AGENT_ENVS = ("CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID")
 RECORD_ACTIONS = {"priority": "prioritize", "costOfDelay": "prioritize", "approved": "approve"}
-SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize", "iteration": "plan",
+SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "milestone": "plan", "team": "scope", "area": "scope", "owner": "scope",
                   "assignees": "assign"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize"}
@@ -40,7 +40,7 @@ COVERS = {"capture": ["new", "portal capture"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
                          "portal reorder"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["iteration", "milestone"],
+          "plan": ["milestone"],
           "scope": ["team", "area", "owner"],
           "assign": ["assignees"]}
 MAX_REASON = 200

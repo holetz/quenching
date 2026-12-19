@@ -10,6 +10,7 @@ WHO = "dev@example.test"
 
 
 class Clearing(AzureCase):
+    # A leftover `specs.iterations` (spec 2613): ignored, so no item ever takes its path.
     SPECS = {"iterations": [{"id": "s1", "start": "2026-11-16", "end": "2026-11-29",
                              "handles": {"azure": "Proj\\Sprint 1"}}]}
 
@@ -65,16 +66,16 @@ class Clearing(AzureCase):
             self.assertEqual(2, self.specs(field, "101", "")[0])
         self.assertEqual(before, self.item(101))
 
-    def test_clearing_the_iteration_returns_the_item_to_the_default_path(self):
+    def test_a_leftover_iteration_never_moves_the_item_off_the_placement_path(self):
         for placement, want in (({}, "Proj"), ({"iterationPath": "Proj\\Base"}, "Proj\\Base")):
             with self.subTest(placement=placement):
                 self.configure(**placement)
-                code, payload = self.specs("iteration", "101", "s1")
+                with self.assertRaises(SystemExit) as gone:   # the verb left with spec 2613
+                    self.specs("iteration", "101", "s1")
+                self.assertEqual(3, gone.exception.code)
+                code, payload = self.specs("section", "101", "Problem", "--write", stdin="y\n")
                 self.assertEqual(0, code, payload)
-                self.assertEqual("Proj\\Sprint 1", self.item(101)["fields"]["System.IterationPath"])
-                self.assertEqual(0, self.specs("iteration", "101", "--clear")[0])
                 self.assertEqual(want, self.item(101)["fields"]["System.IterationPath"])
-
 
 if __name__ == "__main__":
     unittest.main()

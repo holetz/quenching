@@ -61,9 +61,11 @@ PRIMARY_MARKER = "quenching-primary"
 LOCK_PREFIX = "quenching: "  # the slot lock `slots.py` writes: `quenching: <holder> · <session> · <host> · <date>`
 LOCK_SEP = " · "
 WRITE_TOOLS = frozenset(("Write", "create", "create_file", "createFile"))
+LEGACY_WORK_AREA = ".quenching"
 PRIMARY_REASON = ("quenching: this session works in a linked worktree and this path is in the "
-                  "primary checkout, outside it. Edit the same relative path inside the "
-                  "worktree; a deliberate write to the primary goes through `git -C`.")
+                  "primary checkout, outside it. Only the primary's work area (the folder "
+                  "`cq git workarea` returns) is writable from here; edit the same relative path "
+                  "inside the worktree; a deliberate write to the primary goes through `git -C`.")
 EPHEMERAL_WARNING = ("quenching: this file is written outside the project and outside the session "
                      "scratchpad. A file that can be remade belongs in the session scratchpad, "
                      "else in the declared durable-ignored area: see "
@@ -339,7 +341,7 @@ def holder_in_primary(event: dict, path: str) -> bool:
     root = root_of(path)
     if root is None or not os.path.isdir(os.path.join(root, ".git")):
         return False
-    return holds_a_slot(root, session)
+    return holds_a_slot(root, session) and not in_work_area(root, path)
 
 
 def escapes_to_primary(session_root: str | None, path: str) -> bool:
@@ -347,7 +349,40 @@ def escapes_to_primary(session_root: str | None, path: str) -> bool:
     if not primary:
         return False
     real, home, main = (os.path.realpath(item) for item in (path, session_root, primary))
-    return _inside(real, main) and not _inside(real, home)
+    return _inside(real, main) and not _inside(real, home) and not in_work_area(primary, path)
+
+
+def work_area(primary: str) -> str:
+    """The work area `cq git workarea` resolves for the primary checkout `primary`: the declared
+    `shared.workArea` (repo-relative, no `.` or `..`), else the legacy `.quenching/`. Read from
+    the configuration file, never by running `cq`; an unreadable file is the legacy area."""
+    relative = None
+    for name in CONFIGS:
+        path = os.path.join(primary, name)
+        if os.path.isfile(path):
+            try:
+                shared = (_json(path) or {}).get("shared")
+            except (ValueError, AttributeError):
+                shared = None
+            value = shared.get("workArea") if isinstance(shared, dict) else None
+            if isinstance(value, str) and value.strip():
+                candidate = os.path.normpath(value.strip().rstrip("/\\"))
+                if not (os.path.isabs(candidate) or candidate in (".", "..")
+                        or candidate.startswith(".." + os.sep)):
+                    relative = candidate
+            break
+    return os.path.join(primary, relative or LEGACY_WORK_AREA)
+
+
+def in_work_area(primary: str, path: str) -> bool:
+    """Whether the real path of `path` lies inside the real path of the primary's work area, and
+    not inside a checkout nested there: a link out of the area, or a `..`, leaves it."""
+    area = os.path.realpath(work_area(primary))
+    real = os.path.realpath(path)
+    if not _inside(real, area):
+        return False
+    nested = root_of(real)
+    return nested is None or not _inside(nested, area)
 
 
 def ephemeral(session_root: str | None, path: str) -> bool:

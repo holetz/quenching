@@ -42,8 +42,6 @@
 
     ".agents/quenching/assets/bin/cq": "source",
 
-    ".agents/quenching/assets/bin/quenching/app/__init__.py": "source",
-
     ".agents/quenching/assets/bin/quenching/common/access.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/cache.py": "source",
@@ -607,6 +605,8 @@
     ".agents/quenching/assets/hooks/spec-pointer.py": "source",
 
     ".agents/quenching/assets/hooks/test-required.py": "source",
+
+    ".agents/quenching/assets/hooks/warn-deploy-health.py": "source",
 
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
@@ -1371,6 +1371,7 @@
       "adopt-worktree",
       "warn-hooks-inactive",
       "warn-surface-version",
+      "warn-deploy-health",
       "spec-pointer",
       "report-check",
       "warn-git-add-all",

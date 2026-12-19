@@ -1111,8 +1111,8 @@ def route_hint(cite: str, vendor: str | None, routers: dict[str, set[str]]) -> s
 
 
 def sibling_plugins(surface: str) -> set[str]:
-    """The names of the plugins and modules that ship with this surface (`quenching-cache`,
-    `quenching-specs`, …), read from the `modules.json` of the source or of its installed copy:
+    """The names of the plugins and modules that ship with this surface (`quenching-specs`,
+    `quenching-git`, …), read from the `modules.json` of the source or of its installed copy:
     a router a target gets from the plugin is no skill of its own `.agents/`, and citing it is no
     dead route."""
     for rel_path in (("assets", "modules.json"), ("quenching", "assets", "modules.json")):

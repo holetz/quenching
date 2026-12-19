@@ -1,5 +1,5 @@
-"""`cq specs handoff` — the facts a transcript proves, and the stored, directed write both handoff
-doors share (`/quenching-specs handoff` and the `quenching-cache` plugin)."""
+"""`cq specs handoff` — the facts a transcript proves, and the stored, directed write
+`/quenching-specs handoff` goes through."""
 from __future__ import annotations
 
 import contextlib
@@ -249,6 +249,18 @@ class Write(GitStoreFixture):
         git_mod._STORES.clear()
         backends_mod._BACKEND_CACHE.clear()
         self.assertEqual("handoff-2026-11-20-x-2.md", self.run_cli(*argv)[1]["name"])
+
+    def test_a_draft_with_an_absolute_path_passes_its_own_readback_once(self):
+        Path(self.draft).write_text(BRIEF + f"\nSee {self.path}/somewhere\n", encoding="utf-8")
+        argv = ("handoff", "write", "--from", self.draft, "--focus", "abs", "--spec", "1",
+                "--date", "2026-11-20")
+        code, got = self.run_cli(*argv)
+        self.assertEqual(0, code, got)
+        self.assertEqual("handoff-2026-11-20-abs.md", got["name"])
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        names = [r["name"] for r in GitBackend(self.path).list_artifacts(1)]
+        self.assertEqual(["handoff-2026-11-20-abs.md"], names)
 
     def test_no_spec_on_the_branch_goes_to_handoffs(self):
         code, got = self.run_cli("handoff", "write", "--from", self.draft, "--lang", "en")

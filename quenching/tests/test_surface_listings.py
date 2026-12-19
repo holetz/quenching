@@ -68,6 +68,8 @@ def _nav_paths(value: object) -> set[str]:
 
 
 def _manifest_descriptions() -> list[str]:
+    if not MARKETPLACE.is_file():  # the repository publishes no marketplace catalog
+        return []
     marketplace = json.loads(MARKETPLACE.read_text(encoding="utf-8"))
     return [marketplace["description"], marketplace["plugins"][0]["description"]]
 

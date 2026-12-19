@@ -94,6 +94,9 @@ MAX_BODY = 1_000_000
 CHECKED_ATTEMPTS = 3
 STAGE_ORDER = ["captured", "ready", "approved", "executing", "blocked", "review",
                "archived"]
+COLUMNS = ["backlog", "andamento", "concluido"]
+CONCLUDED_DAYS = 30  # the board's Concluído column opens on this many days of departures
+RECENT_DAYS = 7
 CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed")
 SESSION_FIELDS = ("sessionId", "cwd", "state", "status", "statusSince", "lastEvent",
                   "pendingQuestion", "pendingTool", "activity")
@@ -352,7 +355,7 @@ class Portal:
             ok, why = self.writes_enabled()
             return _json(200, {"ok": True, "writable": ok, "readOnlyReason": why,
                                "ttlSeconds": TTL_SECONDS, "stages": STAGE_ORDER,
-                               "headings": canonical_headings(),
+                               "columns": COLUMNS, "headings": canonical_headings(),
                                "sessions": self.sessions is not None,
                                "chat": self.chat is not None,
                                "chatBudgetUsd": self.chat["budget"] if self.chat else None})
@@ -377,9 +380,11 @@ class Portal:
             if isinstance(snap, tuple):
                 return snap
             if route == "specs":
+                _, needs = self._queues(snap)
+                rows = [{**r, "needsYou": str(r["id"]) in needs} for r in snap["rows"]]
                 obj = {"ok": True, "fetchedAt": snap["at"], "ttlSeconds": TTL_SECONDS,
-                       "count": len(snap["rows"]), "specs": snap["rows"], "stages": STAGE_ORDER,
-                       "pending": self._pending()}
+                       "count": len(rows), "specs": rows, "stages": STAGE_ORDER,
+                       "columns": COLUMNS, "board": snap["board"], "pending": self._pending()}
                 name = (query.get("contract") or [None])[0]
                 if name is not None and name not in CONTRACTS:
                     return _error(400, "sp-portal-unknown-contract",
@@ -518,8 +523,37 @@ class Portal:
         for rank, r in enumerate(plans, 1):
             r["rank"] = rank
         self._cache = {"at": now, "rows": rows, "infos": {str(i["id"]): i for i in infos},
-                       "backend": backend.name, "signature": signature}
+                       "backend": backend.name, "signature": signature,
+                       "board": self._board(backend, infos, rows)}
         return self._cache
+
+    def _board(self, backend, infos: list[dict], rows: list[dict]) -> dict:
+        """The board's header and each concluded row's `concludedOn`, read as `cq specs flow`
+        reads them: a departure dated by the flow metrics, the lead time to production's p85 or
+        `insufficient-history`, never a number drawn from too few samples."""
+        from quenching.specs import forecast as fc
+        from quenching.specs import iterations
+        from quenching.specs.config import load_config
+        try:
+            events, _ = backend.list_events(None, None)
+        except BackendRefusal:
+            events = []
+        evs = fc.events_by_spec(events)
+        cfg = load_config(self.root, detect_provider_info=False)
+        policy, day = cfg["flow"], iterations.today()
+        archived = [i for i in infos if i["phase"] == "archive"]
+        departed = {str(r["spec"]): r["day"]
+                    for r in fc.departures(archived, evs, cfg, policy["cycleStart"])[0]}
+        for r in rows:
+            if r["column"] == "concluido":
+                r["concludedOn"] = departed.get(str(r["id"]))
+        lead = fc.production(archived, evs, policy, day)["leadTime"]
+        recent = fc.add_days(day, -(RECENT_DAYS - 1))
+        return {"day": day, "concludedSince": fc.add_days(day, -(CONCLUDED_DAYS - 1)),
+                "concludedRecent": sum(1 for d in departed.values() if recent <= d <= day),
+                "recentDays": RECENT_DAYS,
+                "leadTimeP85": lead["percentiles"]["85"] if lead["status"] == "ok"
+                else fc.INSUFFICIENT}
 
     @staticmethod
     def _stage(info: dict) -> str:
@@ -532,6 +566,33 @@ class Portal:
         stage = info["stage"]
         return stage if stage in STAGE_ORDER else "captured"
 
+    @staticmethod
+    def _awaiting_merge(info: dict) -> bool:
+        """Still open with the review stamped or a PR recorded: the merge is the human's."""
+        fm = info["frontmatter"]
+        return info["phase"] == "plans" and bool(fm.get("reviewed") or fm.get("pr"))
+
+    @classmethod
+    def _column(cls, info: dict) -> str | None:
+        """The board column: an abandoned archived spec is on no column."""
+        if info["phase"] == "archive":
+            done = str(info["frontmatter"].get("outcome", "")).strip() == "done"
+            return "concluido" if done else None
+        if info["stage"] == "executing" or cls._awaiting_merge(info):
+            return "andamento"
+        return "backlog"
+
+    @staticmethod
+    def _delivery(fm: dict) -> dict:
+        """Where a concluded spec stands: in develop until the promote stamps `released`, then
+        in production, or in the release its `version` names."""
+        released = fm.get("released")
+        if not released:
+            return {"delivery": "develop"}
+        version = released.get("version") if isinstance(released, dict) else None
+        return {"delivery": "release", "releaseVersion": str(version)} if version \
+            else {"delivery": "production"}
+
     def _row(self, info: dict) -> dict:
         fm = info["frontmatter"]
         checked, blocked, total = spec_progress(info)
@@ -541,9 +602,11 @@ class Portal:
         merge = fm.get("merge") if isinstance(fm.get("merge"), dict) else {}
         priority = fm.get("priority") if isinstance(fm.get("priority"), dict) else None
         run = fm.get("run") if isinstance(fm.get("run"), dict) else None
+        column = self._column(info)
         return {
             "id": info["id"], "title": str(fm.get("title") or ""), "phase": info["phase"],
             "stage": self._stage(info), "derivedStage": info["stage"], "date": info["date"],
+            "column": column, **(self._delivery(fm) if column == "concluido" else {}),
             "summary": str(fm.get("summary") or ""), "priority": priority, "rank": None,
             "complexity": (priority or {}).get("complexity"),
             "progress": {"checked": checked, "blocked": blocked, "total": total},
@@ -640,9 +703,13 @@ class Portal:
         return members, unreadable
 
     def _human(self, snap: dict) -> dict:
-        """What waits for the human, read from the snapshot alone: open members of the epics
-        titled `HUMAN_EPIC_MARK`, specs with a blocked task or a malformed task
-        line, and ready specs nobody approved."""
+        return {"fetchedAt": snap["at"], **self._queues(snap)[0]}
+
+    def _queues(self, snap: dict) -> tuple[dict, set[str]]:
+        """What waits for the human, read from the snapshot alone, and the ids it names: open
+        members of the epics titled `HUMAN_EPIC_MARK`, specs with a blocked task or a malformed
+        task line, ready specs nobody approved and specs whose PR waits for the merge. The
+        board's `needsYou` reads the same ids, so the counter and the Decidir view agree."""
         infos = snap["infos"]
         rows = {str(r["id"]): r for r in snap["rows"]}
         epics = [e for e in infos.values()
@@ -670,7 +737,7 @@ class Portal:
                                      "status": it["status"]})
                 if sid:
                     seen.add(sid)
-        blocked, waiting = [], []
+        blocked, waiting, merging = [], [], []
         for sid, info in infos.items():
             row = rows[sid]
             if info["phase"] != "plans":
@@ -685,9 +752,13 @@ class Portal:
             if info["stage"] == "ready" and not info["frontmatter"].get("approved"):
                 waiting.append({"id": info["id"], "title": row["title"], "stage": row["stage"]})
                 seen.add(sid)
-        return {"fetchedAt": snap["at"], "count": len(seen) + sum(
-                    1 for m in epic_members if not m["id"]),
-                "epicMembers": epic_members, "blocked": blocked, "awaitingApproval": waiting}
+            if self._awaiting_merge(info):
+                merging.append({"id": info["id"], "title": row["title"], "stage": row["stage"],
+                                "pr": row["pr"]})
+                seen.add(sid)
+        return {"count": len(seen) + sum(1 for m in epic_members if not m["id"]),
+                "epicMembers": epic_members, "blocked": blocked, "awaitingApproval": waiting,
+                "awaitingMerge": merging}, seen
 
     def _sessions(self) -> dict:
         """The live sessions inside this repository's worktrees, rebuilt field by field."""

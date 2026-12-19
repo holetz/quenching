@@ -228,6 +228,44 @@ def rollback_release(repo: str, changelog: bytes | None,
     return failures
 
 
+def stamp_released_version(backend, version: str) -> dict:
+    """Write `version` into the `released` record of every spec that carries `released` without
+    one (spec 2613): the specs the promotes carried to the release branch since the previous tag.
+
+    Idempotent: a `released` that already names a version is never rewritten, and a spec without
+    `released` (not yet in production) is never stamped. Returns the stamped ids and the ones a
+    write refused, so the caller reports them without undoing the tag."""
+    from quenching.specs.parse.fields import set_frontmatter_record
+
+    stamped: list[str] = []
+    failed: list[dict] = []
+    pending: list[tuple[dict, str]] = []
+    ids = [row["id"] for row in backend.list_specs()]
+    for info in backend.read_specs(ids).values():
+        if not info:
+            continue
+        current = info.get("frontmatter", {}).get("released")
+        if not isinstance(current, dict) or not current.get("date") or current.get("version"):
+            continue
+        merged = {"date": str(current["date"]), "version": version}
+        pending.append((info, set_frontmatter_record(info["text"], "released", merged)))
+    writer = getattr(backend, "write_specs", None)
+    if writer is not None and pending:
+        try:
+            writer(pending)
+            stamped = [str(info["id"]) for info, _ in pending]
+        except Exception as exc:  # noqa: BLE001 — the tag stands; the refusal is reported
+            failed = [{"id": str(info["id"]), "message": str(exc)} for info, _ in pending]
+    else:
+        for info, text in pending:
+            try:
+                backend.write_spec(info, text)
+                stamped.append(str(info["id"]))
+            except Exception as exc:  # noqa: BLE001 — one refusal never hides the others
+                failed.append({"id": str(info["id"]), "message": str(exc)})
+    return {"version": version, "stamped": stamped, "failed": failed}
+
+
 def regenerate_copies(repo: str) -> str | None:
     """Run each step whose guard paths all exist (by default its script); the failing step's
     name, else None."""
