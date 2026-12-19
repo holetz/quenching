@@ -125,7 +125,7 @@ merges, so a component not named survives:
 specs_write(verb="service", spec=<id1>, value="<class>")
 specs_write(verb="record", spec=<id1>, name="costOfDelay", fields={"business": "<n>", "time": "<n>", "risk": "<n>", "date": "<today>"})
 ```
-One fully-formed `priority` call per approved row — all four fields on every call. The tool merges: a field not named survives, and the spec's own frontmatter stays out of reach.
+One fully-formed `priority` call per approved row — all four fields on every call, so the merge never decides a field here; the spec's own frontmatter stays out of reach.
 **Done when:** each approved row is recorded through `.agents/quenching/bin/cq specs` and no unapproved row was touched.
 
 ### 5. Check

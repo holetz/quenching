@@ -258,4 +258,4 @@ once in the report.
 <the task's verify:>, then, on exit 0: specs_write(verb="task", spec=<spec-id>, action="check", task=<task-id>)
 ```
 
-The box ticks with no `subject`, no `git add` and no `git commit`.
+The box ticks with no `subject`, no `git add` and no `git commit`. The spec-verifier excuses the missing sha only for `(operational)`: an absent line or `files: []` ticks the same way but owes a sha there, so a task that really writes nothing declares `(operational)`.
