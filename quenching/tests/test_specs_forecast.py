@@ -1,7 +1,8 @@
 """Flow metrics and the probabilistic forecast (spec 754): the policy read, the departures and
 their days, the cycle start, the throughput window, the Monte Carlo with a fixed seed, the
-forecast against a due date, the SLE, the aging of the work in progress, the capacity of an
-iteration, and the honest `insufficient-history` below the minimum sample.
+forecast against a due date, the SLE, the aging of the work in progress, and the honest
+`insufficient-history` below the minimum sample. The capacity of an iteration and
+`--by-iteration` left with the iterations (spec 2613).
 
 Every number is derived against a pinned day; nothing derived is stored."""
 from __future__ import annotations
@@ -31,8 +32,7 @@ from quenching.specs.config import load_config
 
 TODAY = "2026-11-29"
 POLICY = dict(fc.FLOW)
-CFG = {"people": [], "teams": [], "areas": [], "subjects": {}, "iterations": [],
-       "milestones": []}
+CFG = {"people": [], "teams": [], "areas": [], "subjects": {}, "milestones": []}
 
 
 def write_repo(tmp: str, specs: dict) -> str:
@@ -314,31 +314,11 @@ class TheLeadTimeToProduction(unittest.TestCase):
                                         out["firstReleased"]))
 
 
-class TheCapacity(unittest.TestCase):
-    ITERATIONS = [{"id": "s1", "team": "core", "start": "2026-11-02", "end": "2026-11-15"},
-                  {"id": "s2", "team": "core", "start": "2026-11-16", "end": "2026-12-06"},
-                  {"id": "x1", "team": "docs", "start": "2026-11-02", "end": "2026-11-15"}]
-
-    def test_the_load_is_counted_and_sized_and_the_verdict_follows_the_forecast(self):
-        rows, _ = fc.departures(daily(20, 1), {}, CFG, "commitment")
-        hist = fc.history(rows, TODAY, POLICY)
-        past = fc.iteration_history(rows, self.ITERATIONS, "core", TODAY)
-        self.assertEqual([("s1", 6, 30)], [(p["id"], p["done"], p["jobSize"]) for p in past])
-        planned = [{"id": i, "title": "t", "open": i > 1, "jobSize": 3, "jobSizeVia": "size"}
-                   for i in range(1, 5)]
-        out = fc.capacity(self.ITERATIONS[1], "core", planned, hist, past, TODAY,
-                          trials=200, seed=1)
-        self.assertEqual(("current", 7, {"count": 4, "open": 3, "done": 1, "jobSize": 12,
-                                         "openJobSize": 9}, "fits"),
-                         (out["state"], out["days"], out["load"], out["verdict"]))
-        heavy = [dict(p, open=True) for p in planned] * 5
-        self.assertEqual("over", fc.capacity(self.ITERATIONS[1], "core", heavy, hist, past,
-                                             TODAY, trials=200, seed=1)["verdict"])
-        self.assertEqual("past", fc.capacity(self.ITERATIONS[0], "core", [], hist, past,
-                                             TODAY, trials=10)["verdict"])
-        thin = fc.history([], TODAY, POLICY)
-        self.assertEqual(fc.INSUFFICIENT, fc.capacity(self.ITERATIONS[1], "core", planned,
-                                                      thin, [], TODAY, trials=10)["verdict"])
+class TheCapacityLeft(unittest.TestCase):
+    def test_the_capacity_and_the_iteration_history_are_gone(self):
+        from quenching.specs.commands import forecast as cmd_mod
+        self.assertFalse([n for n in ("capacity", "iteration_history") if hasattr(fc, n)])
+        self.assertFalse(hasattr(cmd_mod, "cmd_capacity"))
 
 
 class TheStoreRead(unittest.TestCase):
@@ -390,9 +370,6 @@ class Fixture(unittest.TestCase):
         self.root = write_repo(self.tmp.name, {
             "teams": [{"id": "core", "name": "Core", "members": []},
                       {"id": "docs", "name": "Docs", "members": []}],
-            "iterations": [
-                {"id": "s0", "team": "core", "start": "2026-11-02", "end": "2026-11-15"},
-                {"id": "s1", "team": "core", "start": "2026-11-16", "end": "2026-12-06"}],
             "milestones": [{"id": "r1", "due": "2026-12-20"}]})
         self.backend = FeedBackend()
         for n in range(12):
@@ -407,10 +384,10 @@ class Fixture(unittest.TestCase):
         self.open_ids = [
             self.backend.create_spec("plans", doc(
                 "old", team="core", approved="{date: 2026-10-20, by: human}",
-                milestone="r1", iteration="s1", due="2026-12-01")),
+                milestone="r1", due="2026-12-01")),
             self.backend.create_spec("plans", doc(
                 "fresh", team="core", approved="{date: 2026-11-28, by: human}",
-                milestone="r1", iteration="s1")),
+                milestone="r1")),
             self.backend.create_spec("plans", doc("unapproved", team="docs"))]
         patcher = mock.patch.object(cmd_mod, "open_backend",
                                     return_value=(self.backend, None))
@@ -499,16 +476,13 @@ class TheForecastVerb(Fixture):
                           obj["target"]["foreign"], obj["target"]["due"],
                           obj["target"]["dueVia"]))
 
-    def test_how_many_by_a_day_or_the_end_of_an_iteration(self):
+    def test_how_many_by_a_day(self):
         code, obj = self.call(self.cmd.cmd_forecast, by="2026-12-09", seed=1, trials=200)
         pct = obj["forecast"]["percentiles"]
         self.assertEqual((0, 10), (code, obj["forecast"]["days"]))
         self.assertGreaterEqual(pct["50"], pct["95"])
-        _, obj = self.call(self.cmd.cmd_forecast, by_iteration="s1", seed=1, trials=50)
-        self.assertEqual(("iteration", "2026-12-06"), (obj["target"]["kind"],
-                                                       obj["target"]["until"]))
+        self.assertEqual("date", obj["target"]["kind"])
         self.assertEqual(2, self.call(self.cmd.cmd_forecast, by="2026-11-20")[0])
-        self.assertEqual(2, self.call(self.cmd.cmd_forecast, by_iteration="s0")[0])
 
     def test_dues_forecast_each_due_at_its_rank_place(self):
         _, obj = self.call(self.cmd.cmd_forecast, dues=True, seed=1, trials=200)
@@ -539,41 +513,6 @@ class TheForecastVerb(Fixture):
                            trials=50, due="2026-12-31")
         self.assertRegex(text, r"3 item\(s\): 50% by 2026-1\d-\d\d")
         self.assertIn("due 2026-12-31", text)
-
-
-class TheCapacityVerb(Fixture):
-    def test_the_current_iteration_is_checked_by_count_and_size(self):
-        code, obj = self.call(self.cmd.cmd_capacity, iteration=None, seed=1, trials=300)
-        self.assertEqual((0, 1), (code, obj["count"]))
-        c = obj["iterations"][0]
-        self.assertEqual(("s1", "core", "current", 2, 10, 7),
-                         (c["iteration"], c["team"], c["state"], c["load"]["open"],
-                          c["load"]["openJobSize"], c["days"]))
-        self.assertEqual(("fits", [("s0", 0)]),
-                         (c["verdict"], [(h["id"], h["done"]) for h in c["history"]]))
-        self.assertEqual(10, c["teamHistory"]["departures"])
-
-    def test_a_past_iteration_reports_what_it_delivered_and_unknown_refuses(self):
-        _, obj = self.call(self.cmd.cmd_capacity, iteration="s0", trials=10)
-        self.assertEqual("past", obj["iterations"][0]["verdict"])
-        self.assertEqual(2, self.call(self.cmd.cmd_capacity, iteration="zz")[0])
-        _, obj = self.call(self.cmd.cmd_capacity, iteration=None, team="docs")
-        self.assertEqual(0, obj["count"])
-        _, text = run_verb(self.cmd.cmd_capacity, self.root, as_json=False, iteration=None,
-                           team="docs")
-        self.assertIn("no iteration current on 2026-11-29 (UTC) for team docs", text)
-
-    def test_the_contract_envelope_validates_and_the_catalog_reads(self):
-        from quenching.mcp import catalog
-        from quenching.specs import contract
-        _, obj = self.call(self.cmd.cmd_capacity, iteration=None, contract="management/v1",
-                           seed=1, trials=20)
-        self.assertEqual(("capacity", []), (obj["kind"], contract.validate(obj)))
-        self.assertEqual("read", catalog.CATALOG["specs_capacity"].cls)
-        _, text = run_verb(self.cmd.cmd_capacity, self.root, as_json=False, iteration=None,
-                           seed=1, trials=50)
-        self.assertIn("never hours", text)
-        self.assertRegex(text, r"\d+% likely to finish the open part in 7d")
 
 
 def setUpModule():

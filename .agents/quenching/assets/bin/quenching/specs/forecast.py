@@ -1,6 +1,7 @@
 """Flow metrics and the probabilistic forecast over the store's own history — throughput, the
 Monte Carlo of "when" and "how many", the forecast against a due date, the service level
-expectation (SLE), the aging of the work in progress and the capacity of an iteration.
+expectation (SLE) and the aging of the work in progress. The capacity of an iteration left with
+the iterations (spec 2613).
 
 No hours anywhere: the unit is the item (a spec) and the day (UTC). A **departure** is a spec
 archived with `outcome: done`, dated by its last `archive` event in the activity feed (spec 755)
@@ -17,7 +18,6 @@ from __future__ import annotations
 import datetime as _dt
 import random
 
-from quenching.specs import iterations as _iterations
 from quenching.specs.iterations import _day
 
 FLOW = {"minSamples": 10, "historyDays": 90, "cycleStart": "commitment", "slePercentile": 85,
@@ -435,65 +435,6 @@ def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, d
             "unreleased": sum(1 for r in done_rows if not r["released"]) - len(waiting),
             "awaiting": {"count": len(specs), "maxWaitDays": specs[0]["waitDays"] if specs else 0,
                          "specs": specs}}
-
-
-# -- the capacity of an iteration ------------------------------------------------- #
-def iteration_history(rows: list[dict], iterations: list[dict], team: str | None,
-                      day: str) -> list[dict]:
-    """The past iterations of `team` (None: the shared ones), oldest first, each with the
-    departures inside its window: `{id, start, end, days, done, jobSize}`."""
-    out = []
-    for it in sorted(iterations, key=lambda i: i.get("start") or ""):
-        if it.get("team") != team or _iterations.iteration_state(it, day) != "past":
-            continue
-        inside = [r for r in rows if it["start"] <= r["day"] <= it["end"]]
-        out.append({"id": it["id"], "start": it["start"], "end": it["end"],
-                    "days": days_between(it["start"], it["end"]) + 1, "done": len(inside),
-                    "jobSize": sum(r["jobSize"] for r in inside)})
-    return out
-
-
-def verdict_of(probability: float) -> str:
-    return "fits" if probability >= ON_TRACK else "tight" if probability >= AT_RISK else "over"
-
-
-def capacity(it: dict, team: str | None, planned: list[dict], hist: dict, past: list[dict],
-             day: str, *, seed=None, trials: int) -> dict:
-    """The load check of one iteration: what is planned (count and relative `jobSize`), what
-    the team delivered per past iteration, and the probability the open part fits the days
-    left (all of them for a future iteration). `planned` rows carry `{id, title, open,
-    jobSize, jobSizeVia}`."""
-    state = _iterations.iteration_state(it, day)
-    open_rows = [p for p in planned if p["open"]]
-    load = {"count": len(planned), "open": len(open_rows), "done": len(planned) - len(open_rows),
-            "jobSize": sum(p["jobSize"] for p in planned),
-            "openJobSize": sum(p["jobSize"] for p in open_rows)}
-    per_iteration = {"count": len(past)}
-    if past:
-        per_iteration["done"] = {str(p): percentile([h["done"] for h in past], p)
-                                 for p in PERCENTILES}
-        per_iteration["jobSize"] = {str(p): percentile([h["jobSize"] for h in past], p)
-                                    for p in PERCENTILES}
-    out = {"iteration": it["id"], "name": it.get("name"), "team": team, "start": it["start"],
-           "end": it["end"], "state": state, "load": load, "planned": planned,
-           "history": past, "perIteration": per_iteration}
-    if state == "past":
-        return {**out, "verdict": "past"}
-    first = it["start"] if state == "future" else day
-    days = days_between(first, it["end"]) + (1 if state == "future" else 0)
-    if hist["status"] != "ok":
-        return {**out, "days": days, "verdict": INSUFFICIENT,
-                "forecast": _insufficient(hist)}
-    counts = simulate_howmany(hist["samples"], days, trials, _rng(seed))
-    fits = round(sum(1 for c in counts if c >= load["open"]) / trials, 3)
-    out.update(days=days, verdict=verdict_of(fits), probabilityFits=fits,
-               forecast={"status": "ok", "days": days, "trials": trials, "seed": seed,
-                         "percentiles": {str(p): percentile(counts, 100 - p)
-                                         for p in PERCENTILES}})
-    if len(past) >= 3:
-        typical = per_iteration["jobSize"]["50"]
-        out["sizeVerdict"] = "fits" if load["openJobSize"] <= typical else "over"
-    return out
 
 
 # -- reading the store once -------------------------------------------------------- #
