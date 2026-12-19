@@ -6,13 +6,12 @@ allowed-tools: Bash(cq git commit:*), Bash(cq git conventions:*), Bash(cq git sp
 
 This command is the single commit boundary for standalone commits. `/quenching-specs execute` does
 not delegate here per task: it commits each task through `git_write(verb="commit", subject=…, root=<worktree>)`. This command
-resolves the subject, commits the existing index and reports the subject actually written. It never receives a request to stage an unrelated path.
+resolves the subject, commits the existing index and reports the subject actually written.
 
 **Input**: `$ARGUMENTS` — an optional explicit commit subject. When omitted, resolve one from the
-current spec/task context; never invent it from the diff and never ask for confirmation.
+current spec/task context, without asking for confirmation.
 
-Commits **only what is already in the index** — never `git add -A` on the human's behalf, and
-never a guess at which files belong together.
+Commits **only what is already in the index**.
 
 ## Workflow
 
@@ -47,8 +46,7 @@ If that produces exactly one spec and one actionable task, derive the subject wi
 convention from the spec id, task id and task title. If the execution caller already supplies a
 unique spec/task pair, use that pair as the equivalent context. More than one candidate, no
 candidate, or no actionable task is **ambiguous or missing context**: refuse, name the unresolved
-fact, and tell the caller to supply an explicit subject or spec/task pair. Do not choose by
-recency, branch order or staged-diff content. **Done when:** the exact subject string is fixed or
+fact, and tell the caller to supply an explicit subject or spec/task pair. **Done when:** the exact subject string is fixed or
 the refusal is reported.
 
 ### 3. Commit
@@ -64,9 +62,7 @@ git_write(verb="commit", subject=<subject>, root=<worktree>)
 ```
 The verb reports the `sha`, the `subject` git recorded and `subjectMatches`; exit 1 is git refusing
 the commit (a hook, an identity) with HEAD unchanged, exit 2 a blank subject or an empty index.
-Execute immediately after the staged-diff and hygiene checks; a resolvable omitted subject does
-not add a confirmation question. The command commits the existing index only — it never stages
-files, amends history, or bypasses hooks.
+Execute right after the staged-diff and hygiene checks.
 The `commit-msg` hook only *adds* (a ticket prefix, a sign-off) still matches by substring and needs
 nothing; one that **replaces** the subject outright is a mismatch, reported as a finding rather than silently accepted. **Done when:**
 the commit exists and its logged subject either matches or the mismatch is reported.
@@ -78,10 +74,8 @@ are named.
 
 ## Invariants
 
-- **Never `git add -A`, or any equivalent of it.** Staging is the caller's decision; this command
-  commits the index exactly as it finds it.
-- **Never `--no-verify` or `--no-gpg-sign`.** A rejecting hook is a finding to report, not an
-  obstacle to route around.
-- **Never amend or rewrite an existing commit, and never force-push.**
-- **Never install `docs/standards/git/**` into the target, and never write `gitConventions` into
-  its `.agents/quenching.json`.** A convention read here is followed, never written back.
+- Staging is the caller's decision; the index is committed exactly as found.
+- A rejecting hook (`--no-verify`, `--no-gpg-sign` stay off) is a finding to report.
+- A commit is new: no amend, rewrite or force-push.
+- A convention read here is followed; `docs/standards/git/**` is not installed into the target and
+  `gitConventions` is not written to its `.agents/quenching.json`.

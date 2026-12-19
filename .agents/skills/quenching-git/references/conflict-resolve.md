@@ -10,8 +10,7 @@ stopped. Omitted → the current checkout.
 For a merge or rebase **already in progress**. `sync` and `merge` stop on a conflict and name this
 flow; it is the only place a conflict is resolved on the human's behalf, and only when asked for.
 It reads what each side meant, resolves hunk by hunk keeping both intentions, proves the result
-with the target's own gate, and ends the operation. It never starts a merge or rebase, and it
-never invents behaviour neither side had.
+with the target's own gate, and ends the operation.
 
 ## Workflow
 
@@ -40,16 +39,14 @@ git log --oneline <merge-base>..<the other side> -- <file>
 ```
 Per conflicted file, read the commits that touched it on each side, then the spec that owns them: the id in the commit subject (`plan/<id>-…`) or the branch name,
 read with `specs_read(verb="show", spec=<id>)` for its `## Proposal` and `## Design`.
-The intention is what the commit subjects, the PR and the spec say, never what the diff alone
-suggests. A side with no recoverable intention is stated as such. **Done when:** each conflicted
+The intention is what the commit subjects, the PR and the spec say. A side with no recoverable intention is stated as such. **Done when:** each conflicted
 file has the intention of both sides in one line, or the absence of one is stated.
 
 ### 3. Resolve hunk by hunk
-Open each file and edit its conflict markers — never a whole-file `--ours`/`--theirs`. For every
+Open each file and edit its conflict markers, hunk by hunk. For every
 hunk, the result carries **both** intentions. Where they are incompatible, keep the one that
 matches the declared goal of the operation (the branch's spec, or the base's behaviour for a
-sync), and record the trade-off in one line for step 5. Behaviour new to both sides is never
-written: if the resolution needs it, stop and ask on a decision sheet (a sub-agent returns
+sync), and record the trade-off in one line for step 5. If the resolution needs behaviour new to both sides, stop and ask on a decision sheet (a sub-agent returns
 `STATE: blocked` with `NOTE: needs-human:`). Remove every marker; `git add` each file only once
 no marker remains in it. **Done when:** no conflicted file holds a marker, each hunk keeps both
 intentions or carries a recorded trade-off, and the files are staged.
@@ -82,16 +79,14 @@ git rebase --continue
 which drops that commit, and report it. A conflicted `fixup!` or `squash!` stays a commit of its own;
 say so. When the next commit stops on a conflict too, go back to step 1 for it, until the rebase ends.
 
-Never `--skip` a commit, never `--abort` on the human's behalf. Report the files resolved, each trade-off, the gate's outcome and the final `git status`.
+`--skip` and `--abort` are the human's. Report the files resolved, each trade-off, the gate's outcome and the final `git status`.
 A published branch whose history a rebase rewrote belongs to `/quenching-git push`'s confirmed
 lease path; this flow does not publish. **Done when:** the operation has ended (`git status`
 reports none in progress), or it is stopped on a conflict that step 3 sent to the human.
 
 ## Invariants
 
-- Never start a merge or rebase here, and never `--skip` or `--abort` one.
-- Never resolve a whole file with `--ours` or `--theirs`; every hunk is read.
-- Never write behaviour neither side had; incompatible intentions are decided by the operation's
-  declared goal and recorded, or asked.
-- Never commit or continue over a gate that failed because of the resolution.
-- Never publish; a rewritten branch's push is its own flow.
+- This flow ends a merge or rebase already in progress; `--skip`, `--abort` and publishing are not here.
+- Every hunk is read; incompatible intentions are decided by the operation's declared goal and
+  recorded, or asked.
+- A gate that failed because of the resolution stops the commit.

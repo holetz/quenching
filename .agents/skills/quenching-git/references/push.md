@@ -5,8 +5,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Bash(git status:*), Bash(git branch -
 # /quenching-git push — publish one branch, without opening a PR
 
 **Input**: `$ARGUMENTS` — omitted means the current branch on `origin`; one positional argument
-names a branch; `--remote <remote> [branch]` names the remote and optionally the branch. A branch
-name is never interpreted as a remote. This command publishes only; it does not open or update a
+names a branch; `--remote <remote> [branch]` names the remote and optionally the branch. This command publishes only; it does not open or update a
 pull request.
 
 ## Workflow
@@ -49,8 +48,7 @@ Publish the selected branch, never `HEAD`: the push normal is
 `refs/heads/<branch>:refs/heads/<branch>`, sets the upstream and syncs the spec store. For the one
 rebase proven in step 2, prepare
 `git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha> <remote> refs/heads/<branch>:refs/heads/<branch>`.
-Never use bare `--force`, bypass a hook, fetch, stage, commit, rebase, reset, or alter the refspec
-to work around an unproven refusal. **Done when:** one normal or lease push command is fixed, or
+An unproven refusal stands; the refspec, hooks and the index are left alone. **Done when:** one normal or lease push command is fixed, or
 the no-op/refusal is reported.
 
 ### 4. Show the write and ask once
@@ -70,7 +68,7 @@ publication.
 ### 5. Publish and report
 
 Run only the confirmed normal push (the verb) or lease `git push` command. Preserve Git's failure and output
-verbatim; do not retry with a stronger option. After a lease push the spec store is **not** sent:
+verbatim. After a lease push the spec store is **not** sent:
 report that its pending writes stay local and name `specs_external(verb="push")` as a separate step,
 without running it. On success, report the new upstream and pushed commits, then name
 `/quenching-git pr-create` as a possible later action without invoking it. **Done when:** the push
@@ -78,12 +76,10 @@ succeeded with its remote facts, or its refusal/failure is reported and no bypas
 
 ## Invariants
 
-- Publish only the selected local branch to the selected remote, plus the spec store to `origin`
-  when the normal push's confirmation showed it; nothing else. Never open, edit or merge a PR.
+- Publish the selected local branch to the selected remote, plus the spec store to `origin` when the
+  normal push's confirmation showed it; nothing else.
 - Refuse dirty trees, detached HEAD, the base and the `releaseBranch`, missing remotes, unproven behind/divergent
   upstreams and bare force requests before any push.
-- A `--force-with-lease` push is allowed only for the proven local-rebase case, after showing the
-  expected remote SHA and receiving a fresh confirmation.
-- Never fetch, stage, commit, rebase, reset, amend, bypass hooks or rewrite the refspec in this
-  command.
-- Never infer success from local refs; report the push command's own result.
+- `--force-with-lease` is for the proven local-rebase case, after showing the expected remote SHA and
+  receiving a fresh confirmation.
+- Success is the push command's own result.
