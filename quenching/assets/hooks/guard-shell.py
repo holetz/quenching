@@ -228,6 +228,8 @@ def legacy_heredoc_at(command: str, index: int) -> tuple[int, str] | None:
     return end, found.group(3) + command[found.end():end]
 
 
+RECURSION_REASON = ("the command nests more heredocs than the guard can read (the reading hit Python's "
+                    "recursion limit), so what runs after them is never judged: split it into smaller commands.")
 DELIMITERS = ("regex", "bash", "word")  # the readings of the heredoc delimiter, in the order they run
 
 
@@ -1068,7 +1070,8 @@ def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) 
 
 def merge(found: dict, part, *args, **mode) -> None:
     """Adds what one reading found; a reading that raises, or returns anything but a dict with a
-    `deny` and a `warn` list, adds nothing. The result is consumed inside the guard, so no error of
+    `deny` and a `warn` list, adds nothing, except a reading that hits the recursion limit, which
+    denies (`RECURSION_REASON`). The result is consumed inside the guard, so no error of
     one reading reaches `decide`."""
     try:
         extra = part(*args, **mode)
@@ -1079,6 +1082,8 @@ def merge(found: dict, part, *args, **mode) -> None:
             return
         deny = [item for item in deny if isinstance(item, str)]
         warn = [item for item in warn if isinstance(item, str)]
+    except RecursionError:  # an input too deep to read whole hides what follows: it is denied, never dropped
+        deny, warn = [RECURSION_REASON], []
     except Exception:
         return
     found["deny"] += deny
