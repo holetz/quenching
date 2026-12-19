@@ -5,11 +5,15 @@
   const STAGES_FALLBACK = ["captured", "ready", "approved", "executing", "blocked", "review", "archived"];
   const STAGE_LABEL = { captured: "Capturada", ready: "Pronta", approved: "Aprovada", executing: "Em execução",
     blocked: "Bloqueada", review: "Em revisão", archived: "Arquivada" };
-  const ROW = 40, CARD = 72, LROW = 48;
+  const COLUMNS_FALLBACK = ["backlog", "andamento", "concluido"];
+  const COLUMN_LABEL = { backlog: "Backlog", andamento: "Em andamento", concluido: "Concluído" };
+  const COLUMN_TONE = { backlog: "captured", andamento: "executing", concluido: "approved" };
+  const ROW = 40, CARD = 92, LROW = 48;
   const FALLBACK_MS = 30000;
   const HELD_MS = 5000;
 
   const state = { base: "", project: "", projects: [], recent: [], specs: null, stages: STAGES_FALLBACK, human: null, epics: null,
+    columns: COLUMNS_FALLBACK, board: null, onlyNeeds: false, allDone: false,
     signature: null, conn: "init", cleanups: [], turn: 0, held: null, scroll: null, restart: "" };
   const main = document.getElementById("main");
 
@@ -102,6 +106,8 @@
     state.specs = r.specs;
     state.signature = r.signature || null;
     state.stages = r.stages && r.stages.length ? r.stages : STAGES_FALLBACK;
+    state.columns = r.columns && r.columns.length ? r.columns : COLUMNS_FALLBACK;
+    state.board = r.board || null;
   }
   /* Heat marks what waits for the human: the counter burns only when it is above zero. */
   function paintHumanCount(n) {
@@ -128,26 +134,73 @@
   }
   function loading(text) { return h("p", { class: "loading", role: "status" }, text || "Carregando…"); }
 
-  /* ── views ── */
+  /* The card's stage in words: the derived stage, read through the records the board moves on. */
+  function badgeOf(s) {
+    const p = s.progress || {};
+    if (s.stage === "blocked") return ["blocked", "bloqueada"];
+    if (s.pr) return ["review", "PR aberto"];
+    if (s.stage === "review" || (s.derivedStage === "executing" && p.total && p.checked === p.total)) return ["review", "aguardando conclusão"];
+    const d = s.derivedStage || s.stage;
+    if (d === "executing") return ["executing", "em execução"];
+    if (d === "approved") return ["approved", "aprovada"];
+    if (d === "ready") return ["ready", "pronta"];
+    if (d === "proposed" || d === "designed" || d === "refined") return ["captured", "em desenvolvimento"];
+    return ["captured", "capturada"];
+  }
+  function deliveryOf(s) {
+    if (s.delivery === "release") return "release " + s.releaseVersion;
+    return s.delivery === "production" ? "em produção" : "em develop";
+  }
+  const rankOf = (s) => (s.rank == null ? Number.MAX_SAFE_INTEGER : s.rank);
+  /* Backlog in the Ranking's order, Concluído newest first and only since `concludedSince` unless all are asked for. */
+  function boardColumns() {
+    const by = new Map(state.columns.map((c) => [c, []]));
+    for (const s of state.specs) if (by.has(s.column) && (!state.onlyNeeds || s.needsYou)) by.get(s.column).push(s);
+    const since = state.board && state.board.concludedSince;
+    const done = by.get("concluido") || [];
+    const hidden = state.allDone || !since ? 0 : done.filter((s) => !(s.concludedOn >= since)).length;
+    if (hidden) by.set("concluido", done.filter((s) => s.concludedOn >= since));
+    if (by.has("backlog")) by.get("backlog").sort((a, b) => rankOf(a) - rankOf(b));
+    if (by.has("concluido")) by.get("concluido").sort((a, b) => String(b.concludedOn || "").localeCompare(String(a.concludedOn || "")));
+    return { by, hidden };
+  }
+  function boardHead() {
+    const b = state.board || {};
+    const needs = state.specs.filter((s) => s.needsYou && s.column).length;
+    const lead = b.leadTimeP85 == null ? null : b.leadTimeP85 === "insufficient-history"
+      ? "lead time p85 até produção: histórico insuficiente" : "lead time p85 até produção: " + b.leadTimeP85 + " dias";
+    const flip = () => { state.onlyNeeds = !state.onlyNeeds; render(); };
+    return h("div", { class: "board-head" },
+      h("button", { type: "button", class: "ghost", "aria-pressed": state.onlyNeeds ? "true" : "false", on: { click: flip } },
+        "precisa de você ", h("span", { class: "count" }, String(needs))),
+      b.concludedRecent == null ? null : h("span", { class: "meta" }, b.concludedRecent + " concluídas em " + b.recentDays + " dias"),
+      lead ? h("span", { class: "meta" }, lead) : null);
+  }
   function viewBoard() {
     const root = h("div", { class: "view fill" });
     const board = h("div", { class: "board" });
-    const by = new Map(state.stages.map((s) => [s, []]));
-    for (const s of state.specs) (by.get(stageOf(s)) || by.set(stageOf(s), []).get(stageOf(s))).push(s);
-    for (const [stage, items] of by) {
-      if (!items.length) continue;
+    const { by, hidden } = boardColumns();
+    for (const [column, items] of by) {
       const list = h("div", { class: "col-list" });
-      const col = h("section", { class: "col", style: "--stage:var(--stage-" + stage + ")", "aria-label": STAGE_LABEL[stage] || stage },
-        h("h3", {}, STAGE_LABEL[stage] || stage, h("span", { class: "count" }, String(items.length))), list);
-      board.append(col);
-      mountLater(list, { count: items.length, rowHeight: CARD + 8, render: (i) => cardOf(items[i]) });
+      const label = COLUMN_LABEL[column] || column;
+      const more = column === "concluido" && (hidden || state.allDone)
+        ? h("button", { type: "button", class: "ghost", on: { click: () => { state.allDone = !state.allDone; render(); } } },
+          state.allDone ? "últimos 30 dias" : "ver todas (+" + hidden + ")") : null;
+      board.append(h("section", { class: "col", style: "--stage:var(--stage-" + (COLUMN_TONE[column] || "captured") + ")", "aria-label": label },
+        h("h3", {}, label, more, h("span", { class: "count" }, String(items.length))), list));
+      mountLater(list, { count: items.length, rowHeight: CARD + 8, render: (i) => cardOf(items[i]),
+        empty: () => h("p", { class: "empty" }, "Nada aqui.") });
     }
-    root.append(view("Quadro", state.specs.length + " specs"), board);
+    root.append(view("Quadro", state.specs.length + " specs"), boardHead(), board);
     return root;
   }
   function cardOf(s) {
+    const [tone, text] = badgeOf(s);
     return h("a", { class: "card", href: "#/spec/" + encodeURIComponent(s.id), title: s.title },
       h("span", { class: "t" }, "#" + s.id + " " + s.title),
+      h("span", { class: "badges" },
+        s.column === "concluido" ? h("span", { class: "pill delivery" }, deliveryOf(s)) : h("span", { class: "pill stage-" + tone }, text),
+        s.needsYou ? h("span", { class: "pill needs" }, "precisa de você") : null),
       progressBar(s.progress));
   }
   function viewRanking() {
@@ -222,6 +275,7 @@
     root.append(h("div", { class: "queues" },
       queue("Tarefas bloqueadas", hu.blocked, (b) => lrow(b, b.reasons.map((x) => x.reason || "(sem motivo escrito)").join("; "))),
       queue("Aguardando aprovação", hu.awaitingApproval, (a) => lrow(a, STAGE_LABEL[a.stage] || a.stage)),
+      queue("Aguardando merge", hu.awaitingMerge || [], (a) => lrow(a, badgeOf(a)[1])),
       queue("Membros de épicos", hu.epicMembers, (m) => lrow(m, m.label + " · " + m.status))));
     return root;
   }

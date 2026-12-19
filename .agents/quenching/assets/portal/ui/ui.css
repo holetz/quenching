@@ -245,10 +245,16 @@ button.ghost { background: transparent; border: 1px solid var(--control-line); c
 
 /* ── board ── */
 .board { display: flex; gap: var(--space-4); flex: 1 1 auto; min-height: 0; overflow-x: auto; }
-.col { --stage: var(--line); flex: 0 0 280px; display: flex; flex-direction: column; min-height: 0; background: var(--surface-2); border-radius: var(--radius-3); border-top: 3px solid var(--stage); }
+.col { --stage: var(--line); flex: 1 1 280px; display: flex; flex-direction: column; min-height: 0; background: var(--surface-2); border-radius: var(--radius-3); border-top: 3px solid var(--stage); }
 .col h3 { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--step-0); display: flex; justify-content: space-between; }
-.card { height: 72px; display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); margin: 0 var(--space-3) var(--space-2); padding: 0 var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-2); color: var(--ink); text-decoration: none; }
+.card { height: 92px; display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); margin: 0 var(--space-3) var(--space-2); padding: 0 var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-2); color: var(--ink); text-decoration: none; }
 .card:hover { border-color: var(--accent); }
+.badges { display: flex; gap: var(--space-2); flex-wrap: nowrap; overflow: hidden; }
+.pill.needs { background: var(--chip-bg); color: var(--ink); font-weight: 600; }
+.pill.delivery { background: var(--stage-approved-bg); color: var(--stage-approved-ink); }
+.board-head { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
+.board-head button[aria-pressed="true"] { background: var(--surface-3); font-weight: 600; }
+.col h3 button { margin-left: auto; margin-right: var(--space-2); font-size: var(--step--1); }
 .bar { height: 4px; background: var(--surface-3); border-radius: var(--radius-pill); overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--ok); }
 
