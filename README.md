@@ -1,10 +1,72 @@
 # quenching
 
-A command surface for teams that build with AI agents: it keeps a repository's knowledge,
-specs and version-control workflow in one canonical, verifiable shape. It is not a security
-boundary: a command declared read-only does not contain an assistant that has a shell.
+Keep what your AI agents build in one verifiable shape: your docs, your specs and your git workflow, one command surface.
 
-quenching reaches a repository only through `cq deploy`, which installs the surface into that
+## Why
+
+Teams that build with AI agents lose track fast. Decisions live in chat history, specs drift from
+the code, and every assistant works from a different picture of the repository.
+
+quenching gives the repository one canonical shape that agents and people both read: knowledge in
+`/docs/`, work in specs, history in git. Conformance is checked by commands you can run, not by
+trust.
+
+## What it does
+
+| You want to | quenching gives you | Command |
+| --- | --- | --- |
+| Keep project knowledge current and checkable | a `/docs/` bundle that validates | `/quenching-align knowledge` |
+| Turn an idea into reviewed, built work | specs that run from capture to merge | `/quenching-specs create` |
+| Isolate and ship work safely | worktrees, commits and PRs by one flow | `/quenching-git branch` |
+| Keep the command surface itself sound | rules and checks for commands and agents | `/quenching-components rules` |
+
+It is not a security boundary: a command declared read-only does not contain an assistant that has
+a shell.
+
+## How it works
+
+You deploy once; after that every task follows the same path. `/docs/` is read while a spec is
+refined and built, and what the work taught is distilled back when it concludes.
+
+```mermaid
+flowchart LR
+    D[cq deploy<br/>once per repository] --> C[specs create<br/>capture the problem]
+    C --> V[specs develop<br/>refine the spec]
+    V --> E[specs execute<br/>build task by task]
+    E --> K[specs conclude<br/>review, merge, archive]
+    DOCS[(/docs/ knowledge)] -.read.-> V
+    DOCS -.read.-> E
+    K -.distil.-> DOCS
+```
+
+## Quick start
+
+Needs Python 3.11 or newer in the target repository. From the target:
+
+```bash
+uvx --from "git+https://github.com/holetz/quenching@<tag>#subdirectory=quenching" \
+  cq deploy --target . --modules core --write
+```
+
+Then, in Claude Code, OpenCode or VS Code with GitHub Copilot:
+
+```text
+/quenching-align knowledge
+/quenching-specs create
+```
+
+`<tag>` is a release tag such as `7.0.0`; the [Install](#install) section has the details.
+
+## Where to go next
+
+- The command-by-command manual, the fronts and the cost model: [plugin README](quenching/README.md).
+- Start from a tutorial: [docs/tutorials/getting-started.md](docs/tutorials/getting-started.md).
+- VS Code with GitHub Copilot: [docs/how-to/work-in-vs-code.md](docs/how-to/work-in-vs-code.md).
+- Release history: [`CHANGELOG`](CHANGELOG.md).
+
+## Reference
+
+How it reaches a repository: only through `cq deploy`, which installs the surface into that
 repository for Claude Code, OpenCode and VS Code with GitHub Copilot
 ([ADR 0017](docs/decisions/0017-install-only-by-deploy.md)). VS Code with GitHub Copilot reads the
 same generic layer and the generated Claude bridge; the client guide is
@@ -20,12 +82,25 @@ installs into no repository sits beside it: the OpenCode guard
 human-only (`disable-model-invocation: true`) and receive reduced maintenance, meaning defect fixes
 but no new features. Type the command name to use one.
 
-Release history is maintained in the [`CHANGELOG`](CHANGELOG.md).
+### Fronts
 
-The `CI` workflow (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests. It installs the locked
-toolchain, runs the repository gate (coverage floor included) on Python 3.13 and the whole suite on 3.11, lints with ruff and reports the functional checks (exit 2 is inconclusive).
+The command surface acts on seven local fronts of a target repository: the `/docs/` OKF bundle
+(`knowledge`), the `/.design/` DTCG design source (`design`), the `.claude/` automation surface
+(`components`), the declared operations root (`ops`), the declared verification root (`proof`),
+the declared toolchain surface (`toolchain`), and the declared delivery surface (`delivery`),
+alongside provider-owned `specs` and the read-only `security` and `git` pillars. Root `/align`
+spans the seven local aligned fronts on one confirmation. Every aligned front has exactly one
+**align**: probe-first, so a conformant front costs a couple of tool calls and stops.
 
-## Local development
+There is no background write hook in the current artifact. Conformance is evaluated explicitly by
+the commands and validators; the disposable experiment records that boundary instead of implying
+that a declared read-only command provides shell or Python containment.
+
+The design source is DTCG 2025.10 at `/.design/tokens.json`; `cq design build` emits portable
+`PRODUCT.md`/`DESIGN.md`, the Impeccable sidecar, and HTML/Typst adapters. Impeccable is an
+optional consumer, and `cq design import` is the explicit route for folding its proposals back.
+
+### Local development
 
 This checkout declares its toolchain in `pyproject.toml` and pins resolution in `uv.lock`:
 the published `cq` requires Python 3.11 or newer.
@@ -43,28 +118,10 @@ The root `zensical.toml` is only the configuration of this repository's developm
 artifacts in `site/` and `.cache/` stay out of Git. The site payload deploy carries into a target
 project remains in `quenching/assets/zensical/`.
 
-## What it does
+The `CI` workflow (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests. It installs the locked
+toolchain, runs the repository gate (coverage floor included) on Python 3.13 and the whole suite on 3.11, lints with ruff and reports the functional checks (exit 2 is inconclusive).
 
-The command surface acts on seven local fronts of a target repository — the `/docs/` OKF bundle
-(`knowledge`), the `/.design/` DTCG design source (`design`), the `.claude/` automation surface
-(`components`), the declared operations root (`ops`), the declared verification root (`proof`),
-the declared toolchain surface (`toolchain`), and the declared delivery surface (`delivery`) —
-alongside provider-owned `specs` and the read-only `security` and `git` pillars. Root `/align`
-spans the seven local aligned fronts on one confirmation. Every aligned front has exactly one
-**align**: probe-first, so a conformant front costs a couple of tool calls and stops. The full
-command-by-command manual, the fronts, and the cost model live in the
-[plugin README](quenching/README.md) — this file stays a thin pointer over it rather
-than a second, driftable copy.
-
-There is no background write hook in the current artifact. Conformance is evaluated explicitly by
-the commands and validators; the disposable experiment records that boundary instead of implying
-that a declared read-only command provides shell or Python containment.
-
-The design source is DTCG 2025.10 at `/.design/tokens.json`; `cq design build` emits portable
-`PRODUCT.md`/`DESIGN.md`, the Impeccable sidecar, and HTML/Typst adapters. Impeccable is an
-optional consumer, and `cq design import` is the explicit route for folding its proposals back.
-
-## Install
+### Install
 
 Try it first in a disposable repository. This repository publishes from the
 single **`main`** branch ([`docs/standards/git/branching.md`](docs/standards/git/branching.md)); a
@@ -106,7 +163,7 @@ upgrade notes are in the [plugin README](quenching/README.md#install).
 > plugins installed should uninstall them before deploying: they compete with the deployed copy for
 > the same command names.
 
-## Cost model
+### Cost model
 
 Skill metadata fits Claude Code's 1,536-char per-skill listing cap (trigger phrases in the
 second sentence, truncation-safe); skill bodies load only on invocation and shared procedure
@@ -116,6 +173,6 @@ model; and the enforcement hook's `Stop` sweep is dirty-gated — a turn that to
 `docs/**` file costs one stat. Full policy:
 [plugin README → Model policy](quenching/README.md#model-policy).
 
-## License
+### License
 
 [MIT](LICENSE) © Israel Holetz.
