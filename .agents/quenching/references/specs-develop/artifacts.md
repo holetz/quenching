@@ -182,7 +182,6 @@ with the source:
 | The task | Also declares |
 | --- | --- |
 | changes code a test covers | that test: every test whose diff the task produces |
-| adds a published document under `docs/` | `zensical.toml` (the nav) |
 | cites a new `cq` verb in a skill, reference or agent body | `quenching/assets/bin/quenching/mcp/catalog.py` |
 | adds a verb to a pillar's parser | `quenching/assets/bin/quenching/mcp/coverage.py` and `quenching/tests/test_quenching_mcp_coverage.py` |
 | creates, moves, renames or deletes a module under `quenching/tests/fixtures/`, or changes the proof layers or the cost contract | `quenching/README.md`, regenerated in the task with `proof_write(verb="readme", write=true, root="<worktree>")` |

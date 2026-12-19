@@ -82,7 +82,7 @@ With no `quenching` server, or a verb the server does not list, the call runs `c
 **the run's report says so** — `MCP: fallback cq <pillar> <verb> — <no tool | no server>` — so a
 fallback is never silent. The call maps back mechanically: `<pillar>_<class>(verb="<verb…>", …)` is
 `cq <pillar> <verb…>` (the class drops; each `_` of the verb a word break, `-` inside a word:
-`knowledge_write(verb="site_source")` is `cq knowledge site-source`, `cq <pillar> --help` settles a
+`knowledge_write(verb="project")` is `cq knowledge project`, `cq <pillar> --help` settles a
 doubt), and each other argument is the flag of the same name with `_` read as `-`
 (`rules_only=true` is `--rules-only`, a list repeats the flag).
 The hand-written specs tools name their arguments apart from the CLI:

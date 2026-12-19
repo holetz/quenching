@@ -262,8 +262,6 @@
 
     ".agents/quenching/assets/bin/quenching/knowledge/corpus.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/knowledge/nav.py": "source",
-
     ".agents/quenching/assets/bin/quenching/knowledge/projection.py": "source",
 
     ".agents/quenching/assets/bin/quenching/knowledge/render.py": "source",
@@ -271,8 +269,6 @@
     ".agents/quenching/assets/bin/quenching/knowledge/resource.py": "source",
 
     ".agents/quenching/assets/bin/quenching/knowledge/schema.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/knowledge/site_source.py": "source",
 
     ".agents/quenching/assets/bin/quenching/knowledge/stale.py": "source",
 
@@ -570,12 +566,6 @@
 
     ".agents/quenching/assets/bootstrap/bootstrap.py": "source",
 
-    ".agents/quenching/assets/checks/catalog-publication-check.py": "source",
-
-    ".agents/quenching/assets/checks/documentation-site-check.py": "source",
-
-    ".agents/quenching/assets/checks/zensical-capability-check.py": "source",
-
     ".agents/quenching/assets/githooks/commit-msg": "source",
 
     ".agents/quenching/assets/githooks/pre-commit": "source",
@@ -780,20 +770,6 @@
 
     ".agents/quenching/assets/templates/vision/area.md": "source",
 
-    ".agents/quenching/assets/zensical/README.md": "source",
-
-    ".agents/quenching/assets/zensical/azure-pipelines-docs.yml": "source",
-
-    ".agents/quenching/assets/zensical/ci-github-pages.yml": "source",
-
-    ".agents/quenching/assets/zensical/fixtures/azure-remotes.json": "source",
-
-    ".agents/quenching/assets/zensical/quenching.css": "source",
-
-    ".agents/quenching/assets/zensical/requirements.txt": "source",
-
-    ".agents/quenching/assets/zensical/zensical.toml.tmpl": "source",
-
     ".agents/quenching/bin/cq": "source",
 
     ".agents/quenching/bin/cq.cmd": "source",
@@ -934,35 +910,11 @@
 
     ".agents/skills/quenching-knowledge/references/define.md": "source",
 
-    ".agents/skills/quenching-knowledge/references/documentation-build.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/documentation-plan.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/documentation-produce.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/documentation-review.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/documentation-write.md": "source",
-
     ".agents/skills/quenching-knowledge/references/glossary-backfill.md": "source",
 
     ".agents/skills/quenching-knowledge/references/import-memory.md": "source",
 
     ".agents/skills/quenching-knowledge/references/import.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/agent-readability.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/architecture.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/craft.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/quality.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/validation.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/visual.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/zensical-capabilities.md": "source",
 
     ".agents/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md": "source",
 
@@ -1150,35 +1102,11 @@
 
     ".claude/skills/quenching-knowledge/references/define.md": "source",
 
-    ".claude/skills/quenching-knowledge/references/documentation-build.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/documentation-plan.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/documentation-produce.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/documentation-review.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/documentation-write.md": "source",
-
     ".claude/skills/quenching-knowledge/references/glossary-backfill.md": "source",
 
     ".claude/skills/quenching-knowledge/references/import-memory.md": "source",
 
     ".claude/skills/quenching-knowledge/references/import.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/agent-readability.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/architecture.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/craft.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/quality.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/validation.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/visual.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/zensical-capabilities.md": "source",
 
     ".claude/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md": "source",
 
