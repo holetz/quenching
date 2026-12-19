@@ -16,7 +16,7 @@ This command is a launcher. The protocol (waves, routing, budgets, acceptance, a
 ### 1. Resolve the set
 Resolve `cq` per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
 §Resolving the tool; branch on the exit code. Close what already merged first —
-`specs_write(verb="reconcile", write=true)` archives every merged spec carrying `## Outcome`, and a
+`specs_write(verb="reconcile", write=true)` archives every merged spec carrying `## Outcome` (it fetches and moves no checkout's branch or HEAD), and a
 `needs-human` row is relayed to the human. Confirm each id exists with `specs_read(verb="show", spec=<id>)`.
 **Done when:** the composite id or the list of spec ids is verified to exist.
 
