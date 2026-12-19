@@ -15,6 +15,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -471,6 +472,59 @@ class RealRepoLockstep(unittest.TestCase):
         self.assertEqual([], manifest["plugins"])
         self.assertFalse(os.path.exists(os.path.join(REPO, ".claude-plugin/marketplace.json")))
         self.assertEqual([], distribution_findings(Path(REPO), manifest))
+
+
+
+class ReleasedVersionStamp(unittest.TestCase):
+    """`cq specs release 9.9.9` writes `released.version` only where `released` names none
+    (spec 2613): idempotent, and never over a version already written."""
+
+    @staticmethod
+    def _doc(title: str, released: str | None) -> str:
+        from quenching.specs.schema import canonical_headings
+        parts = ["---", f"title: {title}", "date: 2026-12-01", "outcome: done"]
+        if released:
+            parts.append(f"released: {released}")
+        parts += ["---", ""]
+        for heading in canonical_headings():
+            parts += [f"## {heading}", "", "- none — fixture", ""]
+        return "\n".join(parts) + "\n"
+
+    def setUp(self):
+        from quenching.specs.backends.memory import MemoryBackend
+        self.backend = MemoryBackend()
+        self.ids = {}
+        for name, released in (("fresh", "{date: 2026-12-10}"),
+                               ("kept", "{date: 2026-11-01, version: 8.0.0}"),
+                               ("unreleased", None)):
+            self.backend.create_spec("archive", self._doc(name, released))
+            self.ids[name] = str(max(self.backend.docs))
+
+    def released(self, name):
+        return self.backend.read_specs([self.ids[name]])[self.ids[name]]["frontmatter"].get("released")
+
+    def test_only_a_released_without_version_is_stamped(self):
+        from quenching.specs.release import stamp_released_version
+        result = stamp_released_version(self.backend, "9.9.9")
+        self.assertEqual(([self.ids["fresh"]], []), (result["stamped"], result["failed"]), result)
+        self.assertEqual({"date": "2026-12-10", "version": "9.9.9"},
+                         {k: str(v) for k, v in self.released("fresh").items()})
+        self.assertEqual("8.0.0", str(self.released("kept")["version"]))
+        self.assertIsNone(self.released("unreleased"))
+
+    def test_a_second_run_stamps_nothing(self):
+        from quenching.specs.release import stamp_released_version
+        stamp_released_version(self.backend, "9.9.9")
+        again = stamp_released_version(self.backend, "9.9.10")
+        self.assertEqual([], again["stamped"], again)
+        self.assertEqual("9.9.9", str(self.released("fresh")["version"]))
+
+    def test_a_store_that_cannot_be_opened_never_fails_the_release(self):
+        from quenching.specs.commands import release as release_cmd
+        with unittest.mock.patch("quenching.specs.backends.open_backend",
+                                 return_value=(None, {"code": "x", "message": "no store"})):
+            got = release_cmd._stamp_version(".", "9.9.9")
+        self.assertEqual(("no store", []), (got["skipped"], got["stamped"]), got)
 
 
 if __name__ == "__main__":

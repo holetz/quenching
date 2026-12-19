@@ -11,8 +11,23 @@ from quenching.git.ignored import declared_regenerable
 from quenching.specs.commands.output import Emitter
 from quenching.specs.release import (
     SEMVER_RE, bump_release_artifacts, dirty_paths, newly_tracked, regenerate_copies, repo_release_artifacts,
-    rollback_release, untracked_files,
+    rollback_release, stamp_released_version, untracked_files,
 )
+
+
+def _stamp_version(root: str, version: str) -> dict:
+    """After the tag: `released.version` on every spec the promotes carried since the previous
+    tag (spec 2613). Best effort — the tag already stands, so a store that cannot be opened or a
+    write that refuses is reported in the payload, never an exit code."""
+    try:
+        from quenching.specs.backends import open_backend
+        backend, err = open_backend(root)
+        if err:
+            return {"version": version, "stamped": [], "failed": [],
+                    "skipped": err.get("message") or err.get("code") or "no spec store"}
+        return stamp_released_version(backend, version)
+    except Exception as exc:  # noqa: BLE001 — never undo a published tag over the stamp
+        return {"version": version, "stamped": [], "failed": [], "skipped": str(exc)}
 
 
 def cmd_release(args, root: str, out: Emitter) -> int:
@@ -158,9 +173,12 @@ def cmd_release(args, root: str, out: Emitter) -> int:
                                                    f"{commit_hash[:7]} stays on {primary} untagged "
                                                    "(published or no longer HEAD); not undone"})
 
+    released = _stamp_version(root, new_version)
     out.emit(args.json,
              {"ok": True, "oldVersion": result["oldVersion"], "newVersion": new_version,
               "branch": primary, "commit": commit_hash,
-              "artifacts": result["artifacts"], "tag": new_version, "subject": subject},
-             f"release: {result['oldVersion']} -> {new_version}, tagged {new_version}")
+              "artifacts": result["artifacts"], "tag": new_version, "subject": subject,
+              "releasedVersion": released},
+             f"release: {result['oldVersion']} -> {new_version}, tagged {new_version}; "
+             f"released.version on {len(released['stamped'])} spec(s)")
     return 0

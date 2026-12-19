@@ -91,7 +91,7 @@ DEFAULT_SCHEMA: dict = {
                     "writtenBy": "spec-runner", "writeOnce": False},
             "swept": {"fields": ["captured", "declined", "date"],
                       "writtenBy": "conclude", "writeOnce": False},
-            "released": {"fields": ["date"],
+            "released": {"fields": ["date", "version"],
                          "writtenBy": "git:promote", "writeOnce": False},
             "costOfDelay": {"fields": ["business", "time", "risk", "size", "date"],
                             "writtenBy": "triage", "writeOnce": False,
