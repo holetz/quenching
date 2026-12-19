@@ -18,8 +18,8 @@ source provenance is defined by
 
 - **Sources are evidence.** Inventory before interpreting; cite a file, code location, provided official document, user link or marked inference.
 - **Contracts precede prose.** Produce diagnosis, journeys, IA, visual, LLM-readability and execution contracts in that order.
-- **Gaps stay visible.** Every unsupported claim is `source gap: <what's missing>`, never an invention.
-- **The plan is outside `docs_dir`.** `.quenching/` is never a documentation page; if the target
+- **Gaps stay visible.** Every unsupported claim is `source gap: <what's missing>`.
+- **The plan is outside `docs_dir`.** `.quenching/` is outside the documentation pages; if the target
   does not ignore it yet, say so and route the entry to `build` (`site-scratch-tracked`).
 - **One OK gates the plan.** Show the complete table and wait for confirmation before writing the record.
 
@@ -47,9 +47,9 @@ Fill the exact templates in `architecture.md`: three end-to-end journeys, an int
 source→destination map, a visual plan, an agent-readability plan and an execution plan listing
 extensions, risk and validation. Then produce the **Publication map**: one decision
 per home — `publish`, `publish derived` or `do not publish` — with motive, audience and route.
-Treat a missing basis as `source gap:`, never as a default exclusion; the fixed Zensical boundary
+Treat a missing basis as `source gap:`, not a default exclusion; the fixed Zensical boundary
 still keeps raw `catalog/` and `external/` outside `site-source/`. **Done when:** all seven
-contract headings exist in order and no placeholder is silently guessed.
+contract headings exist in order and no placeholder is guessed.
 
 The root `glossary.md` is staged into `site-source/` and publishes as `glossary.md` there. The
 plan still records the generated abbreviation snippet the site layer consumes, its source
@@ -109,10 +109,9 @@ Re-read the written plan, check that every destination has one intent and that e
 allowed origin or `source gap:`. **Done when:** the record is internally consistent and the report
 lists its path, assignments and remaining gaps.
 
-## Invariants to never violate
+## Invariants
 
-- Never write a documentation page in this pass.
-- Never fabricate a fact, source, statistic, quote, title or destination.
-- Never infer that a home is internal or public from its name; the editorial map is the only publication boundary.
-- Keep the plan at `.quenching/documentation/plan.md`, never under `/docs/`.
+- The pass writes no documentation page.
+- Every fact, source, statistic, quote, title and destination traces to evidence; the editorial map alone is the publication boundary, whatever a home's name suggests.
+- The plan lives at `.quenching/documentation/plan.md`, outside `/docs/`.
 - A declined OK leaves the target unchanged.

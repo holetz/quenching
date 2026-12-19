@@ -15,7 +15,7 @@ and the cycle authorization wording is in
 
 ## Doctrine
 
-- **Conductor, not author.** Every mutation belongs to `plan`, `write` or `build`; this body reports the run.
+- **Conductor.** Every mutation belongs to `plan`, `write` or `build`; this body reports the run.
 - **One authorization.** Present the complete stage plan, name `/quenching-knowledge documentation-produce` as grantor, and use one OK for the cycle.
 - **Build first and last.** The first pass establishes extensions before pages use them; the last pass runs strict build and rendered QA.
 - **Catalogues stay outside the Zensical site.** Plan inventories `catalog/` and `external/` by
@@ -24,9 +24,8 @@ and the cycle authorization wording is in
   that page, not a raw catalogue route.
 - **Coverage is a delivery gate over the whole bundle.** Consolidate the ledger from
   `.quenching/documentation/`, inventory every `.md` in the bundle, and report
-  `published documents / publishable documents × 100` — **per document, never per home**. A home
-  with one page in it is not a covered home; counting by home is how twelve pages once covered a
-  hundred-and-six-document bundle at a reported 100%. A page selected for this pass cannot hide an
+  `published documents / publishable documents × 100` — **per document**: a home
+  with one page in it is not a covered home. A page selected for this pass cannot hide an
   uncovered staged document anywhere in the allowlisted `standards/`, `concepts/`, `vision/`, the
   reader-facing quadrants or the glossary. Raw `external/` and `catalog/` documents are inventoried
   and explicitly excluded from this Zensical denominator. Empty sections,
@@ -38,7 +37,7 @@ and the cycle authorization wording is in
   the rendered site checker, including a known `<abbr>` assertion.
 - **Delivery destination is explicit.** At cycle start, identify the selected host (GitHub Pages,
   Azure DevOps artifact, or local-only). Forward any local-preview request to `build` as its own
-  confirmation; an artifact or preview is never reported as an external deployment.
+  confirmation; an artifact or preview is reported as such, not as a deployment.
 - **Editorial loop is bounded.** Route `review → write` for at most three rounds; an unresolved page is reported below threshold.
 - **Stages are named registry entries.** Invoke `quenching-knowledge documentation-build`, `quenching-knowledge documentation-plan`, `quenching-knowledge documentation-write` and `quenching-knowledge documentation-review` with the `Skill` tool.
 
@@ -110,9 +109,8 @@ and the pending versioning policy.
 End with an explicit handoff to `/quenching-git commit`, naming the files awaiting review. This conductor does not stage or commit; the human-owned git command decides what crosses
 the repository boundary.
 
-## Invariants to never violate
+## Invariants
 
-- Never use `Write` or `Edit` from this conductor; it has no such grant.
-- Never bypass a stage's own write and read-only boundaries.
-- Never run more than three review→write rounds.
-- Never claim strict build or pixel QA when the environment reported `unverified` or static-only.
+- The conductor holds no `Write` or `Edit` grant, and each stage keeps its own write and read-only boundary.
+- The review→write loop runs at most three rounds.
+- A build or pixel QA that the environment reported `unverified` or static-only is reported that way.

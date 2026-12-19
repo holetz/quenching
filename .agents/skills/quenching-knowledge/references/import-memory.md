@@ -21,66 +21,48 @@ the home boundaries, `type` vocabulary, and molds are shared with
 
 ## Doctrine
 
-- **Plan first, execute on one confirmation.** Cover **every** memory, classify each, and present
-  ONE table — every memory → its target home + doc path + whether it will be deleted. Execute the
-  whole batch on a single OK. **Exception — cycle-authorized runs:**
-  invoked as a stage of `/quenching-align knowledge`'s cycle (or of `/quenching-align`) under the cycle-authorization contract
+- **Plan first, execute on one confirmation.** Cover every memory, classify each, and present
+  ONE table — every memory → its target home + doc path + whether it will be deleted. One OK executes the
+  whole batch. **Cycle-authorized runs:** invoked as a stage of `/quenching-align knowledge`'s cycle (or of `/quenching-align`) under the cycle-authorization contract
   ([align/convergence.md](.agents/quenching/references/align/convergence.md)
-  §The cycle-authorization contract), the plan is
-  presented as narration, not a gate — the write-then-verify-then-delete contract is unchanged.
-- **Three destinations only.** This skill writes into exactly two `/docs/` homes — `standards/`
-  and `concepts/` — plus the provider-owned `plans` phase for a **unit of work**
-  outside the OKF bundle. A memory whose natural fit is a
-  `vision`, `documentation`, or `external` doc is **re-routed to the nearest of the three** per the routing
+  §The cycle-authorization contract), the plan is presented as narration, not a gate; the write-then-verify-then-delete contract is unchanged.
+- **Three destinations.** This skill writes into `/docs/standards/` and `/docs/concepts/`, plus the provider-owned `plans` phase for a **unit of work**
+  outside the OKF bundle. A memory whose natural fit is a `vision`, `documentation`, `external` or `catalog` doc is **re-routed to the nearest of the three** per the routing
   table ([knowledge-import-memory/memory-routing.md](.agents/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md)
   §Routing table — memory `type` → likely home (content overrides)); a memory that fits none of
-  them **stays** in memory and is flagged (like a `user` or unroutable fact). Never create a
-  `vision/`, a reader-facing quadrant, `external/`, or `catalog/` doc from a
-  memory.
-- **Bounded reconnaissance — read indexes, not the whole tree.** The skill inspects only the two
-  `/docs/` homes it writes to. **Never enumerate the whole bundle** (`find docs -type f`) or descend
-  into `catalog/`. To learn a home's existing subjects, read its top `index.md` plus one bounded
-  `Glob` of its immediate subjects. Read a concept doc's body only when MERGE-writing into it
-  (Step 5).
-- **Metadata-first orchestrator; bodies read lazily.** Read `MEMORY.md` (index + hooks) and each
+  them **stays** in memory and is flagged, like a `user` or unroutable fact.
+- **Bounded reconnaissance.** Inspect only the two `/docs/` homes it writes to: read a home's top `index.md` plus one
+  `Glob` of its immediate subjects, and a concept doc's body only when MERGE-writing into it
+  (Step 5). The whole bundle (`find docs -type f`) and `catalog/` stay unread.
+- **Metadata-first orchestrator.** Read `MEMORY.md` (index + hooks) and each
   memory's frontmatter (`name`/`description`/`metadata.type`) up front; that routes most memories.
-  Read a full body only when the hook is too thin to route — and for a large dir, defer that to the
-  per-slice sub-agents (below).
-- **Scale by fanning out — one plan, still.** When the memory set is too large for one pass, you
-  **MAY** split it into disjoint slices (~10–15 memories per agent, or by filename type-prefix
-  `feedback_*` / `project_*` / `reference_*`) and dispatch a sub-agent per slice (via `Task`) to
-  read the full bodies and classify against
-  [knowledge-import-memory/memory-routing.md](.agents/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md)
-  §Routing table — memory `type` → likely home, each returning a partial table. The
-  orchestrator stays metadata-first — it only reads `MEMORY.md` + frontmatter to draw the slice
-  boundaries and merge partials; the sub-agents are the only readers of full bodies. Dispatch
-  **classification** sub-agents with `model: sonnet`, `effort: low`. Consolidate the partials into
-  the **one** plan — a single confirmation still gates every write and delete.
-  Execution MAY likewise fan out per slice, each agent honoring write-then-verify-then-delete; **no
-  agent deletes a memory before its doc lands and self-checks**. **Executor** sub-agents (the
-  write-verify-delete leg) inherit the session model — never downgrade them: their self-check
+  Read a full body only when the hook is too thin to route — for a large dir, the per-slice sub-agents do.
+- **Fan out by slice, still one plan.** When the set is too large for one pass, split it into disjoint slices
+  (~10–15 memories per agent, or by filename type-prefix `feedback_*` / `project_*` / `reference_*`) and dispatch a sub-agent per slice (via `Task`)
+  to read the bodies and classify against [knowledge-import-memory/memory-routing.md](.agents/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md)
+  §Routing table — memory `type` → likely home (content overrides), each returning a partial table. Dispatch
+  **classification** sub-agents with `model: sonnet`, `effort: low`. The orchestrator draws the slice
+  boundaries from `MEMORY.md` and frontmatter, merges the partials into the **one** plan, and a single confirmation gates every write and delete.
+  Execution may fan out per slice too, each agent honoring write-then-verify-then-delete.
+  **Executor** sub-agents (the write-verify-delete leg) inherit the session model: their self-check
   authorizes deleting a memory.
-- **Delete only after the doc lands.** Write-then-verify-then-delete, per memory: a memory is
-  removed **only after** its concept doc is written and passes the conformance self-check. A failed
+- **Write, verify, then delete, per memory.** A memory is removed only after its concept doc is written and passes the conformance self-check; a failed
   insert leaves that memory untouched.
-- **Never silently drop a memory.** A `user` memory usually does **not** belong in shared repo
-  docs — flag it and ask; migrate only a durable, team-relevant fact. Any memory with no
-  documentary home **stays** in memory and is reported.
-- **Content decides the home; `metadata.type` is a hint.** Route by what the fact IS
-  ([knowledge-import-memory/memory-routing.md](.agents/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md)
+- **Keep what has no documentary home.** A `user` memory usually does not belong in shared repo
+  docs: flag it and ask, and migrate only a durable, team-relevant fact. Any memory with no home
+  stays in memory and is reported.
+- **Content decides the home; `metadata.type` is a hint.** Route by what the fact IS ([knowledge-import-memory/memory-routing.md](.agents/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md)
   §Routing table — memory `type` → likely home (content overrides)), reusing `/quenching-knowledge add`'s home
-  boundaries. Split a memory that carries several facts into one concept per file.
+  boundaries. A memory that carries several facts becomes one concept per file.
 - **Salvage, don't transcribe.** A memory is terse; the doc is structured. Keep the
-  `**Why:**`/`**How to apply:**` prose in the body, derive `resource` honestly (never invent),
+  `**Why:**`/`**How to apply:**` prose in the body, derive `resource` from evidence, and
   resolve `[[links]]` to the migrated docs' paths.
-- **Full OKF stamp, honest attribution.** Every doc gets a non-empty `type`, the OKF recommended
-  fields, and the method labels; `source` defaults to "project memory"; an unproven rule enters
+- **Full OKF stamp.** Every doc gets a non-empty `type`, the OKF recommended
+  fields and the method labels; `source` defaults to "project memory"; an unproven rule enters
   `authority: background`.
 - **Feed the glossary.** When a migrated memory introduces a repo-specific term, add its entry to
-  `glossary.md` (the fixed A–Z lookup) as the tail of that memory's insert — the same
-  step `/quenching-knowledge add`/`/quenching-knowledge learn` run — so the term is resolvable once the doc lands.
-- **One resolver, every platform.** The memory directory comes from `components_read(verb="session_memory")`,
-  never from `pwd`, a hand-spelled folder name or a folder above the repository.
+  `glossary.md` as the tail of that memory's insert, as `/quenching-knowledge add` and `learn` do.
+- **One resolver.** The memory directory comes from `components_read(verb="session_memory")`.
 
 Resolve `cq` per
 [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
@@ -118,7 +100,7 @@ Read `MEMORY.md` (the index) and, for each memory `.md`, its **frontmatter** (`n
 `description`, `metadata.type`) and MEMORY.md hook. Do **not** read every body here — that is what
 drowns a large dir at startup. Judge the volume: if the set is small enough to read+classify in one
 pass, read the bodies inline as you go; if it is large (dozens of files, or any very large ones),
-switch to the fan-out posture (see the *Scale* doctrine) — slice the dir and let a sub-agent
+switch to the fan-out posture (see the fan-out doctrine) — slice the dir and let a sub-agent
 (`model: sonnet`, `effort: low`) read the bodies for each slice. Full bodies are salvaged either
 inline (small dir) or by the per-slice sub-agent (large dir) — never all at once in the
 orchestrator.
@@ -179,23 +161,13 @@ Summarize: docs created (by home), memories deleted, and memories **kept** (with
 if it ends empty.
 **Done when:** created docs, deleted memories, and kept memories with reasons are reported.
 
-## Invariants to never violate
+## Invariants
 
-- Never delete a memory before its doc is written **and** passes the self-check.
-- Never delete from a folder step 1 reported `se-memory-unconfirmed`, `other` included, without the person confirming its path.
-- Never finish with `other` unmentioned: treat it, or report it as left.
-- Never delete a `user` memory or an unroutable fact without the user's explicit say-so.
-- Never fabricate a `resource` or `source`; never clobber a filled key on merge.
-- Never add frontmatter to an `index.md`; keep every touched index honest.
-- Never skip the single up-front plan+confirmation — this writes docs and deletes memory. A
-  cycle-authorized run (convergence.md §The cycle-authorization contract) replaces the gate with narration; the plan is still
-  presented in full and write-then-verify-then-delete still holds.
-- Never write outside the three destinations (`standards/` + `concepts/` in `/docs/`, or a provider-owned spec)
-  — re-route to the nearest, or flag-and-keep; never fabricate a
-  `vision`/`documentation`/`external`/`catalog` doc from a memory.
-- Fan-out never fractures the single up-front plan, never skips a memory, and never lets a
-  sub-agent delete ahead of a landed, self-checked doc.
-- When a migrated memory names a repo-specific term, feed `glossary.md` before deleting
-  the memory — but never clobber a filled glossary entry, and keep it a one-liner + link.
-- Never enumerate the whole bundle (`find docs -type f`) or descend into `catalog/` /
-  `external/repositories/`. Never load every memory body into the orchestrator.
+- A memory is deleted only after its doc is written **and** passes the self-check, and only with the person's confirmation of the path when step 1 reported `se-memory-unconfirmed` (`other` included).
+- A `user` memory or an unroutable fact is deleted only on the user's explicit say-so.
+- `other`, when present, is treated or reported as left.
+- `resource` and `source` are derived from evidence, and a merge keeps every filled key; an `index.md` carries no frontmatter.
+- The single up-front plan and confirmation gate every write and delete; a cycle-authorized run replaces the gate with narration, the plan still presented in full.
+- No sub-agent deletes ahead of a landed, self-checked doc, and no memory is skipped.
+- A glossary entry stays a one-liner plus link, and a filled entry is kept.
+- The orchestrator loads no memory body, and `external/repositories/` stays unenumerated.

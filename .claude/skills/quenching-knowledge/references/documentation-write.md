@@ -27,9 +27,9 @@ in one pass per page.
 - **Extensions precede syntax.** Read `zensical.toml` and confirm each required extension before adding its syntax; report a missing extension to `build`.
 - **Glossary links point at the glossary.** The canonical file is staged into `site-source/` and
   publishes as `glossary.md`; link it relatively (`../glossary.md`) from a section page. Terms stay
-  canonical in the root file, and authors never hand-maintain abbreviation definitions. Run
+  canonical in the root file. Run
   `knowledge_write(verb="project", write=true)`, then `knowledge_write(verb="site_source", write=true)` to
-  materialize the snippet and bounded input from their source hashes; rerunning either must be a
+  materialize the snippet and bounded input from their source hashes; rerunning either is a
   byte-identical no-op.
 - **Derived knowledge is curated, not copied wholesale.** `standards/`, `concepts/` and `vision/`
   may enter the allowlisted site source according to the accepted map. Raw `external/` and
@@ -43,7 +43,7 @@ in one pass per page.
   reject `TODO`, `FIXME`, prompt markers and unresolved contract text in published pages, and end
   each page with a relative next step. If the page is a terminal reference, its next step must leave
   the page (section index, guide or troubleshooting route), not merely repeat the footer.
-- **Fan-out is bounded.** When more than roughly six pages are assigned, use one `Task` per page slice, pin each to the session model (never `haiku`), and merge only their summaries.
+- **Fan-out is bounded.** When more than roughly six pages are assigned, use one `Task` per page slice, pin each to the session model, and merge only their summaries.
 
 ## Workflow
 
@@ -88,9 +88,8 @@ green when a mandatory surface is missing.
 **Done when:** the diff contains only assigned documentation pages and ledger changes, with no
 invented fact and no unplanned destination.
 
-## Invariants to never violate
+## Invariants
 
-- Never change `zensical.toml` or any other site-layer file; route those findings to `build`.
-- Never overwrite an unassigned page or discard human prose; merge only the planned gap.
-- Never use `haiku` for a writing sub-agent.
-- Never hide a critical fact only in an image or diagram.
+- Site-layer files (`zensical.toml` and the rest) are `build`'s: route those findings there.
+- An unassigned page and human prose stay as they are; merge only the planned gap.
+- Writing sub-agents run on the session model, and a critical fact lives in text, with any image or diagram beside it.

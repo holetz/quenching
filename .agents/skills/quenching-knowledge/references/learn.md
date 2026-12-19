@@ -79,14 +79,9 @@ Verify every file you touched against
 the same checks `knowledge_read(verb="validate")` machine-verifies. **Done when:** validation and the touched
 file list are reported.
 
-## Invariants to never violate
+## Invariants
 
-- Never write a second doc for understanding an existing doc already carries — absorb it there.
-- Never file a **contract / decision / procedure / external-asset fact** under `concepts/` —
-  route it to its home via `/quenching-knowledge add`.
-- Never write an empty or self-pointing `resource`, and never fabricate a `source`.
-- Never leave a new subfolder without an `index.md`.
-- Never overwrite a filled key on merge; never leave the index un-updated.
-- Never skip the glossary tail step when the concept names a repo-specific term — but never
-  clobber a filled glossary entry, and never fold a term's full explanation into the glossary
-  (it holds the one-liner + the link; the depth stays in the concept doc).
+- A contract, decision, procedure or external-asset fact routes to its home via `/quenching-knowledge add`; `concepts/` holds generic understanding.
+- Understanding an existing doc already carries is absorbed there, in a section or a paragraph.
+- `resource` is derived and non-empty, `source` is the supplier's, a new subfolder carries its own `index.md`, and a merge leaves filled keys as they are.
+- The glossary holds the one-liner and the link to the concept doc, where the depth stays; a filled entry is sharpened, never replaced.

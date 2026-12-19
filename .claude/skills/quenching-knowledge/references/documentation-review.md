@@ -16,8 +16,8 @@ and returns a verdict for each page. No `Write`, `Edit`, shell or other mutating
 
 ## Doctrine
 
-- **Zero writes, semantically and mechanically.** Inspect only; fixes re-enter through `write` or `build`.
-- **Score all eleven dimensions.** Use the exact 0–5 scale and per-page table; do not average away a zero.
+- **Zero writes.** Inspect only; fixes re-enter through `write` or `build`.
+- **Score all eleven dimensions.** Use the exact 0–5 scale and per-page table; a zero stays a zero.
 - **Critical dimensions gate.** #4 Scannability, #9 Integrity/source and #10 Navigation must meet the gate; landings and indexes carry the higher average threshold.
 - **Find the five forbiddens.** Fake depth, pretty-but-useless visuals, README dumps, claims without source and sections without intent are auto-fails.
 - **Source gaps are not craft defects.** Report them distinctly so the next `write` round cannot invent a fix.
@@ -28,9 +28,8 @@ and returns a verdict for each page. No `Write`, `Edit`, shell or other mutating
   sections, and report the percentage separately from source gaps. Treat `TODO`, `FIXME`, prompt
   text, `.quenching/` paths and unresolved ledger markers in a published page as leakage; the fix
   belongs to `write`, while an intentional exclusion belongs in the plan.
-- **Return the verdict, never a file.** After each round, the response carries scope, round, score
+- **Return the verdict as the response.** After each round it carries scope, round, score
   table, coverage, gaps and verdict; the caller keeps it for the next round and the final report.
-  Nothing is written, under `docs_dir` or outside it.
 - **Fan-out stays read-only.** For a large set, delegate one `Task` per slice and merge summaries; sub-agents receive no write tools.
 
 ## Workflow
@@ -70,9 +69,8 @@ command, all in the response. A page below
 threshold after round three remains reported below threshold and is never silently shipped.
 **Done when:** the report is complete and the working tree is byte-identical to its pre-review state.
 
-## Invariants to never violate
+## Invariants
 
-- Never write, edit, delete, stamp or reformat any file.
-- Never claim a build or visual QA that was not run.
-- Never treat an unsupported claim as passing because the prose is attractive.
-- Never hide a zero dimension or a source gap in an aggregate score.
+- The review writes no file.
+- A build or visual QA that did not run is reported as not run.
+- An unsupported claim fails however attractive the prose, and a zero dimension or a source gap stays visible in the aggregate score.
