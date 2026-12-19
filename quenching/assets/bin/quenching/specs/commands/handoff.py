@@ -27,6 +27,7 @@ from pathlib import Path
 from quenching.common.config import GitFlowRefusal
 from quenching.common.git import _git_run, status_lines
 from quenching.common.io import write_text
+from quenching.common.leak import normalize_paths
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.find import find_match
@@ -324,7 +325,9 @@ def _write(args, root: str, out: Emitter) -> int:
         try:
             name = _unique(backend, spec, name)
             located = backend.write_artifact(spec, name, text)
-            if backend.read_artifact(spec, name) != text:
+            # the store guard rewrote the paths it knows, so the readback is judged against that text
+            stored = normalize_paths(text, getattr(backend, "repo_root", None) or root)
+            if backend.read_artifact(spec, name) != stored:
                 return out.emit_err(args.json, {"code": "sp-handoff-readback", "exit": 1,
                                                 "message": f"{name} read back differs from what was written"})
             locator = display_locator(located, root)
