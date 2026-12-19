@@ -34,7 +34,9 @@ Parts 1 to 5 come before any install matrix. A part with no content is dropped, 
 - **Capture**: a screenshot or GIF with synthetic data, stored under `.design/assets/`, with alt text.
 - **Badges**: only those a reader can act on, on one line, and never the only visual.
 
-Each visual has a text alternative in the sentence or the alt text next to it.
+Each visual has a text alternative in the sentence or the alt text next to it. A non-badge image or
+a `mermaid` block is what clears `os-readme-visual-missing`; the glance table and the order are
+the owner's judgement, which the review below checks.
 
 ## What breaks the story
 

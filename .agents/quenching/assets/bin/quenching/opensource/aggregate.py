@@ -192,8 +192,8 @@ def _readme_visual(root: str, paths: list[str]) -> dict[str, Any] | None:
         return None
     return {"code": "os-readme-visual-missing", "severity": "info", "path": readmes[0],
             "owner": "knowledge", "command": "/quenching-align knowledge", "guide": GUIDE,
-            "action": ("hand the owner the README story guide: a diagram, a glance table or a "
-                       "capture that lets a quick reader see what the project does")}
+            "action": ("hand the owner the README story guide: tell the story in its order and add a "
+                       "diagram of the main flow (a mermaid block) or an image that shows what the project does")}
 
 
 def showcase_advisories(root: str) -> list[dict[str, Any]]:

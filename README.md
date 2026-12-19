@@ -1,6 +1,6 @@
 # quenching
 
-Keep what your AI agents build in one verifiable shape: your docs, your specs and your git workflow, one command surface.
+Specs, knowledge and a git workflow for teams that build with AI coding agents, installed into your repository as one command surface you can verify.
 
 ## Why
 
@@ -19,6 +19,7 @@ trust.
 | Turn an idea into reviewed, built work | specs that run from capture to merge | `/quenching-specs create` |
 | Isolate and ship work safely | worktrees, commits and PRs by one flow | `/quenching-git branch` |
 | Keep the command surface itself sound | rules and checks for commands and agents | `/quenching-components rules` |
+| See every spec and what waits for you | a local, keyboard-first board over the specs store | `cq specs serve` |
 
 It is not a security boundary: a command declared read-only does not contain an assistant that has
 a shell.
@@ -30,13 +31,13 @@ refined and built, and what the work taught is distilled back when it concludes.
 
 ```mermaid
 flowchart LR
-    D[cq deploy<br/>once per repository] --> C[specs create<br/>capture the problem]
-    C --> V[specs develop<br/>refine the spec]
-    V --> E[specs execute<br/>build task by task]
-    E --> K[specs conclude<br/>review, merge, archive]
-    DOCS[(/docs/ knowledge)] -.read.-> V
-    DOCS -.read.-> E
-    K -.distil.-> DOCS
+    D["cq deploy<br/>once per repository"] --> C["specs create<br/>capture the problem"]
+    C --> V["specs develop<br/>refine the spec"]
+    V --> E["specs execute<br/>build task by task"]
+    E --> K["specs conclude<br/>review, merge, archive"]
+    DOCS[("/docs/ knowledge")] -. read .-> V
+    DOCS -. read .-> E
+    K -. distil .-> DOCS
 ```
 
 ## Quick start
@@ -52,8 +53,10 @@ Then, in Claude Code, OpenCode or VS Code with GitHub Copilot:
 
 ```text
 /quenching-align knowledge
-/quenching-specs create
+/quenching-specs create Add rate limiting to the public API
 ```
+
+The first installs the `/docs/` bundle; the second captures your first spec and offers to develop it.
 
 `<tag>` is a release tag such as `7.0.0`; the [Install](#install) section has the details.
 
@@ -63,6 +66,7 @@ Then, in Claude Code, OpenCode or VS Code with GitHub Copilot:
 - Start from a tutorial: [docs/tutorials/getting-started.md](docs/tutorials/getting-started.md).
 - VS Code with GitHub Copilot: [docs/how-to/work-in-vs-code.md](docs/how-to/work-in-vs-code.md).
 - Release history: [`CHANGELOG`](CHANGELOG.md).
+- Contributing and reporting a vulnerability: [CONTRIBUTING](CONTRIBUTING.md), [SECURITY](SECURITY.md).
 
 ## Reference
 

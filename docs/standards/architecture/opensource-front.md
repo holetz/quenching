@@ -7,7 +7,7 @@ tags: [architecture, opensource, governance, community, license]
 timestamp: 2026-12-19
 audience: both
 authority: current
-source: spec 1637 (epic 1627) — route, aggregate, level, apply and template sha256 proved by test_opensource_front.py; module resolution measured with the nine principal modules on PATH; spec 2160 (install only by deploy); spec 1965 (showcase advisories, proved by test_opensource_front.py ShowcaseTest)
+source: spec 1637 (epic 1627) — route, aggregate, level, apply and template sha256 proved by test_opensource_front.py; module resolution measured with the nine principal modules on PATH; spec 2160 (install only by deploy); spec 1965 (showcase advisories, proved by test_opensource_front.py ShowcaseTest); spec 2621 (os-readme-visual-missing, the guide field and the README story guide, proved by ShowcaseTest)
 maintainer: quenching
 ---
 
@@ -70,7 +70,7 @@ exists: the owner's answers live in the align plan and in the written artifacts.
 ## Showcase advisories
 
 `status` also reports up to three `info` advisories about what the forge shows of a public repository,
-measured over the files `git ls-files` lists. Neither changes the exit code, and neither is
+measured over the files `git ls-files` lists. None changes the exit code, and none is
 emitted outside a git repository:
 
 - `os-readme-media-missing` — the tree carries an interface (`.html`, `.htm`, `.jinja`,
