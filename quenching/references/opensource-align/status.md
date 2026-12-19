@@ -61,7 +61,7 @@ disposition, and an unmeasured requirement remains unmeasured.
 ### 3. Hand back control
 
 State that this command wrote nothing. For an `os-*` finding or advisory, name
-`/quenching-align opensource` as the closing command. For another owner's residue, name
+`/quenching-align opensource` as the closing command; for an `os-readme-*` row, name its `command` and `guide` ([`readme-story.md`](readme-story.md)) instead, since `owner: knowledge`. For another owner's residue, name
 the `command` its owner block returned; status never runs it.
 
 **Done when:** the report states its read-only boundary and observed exit code.
