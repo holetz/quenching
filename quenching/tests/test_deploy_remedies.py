@@ -211,17 +211,6 @@ class Remedies(unittest.TestCase):
         self.assertEqual("ct-deploy-legacy", payload["code"])
         self.assertIn(payload["remedy"], self.refused())
 
-    def test_doctor_without_zensical_prints_the_remedy(self):
-        self.installed()
-        bare = self.base / "bin"
-        bare.mkdir()
-        (bare / "git").symlink_to(subprocess.run(["which", "git"], capture_output=True, text=True,
-                                                 check=True).stdout.strip())
-        self.env["PATH"] = str(bare)
-        done = self.run_in([sys.executable, ".agents/quenching/bin/cq", "doctor"])
-        self.assertEqual(2, done.returncode, done.stdout)
-        self.assertIn("`zensical` is not on PATH\nremedy: install `zensical`", done.stderr)
-
     def test_a_module_that_is_not_installed_is_added_by_the_printed_command(self):
         self.installed()
         local = [sys.executable, ".agents/quenching/bin/cq", "--root", ".", "ops", "doctor"]

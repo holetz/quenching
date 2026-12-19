@@ -156,91 +156,6 @@ RETIRED_LOG_FIXTURE = {
 }
 
 
-class NavRefusalsAndConfigTolerance(unittest.TestCase):
-    def _nav(self, tmp, *extra):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = knowledge_cli.main(["nav", "--root", tmp, "--check", *extra])
-        return code, out.getvalue(), err.getvalue()
-
-    def test_missing_bundle_is_a_refusal(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            code, _, err = self._nav(tmp)
-        self.assertEqual(code, 2)
-        self.assertIn("is not a directory", err)
-
-    def test_missing_config_is_a_refusal(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            os.mkdir(os.path.join(tmp, "docs"))
-            code, out, _ = self._nav(tmp, "--json")
-        self.assertEqual(code, 2)
-        self.assertEqual(json.loads(out)["code"], "nav-config-unreadable")
-
-    def test_non_utf8_nav_config_is_a_refusal(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            os.mkdir(os.path.join(tmp, "docs"))
-            pathlib.Path(tmp, "zensical.toml").write_bytes(b"\xff\xfe\x00nav = [")
-            code, out, _ = self._nav(tmp, "--json")
-        self.assertEqual(code, 2)
-        self.assertEqual(json.loads(out)["code"], "nav-config-unreadable")
-
-    def test_unclosed_nav_is_a_refusal_in_check_and_write(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            os.mkdir(os.path.join(tmp, "docs"))
-            pathlib.Path(tmp, "docs", "index.md").write_text("# Home\n")
-            config = pathlib.Path(tmp, "zensical.toml")
-            raw = b'[project]\nnav = [\n  "index.md",\n'
-            config.write_bytes(raw)
-            for mode in ("--check", "--write"):
-                with self.subTest(mode=mode):
-                    out = io.StringIO()
-                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-                        code = knowledge_cli.main(["nav", "--root", tmp, mode, "--json"])
-                    self.assertEqual(code, 2)
-                    self.assertEqual(json.loads(out.getvalue())["code"], "nav-unclosed")
-                    self.assertEqual(config.read_bytes(), raw)
-
-    def _validate_with_config(self, raw: bytes):
-        with tempfile.TemporaryDirectory() as tmp:
-            hooks = pathlib.Path(tmp, ".claude", "hooks")
-            hooks.mkdir(parents=True)
-            cfg = hooks / "hooks-config.json"
-            cfg.write_bytes(raw)
-            os.mkdir(os.path.join(tmp, "docs"))
-            out, err = io.StringIO(), io.StringIO()
-            with (mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": tmp}),
-                  contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
-                code = knowledge_cli.main(["validate", "--json", "--root", tmp, "docs"])
-            return code, out.getvalue(), str(cfg)
-
-    def _assert_refused(self, raw: bytes):
-        code, out, cfg = self._validate_with_config(raw)
-        self.assertEqual(code, 2)
-        payload = json.loads(out)
-        self.assertEqual(payload["code"], "config-unreadable")
-        self.assertIn(cfg, payload["message"])
-
-    def test_non_utf8_hooks_config_is_a_refusal(self):
-        self._assert_refused(b'{"okfValidate":{"warnAsError":true},"x":"caf\xe9"}')
-
-    def test_array_hooks_config_is_a_refusal(self):
-        self._assert_refused(b'[{"okfValidate":{"warnAsError":true}}]')
-
-    def test_null_hooks_config_is_a_refusal(self):
-        self._assert_refused(b"null")
-
-    def test_truncated_hooks_config_is_a_refusal(self):
-        self._assert_refused(b'{"okfValidate":{"warnAs')
-
-    def test_absent_okf_section_still_uses_defaults(self):
-        from quenching.knowledge.config import DEFAULTS, _load_config
-        with tempfile.TemporaryDirectory() as tmp:
-            hooks = pathlib.Path(tmp, ".claude", "hooks")
-            hooks.mkdir(parents=True)
-            (hooks / "hooks-config.json").write_bytes(b"{}")
-            self.assertEqual(_load_config(tmp), DEFAULTS)
-
-
 class RetiredLogChecker(unittest.TestCase):
     """Prove the retirement in all three places it has to hold at once."""
 
@@ -607,8 +522,8 @@ class GeneratedListingChecker(unittest.TestCase):
         self.assertTrue(any("standards/code/imports.md" in m for m in missing), missing)
 
     def test_a_loose_private_file_is_owed_no_row(self):
-        # The site-source never publishes a `_`/`.`-named file (site_source.py prunes it), so a
-        # row for it would point at a page that is not there. The corpus still reads it.
+        # A `_`/`.`-named file is private and never published, so a row for it would point at a
+        # page that is not there. The corpus still reads it.
         fixture = dict(CONFORMANT_ZONE)
         fixture["standards/code/_rascunho.md"] = _standard("Rascunho", "rascunho privado")
         fixture["standards/code/.oculto.md"] = _standard("Oculto", "dot file")

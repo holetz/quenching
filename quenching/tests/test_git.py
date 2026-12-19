@@ -1197,10 +1197,7 @@ class Audit(RepoCase):
             "templates/other.yml": "steps: []\n"})
         self.assertEqual(sorted(got), ["azure-pipelines-docs.yml", "templates/main.yml"])
 
-    def test_grants_ignore_an_azure_template_the_plugin_distributes_but_keep_a_real_root(self):
-        tpl = "quenching/assets/zensical/azure-pipelines-docs.yml"
-        self._commit_file(tpl, "steps: []\n", "template")
-        self.assertEqual(self._grants(), [])
+    def test_grants_keep_a_nested_azure_pipelines_file_and_a_real_root(self):
         self._commit_file("integrations/foo/assets/deep/x/azure-pipelines-prod.yaml", "steps: []\n", "other")
         self.assertEqual([g["path"] for g in self._grants()], ["integrations/foo/assets/deep/x/azure-pipelines-prod.yaml"])
         self._commit_file("azure-pipelines.yml", "steps: []\n", "root")

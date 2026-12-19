@@ -225,12 +225,11 @@ class TopDoctor(unittest.TestCase):
         self.assertEqual(["gh"], report["missing"])
         self.assertEqual(["gh"], [item["name"] for item in report["requirements"]])
 
-    def test_knowledge_profile_adds_docs_tools_and_uv_only_for_uv_targets(self):
+    def test_knowledge_profile_requires_no_external_tool(self):
         report = self._report({"shared": {"profiles": {"installed": ["knowledge"]}}},
-                              available={"uv"}, files=("uv.lock",))
-        self.assertEqual(["uv", "zensical"],
-                         [item["name"] for item in report["requirements"]])
-        self.assertEqual(["zensical"], report["missing"])
+                              available=set(), files=("uv.lock",))
+        self.assertEqual([], report["requirements"])
+        self.assertEqual([], report["missing"])
 
     def test_profile_excluding_knowledge_does_not_require_docs_tools(self):
         report = self._report({"shared": {"profiles": {"installed": ["components"]}}},
@@ -239,7 +238,7 @@ class TopDoctor(unittest.TestCase):
         self.assertEqual([], report["missing"])
 
     def test_absent_profile_keeps_all_local_fronts_effective(self):
-        report = self._report({}, available={"zensical"})
+        report = self._report({}, available=set())
         self.assertIn("knowledge", report["profile"]["effective"])
         self.assertEqual([], report["missing"])
 
