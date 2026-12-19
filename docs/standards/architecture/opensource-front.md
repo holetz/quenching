@@ -7,7 +7,7 @@ tags: [architecture, opensource, governance, community, license]
 timestamp: 2026-12-19
 audience: both
 authority: current
-source: spec 1637 (epic 1627) — route, aggregate, level, apply and template sha256 proved by test_opensource_front.py; module resolution measured with the nine principal modules on PATH; spec 2160 (install only by deploy); spec 1965 (showcase advisories, proved by test_opensource_front.py ShowcaseTest); spec 2621 (os-readme-visual-missing, the guide field and the README story guide, proved by ShowcaseTest)
+source: spec 1637 (epic 1627) — route, aggregate, level, apply and template sha256 proved by test_opensource_front.py; module resolution measured with the nine principal modules on PATH; spec 2160 (install only by deploy); spec 1965 (showcase advisories, ShowcaseTest); spec 2621 (README guide)
 maintainer: quenching
 ---
 
