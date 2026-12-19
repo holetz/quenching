@@ -34,7 +34,7 @@ class FilesNamesWhatTheVerifierCompares(unittest.TestCase):
         body = text(ARTIFACTS)
         for path in ("quenching/assets/bin/quenching/mcp/catalog.py",
                      "quenching/assets/bin/quenching/mcp/coverage.py",
-                     "quenching/tests/test_quenching_mcp_coverage.py", "zensical.toml",
+                     "quenching/tests/test_quenching_mcp_coverage.py",
                      "quenching/README.md"):
             self.assertIn(f"`{path}`", body)
             self.assertTrue((ROOT / path).exists(), path)

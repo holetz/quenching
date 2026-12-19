@@ -176,9 +176,9 @@ class CitationForm(unittest.TestCase):
 
     def test_the_convention_body_names_verbs_its_tools_serve(self):
         home = "references/align/tool-resolution.md"
-        self.assertEqual(codes('`knowledge_read(verb="site_source")`', home),
+        self.assertEqual(codes('`knowledge_read(verb="project")`', home),
                          ["sk-mcp-unknown-tool"])
-        self.assertEqual(codes('`knowledge_write(verb="site_source")`; `git_state(`', home), [])
+        self.assertEqual(codes('`knowledge_write(verb="project")`; `git_state(`', home), [])
 
     def test_the_shipped_references_cite_calls_that_exist(self):
         root = pathlib.Path(__file__).resolve().parent.parent
