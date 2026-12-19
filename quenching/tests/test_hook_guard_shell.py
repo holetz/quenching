@@ -734,7 +734,9 @@ class ReadingCost(Repository):
         """Case C of spec 2476: 340 heredocs the regex never closes chain the base reading past the
         recursion limit; the push after them is denied at a bounded cost. The bound is a ratio
         against the same reading of a quarter of the input, measured in this process (spec 2616):
-        the runner's load scales both, an exponential blow-up does not."""
+        the runner's load scales both, a blow-up does not. Measured (spec 2619): linear growth is
+        ~4.8x, 3.2x-7.2x with 14 parallel runs on 12 cores; the guard with `TAIL_DEPTH` removed
+        (each level rereads the rest) is 12.9x and 26s, so the bound sits between the two."""
         def heredocs(count):
             return ("git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n" * 500 + "E-D\n") * count
                     + "git push --force origin x\n")
@@ -745,8 +747,8 @@ class ReadingCost(Repository):
             out = run(heredocs(count), self.root)
             costs[count] = time.monotonic() - began
             self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
-        # Linear growth is 4x; allow 25x before calling it a blow-up.
-        self.assertLess(costs[340], 25 * costs[85] + 1)
+        # Linear growth is 4x (7.2x worst under load); the uncapped reading is 12.9x: allow 10x.
+        self.assertLess(costs[340], 10 * costs[85] + 1)
 
 
 class DeployedDispatcher(unittest.TestCase):
