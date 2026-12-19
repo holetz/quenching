@@ -13,7 +13,10 @@ never on prose. The layout and the gates live in
 
 - **The outcome is stated, never inferred.** `done` and `abandoned` are opposite claims about the
   same file, and nothing — not task progress, not staleness, not a sweep — may decide which was
-  meant. If the human has not said, ask — under `autonomous`, refuse instead.
+  meant. If the human has not said, ask — under `autonomous`, refuse instead. The one exception is
+  the human's own standing decision (2026-12-18, spec 2493): outside `autonomous`, the
+  `spec-orchestrator` passes `--outcome done` when every task is checked, and that stated outcome is
+  taken as said.
 - **Concluding as `done` refuses to lie.** Open `- [ ]` boxes with `--outcome done` is exit 2 with
   the list. `--force` exists for the case where the human knows why — the work was descoped, or
   proven elsewhere — and says so.
