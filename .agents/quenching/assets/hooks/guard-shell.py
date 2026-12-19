@@ -230,6 +230,11 @@ def legacy_heredoc_at(command: str, index: int) -> tuple[int, str] | None:
 
 RECURSION_REASON = ("the command nests more heredocs than the guard can read (the reading hit Python's "
                     "recursion limit), so what runs after them is never judged: split it into smaller commands.")
+# How deep the readings of heredocs that never close may nest before the command is denied as
+# unreadable (`RECURSION_REASON`): each level reads the rest of the command again, so the recursion
+# limit alone is reached only after seconds that a loaded host can stretch past `--deadline=25`.
+TAIL_DEPTH = 64
+_depth = 0
 DELIMITERS = ("regex", "bash", "word")  # the readings of the heredoc delimiter, in the order they run
 
 
@@ -1132,8 +1137,15 @@ def judge_paren(command: str, split: bool, directory, delimiter: str = "bash") -
 def judge_extra(command: str, split: bool, directory, ansi: bool = False, **mode) -> dict:
     """The lines a heredoc that never closes swallowed, judged as a command of their own: the
     worst case, since bash runs none of them."""
+    global _depth
+    if _depth >= TAIL_DEPTH:
+        raise RecursionError("the heredoc tails nest past TAIL_DEPTH")
     found: dict = {"deny": [], "warn": []}
-    read(found, command, split, ansi, directory, **mode)
+    _depth += 1
+    try:
+        read(found, command, split, ansi, directory, **mode)
+    finally:
+        _depth -= 1
     return found
 
 
