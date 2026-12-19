@@ -24,40 +24,34 @@ re-verification is **this** skill.
 
 - **The site layer is not the bundle.** Config lives at the repo root, *outside* `/docs/`;
   inside it, this skill owns exactly one file — the CSS asset. The OKF markdown stays
-  **generator-neutral** — never add generator-specific syntax, a nav entry inside a page, or
-  generator frontmatter to a concept doc.
+  **generator-neutral**: no generator syntax, nav entry or frontmatter in a concept doc.
 - **The confirmed Publication map is the publication boundary.** Zensical builds every
   Markdown below `docs_dir` and has no `exclude_docs`, `draft_docs` or `not_in_nav`. So
   `docs_dir = "site-source"` and the command stages only the shared
-  publication allow-list with `knowledge_write(verb="site_source", write=true)`; it never points
-  at the complete bundle. Raw `catalog/` and `external/` homes are excluded from that tree even
+  publication allow-list with `knowledge_write(verb="site_source", write=true)`. Raw `catalog/` and `external/` homes are excluded from that tree even
   when they remain useful knowledge sources. A home marked `publish` or `publish derived` is
   exposed only when its content is in the allow-list or is curated into an allowlisted page;
-  `do not publish` creates no nav entry, staged file or published link. A missing or stale derived route is reported to the planning or writing stage; this site-layer
-  command never invents or rewrites Markdown.
+  `do not publish` creates no nav entry, staged file or published link. A missing or stale derived route is reported to the planning or writing stage; Markdown is theirs.
 - **The nav is GENERATED, not maintained.** `knowledge_write(verb="nav", write=true)` generates the allowlisted
   list in reading order, idempotent to the byte, so `--check` is a diff. A **title a human wrote, of a section or of a page, survives regeneration untouched**; a missing
   section title is derived from its `index.md` H1. A section generated with no `index.md` that gains one
   later keeps its old title; to use the H1, replace the section's title in `nav` with the H1 text. An external link, a comment or the title of a page
   that is gone has no place in the list: both modes refuse `nav-would-lose-text` (exit 2) with each
-  line. Show the human those lines; never delete them to get past the refusal.
-- **MERGE, never clobber.** A `zensical.toml` a human has customized is authoritative: add only the
-  **missing required keys** (`docs_dir`, `navigation.indexes`, the nav entry), show the edit as a
-  diff, and never remove or reorder a key you did not add. Preserve the target's dependency
-  manager too: a `pyproject.toml`/`uv.lock` pair is authoritative over `requirements.txt`, and a
-  target with no `pyproject.toml` receives the payload's pinned `requirements.txt`. Never create a
-  second dependency source just because the payload has one.
+  line. Show the human those lines.
+- **MERGE.** A `zensical.toml` a human has customized is authoritative: add only the
+  **missing required keys** (`docs_dir`, `navigation.indexes`, the nav entry) as a shown diff, leaving every other key in place. The target's dependency
+  manager is kept too: a `pyproject.toml`/`uv.lock` pair is authoritative over `requirements.txt`, and a
+  target with no `pyproject.toml` receives the payload's pinned `requirements.txt`, one dependency source in all.
 - **Publication metadata has ordered evidence.** Existing non-placeholder config wins. Otherwise,
   derive `repo_url` from the `origin` URL of `git_read(verb="state")`, which carries no credential;
   derive `edit_uri_template` only for a host whose URL shape is known and testable (Azure DevOps uses `?path=/{path}&version=GB<branch>`).
   `site_url` comes only from the selected delivery destination. Language and identity come only
-  from a target contract or owned asset. Missing evidence is a finding, never a public placeholder.
+  from a target contract or owned asset. Missing evidence is a finding.
 - **Glossary projection has one source.** When the accepted map exposes the glossary, derive the
   site-layer abbreviation snippet from root `glossary.md`, then stage both into `site-source/`.
   The glossary publishes as `glossary.md` in that bounded tree. `knowledge_write(verb="project", check=true)` and
   `knowledge_write(verb="site_source", check=true)` prove the projection and staging; the rendered checker proves
-  a known `<abbr>`. Never
-  ask an author to edit the derived snippet or a duplicate term list. A non-empty canonical glossary is required by default;
+  a known `<abbr>`. A non-empty canonical glossary is required by default;
   only an accepted `do not publish` map row can exclude it.
 - **The whole bundle is the knowledge inventory, not the generator input.** Inventory every `docs` home —
   `tutorials/`, `how-to/`, `documentation/`, `project/`, `standards/`, `concepts/`, `external/`,
@@ -74,20 +68,19 @@ re-verification is **this** skill.
   §Capability catalog §Agent contract before changing `zensical.toml` or requirements. For each
   `enabled` row, prove its prerequisite and merge only its missing keys/dependency; `disabled` rows
   produce no configuration or install action.
-- **A legacy `mkdocs.yml` is read, never converted behind the human's back.** It still builds;
-  its `plugins:` list is inert, so a `.pages` sidecar shapes nothing. Report both facts, offer the
-  conversion as its **own** confirmation item, and never stamp a second config beside a live one.
-- **Report page-level drift; never fix it here.** A section with no `index.md`, a page with no
+- **A legacy `mkdocs.yml` is read.** It still builds; its `plugins:` list is inert, so a `.pages` sidecar shapes nothing. Report both facts and offer the
+  conversion as its **own** confirmation item.
+- **Report page-level drift.** A section with no `index.md`, a page with no
   frontmatter, an absolute `/docs/<other-home>/…` link that cannot resolve in a site rooted at
   another home — each is **reported** with the command that closes it (`/quenching-align knowledge`,
-  `/quenching-knowledge add`), never repaired by this skill.
+  `/quenching-knowledge add`).
 - **The build is verification, not a deliverable.** `zensical build --strict` reads the generated
   bounded `site-source/` input and writes to the gitignored `site_dir`
   (`site-source-tracked`, `site-artifacts-tracked`, `site-scratch-tracked`).
   Where `site/` is **tracked**, verify with a throwaway config written **at the repo root**
   (`-f`), its `site_dir` a gitignored path **inside** the repo, and delete both after (Zensical
   resolves paths relative to the config file, and `site_dir` must be within the project root).
-- **Never claim a build that did not run.** If the toolchain is absent, say so, print the
+- **An absent toolchain is reported.** If the toolchain is absent, say so, print the
   selected install/build pair (`uv sync` + `uv run zensical build --clean --strict`, or
   `pip install -r requirements.txt` + `zensical build --clean --strict`), and report the run as
   *unverified*.
@@ -160,8 +153,8 @@ selected branch in the plan:
 | no `pyproject.toml`, `requirements.txt` declares `zensical` | use the existing requirements install | `zensical` or `python -m zensical` |
 | neither file declares the tool | stamp/merge **one** `requirements.txt` (or ask to adopt uv) | selected runner after install |
 
-Never choose a runner from `PATH` alone when a project-managed runner is available. A failed
-`uv sync --locked` is a stale-lock finding, not permission to install from `requirements.txt`.
+Prefer a project-managed runner over `PATH`. A failed
+`uv sync --locked` is a stale-lock finding.
 `uv add`/`uv lock` are writes and therefore appear in the single confirmation plan; probing with
 `uv run zensical --version` is read-only and may happen during inventory.
 
@@ -231,10 +224,9 @@ Disabled capability rows add no configuration, dependencies or checker arguments
 
 ### 4. Derive the values you will write
 `site_name` from the repo (directory name, `package.json` `name`, or the root `README.md` H1) and
-`site_description` from the README's tagline; if neither yields a usable line, **ask** — never
-ship a placeholder as if it were filled. For publication metadata, apply this precedence: existing
+`site_description` from the README's tagline; if neither yields a usable line, **ask**. For publication metadata, apply this precedence: existing
 non-placeholder config → target-owned contract/delivery record → usable Git remote (`repo_url`
-only) → explicit gap. Never overwrite the first case, never derive `site_url` from a Git URL, and
+only) → explicit gap. The first case stays as it is, `site_url` never derives from a Git URL, and
 only write an Azure `edit_uri_template` after proving its branch/path syntax against the fixture.
 A section's nav title comes from its `index.md`
 H1, stripped of backticks and the trailing `— …` gloss (`` # `how-to/` — task recipes`` →
@@ -312,21 +304,10 @@ Preview never substitutes for the strict build and never binds a public interfac
 Report: findings **fixed** / **reported** (each with its command), whether the build ran
 and its result. **Done when:** every fixed/reported finding, build status, and result is named.
 
-## Invariants to never violate
+## Invariants
 
-- Never write, rewrite, move, delete, or stamp a bundle page — the site layer **only**
-  (the CSS asset, an orphan nav sidecar, and the root config files). Page-level drift is reported to
-  `/quenching-knowledge documentation-write`, never repaired here.
-- Never clobber a customized `zensical.toml` or requirements file; add only missing required keys,
-  always shown as a diff, and never reorder or drop a key you did not add.
-- Never convert a legacy `mkdocs.yml` without its own confirmation, and never leave two configs at
-  the root.
-- Never point `docs_dir` at the complete bundle or a dot-prefixed path. Zensical has no supported
-  file exclusion setting, so raw `catalog/` and `external/` must be absent from `site-source/`, not
-  merely absent from `nav`. Never expose a home without an accepted map row, or
-  expose a `do not publish` row; creating its Markdown route belongs to the page-owning stage.
-- Never put generator-specific syntax or generator frontmatter into an OKF page — the markdown stays
-  generator-neutral.
-- Never run `zensical serve` and never commit the built `site/`.
-- Never report a site as building when no build ran — an unverified run says `unverified`.
-- Never scaffold the bundle, a home, or a missing `index.md` here → `/quenching-align knowledge`.
+- The site layer is the only writable surface: the CSS asset, an orphan nav sidecar and the root config files. Page-level drift goes to `/quenching-knowledge documentation-write`, and a missing bundle, home or `index.md` goes to `/quenching-align knowledge`.
+- A customized `zensical.toml` or requirements file gets only its missing required keys, shown as a diff.
+- A legacy `mkdocs.yml` converts only on its own confirmation, and one config stays at the root.
+- `docs_dir` is the generated `site-source/`. Zensical has no file exclusion, so raw `catalog/` and `external/` are absent from that tree, and a home is exposed only through an accepted map row.
+- A site that did not build is reported `unverified`; the built `site/` stays uncommitted and `zensical serve` stays unrun.

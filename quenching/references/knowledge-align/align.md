@@ -38,7 +38,7 @@ write stays gated by the workflow below.
   must then index. The loop ends at a **fixpoint** — a pass that changed nothing with the validator
   clean — bounded by a pass cap and a no-progress guard
   ([convergence.md](.agents/quenching/references/align/convergence.md) §The convergence contract).
-- **Conduct the content stages, never reimplement them.** Steps 6–7 **invoke**
+- **Conduct the content stages.** Steps 6–7 **invoke**
   `/quenching-knowledge import-memory`, `/quenching-align components` and `/quenching-knowledge glossary-backfill` through the `Skill` tool
   under their registry names (`quenching-knowledge import-memory`, …); each runs under its own
   doctrine and code-coupled confirmations.
@@ -48,10 +48,10 @@ write stays gated by the workflow below.
 - **Per-item commands are stage tools, not stages.** `/quenching-knowledge add`,
   `/quenching-knowledge learn` and `/quenching-knowledge define` each act on ONE item a human
   states, and a loop pass has no fresh human input. A content gap only they can close is
-  **surfaced** in the report, never fabricated.
+  **surfaced** in the report.
 - **Completeness of what fits, evidence-gated.** A repo without data gets no `catalog/`; a
   standard is generated only with observed `file:line` evidence; the rest is a recorded
-  deferral, never a silent skip.
+  deferral.
 - **Residuals are classified, not hidden.** Deterministic local defects are `error-corrigible`;
   absent checkout evidence is `source-gap`; absent installed assets are `plugin-package-gap`;
   disagreement with the accepted publication map is `plan-drift`; and a disabled publication or
@@ -101,8 +101,8 @@ Before the inventory, run a **preflight** whenever the pass can use them: the so
 contains the code, bundles and services the findings name, the installed plugin contains the
 translation and design payloads it claims, and every checker has an applicable publication or
 capability row. A missing source is a `source-gap`; a missing installed payload is a
-`plugin-package-gap`; neither is repaired by inventing a file, asset, route or resource — report
-the evidence and the closing command. A checker whose publication the accepted map or capability
+`plugin-package-gap`; report
+the evidence and the closing command for each. A checker whose publication the accepted map or capability
 register disables is `not-applicable`.
 
 When a site layer exists the preflight also reads the accepted `.quenching/documentation/plan.md`;
@@ -194,7 +194,7 @@ plan was rejected and nothing was written.
   `<!-- BEGIN/END GENERATED -->` zone with `knowledge_write(verb="listing", write=true)`, then confirm it with
   `knowledge_write(verb="listing", check=true)`.
 - **Write** `okf_version: "0.2"` into the root `/docs/index.md` frontmatter.
-- **Never create a `log.md`, and never touch one that is already there.**
+- A `log.md` is neither created nor touched.
 
 **Done when:** every approved (a)–(f) item is on disk and no unapproved item was touched.
 
@@ -208,16 +208,14 @@ yet. Ask for one BCP-47 tag — `pt-BR`, `en`,
 
     Language: <tag> — the contract is /docs/standards/agents/communication.md
 
-That line carries **a value and a citation, and nothing else**: never a paraphrase of the rule, and
-never a second configuration key. The rule itself belongs to
+That line carries **a value and a citation, and nothing else**. The rule itself belongs to
 `/docs/standards/agents/communication.md`, which the structural pass (step 4) has already put on
 disk — so the citation resolves the moment it is written.
 
 **Declining is a complete answer.** A repo that declares nothing is under no constraint, and
-nothing becomes non-conformant for it. Never infer a tag from the prose already sitting in the
-bundle, never write the line into a nested harness file — only the root one is in context at
-session start, which is the whole reason this form was chosen — and on a repo that already declares
-one, read it and move on rather than asking again.
+nothing becomes non-conformant for it. The tag is asked, not inferred from the bundle's prose, and goes
+into the root harness file only (the one in context at session start); a repo that already declares
+one is read and left.
 
 **The documentation site.** Zensical builds every Markdown below `docs_dir`, so it receives a
 bounded generated sibling of the bundle that keeps high-volume data and external research out. First
@@ -274,8 +272,8 @@ and a glossary that did not is the signal.
 
 Offer `quenching-knowledge glossary-backfill` with what it costs (a whole-bundle sweep, fanned out per
 home) and what the proxy shows. Put it as a decision sheet ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1; A recommended) when the answer is a plain yes/no. A
-declined offer is a complete answer — record it and do not re-offer on a later pass of the same
-run. Never run the sweep to discover whether it had work.
+declined offer is a complete answer, recorded and not re-offered on a later pass of the same
+run.
 **Done when:** the offer has been made once per run and answered, or the proxy showed no gap and
 the offer was deliberately not made.
 
@@ -313,26 +311,19 @@ evidence, owner and closing command. Do not call any of these converged.
 **Done when:** the report states the final convergence outcome and names any residue with its owning
 command, or explicitly states that no residue remains.
 
-## Invariants to never violate
-- Never inventory before the probe, and never run a stage to find out whether it had work — the
-  one stage with no cheap signal is **offered**, not entered.
-- Never invent a `resource:` — derive it as a **glob set** of what the doc governs (standards) or
-  the asset URI (catalog/external); empty is disallowed, and self-pointing (`resource-self`) is
+## Invariants
+
+- The probe comes before the inventory, and a stage runs only on a probe signal: the one stage with no cheap signal is **offered**.
+- `resource:` is a **glob set** of what the doc governs (standards) or the asset URI (catalog/external); empty is disallowed, and self-pointing (`resource-self`) is
   too, except a bundle-level aggregate like `glossary.md`.
-- Never delete or rename without OK; code-coupled renames get their own confirmation. A slug
-  translation and a cluster-fold are renames — same rule. A cycle-authorized run replaces only the
-  batch gate with narration — never a code-coupled item's own OK, and never widens to product code.
-- Never translate an **identifier-derived** slug (catalog table/schema, repo name) — it mirrors
-  a real asset; anglicizing it breaks the greppable tie.
-- Never leave a directory that holds concept docs without an `index.md`, and never leave a
-  listing that links to a nonexistent file (a lying index).
-- Never reimplement a content stage's logic here — **invoke** it, and never let two stages write
-  `/docs/` concurrently.
-- Never author content to close a gap that needs human input — **surface** it with its per-item
-  command, never fabricate a standard, a concept, or a term.
-- **Fix every deterministic, safe residue automatically.** Classify each remaining residue as
-  `error-corrigible`, `source-gap`, `plugin-package-gap`, `plan-drift` or `not-applicable`. Never
-  accept convergence while the editorial plan, the navigation, the `site-source` projection and the
-  checkers disagree about the published homes.
-- Never loop past the pass cap, never re-run a no-progress pass, and never treat validator exit 0
-  alone as converged.
+- Renames and deletions wait for OK; code-coupled renames get their own confirmation, a slug
+  translation and a cluster-fold included. A cycle-authorized run replaces only the
+  batch gate with narration, and widens to no product code.
+- An identifier-derived slug (catalog table/schema, repo name) mirrors a real asset and stays verbatim.
+- Every directory that holds concept docs has an `index.md`, and every listing links existing files.
+- A content stage is **invoked**, one at a time on `/docs/`.
+- A gap that needs human input is **surfaced** with its per-item command.
+- Every deterministic, safe residue is fixed in the pass, and each remaining residue is classified
+  `error-corrigible`, `source-gap`, `plugin-package-gap`, `plan-drift` or `not-applicable`. Convergence needs the editorial plan, the navigation, the `site-source` projection and the
+  checkers to agree about the published homes, and validator exit 0 alone does not prove it.
+- The loop stops at the pass cap, and a no-progress pass is not re-run.
