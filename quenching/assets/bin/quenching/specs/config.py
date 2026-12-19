@@ -17,7 +17,7 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_nam
 from quenching.common.git import _git
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
 from quenching.specs.areas import read_areas
-from quenching.specs.iterations import read_iterations, read_milestones
+from quenching.specs.iterations import iterations_leftover, read_milestones
 from quenching.specs.forecast import read_flow
 from quenching.specs.roles import read_role_policy
 from quenching.specs.service import read_policy
@@ -78,7 +78,7 @@ def root_too_high_message(root: str) -> str:
 CONFIG_KEYS = ("backend", "worktreeSetup", "sharedPaths", "azureStates",
                "hooks", "profiles",
                "azurePlacement", "azureColumns", "subjects", "tagCatalog",
-               "workItemTypes", "people", "teams", "areas", "iterations", "milestones",
+               "workItemTypes", "people", "teams", "areas", "milestones",
                "classesOfService", "flow", "rolePolicy")
 BACKENDS = ("github", "azure-boards", "git")
 # The specs-axis keys the `git` store's branch `quenching.json` may declare. With `"backend":
@@ -86,8 +86,12 @@ BACKENDS = ("github", "azure-boards", "git")
 # what describes the code tree stays in `.agents/quenching.json`.
 BRANCH_CONFIG_KEYS = ("subjects", "tagCatalog", "workItemTypes", "azurePlacement",
                       "azureColumns", "azureStates", "artifactLanguage", "card", "cardAt",
-                      "people", "teams", "areas", "iterations", "milestones", "classesOfService",
+                      "people", "teams", "areas", "milestones", "classesOfService",
                       "flow", "rolePolicy")
+# Specs-axis keys quenching removed and no longer reads (spec 2613: `iterations`). Copied from the
+# store branch like the keys above so `doctor` can warn `sp-iterations-removed`; nothing else
+# reads them, and `unknown_leaves` leaves them to that warning.
+REMOVED_KEYS = ("iterations",)
 # `azurePlacement`'s recognised sub-keys. Only `areaPath` is required, and its absence is a
 # REFUSAL rather than a default — the same argument `azureStates` already carries, applied to
 # where a spec is born rather than what state it reads as. `open_azure_backend` is where that
@@ -184,7 +188,7 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
         from quenching.specs.backends.git import branch_config   # deferred: git imports parse
         out["backend"] = "git"
         branch_values = branch_config(root)
-        for key in BRANCH_CONFIG_KEYS:
+        for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
             if key in branch_values:
                 values[key] = branch_values[key]
         value = values.get("artifactLanguage")
@@ -394,7 +398,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "azurePlacement": {}, "azureColumns": {}, "subjects": {}, "tagCatalog": {},
            "workItemTypes": {}, "people": [], "teams": [], "directoryIssues": [],
            "areas": [], "areaIssues": [],
-           "iterations": [], "milestones": [], "planIssues": [],
+           "iterationsDeclared": False, "milestones": [], "planIssues": [],
            "classesOfService": read_policy({})[0], "serviceIssues": [],
            "flow": read_flow({})[0], "flowIssues": [],
            "rolePolicy": read_role_policy({})[0], "roleIssues": [],
@@ -428,9 +432,10 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     _read_work_item_types(out, values)
     out["people"], out["teams"], out["directoryIssues"] = read_directory(values)
     out["areas"], out["areaIssues"] = read_areas(values, out["teams"])
-    out["iterations"], iteration_issues = read_iterations(values, out["teams"])
-    out["milestones"], milestone_issues = read_milestones(values, out["teams"])
-    out["planIssues"] = iteration_issues + milestone_issues
+    # Iterations left with spec 2613: a leftover list is read for nothing but `doctor`'s
+    # `sp-iterations-removed`, and every other command ignores it.
+    out["iterationsDeclared"] = iterations_leftover(values)
+    out["milestones"], out["planIssues"] = read_milestones(values, out["teams"])
     out["classesOfService"], out["serviceIssues"] = read_policy(values)
     out["flow"], out["flowIssues"] = read_flow(values)
     out["rolePolicy"], out["roleIssues"] = read_role_policy(values)
