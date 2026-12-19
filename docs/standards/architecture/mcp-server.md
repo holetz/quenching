@@ -49,7 +49,7 @@ failed. An exception that still escapes to the stdio loop answers `-32603` as
 
 `quenching/mcp/catalog.py` owns the explicit `CATALOG`: each row names a pillar, fixed verb path
 and class. Its keys are logical names `<pillar>_<verb>[_<subverb>]`, replacing hyphens with
-underscores: `components_read`, `knowledge_site_source`, `git_pr_create`,
+underscores: `components_read`, `knowledge_project`, `git_pr_create`,
 `components_session_context`. Specs keep their logical names, including `specs_section_write` and
 `specs_record`.
 
