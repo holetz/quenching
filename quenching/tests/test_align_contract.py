@@ -62,6 +62,19 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         self.assertIn(section, align)
         self.assertIn(section, doctrine)
 
+    def test_align_tightens_directives_under_its_own_ok(self):
+        align = (ROOT / "references" / "components-align" / "align.md").read_text(encoding="utf-8")
+        tighten = align.split("### 7. ", 1)[1].split("### 8. ", 1)[0]
+        invariants = align.split("## Invariants", 1)[1]
+
+        self.assertNotIn("Never rewrite a body", align)
+        self.assertIn("its own OK", tighten)
+        for destination in ("remove", "convert", "mechanize", "keep"):
+            self.assertIn(f"`{destination}`", tighten)
+        self.assertIn("<!-- quenching:begin v<version> -->", tighten)
+        self.assertIn("<!-- quenching:end -->", tighten)
+        self.assertIn("Never apply §7's or §8's edits under §4's OK", invariants)
+
     def test_status_collects_the_payload_that_controls_derive_from(self):
         status = (ROOT / "skills" / "quenching-knowledge" / "references" / "status.md").read_text(encoding="utf-8")
         collect = status.split("### 2. Collect (read-only)", 1)[1].split("### 3.", 1)[0]

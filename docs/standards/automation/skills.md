@@ -154,9 +154,18 @@ the sweep goes one front at a time.
 - **One consolidated migration plan, one confirmation** — collapses, renames, and the rule +
   registry created from the molds when missing; a rename referenced by product code or scripts gets
   its own individual confirmation.
-- **MERGE, never clobber; never delete without a human word.** Only names, placement, and missing
-  scaffolding change — existing bodies are preserved. An unclassifiable command is kept and
-  reported, never forced.
+- **MERGE, never clobber; never delete without a human word.** The migration changes names,
+  placement and missing scaffolding only: a collapse moves a body and never edits its prose. An
+  unclassifiable command is kept and reported, never forced.
+- **One directive tightening, on its own confirmation.** The align reads the skills, agents, rules
+  and `AGENTS.md` of the target by the criterion of §Every directive has one destination and
+  presents one table: file, excerpt, destination, new text. It writes only the rows the person
+  confirms, apart from the migration plan and from the description review, because the text is
+  theirs. A contradiction is shown with both sides and the person chooses; an excerpt that may be a
+  business rule stays and is reported; a rule code can decide is reported with the mint that closes
+  it. The block the plugin manages in `AGENTS.md` sits between
+  `<!-- quenching:begin v<version> -->` and `<!-- quenching:end -->` and is never in the table.
+  Proved by the suite `quenching/assets/evals/components/align`.
 - **One surface-wide description review, on its own confirmation.** A body is reported with the
   `/quenching-components command-new` that fixes it; a **description** is rewritten here, because its central question —
   does anything else answer to the same request? — is unanswerable one command at a time, and this
