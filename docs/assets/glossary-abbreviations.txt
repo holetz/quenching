@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 2dff773fbe5e66e2151b57c286c372ee08a956c1db7e928541ea24234312d26e -->
+<!-- source_sha256: deb98c3e49150ce95c89507a4452badbe691876fb65b27c0b6e80534c85361af -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
