@@ -83,6 +83,7 @@ auto-closed. The rightmost column is also what the probe reads: a run whose only
 | `glossary-broken-link` — a glossary entry points at a deleted doc | *(surface → `/quenching-knowledge define`)* | **No** — the backfill stage ADDS missing terms, it never prunes a dead one; reported |
 | Coverage-ledger deferral — a candidate sub-standard not yet written | *(surface → `/quenching-knowledge add`)* | **No** — needs human-provided evidence; reported |
 | A generic concept / standard / term a human has NOT yet stated | *(surface → `/quenching-knowledge learn` / `/quenching-knowledge add` / `/quenching-knowledge define`)* | **No** — no fresh human input this pass; reported |
+| `vision/` holds no `<area>.md` — the direction nobody has written down | `/quenching-align knowledge` step 7b, then *(surface → `/quenching-knowledge add`)* | **Offered** — direction is the person's to state; the align asks per derived area and never drafts it, so an unanswered area is reported as `vision-gap` |
 | `user` memory, secret, or unroutable harness fact | *(kept in place)* | **No** — flagged and kept, never deleted |
 
 The rightmost column is the anti-fabrication boundary: the align closes only what a **sweep** can
