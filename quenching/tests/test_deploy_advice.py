@@ -1,4 +1,12 @@
-"""The advice `cq deploy` prints can be followed: doing what it says makes the warning go away."""
+"""The advice `cq deploy` prints can be followed: doing what it says makes the warning go away.
+
+Over the instruction surface these tests pin structure only, per
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin: the probe row
+that routes a `CLAUDE.md` conflict first and the link it follows, the secret-check command the
+test runs, and no retired flow name. The confirmations the person's `CLAUDE.md` and its move to
+`AGENTS.md` each keep, and the per-unit yes when the secret check cannot run, are behavior moved to
+evals (spec 2618 task 1.5).
+"""
 from __future__ import annotations
 
 import ast
@@ -149,11 +157,16 @@ class FollowingTheClaudeMdAdvice(Advice):
                     self.assertEqual(f"{kept}\n{self.MINE}", harness.read_text(encoding="utf-8"))
 
     def test_the_front_sends_the_conflict_to_the_step_before_any_stop(self):
+        # Structure: the probe table's first row is the `migrate` conflict over `CLAUDE.md`, and it
+        # links a `harness-align.md` that exists — the row order is what runs the step first.
         front = (PLUGIN / "references/components-align/align.md").read_text(encoding="utf-8")
         rows = [line for line in front.splitlines() if line.startswith("| ")]
-        first = rows[rows.index("| Probe result | What happens |") + 2]
-        self.assertIn("a `migrate` conflict names `CLAUDE.md`, skills or none", first)
-        self.assertIn("harness-align.md", first)
+        header = next(i for i, row in enumerate(rows) if row.startswith("| Probe result |"))
+        condition, action = rows[header + 2].split("|")[1:3]
+        for term in ("`migrate`", "`CLAUDE.md`"):
+            self.assertIn(term, condition)
+        [link] = re.findall(r"\]\(\.agents/quenching/references/([^)]*harness-align\.md)\)", action)
+        self.assertTrue((PLUGIN / "references" / link).is_file(), link)
 
     def test_the_secret_check_names_the_line_of_an_ignored_file_and_never_the_value(self):
         step = (PLUGIN / "references/components-align/harness-align.md").read_text(encoding="utf-8")
@@ -171,28 +184,7 @@ class FollowingTheClaudeMdAdvice(Advice):
         shutil.rmtree(self.target / ".agents")
         bare = subprocess.run([sys.executable, "-B", "-c", code], cwd=self.target, capture_output=True)
         self.assertNotEqual(0, bare.returncode)
-        self.assertIn("When it does not run (a `--runtime uvx` install has no guard on disk), every unit is "
-                      "suspect and needs its own yes.", step)
-
-    def test_every_text_gives_the_persons_claude_md_its_own_confirmation(self):
-        for path, said in (
-                ("references/components-align/harness-align.md",
-                 "removing or rewriting a `CLAUDE.md` with its own instructions, still confirm on their own, always"),
-                ("references/components-align/align.md",
-                 "removing or rewriting the `CLAUDE.md` has its own confirmation, even under `/quenching-align`"),
-                ("references/components-align/align.md",
-                 "A suspect unit without its yes, or the move declined → `--write` does not run"),
-                ("skills/quenching-align/SKILL.md", "Moving `CLAUDE.md` to `AGENTS.md` confirms on its own too"),
-                ("references/align/convergence.md",
-                 "`harness-align` does it, always on its own confirmation"),
-                ("references/align/sweep-doctrine.md", "besides the `CLAUDE.md` confirmations of `harness-align`"),
-                ("references/align/sweep-doctrine.md", "and the one for its move to `AGENTS.md`"),
-                ("references/align/convergence.md", "the one below them and the move to `AGENTS.md`"),
-                ("references/components-align/harness-routing.md",
-                 "after the secret check and on its own confirmation"),
-                ("skills/quenching-align/SKILL.md", "`harness-align` step settles on its own confirmation")):
-            with self.subTest(path):
-                self.assertIn(said, " ".join((PLUGIN / path).read_text(encoding="utf-8").split()))
+        # What the flow does when the check cannot run is behavior, moved to evals (spec 2618 task 1.5).
 
     def test_no_flow_is_called_by_a_name_no_router_has(self):
         for path in (PLUGIN / "references").rglob("*.md"):

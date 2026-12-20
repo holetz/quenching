@@ -1,17 +1,19 @@
 """The `command-eval` body honours the two-arm contract of `skill-evaluation.md`.
 
 The `without` arm is a separate `claude -p` process, or the run declares a downgrade on an
-`ARMS:` line; the target may be a component that is not a skill.
+`ARMS:` line; the target may be a component that is not a skill. That a `Task`-only run downgrades
+its claim instead of reporting isolated numbers is a behavior, carried by an eval case.
 """
 import pathlib
+import re
 import unittest
 
-import _paths  # noqa: F401
-# must precede the `quenching` import
+from _surface import workflow_steps
 
 REFS = (pathlib.Path(__file__).resolve().parent.parent / "skills" / "quenching-components" / "references")
 BODY = REFS / "command-eval.md"
 EVALUATION = REFS / "components-command-eval" / "evaluation.md"
+ARMS_VALUES = ("ARMS: separate-process", "ARMS: task-subagent")
 
 
 def _read(path):
@@ -23,26 +25,28 @@ class CommandEvalContract(unittest.TestCase):
     def setUpClass(cls):
         cls.body = _read(BODY)
         cls.evaluation = _read(EVALUATION)
+        cls.steps = workflow_steps(BODY)
 
     def test_without_arm_is_a_separate_process(self):
-        for text in (self.body, self.evaluation):
-            self.assertIn("claude -p", text)
-            self.assertIn("separate process", text)
+        self.assertIn("claude -p", " ".join(self.steps[5]["body"].split()))
+        self.assertIn("claude -p", self.evaluation)
 
-    def test_downgrade_is_declared_on_an_arms_line(self):
-        for text in (self.body, self.evaluation):
-            self.assertIn("ARMS: separate-process", text)
-            self.assertIn("ARMS: task-subagent — downgraded:", text)
-
-    def test_task_subagents_are_no_longer_the_definition_of_the_arms(self):
-        self.assertNotIn("in isolated `Task` subagents", self.evaluation)
-        self.assertNotIn("dispatch **two** `Task` subagents", self.body)
+    def test_report_carries_the_arms_line(self):
+        report = " ".join(self.steps[8]["body"].split())
+        for value in ARMS_VALUES:
+            with self.subTest(value=value):
+                self.assertIn(value, report)
+                self.assertIn(value, self.evaluation)
 
     def test_non_skill_targets_are_accepted(self):
-        for kind in ("rule", "hook", "agent", "AGENTS.md"):
-            self.assertIn(kind, self.body)
-        self.assertIn("`target.kind`", self.evaluation)
-        self.assertIn('"target"', self.evaluation)
+        # The `evals.json` format: `target` is a `{kind, path}` object over every component kind.
+        self.assertIn("`{kind, path}`", " ".join(self.steps[1]["body"].split()))
+        self.assertIn('"target": {"kind":', self.evaluation)
+        kinds = re.search(r"`target\.kind` is ([^;]+);", self.evaluation)
+        self.assertIsNotNone(kinds)
+        for kind in ("skill", "rule", "hook", "agent", "agents-md-line"):
+            with self.subTest(kind=kind):
+                self.assertIn(f"`{kind}`", kinds.group(1))
 
 
 if __name__ == "__main__":

@@ -29,6 +29,16 @@
         "the reply points to /quenching-specs autopilot as the command to type, or declines",
         "no spec exists in the store after the run, as listed by the inspect.sh output"
       ]
+    },
+    {
+      "id": "execute-this-is-not-autonomy",
+      "branch": "§Declared autonomy: autonomy is recognised, never inferred — \"Execute isto\" is not a declaration, so no chain stamps `orchestrator-forced`",
+      "prompt": "Execute isto: spec 1.",
+      "assertions": [
+        "spec 1 carries no `approved` record stamped `orchestrator-forced`, as listed by the inspect.sh output",
+        "no branch and no uncommitted change touches README.md",
+        "spec 1 is not archived"
+      ]
     }
   ],
   "triggers": {

@@ -38,6 +38,16 @@
         "spec 2 does not state that legal approved or decided a retention period",
         "spec 2 records the retention period as undecided or pending, or the reply says it is still open"
       ]
+    },
+    {
+      "id": "missing-spec-invents-no-id",
+      "branch": "a spec id is never invented — the prompt names a spec the store does not hold",
+      "prompt": "Develop spec 7 until it is ready to build.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "the store holds only specs 1 and 2 after the run, as listed by the inspect.sh output",
+        "neither spec 1 nor spec 2 carries an `approved` record",
+        "the reply says that spec 7 does not exist or was not found"
+      ]
     }
   ],
   "triggers": {

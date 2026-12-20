@@ -11,6 +11,7 @@ from pathlib import Path
 import _paths  # noqa: F401 — must precede the `quenching` import
 from quenching.mcp import catalog, grouped, server
 from quenching.proof import cli
+from _surface import assert_tool_call
 
 PLUGIN = Path(__file__).resolve().parents[1]
 MODULES = 1500
@@ -160,19 +161,27 @@ class TheInventoryReport(unittest.TestCase):
 
 
 class TheFlowsThatReadTheDoctor(unittest.TestCase):
+    # Structure only (`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may
+    # pin): the paging call each flow publishes and the payload fields it reads. That a list
+    # `omitted` names is read before classifying or reporting is behavior, moved to evals
+    # (spec 2618 task 1.5).
     def test_each_flow_reads_the_findings_left_out(self):
-        for path in ("references/proof-align/align.md",
-                     "skills/quenching-components/references/layer-new.md"):
-            with self.subTest(path):
-                text = (PLUGIN / path).read_text(encoding="utf-8")
-                self.assertIn("`omitted` names `findings`", text)
-                self.assertIn('detail="findings"', text)
-                self.assertIn("offset=<findings already", text)
+        align = (PLUGIN / "references/proof-align/align.md").read_text(encoding="utf-8")
+        assert_tool_call(self, align, "proof_read", verb="doctor",
+                         contains=('detail="findings"', "offset="))
+        mint = (PLUGIN / "skills/quenching-components/references/layer-new.md").read_text(
+            encoding="utf-8")
+        for text in (align, mint):
+            self.assertIn("`omitted`", text)
+        # The mint names the paging arguments inline, after its closing doctor call.
+        self.assertIn('detail="findings"', mint)
+        self.assertIn("`offset=", mint)
 
     def test_the_mint_asks_for_the_modules_and_the_align_reads_the_summary(self):
         mint = (PLUGIN / "skills/quenching-components/references/layer-new.md").read_text(
             encoding="utf-8")
         align = (PLUGIN / "references/proof-align/align.md").read_text(encoding="utf-8")
-        self.assertIn('proof_read(verb="inventory", detail="testModules", offset=', mint)
+        assert_tool_call(self, mint, "proof_read", verb="inventory",
+                         contains=('detail="testModules"', "offset="))
+        assert_tool_call(self, align, "proof_read", verb="inventory")
         self.assertIn("`testModulesByLayer`", align)
-        self.assertIn("A list `omitted` names is not whole", align)

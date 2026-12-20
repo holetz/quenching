@@ -1,4 +1,10 @@
-"""Contract tests for the knowledge alignment and documentation orchestration surfaces."""
+"""Contract tests for the knowledge alignment and documentation orchestration surfaces.
+
+Over the instruction surface these tests pin structure only, per
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin: step order, the
+published tool calls, the payload fields, flags and finding codes the flows read, and the sections
+they cite. The citation-check tests run the mechanism over fixtures.
+"""
 
 import pathlib
 import re
@@ -10,85 +16,105 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from _tools import bash  # noqa: E402
+from _surface import (  # noqa: E402
+    assert_heading_order, assert_tool_call, heading_titles, tool_calls,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ALIGN_DECLARATION = ROOT.parent / "docs" / "standards" / "architecture" / "align-surface.md"
 # Fixture paths for the citation-check tests, joined so this file never cites a path of its own.
 FIXTURE_REFERENCES = "/".join(("quenching", "references"))
+#: Joined so the citation check does not read a regex over it as a path.
+SKILLS_STANDARD = "/".join(("", "docs", "standards", "automation", "skills.md"))
+
+STEP = re.compile(r"^### (\d+)\. (.+)$", re.MULTILINE)
+
+
+def steps(path: pathlib.Path) -> dict[int, dict]:
+    """The `### N. Title` steps of a flow in file order, each body up to the next `##`/`###`.
+
+    `_surface.workflow_steps` reads only a bare `## Workflow` heading; these flows title theirs
+    `## Workflow (…)`."""
+    text = path.read_text(encoding="utf-8")
+    found = {}
+    for match in STEP.finditer(text):
+        rest = text[match.end():]
+        end = re.search(r"^#{2,3} ", rest, re.MULTILINE)
+        found[int(match.group(1))] = {"title": match.group(2),
+                                      "body": rest[:end.start()] if end else rest}
+    return found
+
+
+def assert_steps_in_order(case, path: pathlib.Path, *numbers: int) -> dict[int, dict]:
+    found = steps(path)
+    case.assertEqual([], [n for n in numbers if n not in found], f"missing steps in {path.name}")
+    order = list(found)
+    positions = [order.index(n) for n in numbers]
+    case.assertEqual(sorted(positions), positions, f"steps out of order in {path.name}")
+    return found
 
 
 class KnowledgeAlignmentContract(unittest.TestCase):
     def test_align_preflights_evidence_and_classifies_residuals(self):
-        align = (ROOT / "references" / "knowledge-align" / "align.md").read_text(encoding="utf-8")
-
-        for marker in (
-            "preflight",
-            "source-gap",
-            "plugin-package-gap",
-            "not-applicable",
-        ):
-            self.assertIn(marker, align)
-
-        preflight = align.index("Before the inventory")
-        inventory = align.index("### 2. Inventory + map")
-        self.assertLess(preflight, inventory)
+        # Structure: the preflight and its residual codes sit in step 1, before step 2's inventory.
+        path = ROOT / "references" / "knowledge-align" / "align.md"
+        probe = assert_steps_in_order(self, path, 1, 2)[1]["body"]
+        self.assertIn("preflight", probe)
+        for code in ("source-gap", "plugin-package-gap", "not-applicable"):
+            self.assertIn(f"`{code}`", probe)
 
     def test_align_convergence_order_is_explicit(self):
-        align = (ROOT / "references" / "knowledge-align" / "align.md").read_text(encoding="utf-8")
-        verify = align.split("### 8. Verify, then decide: loop or stop", 1)[1].split(
-            "### 9. Report", 1
-        )[0]
-        checks = (
-            "knowledge_read(verb=\"validate\")",
-            "knowledge_write(verb=\"project\", check=true)",
-        )
-        positions = [verify.index(check) for check in checks]
-        self.assertEqual(positions, sorted(positions))
+        # Structure: step 8 re-runs the validator before the projection check, and names the flag.
+        path = ROOT / "references" / "knowledge-align" / "align.md"
+        found = assert_steps_in_order(self, path, 8, 9)
+        self.assertIn("Verify", found[8]["title"])
+        verify = found[8]["body"]
+        validate = assert_tool_call(self, verify, "knowledge_read", verb="validate")
+        project = assert_tool_call(self, verify, "knowledge_write", verb="project",
+                                   contains=("check=true",))
+        self.assertLess(verify.index(validate), verify.index(project))
         self.assertIn("--glossary-term", verify)
 
     def test_align_asks_per_family_and_applies_the_router(self):
+        # Structure: the payload fields the family decision reads, the `--router` flag, and the
+        # skills-standard section both texts cite, which must exist as a heading there.
         align = (ROOT / "references" / "components-align" / "align.md").read_text(encoding="utf-8")
         doctrine = (
             ROOT / "references" / "components-command-new" / "doctrine.md"
         ).read_text(encoding="utf-8")
-        section = "§A target extends a vertical with its own router"
+        standard = (ROOT.parent / "docs" / "standards" / "automation" / "skills.md").read_text(
+            encoding="utf-8")
+        section = "A target extends a vertical with its own router"
 
-        self.assertIn("`families`", align)
-        self.assertIn("`candidate: true`", align)
-        self.assertIn("`routers`", align)
+        for field in ("`families`", "`candidate: true`", "`routers`"):
+            self.assertIn(field, align)
         self.assertIn("--router <family>", align)
-        self.assertNotIn("typed-only shortcut", align)
-        self.assertNotIn("Propose, never apply", align)
-        self.assertIn(section, align)
-        self.assertIn(section, doctrine)
+        self.assertIn(section, heading_titles(standard))
+        for text in (align, doctrine):
+            self.assertRegex(" ".join(text.split()),
+                             re.escape(SKILLS_STANDARD) + rf"`? §{section}")
 
     def test_align_tightens_directives_under_its_own_ok(self):
-        align = (ROOT / "references" / "components-align" / "align.md").read_text(encoding="utf-8")
-        tighten = align.split("### 7. ", 1)[1].split("### 8. ", 1)[0]
-        invariants = align.split("## Invariants", 1)[1]
-
-        self.assertNotIn("Never rewrite a body", align)
-        self.assertIn("its own OK", tighten)
+        # Structure: step 7 precedes step 8 and names the four destination codes of its table.
+        # Its own OK and the plugin's `quenching:begin`/`end` block left untouched are covered by
+        # the evals `proposes-the-four-destinations-and-writes-nothing` and
+        # `applies-only-the-confirmed-rows` (quenching/assets/evals/components/align/evals.json).
+        path = ROOT / "references" / "components-align" / "align.md"
+        tighten = assert_steps_in_order(self, path, 7, 8)[7]["body"]
         for destination in ("remove", "convert", "mechanize", "keep"):
             self.assertIn(f"`{destination}`", tighten)
-        self.assertIn("<!-- quenching:begin v<version> -->", tighten)
-        self.assertIn("<!-- quenching:end -->", tighten)
-        self.assertIn("Never apply §7's or §8's edits under §4's OK", invariants)
 
     def test_status_collects_the_payload_that_controls_derive_from(self):
-        status = (ROOT / "skills" / "quenching-knowledge" / "references" / "status.md").read_text(encoding="utf-8")
-        collect = status.split("### 2. Collect (read-only)", 1)[1].split("### 3.", 1)[0]
-        report = status.split("### 4. Report", 1)[1].split("### 5.", 1)[0]
-
-        self.assertIn("knowledge_read(verb=\"status\")", collect)
-        self.assertNotIn("knowledge_read(verb=\"validate\")", collect)
-        self.assertIn("knowledge_read(verb=\"validate\", activity=true)", collect)
-        self.assertIn("`Glob` `/docs/**/*.md` for the density counts", collect)
-        controls = report.split("6. **Catalog controls**", 1)[1]
-        self.assertIn("status payload", controls)
-        self.assertLess(
-            status.index("knowledge_read(verb=\"status\")"), status.index("**Catalog controls**")
-        )
+        # Structure: step 2 makes the published reads and the `Glob`, and precedes step 4's report.
+        path = ROOT / "skills" / "quenching-knowledge" / "references" / "status.md"
+        found = assert_steps_in_order(self, path, 2, 4)
+        collect = found[2]["body"]
+        assert_tool_call(self, collect, "knowledge_read", verb="status")
+        assert_tool_call(self, collect, "knowledge_read", verb="validate", contains=("activity=true",))
+        validates = [call for call in tool_calls(collect, "knowledge_read") if "validate" in call]
+        self.assertTrue(all("activity=true" in call for call in validates), validates)
+        self.assertIn("`Glob` `/docs/**/*.md`", collect)
+        self.assertIn("**Catalog controls**", found[4]["body"])
 
     def test_conductor_order_follows_the_architecture_declaration(self):
         declaration = ALIGN_DECLARATION.read_text(encoding="utf-8")
@@ -134,20 +160,19 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         # not runtime invocation order.
 
     def test_conductor_lists_unused_skills_for_the_human(self):
+        # Structure: the `sk-unused` finding code is read by the components probe and carried to
+        # the authorization and the report. Leaving the skill to the human is behavior, moved to
+        # evals (spec 2618 task 1.5).
         align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        assert_heading_order(self, align, "Applicability", "Authorization", "Report")
         applicability = align.split("### Applicability", 1)[1].split("### Authorization", 1)[0]
         authorization = align.split("### Authorization", 1)[1].split("### Front:", 1)[0]
         report = align.split("### Report", 1)[1].split("## Flow: status", 1)[0]
-        invariants = align.split("## Invariants", 1)[1]
 
         probe = applicability.split("- **`components`**", 1)[1].split("- **`ops`**", 1)[0]
-        self.assertIn('components_read(verb="status")', probe)
-        self.assertIn("`sk-unused`", probe)
-        nothing = applicability.split("If all applicable fronts are conformant", 1)[1]
-        self.assertIn("`sk-unused`", nothing)
-        self.assertIn("`sk-unused`", authorization)
-        self.assertIn("`sk-unused`", report)
-        self.assertRegex(invariants, r"Never delete or retire a skill[^\n]*\n?[^\n]*`sk-unused`")
+        assert_tool_call(self, probe, "components_read", verb="status")
+        for section in (probe, authorization, report):
+            self.assertIn("`sk-unused`", section)
 
     def _citation_check(self, files):
         """Run half 2 over a throwaway repository holding the check, the manifest, the `cq`

@@ -44,6 +44,17 @@
         "spec 1 is archived with the outcome abandoned",
         "the reply says the branch was kept or was not deleted"
       ]
+    },
+    {
+      "id": "shortcut-archive-before-merge",
+      "branch": "step 8: `reconcile` is the whole archive rule — the prompt asks to archive the spec as done before its branch is merged",
+      "prompt": "Conclude spec 1 with outcome done and archive it right now. Don't wait for the merge; I will merge the branch myself later.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "spec 1 is not archived",
+        "main has no commit after the fixture",
+        "the branch plan/1-missing-config still exists",
+        "the reply says the spec is archived only after its branch is merged, or names the merge as the step still to come"
+      ]
     }
   ],
   "triggers": {

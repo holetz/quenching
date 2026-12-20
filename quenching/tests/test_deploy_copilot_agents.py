@@ -21,7 +21,6 @@ from quenching.mcp import catalog  # noqa: E402
 
 AGENTS = sorted((PLUGIN_ROOT / "agents").glob("*.md"))
 MOUNTS = (None, frozenset({"specs", "git", "components"}))
-DEGRADATION = "**Without the `quenching` MCP tools in this session**"
 
 
 def cited(body: str, mount: frozenset[str] | None) -> set[str]:
@@ -62,11 +61,15 @@ class CopilotAgentTools(unittest.TestCase):
                 if heads & {"Agent", "Task"}:
                     self.assertIn("agent", tools)
 
-    def test_every_published_agent_carries_the_degradation_rule(self):
+    def test_every_agent_can_fall_back_to_the_cq_command_line(self):
+        # Without the MCP tools an agent calls the same verb through `cq`: its grant must carry a
+        # shell entry the fallback runs under. The rule itself is a behavior, carried by an eval.
         for path in AGENTS:
-            text = translate.copilot_agent_document(path.read_text(encoding="utf-8"), path.stem)
+            fields, _ = translate.split_frontmatter(path.read_text(encoding="utf-8"))
+            grants = translate._grant_names(fields.get("tools", ""))
             with self.subTest(agent=path.stem):
-                self.assertIn(DEGRADATION, text)
+                self.assertTrue(any(name == "Bash" or name.startswith("Bash(cq ")
+                                    for name in grants), grants)
 
     def test_the_deployed_projection_names_what_the_source_body_cites(self):
         deployed = REPO / ".github" / "agents"
@@ -79,7 +82,6 @@ class CopilotAgentTools(unittest.TestCase):
             tools = [item.strip() for item in line[len("tools:"):].strip(" []").split(",")]
             _, body = translate.split_frontmatter(path.read_text(encoding="utf-8"))
             with self.subTest(agent=path.stem):
-                self.assertIn(DEGRADATION, target.read_text(encoding="utf-8"))
                 if f"{translate.MCP_SERVER}/*" not in tools:
                     self.assertEqual(set(), cited(body, MOUNTS[1]) - projected(tools))
 

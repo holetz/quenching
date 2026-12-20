@@ -3,6 +3,9 @@ import pathlib
 import re
 import unittest
 
+import _paths  # noqa: F401 — must precede the `quenching` import
+from quenching.components.commands import lint
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ROUTER = REPO / "quenching/skills/quenching-components/SKILL.md"
 FLOWS = ('command-new', 'agent-new', 'hook-new', 'entrypoint-new', 'layer-new', 'genre-new',
@@ -52,7 +55,8 @@ class ComponentsRouter(unittest.TestCase):
     def test_unscoped_bash_states_its_reason(self):
         front = self.text.split("---")[1]
         if re.search(r"(^|, )Bash(,|$)", front):
-            self.assertIn("**Why `Bash` is unrestricted here.**", self.text)
+            # Contract read by `cq components lint` (`lint.marker_present`, `sk-unscoped-bash`).
+            self.assertTrue(lint.marker_present(self.text, "Bash"))
 
     def test_grant_is_the_union_of_the_flows(self):
         front = self.text.split("---")[1]
