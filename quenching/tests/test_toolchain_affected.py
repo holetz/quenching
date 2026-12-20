@@ -112,7 +112,7 @@ class Selection(unittest.TestCase):
         self.assertFalse(got.complete)
         # Read by name, not by import: only the citation scan reaches it.
         self.assertIn("quenching/tests/test_specs_run_record.py", got.tests)
-        self.assertIn("quenching/tests/test_git.py", self.selected("quenching/agents/spec-verifier.md").tests)
+        self.assertIn("quenching/tests/test_git_prose.py", self.selected("quenching/agents/spec-verifier.md").tests)
 
     def test_a_skill_reference_selects_the_tests_that_cite_it(self):
         got = self.selected("quenching/skills/quenching-specs/references/conclude.md")
