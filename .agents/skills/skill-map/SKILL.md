@@ -1,12 +1,7 @@
 ---
 name: skill-map
 description: >-
-  Use to turn a skill, agent system, or architecture into a single self-contained
-  interactive HTML "kit map" — one .html file, no external dependencies, opens
-  offline in any browser. Triggers: "criar um mapa visual da skill", "gerar um
-  .html do que foi construído", "infográfico/fluxo em HTML", "mapa interativo da
-  arquitetura", "kit map", "visualize this skill/system as HTML". Not for:
-  generating a documentation site → /quenching-knowledge documentation-produce.
+  Turn a skill or architecture into one self-contained interactive HTML "kit map". Use for "criar um mapa visual da skill", "kit map". Not for: a documentation site → /quenching-knowledge documentation-produce.
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash(grep:*)
 ---
 

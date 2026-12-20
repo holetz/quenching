@@ -1,15 +1,7 @@
 ---
 name: surface-tighten
 description: >-
-  Apply the one directive criterion to ONE file of instruction text: a command body, a
-  reference, an agent, a rule or AGENTS.md. Triggers: "enxugar esse comando", "revisar
-  essa skill em busca de redundância", "cortar o conteúdo morto do corpo", "remover as
-  justificativas desnecessárias", "tighten this command body", "cut the dead weight from
-  this skill", "enxugar a prosa das references", "revisar esse reference", "marcar
-  rules/rationale", "desinflar o custo de leitura das references", "tighten the
-  references", "review the reference prose". Not for: minting a command or fixing its
-  structure → /quenching-components command-new; the whole surface's descriptions in one
-  sweep → /quenching-align components; a /docs/ standard → /quenching-align knowledge.
+  Tighten ONE file of instruction text (command body, reference, agent, rule, AGENTS.md). Use for "enxugar esse comando", "tighten this command body". Not for: minting a command → /quenching-components command-new.
 argument-hint: "[path | --all] [--review] [--skip <path>]"
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash(python3:*), Bash(grep:*), Bash(git grep:*),
   Bash(git status:*), Bash(wc:*), Bash(bash quenching/assets/checks/functional-checks.sh:*),
