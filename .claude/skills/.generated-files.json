@@ -3,10 +3,10 @@
   "source": ".agents/skills",
   "verifiedClaudeCode": "2.1.312",
   "files": {
-    "release/SKILL.md": "8bd9f7bcebd5e60a12cdd79c9995ea2575affe8dc08c0d7936c1f054ace01eb7",
+    "release/SKILL.md": "f7771cfd1f177a948216e31eb8d81eef4179a7bd9d85e4f7ad3a20e84f6fbedf",
 
-    "skill-map/SKILL.md": "c71a9b5d0ff98ee73ca60fc6bb977c37aadc407d5fbcad70931067ecf9ed00f0",
+    "skill-map/SKILL.md": "2373c491b371746c821673482f9d09bdacc082b9c0d1107d02eb0ddceb80b7f1",
 
-    "surface-tighten/SKILL.md": "694bc2f50397cac29b0ecf3a779a57042921ad08a2635140ce56cbbc4d3936f1"
+    "surface-tighten/SKILL.md": "448dc8de075045b3a3fac98a07d949651c8374c92561e86ee7993010d5a4f008"
   }
 }
