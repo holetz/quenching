@@ -160,7 +160,7 @@ class TheOtherVerbs(_Readers):
     def test_list_counts_the_line_of_an_open_spec_only(self):
         self.spec(HALF)
         self.spec(HALF, "archive", "outcome: done\n")
-        args = dict(phase=None, full=True)
+        args = dict(phase="all", full=True)
         rows = self.call(MODULES["read"].cmd_list, **args)[1]["specs"]
         got = {r["phase"]: (r["tasks"]["total"], "malformedTasks" in r) for r in rows}
         self.assertEqual(got, {"plans": (2, True), "archive": (1, False)})

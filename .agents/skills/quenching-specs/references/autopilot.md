@@ -131,7 +131,7 @@ a fix spec, or an authorized cut from `origin/<base>` — and recorded.
 
 ### 2. Queue
 List the loose specs (open, in no epic) plus the open members of epics of earlier rounds (`Autopilot <date> — rodada <n>`), of the "decide with the human" epics and of every other open epic of the store, with `specs_read(verb="list")`, and the store's
-errors with `specs_read(verb="validate", by_code=true)` (the whole store's warnings run to ~118k chars). Before any of them enters or is developed, one `quenching-spec-scout` per batch proves
+errors with `specs_read(verb="validate", by_code=true)` (the open specs by default; `phase="all"` adds the archive, whose warnings run to ~118k chars). Before any of them enters or is developed, one `quenching-spec-scout` per batch proves
 it is still relevant against the current code and the `shared.guidance.autopilot` of step 1, and classifies it
 `relevant`, `superseded` (another spec or merge already absorbed the pain: cite it), `stale` (a cited `path:line` or command no longer exists) or `needs-human`:
 

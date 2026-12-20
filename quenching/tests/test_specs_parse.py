@@ -504,7 +504,7 @@ class PhaseCutsListAndValidate(unittest.TestCase):
     def test_list_phase_cuts_the_row_count(self):
         with tempfile.TemporaryDirectory() as root:
             self._workspace(root)
-            everyone = self._dispatch("list", root, argparse.Namespace(json=True, phase=None))
+            everyone = self._dispatch("list", root, argparse.Namespace(json=True, phase="all"))
             plans_only = self._dispatch("list", root,
                                         argparse.Namespace(json=True, phase="plans"))
             self.assertEqual(everyone["count"], 2)
@@ -515,7 +515,7 @@ class PhaseCutsListAndValidate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             self._workspace(root)
             everyone = self._dispatch(
-                "validate", root, argparse.Namespace(json=True, spec=None, phase=None))
+                "validate", root, argparse.Namespace(json=True, spec=None, phase="all"))
             plans_only = self._dispatch(
                 "validate", root, argparse.Namespace(json=True, spec=None, phase="plans"))
             self.assertIn(str(self.beta), [str(f.get("spec")) for f in everyone["findings"]])
@@ -524,14 +524,27 @@ class PhaseCutsListAndValidate(unittest.TestCase):
             self.assertIn(str(self.alpha),
                           [str(f.get("spec")) for f in plans_only["findings"]])
 
-    def test_a_caller_built_before_the_flag_existed_is_unaffected(self):
+    def test_the_default_is_the_open_specs_and_all_opts_into_the_archive(self):
         with tempfile.TemporaryDirectory() as root:
             self._workspace(root)
             listed = self._dispatch("list", root, argparse.Namespace(json=True))
             validated = self._dispatch(
                 "validate", root, argparse.Namespace(json=True, spec=None))
-            self.assertEqual(listed["count"], 2)
-            self.assertIn(str(self.beta), [str(f.get("spec")) for f in validated["findings"]])
+            self.assertEqual(listed["count"], 1)
+            self.assertEqual(listed["specs"][0]["id"], self.alpha)
+            self.assertNotIn(str(self.beta), [str(f.get("spec")) for f in validated["findings"]])
+            one = self._dispatch(
+                "validate", root, argparse.Namespace(json=True, spec=str(self.beta)))
+            self.assertIn(str(self.beta), [str(f.get("spec")) for f in one["findings"]])
+
+    def test_a_caller_built_before_the_flag_existed_reads_the_open_specs(self):
+        with tempfile.TemporaryDirectory() as root:
+            self._workspace(root)
+            listed = self._dispatch("list", root, argparse.Namespace(json=True))
+            validated = self._dispatch(
+                "validate", root, argparse.Namespace(json=True, spec=None))
+            self.assertEqual(listed["count"], 1)
+            self.assertNotIn(str(self.beta), [str(f.get("spec")) for f in validated["findings"]])
 
 
 class ListDropsLegacyOverview(unittest.TestCase):

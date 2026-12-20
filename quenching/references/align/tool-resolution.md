@@ -93,7 +93,7 @@ The hand-written specs tools name their arguments apart from the CLI:
 | `specs_write(verb="task", spec=X, action=A, task=T, reason=R, subject=S, commit=C, replaced_by=P)` | `cq specs task X --check T --subject S --commit C` (`A` is the flag: `--check`, `--uncheck`, `--block` or `--descope`, the last two with `--reason R`; `--descope` may add `--replaced-by P`) |
 | `specs_write(verb="discover", spec=X, text=F)` | `cq specs discover X "F"` |
 | `specs_write(verb="create", name=N, title=T, …)` | `cq specs new N --title T …` |
-| `specs_read(verb="list", phase=P)`, `specs_read(verb="next", spec=X)`, `specs_read(verb="next")` | `cq specs list --phase P`, `cq specs next X`, `cq specs next --front` |
+| `specs_read(verb="list", phase=P)` (absent `P` = `plans`; `all` adds the archive), `specs_read(verb="next", spec=X)`, `specs_read(verb="next")` | `cq specs list --phase P` (absent: `plans`), `cq specs next X`, `cq specs next --front` |
 | `specs_write(verb="promote", spec=X, to=P, outcome=O)` | `cq specs promote X --to P --outcome O` |
 | `specs_write(verb="link_add", epic=E, spec=X, after=A)`, `specs_read(verb="epic_progress", epic=E)` | `cq specs link add E X --after A`, `cq specs status E` |
 | `specs_external(verb="push")` | `cq specs push` |

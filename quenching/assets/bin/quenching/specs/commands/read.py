@@ -27,7 +27,7 @@ from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
                                            unreadable_evidence, unreadable_reason)
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
-from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS
+from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS, scan_phase
 from quenching.specs.parse.tasks import (malformed_field, malformed_lines, malformed_tasks,
                                          spec_progress)
 from quenching.specs.schema import canonical_headings, load_schema
@@ -126,7 +126,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     refusal = _no_fetch_refusal(args, root, backend)
     if refusal:
         return out.emit_err(args.json, refusal)
-    phase = getattr(args, "phase", None)
+    phase = scan_phase(getattr(args, "phase", None))
     cfg = load_specs_config(root)
     flt = scope_filters(args, root, cfg)
     pflt = plan_filters(args, cfg)
