@@ -1,67 +1,78 @@
-"""Locks the corpus sweep on a rename, the doc vocabulary rule and the flow sweep (text contract)."""
+"""Structure of the `conclude` flow: step order, Done-when markers, links, calls, contract fields.
+
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. The behavior
+guarantees once pinned here as literal sentences — the rename sweep of step 2, the branch
+vocabulary of step 3, the sweep's evidence rule and the post-step-5 write rule — move to evals
+(spec 2618 task 1.5) and leave no wording pin in this file.
+"""
 from __future__ import annotations
 
 import pathlib
 import unittest
 
-from _flow import flow_text
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
+from _surface import (
+    assert_contract,
+    assert_done_when,
+    assert_heading_order,
+    assert_step_links_resolve,
+    assert_step_order,
+    assert_step_title,
+    assert_tool_call,
+    fenced_code,
+    tool_calls,
+    workflow_steps,
+)
 
-CONCLUDE = flow_text(pathlib.Path(__file__).resolve().parent.parent / "skills" / "quenching-specs" / "references" / "conclude.md")
+CONCLUDE = (pathlib.Path(__file__).resolve().parent.parent
+            / "skills" / "quenching-specs" / "references" / "conclude.md")
+STEPS = workflow_steps(CONCLUDE)
 
 
-def step(number: int) -> str:
-    """The flow's step `number`, on one line, so assertions never depend on the wrap."""
-    start = CONCLUDE.index(f"### {number}. ")
-    try:
-        end = CONCLUDE.index(f"### {number + 1}. ", start)
-    except ValueError:
-        end = len(CONCLUDE)
-    return " ".join(CONCLUDE[start:end].split())
+class ConcludeWorkflowStructure(unittest.TestCase):
+    def test_the_nine_steps_are_numbered_in_order(self):
+        # Fails if a `### N.` heading is dropped or two steps swap places.
+        assert_step_order(self, CONCLUDE, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 
+    def test_every_step_keeps_its_done_when_marker(self):
+        # Fails if any step loses its `**Done when:**` marker.
+        assert_done_when(self, CONCLUDE, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 
-class ConcludeRenameSweepsTheCorpus(unittest.TestCase):
-    def test_step_two_widens_the_read_from_the_diff_to_the_corpus(self):
-        text = step(2)
-        self.assertIn("A rename widens the read from the diff to the corpus", text)
-        self.assertIn("`/docs/` included", text)
-        self.assertIn("A grep scoped to the folders the diff touched is not proof", text)
+    def test_every_step_link_resolves_to_its_own_file(self):
+        # Fails if a `Run it from [step N](...)` target is missing or names another step.
+        assert_step_links_resolve(self, CONCLUDE)
 
-    def test_step_three_takes_the_names_from_the_branch_not_the_spec(self):
-        text = step(3)
-        self.assertIn("The names it writes are the branch's, not the spec's", text)
-        self.assertIn("never copied from the spec's own prose", text)
+    def test_the_invariants_follow_the_workflow(self):
+        # Fails if either top-level section heading disappears or changes order.
+        assert_heading_order(self, CONCLUDE.read_text(encoding="utf-8"),
+                             "Workflow", "Invariants")
 
 
 class ConcludeFlowSweep(unittest.TestCase):
     def test_the_sweep_is_its_own_step_before_the_gate(self):
-        self.assertIn("### 6. Sweep the flow itself", CONCLUDE)
-        self.assertIn("### 7. Prove the gate green", CONCLUDE)
-        self.assertIn("step 6 writes only the spec store", CONCLUDE)
+        # Fails if step 6 is dropped, step 7 precedes it, or either heading loses its term.
+        assert_step_order(self, CONCLUDE, 6, 7)
+        assert_step_title(self, CONCLUDE, 6, "Sweep")
+        assert_step_title(self, CONCLUDE, 7, "gate")
 
-    def test_the_candidate_needs_evidence_and_never_judges_the_change(self):
-        text = step(6)
-        self.assertIn("how the work was carried", text)
-        self.assertIn("Zero is a valid result only when neither the digest nor the run evidences a defect", text)
-        self.assertNotIn("Zero is the normal result", text)
-        self.assertIn("components_read(verb=\"session_digest\", ", text)
-        self.assertIn("Minimal fix proposed:", text)
-        self.assertIn("a decision for the human", text)
-        self.assertIn("**Insumos**", text)
-        self.assertIn("Never develop the captured spec", text)
-        self.assertIn("quenching checkout", text)
-        self.assertIn("cq deploy", text)
+    def test_the_sweep_candidate_is_read_and_formatted_for_the_next_session(self):
+        text = STEPS[6]["body"]
+        # Structure: the call exists in step 6 and its tool/verb are published.
+        assert_tool_call(self, text, "components_read", verb="session_digest")
+        # Contract: the session that develops the captured spec reads these `## Problem` fields.
+        reader = "the session that develops the captured spec"
+        assert_contract(self, text, "Minimal fix proposed:", reader=reader)
+        assert_contract(self, text, "**Insumos**", reader=reader)
+        # Behavior left to an eval (spec 2618 task 1.5): the evidence rule for a candidate, the
+        # zero-result rule, "never develop the captured spec", and where the fix lives.
 
     def test_the_sweep_reports_through_the_report_block(self):
-        self.assertIn("what the sweep captured in step 6", step(9))
-
-    def test_the_invariants_keep_the_sweep_out_of_the_delivered_change(self):
-        invariants = CONCLUDE[CONCLUDE.index("## Invariants"):]
-        self.assertIn("A swept candidate is captured in the run that found it", invariants)
-        self.assertIn("The sweep judges the automation", invariants)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        # Structure: step 9 loads the report mold through a published tool call. What the report
+        # says about the sweep is behavior left to an eval (spec 2618 task 1.5), as are the two
+        # invariants (capture in the finding run, judge the automation).
+        assert_tool_call(self, STEPS[9]["body"], "components_read", verb="read",
+                         contains=("report-mold.md",))
 
 
 class ConcludeArchivesAfterTheMerge(unittest.TestCase):
@@ -69,20 +80,29 @@ class ConcludeArchivesAfterTheMerge(unittest.TestCase):
     publishes a close over a PR that can still stall (specs 1518, 1028798, 1030888)."""
 
     def test_no_done_archive_before_the_hand_off(self):
-        before_merge = CONCLUDE[:CONCLUDE.index("### 8. ")]
-        commands = [line for block in before_merge.split("```")[1::2]
-                    for line in block.splitlines() if "specs_write(verb=\"promote\", " in line]
-        self.assertTrue(commands)
-        for line in commands:
-            self.assertIn('outcome="abandoned"', line)
-            self.assertNotIn('outcome="done"', line)
+        # Structure: every promote call before step 8 carries `outcome="abandoned"`, never `done`.
+        # Fails if a done promote enters an earlier step or the abandonment is dropped.
+        before_merge = "\n".join(step["body"] for number, step in STEPS.items() if number < 8)
+        calls = [call for call in tool_calls(fenced_code(before_merge), "specs_write")
+                 if 'verb="promote"' in call]
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertIn('outcome="abandoned"', call)
+            self.assertNotIn('outcome="done"', call)
 
     def test_step_four_writes_the_outcome_and_archives_only_an_abandonment(self):
-        text = step(4)
-        self.assertIn("### 4. Write `## Outcome`", text)
-        self.assertIn('outcome="abandoned"', text)
+        # Structure: step 4 exists with the Outcome heading and a valid promote call.
+        assert_step_order(self, CONCLUDE, 4)
+        assert_step_title(self, CONCLUDE, 4, "Outcome")
+        assert_tool_call(self, STEPS[4]["body"], "specs_write", verb="promote",
+                         contains=('outcome="abandoned"',))
 
     def test_the_post_merge_close_follows_the_hand_off(self):
-        self.assertLess(CONCLUDE.index("### 7. Prove the gate green"),
-                        CONCLUDE.index("### 8. After the merge: archive and release the worktree"))
-        self.assertIn("specs_write(verb=\"reconcile\", write=true)", step(8))
+        # Structure: step 8 after step 7, and its reconcile call exists with write=true.
+        assert_step_order(self, CONCLUDE, 7, 8)
+        assert_tool_call(self, STEPS[8]["body"], "specs_write", verb="reconcile",
+                         contains=("write=true",))
+
+
+if __name__ == "__main__":
+    unittest.main()
