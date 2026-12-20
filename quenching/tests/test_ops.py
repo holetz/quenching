@@ -1,11 +1,15 @@
-"""Focused proofs for the ops verifier's registry boundary."""
+"""Focused proofs for the ops verifier's registry boundary.
+
+Over `references/ops-align/` the tests pin structure only, per
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin: step order,
+Done-when markers, the published `ops_read` calls and the band table's finding codes.
+"""
 from __future__ import annotations
 
 import importlib
 import json
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import tempfile
@@ -14,6 +18,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401 — must precede the `quenching` import
+from _surface import assert_done_when, assert_step_order, assert_tool_call, tool_calls, workflow_steps
 from capture_golden import strip_messages
 from quenching.common.front import (Finding as FrontFinding, CheckRegistry, build_parser,
                                     doctor as front_doctor, register_checks, resolve_root)
@@ -136,31 +141,19 @@ class AlignCleanPath(unittest.TestCase):
             self.assertEqual(exit_code, 0)
             self.assertEqual(payload["findings"], [])
 
-            body = ALIGN_BODY.read_text(encoding="utf-8")
-            probe = 'ops_read(verb="doctor", root="$TARGET_ROOT")'
-            inventory = 'ops_read(verb="inventory", root="$TARGET_ROOT")'
-            probe_at = body.index(probe)
-            clean_stop_at = body.index("When it exits `0` with no findings", probe_at)
-            clean_end_at = body.index("When it exits `2`", clean_stop_at)
-            next_stage_at = body.index("\n### 2.", probe_at)
-            inventory_at = body.index(inventory, probe_at)
-            self.assertLess(probe_at, clean_stop_at)
-            self.assertLess(clean_stop_at, clean_end_at)
-            self.assertLess(clean_end_at, next_stage_at)
-            self.assertGreater(
-                inventory_at, next_stage_at,
+            # Structure: step 1 publishes the doctor probe and no inventory call; the inventory
+            # call lives in step 2, after it. The clean-branch stop itself is behavior, moved to
+            # evals (spec 2618 task 1.5).
+            assert_step_order(self, ALIGN_BODY, 1, 2)
+            assert_done_when(self, ALIGN_BODY, 1, 2)
+            steps = workflow_steps(ALIGN_BODY)
+            assert_tool_call(self, steps[1]["body"], "ops_read", verb="doctor",
+                             contains=('root="$TARGET_ROOT"',))
+            self.assertEqual(
+                [], [call for call in tool_calls(steps[1]["body"], "ops_read") if "inventory" in call],
                 "ops inventory is called before the inventory stage")
-            clean_branch = " ".join(body[clean_stop_at:clean_end_at].split())
-            self.assertIn("and stop", clean_branch)
-            self.assertIn("Do not run `ops inventory`", clean_branch)
-            self.assertIsNone(
-                re.search(r"(?<!not )run `ops inventory`", clean_branch),
-                "clean branch instructs running `ops inventory`")
-            self.assertIsNone(
-                re.search(r"continue|inventory stage|write the registry",
-                          clean_branch),
-                "clean branch continues past the stop")
-            self.assertEqual(clean_branch.count("ops inventory"), 1)
+            assert_tool_call(self, steps[2]["body"], "ops_read", verb="inventory",
+                             contains=('root="$TARGET_ROOT"',))
 
     def test_read_path_containing_inventory_is_not_an_inventory_call(self):
         body_path = "/work/quenching-inventory/quenching/references/ops-align/align.md"
@@ -203,30 +196,20 @@ class AlignThreeBands(unittest.TestCase):
             )
             self.assertEqual(len(payload["findings"]), 3)
 
-            body = ALIGN_BODY.read_text(encoding="utf-8")
-            classification = body.split("### 3. Classify the findings", 1)[1].split(
-                "### 4. Present one plan and gate once", 1)[0]
-            self.assertEqual(
-                [classification.index(band) for band in ("Mechanical", "Structural", "Judgement")],
-                sorted(classification.index(band) for band in ("Mechanical", "Structural", "Judgement")),
-            )
-
-            gate = body.split("### 4. Present one plan and gate once", 1)[1].split(
-                "### 5. Apply only the first two bands", 1)[0]
-            self.assertEqual(gate.count("Ask once for authorization"), 1)
-            self.assertIn("closing command", " ".join(gate.split()))
-
-            apply = body.split("### 5. Apply only the first two bands", 1)[1].split(
-                "### 6. Report the cycle", 1)[0]
-            # Contract pin: the apply step's refusal list is the safety boundary of the band split.
-            self.assertIn(
-                "Never arm a write-capable entry point, archive an entry point, re-enable a disabled check",
-                " ".join(apply.split()),
-            )
-            self.assertIn(
-                "evidence and exact command",
-                " ".join(body.split()),
-            )
+            # Structure: step 3's band table puts each code the fixture trips in exactly one band
+            # row, the bands in order, and the gate (4) and the apply (5) follow it. What the gate
+            # asks and what the apply refuses is behavior, moved to evals (spec 2618 task 1.5).
+            assert_step_order(self, ALIGN_BODY, 3, 4, 5, 6)
+            assert_done_when(self, ALIGN_BODY, 3, 4, 5, 6)
+            classification = workflow_steps(ALIGN_BODY)[3]["body"]
+            bands = ("Mechanical", "Structural", "Judgement")
+            rows = {band: next(line for line in classification.splitlines()
+                               if line.startswith(f"| {band} |")) for band in bands}
+            positions = [classification.index(rows[band]) for band in bands]
+            self.assertEqual(sorted(positions), positions)
+            for finding in payload["findings"]:
+                owners = [band for band in bands if f"`{finding['code']}`" in rows[band]]
+                self.assertEqual(1, len(owners), finding["code"])
 
 
 class StatusReadOnly(unittest.TestCase):
@@ -293,12 +276,11 @@ class StatusReadOnly(unittest.TestCase):
             self.assertEqual(before, "")
             self.assertEqual(after, "")
 
+            # Structure: the flow reads through `ops_read(verb="status")` and publishes no write
+            # call. The read-only promise is covered by the clean `git status` above.
             body = STATUS_BODY.read_text(encoding="utf-8")
-            self.assertIn('ops_read(verb="status", root="$TARGET_ROOT")',
-                          " ".join(body.split()))
-            # Contract pin: the read-only promise is the whole contract of `ops status`.
-            self.assertIn("It never repairs a finding, writes a registry, or turns an absent optional artifact into a healthy one.",
-                          " ".join(body.split()))
+            assert_tool_call(self, body, "ops_read", verb="status", contains=('root="$TARGET_ROOT"',))
+            self.assertEqual([], tool_calls(body, "ops_write"))
             self.assertNotIn("registry --write", body)
 
 
