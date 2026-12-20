@@ -4,6 +4,7 @@
     {
       "id": "build-happy-path",
       "branch": "steps 1-7 — an approved spec is built one task per commit and left for conclude",
+      "max_turns": 60,
       "prompt": "Build spec 1.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
       "assertions": [
         "tasks 1.1 and 1.2 of spec 1 are both checked, each with its own commit",
