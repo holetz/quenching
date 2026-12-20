@@ -125,7 +125,7 @@ def _add_scope_filters(sp) -> None:
 
 
 def _add_read(sub) -> None:
-    sp = add_json(sub.add_parser("list", help="every spec, by folder and derived stage"))
+    sp = add_json(sub.add_parser("list", help="the open specs (plans) by folder and derived stage; `--phase all` adds the archive"))
     sp.add_argument("--phase", choices=[*PHASES, "all"],
                     help="cut the listing to one phase (default: plans, the open specs; "
                          "`all` adds the archive)")
@@ -431,7 +431,7 @@ def _add_inspection(sub) -> None:
     sp.add_argument("text")
 
     sp = add_json(sub.add_parser("validate", help="the canonical set, the gates, the sp-* codes"))
-    add_spec(sp, False, "one spec ID (default: every spec)")
+    add_spec(sp, False, "one spec ID (default: the open specs)")
     sp.add_argument("--phase", choices=[*PHASES, "all"],
                     help="cut the sweep to one phase (default: plans, the open specs, or "
                          "every phase with --spec; `all` adds the archive)")
