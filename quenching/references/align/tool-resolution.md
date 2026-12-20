@@ -1,7 +1,7 @@
 # Resolving the quenching tool
 
 Front-neutral: every command body shells out to the same single entry point, `cq`, naming its
-front as the first argument. The fronts are `specs`, `git`, `knowledge`, `components`, `design`,
+front as the first argument. The fronts are `specs`, `git`, `knowledge`, `components`, `design`, `opensource`,
 `ops`, `proof`, `toolchain`, `delivery`, and `security`; all resolve it the same way.
 
 ## Resolving the tool
@@ -11,21 +11,18 @@ front as the first argument. The fronts are `specs`, `git`, `knowledge`, `compon
 target-local launcher it installs (below).
 
 A body that runs `cq` declares `Bash(cq:*)` in its `allowed-tools`, which the deploy rewrites the
-same way; without it the call prompts (or is denied in a never-prompt session). A body must not
-widen it to `Bash(python3:*)` to reach the tool.
+same way; without it the call prompts (or is denied in a never-prompt session).
 
 The command is followed by the front and its subcommand: `.agents/quenching/bin/cq specs ...`, `.agents/quenching/bin/cq git ...`,
 `.agents/quenching/bin/cq knowledge ...`, `.agents/quenching/bin/cq components ...`, `.agents/quenching/bin/cq design ...`, `.agents/quenching/bin/cq ops ...`, `.agents/quenching/bin/cq proof ...`,
 `.agents/quenching/bin/cq toolchain ...`, `.agents/quenching/bin/cq delivery ...` and `.agents/quenching/bin/cq security ...`. **There is no second form and no third
-rung**: never look for a copy under a target's `.claude/hooks/`, never install one there, never
-merge anything into a target's `.claude/settings.json` to make a tool resolve.
+rung**: the tool resolves through the deploy's payload, and a target's `.claude/hooks/` and `.claude/settings.json` stay out of it.
 
 Branch on the **exit code** (0 ok · 1 findings · 2 refusal) and the `--json` payload, never on
 prose.
 
-**With the `quenching` MCP server connected, a body must call the tool, never the shell.** One
-long-lived process keeps the store read, where each shell call starts a Python (0.58 s against
-0.024 s measured on `specs status`).
+**With the `quenching` MCP server connected, a body calls the tool.** One
+long-lived process keeps the store read, where each shell call starts a Python.
 
 **Two doors, one resolution.** With the server connected the call is the tool (§Citing a verb in a body); with no server, or a verb with no tool, it is the CLI (§The fallback: a session with no server, §Where a body still writes the CLI), launched from the payload the deploy installs (§Deploy mode: the target-local payload). Each of those is its own section below, loaded by name.
 
@@ -107,11 +104,9 @@ An id is `X` or `--spec X` (`cq specs`), a branch `<branch>` or `--branch <branc
 
 quenching reaches a repository only through `cq deploy`. The target carries the tool at
 `.agents/quenching/bin/cq`, and its command bodies call that literal target-local path; the
-generated grant is `Bash(.agents/quenching/bin/cq:*)`. This is a **generated** copy owned by
-`.agents/.quenching-deploy.json`, never a hand-installed third rung: upgrade it with
-`cq deploy --write` from a new release, and never copy a `cq` into `.claude/hooks/` or edit the
-user's `PATH`. The reference `.agents/quenching/bin/cq components read` remains the same; the local payload carries the
-shared references under `.agents/quenching/references/`.
+generated grant is `Bash(.agents/quenching/bin/cq:*)`. This is a generated copy owned by
+`.agents/.quenching-deploy.json`: upgrade it with `cq deploy --write` from a new release. The local
+payload carries the shared references under `.agents/quenching/references/`.
 
 ## Modules: one `cq`, the fronts of the deployed modules
 
@@ -126,8 +121,7 @@ A route into a command of another module — a `Skill` call, an offer, a `Not fo
 only when that module is deployed. Read `cq modules --json` once, where the route is about to be
 taken: an enabled owner gets the route as written; an absent one is reported as
 `not-installed: <module>` and the step continues without it (an offer is dropped, a stage is
-skipped and named in the report). Never invoke a `Skill` whose module is absent, and never
-manufacture the command it would have run.
+skipped and named in the report). A `Skill` whose module is absent is not invoked.
 
 ## Working on the quenching repository itself
 
@@ -139,14 +133,12 @@ developer invocation, never something a command body or reference writes for a t
 ## `.agents/quenching` in the source
 
 The source spells its own payload root `.agents/quenching`; `cq deploy` substitutes the
-target-local `.agents/quenching/` for it. **A shell has no such variable**: the same spelling
-reached any other way expands to nothing. Anything executable the payload ships locates itself
-from its own `__file__`, never from `.agents/quenching`.
+target-local `.agents/quenching/` for it. Anything executable the payload ships locates itself
+from its own `__file__`.
 
 ## Write the resolved path literally on every invocation
 
-Never hold an interpreter plus a path in a shell variable and expand it as a command — zsh does not
-word-split scalars. Write `cq` on each call. **Chain several writes so a failure stops the run** —
+Write `cq` on each call (zsh does not word-split a variable holding an interpreter plus a path). **Chain several writes so a failure stops the run** —
 `set -e`, or `&&` between them:
 
 ```bash

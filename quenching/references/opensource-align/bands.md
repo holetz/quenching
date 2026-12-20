@@ -2,7 +2,7 @@
 
 <!-- rules -->
 
-This file owns only the `os-*` codes, their disposition bands and the artifact-specific closure
+The `os-*` codes, their disposition bands and the artifact-specific closure
 shapes. The common axis is defined in [`front-align/mold.md`](.agents/quenching/references/front-align/mold.md)
 §Disposition bands; ownership of each control is the catalog's, in
 [`opensource-controls/catalog.md`](opensource-controls/catalog.md). Every write closes through
@@ -34,7 +34,7 @@ declared the template's placeholders in that plan. It applies one artifact per c
 | Code | Severity | Artifact | Closure |
 | --- | --- | --- | --- |
 | `os-contributing-missing` | `error` | `contributing` (`CONTRIBUTING.md`, with the DCO sign-off section), optionally `dco` | Apply with the declared `project` and `discussion`. |
-| `os-conduct-missing` | `info` | `conduct` (Contributor Covenant 2.1) | Apply with the declared `contact`; the upstream text is never adapted. |
+| `os-conduct-missing` | `info` | `conduct` (Contributor Covenant 2.1) | Apply with the declared `contact`; the upstream text stays unadapted. |
 | `os-support-missing` | `info` | `support` (`SUPPORT.md`) | Apply with the declared `discussion`. |
 | `os-templates-missing` | `info` | `issue-bug`, `issue-feature`, `pr-template` | Apply each absent template; they declare no placeholder. |
 
@@ -52,7 +52,7 @@ closing action, and writes nothing.
 | `os-citation-missing` | `info` | project, authors, repository, SPDX id | Apply `citation` with those four values. |
 | `os-funding-missing` | `info` | funding account | Apply `funding` with the declared `github_sponsors`. |
 | `os-reuse-missing` | `info` | per-file licensing | Report only: REUSE needs a header or sidecar per file, which no template writes. |
-| `os-template-drift` | `error` | the plugin maintainer | Stop before any write; the pinned template no longer hashes to its `sources.json` sha256. Reinstall or update the plugin; never edit the template. |
+| `os-template-drift` | `error` | the plugin maintainer | Stop before any write; the pinned template no longer hashes to its `sources.json` sha256. Reinstall or update the plugin; the template stays as shipped. |
 | `os-readme-media-missing` | `info` | a screenshot or GIF of the interface, made with synthetic data | Report only: the row carries `owner: knowledge` and its `command`; the owner stores the image under `.design/assets/` and the README cites it. |
 | `os-readme-visual-missing` | `info` | a diagram of the main flow (a `mermaid` block) or an image that shows what the project does | Report only: the row carries `owner: knowledge`, its `command` and `guide` ([`readme-story.md`](readme-story.md)); the owner rewrites the README by the guide and its six-question review. |
 | `os-language-skew` | `info` | whether the flagged `paths` are vendored or templates | Report only: show the row's `gitattributes` lines; the owner commits them, outside `apply`. |
@@ -60,7 +60,7 @@ closing action, and writes nothing.
 
 ## Apply refusals
 
-These are refusals of `opensource_write(verb="apply")` (exit 2), never findings: the align reports each as it
+These are refusals of `opensource_write(verb="apply")` (exit 2), not findings: the align reports each as it
 came and skips that artifact.
 
 | Code | Meaning |
@@ -86,9 +86,6 @@ optional control's code, and an artifact no control names, is an `info` advisory
 
 <!-- rationale -->
 
-The split keeps the align useful without making it the owner of the project's identity. Templates
-whose only inputs are a name, a venue or a contact close as structural repairs once those inputs are
-declared; a license, a maintainer list or a funding account commits the owner legally or socially,
-so it is written only from an explicit answer. Writing through the route keeps upstream texts such
-as the Contributor Covenant and the SPDX license texts byte-identical, which a model copy would not
-guarantee.
+Templates whose only inputs are a name, a venue or a contact close as structural repairs; a
+license, a maintainer list or a funding account commits the owner legally or socially, so it is
+written only from an explicit answer.
