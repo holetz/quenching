@@ -220,7 +220,8 @@ for test in doc["tests"]:
   fi
 fi
 
-pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -p scripts.toolchain.quiet_progress -n "$TEST_WORKERS")
+pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -n "$TEST_WORKERS")
+pytest_args+=(-p scripts.toolchain.quiet_progress)
 pytest_args+=(--durations=15)
 if [ "$WITH_COVERAGE" = 1 ]; then
   # Python >= 3.12 measures through `sys.monitoring` (`COVERAGE_CORE=sysmon`), cheaper than the C
