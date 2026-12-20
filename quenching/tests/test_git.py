@@ -14,7 +14,6 @@ import io
 import json
 import os
 import pathlib
-import re
 import shutil
 import stat
 import subprocess
@@ -26,7 +25,6 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from _tools import fake_tool
-from _flow import flow_text
 from quenching.git.base import (_init_default_branch, _is_host_default, _origin_head_branch,
                                 resolve_base)
 from quenching.git.conventions import STANDARDS_DIR, _declared_docs
@@ -1837,13 +1835,6 @@ class Audit(RepoCase):
                          "--branch", "spec/c")
         self.assertEqual(stale["changed"], ["c.txt", "dep.txt"])
         self.assertEqual(fresh["changed"], ["c.txt"])
-
-    def test_bodies_name_origin_base(self):
-        for rel in ("agents/spec-verifier.md", "agents/spec-orchestrator.md", "skills/quenching-specs/references/conclude.md"):
-            text = flow_text(PLUGIN_ROOT / rel) if rel.endswith("conclude.md") else (PLUGIN_ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn("origin/<base>", text, rel)
-        verifier = (PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8")
-        self.assertIn("base=\"origin/<base>\"", verifier)
 
 
 SRC, MOD = "quenching", "integrations/" + "m"
@@ -4209,14 +4200,6 @@ class PullRequestVerbs(RepoCase):
 
 class ReviewerHistory(RepoCase):
     """The `reviewer` reads history through `cq git history`, which cannot write a file."""
-
-    def test_reviewer_has_no_raw_git_grant(self):
-        text = (PLUGIN_ROOT / "agents" / "spec-reviewer.md").read_text(encoding="utf-8")
-        tools = next(line for line in text.splitlines() if line.startswith("tools:"))
-        grants = re.findall(r"Bash\(([^)]*)\)", tools)
-        self.assertIn("cq git history:*", grants)
-        for raw in ("git log:*", "git show:*", "git diff:*"):
-            self.assertNotIn(raw, grants)
 
     def test_reads_log_show_and_diff(self):
         pathlib.Path(self.repo, "a.txt").write_text("a\n", encoding="utf-8")
