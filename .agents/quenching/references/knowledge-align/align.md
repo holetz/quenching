@@ -90,6 +90,7 @@ Branch as sweep-doctrine §Probe before the inventory prescribes:
 | --- | --- |
 | validator exit 0 with no findings, memory dir empty, harness thin | **STOP.** Report "`/docs/` conformant, N docs, nothing out-of-band, nothing to align" and end. No inventory, no plan, no confirmation. |
 | exit 0 and the only findings are ones this command **surfaces** rather than closes (cycle.md's routing table, rightmost column `No`) | STOP the same way, then list them with the command that closes each. |
+| exit 0 and nothing out-of-band, but `vision/` holds no `<area>.md` (one `Glob` of `/docs/vision/*.md`, `index.md` aside) | Skip to step 7b, the only step with work, then end with step 9. |
 | any signal shows work | Continue to step 2. |
 
 **No bundle at all** (no `index.md` / `okf_version`) is not a failure — it is the
@@ -245,6 +246,22 @@ run.
 **Done when:** the offer has been made once per run and answered, or the proxy showed no gap and
 the offer was deliberately not made.
 
+### 7b. Offer the vision — only while `vision/` holds no area
+`vision/` is scaffolded empty in step 4 and no content stage fills it: memory and harness only MOVE
+facts that already exist, and a direction nobody wrote down is not one. An empty `vision/` raises no
+validator finding, so without this step the gap never shows. The signal is free: no `<area>.md`
+under `/docs/vision/`.
+
+Derive the candidate areas from what the repo already declares: the subject folders of
+`standards/` that hold docs, else the top-level pillars named in `AGENTS.md` or the README. Offer
+once per run, on a decision sheet ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1; A recommended: the derived areas), to define the vision for each candidate area. On yes, **ask the person for each area's direction**
+(target state, the what and why, no deadline) and file it through `/quenching-knowledge add`
+with the `vision/area.md` mold. The direction is the person's: never draft it from the standards,
+never infer it. A declined offer, or an area the person leaves unanswered, is recorded as a
+`vision-gap` in step 9 with the closing command `/quenching-knowledge add <area>`, and not re-offered
+in the same run. A sub-agent returns `needs-human:` carrying the areas and the question.
+**Done when:** the offer was made once and answered, or `vision/` already held an area.
+
 ### 8. Verify, then decide: loop or stop
 Re-run the applicable convergence checks in this order: `knowledge_read(verb="validate")`,
 `knowledge_write(verb="project", check=true)`. The projection check is skipped only when the
@@ -270,7 +287,7 @@ stop and report each `error-corrigible`, `source-gap`, `plugin-package-gap` or
 
 ### 9. Report
 Summarize the whole run: N passes, what each stage did across all of them, the final validator
-state, and — explicitly — what was **deliberately not closed**, each with its classification,
+state, the vision (areas defined, or the `vision-gap` left), and — explicitly — what was **deliberately not closed**, each with its classification,
 evidence, owner and closing command. Do not call any of these converged.
 
 **Done when:** the report states the final convergence outcome and names any residue with its owning

@@ -98,7 +98,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   `/quenching-knowledge status` prints alongside conformance (concept docs per home, empty homes
   shown as `0`, glossary size, which `standards/` subjects hold anything), carrying **no finding
   code** by design: coding them would make permanent noise of a repo that legitimately has no
-  `mlops/`, omitting them would hide a bundle passing every check while knowing nothing.
+  `catalog/`, omitting them would hide a bundle passing every check while knowing nothing.
 - [**Bundle root**](standards/architecture/bundle-root.md) — the fixed `/docs/` location of a
   target's OKF bundle, and `/.specs/` for a files-backend specs workspace, a convention no
   configuration file names because an LLM executor runs command bodies literally and a root it must
