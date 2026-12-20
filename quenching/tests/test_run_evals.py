@@ -321,6 +321,24 @@ class Runner(unittest.TestCase):
         self.assertEqual({"prompt", "model", "workdir", "max_turns"},
                          set(runner.arm_values(args, {"prompt": "p"}, "w")))
 
+    def test_a_case_max_turns_is_a_floor_under_the_command_line(self):
+        args = runner.parser().parse_args(["--model", "m"])
+        self.assertEqual(runner.arm_values(args, {"prompt": "p"}, "w")["max_turns"], "30")
+        self.assertEqual(runner.arm_values(args, {"prompt": "p", "max_turns": 60}, "w")["max_turns"], "60")
+        args = runner.parser().parse_args(["--model", "m", "--max-turns", "80"])
+        self.assertEqual(runner.arm_values(args, {"prompt": "p", "max_turns": 60}, "w")["max_turns"], "80")
+
+    def test_check_refuses_a_max_turns_that_is_not_a_positive_integer(self):
+        for bad in (0, -1, True, "60", 1.5):
+            with self.subTest(value=bad):
+                case = {"id": "c1", "branch": "Not for: x", "prompt": "p", "assertions": ["a"], "max_turns": bad}
+                suite_file(self.suite, [case])
+                _, errors, _ = runner.check_suite(self.suite)
+                self.assertTrue(any("`max_turns` must be a positive integer" in e for e in errors), errors)
+        suite_file(self.suite, [{"id": "c1", "branch": "Not for: x", "prompt": "p", "assertions": ["a"],
+                                 "max_turns": 60}])
+        self.assertEqual(runner.check_suite(self.suite)[1], [])
+
     def test_the_container_runs_as_the_caller_only_where_a_uid_exists(self):
         argv = self.dry_lines("--harness", "opencode", "--image", "img")[0]["argv"]
         image = argv.index("img")
