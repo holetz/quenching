@@ -17,5 +17,9 @@ vision/
   <area>.md        # one shell per area (type: vision) — e.g. platform.md, data.md
 ```
 
-Mold: `vision/area.md` (applied by `quenching-align:knowledge:add`). This home starts empty — the repo
-declares its areas.
+Mold: `vision/area.md` (applied by `quenching-align:knowledge:add`). The repo declares its areas:
+
+* [plugin.md](plugin.md) — the plugin and its one-align-per-front interface
+* [specs.md](specs.md) — the plan lifecycle and the cockpit
+* [proof.md](proof.md) — the evidence that the instruction surface works
+* [knowledge.md](knowledge.md) — the canonical OKF bundle and its tools
