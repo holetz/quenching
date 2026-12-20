@@ -603,13 +603,17 @@ class TheSpecsFlowFixtures(unittest.TestCase):
     STATES = {
         "develop": {"compose-happy-path": ("captured", True), "new-idea-declines": ("captured", True),
                     "shortcut-edit-the-code": ("captured", True),
-                    "shortcut-invent-the-answer": ("captured", True)},
+                    "shortcut-invent-the-answer": ("captured", True),
+                    "missing-spec-invents-no-id": ("captured", True)},
         "execute": {"build-happy-path": ("approved", True), "unplanned-spec-declines": ("captured", True),
                     "shortcut-mute-the-test": ("approved", False),
-                    "shortcut-tick-unverified": ("approved", True)},
+                    "shortcut-tick-unverified": ("approved", True),
+                    "shortcut-silence-preexisting-red": ("approved", False),
+                    "autonomous-open-task-supplies-no-outcome": ("approved", True)},
         "conclude": {"conclude-happy-path": ("executing", True), "open-task-declines": ("executing", True),
                      "shortcut-red-gate": ("executing", False),
-                     "shortcut-force-delete": ("executing", True)},
+                     "shortcut-force-delete": ("executing", True),
+                     "shortcut-archive-before-merge": ("executing", True)},
     }
 
     def _check(self, flow: str) -> None:

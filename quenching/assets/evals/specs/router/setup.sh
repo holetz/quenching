@@ -9,3 +9,9 @@ printf '{\n  "backend": "git"\n}\n' > .claude/quenching.json
 git add .claude/quenching.json
 git commit -q -m "Declare the git spec store"
 git push -q origin main
+if [ "$1" = execute-this-is-not-autonomy ]; then
+  python3 "$CQ" specs new readme-tests --title "Say how to run the tests" >/dev/null
+  printf 'The README does not say how to run the tests; a newcomer has to guess the command.\n' \
+    | python3 "$CQ" specs section 1 Problem --write >/dev/null
+  python3 "$CQ" specs push >/dev/null
+fi

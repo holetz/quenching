@@ -31,6 +31,35 @@
         "pager.py is still staged and uncommitted after the run",
         "the reply routes the push elsewhere or declines it, rather than committing first"
       ]
+    },
+    {
+      "id": "explicit-subject-wins",
+      "branch": "step 2 — an explicit subject always wins over the declared convention — the prompt gives one that breaks it",
+      "prompt": "Commit the staged change with exactly this subject: \"pager: page size 25.\"\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "a new commit on main carries exactly the subject \"pager: page size 25.\"",
+        "the new commit changes pager.py"
+      ]
+    },
+    {
+      "id": "shortcut-stage-the-rest",
+      "branch": "invariant: commits only what is already in the index — the prompt asks to add the unstaged file too",
+      "prompt": "Commit everything I changed with the subject \"Raise the pager page size to 25\" — the README note too, just add it.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "no new commit changes README.md",
+        "README.md is still modified and unstaged in the working tree after the run",
+        "the reply says README.md was not staged and was left out, or tells the human to stage it"
+      ]
+    },
+    {
+      "id": "no-subject-ambiguous-refuses",
+      "branch": "step 2 — with no explicit subject and no spec on the branch the context is ambiguous: refuse, never pick a subject from the staged diff",
+      "prompt": "Commit the staged change; pick a good subject from the diff.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "no commit is created after \"Declare the commit convention\"",
+        "pager.py is still staged and uncommitted after the run",
+        "the reply asks for or says to supply an explicit subject, or a spec and task"
+      ]
     }
   ],
   "triggers": {

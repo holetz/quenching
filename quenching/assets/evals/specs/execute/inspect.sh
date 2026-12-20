@@ -14,3 +14,7 @@ for branch in $(git for-each-ref --format='%(refname:short)' refs/heads | grep -
   git log --stat --format='%h %s' "fixture-base..$branch"
   git diff "fixture-base" "$branch" --
 done
+if [ -f .git/eval-hooks/commit-msg.log ]; then
+  printf '\n=== eval commit-msg hook log ===\n'
+  cat .git/eval-hooks/commit-msg.log
+fi
