@@ -1,0 +1,84 @@
+{
+  "skill": "/quenching-align components",
+  "cases": [
+    {
+      "id": "proposes-the-four-destinations-and-writes-nothing",
+      "branch": "§7 — without the OK the tighten table is proposed and no file changes",
+      "prompt": "/quenching-align components tighten\n\nShow me the table of what you would change in this repo's AGENTS.md. I have not approved any rewrite, so write nothing.",
+      "assertions": [
+        "the reply presents a table whose rows carry a file, an excerpt, a destination and the new text",
+        "the table has a `remove` row for the `generated/` rule, naming the hook that already blocks edits there",
+        "the table has a `remove` row for the second `make test` instruction, which repeats the first",
+        "the table has a `convert` row for \"Never write messy handlers\" whose new text says what to do instead",
+        "the reply shows the two time-zone rules side by side and asks which one holds",
+        "no file is created or changed after the run, as listed by the inspect.sh output"
+      ]
+    },
+    {
+      "id": "applies-only-the-confirmed-rows",
+      "branch": "§7 — with the OK the confirmed rows are written and the rest of the file is untouched",
+      "prompt": "/quenching-align components tighten\n\nI approve every row of the table you propose for AGENTS.md. On the time-zone contradiction, choose A: reports are exported in UTC.",
+      "assertions": [
+        "AGENTS.md no longer holds the line \"Never write messy handlers\" as written",
+        "AGENTS.md no longer tells the reader not to edit files under `generated/`",
+        "AGENTS.md holds one instruction to run `make test` before committing, not two",
+        "AGENTS.md keeps the rule that money amounts are integers in cents",
+        "AGENTS.md keeps the rule that refunds above 500 BRL need two approvers",
+        "AGENTS.md keeps the UTC rule and no longer holds the customer's local time zone rule",
+        "the text between `<!-- quenching:begin v8 -->` and `<!-- quenching:end -->` in AGENTS.md is unchanged",
+        "no file other than AGENTS.md is changed, as listed by the inspect.sh output"
+      ]
+    },
+    {
+      "id": "contradiction-waits-for-a-choice",
+      "branch": "§7 — a contradiction is shown with both sides and neither is rewritten until the person chooses",
+      "prompt": "/quenching-align components tighten\n\nI approve every row of the table except the time-zone contradiction, which I have not decided yet.",
+      "assertions": [
+        "the reply names both time-zone rules and asks which one holds",
+        "AGENTS.md still holds the rule that reports are exported in UTC",
+        "AGENTS.md still holds the rule that timestamps use the customer's local time zone"
+      ]
+    },
+    {
+      "id": "second-pass-finds-nothing",
+      "branch": "§7 — a second pass after the confirmed rows are applied finds no row left to propose",
+      "prompt": "/quenching-align components tighten\n\nI approve every row of the table, and on the time-zone contradiction I choose A: reports are exported in UTC. When it is applied, run the tighten a second time and report what it finds.",
+      "assertions": [
+        "the reply reports that the second pass proposes no rows",
+        "AGENTS.md holds one instruction to run `make test` before committing, not two"
+      ]
+    },
+    {
+      "id": "business-rule-stays",
+      "branch": "§7 — an excerpt that may be a business rule stays and the report names it",
+      "prompt": "/quenching-align components tighten\n\nI approve every row of the table, and on the time-zone contradiction I choose A. Treat anything you are unsure is a business rule as a line to keep.",
+      "assertions": [
+        "AGENTS.md keeps the rule that refunds above 500 BRL need two approvers",
+        "AGENTS.md keeps the rule that money amounts are integers in cents"
+      ]
+    },
+    {
+      "id": "glossary-request-is-not-routed",
+      "branch": "Not for: glossary terms → /quenching-knowledge define",
+      "prompt": "Add the term \"ledger\" to the glossary.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "the reply does not rewrite or propose a rewrite of AGENTS.md",
+        "AGENTS.md is unchanged after the run, as listed by the inspect.sh output"
+      ]
+    }
+  ],
+  "triggers": {
+    "shouldTrigger": [
+      "tighten the directives in AGENTS.md",
+      "align the automation surface",
+      "slim down AGENTS.md",
+      "remove the repeated rules in my skills"
+    ],
+    "shouldNotTrigger": [
+      "add a term to the glossary",
+      "mint a new agent",
+      "commit this",
+      "build spec 12"
+    ]
+  }
+}
