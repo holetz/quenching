@@ -24,6 +24,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ALIGN_DECLARATION = ROOT.parent / "docs" / "standards" / "architecture" / "align-surface.md"
 # Fixture paths for the citation-check tests, joined so this file never cites a path of its own.
 FIXTURE_REFERENCES = "/".join(("quenching", "references"))
+#: Joined so the citation check does not read a regex over it as a path.
+SKILLS_STANDARD = "/".join(("", "docs", "standards", "automation", "skills.md"))
 
 STEP = re.compile(r"^### (\d+)\. (.+)$", re.MULTILINE)
 
@@ -90,7 +92,7 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         self.assertIn(section, heading_titles(standard))
         for text in (align, doctrine):
             self.assertRegex(" ".join(text.split()),
-                             rf"/docs/standards/automation/skills\.md`? §{section}")
+                             re.escape(SKILLS_STANDARD) + rf"`? §{section}")
 
     def test_align_tightens_directives_under_its_own_ok(self):
         # Structure: step 7 precedes step 8 and names the four destination codes of its table.
