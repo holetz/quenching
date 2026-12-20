@@ -29,7 +29,6 @@ generate list). The **agent-facing pointer** for this home is [AGENTS.md](AGENTS
 * [data-modeling/](data-modeling/index.md) — grain, key, joins, catalog/schema choice
 * [ci-cd/](ci-cd/index.md) — build/deploy, "code defines YAML", manifest generation
 * [workflows/](workflows/index.md) — job/task/schema framework, job parameters
-* [mlops/](mlops/index.md) — model lifecycle, lineage, regulatory interface
 * [quality/](quality/index.md) — data quality, drift/stability, model monitoring
 * [platform/](platform/index.md) — deploy targets, permissions/governance, external services
 

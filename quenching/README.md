@@ -457,7 +457,7 @@ without data gets no `catalog/`):
   index.md               # the ONLY index.md with frontmatter: okf_version: "0.2" + home listing
   glossary.md            # the fixed A–Z term lookup, bundle root — not inside a home
   standards/             # "how WE do it" (current) — architecture/ code/ naming/ data-modeling/
-                         #   ci-cd/ workflows/ mlops/ quality/ platform/  (type: standard)
+                         #   ci-cd/ workflows/ quality/ platform/  (type: standard)
   catalog/               # our data — <system>/index.md · <schema>.md · <schema>/<table>.md
   vision/                # direction by area (type: vision)
   documentation/         # product docs site — Diátaxis prose (type: documentation)

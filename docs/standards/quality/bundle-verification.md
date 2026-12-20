@@ -199,7 +199,7 @@ Machine checks answer *shape*. They cannot answer:
 These stay with the skills, and the front reports them as **figures rather than findings** where it
 can: bundle density (concept docs per home, glossary size, empty homes) appears in `/quenching-knowledge status`
 as a table with **no finding code**. Coding it would make permanent noise of a repo that
-legitimately has no `mlops/`; omitting it would hide a bundle that passes every check while knowing
+legitimately has no `catalog/`; omitting it would hide a bundle that passes every check while knowing
 nothing. A figure informs without accumulating as a defect to chase.
 
 ## The `resource` glob-set format
