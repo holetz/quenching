@@ -14,6 +14,7 @@ import re
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _flow import flow_text
 from _surface import (assert_contract, assert_done_when, assert_step_order, assert_step_title,
                       assert_tool_call, fenced_code, heading_titles, workflow_steps)
 
@@ -31,6 +32,27 @@ COMMIT_INCREMENTAL_COMMAND = GIT_FLOWS / "commit-incremental.md"
 CLEANUP_COMMAND = GIT_FLOWS / "cleanup.md"
 SYNC_COMMAND = GIT_FLOWS / "sync.md"
 VERIFIER = PLUGIN_ROOT / "agents" / "spec-verifier.md"
+
+
+class BodiesNameOriginBase(unittest.TestCase):
+    def test_bodies_name_origin_base(self):
+        for rel in ("agents/spec-verifier.md", "agents/spec-orchestrator.md", "skills/quenching-specs/references/conclude.md"):
+            text = flow_text(PLUGIN_ROOT / rel) if rel.endswith("conclude.md") else (PLUGIN_ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("origin/<base>", text, rel)
+        verifier = (PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8")
+        self.assertIn("base=\"origin/<base>\"", verifier)
+
+
+class ReviewerGrants(unittest.TestCase):
+    """The `reviewer` reads history through `cq git history`, which cannot write a file."""
+
+    def test_reviewer_has_no_raw_git_grant(self):
+        text = (PLUGIN_ROOT / "agents" / "spec-reviewer.md").read_text(encoding="utf-8")
+        tools = next(line for line in text.splitlines() if line.startswith("tools:"))
+        grants = re.findall(r"Bash\(([^)]*)\)", tools)
+        self.assertIn("cq git history:*", grants)
+        for raw in ("git log:*", "git show:*", "git diff:*"):
+            self.assertNotIn(raw, grants)
 
 
 class VerifierGrants(unittest.TestCase):

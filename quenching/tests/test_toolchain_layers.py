@@ -75,7 +75,9 @@ class ProseReadersStayLight(unittest.TestCase):
              "quenching/skills/quenching-git/references/branch.md",
              "quenching/skills/quenching-git/references/pr-create.md",
              "quenching/skills/quenching-git/references/cleanup.md",
-             "quenching/agents/spec-verifier.md")
+             "quenching/agents/spec-verifier.md",
+             "quenching/agents/spec-reviewer.md",
+             "quenching/skills/quenching-specs/references/conclude.md")
 
     def test_a_git_prose_change_selects_its_readers_outside_the_integration_layer(self):
         from scripts.toolchain import affected
