@@ -4,10 +4,9 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, Bash(python3:*)
 
 # /quenching-align status delivery — read the delivery front
 
-This command is the read-only view of a target repository's delivery surface. It reports the
+The read-only view of a target repository's delivery surface: the
 applicability signal, provider-equivalent workflow artifacts, triggers, jobs, stages, setup and
-runtime evidence, release reachability and findings. It never edits a workflow, selects a
-provider or invokes a deployment.
+runtime evidence, release reachability and findings.
 
 The delivery finding map is in
 [delivery-align/bands.md](.agents/quenching/references/delivery-align/bands.md); the common
@@ -22,9 +21,8 @@ delivery_read(verb="status", root="$TARGET_ROOT")
 
 Branch on the exit code and the JSON: `status` exits `0` with the whole read model, findings
 included (read `ok` and `findings`; only `doctor` exits `1` on findings), and `2` is a refusal. On
-exit `2`, preserve the refusal and the affected configuration exactly; do not guess a provider or
-workflow tree. On exit `0`, use the returned payload as the complete read model and do not
-invoke a write-capable command.
+exit `2`, preserve the refusal and the affected configuration exactly. On exit `0`, the returned
+payload is the complete read model.
 
 ## Workflow
 
@@ -58,14 +56,11 @@ and no missing state is presented as healthy.
 
 ### 3. Hand back control
 
-State that this command wrote nothing and that it did not run a workflow, test suite, release or
-deployment.
+State that this command wrote nothing and ran no workflow, test suite, release or deployment.
 
 **Done when:** the report states its read-only boundary and observed exit code.
 
 ## Invariants
 
-- Read only: no workflow, configuration, permission, environment or release edit.
 - Findings retain the delivery route's stable code, band, severity and evidence.
-- Provider and target policy are never inferred from a workflow's mere presence.
-- A missing or unsupported workflow shape remains explicit and is never reported as conformant.
+- A missing or unsupported workflow shape stays explicit in the report.

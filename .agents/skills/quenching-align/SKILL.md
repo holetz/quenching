@@ -38,9 +38,9 @@ authorization and the same stages; its `cq <front> …` verbs run as written, ea
 
 ## Execution order
 
-This table is the **one executable declaration** of the local-front order. The `Depends on`
-column is a dependency edge, not a display ordinal: a later front is never run before the front
-named in that cell has completed its inherited authorization.
+This table is the one executable declaration of the local-front order. The `Depends on`
+column is a dependency edge: a front runs after the front named in that cell has completed its
+inherited authorization.
 
 | Front | Reference | Depends on |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ named in that cell has completed its inherited authorization.
 | `delivery` — delivery surface | `.agents/quenching/references/delivery-align/align.md` | `toolchain` |
 | `opensource` — community, license and governance artifacts | `.agents/quenching/references/opensource-align/align.md` | `delivery` |
 
-**Only deployed modules are conducted.** Before the first front, read `cq modules --json` once
+Only deployed modules are conducted. Before the first front, read `cq modules --json` once
 ([tool-resolution.md](.agents/quenching/references/align/tool-resolution.md) §Routing into
 another module). A front whose module reports `enabled: false` is `not-installed: <module>`: it is
 skipped, named in the report, and its dependants depend on the nearest earlier front that ran.
@@ -62,9 +62,9 @@ The `specs` provider flow has no row because it owns no local tree, and the `git
 because it answers live questions without a converging front tree. `security` has no align: it is
 read in the status flow only.
 
-Every applicable front must expose the common front mold at
-`.agents/quenching/references/front-align/mold.md`. The conductor sequences and reports;
-it never reimplements a front's verifier or repair logic.
+Every applicable front exposes the common front mold at
+`.agents/quenching/references/front-align/mold.md`. The conductor sequences and reports; each
+front's reference owns its verifier and repairs.
 
 Before probing, read `specs_read(verb="config")`. An absent `shared.profiles.installed` means all eight
 local fronts are eligible; a declared list limits the conductor to its named local fronts, in the
@@ -112,8 +112,8 @@ inside one, probe only that front and mark the others skipped by scope.
   the seeded keys the file lacks: report them, never rewrite a file the human edited. Exit 0 is
   conformant.
 
-Use **not applicable** only when the probe found no declared root or conventional signal. Use
-**skipped** only for explicit scope exclusion or an earlier hard failure. A present front with no
+**Not applicable** is a front whose probe found no declared root or conventional signal;
+**skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
 findings is **conformant**.
 
 If all applicable fronts are conformant and the configuration probe is exit 0, report *"all applicable fronts conformant — nothing to
@@ -167,35 +167,34 @@ bundle; its doctrine findings remain report-only.
 
 ### Front: `ops`
 
-When the applicability probe finds no operations signal, report `ops` not applicable. Otherwise
+With no operations signal, `ops` is not applicable. Otherwise
 follow `.agents/quenching/references/ops-align/align.md` after `components`, with the inherited
 authorization. Its inventory and registry feed the proof front's conditional entry-point check.
 
 ### Front: `proof`
 
-When the applicability probe finds no proof signal, report `proof` not applicable. Otherwise follow
+With no proof signal, `proof` is not applicable. Otherwise follow
 `.agents/quenching/references/proof-align/align.md` after `ops`, with the inherited authorization.
-It consumes the operations inventory when configured and reports its own layer and gate residue; it
-never runs a target suite.
+It consumes the operations inventory when configured and reports its own layer and gate residue,
+leaving the target suite unrun.
 
 ### Front: `toolchain`
 
-When the applicability probe finds no toolchain signal, report `toolchain` not applicable.
-Otherwise follow `.agents/quenching/references/toolchain-align/align.md` after `proof`, with the
+With no toolchain signal, `toolchain` is not applicable. Otherwise follow `.agents/quenching/references/toolchain-align/align.md` after `proof`, with the
 inherited authorization. It consumes the declared manifests, locks, language pins and tool
 configuration without choosing target-owned build policy; its runtime evidence feeds the delivery
 front.
 
 ### Front: `delivery`
 
-When the applicability probe finds no delivery signal, report `delivery` not applicable. Otherwise
+With no delivery signal, `delivery` is not applicable. Otherwise
 follow `.agents/quenching/references/delivery-align/align.md` after `toolchain`, with the inherited
 authorization. It consumes the workflow inventory and reports pipeline reachability while leaving
 provider, environment, promotion, publication and permission policy with the target owner.
 
 ### Front: `opensource`
 
-When the applicability probe reports `not-applicable`, report `opensource` not applicable. Otherwise
+When the probe reports `not-applicable`, `opensource` is not applicable. Otherwise
 follow `.agents/quenching/references/opensource-align/align.md` after `delivery`, with the inherited
 authorization. It writes only the community, license and governance artifacts the catalog gives it,
 through `opensource_write(verb="apply")`; the license, maintainers, code owners, conduct contact, citation and
@@ -216,8 +215,8 @@ a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front pass
 
 Report passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
 cross-front edges that fired, and every deferred decision with its owning command — each
-`sk-unused` skill among them, left to the human. This conductor
-writes nothing of its own; each front owns its writes and its report is the account of its run.
+`sk-unused` skill among them, left to the human. Each front owns its writes, and its report is the
+account of its run.
 
 ## Flow: status (read-only)
 
@@ -232,12 +231,9 @@ audit: follow `.agents/quenching/references/security-align/status.md` (it runs
 
 ## Invariants
 
-- Never run a front before its dependency in the declaration table has completed.
-- Never ask for a second authorization or suppress an interruption the front contract still owns.
-- Never reimplement a front's stages, verifier or repairs here; follow its reference.
-- Never act on residue owned by `/quenching-knowledge add`, `/quenching-knowledge learn`,
+- Each front's own authorization contract stays with the front, so a front interruption is never suppressed and no second authorization is requested.
+- Residue owned by `/quenching-knowledge add`, `/quenching-knowledge learn`,
   `/quenching-knowledge define`, `/quenching-specs develop`, `/quenching-specs conclude`
-  or `/quenching-components command-new`.
+  or `/quenching-components command-new` goes to that command.
 - Never delete or retire a skill that `sk-unused` points at; usage is a signal, the human decides.
-- Never scaffold an empty `.claude/` surface or silently install a visual world.
-- Never loop past 3 passes or widen scope to force a clean number.
+- The `.claude/` surface and any visual world are installed only on a front's own plan.
