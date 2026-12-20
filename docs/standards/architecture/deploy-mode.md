@@ -402,8 +402,8 @@ repository's own `shared.workspace.vscode` (`true`/`false`, scope `project`, rea
 repository document and never from the merged envelope, so the file does not vary by machine). The
 key is off by default: a target that does not use VS Code never receives the file.
 
-- **The block.** `files.exclude` for `.agents/quenching`, `.claude/skills`, `site` and
-  `site-source`, all root-relative, plus `chat.agent.maxRequests: 100`. `files.exclude` is the
+- **The block.** `files.exclude` for `.agents/quenching` and `.claude/skills`, all
+  root-relative, plus `chat.agent.maxRequests: 100`. `files.exclude` is the
   setting that excludes from the Explorer, from text search and from the semantic index; the
   client's `search.exclude` would only narrow text search and grep. The default ceiling is 25 and
   the long flows (`execute`, `orchestrate`, `autopilot`) need more. `common/workspace.py` is the one

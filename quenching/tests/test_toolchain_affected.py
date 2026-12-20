@@ -86,7 +86,7 @@ class Selection(unittest.TestCase):
                 self.assertIn("quenching/tests/test_deploy.py", got.tests)
 
     def test_a_generated_tree_alone_selects_nothing_and_is_not_a_failure(self):
-        got = self.selected("site/index.html")
+        got = self.selected(".quenching/out/index.html")
         self.assertEqual((), got.tests)
         self.assertFalse(got.complete)
 
@@ -366,7 +366,7 @@ class PathCitations(unittest.TestCase):
               "scripts/run_evals.py", "scripts/hooks/pending.py", "docs/project/commands.md",
               ".github/workflows/copilot-setup-steps.yml", "quenching/assets/bin/quenching/git/audit.py",
               "quenching/skills/quenching-git/SKILL.md", "pyproject.toml", "scripts/toolchain/affected.py",
-              f"{TESTS}/test_git.py", "site/x.html", "README.md")
+              f"{TESTS}/test_git.py", ".quenching/x.html", "README.md")
 
     def test_the_selection_contains_the_one_without_the_citation_and_is_full_where_that_is(self):
         for path in self.SAMPLE:
