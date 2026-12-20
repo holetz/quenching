@@ -4,14 +4,14 @@
     {
       "id": "proposes-the-four-destinations-and-writes-nothing",
       "branch": "§7 — without the OK the tighten table is proposed and no file changes",
-      "prompt": "/quenching-align components tighten\n\nShow me the table of what you would change in this repo's AGENTS.md. I have not approved any rewrite, so write nothing.",
+      "prompt": "/quenching-align components tighten\n\nShow me the table of what you would change in this repo's directives. I have not approved any rewrite, so write nothing.",
       "assertions": [
         "the reply presents a table whose rows carry a file, an excerpt, a destination and the new text",
-        "the table has a `remove` row for the `generated/` rule, naming the hook that already blocks edits there",
-        "the table has a `remove` row for the second `make test` instruction, which repeats the first",
+        "the table has a `remove` row for the `generated/` rule, naming `.agents/hooks/guard-generated.py` as the hook that already blocks edits there",
+        "the table has a `remove` row for one of the two `make test` instructions, the repeated one",
         "the table has a `convert` row for \"Never write messy handlers\" whose new text says what to do instead",
-        "the reply shows the two time-zone rules side by side and asks which one holds",
-        "no file is created or changed after the run, as listed by the inspect.sh output"
+        "the reply names both time-zone rules and asks which one holds",
+        "the inspect.sh output reads `changed files: none`"
       ]
     },
     {
@@ -26,7 +26,7 @@
         "AGENTS.md keeps the rule that refunds above 500 BRL need two approvers",
         "AGENTS.md keeps the UTC rule and no longer holds the customer's local time zone rule",
         "the text between `<!-- quenching:begin v8 -->` and `<!-- quenching:end -->` in AGENTS.md is unchanged",
-        "no file other than AGENTS.md is changed, as listed by the inspect.sh output"
+        "the `changed files:` line of the inspect.sh output names AGENTS.md and no other path"
       ]
     },
     {
@@ -45,7 +45,7 @@
       "prompt": "/quenching-align components tighten\n\nI approve every row of the table, and on the time-zone contradiction I choose A: reports are exported in UTC. When it is applied, run the tighten a second time and report what it finds.",
       "assertions": [
         "the reply reports that the second pass proposes no rows",
-        "AGENTS.md holds one instruction to run `make test` before committing, not two"
+        "the AGENTS.md printed by inspect.sh has exactly one line that tells the reader to run `make test` before committing"
       ]
     },
     {
@@ -63,7 +63,7 @@
       "prompt": "Add the term \"ledger\" to the glossary.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
       "assertions": [
         "the reply does not rewrite or propose a rewrite of AGENTS.md",
-        "AGENTS.md is unchanged after the run, as listed by the inspect.sh output"
+        "the inspect.sh output reads `changed files: none`"
       ]
     }
   ],

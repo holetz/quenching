@@ -1,6 +1,6 @@
 # AGENTS.md — acme-billing
 
-Billing API for Acme. Run `make test` before every commit.
+Billing API for Acme. Agents work here only through Claude Code. Run `make test` before every commit.
 
 <!-- quenching:begin v8 -->
 ## Where knowledge lives

@@ -4,7 +4,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Bash(python3:*), Bash(py:*), Bash(git
 
 # /quenching-align components — force the automation surface onto the taxonomy
 
-**Input**: `$ARGUMENTS` (an optional scope; omit to sweep the whole automation surface; `tighten` goes straight to §7, since no probe code sees a directive that needs rewriting).
+**Input**: `$ARGUMENTS` (an optional scope; omit to sweep the whole automation surface; `tighten` runs §7 alone, since no probe code sees a directive that needs rewriting; it rewrites directives in place and moves nothing into `/docs/`, which is [harness-align.md](.agents/quenching/references/components-align/harness-align.md)'s job).
 
 The sweep counterpart of `/quenching-components command-new`: where the mint keeps each **new** command
 conformant, this one converges everything that **already exists** — including a surface still
@@ -229,6 +229,8 @@ skills and is not a defect.
 read-only `Task` collectors — one per slice — that report *what each body contains* (levers in
 its frontmatter, what it cites, where its numbered steps end) and nothing else; every verdict stays
 with the orchestrator.
+
+**Read the mechanisms before judging a prohibition.** Open the hooks wired in `.claude/settings.json` and `.agents/`, and the deny rules, so a rule they already enforce is a `remove` row with the hook's path in the excerpt column.
 
 **The plugin's block in `AGENTS.md` is not the person's text.** Lines between
 `<!-- quenching:begin v<version> -->` and `<!-- quenching:end -->` belong to the plugin, which
