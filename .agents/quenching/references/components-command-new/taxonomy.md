@@ -28,21 +28,13 @@ fits; it is never forced.**
   **generic** when it serves the repo as a whole; **neither** (keep-and-report) when
   several unrelated folders answer at once.
 - **Category, no single real folder tied to the skill** — e.g. `git` for a `commit`
-  skill: a subject, not a repo folder. The skill nests flat under the category. **This
-  example stays valid even in a repo that also has this plugin installed** — a target's own
-  bare-cited `git`-category `commit` command and this plugin's `/quenching-git commit` coexist
-  rather than collide, because the citation forms already separate them
-  (`naming/command-surface.md` §Two citation forms, and the condition on each): the example is
-  about the target's own category, and this plugin's commands are never bare-cited in a repo that
-  did not vendor them.
+  skill: a subject, not a repo folder. The skill nests flat under the category. A target's
+  own bare-cited `git`-category `commit` and this plugin's `/quenching-git commit` coexist: the
+  citation forms separate them (`naming/command-surface.md` §Two citation forms).
 - **Category, and a real folder tied to the skill** — the folder either **nests** inside
   the category or is **replaced** by it, per the convention already established for that
   category in *that* target repo (below). Several unrelated folders still fit neither and
   keep-and-report, exactly as the no-category case.
-
-No category is ever invented to force a classification a skill does not otherwise earn —
-the same keep-and-report exit the old single test used still applies whenever the honest
-answer is "several" or "none".
 
 ### Reading the nest-vs-replace convention
 
@@ -57,10 +49,6 @@ The convention lives entirely inside the **target repo's own** `.agents/skills/<
   (ambiguous) → ask the human once. The physical structure that first answer produces
   *becomes* the record — reused in silence for every later skill of that category in that
   repo, with nothing else written down anywhere.
-
-Two repos may read opposite conventions for the same category name without conflict: the
-convention is never shared, catalogued, or asked twice for the same category in the same
-repo.
 
 ## Naming
 
@@ -111,9 +99,6 @@ the host merged custom commands into skills, OpenCode reads `.claude/skills/` an
 source copied verbatim into `.claude/skills/<name>/` is the one pair every harness discovers, with
 no link, so it holds on Windows without administrator rights.
 
-Discovery story: `/` + tab walks the command tree in folder order, so the paths make the
-automation surface navigable the same way the repo is.
-
 ## The registry and its GENERATED zone
 
 <!-- rules -->
@@ -145,8 +130,6 @@ This file owns, because no tool decides it:
   `registry reindex` reporting `changed: false`.
 
 <!-- rationale -->
-The format is stated in one place that executes, not in prose two skills reproduce by hand.
-On `sk-no-zone` the tool refuses rather than placing a table at a guessed anchor inside prose a human wrote. A skill
-that generates a derived table and then diffs it against its own source is one reader
-checking its own arithmetic, which is the failure this tool exists to remove; a hand edit
-inside the markers is therefore repaired, not accumulated.
+The format is stated in one place that executes, not in prose two skills reproduce by hand. On
+`sk-no-zone` the tool refuses rather than placing a table at a guessed anchor inside prose a human
+wrote; a hand edit inside the markers is repaired, not accumulated.

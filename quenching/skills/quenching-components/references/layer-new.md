@@ -61,8 +61,7 @@ Ask exactly these four questions for the named layer:
 | Should existing tests move into it? | A proposed list of paths and a separate migration decision; never an automatic move. |
 
 The first three answers authorize the layer contract plan. The fourth only authorizes preparing a
-counted proposal. If the target has no declared layers, this command is still allowed to mint the
-one named layer; it does not propose a taxonomy for any other test.
+counted proposal.
 
 For the proposal, compare each existing test module's current proof-root path with the named
 layer's declared location and report only a counted, path-level candidate list. Do not infer
@@ -136,8 +135,7 @@ is empty by design and state plainly that the target suite was not run.
 
 When `omitted` names `findings`, read the rest with `detail="findings"` and `offset=<findings already
 read>` on the same call before reporting. If a finding remains, distinguish the new layer's evidence from pre-existing residue and name
-`/quenching-align proof` or the target owner's reviewed change that closes it. Do not call an empty
-new layer healthy; report its declared state and the command that owns the next decision.
+`/quenching-align proof` or the target owner's reviewed change that closes it.
 
 **Done when:** the five-edit contract has a static closing proof, the migration decision is visible,
 and the report hands back every remaining decision without writing anything else.
@@ -147,9 +145,7 @@ and the report hands back every remaining decision without writing anything else
 - One named layer per run; no inferred taxonomy and no placeholder layers for unclaimed evidence.
 - The directory, marker, hook, fixture home and generated README are one coupled structural unit.
 - Reach and budget live in `.agents/quenching.json`'s `proof.layers` declaration.
-- Existing test moves are proposed with paths and count, and never happen without their own
-  confirmation.
 - Existing hook rules and authored README prose survive; generated zones are the only bytes the
   generator replaces.
-- The target suite is never run. `proof_read(verb="doctor")` is the closing verifier, not a test runner.
+- The target suite is never run.
 - A new layer may be empty by design; the report states that fact instead of manufacturing proof.
