@@ -92,8 +92,7 @@ and never edits a plugin agent or a `quenching-*` skill, per `/docs/standards/au
 
 A description carries what it does, when it fires, and — conditionally — when it does not. Nothing
 else: how the command works is body, and a reader who needs the step order has already fired it and
-paid for the body — cutting exactly that prose from 17 descriptions recovered 2,605 always-on
-characters without touching one trigger phrase.
+paid for the body.
 
 | Slot | Earned by | Absent → |
 | --- | --- | --- |

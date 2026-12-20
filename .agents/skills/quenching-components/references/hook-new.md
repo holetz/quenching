@@ -101,9 +101,7 @@ the exact line that enables it. **Done when:** the report states the cost claim.
 
 ## Invariants
 
-- Never write before the single OK; a declined plan leaves the repo untouched.
-- Never overwrite `settings.json` or an existing hook — MERGE; never delete a hook without
-  the human stating it is obsolete.
+- Merge into `settings.json` and existing hooks; delete a hook only when the human states it is obsolete.
 - Never default to `block` — the action is the human's explicit choice, and an intrusive
   rule ships disabled.
 - Never wire a `prompt`/`agent` handler onto a tool event without its stated reason

@@ -20,7 +20,7 @@ KEPT = {
     "references/knowledge-align/taxonomy.md": (3, "the retired names, cited as retired"),
     "references/specs-execute/execution-delegation.md": (1, "the roots `specs estimate` tests"),
     "skills/quenching-components/references/components-command-eval/evaluation.md":
-        (3, "command and eval paths, not a bundle folder"),
+        (1, "command and eval paths, not a bundle folder"),
 }
 
 REMEDY = """

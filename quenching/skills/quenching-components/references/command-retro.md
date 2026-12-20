@@ -63,10 +63,7 @@ block says what was dropped. Report what it says was dropped rather than implyin
   `mayIncludeTurnsFrom` names the conductor. Say so beside every number, and quote the
   `se-attribution-unclosed` anomaly rather than burying it.
 
-Attribution returns to the conductor in roughly one stage in forty, so `closed: false` is the
-common case for any conducted command. "The isolation stage asked the human five questions"
-when the conductor asked them is the precise false-but-plausible finding this step exists to
-prevent.
+`closed: false` is the common case for a conducted command.
 **Done when:** each count is marked exact or upper-bound, and any anomaly is quoted.
 
 ### 5. Report the findings, in four classes
@@ -115,11 +112,9 @@ unchanged.
 
 ## Invariants
 
-- Analyse ONE command per run, chosen by the human when the session held several.
 - Take every count from `.agents/quenching/bin/cq components session`. Never count tool calls by recalling the session, and
   never state a number the digest did not produce.
 - Speak an unclosed command's counts as an upper bound, always naming the conductor whose
   turns they may include.
 - Report a refusal with its reason. An empty run is never presented as a clean one.
-- Report findings; apply none. Editing a command body is `/quenching-components command-new`'s, and a measured
-  with/without delta is `/quenching-components command-eval`'s.
+- Editing a command body is `/quenching-components command-new`'s, and a measured with/without delta is `/quenching-components command-eval`'s.
