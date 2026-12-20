@@ -1,17 +1,7 @@
 ---
 name: release
 description: >-
-  Publish what the primary branch accumulated as a deliberate release — quenching's
-  version lockstep, the changelog entry the tag carries, the push to origin and the
-  GitHub Release. Use when the user
-  asks to "publish a release", "cut a release", "release this", "is it time to release",
-  or "publish quenching". Judges patch/minor/major from what actually accumulated and
-  asks for confirmation before touching anything; when the primary branch carries exactly
-  one PR since the last release, asks once whether this is a release or a habit (under the
-  integration flow, the specs integrated into develop since the last tag). When it
-  finishes: the bump and its tag live on the primary branch's tip, on origin, and the
-  GitHub Release carries the entry. Not for:
-  concluding or merging ONE spec into the primary branch → /quenching-specs conclude.
+  Publish a deliberate release of the primary branch: version lockstep, changelog entry, tag, push and GitHub Release. Use for "publish a release", "cut a release". Not for: merging ONE spec → /quenching-specs conclude.
 argument-hint: "[version — optional, skips the proposal and confirms this exact X.Y.Z]"
 allowed-tools: Bash(git:*), Bash(python3:*), Bash(gh api:*), Bash(QUENCHING_FULL_GATE=1 QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh:*), Read, AskUserQuestion
 ---
