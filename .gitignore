@@ -20,8 +20,7 @@ settings.local.json
 # Documentation pipeline plan-of-record (target-repo scratch, outside docs_dir)
 .quenching/
 
-# Local build output and caches.
-site/
+# Local caches.
 .cache/
 # Throwaway experiment directories.
 .tmp-*/
