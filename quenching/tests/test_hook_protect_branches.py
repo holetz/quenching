@@ -81,7 +81,15 @@ class ProtectBranches(unittest.TestCase):
         self.assertEqual(1, self.push("refs/heads/main", local=ZERO).returncode)
         self.assertEqual(0, self.push("refs/tags/v1").returncode)
         self.assertEqual(0, self.push("refs/heads/plan/1-a").returncode)
-        self.assertEqual(0, self.push("refs/heads/quenching").returncode)
+
+    def test_a_push_updating_or_deleting_the_store_branch_is_refused(self):
+        updated = self.push("refs/heads/quenching")
+        self.assertEqual(1, updated.returncode)
+        self.assertIn("spec store branch", updated.stderr)
+        deleted = self.run_hook("pre-push", f"(delete) {ZERO} refs/heads/quenching {SHA}\n")
+        self.assertEqual(1, deleted.returncode)
+        self.assertEqual(1, self.push("refs/heads/quenching", QUENCHING_RELEASE="1").returncode)
+        self.assertEqual(0, self.push("refs/heads/quenching-notes").returncode)
 
     def test_the_trunk_release_defaults_to_origin_head_then_main(self):
         self.declare(protectBranches=True)
