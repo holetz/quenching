@@ -328,6 +328,18 @@ class Runner(unittest.TestCase):
         args = runner.parser().parse_args(["--model", "m", "--max-turns", "80"])
         self.assertEqual(runner.arm_values(args, {"prompt": "p", "max_turns": 60}, "w")["max_turns"], "80")
 
+    def test_build_happy_path_gives_every_arm_sixty_turns(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = runner.main(["--suite", str(REPO / "quenching/assets/evals/specs/execute"), "--case",
+                                "build-happy-path", "--dry-run", "--host", "--harness", "claude", "--model", "m",
+                                "--run-id", "r", "--arms", "with,baseline", "--baseline-ref", "HEAD"])
+        self.assertEqual(code, 0)
+        lines = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual([line["arm"] for line in lines], ["with", "baseline"])
+        for line in lines:
+            self.assertEqual(line["argv"][line["argv"].index("--max-turns") + 1], "60")
+
     def test_check_refuses_a_max_turns_that_is_not_a_positive_integer(self):
         for bad in (0, -1, True, "60", 1.5):
             with self.subTest(value=bad):
