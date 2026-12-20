@@ -376,10 +376,11 @@ class ForeignQuestionTest(unittest.TestCase):
                 self.assertEqual(self._shown(self._rows(self.repo)), {"own", "sub", "tree"})
 
     def test_a_linked_worktree_on_a_path_that_is_not_utf8_shows_its_question(self):
-        tree = Path(os.fsdecode(os.fsencode(self.home) + b"/proje\xe7o"))
         try:
+            tree = Path(os.fsdecode(os.fsencode(self.home) + b"/proje\xe7o"))
             tree.mkdir()
-        except OSError:
+        except (OSError, UnicodeError):
+            # Windows names are UTF-16: a byte name that is not UTF-8 does not decode there.
             self.skipTest("this file system refuses a name that is not UTF-8")
         entry = self.repo / ".git" / "worktrees" / "latin"
         entry.mkdir()
@@ -412,7 +413,8 @@ class ForeignQuestionTest(unittest.TestCase):
         self.assertEqual(self._shown(rows), {"own", "sub", "tree"})
 
     def test_a_recorded_directory_no_path_can_be_is_skipped(self):
-        for cwd in ("/a\0b", "/a\ud800"):
+        # NTFS accepts a lone surrogate (WTF-16), so there it is a path and the session is listed.
+        for cwd in ("/a\0b",) + (() if os.name == "nt" else ("/a\ud800",)):
             with self.subTest(repr(cwd)):
                 _write(self.root / "sessions" / "odd.json", [
                     {"pid": os.getpid(), "sessionId": "odd", "cwd": cwd, "status": "idle"}])
