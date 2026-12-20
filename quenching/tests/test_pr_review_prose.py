@@ -1,5 +1,18 @@
 """Contract: `/quenching-git pr-review` works only on the branch of its PR, and resolves a thread only
-when its fix is in the PR's remote head."""
+when its fix is in the PR's remote head.
+
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. What this file
+keeps is the order of the documented calls, the commands themselves (run as written against real
+remotes and fake host CLIs), the PR fields the branch rule reads and the step structure. The
+behaviors once pinned as sentences move to evals (spec 2618 task 1.5): an unpublished fix leaves its
+thread open and the report tells a local fix (naming `/quenching-git push`) from an unconfirmed
+head (naming `git fetch`); the final report counts both; never resolving a thread whose fix is not
+in the remote head; being ahead of or behind the PR is fine; a stop reads and edits nothing; a
+detached HEAD stops before the PR probe; a fork is fixed and resolved on the host by hand; and the
+flow never switches branches. Not judging by the `origin` URL is covered by
+`TheBranchIsThePrs.test_the_right_pr_goes_on_and_any_other_stops_under_an_ssh_alias`.
+"""
 
 import json
 import os
@@ -14,6 +27,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _paths  # noqa: F401, E402
+from _surface import assert_done_when, assert_heading_order, assert_step_order  # noqa: E402
 from quenching.specs.backends.azure import AZ_DEVOPS_RESOURCE_ID  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,9 +41,6 @@ def step(number):
     text = FLOW.read_text(encoding="utf-8")
     return re.search(rf"^### {number}\. .*?(?=^##)", text, re.M | re.S).group(0)
 
-
-def flat(text):
-    return re.sub(r"\s+", " ", text)
 
 
 def git(cwd, *args, check=True):
@@ -55,21 +66,17 @@ class PrReviewProseTests(unittest.TestCase):
                 places = [text.index(mark) for mark in marks]
                 self.assertEqual(places, sorted(places))
 
-    def test_a_denied_push_leaves_the_threads_open(self):
-        text = flat(step(4))
-        self.assertIn("No branch printed, or an error → resolve nothing for that fix: its thread stays open", text)
-        self.assertIn("the fix is only local and names `/quenching-git push`", text)
-        self.assertIn("how many fixes are only local", flat(step(5)))
+    def test_the_unresolved_paths_name_their_way_out(self):
+        # Structure: step 4 names the two flows/commands its report points to, and step 5 reports.
+        text = step(4)
+        self.assertIn("`/quenching-git push`", text)
+        self.assertIn("`git fetch", text)
+        assert_step_order(self, FLOW, 4, 5)
+        assert_done_when(self, FLOW, 4, 5)
 
-    def test_an_unknown_head_is_reported_apart_from_a_local_fix(self):
-        text = flat(step(4))
-        self.assertIn("When this clone knows the head, the report says the fix is only local", text)
-        self.assertIn("the publication could not be confirmed and names `git fetch", text)
-        self.assertIn("how many could not be confirmed", flat(step(5)))
-
-    def test_invariant_forbids_resolving_an_unpublished_fix(self):
-        self.assertIn("- Never resolve a thread whose fix is not in the PR's remote head.",
-                      FLOW.read_text(encoding="utf-8"))
+    def test_the_flow_keeps_its_invariants_section(self):
+        # Structure: the invariants follow the workflow.
+        assert_heading_order(self, FLOW.read_text(encoding="utf-8"), "Workflow", "Invariants")
 
 
 class HeadCheckTests(unittest.TestCase):
@@ -216,17 +223,16 @@ class TheBranchIsThePrs(unittest.TestCase):
                 self.assertFalse(self.goes_on(provider))
 
 
-class TheStopProseTests(unittest.TestCase):
-    def test_a_stop_comes_before_the_threads_and_says_the_way_out(self):
-        text = flat(step(1))
-        for said in ("never judge by the `origin` URL, which may be an SSH alias",
-                     "Being ahead of or behind the PR is fine",
-                     "Otherwise **stop, with nothing read or edited**",
-                     "`isCrossRepository` false (Azure: no `forkSource`)",
-                     "before the PR probe when no number was given",
-                     "pushes to the fork by hand and resolves the threads on the host"):
-            self.assertIn(said, text)
-        self.assertIn("never switch branches here", flat(FLOW.read_text(encoding="utf-8")))
+class TheStopStructureTests(unittest.TestCase):
+    def test_the_branch_check_closes_step_1_before_any_thread_is_read(self):
+        # Structure: step 1 reads the fields the rule compares and gates step 2's fetch.
+        text = step(1)
+        for field in ("headRefName", "isCrossRepository", "sourceRefName", "forkSource"):
+            self.assertIn(f"`{field}`", text)
+        for command in ("gh pr checkout <number>", "az repos pr checkout --id <id>"):
+            self.assertIn(command, text)
+        assert_step_order(self, FLOW, 1, 2, 3)
+        assert_done_when(self, FLOW, 1)
 
 
 # `az rest` finds the token's resource only for the endpoints of `az cloud show`, never dev.azure.com.

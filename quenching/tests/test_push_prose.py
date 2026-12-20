@@ -1,33 +1,44 @@
-"""Contract: `/quenching-git push` shows the spec store it will send, and the lease path says it did not."""
+"""Structure of `/quenching-git push`'s spec-store confirmation and of its lease path.
+
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. What it keeps
+is the published tool calls, the payload field the confirmation reads, the step order and the
+Done-when markers. The behaviors once pinned as sentences — the store shown only when `pending` is
+non-null and always bound for `origin`, the invariant that nothing but the branch and the confirmed
+store is sent, a lease push that does not send the store and names `specs_external(verb="push")`
+without running it — move to evals (spec 2618 task 1.5).
+"""
 
 from pathlib import Path
-import re
 import unittest
 
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
+from _surface import assert_done_when, assert_step_order, assert_tool_call, workflow_steps
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def body():
-    path = ROOT / "quenching/skills/quenching-git/references/push.md"
-    return re.sub(r"\s+", " ", path.read_text(encoding="utf-8"))
+PUSH = ROOT / "quenching/skills/quenching-git/references/push.md"
+STEPS = workflow_steps(PUSH)
 
 
 class PushProseTests(unittest.TestCase):
-    def test_confirmation_shows_the_pending_store_and_its_destination(self):
-        text = body()
-        self.assertIn('specs_read(verb="status", spec=<any spec id>)', text)
-        self.assertIn("always `origin`", text)
-        self.assertIn("`pending` null shows nothing", text)
+    def test_the_confirmation_reads_the_pending_store_before_the_publication(self):
+        # Structure: step 4 reads the store through `specs_read(verb="status")` and its `pending`
+        # field, and it comes before step 5 publishes.
+        assert_step_order(self, PUSH, 4, 5)
+        assert_done_when(self, PUSH, 4, 5)
+        body = STEPS[4]["body"]
+        assert_tool_call(self, body, "specs_read", verb="status", contains=("spec=",))
+        assert_tool_call(self, body, "specs_read", verb="list")
+        self.assertIn("`pending`", body)
 
-    def test_invariant_allows_the_confirmed_store_and_nothing_else(self):
-        text = body()
-        self.assertIn("plus the spec store to `origin` when the normal push's confirmation showed it; nothing else", text)
+    def test_the_normal_push_is_the_verb_that_syncs_the_store(self):
+        # Structure: step 3 publishes through `git_external(verb="push")`, the verb that sends the store.
+        assert_tool_call(self, STEPS[3]["body"], "git_external", verb="push",
+                         contains=("branch=<branch>", "remote=<remote>"))
 
-    def test_lease_path_says_the_store_was_not_sent(self):
-        text = body()
-        self.assertIn("A lease push does not send the store", text)
-        self.assertIn('name `specs_external(verb="push")` as a separate step, without running it', text)
+    def test_the_lease_path_names_the_store_push_as_its_own_call(self):
+        # Structure: step 5 names the separate store push call.
+        assert_tool_call(self, STEPS[5]["body"], "specs_external", verb="push")
 
 
 if __name__ == "__main__":

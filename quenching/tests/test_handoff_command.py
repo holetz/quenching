@@ -5,12 +5,21 @@ handoff through `cq specs handoff` instead of a temp file, the grant admits exac
 takes, and the block it prints carries a locator, the command that reads it and a prompt — with one
 spec id and one name in all three, or the next session follows a dead path. The verb itself is
 `test_specs_handoff.py`; the four generated copies are the distributions' business.
+
+A surface test pins what breaks, never how a sentence reads
+(`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin). Two sentence
+pins left: a refusal that is not the store never becoming the local fallback, and the block's
+substitutions (`nenhuma spec está atrelada`, `não enviado`, `só local`, the conversation's language)
+— both are the verb's output, covered by `test_specs_handoff.py` (`Fallback`,
+`Pieces.test_the_block_substitutions`) and by `test_the_example_is_what_the_verb_prints` below.
+Never inventing a spec id is behavior left to an eval (spec 2618 task 1.5).
 """
 import pathlib
 import re
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _surface import assert_tool_call
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 BODY = REPO / "quenching/skills/quenching-specs/references/handoff.md"
@@ -49,12 +58,13 @@ class TheBodySendsTheHandoffThroughTheVerb(unittest.TestCase):
         self.assertNotIn("/tmp", self.text)
 
     def test_the_draft_lands_in_the_work_area_handoffs(self):
-        self.assertIn('git_write(verb="workarea", subject="handoffs")', self.text)
+        assert_tool_call(self, self.text, "git_write", verb="workarea",
+                         contains=('subject="handoffs"',))
         self.assertIn("--from <path>/<name>", self.text)
         self.assertIn(".quenching/handoff/", self.text)   # the undeclared fallback stays named
 
     def test_it_reads_the_facts_and_stores_through_one_verb(self):
-        self.assertIn("specs_read(verb=\"handoff_facts\")", self.text)
+        assert_tool_call(self, self.text, "specs_read", verb="handoff_facts")
         self.assertIn(".agents/quenching/bin/cq specs handoff write --from", self.text)
         self.assertIn("--push", self.text)
         self.assertIn("specs/artifacts/_handoffs/", self.text)   # the no-spec destination
@@ -63,13 +73,13 @@ class TheBodySendsTheHandoffThroughTheVerb(unittest.TestCase):
         self.assertIn(".agents/skills/quenching-specs/references/handoff/template.md", self.text)
         self.assertTrue(TEMPLATE.is_file())
 
-    def test_it_never_invents_a_spec(self):
-        self.assertIn("never an invented one", self.text)
-
-    def test_a_refusal_that_is_not_the_store_stays_a_failure(self):
+    def test_the_refusals_it_branches_on_are_the_verbs_codes(self):
+        source = "\n".join(p.read_text(encoding="utf-8") for p in sorted(
+            (REPO / "quenching/assets/bin/quenching/specs").rglob("*.py")))
         for code in ("sp-artifact-unsupported", "sp-artifact-no-store", "sp-handoff-incomplete"):
-            self.assertIn(code, self.text)
-        self.assertIn("never silently becomes the fallback", self.text)
+            with self.subTest(code=code):
+                self.assertIn(f"`{code}`", self.text)
+                self.assertIn(code, source)
 
 
 class TheTemplateCarriesTheRequiredSections(unittest.TestCase):
@@ -119,11 +129,6 @@ class TheDirectionBlock(unittest.TestCase):
                           f".agents/quenching/bin/cq specs artifact read --spec 2138 --name {name}",
                           2138, sent=True, local=False)
         self.assertEqual(shown["block"] + "\n", self.block)
-
-    def test_every_substitution_is_stated(self):
-        self.assertIn("conversation's language", self.text)
-        for marker in ("nenhuma spec está atrelada", "não enviado", "só local"):
-            self.assertIn(marker, self.text)
 
 
 if __name__ == "__main__":

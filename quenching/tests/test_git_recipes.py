@@ -322,8 +322,9 @@ class CommitIncremental(Recipe):
     def test_a_git_mv_in_the_first_group_goes_on_as_one_rename(self):
         self.git("mv", "old", "moved")
         self.edit("f")
-        self.assertIn("the old path of a `git mv` belongs to the group",
-                      section_of(self.FLOW, "### 4. Confirm"))
+        # Structure: step 4 names the `git mv` case; that the agent keeps the old path in the
+        # group is behavior, left to an eval (spec 2618 task 1.5).
+        self.assertIn("`git mv`", section_of(self.FLOW, "### 4. Confirm"))
         self.assertIsNone(self.flow(["moved"], ["f"], moved_from=["old"]))
         self.assertEqual([("Group 1", ["moved", "old"]), ("Group 2", ["f"])], self.log())
 
