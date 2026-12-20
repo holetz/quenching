@@ -159,7 +159,7 @@ scaffolding a taxonomy. Otherwise follow
 `design` has completed. The run-start OK covers the migration plan shown in Authorization: the
 front applies `migrate --write` and then `bridge --write` without asking again; a migrate conflict
 is never covered and stays the human's, except the `CLAUDE.md` one, which the `harness-align` step settles on its own confirmation. Moving `CLAUDE.md` to `AGENTS.md` confirms on its own too. Its rule and registry changes belong to the knowledge
-bundle; its doctrine findings remain report-only.
+bundle; its directive tightening (§7) and description review (§8) each take their own OK, apart from the run-start OK.
 
 ### Front: `ops`
 
