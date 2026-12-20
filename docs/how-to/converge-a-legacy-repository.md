@@ -8,7 +8,7 @@ tags:
   - align
   - operations
   - proof
-timestamp: 2026-08-30
+timestamp: 2026-12-16
 audience: human
 authority: current
 source: measured migration of the <redacted>-gold target worktree on 2026-08-30; quenching/references/ops-align/align.md; quenching/references/proof-align/align.md
@@ -86,6 +86,9 @@ Then run:
 ```bash
 python3 <plugin>/assets/bin/cq --root . proof doctor --json
 ```
+
+When `omitted` names `findings`, this is only the first page. Add `--detail findings --offset <n>`,
+`<n>` being the number of findings already read, until `omitted` is empty, and only then classify.
 
 Keep the same distinction between bounded repair and owner judgement. The proof align may repair
 stop-first ordering, loose fixture ownership, an unmarked gate, or another explicitly structural

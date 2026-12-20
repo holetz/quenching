@@ -27,6 +27,7 @@ e. **Then verify, stage, commit and confirm the spec task as ONE chained operati
 
    ```bash
    cd <worktree> \
+     && set -o pipefail \
      && <the task's verify:> \
      && git add <the task's declared files>
    ```
@@ -37,7 +38,8 @@ e. **Then verify, stage, commit and confirm the spec task as ONE chained operati
    ```
 
    **The `verify:` runs with no pipe, or under `set -o pipefail`:** the exit that gates the chain is
-   the command's own, never a `tail` or `head` stage's; shorten the output when reading it.
+   the command's own, never a `tail` or `head` stage's; shorten the output when reading it. A
+   declared pipe without `pipefail` is `sp-verify-pipe-masked`.
 
    Any failure stops the operation. A commit that
    already succeeded is preserved when the spec write fails; report its sha and retry

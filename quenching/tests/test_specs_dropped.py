@@ -17,6 +17,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 
+from _surface import assert_contract
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import estimate as estimate_module
 from quenching.specs.commands import granular as granular_module
@@ -268,25 +269,34 @@ class CheckWithoutFiles(Workspace):
 
 
 class VerifierBody(unittest.TestCase):
+    """The verifier's check 2 reads the task-line marker and the `show` fields the code above emits.
+
+    A surface test pins what breaks, never how a sentence reads
+    (`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin): the marker
+    and the field names are contracts between `cq specs show` and the verifier. When an abandoned or
+    descoped task owes no sha is behavior left to an eval (spec 2618 task 1.5)."""
+
+    ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+    def setUp(self):
+        self.verifier = (self.ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8")
+        self.doctrine = (self.ROOT / "references" / "specs-develop" / "artifacts.md").read_text(
+            encoding="utf-8")
+
     def test_check_two_carries_the_dropped_rule(self):
-        text = (pathlib.Path(__file__).resolve().parents[1] / "agents" / "spec-verifier.md").read_text()
-        self.assertIn("(dropped →", text)
-        self.assertIn('"dropped"', text)
+        assert_contract(self, self.verifier, "(dropped →", reader="quenching.specs.parse.tasks")
+        assert_contract(self, self.verifier, '"dropped"', reader="cq specs show (tasks[].dropped)")
 
     def test_an_operational_replacement_anchors_the_dropped_task(self):
-        root = pathlib.Path(__file__).resolve().parents[1]
-        verifier = (root / "agents" / "spec-verifier.md").read_text()
-        self.assertIn('or is itself `"operational": true`', verifier)
-        doctrine = (root / "references" / "specs-develop" / "artifacts.md").read_text()
-        self.assertIn("is checked and\n`(operational)`", doctrine)
+        assert_contract(self, self.verifier, '`"operational": true`',
+                        reader="cq specs show (tasks[].operational)")
+        assert_contract(self, self.doctrine, "`(operational)`", reader="quenching.specs.parse.tasks")
 
     def test_a_descoped_task_with_no_replacement_owes_no_sha(self):
-        root = pathlib.Path(__file__).resolve().parents[1]
-        verifier = (root / "agents" / "spec-verifier.md").read_text()
-        self.assertIn('`"descoped": true` with `"dropped": null`', verifier)
-        doctrine = (root / "references" / "specs-develop" / "artifacts.md").read_text()
-        self.assertIn('`"descoped": true`', doctrine)
-
+        for doc in (self.verifier, self.doctrine):
+            assert_contract(self, doc, '`"descoped": true`', reader="cq specs show (tasks[].descoped)")
+        assert_contract(self, self.verifier, '`"dropped": null`',
+                        reader="cq specs show (tasks[].dropped)")
 
 if __name__ == "__main__":
     unittest.main()

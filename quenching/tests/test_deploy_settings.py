@@ -400,6 +400,13 @@ class ThePermissionsMerge(unittest.TestCase):
         self.assertEqual(first.text, second.text)
         self.assertEqual([self.RULE], second.permissions)
 
+    def test_a_recorded_rule_no_longer_wanted_leaves_and_a_user_rule_stays(self):
+        text = json.dumps({"permissions": {"allow": ["Bash(git status)", self.RULE, self.OTHER]}})
+        merged = settings.merge(text, [], None, [], permissions=[self.RULE],
+                                permissions_recorded=[self.RULE, self.OTHER])
+        self.assertEqual(["Bash(git status)", self.RULE], load(merged)["permissions"]["allow"])
+        self.assertEqual([self.RULE], merged.permissions)
+
     def test_removal_takes_out_only_the_recorded_rule(self):
         text = json.dumps({"permissions": {"allow": ["Bash(git status)", self.RULE],
                                            "deny": ["Read(~/.ssh/**)"]}})
@@ -423,7 +430,8 @@ class ThePermissionsMerge(unittest.TestCase):
 
 
 class TheSettingsPlanCarriesTheAccessRules(unittest.TestCase):
-    """`cli._settings_merge`: the deploy derives the rules, records what it wrote and reuses it."""
+    """`cli._settings_merge`: the deploy writes the `cq` rules only, the same on every machine, and
+    takes out a path rule an earlier deploy recorded (the per-user bootstrap owns those)."""
 
     def setUp(self):
         sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
@@ -437,29 +445,29 @@ class TheSettingsPlanCarriesTheAccessRules(unittest.TestCase):
         return {"settings": {"hooks": [], "attribution": None, "mcpjson": False},
                 "manifest": {"claudeSettings": {}}}
 
-    def test_the_rules_land_in_the_file_and_the_manifest(self):
-        merged = self.cli._settings_merge(pathlib.Path(self.tmp), self.built(), None)
-        doc = json.loads(merged["text"])
-        rules = doc["permissions"]["allow"]
-        self.assertTrue(any(rule.startswith("Bash(.agents/quenching/bin/cq") for rule in rules))
-        self.assertTrue(any(rule.startswith("Read(") for rule in rules))
+    def test_only_the_cq_rules_land_in_the_file_and_the_manifest(self):
+        from quenching.common import access
+        built = self.built()
+        merged = self.cli._settings_merge(pathlib.Path(self.tmp), built, None)
+        rules = json.loads(merged["text"])["permissions"]["allow"]
+        self.assertEqual(list(access.CLAUDE_BASH), rules)
+        self.assertEqual(sorted(access.CLAUDE_BASH), built["manifest"]["claudeSettings"]["permissions"])
 
-    def test_check_reuses_the_recorded_rules_instead_of_deriving_them(self):
-        first = self.cli._settings_merge(pathlib.Path(self.tmp), self.built(), None)
-        recorded = {"claudeSettings": {"permissions": ["Bash(mine:*)"]}}
-        (pathlib.Path(self.tmp) / ".claude").mkdir(parents=True, exist_ok=True)
-        (pathlib.Path(self.tmp) / ".claude" / "settings.json").write_text(
-            json.dumps({"permissions": {"allow": ["Bash(mine:*)"]}}), encoding="utf-8")
-        kept = self.cli._settings_merge(pathlib.Path(self.tmp), self.built(), recorded, keep=True)
-        self.assertFalse(kept["changed"])
-        # A write over a file that carries every recorded rule keeps them too.
-        written = self.cli._settings_merge(pathlib.Path(self.tmp), self.built(), recorded)
-        self.assertFalse(written["changed"])
-        # With a recorded rule the file lacks, a write derives the rules for this machine.
-        lacking = {"claudeSettings": {"permissions": ["Bash(mine:*)", "Bash(gone:*)"]}}
-        derived = self.cli._settings_merge(pathlib.Path(self.tmp), self.built(), lacking)
-        self.assertTrue(derived["changed"])
-        self.assertTrue(first["changed"])
+    def test_a_recorded_path_rule_leaves_on_check_and_on_write(self):
+        from quenching.common import access
+        target = pathlib.Path(self.tmp)
+        foreign = ["Read(~/elsewhere/repo-slot-*/**)", "Edit(~/elsewhere/repo.*/**)"]
+        (target / ".claude").mkdir(parents=True, exist_ok=True)
+        (target / ".claude" / "settings.json").write_text(json.dumps(
+            {"permissions": {"allow": ["Bash(mine:*)", *access.CLAUDE_BASH, *foreign]}}),
+            encoding="utf-8")
+        previous = {"claudeSettings": {"permissions": [*access.CLAUDE_BASH, *foreign]}}
+        for keep in (True, False):
+            with self.subTest(keep=keep):
+                merged = self.cli._settings_merge(target, self.built(), previous, keep=keep)
+                self.assertTrue(merged["changed"])
+                self.assertEqual(["Bash(mine:*)", *access.CLAUDE_BASH],
+                                 json.loads(merged["text"])["permissions"]["allow"])
 
     def test_write_never_adds_this_machines_path_rules_to_a_file_holding_the_recorded_ones(self):
         # The shape this repository commits: the manifest records only the `cq` rules, and the

@@ -16,7 +16,7 @@ Scope says which layer may hold the key:
 """
 from __future__ import annotations
 
-from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, MERGE
+from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, EXECUTE_VIA, MERGE
 from quenching.config.ci import DEFAULTS as CI, ENFORCE as CI_ENFORCE
 from quenching.config.host import DEFAULTS as WORK_HOST
 from quenching.session.commands.context import BUDGETS
@@ -155,6 +155,12 @@ _k("shared.autonomy.claimMinutes", "integer", AUTONOMY["claimMinutes"], "autonom
    ("Spec claim validity (minutes)", "How long a build's reservation of a spec lasts unrenewed."),
    ("Validade da reserva (minutos)", "Quanto dura a reserva de uma spec sem renovação."),
    minimum=1)
+_k("shared.autonomy.executeVia", "enum", AUTONOMY["executeVia"], "autonomy", "either",
+   "/quenching-specs execute",
+   ("Execute via", "session: a single-spec execute runs in the main session; runner: it launches "
+    "the spec-runner and relays its report."),
+   ("Execute via", "session: o execute de spec única roda na sessão principal; runner: lança o "
+    "spec-runner e repassa o relatório dele."), choices=list(EXECUTE_VIA))
 _k("shared.contextBudgets.main", "integer", BUDGETS["main"], "autonomy", "machine",
    "cq components session context", ("Main session budget", "Tokens the main session plans around."),
    ("Orçamento da sessão principal", "Tokens que a sessão principal considera."), minimum=1)
@@ -221,6 +227,15 @@ _k("shared.git.protectBranches", "boolean", False, "git", "project",
    ("Proteger branches longas", "Os hooks enviados recusam commit direto nas branches de "
     "integração, release e do store de specs, e push que atualize a integração ou a release; "
     "QUENCHING_RELEASE=1 libera o release na branch de release."))
+_k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg githook",
+   ("Require a test beside the code", "Object with `code` and `tests` (glob lists) and `mode` "
+    "(`warn`, the default, or `block`). On a plan/ branch, the shipped commit-msg hook judges a "
+    "task commit whose staged files touch a `code` glob and no `tests` glob: `warn` prints the "
+    "remediation, `block` refuses. Unset: nothing is judged."),
+   ("Exigir teste junto do código", "Objeto com `code` e `tests` (listas de globs) e `mode` "
+    "(`warn`, o padrão, ou `block`). Num ramo plan/, o hook commit-msg enviado julga o commit de "
+    "task cujo staged toca um glob de `code` e nenhum de `tests`: `warn` imprime a remediação, "
+    "`block` recusa. Ausente: nada é julgado."))
 # — Skills and components —
 _k("shared.components.usageWindowDays", "integer", 60, "components", "either",
    "cq components status",
@@ -322,7 +337,6 @@ for _name, _en, _pt in (
         ("people", "People", "Pessoas"),
         ("teams", "Teams", "Times"),
         ("areas", "Areas", "Áreas"),
-        ("iterations", "Iterations", "Iterações"),
         ("milestones", "Milestones", "Marcos"),
         ("classesOfService", "Classes of service", "Classes de serviço"),
         ("flow", "Flow and forecast", "Fluxo e previsão"),
@@ -446,9 +460,11 @@ def unknown_leaves(document: dict) -> list[str]:
     the keys `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`.
     Top-level keys are left to `unknownKeys`, which the envelope already reports."""
     from quenching.common.config import NAMESPACES
-    from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_KEYS   # deferred: specs imports config
+    from quenching.specs.config import (BRANCH_CONFIG_KEYS, CONFIG_KEYS,   # deferred: specs
+                                        REMOVED_KEYS)                    # imports config
 
-    merged = (set(CONFIG_KEYS) - {"backend"}) | set(BRANCH_CONFIG_KEYS)
+    # A removed key (spec 2613) is `doctor`'s own `sp-iterations-removed`, never a second finding.
+    merged = (set(CONFIG_KEYS) - {"backend"}) | set(BRANCH_CONFIG_KEYS) | set(REMOVED_KEYS)
     out: list[str] = []
     for name in NAMESPACES:
         block = document.get(name)

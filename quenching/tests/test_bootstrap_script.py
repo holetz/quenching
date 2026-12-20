@@ -1,7 +1,6 @@
 """The per-user bootstrap script the deploy generates: read-only `--check`, listed and backed-up
 `--write`, idempotence, and JSON with comments left alone. Every run uses a temporary HOME."""
 
-import hashlib
 import json
 import os
 import pathlib
@@ -12,6 +11,10 @@ import tempfile
 import unittest
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+
+from quenching.deploy import bootstrap  # noqa: E402
+
 TEMPLATE = PLUGIN_ROOT / "assets" / "bootstrap" / "bootstrap.py"
 POSIX = os.name != "nt"
 
@@ -27,25 +30,13 @@ class Machine:
         self.bin = root / "bin"
         for folder in (self.home, self.repo / ".quenching" / "bootstrap", self.bin):
             folder.mkdir(parents=True)
-        config = json.dumps({"version": version, "harnesses": harnesses, "vscode": vscode})
         self.script = self.repo / ".quenching" / "bootstrap" / "bootstrap.py"
-        self.script.write_text(TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", config),
-                               encoding="utf-8")
+        rendered = bootstrap.files(PLUGIN_ROOT, version, harnesses, vscode)
+        self.script.write_bytes(rendered[bootstrap.SCRIPT][0])
         self.launcher_dir = self.home / ".local" / "bin"
         self.on_path = [str(self.launcher_dir)]
         self.calls = root / "calls.txt"
-        self.releases = root / "releases"
         self.env = {}
-
-    def release(self, version, files, sums=None):
-        """A GitHub-release stand-in served by file://, with its SHA256SUMS."""
-        folder = self.releases / version
-        folder.mkdir(parents=True)
-        for name, data in files.items():
-            (folder / name).write_bytes(data)
-        listed = sums if sums is not None else {n: hashlib.sha256(d).hexdigest() for n, d in files.items()}
-        (folder / "SHA256SUMS").write_text("".join(f"{h}  {n}\n" for n, h in listed.items()), encoding="utf-8")
-        self.env["QUENCHING_DESKTOP_RELEASES"] = self.releases.as_uri()
 
     def fake(self, name):
         """A stand-in executable on PATH that records its argv."""
@@ -129,10 +120,36 @@ class TheBootstrapScript(unittest.TestCase):
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"experimental": {"todo": True}}), encoding="utf-8")
         done = machine.run("--write")
-        self.assertEqual(1, done.returncode, done.stdout)  # the vitrine has no checkout: manual
+        self.assertEqual(0, done.returncode, done.stdout)
         document = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual({"todo": True, "subagent_depth": 4}, document["experimental"])
         self.assertEqual(1, len(list((machine.repo / ".quenching").rglob("*opencode.json"))))
+
+    def test_the_global_files_keep_their_own_lines(self):
+        """Only the key the item sets is new: CRLF, LF and mixed endings, tabs and inline arrays stay."""
+        for ending, other in (("\r\n", "\r\n"), ("\n", "\n"), ("\r\n", "\n")):
+            machine = self.machine(["opencode"], vscode=True)
+            opencode = machine.home / ".config" / "opencode" / "opencode.json"
+            code = machine.home / ".config" / "Code" / "User" / "settings.json"
+            if os.name == "nt" or sys.platform == "darwin":
+                code = None  # the user settings live elsewhere there; `opencode.json` covers the edit
+            before = (f'{{{ending}\t"list": ["a", "b"],{other}\t"experimental": {{{ending}'
+                      f'\t\t"todo": true{ending}\t}}{ending}}}{ending}')
+            for path in filter(None, (opencode, code)):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(before.encode("utf-8"))
+            machine.run("--write")
+            self.assertEqual(
+                before.replace(f'true{ending}\t}}{ending}',
+                               f'true,{ending}\t\t"subagent_depth": 4{ending}\t}}{ending}'),
+                opencode.read_bytes().decode("utf-8"))
+            if code:
+                self.assertEqual(
+                    before.replace(f'\t}}{ending}}}', f'\t}},{ending}\t"chat.agent.maxRequests": 100{ending}}}'),
+                    code.read_bytes().decode("utf-8"))
+            written = opencode.read_bytes()
+            machine.run("--write")
+            self.assertEqual(written, opencode.read_bytes())
 
     def test_a_global_config_with_comments_is_manual_and_untouched(self):
         machine = self.machine(["opencode"])
@@ -150,66 +167,79 @@ class TheBootstrapScript(unittest.TestCase):
         done = machine.run("--check")
         self.assertIn("ok     opencode-depth", done.stdout)
 
-    def test_the_vitrine_is_listed_when_a_checkout_is_given(self):
-        machine = self.machine(["opencode"])
-        package = machine.repo / "integrations" / "opencode-vitrine"
-        (package / "dist").mkdir(parents=True)
-        (package / "package.json").write_text("{}", encoding="utf-8")
-        done = machine.run("--write")
-        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        config = machine.home / ".config" / "opencode" / "opencode.json"
-        self.assertEqual([str(package)], json.loads(config.read_text(encoding="utf-8"))["plugins"])
-        self.assertEqual(0, machine.run("--check").returncode)
-
-    def test_two_items_on_one_file_back_up_the_original_once(self):
-        machine = self.machine(["opencode"])
-        package = machine.repo / "integrations" / "opencode-vitrine"
-        (package / "dist").mkdir(parents=True)
-        (package / "package.json").write_text("{}", encoding="utf-8")
+    def retired_config(self, machine, extra=None):
         config = machine.home / ".config" / "opencode" / "opencode.json"
         config.parent.mkdir(parents=True)
-        original = json.dumps({"experimental": {"todo": True}})
-        config.write_text(original, encoding="utf-8")
+        document = {"experimental": {"todo": True},
+                    "plugins": ["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/"]}
+        document.update(extra or {})
+        config.write_text(json.dumps(document), encoding="utf-8")
+        return config
+
+    def test_no_plugin_is_installed_and_a_retired_one_is_only_a_hint(self):
+        machine = self.machine(["opencode", "claude"])
+        machine.fake("claude")
+        config = self.retired_config(machine)
         done = machine.run("--write")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        self.assertIn("todo   opencode-depth", done.stdout)
-        self.assertIn("todo   opencode-plugin", done.stdout)
+        self.assertIn("rerun with --cleanup-plugins", done.stdout)
+        self.assertNotIn("opencode-plugin", done.stdout)
+        self.assertNotIn("claude-plugins", done.stdout)
+        self.assertFalse(machine.calls.exists(), "the bootstrap ran `claude` without being asked to clean up")
+        self.assertEqual(["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/"],
+                         json.loads(config.read_text(encoding="utf-8"))["plugins"])
+
+    def test_the_cleanup_unlists_only_the_retired_opencode_plugins_and_backs_the_file_up_once(self):
+        machine = self.machine(["opencode"])
+        config = self.retired_config(machine)
+        original = config.read_text(encoding="utf-8")
+        done = machine.run("--write", "--cleanup-plugins")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("todo   opencode-cleanup", done.stdout)
+        self.assertNotIn("rerun with --cleanup-plugins", done.stdout)
+        document = json.loads(config.read_text(encoding="utf-8"))
+        self.assertEqual(["/x/mine"], document["plugins"])
+        self.assertEqual(4, document["experimental"]["subagent_depth"])
         saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*opencode.json"))
         self.assertEqual(1, len(saved))
         self.assertEqual(original, saved[0].read_text(encoding="utf-8"))
-        self.assertEqual(1, done.stdout.count(f"backed up {config}"))
-        document = json.loads(config.read_text(encoding="utf-8"))
-        self.assertEqual(4, document["experimental"]["subagent_depth"])
-        self.assertEqual([str(package)], document["plugins"])
+        self.assertIn("nothing to write", machine.run("--write", "--cleanup-plugins").stdout)
 
-    def test_claude_plugins_run_only_what_is_missing(self):
+    def test_a_config_with_comments_is_never_rewritten_by_the_cleanup(self):
+        machine = self.machine(["opencode"])
+        config = machine.home / ".config" / "opencode" / "opencode.jsonc"
+        config.parent.mkdir(parents=True)
+        text = '{\n  // mine\n  "plugins": ["/x/integrations/opencode-cache"]\n}\n'
+        config.write_text(text, encoding="utf-8")
+        done = machine.run("--write", "--cleanup-plugins")
+        self.assertIn("manual opencode-cleanup", done.stdout)
+        self.assertIn('"/x/integrations/opencode-cache"', done.stdout)
+        self.assertEqual(text, config.read_text(encoding="utf-8"))
+
+    def test_the_cleanup_uninstalls_only_the_retired_claude_plugins_that_are_installed(self):
         machine = self.machine(["claude"])
         machine.fake("claude")
-        done = machine.run("--write")
-        # the stand-in installs nothing, so the re-check after the write still finds it pending
-        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        plugins = machine.home / ".claude" / "plugins"
+        plugins.mkdir(parents=True)
+        installed = plugins / "installed_plugins.json"
+        installed.write_text(json.dumps({"plugins": {
+            "quenching-hud@quenching": [{}], "quenching-cache@quenching": [{}], "other@elsewhere": [{}]}}),
+            encoding="utf-8")
+        check = machine.run("--check", "--cleanup-plugins")
+        self.assertIn("todo   claude-cleanup", check.stdout)
+        self.assertFalse(machine.calls.exists(), "--check must not run `claude`")
+        machine.run("--write", "--cleanup-plugins")
         calls = machine.calls.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(["claude plugin marketplace add holetz/quenching",
-                          "claude plugin install quenching-hud@quenching --scope user",
-                          "claude plugin install quenching-cache@quenching --scope user"], calls)
-        plugins = machine.home / ".claude" / "plugins"
-        plugins.mkdir(parents=True)
-        (plugins / "known_marketplaces.json").write_text('{"quenching": {}}', encoding="utf-8")
-        (plugins / "installed_plugins.json").write_text(json.dumps({"plugins": {
-            "quenching-hud@quenching": [{}], "quenching-cache@quenching": [{}]}}), encoding="utf-8")
-        again = machine.run("--check")
-        self.assertEqual(0, again.returncode, again.stdout)
-        self.assertEqual(3, len(machine.calls.read_text(encoding="utf-8").splitlines()))
-
-    def test_claude_files_are_backed_up_before_the_cli_changes_them(self):
-        machine = self.machine(["claude"])
-        machine.fake("claude")
-        plugins = machine.home / ".claude" / "plugins"
-        plugins.mkdir(parents=True)
-        (plugins / "installed_plugins.json").write_text('{"plugins": {}}', encoding="utf-8")
-        machine.run("--write")
+        self.assertEqual(["claude plugin uninstall quenching-hud@quenching --scope user",
+                          "claude plugin uninstall quenching-cache@quenching --scope user"], calls)
         saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*installed_plugins.json"))
         self.assertEqual(1, len(saved))
+
+    def test_nothing_retired_means_no_cleanup_item_and_no_hint(self):
+        machine = self.machine(["claude", "opencode"])
+        done = machine.run("--check", "--cleanup-plugins")
+        self.assertNotIn("cleanup", done.stdout)
+        self.assertNotIn("--cleanup-plugins", machine.run("--check").stdout)
 
     def test_vscode_items_only_when_declared(self):
         machine = self.machine(["claude"])
@@ -265,59 +295,13 @@ class TheBootstrapScript(unittest.TestCase):
                          [c for c in calls if "--install-extension" in c])
 
 
-@unittest.skipUnless(sys.platform.startswith("linux"), "the AppImage offer is the Linux half")
-class TheDesktopOffer(unittest.TestCase):
-    APPIMAGE = "quenching_8.1.0_amd64.AppImage"
-
-    def machine(self):
+class TheDesktopAppIsGone(unittest.TestCase):
+    def test_the_check_no_longer_offers_the_desktop_app(self):
         machine = Machine([], version="8.1.0")
         self.addCleanup(machine.close)
-        return machine
-
-    def target(self, machine):
-        return machine.home / ".local" / "bin" / "quenching.AppImage"
-
-    def test_without_the_flag_it_is_only_a_hint(self):
-        machine = self.machine()
         done = machine.run("--check")
-        self.assertEqual(1, done.returncode)
-        self.assertIn("rerun with --desktop", done.stdout)
+        self.assertNotIn("--desktop", done.stdout)
         self.assertNotIn("desktop-app", done.stdout)
-
-    def test_the_check_names_the_version_installer_and_writes_nothing(self):
-        machine = self.machine()
-        before = machine.tree()
-        done = machine.run("--check", "--desktop")
-        self.assertIn(f"todo   desktop-app: download {self.APPIMAGE} from the 8.1.0 release", done.stdout)
-        self.assertNotIn("rerun with --desktop", done.stdout)
-        self.assertEqual(before, machine.tree())
-
-    def test_write_installs_the_checked_appimage_once(self):
-        machine = self.machine()
-        machine.release("8.1.0", {self.APPIMAGE: b"appimage bytes"})
-        first = machine.run("--write", "--desktop")
-        self.assertEqual(0, first.returncode, first.stdout + first.stderr)
-        target = self.target(machine)
-        self.assertEqual(b"appimage bytes", target.read_bytes())
-        self.assertTrue(target.stat().st_mode & stat.S_IXUSR)
-        second = machine.run("--write", "--desktop")
-        self.assertIn("ok     desktop-app", second.stdout)
-        self.assertIn("nothing to write", second.stdout)
-
-    def test_a_sha256_mismatch_installs_nothing(self):
-        machine = self.machine()
-        machine.release("8.1.0", {self.APPIMAGE: b"tampered"}, sums={self.APPIMAGE: "0" * 64})
-        done = machine.run("--write", "--desktop")
-        self.assertEqual(2, done.returncode)
-        self.assertIn("does not match its SHA-256", done.stderr)
-        self.assertFalse(self.target(machine).exists())
-
-    def test_a_release_without_the_installer_is_a_failure_not_a_guess(self):
-        machine = self.machine()
-        machine.release("8.1.0", {"quenching_8.1.0_amd64.deb": b"deb"})
-        done = machine.run("--write", "--desktop")
-        self.assertEqual(2, done.returncode)
-        self.assertIn(f"lists no {self.APPIMAGE}", done.stderr)
 
 
 class ThePythonItem(unittest.TestCase):
@@ -431,6 +415,97 @@ class ThePythonItem(unittest.TestCase):
             self.assertEqual([], item.get("writes") or [])
             self.assertIn("`py -3` does not run here", item["detail"])
             self.assertIn("does not read QUENCHING_PYTHON", item["detail"])
+
+
+@unittest.skipUnless(POSIX, "the `#!/bin/sh` stand-ins")
+class TheAccessItems(unittest.TestCase):
+    """The slot and store grants name this machine's checkout, so the bootstrap writes them into
+    the user's Claude Code settings and global OpenCode config, never into a versioned file."""
+
+    def machine(self, harnesses):
+        machine = Machine(harnesses)
+        self.addCleanup(machine.close)
+        subprocess.run(["git", "init", "-q", str(machine.repo)], check=True, capture_output=True)
+        primary = os.path.realpath(machine.repo).replace(os.sep, "/")
+        self.patterns = [f"{primary}-slot-*", f"{primary}.*"]
+        self.rules = [f"{tool}(//{pattern.lstrip('/')}/**)" for pattern in self.patterns
+                      for tool in ("Read", "Edit", "Write")]
+        return machine
+
+    def test_claude_rules_land_in_the_user_settings_and_a_second_run_writes_nothing(self):
+        machine = self.machine(["claude"])
+        settings = machine.home / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"permissions": {"allow": ["Bash(mine:*)"]}}), encoding="utf-8")
+        self.assertIn("todo   claude-access", machine.run("--check").stdout)
+        done = machine.run("--write")
+        self.assertIn("done   claude-access", done.stdout, done.stdout + done.stderr)
+        self.assertEqual(["Bash(mine:*)", *self.rules],
+                         json.loads(settings.read_text(encoding="utf-8"))["permissions"]["allow"])
+        self.assertTrue(list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*settings.json")))
+        again = machine.run("--check")
+        self.assertIn("ok     claude-access", again.stdout)
+        self.assertFalse((machine.repo / ".claude").exists())
+
+    def test_a_v2_global_opencode_config_gets_rules_in_its_list(self):
+        machine = self.machine(["opencode"])
+        config = machine.home / ".config" / "opencode" / "opencode.json"
+        config.parent.mkdir(parents=True)
+        mine = {"action": "*", "resource": "*", "effect": "ask"}
+        config.write_text(json.dumps({"permissions": [mine]}), encoding="utf-8")
+        done = machine.run("--write")
+        self.assertIn("done   opencode-access", done.stdout, done.stdout + done.stderr)
+        rules = json.loads(config.read_text(encoding="utf-8"))["permissions"]
+        self.assertEqual([mine, *({"action": "external_directory", "resource": p, "effect": "allow"}
+                                  for p in self.patterns)], rules)
+        self.assertIn("ok     opencode-access", machine.run("--check").stdout)
+
+    def test_no_global_opencode_config_gets_the_v1_object(self):
+        machine = self.machine(["opencode"])
+        done = machine.run("--write")
+        self.assertIn("done   opencode-access", done.stdout, done.stdout + done.stderr)
+        config = machine.home / ".config" / "opencode" / "opencode.json"
+        document = json.loads(config.read_text(encoding="utf-8"))
+        self.assertEqual({p: "allow" for p in self.patterns},
+                         document["permission"]["external_directory"])
+
+    def test_a_config_with_comments_is_manual_and_untouched(self):
+        machine = self.machine(["opencode", "claude"])
+        config = machine.home / ".config" / "opencode" / "opencode.jsonc"
+        settings = machine.home / ".claude" / "settings.json"
+        for path in (config, settings):
+            path.parent.mkdir(parents=True)
+            path.write_text('{\n  // mine\n  "theme": "dark"\n}\n', encoding="utf-8")
+        done = machine.run("--write")
+        for item in ("opencode-access", "claude-access"):
+            self.assertIn(f"manual {item}", done.stdout)
+        self.assertIn('"external_directory"', done.stdout)
+        for path in (config, settings):
+            self.assertEqual('{\n  // mine\n  "theme": "dark"\n}\n', path.read_text(encoding="utf-8"))
+
+    def test_outside_git_there_is_nothing_to_grant(self):
+        machine = Machine(["claude", "opencode"])
+        self.addCleanup(machine.close)
+        done = machine.run("--check")
+        self.assertIn("n/a    claude-access", done.stdout)
+        self.assertIn("n/a    opencode-access", done.stdout)
+
+
+class TheFamilyCopy(unittest.TestCase):
+    """The script runs alone, so it carries its own copy of the family derivation."""
+
+    def test_the_copy_matches_the_access_module(self):
+        from quenching.common import access
+        namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}
+        text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
+        exec(compile(text, str(TEMPLATE), "exec"), namespace)
+        for primary, home in (("/home/u/src/proj", "/home/u"), ("/srv/proj", "/home/u"),
+                              ("/home/u/proj", "/home/u/")):
+            with self.subTest(primary=primary, home=home):
+                self.assertEqual(access.patterns(primary, home),
+                                 namespace["family_patterns"](primary, home))
+                self.assertEqual(access.family_rules(primary, home),
+                                 namespace["family_rules"](primary, home))
 
 
 class ThePathHelper(unittest.TestCase):

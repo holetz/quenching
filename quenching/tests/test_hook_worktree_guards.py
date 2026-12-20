@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import socket
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,119 @@ class ThePrimaryGuard(Linked):
         self.assertEqual({}, self.edit(self.tree / "a.txt"))
 
 
+class ASessionThatHoldsASlot(Linked):
+    """The session that starts in the primary and holds a slot (its id is in a slot lock) is denied
+    the primary; a session with no slot edits it as before."""
+
+    def lock(self, session, host=None):
+        host = host or socket.gethostname()
+        git("worktree", "lock", "--reason", f"quenching: 2425 · {session} · {host} · 2026-12-12T00:00:00Z",
+            str(self.tree), cwd=self.primary)
+
+    def edit(self, path, session, cwd=None):
+        event = {"tool_name": "Edit", "cwd": str(cwd or self.primary), "tool_input": {
+            "file_path": str(path), "old_string": "a", "new_string": "b"}}
+        if session is not None:
+            event["session_id"] = session
+        return run("guard-edits", event)
+
+    def test_the_holder_is_denied_the_primary_with_no_marker_and_passes_inside_the_slot(self):
+        self.lock("ses_holder")
+        out = self.edit(self.primary / "a.txt", "ses_holder")
+        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+        self.assertIn("primary checkout", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertNotIn(str(self.base), out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertEqual({}, self.edit(self.tree / "a.txt", "ses_holder"))
+
+    def test_a_session_with_no_slot_or_another_one_still_edits_the_primary(self):
+        self.lock("ses_holder")
+        self.assertEqual({}, self.edit(self.primary / "a.txt", "ses_other"))
+        self.assertEqual({}, self.edit(self.primary / "a.txt", None))
+        self.assertEqual({}, self.edit(self.primary / "a.txt", "-"))
+
+    def test_without_any_lock_nothing_changes(self):
+        self.assertEqual({}, self.edit(self.primary / "a.txt", "ses_holder"))
+
+    def test_a_lock_of_another_host_names_no_session_of_this_one(self):
+        self.lock("ses_holder", host="elsewhere")
+        self.assertEqual({}, self.edit(self.primary / "a.txt", "ses_holder"))
+
+
+class ThePrimaryWorkArea(Linked):
+    """The one folder of the primary a worktree session may write: the work area `cq git workarea`
+    returns, by its real path. Any other path of the primary, a `..` out of it, a link out of it
+    and a checkout nested in it stay denied, for the marked worktree and for the slot holder."""
+
+    def setUp(self):
+        super().setUp()
+        run("adopt-worktree", {"cwd": str(self.tree)})
+
+    def write(self, path, cwd=None, session=None):
+        event = {"tool_name": "Write", "cwd": str(cwd or self.tree), "tool_input": {
+            "file_path": str(path), "content": "x"}}
+        if session is not None:
+            event["session_id"] = session
+        return run("guard-edits", event)
+
+    def denied(self, out):
+        return out.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+
+    def declare(self, area):
+        (self.primary / ".agents").mkdir(exist_ok=True)
+        (self.primary / ".agents" / "quenching.json").write_text(
+            json.dumps({"shared": {"workArea": area}}), encoding="utf-8")
+
+    def test_the_legacy_area_passes_and_the_rest_of_the_primary_is_denied(self):
+        self.assertFalse(self.denied(self.write(self.primary / ".quenching" / "handoff" / "h.md")))
+        self.assertTrue(self.denied(self.write(self.primary / "a.txt")))
+        self.assertTrue(self.denied(self.write(self.primary / ".quenching" / ".." / "a.txt")))
+        self.assertIn("work area", self.write(self.primary / "a.txt")["hookSpecificOutput"]
+                      ["permissionDecisionReason"])
+
+    def test_a_declared_area_passes_and_the_legacy_one_no_longer_does(self):
+        self.declare(".tmp")
+        self.assertFalse(self.denied(self.write(self.primary / ".tmp" / "handoffs" / "h.md")))
+        self.assertTrue(self.denied(self.write(self.primary / ".quenching" / "h.md")))
+
+    def test_a_declared_area_linked_to_the_shared_store_passes(self):
+        store = self.base / "store"
+        store.mkdir()
+        self.declare(".tmp")
+        try:
+            (self.primary / ".tmp").symlink_to(store, target_is_directory=True)
+        except OSError:
+            self.skipTest("this system creates no symbolic link")
+        self.assertFalse(self.denied(self.write(self.primary / ".tmp" / "handoffs" / "h.md")))
+
+    def test_an_invalid_declaration_falls_back_to_the_legacy_area(self):
+        self.declare("../outside")
+        self.assertTrue(self.denied(self.write(self.primary / "a.txt")))
+        self.assertFalse(self.denied(self.write(self.primary / ".quenching" / "x")))
+
+    def test_a_link_inside_the_area_that_leaves_it_is_denied(self):
+        area = self.primary / ".quenching"
+        area.mkdir()
+        try:
+            (area / "out").symlink_to(self.primary, target_is_directory=True)
+        except OSError:
+            self.skipTest("this system creates no symbolic link")
+        self.assertTrue(self.denied(self.write(area / "out" / "a.txt")))
+
+    def test_a_checkout_nested_in_the_area_is_not_part_of_it(self):
+        nested = self.primary / ".quenching" / "wt"
+        nested.mkdir(parents=True)
+        (nested / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+        self.assertTrue(self.denied(self.write(nested / "a.txt")))
+
+    def test_the_slot_holder_writes_the_area_and_is_denied_the_rest(self):
+        git("worktree", "lock", "--reason",
+            f"quenching: 2538 · ses_holder · {socket.gethostname()} · 2026-12-18T00:00:00Z",
+            str(self.tree), cwd=self.primary)
+        held = {"cwd": self.primary, "session": "ses_holder"}
+        self.assertFalse(self.denied(self.write(self.primary / ".quenching" / "h.md", **held)))
+        self.assertTrue(self.denied(self.write(self.primary / "a.txt", **held)))
+
+
 SPAWNLESS = """
 import os, runpy, subprocess, sys
 
@@ -104,6 +218,13 @@ class TheNoMatchPathSpawnsNothing(Linked):
         run("adopt-worktree", {"cwd": str(self.tree)})
         out = self.spawnless(self.tree, self.primary / "a.txt")
         self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+
+    def test_the_work_area_path_spawns_nothing_either(self):
+        run("adopt-worktree", {"cwd": str(self.tree)})
+        (self.primary / ".agents").mkdir()
+        (self.primary / ".agents" / "quenching.json").write_text(
+            json.dumps({"shared": {"workArea": ".tmp"}}), encoding="utf-8")
+        self.assertEqual({}, self.spawnless(self.tree, self.primary / ".tmp" / "h.md"))
 
 
 class TheInactiveHooksWarning(unittest.TestCase):

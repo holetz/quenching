@@ -142,6 +142,13 @@ class Validation(unittest.TestCase):
         self.assertEqual((True, None), validate("shared.git.protectBranches", True))
         self.assertIsNotNone(validate("shared.git.protectBranches", "yes")[1])
 
+    def test_the_test_required_key_is_an_opt_in_project_object(self):
+        entry = REGISTRY["shared.git.testRequired"]
+        self.assertEqual(("object", "project", None, False),
+                         (entry["type"], entry["scope"], entry["default"], entry["editable"]))
+        self.assertEqual([], unknown_leaves({"shared": {"git": {"testRequired": {
+            "code": ["src/**"], "tests": ["tests/**"], "mode": "block"}}}}))
+
     def test_the_auto_compact_keys(self):
         self.assertEqual(("integer", "machine", 0),
                          tuple(REGISTRY["shared.cache.autoCompactMinutes"][k] for k in ("type", "scope", "default")))

@@ -18,10 +18,6 @@
     "subagent_depth": 4
   },
   "permission": {
-    "external_directory": {
-      "~/Projetos/quenching-slot-*": "allow",
-      "~/Projetos/quenching.*": "allow"
-    },
     "bash": {
       ".agents/quenching/bin/cq": "allow",
       ".agents/quenching/bin/cq *": "allow",

@@ -1,130 +1,117 @@
-"""Contract for the autopilot conductor: the dirty base it decides at step 1, the decisions it
-persists in the epic's `## Design` before the launch that depends on them, and the resume it
-chooses instead of a cold relaunch."""
+"""Structure of the autopilot conductor: the dirty base of step 1, the `## Design` write of step 4,
+the resume channel of the invariants and the brief of step 5.
+
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. What this
+file keeps is the step order and Done-when markers, the published calls (`git status --short`,
+the `## Design` read and write, `session_cache`, `SendMessage`), the cited section of
+`context-discipline.md`, the grant of the resume channel and the record fields a later round reads
+(`dirty:`, `resumes:`, `launches`). The behavior once pinned as sentences moves to evals (spec 2618
+task 1.5): telling the human's dirty paths from the run's; the two authorized answers and the stop
+before the first launch; appending to `## Design` instead of rewriting it; writing every delegated
+decision before the launch it governs; resuming an answered `needs-human:` in the same agent inside
+the measured window, with the cold-relaunch exceptions; a resume not counting as a launch; and the
+brief opening with its fixed text and closing with its variables.
+"""
+from __future__ import annotations
 
 import re
-from pathlib import Path
 import unittest
+from pathlib import Path
+
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
+from _surface import (
+    assert_contract,
+    assert_done_when,
+    assert_step_order,
+    assert_step_title,
+    assert_tool_call,
+    heading_titles,
+    workflow_steps,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 AUTOPILOT = ROOT / "quenching/skills/quenching-specs/references/autopilot.md"
+CONTEXT_DISCIPLINE = ROOT / "docs/standards/automation/context-discipline.md"
+TEXT = AUTOPILOT.read_text(encoding="utf-8")
+STEPS = workflow_steps(AUTOPILOT)
+CACHE_SECTION = "The prompt cache is a per-harness measurement"
+ROUND_READER = "the next round's step 1, resuming from the round record"
 
 
-def text() -> str:
-    return re.sub(r"\s+", " ", AUTOPILOT.read_text(encoding="utf-8"))
+def invariants() -> str:
+    """The `## Invariants` section of the autopilot body."""
+    return TEXT.split("## Invariants", 1)[1].split("\n## ", 1)[0]
 
 
-def step(number: int) -> str:
-    """One `### N.` block, so an assertion cannot pass on another step's prose."""
-    body = text()
-    start = body.index(f"### {number}. ")
-    following = body.find(f"### {number + 1}. ", start)
-    return body[start:] if following == -1 else body[start:following]
+def frontmatter_list(key: str) -> list[str]:
+    head = TEXT.split("---")[1]
+    line = next(x for x in head.splitlines() if x.startswith(f"{key}:"))
+    return [x.strip() for x in re.split(r",(?![^(]*\))", line.split(":", 1)[1]) if x.strip()]
+
+
+class WorkflowShape(unittest.TestCase):
+    def test_the_eight_steps_are_in_order_with_their_markers(self):
+        assert_step_order(self, AUTOPILOT, 1, 2, 3, 4, 5, 6, 7, 8)
+        assert_done_when(self, AUTOPILOT, 1, 2, 3, 4, 5, 6, 7, 8)
+        assert_step_title(self, AUTOPILOT, 1, "Health")
+        assert_step_title(self, AUTOPILOT, 4, "Composition")
+        assert_step_title(self, AUTOPILOT, 5, "Orchestrate")
 
 
 class DirtyBaseDecision(unittest.TestCase):
-    """The base checkout's dirt is decided at step 1 — the round that discovered it at the
-    first worktree cut spent a whole runner to learn it."""
-
-    def test_step_1_decides_the_dirty_base_before_the_first_cut(self):
-        body = step(1)
-        self.assertIn("A dirty checkout is decided HERE, never discovered at the first worktree "
-                      "cut", body)
-        self.assertIn("it is the human's work, an upgrade or a fix in progress", body)
-        self.assertIn("a path that appeared after the round opened is this run's", body)
-
-    def test_the_two_authorized_answers_and_the_stop(self):
-        body = step(1)
-        self.assertIn("when a new spec is permitted, the fix spec above absorbs it", body)
-        self.assertIn("every worktree of the round is cut from `origin/<base>`, which never "
-                      "carries the base's uncommitted files", body)
-        self.assertIn("the worktree cut proceeds on that authorization with the base still dirty",
-                      body)
-        self.assertIn("With neither answer the round stops before its first launch", body)
-        self.assertIn("`dirty: <n> path(s) — <fix spec|cut from origin/<base>>`", body)
+    def test_step_1_reads_the_checkout_and_records_the_answer(self):
+        body = STEPS[1]["body"]
+        self.assertIn("`git status --short`", body)
+        self.assertIn("origin/<base>", body)
+        # Contract: a resumed round reads the `dirty:` line to tell the human's paths from its own.
+        assert_contract(self, body, "`dirty: <n> path(s)", reader=ROUND_READER)
+        # The stop marker of a round that cannot decide.
+        self.assertIn("`STATE: blocked`", body)
 
 
 class DecisionsPersistedInTheDesign(unittest.TestCase):
-    """A decision that lives only in a brief dies with the relaunch: it is written in the
-    epic's `## Design`, dated, before the launch that depends on it."""
+    def test_step_4_reads_the_design_before_it_writes_it(self):
+        body = STEPS[4]["body"]
+        read = assert_tool_call(self, body, "specs_read", verb="section", contains=('"Design"',))
+        write = assert_tool_call(self, body, "specs_write", verb="section_write",
+                                 contains=('heading="Design"',))
+        self.assertLess(body.index(read), body.index(write), "the read must precede the write")
 
-    def test_step_4_appends_to_the_design_and_never_rewrites_it(self):
-        body = step(4)
-        self.assertIn("a READ, AN APPEND AND ONE WRITE", body)
-        self.assertIn("`specs_write(verb=\"section_write\")` REPLACES the section", body)
-
-    def test_every_delegated_decision_is_written_before_the_launch_it_governs(self):
-        body = step(4)
-        self.assertIn("every decision this session took as the delegated owner", body)
-        self.assertIn("written BEFORE the launch that depends on it", body)
-        self.assertIn("A decision that lives only in a brief is lost at the next relaunch", body)
-        self.assertIn("the briefs of steps 5 and 6 name the composite and the bullet instead of "
-                      "restating it", body)
+    def test_the_design_is_written_before_the_launch_of_step_5(self):
+        # The decisions land in step 4, which runs before step 5 launches anything.
+        assert_step_order(self, AUTOPILOT, 4, 5)
+        assert_done_when(self, AUTOPILOT, 4)
 
 
 class ResumeInsteadOfRelaunch(unittest.TestCase):
-    """A `needs-human` decided in minutes goes back to the SAME agent with
-    `SendMessage({to: <agentId>})`; the cold launch is the exception, named one by one, and a
-    resume never counts as a launch."""
+    def test_the_resume_channel_is_a_granted_call(self):
+        self.assertIn("SendMessage({to: <agentId>})", invariants())
+        self.assertIn("SendMessage", frontmatter_list("allowed-tools"))
+        self.assertIn("SendMessage", STEPS[5]["body"])
 
-    @classmethod
-    def setUpClass(cls):
-        cls.body = text()
+    def test_the_window_is_read_from_the_cache_verb_and_the_cited_section(self):
+        body = invariants()
+        assert_tool_call(self, body, "components_read", verb="session_cache")
+        self.assertIn(f"§{CACHE_SECTION}", body)
+        self.assertIn(CACHE_SECTION, heading_titles(CONTEXT_DISCIPLINE.read_text(encoding="utf-8")))
 
-    def test_the_answered_needs_human_is_resumed_in_place(self):
-        self.assertIn("A `needs-human:` already answered is RESUMED, not relaunched", self.body)
-        self.assertIn("write the answer as a dated bullet in the epic's `## Design`", self.body)
-        self.assertIn("`SendMessage({to: <agentId>})`", self.body)
-
-    def test_the_window_is_measured_never_assumed(self):
-        self.assertIn("The window is not a constant", self.body)
-        self.assertIn("`components_read(verb=\"session_cache\")`", self.body)
-        self.assertIn("§The prompt cache is a per-harness measurement", self.body)
-
-    def test_a_cold_relaunch_is_the_named_exception(self):
-        for exception in ("for `budget:`", "no `SendMessage` in your grants",
-                          "for an `agentId` lost",
-                          "for a decision taken outside the measured window",
-                          "for a decision that repeats one already in the epic's `## Design`"):
-            self.assertIn(exception, self.body)
-
-    def test_a_resume_is_not_a_launch(self):
-        self.assertIn("A resume is not a launch", self.body)
-        self.assertIn("it counts in `resumes:` of the round block and never in `launches`",
-                      self.body)
-
-    def test_step_5_hands_the_blocked_worker_to_the_same_agent(self):
-        body = step(5)
-        self.assertIn("takes the resume rule of the invariants", body)
-        self.assertIn("it goes back to the same agent by `SendMessage`", body)
+    def test_the_round_record_counts_resumes_apart_from_launches(self):
+        body = invariants()
+        for field in ("`launches`", "`resumes`", "`resumes:`"):
+            assert_contract(self, body, field, reader=ROUND_READER)
 
 
 class BriefWithAStablePrefix(unittest.TestCase):
-    """The fixed text opens the brief and the variables close it, so two prompts of the same
-    type share a cacheable prefix. The gain between distinct agents is assumed, not measured
-    here, and the body says so."""
+    def test_step_5_cites_the_cache_measurement(self):
+        body = STEPS[5]["body"]
+        assert_tool_call(self, body, "components_read", verb="session_cache")
+        self.assertIn(CACHE_SECTION.split(" is ")[0], body)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.body = step(5)
-
-    def test_the_fixed_text_opens_and_the_variables_close(self):
-        self.assertIn("it OPENS with the fixed text every prompt of that type shares", self.body)
-        self.assertIn("and CLOSES with the variables: the spec id, the worktree, the epic id and "
-                      "the decision it carries", self.body)
-        self.assertLess(self.body.index("it OPENS with the fixed text"),
-                        self.body.index("and CLOSES with the variables"))
-
-    def test_the_assumption_is_declared_and_names_its_measurement(self):
-        self.assertIn("the gain BETWEEN distinct agents is ASSUMED, not measured in this "
-                      "repository", self.body)
-        self.assertIn("generations inside one agent", self.body)
-        self.assertIn("`components_read(verb=\"session_cache\")` is the measurement that would confirm or "
-                      "refute it", self.body)
-
-    def test_the_orchestrator_brief_is_ordered_the_same_way(self):
-        self.assertIn("its brief ordered the same way", self.body)
-        self.assertIn("the epic id, the base branch, the deadline and the decision last", self.body)
+    def test_the_orchestrator_brief_carries_its_ceiling(self):
+        # Contract: the spec-orchestrator reads `maxWorkers=` from its prompt (its step 1).
+        assert_contract(self, STEPS[5]["body"], "`maxWorkers=<n>`",
+                        reader="spec-orchestrator, protocol step 1")
 
 
 if __name__ == "__main__":

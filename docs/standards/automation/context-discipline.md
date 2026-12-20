@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Context discipline — open less, run for less time, and emit fewer turns
-description: The two halves of a run's integral `tokens × turns remaining` and the three ways to cut it — open less (the declared files rather than the folder, the cited sections rather than the file, N sections in ONE call, the block rather than the section where a section has blocks, and the rules/rationale marker convention), run for less time (the section boundary as a legitimate stopping point, with measured role budgets checked only at existing boundaries), and emit fewer turns per unit of work (the batching contract, and the ban on a turn that exists only to announce the next tool call); plus the two things measured and refused, segmenting the bundle into more files and deleting rationale to compact it
+description: The two halves of a run's integral `tokens × turns remaining` and the three ways to cut it — open less (the declared files rather than the folder, the cited sections rather than the file, N sections in ONE call, the block rather than the section where a section has blocks, and the rules/rationale marker convention), run for less time (the section boundary as a legitimate stopping point, with measured role budgets checked only at existing boundaries), and emit fewer turns per unit of work (the batching contract, and the ban on a turn that exists only to announce the next tool call); plus where rationale lives (under docs/, never in the installed surface) and the segmentation into more files, measured and refused
 resource: quenching/skills/**, quenching/references/**, quenching/assets/bin/quenching/components/**, quenching/assets/bin/quenching/specs/**, quenching/agents/**, scripts/measure_context_distribution.py
 tags: [automation, context, reading, cost, commands, references]
-timestamp: 2026-12-12
+timestamp: 2026-12-17
 audience: both
 authority: background
-source: read-by-section-not-by-file, narrow-the-execute-preamble, extensible-surface-and-budget-retirement, 2026-08-06, 2026-08-04, scope-the-handoff-rewrite; specs 1629 (2026-10-13), 1631, 1633 (2026-10-14), 1754 (2026-10-16), 1632, 1875 (2026-10-17); cross-harness cache measurement (2026-11-02); spec 2163 (2026-11-03), 2175 (2026-11-04), 461 (2026-11-25), 2421 (2026-12-12); lineage in ADR 0004
+source: read-by-section-not-by-file, narrow-the-execute-preamble, extensible-surface-and-budget-retirement, 2026-08-06, 2026-08-04, scope-the-handoff-rewrite; specs 1629 (2026-10-13), 1631, 1633 (2026-10-14), 1754 (2026-10-16), 1632, 1875 (2026-10-17); cross-harness cache measurement (2026-11-02); spec 2163 (2026-11-03), 2175 (2026-11-04), 461 (2026-11-25), 2421 (2026-12-12), 2588 (2026-12-17); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -153,6 +153,31 @@ The alternative of a dedicated `cq specs handoff` verb was rejected for the reas
 it returns step 4 to two calls, trading tokens for a turn, which is the trade this whole section is
 about.
 
+### A flow's ceiling is held by where a section loads
+
+<!-- rules -->
+
+`cq components bench` measures each specs-flow stage as the router, the flow index, the stage's
+step file and every `§` section that step cites, and a flow's ceiling is its dearest stage. A
+section used only by a rare branch (a regression test's RED proof, the sub-agent evidence rules)
+costs every stage that cites it, so **the ceiling is held by loading a conditional section at the
+step that fires it**, never by cutting a rule or by raising the limit.
+
+- **Relocate the load, not the text.** Move the conditional section to its own heading and cite it
+  from the sub-step that needs it; leave a one-line pointer where it used to be so older
+  citations still resolve. A citation placed in a step body is charged to every sub-step of that
+  step, so it goes in the sub-step file that runs it.
+- **Raising a `DEFAULT_BUDGET` limit is a ruler change**, decided by a human with the measurement
+  beside it, never the first recourse and never taken to fit one rule. Specs 2356 and 2363 cut
+  rules to fit and spec 2381 had to restore one; spec 2386 moved loads and brought the execute
+  peak from 15012 to 14476 and the develop peak from 14891 to 13587 tokens, reproduced by
+  `cq components bench --json` (`superficie.flows.<flow>.tokens`).
+- **The `direcionamento` layer carries its own budget.** Measured after the 2588 sweep on
+  2026-12-20 (2603): 1,075,489 characters and 862 prohibitions across 163 files of
+  `quenching/skills/`, `quenching/references/` and `quenching/agents/`. It is a non-regression
+  ruler like the others: a total above it is a finding, and raising it is a visible edit to
+  `DEFAULT_BUDGET` with the reason.
+
 ## The rules/rationale marker convention
 
 <!-- rules -->
@@ -169,8 +194,11 @@ The measurement, what was reverted, the v1 that failed.
 - **A marker, never a heuristic.** A model deciding per read which sentences bind is
   non-deterministic and its failure is *silent* — a dropped binding sentence appears nowhere. The
   marker is written once, by whoever wrote the rule.
-- **Compaction is relocation, never deletion.** The rationale stays on disk, in full, and stays
-  contract. Only its position moves.
+- **The marker belongs to `docs/`.** A standard keeps its rationale below the marker. The installed
+  surface (`quenching/skills/`, `quenching/references/`, `quenching/agents/`) carries the rule and at
+  most one clause of reason; its measurements, dates and incidents move to the standard or ADR that
+  owns the subject, and git keeps the rest. A `<!-- rationale -->` block still in a reference leaves
+  when its front is swept.
 - **No marker → the whole section, and the caller is told.** `--rules-only` degrades to today's
   behaviour, never to emptiness, and reports the absence. A convention applied in five files must
   not turn the others into silence.
@@ -243,15 +271,23 @@ boundary, and a build offers to stop there.
   `resolvedBy`, and a harness whose store answers nothing is named in the refusal, never read as
   zero. **The
   conductor budget of the `spec-orchestrator` is enforced by code between waves:** it measures itself
-  with `cq components session context --self orchestrator-<id> --json` before admitting each wave
+  with `components_read(verb="session_context", self_marker="orchestrator-<id>", transcript=<session id>)`
+  (or `cq components session context --self orchestrator-<id> --json`) before admitting each wave
   and, over budget (exit 1), lets the workers in flight finish (a stop is never mid-wave) and
   returns `STATE: continue` with `NOTE: budget: <peak>/<budget> before wave <N>` for each spec not
   yet launched; the autopilot relaunches it in a fresh context, counted in `launches` and only
   while a spec more is `done` or `merged`, else `needs-human`. The budget of the top-level
   conductor (the autopilot in the main session) is still not enforced by code.
+- **The marker finds the caller by shell or by MCP, and only as an argument of the call.**
+  `session context` and `session cost` pick the transcript whose newest call carries the marker: the
+  `--self` of a `Bash` command, or the `self_marker` field of the `quenching` MCP call with that same
+  verb, compared by equality (`find_self`, `session/commands/context.py`). A marker quoted in prose,
+  in another tool or under another verb never counts. A refusal (`se-self-not-found`,
+  `se-self-ambiguous`) carries `cli`, the shell line that repeats the call and records the marker;
+  a marker with an apostrophe gets no `cli`, only the advice to use one without it.
 - **The tree-token ceiling is opt-in.** `/quenching-specs autopilot --max-tree-tokens <n>`
   has no default value; without it nothing is read. With it, before each launch the conductor
-  reads `cq components session cost --json` (its default is the most recent session for this cwd, the conductor's own) and compares, per model and
+  reads `cq components session cost <session id> --json` (the conductor's own id, read from the shell; [session-evidence.md](session-evidence.md) §Which session is read when nobody names one) and compares, per model and
   never summed across tiers, `input + cacheRead + cacheWrite + output` of that model's `byModel`
   row with `<n>`; a model at the ceiling, or whose total plus the largest measured total of one
   agent of that model reaches it, admits no launch, and the round record is written `open` with
@@ -481,9 +517,9 @@ Neither of these is an available move here, and both come back looking obvious:
   `references/**` to their 315 sections would cost **265 new frontmatters × 1,424 chars ≈
   371k chars (~93k tokens)**, ~76% growth over the current 488k, in pure header — and it does not
   address the cause, since N sections remain N reads, which is N turns.
-- **Do not delete rationale to compact a document.** It is the one asset a model cannot
-  reconstruct: the *why* of a rule is what stops the next session from "fixing" a deliberate
-  decision. Relocate it under a marker instead.
+- **Do not lose the rationale of a rule.** The *why* is what stops the next session from "fixing" a
+  deliberate decision. What leaves the installed surface is recorded under `docs/` first, per §The
+  rules/rationale marker convention.
 
 <!-- rationale -->
 

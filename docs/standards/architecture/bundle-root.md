@@ -77,10 +77,7 @@ questions the dotted roots could conflate — *where does the bundle live* (fixe
 
 A fixed root is not immutable — it has changed **twice**: it was `/.docs/` until
 `renomear-docs-para-knowledge` (2026-08-13) moved it to `/.knowledge/`, and it lost its dot on
-2026-08-29 to become `/docs/`. The second move was not a naming preference: a dot-prefixed
-directory cannot be a Zensical `docs_dir` — it builds zero pages and exits `0`, measured — so a
-dotted root could never be the documentation site's own source
-(`docs/external/tools/zensical-measured-behaviour.md`). **The only way this fixed root changes
+2026-08-29 to become `/docs/`. **The only way this fixed root changes
 between plugin releases** is the procedure in
 [root-migration.md](root-migration.md) — detected structurally, site by site, never gated on
 `okf_version`. Nothing else moves the root: not a config key (there is none to add), not a

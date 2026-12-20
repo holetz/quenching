@@ -2,12 +2,12 @@
 type: standard
 title: Security pillar
 description: A read-only pillar that reports workflow permissions, secret and ignore coverage, advisory dependency configuration and access ownership without owning a converged tree
-resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**, integrations/*/hooks/**, integrations/*/src/cq.ts
+resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/bin/quenching/common/remote.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**
 tags: [architecture, security, pillar, read-only, permissions]
-timestamp: 2026-11-29
+timestamp: 2026-12-17
 audience: both
 authority: current
-source: specs 1071, 2097, 2164, 2251, 2268; spec 211 — an integration never runs the repository's launcher
+source: specs 1071, 2097, 2164, 2251, 2268, 2586; spec 211 — an integration never runs the repository's launcher
 maintainer: quenching
 ---
 
@@ -99,8 +99,10 @@ guard):
 The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` only), which
 `leak.py` imports and the `guard-edits` hook loads by path, so a write is judged **at write time**:
 the hook denies an Edit or Write that introduces a generic match, naming the label and never the
-text, and lets through test and fixture paths (`EXEMPT_PATH`: `tests/`, `fixtures/`, `testdata/`).
-The exemption is the hook's only; `cq security leak --all` still scans every tracked file.
+text, and, under test and fixture paths (`EXEMPT_PATH`: `tests/`, `fixtures/`, `testdata/`), lets through
+only a match marked as an example (`fake`, `dummy`, `example`, `placeholder` in the value, or `leak-ok`
+on its line; the value stops at whitespace, quotes and `= , : ; ? & / @ ( ) [ ] { } < >`, so a mark on a
+neighbouring variable name, column or host does not count). The marks are the hook's only; `cq security leak --all` still scans every tracked file.
 
 The verb reads and never corrects: the hook refuses the commit, and a finding is fixed by removing
 the content, never by weakening a pattern or passing `--no-verify`. The repository publishes the two
@@ -160,7 +162,7 @@ Deriving the path patterns from the environment keeps the same property for user
 
 <!-- rules -->
 
-The plugin integrations (`integrations/claude-*`, `integrations/opencode-*`) call `cq` from hooks
+An integration under `integrations/` (today `integrations/opencode-guard`) that calls `cq` does it from hooks
 and mods that run in any folder the session opens. They never execute the open repository's own
 launcher (`.agents/quenching/bin/cq`) there: a hostile repository can plant that launcher and the
 deploy manifest beside it, so checking a hash protects nothing, and Claude Code runs the
@@ -170,11 +172,10 @@ An integration resolves `cq` from machine-owned places only, by fixed argv and n
 
 | Host | Resolution order |
 | --- | --- |
-| Claude Code (`claude-hud`, `claude-vitrine`, `claude-cache`) | `cq` on `PATH`, installed with `uv tool install` |
-| OpenCode (`opencode-vitrine`, `opencode-cache`, `opencode-quota`) | `QUENCHING_CQ`, the plugin's own checkout, then `PATH` |
+| OpenCode (`opencode-guard`) | runs no `cq`; it never points `core.hooksPath` at the open repository's githooks (they run its launcher), so those hooks run only when the clone itself declared `core.hooksPath` |
 
-With no reachable `cq` an integration says so (the HUD strip reads `spec <id> · cq fora do PATH`)
-instead of vanishing silently, and never falls back to the repository's launcher.
+With no reachable `cq` an integration says so instead of vanishing silently, and never falls back to
+the repository's launcher.
 
 <!-- rationale -->
 
@@ -209,6 +210,21 @@ artifacts; `leak` is read-only too, and the refusal it causes belongs to the hoo
 The status/audit body presents the route's structured results and names the owner of any action.
 It is not a dry-run mode of an align command, and it does not invent a security-specific
 convergence plan.
+
+## A remote's URL in a message
+
+A remote's URL may embed a credential (`https://user:token@host`). What `cq` prints, returns in
+`--json` or writes to a file passes through `without_credentials` (`quenching/common/remote.py`):
+the URL itself, the error text of `git`, `gh` and `az`, and an exception that names a command. Host,
+port, owner and repository stay, so the message still says which repository it is about.
+
+- The cleaning happens where the text is born: the runner that returns stderr, or the line that
+  names the remote. A new runner does the same. Never a filter over a whole output, which would
+  change spec text the portal shows and edits.
+- A command, a comparison and the choice of a provider read the real URL. A file that needs the URL
+  as a key keeps its SHA-256.
+- An SSH user with no password (`git@host`, `ssh://org@host`) is a login, not a credential, and stays.
+- A command body reads the URL from `git_read(verb="state")`, never from `git remote get-url`.
 
 ## Deliberate absences
 

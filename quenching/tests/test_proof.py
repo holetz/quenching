@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import _paths  # noqa: F401 — must precede the `quenching` import
+from _surface import assert_done_when, assert_step_order, assert_tool_call, workflow_steps
 from quenching.proof.ci import discover_ci
 from quenching.proof.checks import conditional_status, run_checks
 from quenching.proof.inventory import build_inventory
@@ -327,24 +328,22 @@ class ProofLayerBodyContracts(unittest.TestCase):
         self.assertEqual(minted_block, fresh_install)
         self.assertNotIn(authored_hook, fresh_install)
 
-    def test_layer_body_names_separate_migration_and_interruption_boundaries(self):
+    def test_layer_body_gates_the_edits_before_applying_them(self):
+        # Structure (`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may
+        # pin): the decisions are presented (3) before the five edits are applied (4) and
+        # re-verified (5), every step keeps its Done-when, the grant covers the question the gate
+        # asks, and the edits publish the README write and the closing doctor read. The separate
+        # migration confirmation, the declined migration that moves nothing, the interrupted
+        # mint and the suite never run are behavior, moved to evals (spec 2618 task 1.5).
+        assert_step_order(self, LAYER_COMMAND, 1, 2, 3, 4, 5)
+        assert_done_when(self, LAYER_COMMAND)
         body = LAYER_COMMAND.read_text(encoding="utf-8")
-        self.assertIn("proposed existing-test moves", body)
-        self.assertIn("separately confirmed", body)
-        self.assertIn("first layer", body)
-        self.assertIn("five coupled structural edits", body)
-        self.assertIn("failed intermediate edit", body)
-        self.assertIn("target suite is never run", body)
-
-    def test_declined_migration_and_interrupted_mint_leave_explicit_boundaries(self):
-        body = LAYER_COMMAND.read_text(encoding="utf-8")
-        self.assertIn("A declined migration leaves every", body)
-        self.assertIn("test path unchanged", body)
-        # Contract pin: the migration gate is a safety boundary of `layer:new`.
-        self.assertIn("Do not move tests until the separate migration confirmation is affirmative", body)
-        self.assertIn("all five declarations complete", body)
-        self.assertIn("doctor names", body)
-        self.assertIn("precisely", body)
+        grant = body.split("---", 2)[1]
+        self.assertRegex(grant, r"(?m)^allowed-tools:.*\bAskUserQuestion\b")
+        steps = workflow_steps(LAYER_COMMAND)
+        assert_tool_call(self, steps[4]["body"], "proof_write", verb="readme",
+                         contains=("write=true",))
+        assert_tool_call(self, steps[5]["body"], "proof_read", verb="doctor")
 
 
 class ProofFixtureTrees(unittest.TestCase):

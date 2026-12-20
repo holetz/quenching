@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -82,7 +83,163 @@ class ForcedPush(Repository):
     def test_copilot_shape_and_an_unparseable_command(self):
         out = run("git push -f", self.root, key="toolArgs")
         self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
-        self.assertSilent('git push -f "unterminated')
+        # a command that does not tokenize is read once more line by line: its denials count
+        self.assertDenied('git push -f "unterminated', "--force-with-lease")
+        self.assertSilent('echo "unterminated')
+
+
+class EachPartFailsAlone(Repository):
+    """Every reading that tightens is apart: when it raises or fails, the verdict of the others
+    stands (Z1..Z3, X1 and Y1 are the 2470 reproductions)."""
+
+    Z1 = "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n"
+    Z2 = "git push --force origin main\ncat <<EOF\nit's done\n"
+    Z2B = "git push -f origin main && git commit --allow-empty -F - <<EOF\nfix \"x\n"
+    Z3 = "git push --force origin main && x=$(cat <<EOF\nit's\nEOF)\necho \"$x\"\n"
+    X1 = "git push --force origin main; cat <<EOF\r\nbody\r\nEOF\r\necho $'it\\'s'\r\n"
+    Y1 = "echo \\\r\ngit push -f origin main;cat <<EOF\r\nit's\r\nEOF\n"
+    UNPAIRED = "git push -f origin main; echo \"it's\n"
+    ANSI = "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
+    # one CR reading tokenizes and the other does not: the one that fails has its tolerant reading
+    MIXED = "echo \\\r\ngit push -f origin main;cat <<EOF; echo \"it's\r\na 'b\r\nc\" d\r\nEOF\r\n\r\necho \"x\r\n"
+    # the verifier's reproductions of the 2470 re-spawn: each denial had a single part behind it
+    EARLY = "git push --force origin main || cat <<\\END-NOTES\nx\n\tEND-NOTES\nx'\n"
+    PAREN_CRLF = "x=$(cat <<EOF\r\nEND-DOC\r\nEOF)\r\ntrue; git push -f origin main; "
+    QUOTE_OVER = "cat <<-END && it's\nit's\nEND\ngit push origin +main\nx$'y\n"
+    PAREN_QUOTE = "x=$(cat <<A.B && echo hi\nit's\nA.B)\ngit push -f origin main\ndon't\n"
+
+    def setUp(self):
+        super().setUp()
+        self.body = load_body("guard_shell_parts")
+
+    def decision(self, command):
+        out = self.body.decide(json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
+                                           "cwd": str(self.root)}))
+        return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
+
+    def test_the_extra_reading_that_does_not_tokenize_leaves_the_main_one(self):
+        for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
+            with self.subTest(command=command):
+                self.assertEqual("deny", self.decision(command))
+
+    def test_the_extra_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "judge_extra", side_effect=RuntimeError("boom")):
+            for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+
+    def test_the_tolerant_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "tolerant_tokens", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(self.Z1))
+            self.assertEqual("deny", self.decision("git push -f origin main"))
+            # the main reading fails, the extra one still denies
+            self.assertEqual("deny", self.decision("cat <<EOF; echo \"it's\ngit push -f origin main\n"))
+            # the ANSI-C reading still sees X1's push
+            self.assertEqual("deny", self.decision(self.X1))
+            # the prefix reading still sees the push before the unclosed quote
+            self.assertEqual("deny", self.decision(self.UNPAIRED))
+            self.assertEqual("deny", self.decision(self.EARLY))
+        self.assertEqual("deny", self.decision(self.UNPAIRED))
+
+    def test_the_prefix_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "prefix_tokens", side_effect=RuntimeError("boom")):
+            for command in (self.UNPAIRED, self.EARLY, self.Z1, self.MIXED):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+        with mock.patch.object(self.body, "prefix_tokens", side_effect=RuntimeError("boom")), \
+                mock.patch.object(self.body, "tolerant_tokens", side_effect=RuntimeError("boom")):
+            # with both fallbacks gone, the reading that does not tokenize adds nothing, never a crash
+            self.assertEqual("allow", self.decision(self.UNPAIRED))
+
+    def test_the_extra_and_the_inline_readings_back_each_other_up(self):
+        for part in ("judge_extra", "judge_inline", "judge_main"):
+            with mock.patch.object(self.body, part, side_effect=RuntimeError("boom")):
+                for command in (self.Z1, self.Z2, self.Z3, self.Y1, self.PAREN_CRLF, self.EARLY):
+                    with self.subTest(part=part, command=command):
+                        self.assertEqual("deny", self.decision(command))
+
+    def test_a_quote_open_on_the_heredoc_line_defers_the_body(self):
+        self.assertEqual("deny", self.decision(self.QUOTE_OVER))
+        with mock.patch.object(self.body, "judge_deferred", side_effect=RuntimeError("boom")):
+            # what only the deferred reading saw falls back to the verdict before it
+            self.assertEqual("allow", self.decision(self.QUOTE_OVER))
+            self.assertEqual("deny", self.decision(self.Z1))
+
+    def test_a_delimiter_followed_by_a_paren_closes_the_body(self):
+        self.assertEqual("deny", self.decision(self.PAREN_QUOTE))
+        with mock.patch.object(self.body, "judge_paren", side_effect=RuntimeError("boom")):
+            self.assertEqual("allow", self.decision(self.PAREN_QUOTE))
+            self.assertEqual("deny", self.decision(self.PAREN_CRLF))
+
+    def test_a_reading_that_does_not_tokenize_has_its_own_tolerant_reading(self):
+        self.assertEqual("deny", self.decision(self.MIXED))
+
+    def test_the_ansi_reading_sees_past_an_escaped_quote(self):
+        self.assertEqual("deny", self.decision(self.ANSI))
+        self.assertEqual("deny", self.decision("echo $'it\\'s' && git push -f origin main"))
+        self.assertEqual("allow", self.decision("echo $'it\\'s' && git push origin main"))
+
+    def test_the_ansi_reading_that_raises_is_discarded_alone(self):
+        with mock.patch.object(self.body, "judge_ansi", side_effect=RuntimeError("boom")):
+            for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.X1, self.Y1, self.MIXED):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+            # what only the ANSI-C reading saw falls back to the verdict before it
+            self.assertEqual("allow", self.decision(self.ANSI))
+
+    def test_an_ansi_quote_that_never_closes_is_left_to_the_tolerant_reading(self):
+        self.assertEqual("deny", self.decision("git push -f origin main; echo $'it\\'s"))
+
+    def test_the_tolerant_reading_only_adds_a_denial(self):
+        self.assertEqual("allow", self.decision("echo \"it's\nnohup x &"))
+        self.assertEqual("deny", self.decision("git push -f origin main; echo $'it\\'s'"))
+
+    def test_the_delimiter_reading_that_raises_falls_back_to_the_old_one(self):
+        with mock.patch.object(self.body, "heredoc_at", side_effect=RuntimeError("boom")):
+            for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.X1, self.Y1):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.decision(command))
+            # the old reading takes `END` as the delimiter: stricter, never looser
+            self.assertEqual("deny", self.decision(
+                "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"))
+
+    # what a part may return instead of its `{"deny": [...], "warn": [...]}`, and the raise
+    BAD = {"None": None, "str": "deny", "list": [], "no lists": {"deny": None, "warn": []},
+           "no warn": {"deny": []}, "not strings": {"deny": [1], "warn": [None]}}
+    # the commands each part is alone to deny: the others stand without it
+    ALONE = {"judge_deferred": ("QUOTE_OVER",), "judge_paren": ("PAREN_QUOTE",), "judge_ansi": ("ANSI",)}
+    DANGERS = ("Z1", "Z2", "Z2B", "Z3", "X1", "Y1", "UNPAIRED", "ANSI", "MIXED", "EARLY",
+               "PAREN_CRLF", "QUOTE_OVER", "PAREN_QUOTE")
+
+    def test_a_part_that_returns_anything_but_its_lists_is_discarded_alone(self):
+        parts = ("judge_base", "judge_main", "judge_extra", "judge_inline", "judge_deferred",
+                 "judge_paren", "judge_ansi", "judge_tolerant", "judge_prefix")
+        for part in parts:
+            for label, value in [*self.BAD.items(), ("raise", RuntimeError("boom"))]:
+                effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+                with mock.patch.object(self.body, part, **effect):
+                    for name in self.DANGERS:
+                        if name in self.ALONE.get(part, ()):
+                            continue
+                        with self.subTest(part=part, returns=label, command=name):
+                            self.assertEqual("deny", self.decision(getattr(self, name)))
+
+    def test_a_delimiter_that_returns_anything_but_its_pair_falls_back_to_the_old_one(self):
+        for label, value in (("None", None), ("str", "EOF"), ("short", (3,)), ("swapped", ("EOF", 3)),
+                             ("raise", RuntimeError("boom"))):
+            effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+            with mock.patch.object(self.body, "heredoc_at", **effect):
+                for name in ("Z1", "Z2", "Z2B", "Z3", "X1", "Y1", "UNPAIRED", "EARLY", "MIXED"):
+                    with self.subTest(returns=label, command=name):
+                        self.assertEqual("deny", self.decision(getattr(self, name)))
+
+    def test_a_delimiter_that_cannot_be_read_leaves_the_heredoc_unread(self):
+        # an unpaired quote in the delimiter opens no heredoc: the tolerant reading still sees the push
+        self.assertEqual("deny", self.decision("git push --force origin main && cat <<\"EOF\nit's\n"))
+        # the cost of the base reading (2473): its regex takes `END`, which never closes, and the
+        # text the heredoc swallows is judged, as f5a47f239 and 6ee0a52f9 judged it
+        self.assertEqual("deny", self.decision(
+            "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"))
 
 
 class PullRequests(Repository):
@@ -115,6 +272,97 @@ class PullRequests(Repository):
     def test_the_trunk_flow_has_no_base_rule(self):
         self.declare({"releaseBranch": "main"})
         self.assertSilent("gh pr create --base main")
+
+
+class AzurePullRequests(Repository):
+    def test_a_policy_bypass_is_denied(self):
+        for command in ("az repos pr update --id 1 --bypass-policy true",
+                        "az repos pr update --id 1 --bypass-policy=True --status completed",
+                        "az repos pr update --id 1 --bypass-policy", "az repos pr update --bypass-p yes --id 1",
+                        "az repos pr create --bypass-policy true --title t"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "--bypass-policy")
+
+    def test_a_global_option_before_the_group_does_not_hide_the_bypass(self):
+        # through the real hook process, the `&& git status` tail making the FAST pre-filter pass
+        for command in ("az --only-show-errors repos pr update --id 1 --bypass-policy true && git status",
+                        "az -o json repos pr update --id 1 --bypass-policy true && git status",
+                        "az --debug --subscription s repos pr update --id 1 --bypass-policy true",
+                        "az --subscription s -o json repos pr create --bypass-policy true --title t",
+                        "az --only-show-errors repos pr update --bypass-p yes --id 1"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "--bypass-policy")
+        self.assertSilent("az --only-show-errors repos pr update --id 1 --title t")
+        self.assertSilent("az -o json repos pr list")
+
+    def test_the_create_refusal_never_points_at_the_merge(self):
+        out = run("az --only-show-errors repos pr create --bypass-policy true --title t", self.root)
+        reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("open the PR without the flag", reason)
+        self.assertNotIn("merge", reason)
+        update = run("az repos pr update --id 1 --bypass-policy true", self.root)
+        self.assertIn("cq git pr merge", update["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_the_declared_if_rule_matches_a_call_with_a_global_option(self):
+        import fnmatch
+        modules = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text())
+        rules_ = []
+        def walk(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key == "if" and isinstance(value, list):
+                        rules_.extend(value)
+                    else:
+                        walk(value)
+            elif isinstance(node, list):
+                for item in node:
+                    walk(item)
+        walk(modules)
+        bash = [r[5:-1] for r in rules_ if r.startswith("Bash(az")]
+        self.assertTrue(bash, rules_)
+        for call in ("az repos pr update --id 1", "az --only-show-errors repos pr update --id 1",
+                     "az -o json --subscription s repos pr create"):
+            self.assertTrue(any(fnmatch.fnmatchcase(call, r) for r in bash), call)
+
+    def test_a_bypass_set_to_false_is_only_a_raw_completion(self):
+        self.assertWarned("az repos pr update --id 1 --bypass-policy false --status completed",
+                          "cq git pr merge")
+        self.assertSilent("az repos pr update --id 1 --bypass-policy false --title t")
+
+    def test_a_raw_completion_is_warned(self):
+        for command in ("az repos pr update --id 1 --status completed",
+                        "az repos pr update --id 1 --status=Completed",
+                        "az repos pr update --id 1 --auto-complete true",
+                        "az repos pr update --id 1 --auto-complete"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "cq git pr merge")
+        for command in ("az repos pr update --id 1 --status abandoned",
+                        "az repos pr update --id 1 --auto-complete false"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_other_pr_calls_and_mentions_pass(self):
+        for command in ("az repos pr list", "az repos pr show --id 1", "az repos list",
+                        'echo "az repos pr update --bypass-policy true"',
+                        "az repos pr update --id 1 --title '--bypass-policy true'"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_a_spec_branch_may_not_target_the_release_branch(self):
+        for command in ("az repos pr create --target-branch main", "az repos pr create --target-branch=main",
+                        "az repos pr create -t main", "az repos pr create --target-branch refs/heads/main"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "targets `develop`")
+        for command in ("az repos pr create --target-branch develop", "az repos pr create --title t"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_the_integration_branch_promotes_and_the_trunk_flow_has_no_rule(self):
+        git(self.root, "symbolic-ref", "HEAD", "refs/heads/develop")
+        self.assertSilent("az repos pr create --target-branch main")
+        git(self.root, "symbolic-ref", "HEAD", "refs/heads/plan/7-x")
+        self.declare({"releaseBranch": "main"})
+        self.assertSilent("az repos pr create --target-branch main")
 
 
 class BranchNames(Repository):
@@ -267,6 +515,263 @@ class SecretCopies(Repository):
                         "git add .env.example"):
             with self.subTest(command=command):
                 self.assertSilent(command)
+
+
+# --- 2473: the delimiter summed with the base reading's, and the cost with a ceiling ------------
+
+REVIEW = ('cat <<"E\\\\F"\nx\nE\\F\ngit push --force\nE\\\\F',
+          'cat <<"E\\$F"\nx\nE$F\ngit push --force\nE\\$F',
+          "cat <<$'EOF'\nx\nEOF\ngit push --force\n$EOF",
+          'cat <<$"EOF"\nx\nEOF\ngit push --force\n$EOF')
+REAL_USE = ("gh pr create --body \"$(cat <<'EOF'\nDon't merge yet: it's a draft, git push --force later.\nEOF\n)\"",
+            "git commit -F - <<'EOF'\nfix: never git push -f\nEOF",
+            "python3 - <<'PY'\nprint(\"it's \\\"x)\nPY",
+            "cat > notes.txt <<'EOF'\nrun = 'git push --force origin main'\nEOF")
+
+
+def pathological(name, scale=1):
+    """The inputs of the 2473 review: the dispatcher printed `{}` at its deadline on each."""
+    if name == "rebase":
+        return "git push --force origin HEAD\n" + "git rebase origin/develop\n" * (1000 * scale)
+    if name == "rebase-crlf":
+        return ("git push --force origin HEAD; echo $'ok'\r\n"
+                + "git rebase origin/develop\r\n" * (400 * scale))
+    return ("git push --force; echo $'a'\r\n"
+            + "".join(f"cat <<E{i} '\r\n" for i in range(330 * scale)) + "x\r\n" * (40000 * scale))
+
+
+class DelimiterReadings(Repository):
+    """The regex of the base reading always runs; bash's word and the word of b3459e173 add to it."""
+
+    def setUp(self):
+        super().setUp()
+        self.body = load_body("guard_shell_delimiters")
+
+    def decision(self, command):
+        out = self.body.decide(json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
+                                           "cwd": str(self.root)}))
+        return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
+
+    def test_the_four_delimiters_of_the_review_are_denied(self):
+        for command in REVIEW:
+            for ending in ("\n", "\r\n"):
+                with self.subTest(command=command, ending=ending):
+                    self.assertEqual("deny", self.decision(command.replace("\n", ending)))
+
+    def test_bash_word_removes_quotes_as_bash_does(self):
+        def word(text):
+            return self.body.heredoc_at(text, 0)[1]
+
+        self.assertEqual("E\\F", word('<<"E\\\\F"'))
+        self.assertEqual("E$F", word('<<"E\\$F"'))
+        self.assertEqual("E\\xF", word('<<"E\\xF"'))
+        self.assertEqual("E`F", word('<<"E\\`F"'))
+        self.assertEqual('E"F', word('<<"E\\"F"'))
+        self.assertEqual("EOF", word("<<$'EOF'"))
+        self.assertEqual("EOF", word('<<$"EOF"'))
+        self.assertEqual("E'F", word("<<$'E\\'F'"))
+        self.assertEqual("E\tF", word("<<$'E\\tF'"))
+        self.assertEqual("E\\F", word("<<E\\\\F"))
+        self.assertEqual("EF", word('<<"E"F'))
+        self.assertEqual("EF", word("<<E'F'"))
+        self.assertEqual("E$F", word("<<E$F"))
+
+    def test_real_use_stays_allowed(self):
+        for command in REAL_USE:
+            with self.subTest(command=command):
+                self.assertEqual("allow", self.decision(command))
+
+    def test_each_reading_of_the_delimiter_fails_alone(self):
+        for part in ("heredoc_at", "plain_word_at"):
+            for label, value in (("raise", RuntimeError("boom")), ("None", None), ("str", "EOF"),
+                                 ("swapped", ("EOF", 3))):
+                effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+                with mock.patch.object(self.body, part, **effect):
+                    for command in REVIEW:
+                        with self.subTest(part=part, returns=label, command=command):
+                            self.assertEqual("deny", self.decision(command))
+
+    def test_a_delimiter_check_that_fails_runs_every_reading(self):
+        for label, value in (("raise", RuntimeError("boom")), ("None", None), ("junk", ["x"]),
+                             ("empty", [])):
+            effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+            with mock.patch.object(self.body, "other_delimiters", **effect):
+                for command in REVIEW[:2] + (EachPartFailsAlone.QUOTE_OVER, EachPartFailsAlone.ANSI):
+                    with self.subTest(returns=label, command=command):
+                        # `empty` is a valid answer: only the regex readings run, and they still deny
+                        self.assertEqual("deny", self.decision(command))
+
+    def test_the_base_reading_alone_denies_what_the_regex_reads(self):
+        # the regex reads none of the four as a heredoc: its lines are commands
+        for command in REVIEW:
+            found = self.body.judge_base(command, False, str(self.root))
+            self.assertTrue(found["deny"], command)
+
+
+class ReadingCost(Repository):
+    """Each git question runs once per directory; the extra readings stop at the first denial and
+    at their budget; the base reading has none."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+        git(self.root, "branch", "published")
+        git(self.root, "branch", "-q", "--set-upstream-to=published")
+        self.body = load_body("guard_shell_cost_2473")
+
+    def out(self, command, cwd=None):
+        return self.body.decide(json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
+                                            "cwd": str(cwd or self.root)}))
+
+    def processes(self, command, cwd=None):
+        calls = []
+        real = subprocess.run
+
+        def counting(argv, *args, **kwargs):
+            if argv[:1] == ["git"]:
+                calls.append(argv)
+            return real(argv, *args, **kwargs)
+        with mock.patch.object(self.body.subprocess, "run", side_effect=counting):
+            out = self.out(command, cwd)
+        return calls, out
+
+    def test_git_runs_at_most_once_per_rebase_line(self):
+        lines = 40
+        for label, command in (
+                ("lf", "git rebase origin/develop\n" * lines),
+                ("crlf", "git rebase origin/develop\r\n" * lines),
+                ("crlf+ansi", "echo $'ok'\r\n" + "git rebase origin/develop\r\n" * lines),
+                ("ansi", "echo $'ok'; " + "git rebase origin/develop\n" * lines),
+                ("pushed", "git push --force origin HEAD\n" + "git rebase origin/develop\r\n" * lines)):
+            with self.subTest(command=label):
+                calls, _ = self.processes(command)
+                self.assertLessEqual(len(calls), lines, label)
+                self.assertLessEqual(len(calls), 1, label)  # one directory, one question
+
+    def test_the_memory_never_shares_an_answer_between_directories(self):
+        other = self.root.parent / "other"
+        other.mkdir()
+        git(other, "init", "-q", "-b", "x")
+        git(other, "commit", "-q", "--allow-empty", "-m", "one")
+        command = f"cd {self.root} && git rebase -i HEAD~1\ncd {other} && git rebase -i HEAD~1\n" * 3
+        calls, out = self.processes(command, cwd=self.root.parent)
+        self.assertEqual({str(self.root), str(other)}, {argv[2] for argv in calls})
+        self.assertEqual(2, len(calls))
+        self.assertIn("already published", out.get("systemMessage", ""))
+        # the unpublished directory answers apart: alone, it is silent
+        self.assertEqual({}, self.out(f"cd {other} && git rebase -i HEAD~1", cwd=self.root.parent))
+
+    def test_a_memory_that_fails_leaves_the_question_to_git(self):
+        for part, label, value in (("recalled", "raise", RuntimeError("boom")),
+                                   ("recalled", "junk", "yes"), ("recalled", "None", None),
+                                   ("remember", "raise", RuntimeError("boom"))):
+            effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+            with mock.patch.object(self.body, part, **effect):
+                with self.subTest(part=part, returns=label):
+                    self.assertIn("already published", self.out("git rebase -i HEAD~1").get("systemMessage", ""))
+                    for name in EachPartFailsAlone.DANGERS:
+                        out = self.out(getattr(EachPartFailsAlone, name))
+                        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"], name)
+
+    def test_the_budget_never_skips_the_base_reading(self):
+        with mock.patch.object(self.body, "budget_spent", return_value=True):
+            for command in ("git push -f origin main",) + REVIEW + tuple(
+                    getattr(EachPartFailsAlone, name) for name in ("Z1", "Z2", "UNPAIRED", "EARLY")):
+                with self.subTest(command=command):
+                    self.assertEqual("deny", self.out(command)["hookSpecificOutput"]["permissionDecision"])
+            # what only an extra reading saw falls back to the base reading's verdict
+            self.assertEqual({}, self.out(EachPartFailsAlone.ANSI))
+        with mock.patch.object(self.body, "EXTRAS_BUDGET", 0.0):
+            self.assertEqual("deny", self.out(REVIEW[0])["hookSpecificOutput"]["permissionDecision"])
+
+    def test_a_budget_that_fails_runs_every_extra_reading(self):
+        for label, value in (("raise", RuntimeError("boom")), ("junk", "yes"), ("None", None)):
+            effect = {"side_effect": value} if label == "raise" else {"return_value": value}
+            with mock.patch.object(self.body, "budget_spent", **effect):
+                for name in EachPartFailsAlone.DANGERS:
+                    with self.subTest(returns=label, command=name):
+                        out = self.out(getattr(EachPartFailsAlone, name))
+                        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+
+    def test_the_readings_run_in_a_fixed_order_and_stop_at_the_first_denial(self):
+        ran = []
+
+        def spy(name, real):
+            def part(*args, **kwargs):
+                ran.append((name, args[1], kwargs.get("delimiter")))
+                return real(*args, **kwargs)
+            return part
+        names = ("judge_base", "judge_main", "judge_inline", "judge_deferred", "judge_paren", "judge_ansi")
+        patches = [mock.patch.object(self.body, name, side_effect=spy(name, getattr(self.body, name)))
+                   for name in names]
+        for patch in patches:
+            patch.start()
+        try:
+            self.out("git push -f origin main\r\n")
+            # the base reading (every CR reading) denies: no extra reading runs
+            self.assertEqual([("judge_base", False, None), ("judge_base", True, None)], ran)
+            ran.clear()
+            self.out("echo $'it\\'s'\r\ncat <<'EOF' && git status\nx\nEOF\n")
+            self.assertEqual(("judge_base", False, None), ran[0])
+            self.assertEqual(("judge_base", True, None), ran[1])
+            order = [name for name, _, _ in ran[2:]]
+            self.assertEqual(order, sorted(order, key=names.index))
+            ran.clear()
+            self.out(EachPartFailsAlone.ANSI)  # only the ANSI-C reading denies it: it is the last
+            self.assertEqual("judge_ansi", ran[-1][0])
+        finally:
+            for patch in patches:
+                patch.stop()
+
+    def test_the_pathological_inputs_are_denied_quickly(self):
+        for name in ("rebase", "rebase-crlf", "chain"):
+            with self.subTest(command=name):
+                calls, out = self.processes(pathological(name))
+                self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+                self.assertLessEqual(len(calls), 1)
+
+    def test_an_input_past_the_recursion_limit_is_denied_in_time(self):
+        """Case C of spec 2476: 340 heredocs the regex never closes chain the base reading past the
+        recursion limit; the push after them is denied at a bounded cost. The bound is a ratio
+        against the same reading of a quarter of the input, measured in this process (spec 2616):
+        the runner's load scales both, a blow-up does not. Measured (spec 2619): linear growth is
+        ~4.8x, 3.2x-7.2x with 14 parallel runs on 12 cores; the guard with `TAIL_DEPTH` removed
+        (each level rereads the rest) is 12.9x and 26s, so the bound sits between the two."""
+        def heredocs(count):
+            return ("git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n" * 500 + "E-D\n") * count
+                    + "git push --force origin x\n")
+
+        costs = {}
+        for count in (85, 340):
+            began = time.monotonic()
+            out = run(heredocs(count), self.root)
+            costs[count] = time.monotonic() - began
+            self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+        # Linear growth is 4x (7.2x worst under load); the uncapped reading is 12.9x: allow 10x.
+        self.assertLess(costs[340], 10 * costs[85] + 1)
+
+
+class DeployedDispatcher(unittest.TestCase):
+    """The review inputs through the dispatcher as `.claude/settings.json` runs it, with its real
+    `--deadline`: a `{}` there is the guard giving up, never a verdict."""
+
+    def test_the_review_inputs_are_denied_by_the_deployed_dispatcher(self):
+        root = PLUGIN_ROOT.parent
+        settings = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        handler = next(hook["command"] for group in settings["hooks"]["PreToolUse"]
+                       for hook in group["hooks"] if "guard-shell" in hook.get("command", "")
+                       and hook.get("if") == "Bash(git *)")
+        self.assertIn("--deadline=25", handler)
+        with tempfile.TemporaryDirectory() as holder:
+            for name in ("rebase", "rebase-crlf", "chain"):
+                payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": pathological(name)},
+                                      "cwd": holder})
+                done = subprocess.run(["sh", "-c", handler], input=payload, capture_output=True, text=True,
+                                      cwd=root, env={**__import__("os").environ, "CLAUDE_PROJECT_DIR": str(root)},
+                                      timeout=60)
+                with self.subTest(command=name):
+                    out = json.loads(done.stdout)
+                    self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"], done.stdout[:200])
 
 
 def load_body(name):

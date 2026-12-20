@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-08
+timestamp: 2026-12-18
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; spec 656; spec 2349
+source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613
 maintainer: quenching
 ---
 
@@ -41,7 +41,9 @@ The file sits in the target repository's generic layer, beside `.agents/skills/`
 
 Whoever writes (`cq config init`, `cq doctor --setup`) writes the file that was read, so a legacy
 target is never split across two files. Every other module resolves the path through
-`common/config`, never by literal. A leftover `/.specs/config.json` is diagnostic residue and is
+`common/config`, never by literal. A message names the file that was read, or the one to create when
+there is none, through `config_name(path)` or `config_name_for(root)`; the JSON `path` and `config`
+fields that carry the constant keep their value. A leftover `/.specs/config.json` is diagnostic residue and is
 never merged with this file.
 
 There is no per-front configuration file. One repository file and one namespace owner keep a
@@ -65,9 +67,11 @@ stays invalid. `present` and `path` still describe only the repository file.
 
 With root `"backend": "git"`, a third file counts: `quenching.json` on the `quenching` branch, whose
 `specs` namespace may declare `subjects`, `tagCatalog`, `workItemTypes`, `azurePlacement`,
-`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `iterations`, `milestones`, `classesOfService`, `flow` and `rolePolicy`. Each key present there
+`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow` and `rolePolicy`. Each key present there
 replaces the same key from the other layers, whole. Any other key on the branch is ignored, and
-with any other `backend` the branch is not read at all.
+with any other `backend` the branch is not read at all. `iterations` left with the sprints (spec
+2613): a leftover `specs.iterations`, on the branch or here, is ignored and `cq specs doctor` warns
+`sp-iterations-removed`.
 
 The precedence, lowest to highest, is `default` < `user` < `repository` < `branch`, with the
 `local` layer placed per key by its scope (below).
@@ -113,7 +117,9 @@ only writers. The value is JSON when it parses (`6`, `true`, `["a"]`) and text o
 validated against the registry's type, range and choices (`cq-config-value-invalid`), an unknown key
 is refused (`cq-config-key-unknown`), and a `project` key is refused in the local layer
 (`cq-config-scope-project`). Every other key keeps its value and its place; `unset` also removes
-the blocks it leaves empty. A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
+the blocks it leaves empty. The one interactive editor is the Configuração page of `cq portal serve`,
+which runs these same two verbs with a preview and a confirmation
+([specs-portal.md](../architecture/specs-portal.md) §The one interface). A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
 the file. `cq config schema --values` adds each key's effective value, the source layer and the
 `path` of the file that supplied it (`null` for a default), which is what the OpenCode settings
 page reads. `--category <id>` and `--key <prefix>` narrow the listing, and the values with it, to
@@ -238,7 +244,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
-| root | `backend` | legacy/provider metadata only; provider selection comes from `origin` |
+| root | `backend` | legacy/provider metadata; provider selection comes from `origin`, and from this value only when its host is an SSH alias |
 | `shared` | `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `chat`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
@@ -275,7 +281,7 @@ An absent block or key declares nothing, and nothing is judged. Unlike a limit r
 `setting`, a malformed value never falls back to a default: the identity gate fails closed with
 exit 2, because a typo that silently disabled it would defeat the declaration. It is read through
 the merged envelope, so a user layer may hold a machine-wide list and the repository's own key
-replaces it whole. `cq config seed` does not emit it. What reads it, and where it refuses, is owned
+replaces it whole. `cq config init` does not emit it. What reads it, and where it refuses, is owned
 by [security-pillar.md](../architecture/security-pillar.md) §The identity allowlist.
 
 ## The `shared.git` and `shared.ci` blocks
@@ -303,7 +309,7 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
   inheritance never relaxes the primary.
 
 `shared.ci` is read raw from the repository document, never the merged envelope: no user or local
-layer can widen what merges. `cq config seed` emits neither block.
+layer can widen what merges. `cq config init` emits neither block.
 
 ## The `shared.git.protectBranches` key
 
@@ -323,6 +329,16 @@ nothing. It is a project key, read by the hook from the repository file only
 layer. A pattern that does not compile, or a value that is not a non-empty list of strings, is
 warned about on stderr and the subject is let through, so a typo never locks every local commit.
 What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commit-msg` githook.
+
+## The `shared.git.testRequired` key
+
+`shared.git.testRequired` is an object, opt-in and a project key like `subjectPatterns`: `code` and
+`tests` are non-empty lists of globs (`*` and `?` stay inside a path segment, `**` crosses them) and
+`mode` is `warn` (the default) or `block`. The shipped `commit-msg` githook then judges a spec
+task's commit that stages a `code` file and no `tests` file. The deploy carries it into `rules.json`,
+so a change takes effect at the next `cq deploy --write`; `cq git conventions` shows it. A value that
+cannot judge is warned about and judges nothing. What the hook judges is owned by
+[hooks.md](../automation/hooks.md) §The test-beside-code check.
 
 ## The `shared.git.branchPattern` key
 
@@ -378,7 +394,7 @@ The key is read through `repository_document`, not through the merged envelope: 
 belongs to the repository. A key of the wrong shape, an unknown leaf, a mount outside `all` and
 `specs` or a `cliFallback` that is not a boolean refuses with `ct-deploy-mcp` before anything is written. A declared key requires `--runtime vendor`,
 because the `uvx` runtime does not carry the vendored entry point; without a declaration that
-runtime registers nothing and warns. `cq config seed` does not emit the key: absence is the
+runtime registers nothing and warns. `cq config init` does not emit the key: absence is the
 default. See [deploy-mode.md](../architecture/deploy-mode.md#mcp-registration).
 
 ## The `shared.projections` block
@@ -408,7 +424,9 @@ second home for those keys:
 
 - `.claude/hooks/hooks-config.json` and `hooks-config.local.json` carry the checker's `okfValidate`
   block; `shared.okfValidate` wins key by key (`knowledge/config.py`).
-- `~/.config/quenching/projects.json` is the portal's registry of projects (`portal/registry.py`).
+- `~/.config/quenching/projects.json` is the portal's registry of projects (`portal/registry.py`), and
+  `recent.json` beside it orders them: both feed only the project selector of `cq portal serve`, never
+  a configuration key.
 - Constants in code: the `git` and `gh` timeouts and the probe's app-server deadline are not keys.
 - `$QUENCHING_GIT_TIMEOUT_S` (seconds, a positive number) overrides, per process, the 60 s default of the
   `git` commands `cq` runs through `common/git.py` and of every `cq git preflight` probe; absent or
@@ -433,6 +451,7 @@ lists each leaf with its value and layer.
 | `maxLaunches` | integer ≥ 1 | `40` | `/quenching-specs autopilot`, when `--max-launches` is absent |
 | `livenessMinutes` | integer ≥ 1 | `20` | `/quenching-specs autopilot`'s liveness stop |
 | `claimMinutes` | integer ≥ 1 | `45` | `cq specs claim`: how long a build's reservation lives after its last renewal (`spec-claims.md`) |
+| `executeVia` | `session` · `runner` | `runner` | `/quenching-specs execute`: `session` builds a single spec in the main session; `runner` launches the `spec-runner` with the pointer brief and relays its fixed report, the decision dialogue staying with the human in the main session |
 
 A value of the wrong shape falls back to the leaf default and is named in the `warnings` of the
 effective view; it is never applied silently. An explicit flag wins over the key. No value grants a
@@ -471,13 +490,36 @@ The provider is derived from the repository's `origin` remote:
 
 - a `github.com` host selects GitHub Issues;
 - an Azure DevOps host selects Azure Boards;
-- no recognized remote host is an exit-2 refusal, never a silent switch to another provider.
+- an unrecognized host in an SSH `origin` (an SSH alias, `git@github-work:org/repo.git`) takes the
+  provider the repository declares: `backend: github` or `backend: azure-boards`, or
+  `specs.card.provider: github` under `backend: git`;
+- no recognized remote host is an exit-2 refusal, never a silent switch to another provider. For an
+  SSH host the refusal names the key to declare.
+
+The declaration for an SSH alias is bounded:
+
+- a recognized host wins over it, and `gitlab.com`, `bitbucket.org`, `codeberg.org` and every HTTPS
+  host ignore it;
+- the path of `origin` must have the provider's shape: `<owner>/<repo>` for GitHub,
+  `v3/<org>/<project>/<repo>` for Azure;
+- on Azure, the `az` pull request calls take the organization from `origin`, and the ones that name a
+  repository take the project and repository from it too;
+- the GitHub store and the GitHub card resolve only when `gh repo view` places the repository on
+  github.com; when `gh` cannot say, they refuse before any write. A GitHub Enterprise is refused with
+  `sp-gh-host-unsupported`, unless `specs.store.github.repository` names a github.com repository.
+  Only an `origin` on `github.com`, `ssh.github.com` or `www.github.com`, compared whole, needs no
+  proof;
+- an Azure alias under `backend: git` has no key: `origin` must use `ssh.dev.azure.com`.
 
 The root `backend` value selects the store: `git` for the `quenching` branch, otherwise a
 deprecated tracker backend established from the remote. Unsupported or retired backend values are
 refused. Specs are read and written only after that selection succeeds.
 
 <!-- rationale -->
+
+The alias is never resolved with `ssh -G`: reading the SSH configuration runs its `Match exec`
+commands. `az --detect` recognizes no alias and falls back to the machine's default organization,
+which is why the target is read from `origin`.
 
 The `specs` namespace does not name a local specs root, archive, or storage branch.
 The retired `specsBranch` key is no longer read.
@@ -499,7 +541,14 @@ say which store the specs live in; it never carries anything that authenticates.
                           "github": {"source": "env",   "env": "<VARIABLE_NAME>"}}}}
 ```
 
-- **Declared wins; nothing declared is the previous behaviour.** A declared Azure pair is returned
+- **Declared wins, then `origin`, then the machine.** Nothing declared, an Azure `origin` gives the
+  Boards their organization and project, and the defaults of `az devops configure` serve only when
+  `origin` is not on Azure. A default that is set and names another organization or project than an
+  Azure `origin` is refused as `sp-az-destination-conflict` before any Boards read or write, for the
+  store and for the card; each field is compared alone, ignoring case, `%20` and the
+  `dev.azure.com`/`visualstudio.com` spelling. `cq git push` and `cq git pr create` still publish the
+  code and report that refusal under `boards`. Half an Azure pair is `sp-store-invalid`, never
+  completed from elsewhere. A declared Azure pair is returned
   without `az devops configure --list` and without the project-name round trip; a declared GitHub
   repository is returned without `gh repo view` (the open-issue count is then unknown). A bare
   organisation name is normalised to `https://dev.azure.com/<name>`.
@@ -597,6 +646,14 @@ name.
 directives, `configUnknown` the sub-keys nothing reads, and `governs`/`declared` answer the docs
 layer and only it. A single word over three layers would have to lie in the ordinary case, where
 the configuration names two artifacts and the target's own doc covers the rest.
+
+`cq git conventions --audit [--since DATE] [--ref REF]` measures the adherence instead: over a local
+`git log --no-merges` it counts, per author (the git name), the commits whose subject matches a
+`shared.git.subjectPatterns` regex, and returns the total, the adherent count, the percentage and up
+to three off-pattern subjects per author. Authors whose name ends in `[bot]` (`dependabot[bot]`)
+leave the average and the total: they come in a separate `bots` field of `--json` and on their own
+line of the text, with their own count. It reads only, sends nothing, and refuses (exit 2) when no
+`subjectPatterns` is declared. The examples are subjects from the repository's own history.
 
 Two `doctor` findings exist so that a directive which never applies is named rather than silent:
 `sp-config-unknown-git-convention` for a sub-key outside the five, and

@@ -1,4 +1,12 @@
-"""The git router names every flow it routes ."""
+"""The git router names every flow it routes, and grants the union of what they call.
+
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. The routing
+rules once pinned as sentences — `push`, `revert`, `cleanup` and `promote` run only on an explicit
+mention, and a running flow may call only `push`, under `push`'s own confirmation — are behavior
+and move to evals (spec 2618 task 1.5); what stays is the structure the second rule names: the
+one flow said to call `push` does publish that call as a step.
+"""
 import pathlib
 import re
 import unittest
@@ -39,9 +47,12 @@ class GitRouter(unittest.TestCase):
                 ref = ROUTER.parent / "references" / f"{flow}.md"
                 self.assertTrue(ref.is_file())
 
-    def test_explicit_mention_flows_are_stated(self):
-        text = " ".join(self.text.split())
-        self.assertIn("`push`, `revert`, `cleanup` and `promote` run only on an explicit mention", text)
+    def test_the_flow_named_as_calling_push_publishes_that_call(self):
+        # Structure: the router names `pr-review` as the flow whose reference calls
+        # `/quenching-git push`, and that reference does call it as a step.
+        self.assertIn("(`pr-review`)", self.text)
+        review = (ROUTER.parent / "references" / "pr-review.md").read_text(encoding="utf-8")
+        self.assertIn("/quenching-git push", review)
 
     def test_grant_is_the_union_of_the_flows(self):
         front = self.text.split("---")[1]

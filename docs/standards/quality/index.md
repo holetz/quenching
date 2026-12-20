@@ -6,8 +6,7 @@ reader, and at which severity.
 **Boundary:** *observing correctness*, whatever the subject. In a data repo that means per-row
 checks, drift and model monitoring; here it is the repo's own artifacts — the `/docs/` bundle and
 the checks that hold it honest. The *modeling* that defines data lives in
-[../data-modeling/](../data-modeling/index.md); the model lifecycle in
-[../mlops/](../mlops/index.md). One standard per file (files, not sub-folders); each carries
+[../data-modeling/](../data-modeling/index.md). One standard per file (files, not sub-folders); each carries
 `type: standard` + a derived `resource:`; add each to [../index.md](../index.md).
 
 ## Current docs
@@ -67,8 +66,8 @@ the checks that hold it honest. The *modeling* that defines data lives in
   prose does not prove the prose — it pins it to the phrase the check named, and the resulting
   failure is ambiguous between "the text is wrong" and "the check named a phrase nobody agreed
   to"; how to write the assertion, how to read the failure, the third reading that is never
-  permitted, and the negative face where the check forbids a string the spec itself requires
-  elsewhere
+  permitted, the negative face where the check forbids a string the spec itself requires
+  elsewhere, and what a test over the instruction surface may pin
 * [self-matching-guards.md](self-matching-guards.md) — A checker whose finding text quotes the
   pattern it prohibits will match itself — the self-accusation this repo measured on its first run,
   why the fix is parsing the construct rather than excluding the checker, and the narrow case where

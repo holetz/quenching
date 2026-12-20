@@ -8,8 +8,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { Probe } from "./probe.ts"
 import type { Rules, RulesReader, Section } from "./rules.ts"
 import {
-  commandWords, ghCall, gitCall, isSeparator, moved, optionValue, segments, tokensOf, withoutRedirects,
-  type GitCall,
+  azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, type Mode, moved, opener, optionValue, parts,
+  Overrun, quotedSubstitutions, segments, spent, tokensOf, withoutRedirects, type GitCall,
 } from "./shell.ts"
 
 export interface Found {
@@ -34,7 +34,9 @@ export function verdict(found: Found): { decision: Decision; text: string } {
   return { decision: "allow", text: "" }
 }
 
-const FAST = /git|gh|nohup|sleep|&|\.env/
+// `az[\s\S]*repos`, não `az.*repos`: o `.` não atravessa a quebra de linha. O filtro lê o comando já com as continuações `\`+quebra unidas, como o hook Python.
+const FAST = /git|gh|az[\s\S]*repos|nohup|sleep|&|\.env/
+const CONTINUATION = /\\\r?\n/g // a `\`+newline joined by the verdict and by FAST, `\r\n` included
 const COAUTHOR_FAST = /co-authored-by|generated (?:with|by)|noreply@(?:anthropic|openai)/i
 const WRITES_MESSAGE = /\bgit\b[^\n|;&]*\b(commit|merge|tag|notes)\b|\bgh\s+pr\b|\bcq\s+git\b/
 const COAUTHOR_REASON =
@@ -110,6 +112,29 @@ export function forcesPush(args: string[]): boolean {
     }
   }
   return forced
+}
+
+// Se a chamada faz de um remoto um espelho de push, e todo `git push` a ele força todas as refs:
+// `remote add --mirror[=push]` (uma abreviação conta) ou `config remote.<x>.mirror <verdadeiro>`.
+export function mirrorsRemote(subcommand: string, args: string[]): boolean {
+  if (subcommand === "remote") {
+    if (args[0] !== "add") return false
+    return args.slice(1).some((arg) => {
+      const at = arg.indexOf("=")
+      const name = at < 0 ? arg : arg.slice(0, at)
+      const value = at < 0 ? "" : arg.slice(at + 1)
+      return name.length >= 5 && "--mirror".startsWith(name) && (value === "" || value === "push")
+    })
+  }
+  if (subcommand === "config") {
+    if (args.some((arg) => ["--unset", "--unset-all", "--get", "--get-all"].includes(arg))) return false
+    let positional = args.filter((arg) => !arg.startsWith("-"))
+    if (positional[0] === "set") positional = positional.slice(1)
+    const key = (positional[0] ?? "").toLowerCase()
+    const value = (positional[1] ?? "").toLowerCase()
+    return key.startsWith("remote.") && key.endsWith(".mirror") && ["true", "yes", "on", "1"].includes(value)
+  }
+  return false
 }
 
 export function newBranch(subcommandIn: string, argsIn: string[]): string | null {
@@ -263,11 +288,16 @@ function copiesSecret(env: Env, words: string[], directory: string | null, found
   const remote = destination.includes(":") && !/^[/.~]/.test(destination)
   if (where !== null && !remote) {
     const rel = relative(resolve(root), resolve(where))
-    if (!rel.startsWith("..") && !isAbsolute(rel)) return
+    if (!leaves(rel)) return
   } else if (!remote) return
   found.warn.push(
     `\`${secret}\` holds secrets and leaves the checkout: declare it in \`shared.sharedPaths\` or \`worktreeSetup\`, which \`cq git worktree link\` applies to a slot.`,
   )
+}
+
+/** O caminho relativo sai da raiz: `..`, `../x` ou outra raiz; um nome como `..cache` fica dentro. */
+function leaves(rel: string): boolean {
+  return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)
 }
 
 function judgeGit(env: Env, call: GitCall, found: Found): void {
@@ -275,6 +305,9 @@ function judgeGit(env: Env, call: GitCall, found: Found): void {
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
     found.deny.push("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the remote branch without checking what is there: use `git push --force-with-lease` alone.")
+  }
+  if (mirrorsRemote(subcommand, args)) {
+    found.deny.push("a push-mirrored remote makes every `git push` to it force-update every ref, which `git push --mirror` is denied for: add the remote without `--mirror` (or `--mirror=fetch`) and push with `--force-with-lease`.")
   }
   const name = newBranch(subcommand, args)
   if (name && !name.includes("$")) {
@@ -341,22 +374,303 @@ function judgeGh(env: Env, args: string[], directory: string | null, found: Foun
   }
 }
 
-/** `guard-shell`: os vereditos de um comando rodado em `directory`. Sem casamento, nada é lido. */
+// o que o `az` lê como booleano falso
+const AZ_FALSE = ["false", "f", "no", "n", "0"]
+
+/** Null se ausente; senão o valor da última `--nome valor`/`--nome=valor`, e true para a flag sozinha. */
+function azFlag(args: string[], names: string[], prefix = ""): string | true | null {
+  let value: string | true | null = null
+  args.forEach((arg, index) => {
+    const equals = arg.indexOf("=")
+    const name = equals < 0 ? arg : arg.slice(0, equals)
+    const known = names.includes(name) || (prefix !== "" && name.startsWith(prefix) && names.some((n) => n.startsWith(name)))
+    if (!known) return
+    if (equals >= 0) value = arg.slice(equals + 1)
+    else if (index + 1 < args.length && !args[index + 1].startsWith("-")) value = args[index + 1]
+    else value = true
+  })
+  return value
+}
+
+function azTrue(value: string | true | null): boolean {
+  return value === true || (value !== null && !AZ_FALSE.includes(value.toLowerCase()))
+}
+
+function judgeAz(env: Env, args: string[], directory: string | null, found: Found): void {
+  if (args[0] !== "pr" || (args[1] !== "update" && args[1] !== "create")) return
+  const rest = args.slice(2)
+  if (azTrue(azFlag(rest, ["--bypass-policy"], "--bypass-p"))) {
+    found.deny.push(`\`az repos pr ${args[1]} --bypass-policy\` skips the branch policies and the required checks: ${args[1] === "update" ? "merge with `cq git pr merge`" : "open the PR without the flag"}.`)
+  } else if (args[1] === "update") {
+    const status = azFlag(rest, ["--status"])
+    if ((typeof status === "string" && status.toLowerCase() === "completed") || azTrue(azFlag(rest, ["--auto-complete"]))) {
+      found.warn.push("a raw `az repos pr update` completion skips `shared.ci.enforce`: merge with `cq git pr merge`.")
+    }
+  } else {
+    const target = optionValue(rest, "--target-branch", "-t")
+    if (target === null) return
+    const settings = gitSettings(env, directory)
+    const integration = text(settings.integrationBranch)
+    const release = text(settings.releaseBranch) || "main"
+    const branch = currentBranch(env, directory)
+    if (integration && target.replace(/^refs\/heads\//, "") === release && branch && branch !== integration) {
+      found.deny.push(`a PR from \`${branch}\` targets \`${integration}\`, not \`${release}\`: only \`/quenching-git promote\` carries \`${integration}\` to \`${release}\`.`)
+    }
+  }
+}
+
+/**
+ * `guard-shell`: os vereditos de um comando rodado em `directory`. Sem casamento, nada é lido.
+ *
+ * O CR tem duas leituras e o guarda julga as duas: removido (`igncr`) e literal da palavra (bash do
+ * Linux: `\`+CRLF deixa o LF terminar o comando). Um comando com `$'` também tem uma leitura ANSI-C de
+ * cada uma (`judgeAnsi`). Cada leitura julga à parte o texto que um heredoc que nunca fecha engoliu
+ * (`judgeExtra`), e a leitura que não tokeniza soma as negações da leitura tolerante dela
+ * (`judgeTolerant`) e do prefixo dela (`judgePrefix`). Três leituras de apoio somam à primeira: o
+ * heredoc que nunca fecha deixado no texto (`judgeInline`), os corpos começados fora de aspas
+ * (`judgeDeferred`) e o `EOF)` que fecha o corpo (`judgeParen`). Toda leitura só soma, vale o veredito
+ * mais restritivo, e a que lança é descartada sozinha, então nenhuma negação depende de uma parte só.
+ *
+ * O delimitador do heredoc tem três leituras (`opener`): a regex da leitura da base (`legacyHeredocAt`), a
+ * palavra do bash (`heredocAt`) e a palavra com as aspas só tiradas (`plainWordAt`). A leitura da base,
+ * `judgeBase` (a primeira leitura com a regex, em cada leitura do CR), roda sempre primeiro e não tem
+ * orçamento. As leituras extras rodam depois dela numa ordem fixa, cada uma com a regex e com cada outra
+ * leitura do delimitador que lê algum `<<` de outro jeito (`otherDelimiters`); param na primeira negação e quando `EXTRAS_BUDGET` acaba, então estourar só descarta leituras
+ * extras e o veredito nunca é mais frouxo que o da leitura da base.
+ */
 export function judgeShell(env: Env, command: string, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }
-  if (!FAST.test(command)) return found
-  let tokens: string[]
+  if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
+  const splits = command.includes("\r") ? [false, true] : [false]
+  const began = Date.now()
+  budget.deadline = null
   try {
-    tokens = tokensOf(command)
-  } catch {
-    return found
+    for (const split of splits) merge(found, () => judgeParts.base(env, command, split, directory))
+    if (found.deny.length) return found
+    budget.deadline = began + EXTRAS_BUDGET
+    for (const [name, split, delimiter] of extraReadings(command, splits)) {
+      if (spent()) break
+      merge(found, () => judgeParts[name](env, command, split, directory, delimiter))
+      if (found.deny.length) break
+    }
+  } finally {
+    budget.deadline = null
   }
+  return found
+}
+
+/** Os ms que as leituras extras podem rodar, contados do início de `judgeShell`, como o hook. */
+export const EXTRAS_BUDGET = 10_000
+
+/**
+ * As leituras do delimitador além da regex que leem algum `<<` do comando de outro jeito que as anteriores:
+ * a leitura que repetiria uma já rodada fica de fora.
+ */
+export function otherDelimiters(command: string, split: boolean): Delimiter[] {
+  const text = command.replaceAll("\r", split ? CR_MARK : "")
+  const positions: number[] = []
+  for (let index = text.indexOf("<<"); index >= 0; index = text.indexOf("<<", index + 1)) positions.push(index)
+  const key = (found: [number, string] | null): string => (found === null ? "null" : `${found[0]}:${found[1]}`)
+  const seen = [positions.map((at) => key(legacyHeredocAt(text, at))).join("\0")]
+  const others: Delimiter[] = []
+  for (const delimiter of DELIMITERS.slice(1)) {
+    const reading = positions.map((at) => key(opener(text, at, delimiter))).join("\0")
+    if (!seen.includes(reading)) {
+      seen.push(reading)
+      others.push(delimiter)
+    }
+  }
+  return others
+}
+
+type ExtraName = "main" | "inline" | "deferred" | "paren" | "ansi"
+
+/**
+ * `[parte, split, delimitador]` de cada leitura extra, na ordem em que rodam: a primeira leitura com as
+ * outras leituras do delimitador, depois as leituras inline, adiada, do `EOF)` e ANSI-C com a regex e com
+ * elas. A conferência do delimitador que falha, ou que responde algo que não seja a lista das leituras,
+ * roda todas as leituras do delimitador.
+ */
+function extraReadings(command: string, splits: boolean[]): Array<[ExtraName, boolean, Delimiter]> {
+  const others = splits.map((split): [boolean, Delimiter[]] => {
+    let found: Delimiter[]
+    try {
+      const answer: unknown = judgeParts.delimiters(command, split)
+      if (!Array.isArray(answer) || !answer.every((item) => item === "bash" || item === "word")) throw new TypeError("delimiters")
+      found = answer as Delimiter[]
+    } catch {
+      found = DELIMITERS.slice(1)
+    }
+    return [split, found]
+  })
+  const names: ExtraName[] = ["main", "inline", "deferred", "paren"]
+  if (command.includes("$'")) names.push("ansi")
+  const readings: Array<[ExtraName, boolean, Delimiter]> = []
+  for (const name of names) {
+    for (const [split, found] of others) {
+      if (name !== "main") readings.push([name, split, "regex"])
+      for (const delimiter of found) readings.push([name, split, delimiter])
+    }
+  }
+  return readings
+}
+
+/**
+ * Uma leitura: os tokens dela, as leituras extras dos heredocs que ela deixa abertos e de cada `$(...)`
+ * entre aspas duplas, e a leitura tolerante e o prefixo dela quando não tokeniza; para na primeira
+ * negação dela.
+ */
+function read(env: Env, found: Found, command: string, split: boolean, ansi: boolean, directory: string | null,
+  mode: Mode = {}): void {
+  check()
+  const tails: string[] = []
+  let tokens: string[] | null = null
+  try {
+    tokens = tokensOf(command, split, tails, ansi, mode)
+  } catch (error) {
+    if (error instanceof Overrun) throw error
+    // uma leitura que não tokeniza deixa as outras de pé
+    merge(found, () => judgeParts.tolerant(env, command, split, directory, ansi, mode))
+    if (!found.deny.length) merge(found, () => judgeParts.prefix(env, command, split, directory, ansi, mode))
+  }
+  if (tokens !== null) judgeReading(env, tokens, directory, found)
+  for (const tail of tails) {
+    if (found.deny.length) return
+    check()
+    merge(found, () => judgeParts.extra(env, tail, split, directory, ansi, mode))
+  }
+  for (const text of quotedSubstitutions(command)) {
+    if (found.deny.length) return
+    check()
+    merge(found, () => judgeParts.extra(env, text, split, directory, ansi, mode))
+  }
+}
+
+/**
+ * Soma o que uma leitura achou; a leitura que lança, ou que devolve algo que não seja um objeto com as
+ * listas `deny` e `warn`, não soma nada. O resultado é consumido dentro da proteção, para nenhum erro
+ * de uma leitura chegar a `decide`.
+ */
+function merge(found: Found, part: () => Found): void {
+  let deny: string[]
+  let warn: string[]
+  try {
+    const extra: unknown = part()
+    if (extra === null || typeof extra !== "object") return
+    const lists = extra as { deny?: unknown; warn?: unknown }
+    if (!Array.isArray(lists.deny) || !Array.isArray(lists.warn)) return
+    deny = lists.deny.filter((item): item is string => typeof item === "string")
+    warn = lists.warn.filter((item): item is string => typeof item === "string")
+  } catch {
+    return
+  }
+  found.deny.push(...deny)
+  found.warn.push(...warn)
+}
+
+/**
+ * As linhas que um heredoc que nunca fecha engoliu, julgadas como um comando à parte: o pior caso, já
+ * que o bash não roda nenhuma.
+ */
+function judgeExtra(env: Env, command: string, split: boolean, directory: string | null, ansi = false,
+  mode: Mode = {}): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, ansi, directory, mode)
+  return found
+}
+
+/**
+ * A leitura da base: a primeira leitura só com o delimitador da regex, a que todo veredito mantém. Roda
+ * antes de toda outra leitura e não tem orçamento.
+ */
+function judgeBase(env: Env, command: string, split: boolean, directory: string | null): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, false, directory, { delimiter: "regex" })
+  return found
+}
+
+/** A primeira leitura: um heredoc que nunca fecha engole o resto, como o bash lê. */
+function judgeMain(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, false, directory, { delimiter })
+  return found
+}
+
+/**
+ * A leitura em que um heredoc que nunca fecha não engole nada: as linhas dele são lidas como comandos no
+ * mesmo texto, o apoio de `judgeExtra` (o bash 5.2 fecha `EOF)` antes).
+ */
+function judgeInline(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, false, directory, { inline: true, delimiter })
+  return found
+}
+
+/**
+ * A leitura em que os corpos de heredoc começam na primeira quebra de linha fora de aspas, como o bash lê
+ * uma aspa aberta na linha do `<<` (`cat <<END && it's` lê o corpo depois de `it's`).
+ */
+function judgeDeferred(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, false, directory, { deferred: true, delimiter })
+  return found
+}
+
+/**
+ * A leitura em que a linha que é o delimitador seguido de `)` fecha o corpo, como o bash 5.2 fecha
+ * `$(cat <<EOF … EOF)`; o que vem depois do `)` é lido como comando.
+ */
+function judgeParen(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, false, directory, { paren: true, delimiter })
+  return found
+}
+
+/** O comando com cada `$'...'` lido como a aspa ANSI-C do bash, que a primeira leitura toma por uma aspa comum que `\'` fecha. */
+function judgeAnsi(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
+  const found: Found = { deny: [], warn: [] }
+  read(env, found, command, split, true, directory, { delimiter })
+  return found
+}
+
+/**
+ * As negações da leitura tolerante de uma leitura que não tokeniza: só `deny`, então ela soma uma
+ * negação onde essa leitura era descartada e não muda mais nada.
+ */
+function judgeTolerant(env: Env, command: string, split: boolean, directory: string | null, ansi = false,
+  mode: Mode = {}): Found {
+  const found: Found = { deny: [], warn: [] }
+  judgeReading(env, parts.tolerantTokens(command, split, ansi, mode), directory, found)
+  return { deny: found.deny, warn: [] }
+}
+
+/**
+ * As negações do que uma leitura que não tokeniza lê antes da palavra em que falha: só `deny`, o apoio de
+ * `judgeTolerant` para um comando antes de uma aspa aberta.
+ */
+function judgePrefix(env: Env, command: string, split: boolean, directory: string | null, ansi = false,
+  mode: Mode = {}): Found {
+  const found: Found = { deny: [], warn: [] }
+  judgeReading(env, parts.prefixTokens(command, split, ansi, mode), directory, found)
+  return { deny: found.deny, warn: [] }
+}
+
+/** As leituras, chamadas por este objeto para um teste poder trocar uma por outra que lança. */
+export const judgeParts = {
+  base: judgeBase, delimiters: otherDelimiters, main: judgeMain, inline: judgeInline, deferred: judgeDeferred, paren: judgeParen, extra: judgeExtra,
+  tolerant: judgeTolerant, prefix: judgePrefix, ansi: judgeAnsi,
+}
+
+function judgeReading(env: Env, tokens: string[], directory: string | null, found: Found): void {
   judgeBackground(tokens, found)
   let where = directory
   for (const raw of segments(tokens)) {
+    check()
     const words = commandWords(withoutRedirects(raw))
     if (words[0] === "cd" && words.length > 1) {
-      where = moved(where, words[1])
+      const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
+      // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
+      if (operands.length < 2 && !words.some((word) => word.includes(CR_MARK))) where = moved(where, words[1])
       continue
     }
     copiesSecret(env, words, where, found)
@@ -364,8 +678,9 @@ export function judgeShell(env: Env, command: string, directory: string | null):
     if (call) judgeGit(env, call, found)
     const args = ghCall(words)
     if (args && args.length) judgeGh(env, args, where, found)
+    const az = azCall(words)
+    if (az) judgeAz(env, az, where, found)
   }
-  return found
 }
 
 // --- co-autoria -------------------------------------------------------------------------------
@@ -490,7 +805,7 @@ export function judgeProtect(env: Env, root: string, mode: string, lines: string
 export function inside(root: string, path: string): string | null {
   const full = isAbsolute(path) ? resolve(path) : resolve(root, path)
   const rel = relative(root, full)
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null
+  if (!rel || leaves(rel)) return null
   return rel.split(sep).join("/")
 }
 
@@ -612,9 +927,38 @@ function frontmatter(value: string): string {
   return found && found.index === 0 ? found[1] : ""
 }
 
-function leakLabels(edits: Section, value: string): string[] {
+function leakLabels(edits: Section, value: string, sample = false): string[] {
   const patterns = isArgs(edits.leak) && isArgs(edits.leak.patterns) ? edits.leak.patterns : {}
-  return Object.entries(patterns).filter(([, item]) => expression(item)?.test(value)).map(([label]) => label)
+  return Object.entries(patterns)
+    .filter(([, item]) => {
+      const found = expression(item)
+      if (!found) return false
+      if (!sample) return found.test(value)
+      return unmarked(edits, value, new RegExp(found.source, found.flags.replace("g", "") + "g"))
+    })
+    .map(([label]) => label)
+}
+
+/** Num caminho de teste, só vale o padrão que tem uma ocorrência sem marca de exemplo. */
+function unmarked(edits: Section, value: string, pattern: RegExp): boolean {
+  const leak = isArgs(edits.leak) ? edits.leak : {}
+  const mark = expression(leak.sample)
+  const note = expression(leak.note)
+  const edge = expression(leak.edge)
+  for (const found of value.matchAll(pattern)) {
+    const start = found.index ?? 0
+    const end = start + found[0].length
+    const lineStart = start === 0 ? 0 : value.lastIndexOf("\n", start - 1) + 1
+    const nextBreak = value.indexOf("\n", end)
+    const lineEnd = nextBreak < 0 ? value.length : nextBreak
+    if (note?.test(value.slice(lineStart, lineEnd))) continue
+    let left = start
+    while (left > lineStart && !edge?.test(value[left - 1])) left--
+    let right = end
+    while (right < lineEnd && !edge?.test(value[right])) right++
+    if (!mark?.test(value.slice(left, right))) return true
+  }
+  return false
 }
 
 /** O texto novo que a chamada carrega, sem ler o arquivo. */
@@ -665,10 +1009,15 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
   }
   let texts: [string, string, boolean] | null = null
   const exempt = isArgs(edits.leak) ? expression(edits.leak.exempt) : null
-  if (!exempt?.test(rel) && leakLabels(edits, written(change)).length) {
+  const sample = exempt?.test(rel) ?? false
+  const hasLeakRule = isArgs(edits.leak) && isArgs(edits.leak.patterns) && Object.keys(edits.leak.patterns).length > 0
+  // Um replace é lido inteiro: a junção do texto novo com o vizinho pode formar o segredo sem que
+  // o próprio texto novo o contenha, e o Python compara o arquivo antes e depois (paridade, 2339).
+  if (hasLeakRule && ("replace" in change || leakLabels(edits, written(change), sample).length)) {
     texts = textsOf(env, full, change)
-    const held = new Set(leakLabels(edits, texts[0]))
-    const labels = leakLabels(edits, texts[1]).filter((label) => !held.has(label))
+    const found = leakLabels(edits, texts[1], sample)
+    const held = new Set(found.length ? leakLabels(edits, texts[0], sample) : [])
+    const labels = found.filter((label) => !held.has(label))
     if (labels.length) {
       return `quenching: the text written to \`${rel}\` matches the leak gate (${labels.join(", ")}). ` +
         "Remove the secret or identifier and write again; the match is not repeated here."
@@ -680,22 +1029,26 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
   const memory = Array.isArray(edits.importMemory) ? edits.importMemory.map(String) : []
   if ((rel === memory[0] || (memory[1] !== undefined && rel.startsWith(memory[1]))) &&
       introduces(expression(edits.haiku, true), before, after)) {
-    return `quenching: \`${rel}\` must never downgrade classification or executor sub-agents to \`haiku\`.`
+    return `quenching: \`${rel}\` pins an import-memory sub-agent to \`haiku\`. Remove the ` +
+      "`model:` pin: the sub-agent inherits the session model, because its self-check authorizes " +
+      "deleting a memory."
   }
   if (whole) [before, after] = [frontmatter(before), frontmatter(after)]
   const allowed = Array.isArray(edits.forkAllowed) ? edits.forkAllowed.map(String) : []
   if (!allowed.includes(rel) && introduces(expression(edits.fork, true), before, after)) {
-    return `quenching: \`${rel}\` must not add \`context: fork\` beside a mid-flow gate; the ` +
-      "minimal building cycle is the only documented exception."
+    return `quenching: \`${rel}\` adds \`context: fork\`, and a forked context cannot ask ` +
+      "the human. Keep the command in the session, and delegate the reading to a sub-agent when " +
+      "isolation is the goal."
   }
   return null
 }
 
 /**
  * `guard-edits` pelo conteúdo: `.specs/` com `backend: git`, `context: fork` e `haiku` introduzidos
- * nas fontes de skill, e um padrão de vazamento introduzido fora de testes e fixtures. O arquivo
- * editado e a configuração só são lidos para um caminho que uma regra cobre ou um texto novo que
- * casa um padrão; a primeira recusa encerra, como no Python.
+ * nas fontes de skill, e um padrão de vazamento introduzido (em testes e fixtures, só vale o marcado como exemplo). O arquivo
+ * editado só é lido para um caminho de skill, para qualquer substituição (a junção com o vizinho pode
+ * formar o segredo, 2339) ou para um texto inteiro que casa um padrão; a configuração só para `.specs/`.
+ * A primeira recusa encerra, como no Python.
  */
 export function judgeEditContent(env: Env, changes: Array<[string, Change]>, directory: string | null): Found {
   const found: Found = { deny: [], warn: [] }

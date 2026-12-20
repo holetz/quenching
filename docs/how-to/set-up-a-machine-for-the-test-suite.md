@@ -121,9 +121,8 @@ QUENCHING_TEST_WORKERS=4 bash scripts/verify_repo.sh
 
 ## What this does not change
 
-The root holds temporary files only. Coverage data stays in `.quenching/coverage/`, the
-documentation build stays in `site/` and `.cache/`, and the deployed-surface check reads the tree as
-it is. CI keeps running on disk-backed runners, so a test that only passes because its temp files
+The root holds temporary files only. Coverage data stays in `.quenching/coverage/`, caches stay in
+`.cache/`, and the deployed-surface check reads the tree as it is. CI keeps running on disk-backed runners, so a test that only passes because its temp files
 are in RAM still has to pass there.
 
 macOS has no tmpfs candidate in the resolver: it falls back to the system temp dir. Point

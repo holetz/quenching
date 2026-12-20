@@ -45,6 +45,16 @@ class Selection(unittest.TestCase):
         self.assertIn("quenching/tests/test_git.py", got.tests)
         self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
 
+    def test_the_portal_static_ui_selects_the_tests_that_read_it_without_failing_open(self):
+        for path in ("quenching/assets/portal/ui/ui.css", "quenching/assets/portal/ui/ui.js"):
+            with self.subTest(path=path):
+                got = self.selected(path)
+                self.assertFalse(got.complete)
+                self.assertIn("quenching/tests/test_portal_ui_next.py", got.tests)
+                self.assertIn("quenching/tests/test_specs_portal.py", got.tests)
+                self.assertIn("quenching/tests/test_specs_task_marker_readers.py", got.tests)
+                self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
+
     def test_a_direct_import_adds_a_test_the_rule_does_not_name(self):
         got = self.selected("quenching/assets/bin/quenching/config/autonomy.py")
         self.assertFalse(got.complete)
@@ -76,7 +86,7 @@ class Selection(unittest.TestCase):
                 self.assertIn("quenching/tests/test_deploy.py", got.tests)
 
     def test_a_generated_tree_alone_selects_nothing_and_is_not_a_failure(self):
-        got = self.selected("site/index.html")
+        got = self.selected(".quenching/out/index.html")
         self.assertEqual((), got.tests)
         self.assertFalse(got.complete)
 
@@ -302,6 +312,75 @@ class SourceCitations(unittest.TestCase):
         got = self.select(root, f"{self.PKG}/git/slots.py")
         self.assertTrue(got.complete)
         self.assertIn("test_broken.py is unreadable", got.reasons[0])
+
+
+class PathCitations(unittest.TestCase):
+    """A doc, script or workflow a test reads as text is selected by citation."""
+
+    def _root(self, files: dict[str, str]) -> pathlib.Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        files = {f"{TESTS}/test_base.py": "", **files}
+        for name, body in files.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(body, encoding="utf-8")
+        return root
+
+    def test_the_real_tree_selects_the_test_that_reads_a_script_a_doc_or_a_workflow(self):
+        for path, test in (("scripts/run_evals.py", "test_run_evals"),
+                           ("docs/project/commands.md", "test_commands_catalog"),
+                           ("scripts/hooks/pending.py", "test_pending_hook"),
+                           ("scripts/hooks/guard-test-scope.py", "test_hook_guard_test_scope"),
+                           ("docs/standards/workflows/task-execution.md", "test_specs_preexisting_errors"),
+                           (".github/workflows/copilot-setup-steps.yml", "test_deploy_copilot_setup")):
+            with self.subTest(path=path):
+                got = affected.select(REPO_ROOT, files=[path])
+                self.assertFalse(got.complete)
+                self.assertIn(f"{TESTS}/{test}.py", got.tests)
+
+    def test_a_chain_and_a_string_both_name_the_file(self):
+        # Assembled so the citation check does not read the throwaway paths as claims about this checkout.
+        docs = "do" + "cs"
+        root = self._root({f"{docs}/x/a.md": "",
+                           f"{TESTS}/test_surface_listings.py": "",
+                           f"{TESTS}/test_chain.py": f'ROOT / "{docs}" / "x" / "a.md"\n',
+                           f"{TESTS}/test_text.py": f'P = "{docs}/x/a.md"\n',
+                           f"{TESTS}/test_other.py": f'P = "{docs}/y/a.md"\n'})
+        got = affected.select(root, files=[f"{docs}/x/a.md"])
+        self.assertFalse(got.complete)
+        self.assertIn(f"{TESTS}/test_chain.py", got.tests)
+        self.assertIn(f"{TESTS}/test_text.py", got.tests)
+        self.assertNotIn(f"{TESTS}/test_other.py", got.tests)
+
+    def test_integrations_and_fixtures_keep_the_full_suite_fallback(self):
+        for path in ("integrations/opencode-guard/src/guard.ts",
+                     f"{TESTS}/fixtures/hooks/cases.json",
+                     f"{TESTS}/fixtures/golden/a.json"):
+            with self.subTest(path=path):
+                self.assertTrue(affected.select(REPO_ROOT, files=[path]).complete)
+
+    SAMPLE = ("integrations/opencode-guard/src/guard.ts", "integrations/x/y.ts",
+              f"{TESTS}/fixtures/hooks/cases.json", f"{TESTS}/fixtures/golden/a.json",
+              "scripts/run_evals.py", "scripts/hooks/pending.py", "docs/project/commands.md",
+              ".github/workflows/copilot-setup-steps.yml", "quenching/assets/bin/quenching/git/audit.py",
+              "quenching/skills/quenching-git/SKILL.md", "pyproject.toml", "scripts/toolchain/affected.py",
+              f"{TESTS}/test_git.py", ".quenching/x.html", "README.md")
+
+    def test_the_selection_contains_the_one_without_the_citation_and_is_full_where_that_is(self):
+        for path in self.SAMPLE:
+            with self.subTest(path=path):
+                new = affected.select(REPO_ROOT, files=[path])
+                with mock.patch.object(affected, "_tests_citing_paths", return_value=set()):
+                    old = affected.select(REPO_ROOT, files=[path])
+                self.assertEqual(old.complete, new.complete)
+                self.assertTrue(set(old.tests) <= set(new.tests))
+
+    def test_a_test_that_does_not_parse_fails_open(self):
+        root = self._root({"scripts/x.py": "", f"{TESTS}/test_broken.py": "def (:\n"})
+        got = affected.select(root, files=["scripts/x.py"])
+        self.assertTrue(got.complete)
 
 
 class GitSide(unittest.TestCase):

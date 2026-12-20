@@ -136,8 +136,13 @@ def plan_payload(root: str, modules=None) -> tuple[int, dict]:
     return _plan(root, chosen)
 
 
-def deploy_payload(root: str, data: dict, stdio_lock) -> tuple[int, dict]:
-    """`(status, body)` for `POST /api/deploy` `{modules, planId}`: the confirmed plan, written."""
+def deploy_payload(root: str, data: dict, stdio_lock, stale=lambda: None) -> tuple[int, dict]:
+    """`(status, body)` for `POST /api/deploy` `{modules, planId}`: the confirmed plan, written.
+    `stale` returns a refusal once the code this process holds is not the one on disk; it is asked
+    first and again before the first byte, because the deploy builds its tree from that disk."""
+    refused = stale()
+    if refused:
+        return 409, refused
     from quenching.deploy.cli import main as deploy_main
 
     given = data.get("planId")
@@ -164,7 +169,7 @@ def deploy_payload(root: str, data: dict, stdio_lock) -> tuple[int, dict]:
         out, errs = io.StringIO(), io.StringIO()
         with stdio_lock:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(errs):
-                rc = deploy_main(argv)
+                rc = deploy_main(argv, before_write=stale)
         try:
             result = json.loads(out.getvalue())
         except ValueError:

@@ -2,9 +2,9 @@
 type: standard
 title: Skill evaluation
 description: What it takes to claim a skill works — with/without runs in isolated processes, assertions graded on quoted evidence, a rate reported with its fixture, and a delta reported even when it is zero
-resource: quenching/assets/evals/**, quenching/skills/quenching-components/references/command-eval.md, scripts/run_evals.py
+resource: quenching/assets/evals/**, quenching/skills/quenching-components/references/command-eval.md, scripts/run_evals.py, scripts/eval_images/**
 tags: [automation, skills, evaluation, testing, benchmark]
-timestamp: 2026-11-20
+timestamp: 2026-12-17
 audience: both
 authority: current
 source: "instrument-and-extend-skill-front plan — formats adopted from Anthropic's skill-creator. Graduated to current on its own stated gate: /quenching-components agent-new and /quenching-components hook-new each carry a committed evals.json + grading.json + benchmark.json with a non-zero stated delta (2026-07-27)"
@@ -171,7 +171,8 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   `--host`, each arm runs in a container from `--image`, with only the run directory mounted (the
   fixture and the `setup.sh` origin), a temporary `HOME`, the fixture's git identity and the
   invoking user's uid and gid. Automatic permission is a property of that envelope, not of the
-  bare profile: it lives in the profile's `container.permission` (`--auto` for `opencode`) and is
+  bare profile: it lives in the profile's `container.permission` (`--auto` for `opencode`,
+  `--permission-mode bypassPermissions` for `claude`) and is
   expanded only into the argv that runs inside the image. The host argv never receives it, and
   under `--host` no profile widens a permission: the operator passes the mode through
   `--extra-arg`. A profile without a `container` block is refused unless `--host` is passed.
@@ -180,6 +181,23 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   by name (`--env NAME`); the value never reaches an argv, and the image removes it from the
   agent's environment before it calls the harness. The grader stays on the host, with no arm and
   no permission flag.
+- **The `claude` image keeps the credential in its entrypoint.** Build it with
+  `docker build -t quenching-eval-claude scripts/eval_images/claude` and pass `--image
+  quenching-eval-claude`. Export exactly one of `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` (from
+  `claude setup-token`) or `ANTHROPIC_AUTH_TOKEN` (a gateway) and pass it with `--env NAME`; the
+  runner refuses none or two, so the account that pays is never a matter of precedence. The
+  entrypoint holds the value in a process the session's user cannot inspect, gives Claude Code a
+  placeholder and a loopback relay as `ANTHROPIC_BASE_URL`, and the relay adds the real header to
+  model calls only. An `ANTHROPIC_BASE_URL` passed with `--env` is where the relay forwards. Never
+  mount or copy the machine's own Claude login into the container.
+- **The Claude Code version is pinned in the image**, with the updater off, because two compared
+  runs need the same harness. After changing it, prove the image without a model call:
+  `QUENCHING_EVAL_CLAUDE_IMAGE=quenching-eval-claude python3 -m unittest discover -s quenching/tests
+  -p test_eval_claude_image.py` runs the real Claude Code in the container against a stub provider.
+- **What the container does not isolate.** It runs with no capability and no way to gain one, and a
+  run past `--timeout` is killed by the container's name. It keeps the `bridge` network, so a session
+  reaches the internet and any service of the machine that listens on the container interface, and it
+  can spend the credential through the relay while it lives.
 - **The `opencode` flags come from the H1 spike, not from a re-run.** `run --model --format json`
   and, in the container, `--auto` and `--command` are the ones the spike runs used against
   OpenCode 1.19.4; no live OpenCode has run them since.

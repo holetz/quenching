@@ -24,7 +24,7 @@ flow's text is read only when the flow runs.
 The flows cite each verb as the `quenching` MCP tool they call — `components_read(verb="read", path=…,
 sections=[…])` is the section reader every `§X` citation resolves through —
 per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
-§Resolving the tool; branch on the payload and the exit code it carries (0 ok · 1 findings ·
+§Resolving the tool; §Where a body still writes the CLI; §The fallback: a session with no server; branch on the payload and the exit code it carries (0 ok · 1 findings ·
 2 refusal), never on prose. A `cq …` left in a flow is a verb with no tool or a line marked
 `cli: <reason>`; with no server, every call takes that section's fallback, and the report names it.
 
@@ -57,7 +57,7 @@ returns `STATE: blocked` with `NOTE: needs-human:` carrying it.
 | `promote` | [references/promote.md](.agents/skills/quenching-git/references/promote.md) | the request names `promote`: carrying the integration branch to the primary by PR, with the back-merge |
 | `pr-status` | [references/pr-status.md](.agents/skills/quenching-git/references/pr-status.md) | a read-only read of a PR's checks, reviews and mergeability |
 
-**`push`, `revert`, `cleanup` and `promote` run only on an explicit mention.** The human's request must name the flow; a request picked by stage or by description never chooses one of them, because each publishes, rewrites the record or deletes refs.
+**`push`, `revert`, `cleanup` and `promote` run only on an explicit mention.** The human's request must name the flow; a request picked by stage or by description never chooses one of them, because each publishes, rewrites the record or deletes refs. A flow already running whose reference names `/quenching-git push` as its own step (`pr-review`) may call it; `push`'s own confirmation still applies.
 
 **Done when:** exactly one flow is chosen, with its input.
 
@@ -71,6 +71,6 @@ command. A `/quenching-git <flow>` the flow names as the next step is this route
 
 ## Invariants
 
-- Never run two flows in one invocation; the flow's own next-step block names the following one.
-- Never edit what a flow's reference says: a flow's behavior changes in its reference, never here.
-- Never choose `push`, `revert`, `cleanup` or `promote` unless the human's request names the flow.
+- One flow per invocation; the flow's own next-step block names the following one.
+- A flow's behavior changes in its reference.
+- `push`, `revert`, `cleanup` and `promote` run when the human's request names the flow, or, for `push` only, the running flow's reference calls it.

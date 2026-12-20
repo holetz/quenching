@@ -1,8 +1,15 @@
-"""Regression contract for task-level execution commits.
+"""Structure and behavior of task-level execution commits.
 
-The execution command is prose, so the fixture checks its boundary language and then exercises
-the git history shape that language promises: two tasks remain two commits after their section
-finishes.
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. This file keeps
+the published tool calls and shell command shapes, the ordering of the verification/commit/tick
+chain, the record fields the spec store and later reads parse, the reasoning triggers (RED in a
+base worktree, cleanup, resume, hook skip, boundary keep), and the real git history the contract
+promises (two tasks stay two commits, only staged files commit, a linked node_modules blocks
+removal until unlinked). The behaviors once pinned here as literal sentences — the red proof
+running and printing a base path, preserving a commit whose spec tick failed, an optional hook
+failure being reported, the resume baseline scope, an autonomous build never supplying an outcome
+and the hooks staying context — move to evals (spec 2618 task 1.5).
 """
 
 import json
@@ -15,6 +22,11 @@ import unittest
 
 import _paths  # noqa: F401
 from _flow import flow_text
+from _surface import (
+    assert_contract,
+    assert_tool_call,
+    heading_titles,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = ROOT / "quenching/skills/quenching-specs/references/execute.md"
@@ -22,6 +34,9 @@ REFERENCE = ROOT / "quenching/references/specs-execute/execution.md"
 CONCLUDE = ROOT / "quenching/skills/quenching-specs/references/conclude.md"
 SCALE = ROOT / "quenching/references/specs-develop/spec-driven.md"
 RUNNER = ROOT / "quenching/agents/spec-runner.md"
+ORCHESTRATOR = ROOT / "quenching/agents/spec-orchestrator.md"
+VERIFIER = ROOT / "quenching/agents/spec-verifier.md"
+AUTOPILOT = ROOT / "quenching/skills/quenching-specs/references/autopilot.md"
 
 
 def git(cwd, *args):
@@ -35,42 +50,47 @@ def git(cwd, *args):
     ).stdout.strip()
 
 
+def flat(path):
+    return " ".join(Path(path).read_text(encoding="utf-8").split())
+
 
 class TaskExecutionContractTests(unittest.TestCase):
     def test_execute_commits_through_the_deterministic_verb(self):
         command = flow_text(COMMAND)
-        commit = (ROOT / "quenching/skills/quenching-git/references/commit.md").read_text(encoding="utf-8")
 
-        self.assertIn('git_write(verb="commit", subject="<subject>", root="<worktree>")', command)
+        # Structure: the published commit call validates as a `git_write` commit.
+        assert_tool_call(self, command, "git_write", verb="commit",
+                         contains=('subject="<subject>"', 'root="<worktree>"'))
+        # Negative: the old Skill / raw-git mechanisms stay dead.
         self.assertNotIn('Skill("quenching-specs:git:commit"', command)
-        self.assertIn("single commit boundary", commit)
         self.assertNotIn("git commit -m", command)
         self.assertNotIn('--subject "plan/<id>-<handle>', command)
 
     def test_red_is_measured_in_a_base_worktree_without_stash(self):
         for text in (REFERENCE.read_text(encoding="utf-8"), RUNNER.read_text(encoding="utf-8")):
-            flat = " ".join(text.split())
-            self.assertIn("copied test, base worktree", flat)
-            self.assertNotIn("(git apply -R", flat)
-            self.assertIn("RED: <test> fails without <fix>", flat)
-            self.assertIn("worktree of the base", flat.replace("base worktree", "worktree of the base"))
+            flat_text = " ".join(text.split())
+            assert_contract(self, flat_text,
+                            "RED: <test> fails without <fix> (copied test, base worktree)",
+                            reader="the conductor quoting the runner's report")
+            self.assertNotIn("(git apply -R", flat_text)
 
     def test_red_worktree_is_removed_before_returning(self):
         for text in (REFERENCE.read_text(encoding="utf-8"), RUNNER.read_text(encoding="utf-8")):
-            flat = " ".join(text.split())
-            self.assertIn("git worktree add --detach .quenching/red <base>", flat)
-            self.assertIn("git worktree remove .quenching/red", flat)
-            self.assertIn("rmdir .quenching", flat)
-            self.assertNotIn("worktree remove --force", flat)
+            flat_text = " ".join(text.split())
+            # Structure: the exact fixed-path commands are published, without --force.
+            self.assertIn("git worktree add --detach .quenching/red <base>", flat_text)
+            self.assertIn("git worktree remove .quenching/red", flat_text)
+            self.assertIn("rmdir .quenching", flat_text)
+            self.assertNotIn("worktree remove --force", flat_text)
 
     def test_red_cleanup_restores_tracked_file_from_base(self):
         for text in (REFERENCE.read_text(encoding="utf-8"), RUNNER.read_text(encoding="utf-8")):
-            flat = " ".join(text.split())
-            self.assertIn("git -C .quenching/red cat-file --filters HEAD:<file>", flat)
-            self.assertNotIn("git -C .quenching/red show HEAD:<file>", flat)
-            self.assertIn("already exists in the base", flat)
-            self.assertNotIn("git -C .quenching/red checkout", flat)
-            self.assertNotIn("git -C .quenching/red restore", flat)
+            flat_text = " ".join(text.split())
+            # Structure: the restoration command is cat-file, not show/checkout/restore.
+            self.assertIn("git -C .quenching/red cat-file --filters HEAD:<file>", flat_text)
+            self.assertNotIn("git -C .quenching/red show HEAD:<file>", flat_text)
+            self.assertNotIn("git -C .quenching/red checkout", flat_text)
+            self.assertNotIn("git -C .quenching/red restore", flat_text)
 
     def test_red_cleanup_restores_checkout_bytes_and_removes_worktree(self):
         test_path = "tests/test_x.py"
@@ -122,14 +142,14 @@ class TaskExecutionContractTests(unittest.TestCase):
     def test_red_links_js_dependencies_and_unlinks_before_removal(self):
         link = ".quenching/red/<pkg>/node_modules"
         for carrier in (REFERENCE, RUNNER):
-            flat = " ".join(carrier.read_text(encoding="utf-8").split())
+            flat_text = " ".join(carrier.read_text(encoding="utf-8").split())
             with self.subTest(carrier=carrier.name):
-                self.assertIn(f'`ln -s "$PWD/<pkg>/node_modules" {link}`', flat)
-                self.assertIn("`npm --prefix .quenching/red/<pkg> test`", flat)
-                self.assertIn(f"`rm {link}`", flat)
-                self.assertIn("no `-r`, no trailing slash", flat)
-                self.assertLess(flat.index(f"`rm {link}`"),
-                                flat.index("git worktree remove .quenching/red"))
+                # Structure: the exact link/run/unlink commands and their order.
+                self.assertIn(f'`ln -s "$PWD/<pkg>/node_modules" {link}`', flat_text)
+                self.assertIn("`npm --prefix .quenching/red/<pkg> test`", flat_text)
+                self.assertIn(f"`rm {link}`", flat_text)
+                self.assertLess(flat_text.index(f"`rm {link}`"),
+                                flat_text.index("git worktree remove .quenching/red"))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             git(root, "init", "-q", "-b", "main")
@@ -158,57 +178,72 @@ class TaskExecutionContractTests(unittest.TestCase):
 
     def test_red_runs_python_against_the_base_tree_source(self):
         for carrier in (REFERENCE, RUNNER):
-            flat = " ".join(carrier.read_text(encoding="utf-8").split())
+            flat_text = " ".join(carrier.read_text(encoding="utf-8").split())
             with self.subTest(carrier=carrier.name):
                 self.assertIn('`PYTHONPATH="$PWD/<src>" PYTHONDONTWRITEBYTECODE=1 '
                               '"$WORKTREE/.venv/bin/python" -m pytest -p no:cacheprovider <test>`',
-                              flat)
-                self.assertIn("Never `uv run` there", flat)
+                              flat_text)
+                self.assertIn("`uv run`", flat_text)
                 self.assertIn("`PYTHONPATH=\"$PWD/<src>\" \"$WORKTREE/.venv/bin/python\" -c "
-                              "'import <module>; print(<module>.__file__)'`", flat)
-                self.assertIn("must print a path under `.quenching/red`", flat)
+                              "'import <module>; print(<module>.__file__)'`", flat_text)
 
     def test_resume_closes_a_task_on_its_committed_attempt(self):
         reference = " ".join(REFERENCE.read_text(encoding="utf-8").split())
         self.assertIn("**A clean tree whose interrupted attempt is already committed.**", reference)
-        self.assertIn("`decision: adopted committed attempt of <task>: <shas>`", reference)
-        self.assertIn("`commit=` the newest of those shas and `subject=` its subject verbatim",
-                      reference)
-        step = " ".join((COMMAND.parent / "specs-execute/step-2-tree-isolation-state.md")
-                        .read_text(encoding="utf-8").split())
-        self.assertIn("are its committed attempt: close it per", step)
+        assert_contract(self, reference,
+                        "`decision: adopted committed attempt of <task>: <shas>`",
+                        reader="a later run reading the recorded decisions")
+        # Structure: the task record fields the tick reads are named, and the rule is the
+        # published precondition.
+        self.assertIn("`commit=`", reference)
+        self.assertIn("`subject=`", reference)
+
+        step2_path = COMMAND.parent / "specs-execute/step-2-tree-isolation-state.md"
+        step2 = " ".join(step2_path.read_text(encoding="utf-8").split())
+        self.assertIn("**2c.", step2)
+        self.assertIn("§The precondition", step2)
+        self.assertIn("5i", step2)
+        step5_path = COMMAND.parent / "specs-execute/step-5-implement-tasks.md"
+        step5 = step5_path.read_text(encoding="utf-8")
+        self.assertRegex(step5, r"(?m)^i\.\s+\*\*")
+        self.assertIn("step-5i-preexisting-red.md", step5)
+
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
-        self.assertIn("make a WIP commit under the task's own subject", runner)
-        self.assertIn("is its committed attempt: check the task on the newest of those shas",
-                      runner)
+        self.assertIn("execution.md §The precondition", runner)
+        self.assertIn("plan/<id>-<handle>: <task-id> <task title>", runner)
 
     def test_external_backend_records_task_after_the_commit(self):
         command = flow_text(COMMAND)
+        flat_command = " ".join(command.split())
         reference = REFERENCE.read_text(encoding="utf-8")
 
+        # Structure: verify/stage -> commit -> spec tick order, and the published calls.
         self.assertLess(command.index("git add <the task's declared files>"),
                         command.index('git_write(verb="commit", subject="<subject>", root="<worktree>")'))
         self.assertLess(command.index('git_write(verb="commit", subject="<subject>", root="<worktree>")'),
                         command.index('specs_write(verb="task", spec=<spec-id>, action="check", task=<task-id>'))
-        self.assertIn('commit="<sha the commit reported>"', command)
-        self.assertIn("spec tick **fails**", reference)
-        self.assertIn("preserve the commit", reference)
+        assert_tool_call(self, flat_command, "specs_write", verb="task",
+                         contains=('action="check"', 'commit="<sha the commit reported>"'))
+        # Contract: the tick carries the sha the commit reported into the task record.
+        assert_contract(self, flat_command, 'commit="<sha the commit reported>"',
+                        reader="the specs task record schema")
         self.assertNotIn("<the spec file>", reference)
 
     def test_execute_runs_enabled_hooks_and_reports_optional_failures(self):
         command = flow_text(COMMAND)
         config = json.loads(_paths.repository_config(ROOT).read_text(encoding="utf-8"))
 
+        # Structure: the hook is invoked through Skill, the report carries the declaration
+        # fields, and the work checkout/diff target is named.
         self.assertIn('Skill("<declared hook command>",', command)
         self.assertIn("optional: true", command)
         self.assertIn("condition", command)
         self.assertIn("enabled: false", command)
-        self.assertIn("An optional hook failure is reported", command)
+        self.assertIn("work checkout: <toplevel>", command)
+        self.assertIn("origin/<base>...HEAD", command)
+        self.assertIn("git -C <toplevel> diff", command)
         self.assertNotIn("set-head origin", command)
         self.assertIn("Never write `refs/remotes/origin/HEAD`", command)
-        self.assertIn("origin/<base>...HEAD", command)
-        self.assertIn("Name the work checkout and the diff in that context", command)
-        self.assertIn("git -C <toplevel> diff", command)
         hooks = config["shared"]["hooks"]["after_specs_execute_task"]
         self.assertEqual([h["command"] for h in hooks], ["/security-review"])
         self.assertTrue(hooks[0]["optional"])
@@ -218,142 +253,168 @@ class TaskExecutionContractTests(unittest.TestCase):
     def test_execute_skips_the_hook_when_the_build_runs_in_a_worktree(self):
         command = " ".join(flow_text(COMMAND).split())
 
-        self.assertIn("skipped: worktree", command)
+        # Contract: the report classification token read by the runner's HOOKS: line.
+        assert_contract(self, command, "skipped: worktree",
+                        reader="the spec-runner's HOOKS: report line")
         self.assertIn("git rev-parse --path-format=absolute --git-dir", command)
         self.assertIn("git rev-parse --path-format=absolute --git-common-dir", command)
-        self.assertIn("never invoked", command)
 
     def test_resume_reruns_the_last_checked_verify_before_any_code(self):
-        command = " ".join(flow_text(COMMAND).split())
+        step2_path = COMMAND.parent / "specs-execute/step-2-tree-isolation-state.md"
+        step2 = " ".join(step2_path.read_text(encoding="utf-8").split())
 
-        self.assertIn("On a resume, re-run the last checked task's `verify:`", command)
-        self.assertIn("Red → **stop**", command)
-        self.assertIn("Nothing checked yet → run the baseline once, before any code, scoped", command)
-        self.assertIn("never its whole `verify:`", command)
-        self.assertIn("route **5i** directly, no `.quenching/red` worktree", command)
+        # Structure: the resume rule `2c.` exists, names the baseline and the `5i` route, and
+        # forbids `--affected`.
+        self.assertIn("**2c.", step2)
+        self.assertIn("baseline", step2)
+        self.assertIn("5i", step2)
+        self.assertIn("`--affected`", step2)
 
     def test_runner_hooks_line_accepts_the_worktree_skip(self):
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
 
-        self.assertIn("ran|failed|unresolved|skipped: worktree", runner)
+        assert_contract(self, runner, "ran|failed|unresolved|skipped: worktree",
+                        reader="the conductor reading the runner's HOOKS: line")
 
     def test_low_complexity_scale_names_the_provider_pr_skill(self):
         scale = SCALE.read_text(encoding="utf-8")
 
         self.assertIn('Skill("quenching-git", "pr-create <id>")', scale)
-        self.assertIn("Other builds retain", scale)
 
     def test_autonomous_conclude_answers_every_question_without_inferring_the_outcome(self):
         conclude = " ".join(flow_text(CONCLUDE).split())
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
 
-        self.assertIn("## Under `autonomous`", conclude)
-        for row in (
-            "| the outcome | taken **only** from the input's `--outcome`",
-            "The emergent `/docs/` plan: `done`",
-            "The `## Outcome` draft is written unconfirmed",
-            "The distillation plan: as step 3",
-            "The release obligations: `done`",
-            "`done` and `abandoned`: every evidenced candidate is captured unasked",
-            "Branch behind its base: the base merged in",
-            "An inconclusive check → `needs-human`",
-            "The abandoned branch-delete offer → keep",
-        ):
-            self.assertIn(row, conclude)
-        self.assertIn("`autonomous` never supplies an outcome", conclude)
-        self.assertIn("pass `--outcome done` to `/quenching-specs conclude` only when execute left every task checked", runner)
-        self.assertIn("never `--force`, never `abandoned` on your own", runner)
+        # Structure: the index owns the `autonomous` heading, and every conclude step that can
+        # ask publishes its `Under autonomous` answer block.
+        self.assertIn("Under `autonomous`",
+                      heading_titles(CONCLUDE.read_text(encoding="utf-8")))
+        steps_dir = CONCLUDE.parent / "specs-conclude"
+        without_answer = [p.name for p in sorted(steps_dir.glob("step-*.md"))
+                          if "Under `autonomous`" not in p.read_text(encoding="utf-8")]
+        self.assertEqual(without_answer, ["step-2-review.md"])
+
+        # Structure: the step 1 answer table keeps two cells per row and every answer
+        # routes to `needs-human`, with the outcome taken only from `--outcome`.
+        step1 = (steps_dir / "step-1-resolve.md").read_text(encoding="utf-8")
+        rows = [line for line in step1.splitlines() if line.startswith("| ")][2:]
+        self.assertEqual(3, len(rows))
+        for row in rows:
+            cells = [cell.strip() for cell in row.strip("|").split("|")]
+            self.assertEqual(2, len(cells), row)
+            self.assertIn("needs-human", cells[1])
+        self.assertIn("--outcome", rows[0])
+
+        # Structure: the runner carries the outcome flags and never forces or abandons.
+        self.assertIn("`--outcome done`", runner)
+        self.assertIn("`--force`", runner)
+        self.assertIn("`abandoned`", runner)
+        self.assertIn("`needs-human:`", runner)
+        self.assertIn("`autonomous`", conclude)
 
     def test_conclude_runs_in_its_own_spawn(self):
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
-        orchestrator = " ".join(
-            (ROOT / "quenching/agents/spec-orchestrator.md").read_text(encoding="utf-8").split())
+        orchestrator = " ".join(ORCHESTRATOR.read_text(encoding="utf-8").split())
 
-        self.assertIn("`NOTE: execute-done:", runner)
-        self.assertIn("Given the word `conclude`, skip develop and execute", runner)
-        self.assertIn("NOTE starting `execute-done:`", orchestrator)
-        self.assertIn("whose prompt carries the word `conclude`", orchestrator)
-        self.assertIn("with `model` passed explicitly", orchestrator)
-        self.assertIn("call the `spec-verifier` only after it returns", orchestrator)
+        # Contract: the `execute-done:` NOTE the runner emits and the orchestrator reads.
+        assert_contract(self, runner, "NOTE: execute-done:",
+                        reader="the spec-orchestrator routing the runner's NOTE")
+        self.assertIn("execute-done:", orchestrator)
+        self.assertIn("`conclude`", orchestrator)
+        self.assertIn("`spec-verifier`", orchestrator)
+        self.assertIn("`model`", orchestrator)
+        self.assertIn("`spec-verifier`", runner)
+
+    def test_outside_autonomous_every_task_checked_concludes_as_done(self):
+        """Spec 2493, the human's decision of 2026-12-18: the orchestrator states `--outcome done` on
+        the conclude spawn when every task is checked, the runner passes it on, and the conclude names
+        the exception to "never infer the outcome"."""
+        runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
+        orchestrator = " ".join(ORCHESTRATOR.read_text(encoding="utf-8").split())
+        conclude = " ".join(CONCLUDE.read_text(encoding="utf-8").split())
+        step1_path = CONCLUDE.parent / "specs-conclude/step-1-resolve.md"
+        step1 = " ".join(step1_path.read_text(encoding="utf-8").split())
+
+        # Structure: the org decision is dated and carried as the `--outcome done` token across
+        # the orchestrator, runner and conclude step.
+        self.assertIn("`--outcome done`", orchestrator)
+        self.assertIn("`execute-done:`", orchestrator)
+        self.assertIn("`--outcome done`", runner)
+        self.assertIn("`--outcome done`", step1)
+        self.assertIn("2026-12-18", conclude)
+        self.assertIn("spec 2493", conclude)
+        self.assertIn("2026-12-18", step1)
 
     def test_autonomous_runner_concludes_in_the_same_spawn(self):
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
 
-        self.assertIn("Under `autonomous`, one spawn runs develop, execute and conclude.", runner)
-        self.assertIn(
-            "invoke `/quenching-specs conclude <id> autonomous --outcome done` in this same spawn", runner)
-        self.assertIn("the `spec-verifier` runs once, after you return and before the merge", runner)
-        self.assertIn("Without `autonomous`, execute and conclude are two spawns.", runner)
+        # Structure: the runner carries the exact same-spawn conclude invocation and both
+        # spawn modes; the adoption/merge order is behavior left to an eval (spec 2618 task 1.5).
+        self.assertIn("/quenching-specs conclude <id> autonomous --outcome done", runner)
+        self.assertIn("one spawn", runner)
+        self.assertIn("two spawns", runner)
 
     def test_autonomous_orchestrator_runs_one_spawn_and_one_verifier(self):
-        orchestrator = " ".join(
-            (ROOT / "quenching/agents/spec-orchestrator.md").read_text(encoding="utf-8").split())
-
-        self.assertIn("Under `autonomous`, one runner spawn per spec, and the spec-verifier once.", orchestrator)
-        self.assertIn(
-            "call the `spec-verifier` once, after that spawn returns and before you adopt and merge the PR",
-            orchestrator)
-        self.assertIn("Without `autonomous`, execute and conclude are two spawns.", orchestrator)
-        self.assertIn("still returns `execute-done:`", orchestrator)
+        raw = ORCHESTRATOR.read_text(encoding="utf-8")
+        orchestrator = " ".join(raw.split())
+        # Structure: the orchestrator's grant includes the runner and the spec-verifier.
+        tools = next(line for line in raw.splitlines() if line.startswith("tools:"))
+        self.assertIn("quenching-spec-runner", tools)
+        self.assertIn("quenching-spec-verifier", tools)
+        self.assertIn("one runner spawn", orchestrator)
+        self.assertIn("two spawns", orchestrator)
+        self.assertIn("execute-done:", orchestrator)
 
     def test_autopilot_economy_mode_cites_the_single_autonomous_spawn(self):
-        autopilot = " ".join(
-            (ROOT / "quenching/skills/quenching-specs/references/autopilot.md").read_text(encoding="utf-8").split())
+        autopilot = " ".join(AUTOPILOT.read_text(encoding="utf-8").split())
 
-        self.assertIn(
-            "one `autonomous` runner spawn per member that develops, executes and concludes, "
-            "the spec-verifier once before the publish", autopilot)
+        self.assertIn("runner spawn per member", autopilot)
+        self.assertIn("spec-verifier once", autopilot)
         self.assertNotIn("the `execute-done:`/`conclude` two spawns", autopilot)
 
     def test_verifier_checks_are_closed_to_their_named_evidence(self):
-        verifier = " ".join(
-            (ROOT / "quenching/agents/spec-verifier.md").read_text(encoding="utf-8").split())
+        verifier = " ".join(VERIFIER.read_text(encoding="utf-8").split())
 
+        # Structure: the closure lead and one `Counts:` line per closed check.
         self.assertIn("**Each check is closed.**", verifier)
-        self.assertIn(
-            "The spec's `run` and `outcome` records, and the `verifier=` stamp a previous pass wrote, "
-            "are never evidence for any check", verifier)
-        self.assertIn(
-            "Counts: the `Outcome` entry of the payload's `sections` (`state: filled`).", verifier)
-        self.assertIn("the `outcome` record (absent or empty is no FAIL by itself)", verifier)
         self.assertEqual(verifier.count("Counts:"), 5)
 
     def test_verifier_reads_epic_authorization_for_grants_and_ruler(self):
-        verifier = " ".join(
-            (ROOT / "quenching/agents/spec-verifier.md").read_text(encoding="utf-8").split())
+        raw = VERIFIER.read_text(encoding="utf-8")
+        verifier = " ".join(raw.split())
 
-        self.assertIn("## Epic authorization (checks 9 and 10)", verifier)
-        self.assertIn("`specs_read(verb=\"show\", spec=<epic>, full=true)`", verifier)
-        self.assertIn("carries a date (`YYYY-MM-DD`), names this spec's id or the entry's exact path", verifier)
-        self.assertIn("An entry no such bullet covers stays FAIL with `needs-human`", verifier)
-        self.assertIn("never stops it refusing an unauthorized widening or lowering", verifier)
+        # Structure: the epic authorization heading exists, its read call validates, both
+        # grant checks cite it, and no new bash grant is added to the tools line.
+        self.assertIn("Epic authorization (checks 9 and 10)", heading_titles(raw))
+        assert_tool_call(self, verifier, "specs_read", verb="show",
+                         contains=("spec=<epic>", "full=true"))
         self.assertEqual(verifier.count("(§Epic authorization)"), 2)
-        # no grant is added: the tools line keeps its closed list
-        head = verifier.split("---")[1]
+        head = raw.split("---")[1]
         self.assertNotIn("cq specs section", head)
         self.assertNotIn("Bash(cq specs show:*), Bash(cq specs show:*)", head)
 
     def test_worker_budget_is_a_size_estimate_not_a_stop(self):
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
 
-        self.assertIn("size estimate", runner)
-        self.assertIn("It is not a stop limit", runner)
+        self.assertIn("§Measured context budgets", runner)
         self.assertNotIn("NOTE: budget:", runner)
 
     def test_orchestration_reads_scheduling_records_from_status(self):
         for carrier in ("agents/spec-orchestrator.md", "skills/quenching-specs/references/orchestrate.md"):
             with self.subTest(carrier=carrier):
                 text = (ROOT / "quenching" / carrier).read_text(encoding="utf-8")
-                flat = " ".join(re.sub(r"[`*_]", "", text).split())
-                self.assertTrue("cq specs status --spec <id> --json" in flat
-                                or 'specsread(verb="status", spec=<id>)' in flat, carrier)
-                self.assertIn("records.priority.complexity", flat)
-                self.assertIn("records.approved", flat)
-                self.assertTrue("cq specs show --spec <id> --json" in flat
-                                or 'specsread(verb="show", spec=<id>)' in flat, carrier)
-                self.assertNotRegex(flat, r"Read complexity and approved from each spec's show")
-                self.assertNotIn("Split the set from the show payloads", flat)
-                self.assertNotIn("show --full", flat)
+                flat_text = " ".join(re.sub(r"[`*_]", "", text).split())
+                self.assertTrue("cq specs status --spec <id> --json" in flat_text
+                                or 'specsread(verb="status", spec=<id>)' in flat_text, carrier)
+                # Structure: the scheduler reads its fields from the status records.
+                self.assertIn("records.priority.complexity", flat_text)
+                self.assertIn("records.approved", flat_text)
+                self.assertTrue("cq specs show --spec <id> --json" in flat_text
+                                or 'specsread(verb="show", spec=<id>)' in flat_text, carrier)
+                # Negative: the old show-payload prose stays dead.
+                self.assertNotRegex(flat_text, r"Read complexity and approved from each spec's show")
+                self.assertNotIn("Split the set from the show payloads", flat_text)
+                self.assertNotIn("show --full", flat_text)
 
     def test_explicit_subject_commits_only_staged_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -385,8 +446,6 @@ class TaskExecutionContractTests(unittest.TestCase):
             self.assertNotIn("section squash", text)
             self.assertNotIn("git reset --soft", text)
             self.assertNotIn("re-stamped onto the section", text)
-        self.assertIn("keep the task commits", command)
-        self.assertIn("one per task", reference)
 
         with tempfile.TemporaryDirectory() as directory:
             git(directory, "init", "-q", "-b", "main")
@@ -418,12 +477,14 @@ class TaskExecutionContractTests(unittest.TestCase):
         command = " ".join(flow_text(COMMAND).split())
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
 
-        self.assertIn("Under `autonomous`, `approved` unset is a real block", command)
-        self.assertIn("**Under `autonomous`, the pause is the real block**", command)
-        self.assertIn("never skipped in silence", command)
-        self.assertIn("`decision:` line is not a Handoff event", command)
-        self.assertIn('"decision: <what> — <evidence or criterion>"', runner)
-        self.assertIn("needs-human: <the real block and the question>", runner)
+        # Structure: the autonomous real-block rule and the decision/needs-human record fields.
+        self.assertIn("Under `autonomous`", command)
+        self.assertIn("real block", command)
+        self.assertIn("`approved`", command)
+        assert_contract(self, command, "decision: <what> — <evidence or criterion>",
+                        reader="a later run reading the recorded decisions")
+        assert_contract(self, runner, "needs-human: <the real block and the question>",
+                        reader="the spec-orchestrator reading the runner's NOTE")
 
 
 if __name__ == "__main__":

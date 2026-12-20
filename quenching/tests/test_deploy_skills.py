@@ -129,6 +129,19 @@ class Publication(unittest.TestCase):
         self.assertIn("`.agents/skills/` (source) and `.claude/skills/` (generated copy)",
                       built["seeds"]["AGENTS.md"])
 
+    def test_the_seed_links_the_configuration_the_repository_is_read_from(self):
+        home, legacy = ".agents/quenching.json", ".claude/quenching.json"
+        for present, read in (((), home), ((legacy,), legacy), ((home, legacy), legacy),
+                              ((home,), home)):
+            with self.subTest(present=present):
+                for rel in (home, legacy):
+                    (self.target / rel).parent.mkdir(exist_ok=True)
+                    (self.target / rel).unlink(missing_ok=True)
+                for rel in present:
+                    (self.target / rel).write_text("{}", encoding="utf-8")
+                self.assertIn(f"- Configuration: [`{read}`]({read}).\n",
+                              self.build("claude")["seeds"]["AGENTS.md"])
+
     def test_a_front_text_ships_only_with_its_module(self):
         refs = ".agents/quenching/references/"
         without = self.build("claude")["tree"]

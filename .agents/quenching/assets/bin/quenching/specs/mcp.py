@@ -63,7 +63,7 @@ FIELD = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 MAX_BODY = 200_000
 MAX_SECTIONS = 13
 GATED_RECORDS = ("approved",)
-FREE_RECORDS = ("priority", "refined", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept",
+FREE_RECORDS = ("priority", "refined", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released",
                 "costOfDelay")
 TASK_ACTIONS = ("check", "uncheck", "block", "descope")
 # Who decided an `approved` stamp: `human` is asked through the client; `human-in-context` is
@@ -169,6 +169,10 @@ def _show(args: dict) -> list[str]:
 
 def _headings(args: dict) -> str | None:
     """`headings` as the CLI's one comma-separated argument, given a string or a list of headings."""
+    if args.get("heading") is not None:
+        if args.get("headings") is not None:
+            raise ToolArgs("give `headings` or `heading`, not both")
+        return _text(args, "heading")
     value = args.get("headings")
     if not isinstance(value, list):
         return _text(args, "headings")
@@ -201,7 +205,8 @@ def _next(args: dict) -> list[str]:
     if scope and (epic or spec):
         raise ToolArgs("`team`, `area`, `owner` and `assignee` narrow the front only")
     if epic:
-        return ["next", "--epic", epic, "--limit", str(_page(args)[0]),
+        limit, offset = _page(args)
+        return ["next", "--epic", epic, "--limit", str(limit), "--offset", str(offset),
                 *(["--autonomous"] if args.get("autonomous") else [])]
     if spec:
         return ["next", "--spec", spec]
@@ -228,9 +233,7 @@ SCOPE = {"team": {"type": "string", "description": "only the specs of this team 
                                                     "or @me)"},
          "assignee": {"type": "string", "description": "only the specs assigned to this person "
                                                        "(id, handle or @me)"}}
-PLAN = {"iteration": {"type": "string", "description": "only the specs committed to this iteration "
-                                                   "id (@current: any current iteration)"},
-        "milestone": {"type": "string", "description": "only the specs that deliver this "
+PLAN = {"milestone": {"type": "string", "description": "only the specs that deliver this "
                                                        "milestone id"}}
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},
@@ -250,7 +253,7 @@ SECTIONS = {"type": "array", "minItems": 1, "maxItems": MAX_SECTIONS,
 TOOLS: dict[str, tuple] = {
     "specs_list": (
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
-        "`team`, `area`, `owner`, `assignee` narrow it to a scope, `iteration`, `milestone` to a "
+        "`team`, `area`, `owner`, `assignee` narrow it to a scope, `milestone` to a "
         "plan, and add both to each row.",
         _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE, **SCOPE, **PLAN,
                  **CONTRACT}),
@@ -274,6 +277,7 @@ TOOLS: dict[str, tuple] = {
         _schema({"spec": SPEC, "headings": {"type": ["string", "array"],
                                             "items": {"type": "string"},
                                             "maxItems": MAX_SECTIONS},
+                 "heading": {"type": "string", "description": "one heading, as `headings`"},
                  "moment": {"type": "string", "enum": list(MOMENTS)},
                  "scope": {"type": "string", "enum": list(SCOPES)}}, ["spec"]), _section, None),
     "specs_next": (
@@ -412,8 +416,9 @@ def _w_record(args: dict) -> list[str]:
     by = _approved_by(args)
     if name == "approved":
         if args.get("fields") is not None:
-            raise ToolArgs("`approved` takes no fields: the server writes date and `by` "
-                           "(human after the human confirms)")
+            raise ToolArgs("`approved` takes no `fields`: pass `by` beside `name` "
+                           f"({', '.join(APPROVED_BY)}; default human, asked through the client); "
+                           "the server writes the date")
         return ["record", _id(args, "spec", True), name,
                 "--set", f"date={date.today().isoformat()}", "--set", f"by={by}",
                 *_override(args)]
@@ -630,7 +635,7 @@ _HEALTH: list[dict] | None = None
 
 
 def probe(stderr=None) -> list[dict]:
-    """Import what the specs tools reach — the specs CLI and each `COVERS` verb's module — and
+    """Import what the specs tools reach — the specs CLI and every verb's module — and
     keep the failures, one `{module, error, repair}` each; every failure goes to `stderr` when
     given. Resolving the verbs pins their modules in this process."""
     global _HEALTH
@@ -640,7 +645,10 @@ def probe(stderr=None) -> list[dict]:
     except Exception as exc:  # named, never swallowed
         failures.append(("quenching.specs.commands.cli", exc))
     else:
-        for verb in dict.fromkeys(path[0] for path in COVERS.values()):
+        # Every verb the CLI mounts, not only the `COVERS` ones: a verb reached only through the
+        # catalog (`reconcile`) would otherwise import on its first call, after a deploy may have
+        # rewritten the disk under modules this process loaded earlier (a mixed runtime).
+        for verb in dict.fromkeys([*(path[0] for path in COVERS.values()), *cli.DISPATCH]):
             try:
                 cli.DISPATCH[verb]
             except Exception as exc:  # one broken verb never hides another

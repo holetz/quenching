@@ -68,6 +68,41 @@ def _doc_with_tasks(title="Alpha"):
     return doc
 
 
+class SpecItem(unittest.TestCase):
+    """`spec_item`: the tracker item a spec provably owns, else None (spec 2505)."""
+
+    def info(self, sid, card=None):
+        fm = {} if card is None else {"card": card}
+        return {"id": sid, "frontmatter": fm}
+
+    def test_a_github_store_spec_is_its_issue(self):
+        self.assertEqual({"provider": "github", "number": 7},
+                         cards.spec_item(self.info(7), "github"))
+
+    def test_an_azure_store_spec_is_its_work_item(self):
+        self.assertEqual({"provider": "azure-boards", "number": 7},
+                         cards.spec_item(self.info(7), "azure-boards"))
+
+    def test_a_git_store_spec_with_a_github_record_of_the_same_number(self):
+        self.assertEqual({"provider": "github", "number": 777},
+                         cards.spec_item(self.info(777, {"number": 777, "provider": "github"}), "git"))
+
+    def test_a_git_store_spec_with_a_different_number_reports_the_record_number(self):
+        self.assertEqual({"provider": "github", "number": 777},
+                         cards.spec_item(self.info(778, {"number": 777, "provider": "github"}), "git"))
+
+    def test_an_azure_card_is_never_reported_as_a_github_issue(self):
+        item = cards.spec_item(self.info(778, {"number": 777, "provider": "azure-boards"}), "git")
+        self.assertEqual({"provider": "azure-boards", "number": 777}, item)
+
+    def test_no_proof_is_none(self):
+        # card off at capture, an old spec, a record without provider, an unknown provider
+        for rec in (None, {"number": 777}, {"number": 777, "provider": "none"},
+                    {"number": "x", "provider": "github"}, "garbage"):
+            self.assertIsNone(cards.spec_item(self.info(777, rec), "git"), rec)
+        self.assertIsNone(cards.spec_item(self.info(7), "files"))
+
+
 class CardCreation(GitStoreFixture):
     def test_the_card_is_created_first_and_its_number_is_the_spec_id(self):
         fake = FakeCard(next_number=777)
@@ -76,8 +111,45 @@ class CardCreation(GitStoreFixture):
         self.assertEqual("quenching:specs/777.md", locator)
         self.assertEqual(["create"], fake.verbs())
         self.assertEqual("Why this exists.", fake.calls[0][2]["summary"])
-        self.assertEqual(_doc_with_tasks(), self.remote_file("specs/777.md"))
+        self.assertEqual(set_frontmatter_record(_doc_with_tasks(), "card",
+                                                {"number": 777, "provider": "fake"}),
+                         self.remote_file("specs/777.md"))
         self.assertEqual("778\n", self.remote_file("specs/.next-id"))
+
+    def test_the_capture_records_the_provider_that_created_the_card(self):
+        """The proof `spec_item` reads: without it the store cannot tell a spec created with a
+        card from one created before the card was turned on (spec 2505)."""
+        fake = FakeCard(next_number=777)
+        fake.provider = "github"
+        backend = GitBackend(self.clone("a"), card=fake)
+        backend.create_spec("plans", _doc_with_tasks())
+        info, _ = backend.read_spec(777)
+        self.assertEqual({"provider": "github", "number": 777}, cards.spec_item(info, "git"))
+        bare = GitBackend(self.clone("b"), card=None)
+        bare.create_spec("plans", _doc_with_tasks("Beta"))
+        info, _ = bare.read_spec(778)
+        self.assertIsNone(cards.spec_item(info, "git"))
+
+    def test_status_reports_the_item_the_spec_provably_owns(self):
+        from quenching.specs.commands import read as read_mod
+        fake = FakeCard(next_number=777)
+        fake.provider = "azure-boards"
+        path = self.clone("a")
+        backend = GitBackend(path, card=fake)
+        backend.create_spec("plans", _doc_with_tasks())
+        GitBackend(path, card=None).create_spec("plans", _doc_with_tasks("Beta"))
+
+        def status(spec):
+            buf = io.StringIO()
+            with mock.patch.object(read_mod, "open_backend", return_value=(backend, {})), \
+                    contextlib.redirect_stdout(buf):
+                code = read_mod.cmd_status(argparse.Namespace(
+                    json=True, spec=spec, epic=None, no_fetch=False), path, Emitter())
+            self.assertEqual(0, code)
+            return json.loads(buf.getvalue())
+
+        self.assertEqual({"provider": "azure-boards", "number": 777}, status("777")["item"])
+        self.assertIsNone(status("778")["item"])
 
     def test_a_card_failure_at_create_writes_no_spec(self):
         fake = FakeCard()
@@ -359,6 +431,37 @@ class CardTransitions(GitStoreFixture):
         self.assertIn("specs/11.md", _sh(self.remote, "ls-tree", "-r", "--name-only",
                                          "quenching"))
         self.assertEqual([10], [f["id"] for f in backend.last_sync["cardFailures"]])
+
+    def _capture(self, backend, title):
+        buf = io.StringIO()
+        args = argparse.Namespace(name=title, title=None, verification=None, subject=None,
+                                  type=None, tags=None, complexity=None, card=None, json=True)
+        with mock.patch.object(create_mod, "open_backend", lambda _r: (backend, {})), \
+                mock.patch.object(create_mod.sys, "stdin", io.StringIO("")), \
+                contextlib.redirect_stdout(buf):
+            code = create_mod.cmd_new(args, backend.repo_root, Emitter())
+        self.assertEqual(0, code, buf.getvalue())
+        return json.loads(buf.getvalue())
+
+    def test_a_create_never_repeats_the_failure_of_an_earlier_push(self):
+        backend, fake = self._spec()                     # one backend, as the portal keeps it
+        info, _ = backend.read_spec(10)
+        backend.write_spec(info, info["text"].replace("- [ ] 1.1 first", "- [x] 1.1 first"))
+        fake.fail_updates = True
+        self.assertEqual([10], [f["id"] for f in backend.push()["cardFailures"]])
+        for title in ("Eleven", "Twelve"):
+            self.assertNotIn("cardFailures", self._capture(backend, title))
+
+    def test_a_create_that_syncs_reports_the_failure_of_its_own_push(self):
+        backend, fake = self._spec()
+        info, _ = backend.read_spec(10)
+        backend.write_spec(info, info["text"].replace("- [ ] 1.1 first", "- [x] 1.1 first"))
+        fake.fail_updates = True
+        stored = backend.create_spec
+        with mock.patch.object(backend, "create_spec",
+                               lambda phase, text, **kw: stored(phase, text, **{**kw, "push": True})):
+            got = self._capture(backend, "Eleven")
+        self.assertEqual([10], [f["id"] for f in got["cardFailures"]])
 
     def test_a_batch_costs_one_request_per_changed_spec(self):
         fake = FakeCard(next_number=20)

@@ -1,73 +1,120 @@
-"""Under `autonomous` the `conclude` flow opens its own PR, and the runner reports its url.
+"""Structure of the `autonomous` PR path of `conclude` and the runner's `PR:` report line.
 
-Publication cannot depend on an orchestrator that may never exist: the same
-`pr-create <id> autonomous` invocation the `low` path chains runs after the green gate, and the
-`pr` record it stamps is what the runner returns on `PR:` and the orchestrator adopts on PASS.
-Outside `autonomous` nothing changes — the handoff is named and never invoked.
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. What this
+file keeps is the published `Skill` calls, the order of the steps, the named finding code, the
+cited headings and the fixed `PR:` line the spec-orchestrator reads. The behavior guarantees
+once pinned here as literal sentences — the autonomous run owning its own push, outside
+`autonomous` the `low` path chaining the handoff and `medium`/`high`/`xhigh` naming it and
+stopping, the generated-zone and union-only conflict answers, deleting only the listed paths
+the branch added, and the orchestrator adopting the PR after the verifier PASS — move to evals
+(spec 2618 task 1.5).
 """
+from __future__ import annotations
+
 import pathlib
+import re
 import unittest
 
-import _paths  # noqa: F401
-from _flow import flow_text
-# must precede the `quenching` import
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
+from _surface import (
+    assert_contract,
+    assert_step_order,
+    assert_step_title,
+    assert_tool_call,
+    fenced_code,
+    heading_titles,
+    workflow_steps,
+)
 
-PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
-CONCLUDE = PLUGIN_ROOT / "skills" / "quenching-specs" / "references" / "conclude.md"
-RUNNER = PLUGIN_ROOT / "agents" / "spec-runner.md"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+CONCLUDE = ROOT / "quenching" / "skills" / "quenching-specs" / "references" / "conclude.md"
+RUNNER = ROOT / "quenching" / "agents" / "spec-runner.md"
+ZONES_STANDARD = ROOT / "docs" / "standards" / "architecture" / "generated-listings.md"
+HOMES = ROOT / "quenching" / "references" / "knowledge-add" / "homes.md"
+DEPLOY_CLI = ROOT / "quenching" / "assets" / "bin" / "quenching" / "deploy" / "cli.py"
+STEPS = workflow_steps(CONCLUDE)
+
+
+def step(number: int) -> str:
+    """The flow's step `number`, with its linked file inlined where the link stood."""
+    return STEPS[number]["body"]
 
 
 class ConcludeAutonomous(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.text = " ".join(flow_text(CONCLUDE).split())
-
     def test_it_invokes_pr_create_with_the_autonomous_word(self):
-        self.assertIn('Skill("quenching-git", "pr-create <id> autonomous")',
-                      self.text)
-        self.assertIn("**Under `autonomous` the run opens the PR itself, whatever the "
-                      "complexity**", self.text)
-        self.assertIn("`/quenching-git pr-create <id> autonomous` owns its own push",
-                      self.text)
+        # Structure: step 7 publishes the autonomous `pr-create` call inside a fenced block.
+        body = step(7)
+        assert_step_order(self, CONCLUDE, 7)
+        assert_step_title(self, CONCLUDE, 7, "gate")
+        self.assertIn('Skill("quenching-git", "pr-create <id> autonomous")', fenced_code(body))
+        # Structure: a bold `autonomous` block of step 7 states that the run opens the PR.
+        self.assertRegex(body, r"\*\*Under `autonomous`[^*\n]*\bPR\b")
+        self.assertIn("pr-create <id> autonomous", body)
 
-    def test_outside_autonomous_the_handoff_is_named_and_not_invoked(self):
-        self.assertIn('Skill("quenching-git", "pr-create <id>")', self.text)
-        self.assertIn("`low` chains the provider handoff", self.text)
-        self.assertIn("name the handoff and stop", self.text)
-        self.assertNotIn("stops at the named PR handoff", self.text,
-                         "the autonomous run no longer stops before its own PR")
+    def test_outside_autonomous_the_handoff_is_the_plain_pr_create_call(self):
+        # Structure: step 7 publishes the plain `pr-create` call for the `low` path; the
+        # named-handoff stop is behavior left to an eval (spec 2618 task 1.5).
+        body = step(7)
+        calls = re.findall(r'Skill\("quenching-git", "pr-create <id>"\)', fenced_code(body))
+        self.assertEqual(len(calls), 1, "the plain pr-create Skill call must be published once")
+        self.assertIn("`low`", body)
 
     def test_a_conflict_only_inside_a_generated_zone_is_mechanical(self):
-        # the step 7 recipe and the table row both cover the generated zones, not only the mirrors
-        self.assertIn("A conflict only inside a generated zone", self.text)
-        self.assertIn("§Enumerated generated zones", self.text)
-        self.assertIn('proof_write(verb="readme", write=true, root="<worktree>")', self.text)
-        self.assertIn("`git merge-file --theirs <ours> <base> <theirs>`", self.text)
-        self.assertIn("every conflict marker of the file sits between the zone's delimiters",
-                      self.text)
-        self.assertIn("a conflict only in the deployed surface or inside a generated zone",
-                      self.text)
+        # Structure: the citation resolves to the standard's heading, the zone's owner verb is a
+        # valid published call, and the mechanical command is `git merge-file --theirs`.
+        body = step(7)
+        self.assertIn("§Enumerated generated zones", body)
+        self.assertIn("Enumerated generated zones", heading_titles(
+            ZONES_STANDARD.read_text(encoding="utf-8")))
+        assert_tool_call(self, body, "proof_write", verb="readme", contains=("write=true",))
+        assert_tool_call(self, body, "ops_write", verb="registry", contains=("write=true",))
+        self.assertIn("git merge-file --theirs", body)
+        self.assertIn("git merge --abort", body)
+        self.assertIn("needs-human", body)
+
+    def test_a_union_only_conflict_in_an_okf_index_listing_is_mechanical(self):
+        # Structure: the `--union` command is published, the homes citation resolves to its
+        # heading, and the stop path is `git merge --abort` plus `needs-human`.
+        body = step(7)
+        self.assertIn("git merge-file --union", body)
+        self.assertIn("§Updating `index.md`", body)
+        self.assertTrue(any(title.startswith("Updating `index.md`")
+                            for title in heading_titles(HOMES.read_text(encoding="utf-8"))))
+        self.assertIn("git merge --abort", body)
+        self.assertIn("needs-human", body)
 
     def test_generated_files_the_base_manifest_does_not_own_are_deleted_then_rewritten(self):
-        self.assertIn("`ct-deploy-unowned`", self.text)
-        self.assertIn("Delete exactly the listed paths the branch added", self.text)
-        self.assertIn("`git diff --name-only --diff-filter=A origin/<base>...HEAD`", self.text)
-        self.assertIn("A listed path the branch did not add is authored text", self.text)
+        # Structure: the refusal code is one the deploy CLI publishes, and the command that reads
+        # the added paths filters by `--diff-filter=A` over `origin/<base>...HEAD`.
+        body = step(7)
+        self.assertIn("ct-deploy-unowned", DEPLOY_CLI.read_text(encoding="utf-8"))
+        self.assertIn("ct-deploy-unowned", body)
+        self.assertIn("--diff-filter=A", body)
+        self.assertIn("origin/<base>...HEAD", body)
+        self.assertIn("git diff --name-only", body)
 
 
 class RunnerReportsThePrRecord(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.text = " ".join(RUNNER.read_text(encoding="utf-8").split())
+        cls.text = RUNNER.read_text(encoding="utf-8")
+        cls.report = fenced_code(cls.text)
 
     def test_the_report_line_names_the_pr_record(self):
-        self.assertIn("PR: <the url of the spec's `pr` record, or ->", self.text)
+        # Contract: the spec-orchestrator reads the `PR:` line of the runner's fixed report.
+        literal = "PR: <the url of the spec's `pr` record, or ->"
+        assert_contract(self, self.report, literal, reader="the spec-orchestrator")
+        line = next(line for line in self.report.splitlines() if line.startswith("PR:"))
+        self.assertIn("`pr` record", line)
 
     def test_the_runner_adopts_rather_than_opens_a_second(self):
-        self.assertIn("the `conclude` you invoke does it through "
-                      "`/quenching-git pr-create <id> autonomous`", self.text)
-        self.assertIn("the `spec-orchestrator` ADOPTS that PR after the `spec-verifier` PASS "
-                      "instead of opening a second", self.text)
+        # Structure: the runner names the provider PR call and the two agents that share it;
+        # adopting on PASS is behavior left to an eval (spec 2618 task 1.5).
+        self.assertIn("pr-create <id> autonomous", self.text)
+        self.assertIn("spec-orchestrator", self.text)
+        self.assertIn("spec-verifier", self.text)
+        self.assertIn("ADOPTS", self.text)
 
 
 if __name__ == "__main__":

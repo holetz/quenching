@@ -1,13 +1,10 @@
-"""quenching's one price table: what `cq components session cost|cache --usd` and the
-`quenching-cache` plugin price with, and the gate's refusal of an unusable or stale copy."""
+"""quenching's one price table: what `cq components session cost|cache --usd` price with, and the
+refusal of an unusable table."""
 import contextlib
 import io
-import importlib.util
 import json
 import os
 import pathlib
-import subprocess
-import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -93,6 +90,9 @@ class CacheUsdAndSession(unittest.TestCase):
             assistant("a2", "2026-10-01T10:10:00Z", read=1_000_000)]) + "\n")
         (project / "chat-b.jsonl").write_text(json.dumps(
             assistant("b1", "2026-10-01T11:00:00Z", model="claude-opus-9", write=10)) + "\n")
+        for chat in project.glob("*.jsonl"):   # where each session started
+            with chat.open("a") as fh:
+                fh.write(json.dumps({"type": "system", "cwd": str(PROJECT)}) + "\n")
         patcher = mock.patch.dict(os.environ, {"QUENCHING_TRANSCRIPTS_ROOT": str(self.projects)})
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -127,26 +127,6 @@ class CostUsd(unittest.TestCase):
         price_rows(out)
         self.assertEqual([5.2, 5.2], [r["usd"] for r in out["groups"] + out["byModel"]])
         self.assertIn("5-minute", out["pricing"]["basis"])
-
-
-class TheGeneratedCopies(unittest.TestCase):
-    def test_the_plugin_copies_are_current(self):
-        run = subprocess.run([sys.executable, str(REPO / "scripts" / "cache_plugin_sync.py"), "--check"],
-                             capture_output=True, text=True)
-        self.assertEqual(0, run.returncode, run.stdout + run.stderr)
-
-    def test_the_opencode_core_is_the_claude_core_with_file_imports(self):
-        spec = importlib.util.spec_from_file_location("cache_plugin_sync", REPO / "scripts" / "cache_plugin_sync.py")
-        sync = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(sync)
-        by_name = {path.name: text for path, text in sync.targets() if "opencode-cache" in path.as_posix()}
-        self.assertEqual({"logic.ts", "handoff.ts", "i18n.ts", "message.ts", "prices.ts", "types.ts",
-                          "handoff-template.md", "handoff-brief.md"}, set(by_name))
-        for name, text in by_name.items():
-            if name.endswith(".ts"):
-                self.assertNotRegex(text, r"from '\.{1,2}/[\w-]+'", name)  # every relative import names its file
-        self.assertIn("from './types.ts'", by_name["logic.ts"])
-        self.assertNotIn("claude-code", by_name["handoff.ts"])
 
 
 if __name__ == "__main__":

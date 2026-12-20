@@ -154,6 +154,144 @@ class DeliveryResults(unittest.TestCase):
                     if provider != "gitlab":
                         self.assertIn("delivery-checkout-missing", codes)
 
+    def _job_findings(self, steps: str) -> dict[str, str]:
+        payload, _ = self._run({
+            ".github/workflows/ci.yml": "on: push\njobs:\n  job:\n    steps:\n" + steps})
+        return {item["code"]: item["severity"] for item in payload["findings"]}
+
+    _DOWNLOAD = ("      - uses: actions/download-artifact@v4\n"
+                 "        with:\n          name: out\n          path: dist\n")
+
+    def test_gh_job_naming_its_repo_and_a_downloaded_artifact_needs_no_checkout(self):
+        findings = self._job_findings(
+            self._DOWNLOAD
+            + "      - run: |\n"
+              "          gh release view \"$TAG\" --repo \"$REPO\" >/dev/null 2>&1 \\\n"
+              "            || gh release create \"$TAG\" --repo \"$REPO\" --verify-tag \\\n"
+              "                 --title \"t $TAG\" --notes \"a; b / c.md.\"\n"
+              "          gh release upload \"$TAG\" dist/* --repo \"$REPO\" --clobber\n")
+        self.assertNotIn("delivery-checkout-missing", findings)
+
+    def test_jobs_that_read_the_repo_without_checkout_stay_errors(self):
+        gh = "gh release upload \"$TAG\" dist/* --repo o/r"
+        cases = {
+            "unittest": "      - run: python -m unittest\n",
+            "repo script": "      - run: python3 scripts/build.py\n",
+            "make": "      - run: make test\n",
+            "npm": "      - run: npm test\n",
+            "gh without repo": self._DOWNLOAD + "      - run: gh release upload T dist/*\n",
+            "gh without download": "      - run: " + gh + "\n",
+            "gh file of the repo": self._DOWNLOAD + "      - run: gh release upload T CHANGELOG.md --repo o/r\n",
+            "gh path outside download": self._DOWNLOAD + "      - run: gh release upload T out/x --repo o/r\n",
+            "gh notes file": self._DOWNLOAD + "      - run: gh release create T --repo o/r --notes-file notes.txt\n",
+            "gh substitution": self._DOWNLOAD + "      - run: gh release view \"$(cat VERSION)\" --repo o/r\n",
+            "gh then make": self._DOWNLOAD + "      - run: gh release view T --repo o/r && make build\n",
+            "gh after quoted semicolon": self._DOWNLOAD
+            + "      - run: gh release view T --repo o/r --json \"a;b\"; make build\n",
+            "local action": self._DOWNLOAD + "      - uses: ./.github/actions/x\n      - run: gh release view T --repo o/r\n",
+            "gh api -F": self._DOWNLOAD + "      - run: gh api repos/o/r/releases -Fbody=@README.md\n",
+            "gh api --field": self._DOWNLOAD + "      - run: gh api x --repo o/r --field=body=@README.md\n",
+            "gh repo create source": self._DOWNLOAD + "      - run: gh repo create o/r --source=.\n",
+            "gh upload dotdot": self._DOWNLOAD + "      - run: gh release upload v1 dist/../README.md --repo o/r\n",
+            "gh upload clobber var": self._DOWNLOAD + "      - run: gh release upload v1 --repo o/r --clobber $F\n",
+            "gh upload clobber quoted": self._DOWNLOAD
+            + "      - run: gh release upload v1 --repo o/r --clobber 'my file.zip'\n",
+            "gh unknown flag": self._DOWNLOAD + "      - run: gh release upload v1 dist/* --repo o/r --bogus\n",
+            "gh unknown subcommand": self._DOWNLOAD + "      - run: gh release delete v1 --repo o/r\n",
+        }
+        for name, steps in cases.items():
+            with self.subTest(name):
+                self.assertEqual("error", self._job_findings(steps).get("delivery-checkout-missing"))
+
+    def test_python_script_without_setup_is_a_warning_and_the_rest_stays_an_error(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        warned = ("      - run: python3 scripts/a.py --x 1 \\\n          --y 2\n",
+                  "      - run: FOO=1 python scripts/a.py && python3 b.py\n")
+        for steps in warned:
+            with self.subTest(steps):
+                findings = self._job_findings(checkout + steps)
+                self.assertEqual("warning", findings["delivery-setup-missing"])
+                self.assertNotIn("delivery-checkout-missing", findings)
+        errors = ("      - run: python -m unittest\n", "      - run: python3 -c 'print(1)'\n",
+                  "      - run: pip install x\n", "      - run: python3 a.py && npm ci\n",
+                  "      - run: python3\n", "      - run: python3 -m pytest a.py\n")
+        for steps in errors:
+            with self.subTest(steps):
+                self.assertEqual("error", self._job_findings(checkout + steps)["delivery-setup-missing"])
+
+    def test_a_runtime_inside_a_quoted_command_still_needs_setup(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        flagged = (
+            ('"echo hi && npm ci"', 'echo hi && npm ci'),
+            ("'cd web && pytest -q'", 'cd web && pytest -q'),
+            ('bash -c "cd x && npm ci"', 'bash -c "cd x && npm ci"'),
+            ("sh -ec 'cd x; npm ci'", "sh -ec 'cd x; npm ci'"),
+            ('"echo \\"a\\" && npm ci"', 'echo "a" && npm ci'),
+            ("'echo ''a b'' && npm ci'", "echo 'a b' && npm ci"),
+        )
+        for quoted, bare in flagged:
+            with self.subTest(quoted):
+                self.assertEqual("error", self._job_findings(
+                    checkout + "      - run: " + quoted + "\n")["delivery-setup-missing"])
+                self.assertEqual("error", self._job_findings(
+                    checkout + "      - run: " + bare + "\n")["delivery-setup-missing"])
+        payload, _ = self._run({".github/workflows/ci.yml": (
+            "on: push\njobs:\n  job:\n    steps:\n" + checkout + "      - run: \"echo hi && npm ci\"\n")})
+        self.assertEqual(["echo hi && npm ci"],
+                         payload["inventory"]["workflows"][0]["jobDetails"][0]["commands"])
+
+    def test_the_command_of_shell_c_is_found_after_options_that_take_a_value(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        groupings = (
+            "-c", "-ec", "-lc", "-euo pipefail -c", "-euxo pipefail -c", "-eu -o pipefail -c",
+            "-o errexit -o pipefail -c", "-oo errexit pipefail -c", "+o posix -c", "-euoc pipefail",
+            "-ceuo pipefail", "-c -e", "-c -o pipefail", "-c --", "-o pipefail -c -",
+        )
+        bash_only = (
+            "-O extglob -c", "+O extglob -c", "-eO extglob -o pipefail -c", "--rcfile f -c",
+            "--init-file f -euo pipefail -c", "-rcfile f -c", "--norc -c", "-norc -c", "-login -c",
+            "--noprofile --norc -euo pipefail -c", "-e -rcfile", "--rcfile - -c", "--rcfile -- -c",
+            "--init-file - -c", "--init-file -- -c",
+        )
+        shells = [("bash", options) for options in groupings + bash_only]
+        # BusyBox `sh` ignores `--rcfile` and `--init-file`; the `-c` after them is its own option.
+        busybox = ("--rcfile -c", "--init-file -ec", "--rcfile -euo pipefail -c", "-c --rcfile")
+        shells += [("sh", options) for options in groupings + busybox]
+        for shell, options in shells:
+            with self.subTest(shell=shell, options=options):
+                self.assertEqual("error", self._job_findings(
+                    checkout + f"      - run: {shell} {options} \"cd x && npm ci\"\n"
+                ).get("delivery-setup-missing"))
+                self.assertNotIn("delivery-setup-missing", self._job_findings(
+                    checkout + f"      - run: {shell} {options} \"echo 'npm ci; pytest'\"\n"))
+
+    def test_a_script_file_or_an_option_value_is_not_the_command_of_shell_c(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        quiet = (
+            "bash -euo pipefail x.sh", "bash -euo pipefail x.sh -c 'npm ci'", "bash -login x.sh -c 'npm ci'",
+            "bash --rcfile npm x.sh", "bash -O extglob x.sh 'npm ci'", "bash -euo pipefail -c",
+            "bash -euo pipefail -c 'echo hi' npm", "bash -- x.sh -c 'npm ci'", "bash -restricted 'npm ci'",
+            "echo bash -euo pipefail -c 'npm ci'",
+        )
+        for command in quiet:
+            with self.subTest(command):
+                self.assertNotIn("delivery-setup-missing", self._job_findings(
+                    checkout + "      - run: " + command + "\n"))
+
+    def test_quoted_prose_and_shell_quotes_do_not_become_a_runtime(self):
+        checkout = "      - uses: actions/checkout@v4\n"
+        quiet = (
+            "\"echo 'npm ci'\"", "'echo \"a && npm ci\"'", "echo 'a; npm ci'", 'echo "npm ci; pytest"',
+            "bash -c 'echo npm ci'", 'sh -c "echo hi; echo bye"', "bash scripts/x.sh",
+            '"echo hi"', "bash -c",
+        )
+        for command in quiet:
+            with self.subTest(command):
+                self.assertNotIn("delivery-setup-missing", self._job_findings(
+                    checkout + "      - run: " + command + "\n"))
+        block = checkout + "      - run: |\n          'echo a; npm ci'\n"
+        self.assertNotIn("delivery-setup-missing", self._job_findings(block))
+
     def test_absent_is_explicit_not_applicable(self):
         payload, code = self._run({})
         self.assertEqual(0, code)
@@ -561,6 +699,17 @@ class DeliveryCli(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 self.assertEqual(0, main(["--root", str(root), "status", "--json"]))
             self.assertTrue(json.loads(output.getvalue())["ok"])
+
+            workflow.write_text(workflow.read_text(encoding="utf-8").replace(
+                "      - uses: actions/checkout@v4\n", ""), encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(1, main(["--root", str(root), "doctor"]))
+            self.assertIn("delivery-checkout-missing", output.getvalue())
+            self.assertIn("[error  ]", output.getvalue())
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(0, main(["--root", str(root), "status"]))
 
 
 if __name__ == "__main__":

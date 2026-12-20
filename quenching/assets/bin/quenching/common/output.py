@@ -25,10 +25,40 @@ but a code does not, because callers filter on it.
 
 import argparse
 import json
+import os
 import re
+import shlex
 import sys
 
 OK, FINDINGS, REFUSAL, USAGE = 0, 1, 2, 3
+
+
+def _windows_word(word: str) -> str:
+    """cmd and PowerShell share only the double quote, inside which PowerShell still expands `$` and
+    the backtick: a word with either takes PowerShell's single quotes, which cmd never expands."""
+    if re.fullmatch(r"[\w+=:./\\-]+", word):
+        return word
+    if "$" in word or "`" in word:
+        return "'" + word.replace("'", "''") + "'"
+    tail = len(word) - len(word.rstrip("\\"))
+    return f'"{word}{chr(92) * tail}"'
+
+
+def shell_line(argv) -> str:
+    """`argv` as a line a person pastes into this platform's shell. Every printed command that carries
+    a path, a branch or a name is built here: a hand-written quote runs what the name holds."""
+    return " ".join(_windows_word(word) if os.name == "nt" else shlex.quote(word)
+                    for word in map(str, argv))
+
+
+def printable(name: str) -> str:
+    """`name` on one line: a file name with a line break would print as a line of its own."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in name)
+
+
+class CliHelp(str):
+    """An option's help read on the CLI only: the MCP schema omits it, so the descriptions it
+    publishes stay under their measured ceiling."""
 
 
 class NoAbbrevParser(argparse.ArgumentParser):
@@ -138,15 +168,27 @@ def emit_err(as_json: bool, err: dict, prefix: str = "") -> int:
     return err.get("exit", FINDINGS)
 
 
-def refuse(payload: dict, as_json: bool) -> int:
+DETAILS_SHOWN = 20
+
+
+def refuse(payload: dict, as_json: bool, details: list[str] | None = None) -> int:
     """Every refusal leaves by this door: exit 2, a code, and a stated reason.
 
     The human rendering goes to stderr, because a refusal is not an answer and a caller piping
-    stdout is collecting answers."""
+    stdout is collecting answers. A caller whose remedy a person can follow as printed passes
+    `details`, the items that remedy names (an empty list for none), and the text carries both."""
     if as_json:
         print(json.dumps({"ok": False, **payload}, indent=2, ensure_ascii=False))
-    else:
-        print(f"refused: {payload['message']}", file=sys.stderr)
+        return REFUSAL
+    print(f"refused: {payload['message']}", file=sys.stderr)
+    if details is not None:
+        for line in details[:DETAILS_SHOWN]:
+            print(f"  {printable(line)}", file=sys.stderr)
+        if len(details) > DETAILS_SHOWN:
+            print(f"  … and {len(details) - DETAILS_SHOWN} more (`--json` lists them)",
+                  file=sys.stderr)
+        if payload.get("remedy"):
+            print(f"remedy: {payload['remedy']}", file=sys.stderr)
     return REFUSAL
 
 

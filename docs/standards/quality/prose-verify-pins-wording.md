@@ -1,13 +1,13 @@
 ---
 type: standard
 title: A `verify:` that greps prose pins the wording it asserts
-description: A check written as a grep over prose does not prove the prose — it pins it to the phrase the check named, and the resulting failure is ambiguous between "the text is wrong" and "the check named a phrase nobody agreed to"; how to write the assertion, how to read the failure, the third reading that is never permitted, and the negative face where the check forbids a string the spec itself requires elsewhere
+description: A check written as a grep over prose does not prove the prose — it pins it to the phrase the check named, and the resulting failure is ambiguous between "the text is wrong" and "the check named a phrase nobody agreed to"; how to write the assertion, how to read the failure, the third reading that is never permitted, the negative face where the check forbids a string the spec itself requires elsewhere, and what a test over the instruction surface may pin
 resource: quenching/skills/**, quenching/references/**
 tags: [quality, verification, prose, specs, verify]
-timestamp: 2026-08-27
+timestamp: 2026-12-17
 audience: both
 authority: current
-source: observacoes-do-triage-sem-portador-de-acao, 2026-08-27; lineage in ADR 0004
+source: observacoes-do-triage-sem-portador-de-acao, 2026-08-27; spec 2588 (what a surface test may pin); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -88,6 +88,43 @@ The third reading stays forbidden here: none of this authorises loosening the pr
 text that happens to exist can pass. What authorises the swap is the prohibition **contradicting a
 written requirement of the spec itself** — and the swap is then declared, with the reason recorded
 where the reviewer will find it.
+
+## What a surface test may pin
+
+A test over the instruction surface (`quenching/skills/`, `quenching/references/`,
+`quenching/agents/`) asserts what breaks, never how a sentence reads:
+
+| The test asserts | Why it breaks something |
+| --- | --- |
+| a citation resolves, file and `§` | the reader loads nothing and the run goes on without the rule |
+| a cited verb, flag or finding code exists | the call is refused |
+| the grant covers what the flow calls | the step is blocked |
+| the order of the steps | a gate runs after what it guards |
+| a format another program parses | the parser reads nothing |
+
+**A literal sentence is pinned only when a program or another agent reads it as a contract**, such as
+the fixed report of the `spec-runner`, a record's field or a marker a lint counts. The test then names
+the reader, in a comment or in its own name.
+
+**Any other guarantee is about behavior, so an eval carries it.** When a tightening reddens a test that
+pins a sentence, take the first that applies:
+
+1. The sentence is a contract: the text keeps it, and the test gains its reader's name.
+2. The test meant a structure: rewrite it over the citation, the verb, the grant, the order or the
+   format, and prove that the new assertion fails without the structure.
+3. The test meant a behavior: an eval case asks for the shortcut the sentence forbade, and the test
+   leaves in the same commit that adds the case.
+4. The behavior is already covered by a mechanism's own test or by an existing eval case: the test
+   leaves, and the commit names what covers it.
+
+This is not the third reading above. That one rewrites an assertion to match whatever the text says;
+here the assertion leaves only after its guarantee has another proof.
+
+<!-- rationale -->
+
+On 2026-12-17 `cq components bench --layers direcionamento` counted 498 sentences of the surface
+copied literally into 55 test files. Each one turned a shorter or clearer wording into a red gate, so
+the surface only grew.
 
 ## Relation to neighbouring standards
 

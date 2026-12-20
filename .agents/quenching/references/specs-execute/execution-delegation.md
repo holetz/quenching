@@ -3,7 +3,7 @@
 This file owns the bounded delegation, parallelism and knowledge-boundary rules used by the
 execution loop. The verify/commit mechanics and the handoff cadence live in focused siblings.
 
-## Declared versus emergent `knowledge/`
+## Declared versus emergent `/docs/`
 
 <!-- rules -->
 
@@ -29,7 +29,7 @@ It is captured **indiscriminately**. The lines are resolved by `/quenching-specs
 discoveries stage, and the doc an emergent finding deserves is written by
 `/quenching-specs conclude` at distillation.
 
-A task that writes into `knowledge/` is not delegated — §Delegating an executor.
+A task that writes into `/docs/` is not delegated — §Delegating an executor.
 
 ## Delegating an executor — permitted, and bounded
 
@@ -38,7 +38,7 @@ A task that writes into `knowledge/` is not delegated — §Delegating an execut
 A per-task executor sub-agent (`Task`) is **permitted** when both hold:
 
 - the task declares `files:` — the sub-agent gets a bounded scope, not the whole repo;
-- the task writes nothing under `knowledge/`.
+- the task writes nothing under `/docs/`.
 
 Pin it to the session model, with one exception: **the `haiku` rung, per task.** When
 `specs_read(verb="estimate", spec=<id>, task=<tid>)` reports `smallTierEligible: true` — an
@@ -81,7 +81,7 @@ Two tasks run concurrently **only** when all three hold:
 1. a `[P]` marker was set on both **at definition time** — never inferred while executing;
 2. their declared `files:` sets are **provably disjoint** (`.agents/quenching/bin/cq specs` checks this mechanically —
    see §The `[P]` check);
-3. neither writes into `knowledge/`.
+3. neither writes into `/docs/`.
 
 Serial is the default and needs no marker. Without proven file disjunction, parallel execution
 trades wall-clock for merge conflicts and loses on both.
@@ -91,10 +91,10 @@ trades wall-clock for merge conflicts and loses on both.
 <!-- rules -->
 
 ```text
-specs_read(verb="parallel", spec=<id>, spec="[--json]")
+specs_read(verb="parallel", spec=<id>)
 ```
 
 Reports each `[P]` group and whether it is `eligible`. Exit **0** when every marked group is
-eligible, **1** when any group overlaps or lacks `files:`. **Branch on that, never on judgment**:
-a group reported ineligible runs serially, and the reason is stated in the report rather than
-argued about.
+eligible, **1** when any group overlaps or lacks `files:`, or the id is unknown, **2** when no store
+answers. **Branch on that, never on judgment**: a group not reported eligible runs serially, and
+the report says why.

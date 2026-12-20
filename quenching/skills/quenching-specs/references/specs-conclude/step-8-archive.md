@@ -14,8 +14,8 @@ specs_write(verb="reconcile", write=true)
 
 `reconcile` is the whole archive rule and this step adds none of its own: it fetches, finds every
 spec whose work is merged, and archives as `done` each one carrying `## Outcome` through the same
-gate `promote` applies. A row with `action: needs-human` (`## Outcome` missing, a task still open)
-is reported with its `why` and never forced.
+gate `promote` applies. A row with `action: needs-human` (`## Outcome` missing, a task still open, a `merge`
+record the git contradicts, a merged PR that lacks commits of the branch) is reported with its `why` and never forced.
 
 **Then bring the local base up to the remote** — the merge moved only `origin/<base>`:
 `git_write(verb="refresh")`. It is fast-forward only: it never discards a commit or an uncommitted

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # commit-msg — refuse a commit message outside `shared.git.subjectPatterns`, a `plan/` subject naming
-# another branch, or an agent co-authorship trailer. Runs the source body, not the deployed copy.
+# another branch, or an agent co-authorship trailer, then a task commit staging code with no test
+# where `shared.git.testRequired` is declared. Runs the source bodies, not the deployed copies.
 # Install: git config core.hooksPath scripts/githooks (see CONTRIBUTING.md).
 set -Eeuo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-exec python3 -I "$ROOT/quenching/assets/hooks/commit-msg.py" "$1"
+python3 -I "$ROOT/quenching/assets/hooks/commit-msg.py" "$1"
+exec python3 -I "$ROOT/quenching/assets/hooks/test-required.py" "$1"

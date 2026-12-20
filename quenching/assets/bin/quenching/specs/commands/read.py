@@ -16,18 +16,20 @@ from quenching.specs.backends import open_backend
 from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
-from quenching.specs.iterations import CURRENT, current_iterations, plan_matches, spec_plan
+from quenching.specs.iterations import plan_matches, spec_plan
 from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, parse_items)
-from quenching.specs.parse.records import spec_records, sweep_owed
+from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
+                                           unreadable_evidence, unreadable_reason)
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS
-from quenching.specs.parse.tasks import task_progress
+from quenching.specs.parse.tasks import (malformed_field, malformed_lines, malformed_tasks,
+                                         spec_progress)
 from quenching.specs.schema import canonical_headings, load_schema
 
 
@@ -87,18 +89,14 @@ def scope_row(scope: dict) -> dict:
     return {k: scope[k] for k in SCOPE_ROW}
 
 
-PLAN_FILTERS = ("iteration", "milestone")
+PLAN_FILTERS = ("milestone",)
 
 
 def plan_filters(args, cfg: dict) -> dict:
-    """The `--iteration/--milestone` the caller gave, as `plan_matches` keywords; empty when none
-    narrows. `@current` carries the ids of every iteration current today."""
+    """The `--milestone` the caller gave, as `plan_matches` keywords; empty when none narrows.
+    `cfg` is kept for the callers' signature."""
     given = {k: getattr(args, k, None) for k in PLAN_FILTERS}
-    given = {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
-    if given.get("iteration") == CURRENT:
-        given["current_ids"] = {i["id"] for i in current_iterations(cfg.get("iterations") or [],
-                                                                   any_team=True)}
-    return given
+    return {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
 
 
 def _matches(info: dict, cfg: dict, flt: dict, pflt: dict) -> bool:
@@ -198,7 +196,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             info, unreadable = derive_info(s, ""), (rerr or {}).get("code")
         else:
             unreadable = None
-        checked, blocked, total = task_progress(info["tasks"])
+        checked, blocked, task_total = spec_progress(info)
         rows.append({
             "id": s["id"], "phase": s["phase"], "folder": s["folder"],
             "legacy": s["legacy"], "date": info["date"],
@@ -211,7 +209,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             # backend happens to be `files`.
             "records": spec_records(info["frontmatter"]),
             "unreadable": unreadable,
-            "tasks": {"checked": checked, "blocked": blocked, "total": total},
+            "tasks": {"checked": checked, "blocked": blocked, "total": task_total},
+            **malformed_field(info),
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
             **scope_row(spec_scope(info, cfg)),
@@ -237,6 +236,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             prog = (f"  {r['tasks']['checked']}/{r['tasks']['total']}"
                     if r["tasks"]["total"] else "")
             blk = f" · {r['tasks']['blocked']} blocked" if r["tasks"]["blocked"] else ""
+            if r.get("malformedTasks"):
+                blk += f" · {len(r['malformedTasks'])} malformed (sp-task-malformed)"
             oc = f" · {r['outcome']}" if r["outcome"] else ""
             un = f" · {r['unreadable']} (nothing derived)" if r["unreadable"] else ""
             team = f" · {r['team']}" if r["team"] else ""
@@ -272,6 +273,14 @@ def _no_fetch_refusal(args, root: str, backend) -> dict | None:
     return None
 
 
+def _claim(info: dict, root: str) -> dict | None:
+    from quenching.specs.commands.promote import closed  # `promote` imports this module
+
+    snap = claims.snapshot(root)
+    return claims.reading(snap, info["id"],
+                          str(info["id"]) in snap["leases"] and closed(info, root))
+
+
 def cmd_status(args, root: str, out: Emitter) -> int:
     if getattr(args, "epic", None):
         if args.spec:
@@ -303,7 +312,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         members_state, unreadable = read_members(backend, ids, root)
         comp = composition_view(info, derive_composition(
             info, members_state, pr_states(members_state, root), unreadable))
-    checked, blocked, total = task_progress(info["tasks"])
+    checked, blocked, total = spec_progress(info)
     dest = _next_phase(info["phase"])
     gates = gate_report(info, dest) if dest else None
     # `gate_report` measures SECTIONS — the entry gate of the destination folder — and `promote`
@@ -316,8 +325,13 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     if gates and dest == "archive":
         gates["openTasks"] = [{"id": t["id"], "text": t["text"], "state": t["state"]}
                               for t in info["tasks"] if not t["checked"]]
+        gates["malformedTasks"] = malformed_tasks(info["text"])
         gates["unswept"] = sweep_owed(info["frontmatter"])
-        gates["ok"] = gates["ok"] and not gates["openTasks"] and not gates["unswept"]
+        # `promote --outcome done` refuses a record it cannot read (`sp-record-unreadable`).
+        gates["unreadable"] = (unreadable_evidence(info)
+                               or unreadable_reason(info, "approved", "swept"))
+        gates["ok"] = (gates["ok"] and not gates["openTasks"] and not gates["malformedTasks"]
+                       and not gates["unswept"] and not gates["unreadable"])
     ready = ready_report(info) if info["phase"] == "plans" else None
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
                 for h in canonical_headings()]
@@ -335,6 +349,9 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         # every human-judgment record in one place and in schema order, so `conclude` and
         # `continue` read state instead of re-parsing the file
         "records": records,
+        # The tracker item the spec provably owns, or null (`cards.spec_item`): the one fact
+        # `pr-create` reads for `Closes #<n>` / `work_item`, never its own guess from `path`.
+        "item": spec_item(info, backend.name),
         "ready": ready,
         "sections": sections,
         "strays": stray_headings(info["sections"]),
@@ -348,17 +365,14 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         "promote": gates,
         # Who answers for it and where it sits — declared, or derived (spec 752).
         **scope_row(scope), "areaCandidates": scope["areaCandidates"],
-        # Which iteration it is committed to and which milestone it delivers (spec 753).
+        # Which milestone it delivers (spec 753; no iteration since 2613).
         **plan,
         # The class of service, the effective due and the WSJF drafted from them (spec 758).
         "service": service,
         "path": display_locator(info["path"], root),
         "pending": _pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
-        "claim": None if no_fetch else claims.reading(
-            claims.snapshot(root), info["id"],
-            info["phase"] == "archive" or bool(info["frontmatter"].get("outcome")
-                                               or info["frontmatter"].get("merge"))),
+        "claim": None if no_fetch else _claim(info, root),
     }
     if comp:
         obj["level"] = comp.pop("level")
@@ -380,10 +394,6 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     elif scope["areaCandidates"]:
         print(f"  scope: area undecided between {', '.join(scope['areaCandidates'])}")
     held_plan = []
-    if plan["iteration"]:
-        held_plan.append(f"iteration {plan['iteration']}" + (
-            f" ({plan['iterationStart']}..{plan['iterationEnd']}, {plan['iterationState']})"
-            if plan["iterationStart"] else ""))
     if plan["milestone"]:
         held_plan.append(f"milestone {plan['milestone']}"
                          + (f" (due {plan['milestoneDue']})" if plan["milestoneDue"] else ""))
@@ -410,6 +420,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
             print(f"    {g['title'] or '(no group)'}: {g['done']}/{g['total']} done")
         for b in comp["blocked"]:
             print(f"    [{b['status']}] {b['label']} spec {b['spec']}: {'; '.join(b['reasons'])}")
+    for line in malformed_lines(info):
+        print(f"  {line}")
     for s in sections:
         mark = {"filled": "✓", "empty": "!", "absent": "·"}[s["state"]]
         print(f"    {mark} ## {s['heading']}")
@@ -456,6 +468,12 @@ def cmd_status(args, root: str, out: Emitter) -> int:
             if gates.get("openTasks"):
                 print(f"  promote → {dest}/: {len(gates['openTasks'])} of {total} tasks still "
                       f"open — `--outcome done` refuses, `--outcome abandoned` does not")
+            if gates.get("malformedTasks"):
+                print(f"  promote → {dest}/: {len(gates['malformedTasks'])} line(s) of ## Tasks "
+                      f"carry a task box not written as `- [ ] ` — `--outcome done` "
+                      f"refuses; `cq specs validate --spec {obj['id']}` names them")
+            if gates.get("unreadable"):
+                print(f"  promote → {dest}/: {gates['unreadable']}")
             if gates.get("unswept"):
                 print(f"  promote → {dest}/: no `swept` record — `--outcome done` refuses")
     return 0

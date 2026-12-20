@@ -4,10 +4,10 @@ title: Spec backend interface
 description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-11-01
+timestamp: 2026-12-18
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 (task 3.2) — the leak guard on every store write; spec 2123 — local pending writes; spec 2138 — spec artifacts and the handoff as a sync point
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 — leak guard on store writes; spec 2123 — pending writes; spec 2138 — artifacts and handoff sync; spec 2586 — a capture reports its own sync; spec 2613
 maintainer: quenching
 ---
 
@@ -276,7 +276,9 @@ and discuss under. The spec on the branch stays the source of truth.
   at creation, where there is no spec yet). A card write that fails after the push landed, or a
   card provider the sync cannot resolve, is reported beside the successful result, as
   `cardFailures` entries (`sp-card-failed`, naming the spec) and a warning line, and never turns
-  the sync into a failure; the next transition refreshes the card.
+  the sync into a failure; the next transition refreshes the card. A capture reports only the
+  failures of a sync it made itself: a server keeps the backend between commands, and the failure of
+  an earlier push may be solved by now.
 - **Migration.** `cq specs migrate --to git` is a dry run unless `--write`. It writes every spec
   under its own ID in one commit (open in `specs/`, closed in `specs/archive/`), copies the
   specs-axis keys into the branch `quenching.json`, and prints the `.agents/quenching.json`
@@ -320,7 +322,9 @@ therefore cheap to write and never cheap to hide: it is visible in `git ls-tree`
   because an ID is digits. Writing the same name replaces it, which is how a later handoff of the
   same session supersedes the earlier one. A body over 1 MiB of UTF-8 is `sp-artifact-too-large`.
 - **The body never travels in an argument.** `cq specs artifact write` reads it from stdin or
-  `--from <path>`, so a handoff never lands in a shell history or a process listing. Bytes that are
+  `--from <path>`, so a handoff never lands in a shell history or a process listing. An empty stdin is a missing
+  source and refuses `sp-artifact-empty` with nothing written; an empty file named by `--from` is
+  stored. The MCP tool requires `from_path`, because a call has no stdin. Bytes that are
   not UTF-8 are `sp-artifact-binary`, refused by the CLI before the store is touched; a blob a human
   committed by hand that is not UTF-8 refuses on read with the same code rather than a traceback.
   The write passes the same leak guard as the document.
@@ -380,6 +384,19 @@ repository off them. The rules below hold for any backend that keeps a spec in a
   and its concrete name is projected once, at creation. Each backend carries forward the prior
   value of a key an ordinary write does not declare, and `System.Tags` also carries the discovery
   tag, which reads exclude and every write re-adds.
+- **An explicit empty clears, silence keeps.** A key the write sets to empty leaves the item;
+  a key the write does not mention stays as it is. On Azure Boards an empty `assignee` is a `remove` of
+  `System.AssignedTo`, sent only when the item has one. `System.IterationPath` follows only the
+  static `azurePlacement.iterationPath`: the per-iteration mirror of a spec's `iteration:` left with
+  the iterations (spec 2613), so a leftover `iteration:` moves no item.
+- **A creation in more than one call never hides the item it made.** What can refuse without the
+  item (board field, description ceiling) refuses before the create. A refusal after it names the
+  item's id and URL, says it was ALREADY created and what to do before running `new` again, and
+  never says nothing was written. On `azure-boards` that is deleting the item on the board. Only on
+  `azure-boards`, a create that timed out, answered 5xx or returned no readable id may have made the
+  item: the refusal says so and to look for its title first, and a 429 or a 4xx keeps its own refusal.
+  `github` gives no such warning. A process killed between
+  the two calls leaves the item behind: an accepted limit.
 - **Azure placement is declared, never guessed, and reaffirmed on every write** in the same request
   the write already makes (`azurePlacement`: area, iteration, board column, state; `areaPath` has no
   default). Ops are diffed against the item as read, and a field whose read shape differs from its

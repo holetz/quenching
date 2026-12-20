@@ -1,21 +1,18 @@
 """Keep published surface listings derived from the structures they describe.
 
-Counts come from ``skills/*/SKILL.md`` and the flow tables of the routers and the site set comes from the same allow-list used by the
-site-source staging rail. The prose remains hand-written, but a changed population or nav cannot
-silently leave its consumers stale.
+Counts come from ``skills/*/SKILL.md`` and the flow tables of the routers. The prose remains
+hand-written, but a changed population cannot silently leave its consumers stale.
 """
 from __future__ import annotations
 
 import json
 import pathlib
 import re
-import tomllib
 import unittest
 
 import _paths  # noqa: F401
 from quenching.components.commands.lint import router_flows
 from quenching.components.surface import discover_skills
-from quenching.knowledge.site_source import _selected_files
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLUGIN_ROOT = REPO_ROOT / "quenching"
@@ -24,7 +21,6 @@ DOCS = REPO_ROOT / "docs"
 README = REPO_ROOT / "README.md"
 PROJECT_COMMANDS = DOCS / "project" / "commands.md"
 MARKETPLACE = REPO_ROOT / ".claude-plugin" / "marketplace.json"
-ZENSICAL = REPO_ROOT / "zensical.toml"
 
 INVOCABLE = re.compile(r"`(/[a-z][a-z:-]*(?: [a-z][a-z-]*)?)`")
 
@@ -43,31 +39,9 @@ def _commands_on_disk() -> set[str]:
     return found
 
 
-def _published_docs_on_disk() -> set[str]:
-    return {
-        path.relative_to(DOCS).as_posix()
-        for path in _selected_files(DOCS)
-        if path.suffix == ".md"
-    }
-
-
-def _nav_paths(value: object) -> set[str]:
-    if isinstance(value, str):
-        return {value} if value.endswith(".md") else set()
-    if isinstance(value, list):
-        paths: set[str] = set()
-        for item in value:
-            paths.update(_nav_paths(item))
-        return paths
-    if isinstance(value, dict):
-        paths: set[str] = set()
-        for item in value.values():
-            paths.update(_nav_paths(item))
-        return paths
-    return set()
-
-
 def _manifest_descriptions() -> list[str]:
+    if not MARKETPLACE.is_file():  # the repository publishes no marketplace catalog
+        return []
     marketplace = json.loads(MARKETPLACE.read_text(encoding="utf-8"))
     return [marketplace["description"], marketplace["plugins"][0]["description"]]
 
@@ -97,7 +71,7 @@ class ManifestSurfaceTests(unittest.TestCase):
     def test_manifest_projection_covers_each_namespace_derived_from_the_surface(self):
         commands = _commands_on_disk()
         expected = {
-            "knowledge": 13,
+            "knowledge": 8,
             "specs": 13,
             "components": 10,
             "git": 14,
@@ -197,18 +171,6 @@ class ListingSurfaceTests(unittest.TestCase):
         self.assertNotIn("PYTHONUTF8", job)
         self.assertNotIn("QUENCHING_TEST_SCOPE", job)
         self.assertNotIn("permissions:", job)
-
-    def test_zensical_nav_matches_every_published_markdown_document(self):
-        config = tomllib.loads(ZENSICAL.read_text(encoding="utf-8"))
-        nav = _nav_paths(config["project"]["nav"])
-        published = _published_docs_on_disk()
-        self.assertEqual(nav, published,
-                         f"missing={sorted(published - nav)}, extra={sorted(nav - published)}")
-
-    def test_nav_check_discriminates_missing_and_extra_paths(self):
-        expected = {"index.md", "glossary.md"}
-        self.assertNotEqual(expected, expected - {"glossary.md"})
-        self.assertNotEqual(expected, expected | {"rogue.md"})
 
 
 if __name__ == "__main__":

@@ -147,6 +147,8 @@ class Selection(Fixture):
         (project / "s1.jsonl").write_text(json.dumps(
             {"type": "assistant", "uuid": "u1", "attributionSkill": "claude:cmd",
              "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "x"}}]}}) + "\n")
+        with (project / "s1.jsonl").open("a") as fh:
+            fh.write(json.dumps({"type": "system", "cwd": str(CWD)}) + "\n")
         _, payload, commands = self.commands()
         self.assertEqual(set(commands), {"claude:cmd"})
         self.assertTrue(payload["transcript"].endswith("s1.jsonl"))

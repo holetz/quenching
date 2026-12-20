@@ -2,7 +2,7 @@
 
 OpenCode does not run the hooks of `.claude/settings.json`: only the plugin refuses there, and it is
 not always installed. This reads the project and the global OpenCode configuration and plugin
-directories and names the guards a session without it lacks. Report only: nothing here installs the plugin or writes a file.
+directories and names the guards a session without it lacks. Report only: nothing here writes a file; `cq deploy` installs the plugin under `.opencode/plugins/`.
 """
 from __future__ import annotations
 
@@ -211,7 +211,8 @@ def _hooks_text(report: dict) -> str:
         # Set but holding no executable shipped hook: report it, never tell to overwrite it.
         return (f"the githooks are inactive too: core.hooksPath {report['hooksPath']} holds no "
                 f"executable shipped hook ({', '.join(HOOKS)}); its hooks must call {GITHOOKS}")
-    return f"the githooks are inactive too: git config core.hooksPath {GITHOOKS}"
+    return (f"the githooks are inactive too: git config core.hooksPath {GITHOOKS} "
+            "(or `.agents/quenching/bin/cq git hooks --write`)")
 
 
 def guard_line(report: dict | None) -> str | None:
@@ -231,6 +232,7 @@ def deploy_warning(report: dict | None) -> list[str]:
     """The one-line `cq deploy` warning when the plugin is not configured."""
     if report is None or report["installed"]:
         return []
-    return ["opencode: the quenching-guard plugin is not in the OpenCode configuration; without it "
+    return ["opencode: the quenching-guard plugin is not in the OpenCode configuration or plugin "
+            "folder (`cq deploy --write` installs it under `.opencode/plugins/`); without it "
             "an OpenCode session refuses no shell, edit or worktree_create guard — "
             "`cq doctor` lists them"]

@@ -28,14 +28,12 @@ class StudyMaterial(unittest.TestCase):
         self.assertNotIn("/.specs/backlog/", vision)
         self.assertIn("docs/standards/ci-cd/versioning-release.md", changelog)
 
-    def test_experiment_is_reachable_from_the_published_reader_route(self):
+    def test_experiment_is_reachable_from_the_tutorials_index(self):
         tutorial = (ROOT / "docs/tutorials/first-workflow-study.md").read_text(encoding="utf-8")
         tutorials_index = (ROOT / "docs/tutorials/index.md").read_text(encoding="utf-8")
-        nav = (ROOT / "zensical.toml").read_text(encoding="utf-8")
 
         self.assertIn("bash experiments/first-workflow/run.sh", tutorial)
         self.assertIn("first-workflow-study.md", tutorials_index)
-        self.assertIn('"tutorials/first-workflow-study.md"', nav)
 
     def test_disposable_runner_completes_without_checkout_mutation(self):
         runner = ROOT / "experiments/first-workflow/run.sh"

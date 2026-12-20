@@ -4,13 +4,30 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from quenching.common.git import _git, _git_run, origin_head_branch
+from quenching.common.git import _git, _git_run, origin_head_branch, path_text
 from quenching.common.config import infer_release_branch, load_config
 from quenching.common.modules import distribution_findings, load_manifest
+from quenching.git.ignored import declared_regenerable
 from quenching.specs.commands.output import Emitter
 from quenching.specs.release import (
-    SEMVER_RE, bump_release_artifacts, dirty_paths, regenerate_copies, repo_release_artifacts, rollback_release,
+    SEMVER_RE, bump_release_artifacts, dirty_paths, newly_tracked, regenerate_copies, repo_release_artifacts,
+    rollback_release, stamp_released_version, untracked_files,
 )
+
+
+def _stamp_version(root: str, version: str) -> dict:
+    """After the tag: `released.version` on every spec the promotes carried since the previous
+    tag (spec 2613). Best effort — the tag already stands, so a store that cannot be opened or a
+    write that refuses is reported in the payload, never an exit code."""
+    try:
+        from quenching.specs.backends import open_backend
+        backend, err = open_backend(root)
+        if err:
+            return {"version": version, "stamped": [], "failed": [],
+                    "skipped": err.get("message") or err.get("code") or "no spec store"}
+        return stamp_released_version(backend, version)
+    except Exception as exc:  # noqa: BLE001 — never undo a published tag over the stamp
+        return {"version": version, "stamped": [], "failed": [], "skipped": str(exc)}
 
 
 def cmd_release(args, root: str, out: Emitter) -> int:
@@ -65,7 +82,14 @@ def cmd_release(args, root: str, out: Emitter) -> int:
                                                f"bump must be committed on the primary "
                                                f"branch so the release tag carries it"})
 
-    dirty = [p for p in dirty_paths(repo) if p != "CHANGELOG.md"]
+    rules = declared_regenerable(cfg)
+    try:
+        changed = dirty_paths(repo)
+        dirty = [p for p in changed if p != "CHANGELOG.md"]
+        before = untracked_files(repo, rules)
+    except OSError as exc:
+        return out.emit_err(args.json, {"code": "sp-release-git-failed", "exit": 2, "step": "status",
+                                        "partial": False, "message": f"{exc}; nothing was written"})
     if dirty:
         return out.emit_err(args.json, {"code": "sp-release-dirty", "exit": 2, "paths": dirty,
                                         "message": "the tree has changes besides CHANGELOG.md "
@@ -81,7 +105,7 @@ def cmd_release(args, root: str, out: Emitter) -> int:
     def refuse(code: str, message: str, **extra) -> int:
         """Exit 2 AFTER undoing what this run wrote, so a re-run starts from the entry state;
         when the undo itself fails the payload says `partial: true` and names what is left."""
-        failures = rollback_release(repo, changelog)
+        failures = rollback_release(repo, changelog, before, rules)
         if failures:
             extra.update(partial=True, rollbackFailures=failures)
             message += " — rollback incomplete, the tree is partially altered: " + "; ".join(failures)
@@ -111,6 +135,18 @@ def cmd_release(args, root: str, out: Emitter) -> int:
     code, _, err = _git_run(repo, "add", "-A")
     if code != 0:
         return refuse("sp-release-git-failed", f"git add failed: {err}", step="add")
+    # Untracked at the start and yet not dirty means ignored: regeneration may have dropped the rule
+    # that hid it, and the push would publish it.
+    try:
+        exposed = [path_text(p) for p in newly_tracked(repo, before)
+                   if p != "CHANGELOG.md" or p not in changed]
+    except OSError as exc:
+        return refuse("sp-release-git-failed", str(exc), step="index")
+    if exposed:
+        return refuse("sp-release-git-failed",
+                      "ignored before this run, these would enter the release commit: "
+                      + ", ".join(exposed) + "; move them out of the repository or list them in "
+                      ".git/info/exclude, then release again", step="ignored-file", paths=exposed)
     subject = f"release: {result['oldVersion']} -> {new_version}"
     # The branch protection githooks let only a release write the primary directly.
     env = {**os.environ, "QUENCHING_RELEASE": "1"}
@@ -137,9 +173,12 @@ def cmd_release(args, root: str, out: Emitter) -> int:
                                                    f"{commit_hash[:7]} stays on {primary} untagged "
                                                    "(published or no longer HEAD); not undone"})
 
+    released = _stamp_version(root, new_version)
     out.emit(args.json,
              {"ok": True, "oldVersion": result["oldVersion"], "newVersion": new_version,
               "branch": primary, "commit": commit_hash,
-              "artifacts": result["artifacts"], "tag": new_version, "subject": subject},
-             f"release: {result['oldVersion']} -> {new_version}, tagged {new_version}")
+              "artifacts": result["artifacts"], "tag": new_version, "subject": subject,
+              "releasedVersion": released},
+             f"release: {result['oldVersion']} -> {new_version}, tagged {new_version}; "
+             f"released.version on {len(released['stamped'])} spec(s)")
     return 0

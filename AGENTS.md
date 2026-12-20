@@ -24,9 +24,8 @@ Three tiers, one gate — pick the narrowest that answers the question:
 - building a task: `python3 -m scripts.toolchain.test --affected` runs the diff's tests and defers
   the `integration` layer;
 - closing a spec: `QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` runs the whole gate on
-  that selection, the coverage floor reporting `SKIPPED`, and the site build and the `claude plugin`
-  steps reporting `SKIPPED` unless the diff touches `docs/`, `quenching/skills/`, `quenching/references/`,
-  `zensical.toml` or `integrations/`; every spec PR targets `develop` and merges on the light CI
+  that selection, the coverage floor reporting `SKIPPED`, and the `claude plugin`
+  step reporting `SKIPPED` unless the diff touches `integrations/`; every spec PR targets `develop` and merges on the light CI
   (`ci-develop.yml`: Ruff, this affected gate against `origin/develop`, the static guard);
 - the promote `develop → main` and `/release`: the full gate on `ci.yml`, floor enforced;
   `QUENCHING_FULL_GATE=1` forces it locally.
@@ -36,16 +35,6 @@ bridge and the OpenCode subagents are generated from `quenching/`. After changin
 body, a reference or the shipped payload, refresh it with
 `python3 quenching/assets/bin/cq deploy --target . --write`; the gate's `deployed surface
 lockstep` check is what refuses a stale install.
-
-## Safety that must stay visible
-
-- Do not add `context: fork` beside a command's mid-flow gate; the minimal building cycle is the
-  only documented exception, and its review lives in the PR.
-- Never downgrade classification or executor sub-agents to `haiku` in
-  `/quenching-knowledge import-memory`.
-
-Both rules are sourced in `.agents/rules/` and projected by the deploy to `.claude/rules/` and
-`.github/instructions/`, so each client loads them when those files are touched.
 
 ## Navigation
 

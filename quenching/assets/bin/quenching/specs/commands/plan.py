@@ -1,14 +1,12 @@
-"""`iteration` and `milestone` — which iteration a spec is committed to and which milestone it
-delivers.
+"""`milestone` — which milestone a spec delivers.
 
-The two setters write ONE frontmatter key each, through the backend, in the mold of
-`cmd_scope_field`: no value reads (the declared value and the spec's plan), a value writes after
-checking it against `specs.iterations`/`specs.milestones`, `--clear` removes the key.
-`iteration @current` resolves the current iteration of the spec's effective team. The git store's
-write path turns each write into a `field` event.
+The setter writes ONE frontmatter key, through the backend, in the mold of `cmd_scope_field`: no
+value reads (the declared value and the spec's plan), a value writes after checking it against
+`specs.milestones`, `--clear` removes the key. The git store's write path turns each write into a
+`field` event. Iterations (sprints) left with spec 2613: there is no `iteration` setter any more.
 
-`iterations` and `milestones` list the declared entities with their state on today's UTC day, or,
-given an id, show that one with the specs whose frontmatter names it."""
+`milestones` lists the declared milestones with their state on today's UTC day, or, given an id,
+shows that one with the specs whose frontmatter names it."""
 from __future__ import annotations
 
 import json
@@ -18,14 +16,13 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
-from quenching.specs.iterations import (CURRENT, current_iterations, iteration_state,
-                                        milestone_state, spec_plan)
+from quenching.specs.iterations import milestone_state, spec_plan
 from quenching.specs.parse import derive_info
-from quenching.specs.parse.tasks import task_progress
+from quenching.specs.parse.tasks import malformed_field, spec_progress
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_key,
                                           strip_frontmatter_keys)
 
-PLAN_FIELDS = ("iteration", "milestone")
+PLAN_FIELDS = ("milestone",)
 
 
 def _refuse(args, out: Emitter, code: str, message: str, **extra) -> int:
@@ -35,7 +32,7 @@ def _refuse(args, out: Emitter, code: str, message: str, **extra) -> int:
 
 
 def unknown(field: str, value: str, cfg: dict) -> dict:
-    """The refusal for an id `specs.iterations`/`specs.milestones` does not declare."""
+    """The refusal for an id `specs.milestones` does not declare."""
     known = [i["id"] for i in cfg.get(f"{field}s") or []]
     return {"ok": False, "code": f"sp-unknown-{field}", "given": value, "known": known,
             "message": f"`{value}` is no {field} of the store — declare it in "
@@ -43,25 +40,14 @@ def unknown(field: str, value: str, cfg: dict) -> dict:
 
 
 def _resolve(field: str, value: str, info: dict, cfg: dict) -> tuple[dict | None, dict | None]:
-    """`(the iteration or milestone, None)` or `(None, refusal)`."""
+    """`(the milestone, None)` or `(None, refusal)`."""
     items = cfg.get(f"{field}s") or []
-    if field == "iteration" and value == CURRENT:
-        team = spec_scope(info, cfg)["team"]
-        found = current_iterations(items, team=team)
-        if len(found) != 1:
-            ids = [i["id"] for i in found]
-            return None, {"ok": False, "code": "sp-iteration-not-current", "team": team,
-                          "candidates": ids,
-                          "message": f"{'team ' + team if team else 'no team'} has "
-                                     + (f"{len(ids)} current iterations ({', '.join(ids)})"
-                                        if ids else "no current iteration")}
-        return found[0], None
     item = next((i for i in items if i["id"] == value), None)
     return (item, None) if item else (None, unknown(field, value, cfg))
 
 
 def cmd_plan_field(args, root: str, out: Emitter) -> int:
-    """Read or set ONE of `iteration`/`milestone`. `args.field` names it."""
+    """Read or set the spec's `milestone`. `args.field` names it."""
     key = args.field
     backend, err = open_backend(root)
     if err:
@@ -78,10 +64,7 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
     if args.value is None and not clear:
         plan = spec_plan(info, cfg)
         shown = current or "(none)"
-        if key == "iteration" and plan["iterationState"]:
-            shown += f"  ({plan['iterationStart']}..{plan['iterationEnd']}, " \
-                     f"{plan['iterationState']})"
-        elif key == "milestone" and plan["milestoneDue"]:
+        if key == "milestone" and plan["milestoneDue"]:
             shown += f"  (due {plan['milestoneDue']})"
         out.emit(args.json, {"ok": True, "id": info["id"], key: current, "plan": plan},
                  f"{info['id']} — {key}: {shown}")
@@ -104,17 +87,11 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
         out.emit(args.json, {**refusal, "field": key}, f"error: {refusal['message']}")
         return 2
     stored = item["id"]
-    team = spec_scope(info, cfg)["team"]
-    mismatch = bool(key == "iteration" and item.get("team") and team and item["team"] != team)
     backend.write_spec(info, set_frontmatter_key(info["text"], key, stored))
     obj = {"ok": True, "id": info["id"], key: stored, "previous": current}
-    if mismatch:
-        obj.update({"teamMismatch": True, "team": team, "iterationTeam": item["team"]})
     out.emit(args.json, obj,
              f"{info['id']} — {key}: {stored}"
-             + (f"  (was {current})" if current and current != stored else "")
-             + (f"\n  warning: iteration {stored} belongs to team {item['team']}, the spec to "
-                f"team {team}" if mismatch else ""))
+             + (f"  (was {current})" if current and current != stored else ""))
     return 0
 
 
@@ -131,14 +108,15 @@ def _committed(root: str, field: str, ident: str, cfg: dict, out: Emitter,
         info = batch.get(str(s["id"])) or derive_info(s, "")
         if (info["frontmatter"].get(field) or None) != ident:
             continue
-        checked, blocked, total = task_progress(info["tasks"])
+        checked, blocked, total = spec_progress(info)
         plan = spec_plan(info, cfg)
         rows.append({"id": s["id"], "title": info["frontmatter"].get("title", ""),
                      "phase": s["phase"], "path": display_locator(s["path"], root),
                      "stage": info["stage"],
                      "tasks": {"checked": checked, "blocked": blocked, "total": total},
+                     **malformed_field(info),
                      "team": spec_scope(info, cfg)["team"],
-                     "iteration": plan["iteration"], "milestone": plan["milestone"]})
+                     "milestone": plan["milestone"]})
     return rows, None
 
 
@@ -150,10 +128,9 @@ def _emit_json(obj: dict, kind: str, args) -> int:
 
 
 def _plan_view(args, root: str, out: Emitter, field: str) -> int:
-    """`iterations`/`milestones`: the list, or one entity and its specs. `field` is the singular."""
+    """`milestones`: the list, or one milestone and its specs. `field` is the singular."""
     cfg = load_config(root)
-    stater = iteration_state if field == "iteration" else milestone_state
-    items = [{**i, "state": stater(i)} for i in cfg[f"{field}s"]]
+    items = [{**i, "state": milestone_state(i)} for i in cfg[f"{field}s"]]
     ident = getattr(args, field, None)
     kind = f"{field}List"
     if ident:
@@ -171,20 +148,20 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
         print(_line(field, item))
         for r in rows:
             print(f"  {r['id']}  {r['title'][:50]}  [{r['phase']} · {r['stage']}]  "
-                  f"{r['tasks']['checked']}/{r['tasks']['total']}")
+                  f"{r['tasks']['checked']}/{r['tasks']['total']}"
+                  + (f" · {len(r['malformedTasks'])} malformed (sp-task-malformed)"
+                     if r.get("malformedTasks") else ""))
         if not rows:
             print(f"  no spec names {field} {ident}")
         return 0
-    team, state = getattr(args, "team", None), getattr(args, "state", None)
+    team = getattr(args, "team", None)
     if team:
         items = [i for i in items if i.get("team") == team]
-    if state:
-        items = [i for i in items if i["state"] == state]
     obj = {"ok": True, "count": len(items), f"{field}s": items}
     if args.json:
         return _emit_json(obj, kind, args)
     if not items:
-        print(f"no {field}s" + (" match" if team or state else
+        print(f"no {field}s" + (" match" if team else
                                 f" declared — `specs.{field}s` in the store's quenching.json"))
         return 0
     print(f"{field}s ({len(items)})")
@@ -194,17 +171,8 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
 
 
 def _line(field: str, item: dict) -> str:
-    if field == "iteration":
-        window = f"{item['start']}..{item['end']}" if item.get("start") and item.get("end") \
-            else "undated"
-        return f"{item['id']}  team: {item.get('team') or 'shared'}  {window}  [{item['state']}]"
     return (f"{item['id']}  team: {item.get('team') or '—'}  due: {item.get('due') or '—'}  "
             f"[{item['state']}]")
-
-
-def cmd_iterations(args, root: str, out: Emitter) -> int:
-    """The declared iterations (`--team`, `--state` narrow), or one and its committed specs."""
-    return _plan_view(args, root, out, "iteration")
 
 
 def cmd_milestones(args, root: str, out: Emitter) -> int:

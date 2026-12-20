@@ -14,9 +14,10 @@ from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.edit import nested_heading
 from quenching.specs.parse.epics import parse_items
 from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, scalar_break
-from quenching.specs.parse.text import split_lines
-from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, CHECKBOX_RE, COMMIT_SHA_RE,
-                                         SUBJECT_RE)
+from quenching.specs.parse.sections import versions_answer
+from quenching.specs.parse.text import section_text, split_lines
+from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, INLINE_META_RE, CHECKBOX_RE, COMMIT_SHA_RE,
+                                         SUBJECT_RE, verify_pipe_masked)
 
 
 def _find_task(tasks: list[dict], ident: str) -> dict | None:
@@ -78,6 +79,17 @@ def _flag_refusal(args, out: Emitter) -> int | None:
                        f"--reason is one line with no control character — got {bad}",
                        f"error: --reason is one line with no control character — got {bad}",
                        status=2, field="reason", char=bad)
+    # ...and it carries no `— <key>:` marker either: on that line it would read as the task's own
+    # `files:`/`verify:`/`after:`, forging the contract the approval froze.
+    if (args.block or args.descope) and args.reason:
+        mark = INLINE_META_RE.search(f" {args.reason}")
+        if mark:
+            found = mark.group(0).strip()
+            return _refuse(args, out, "sp-reason-marker",
+                           f"--reason carries the marker `{found}` — it would read as a task key",
+                           f"error: --reason carries the marker `{found}` — rewrite it without "
+                           f"a `— <key>:` (an em dash, a word, a colon)",
+                           status=2, field="reason", marker=found)
     if args.block and not args.reason:
         return _refuse(args, out, "sp-no-reason", "--block requires --reason",
                        "error: --block requires --reason (a blocked task without a reason is "
@@ -154,7 +166,7 @@ def _record_descope(info: dict, lines: list[str], ident: str, reason: str) -> li
     # outcome facts or a reason recorded for another descoped task.
     info["text"] = "".join(lines)
     outcome = info["sections"].get("Outcome")
-    prior = outcome["body"].strip() if outcome and outcome["filled"] else ""
+    prior = section_text("Outcome", outcome["body"]) if outcome and outcome["filled"] else ""
     entry = f"- task {ident} descoped: {reason}"
     outcome_body = f"{prior}\n\n{entry}" if prior else entry
     edited, _ = upsert_section(info, "Outcome", f"## Outcome\n\n{outcome_body}\n")
@@ -222,6 +234,16 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     if not t:
         return _refuse(args, out, "sp-unknown-task", f"no task '{ident}' in {info['id']}",
                        f"error: no task '{ident}' in {info['id']}", task=ident)
+
+    # A `verify:` behind a pipe returns the last stage's exit, so a green tick would rest on a
+    # command whose own exit nobody read (spec 750, commit 397b23e). The tick is refused until
+    # the declaration runs without the pipe or under `pipefail`.
+    masked = verify_pipe_masked(t.get("verify")) if args.check else None
+    if masked:
+        return _refuse(args, out, "sp-verify-pipe-masked",
+                       f"task '{ident}' declares `verify: {t['verify']}` — {masked}",
+                       f"error: task '{ident}' verify: is behind a pipe — {masked}; run it with "
+                       "no pipe or under `set -o pipefail`", task=ident)
 
     replaced_by = (getattr(args, "replaced_by", None) or "").strip()
     if replaced_by:
@@ -321,6 +343,7 @@ def cmd_discover(args, root: str, out: Emitter) -> int:
     new_text, _ = upsert_section(info, "Discoveries", block)
     backend.write_spec(info, new_text)
     out.emit(args.json,
-             {"ok": True, "id": info["id"], "entry": args.text.strip()},
+             {"ok": True, "id": info["id"], "entry": args.text.strip(),
+              **versions_answer(args, info, new_text, "Discoveries", root)},
              f"recorded in ## Discoveries: {args.text.strip()}")
     return 0

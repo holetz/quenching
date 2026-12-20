@@ -63,6 +63,13 @@ class ListJsonPaging(unittest.TestCase):
         self.assertEqual(2, payload["nextOffset"])
         self.assertIn("stage", payload["specs"][0])
 
+    def test_count_is_the_filter_total_in_both_shapes_and_on_every_page(self):
+        for page in ((), ("--limit", "2"), ("--limit", "2", "--offset", "4"), ("--offset", "9")):
+            for shape in ((), ("--full",)):
+                with self.subTest(page=page, shape=shape):
+                    payload = _list("--json", "--phase", "plans", *shape, *page)
+                    self.assertEqual(SPECS, payload["count"])
+
     def test_limit_outside_the_mcp_bounds_is_refused(self):
         for bad in ("0", "201", "x"):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):

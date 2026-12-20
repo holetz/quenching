@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 
+from quenching.specs.parse.records import unreadable_record
 from quenching.specs.parse.refs import is_remote, local_key, member_key, split_ref
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import SPEC_REF_RE, TAIL_RE, task_progress
@@ -118,20 +119,25 @@ def member_state(member: dict | None, pr_state: str | None = None,
                  looked_up: bool = False) -> str:
     """`missing`, `done`, `unmerged` (archived `done` whose PR is explicitly not `MERGED`),
     `unverified` (archived `done` with a `pr:` record whose state the caller tried and failed to
-    read), `dropped` (archived without `done`), `blocked` or `open`. `pr_state` is the member's
-    PR state when the caller could read it; `looked_up` says the caller tried at all. A caller
+    read, or whose `pr:` record itself cannot be read), `dropped` (archived without `done`),
+    `blocked` (a `[!]` task, or a malformed line `next` refuses) or `open`. A member still in `plans` whose `branch`, `merge` or `pr` cannot be read is
+    `unverified` too, so it is never offered as ready. `pr_state` is the member's PR state when the caller could read it; `looked_up` says the caller tried at all. A caller
     that never looked keeps `done`; one that looked and got nothing never claims a delivery."""
     if member is None:
         return "missing"
     if member["phase"] == "archive":
         if str(member["frontmatter"].get("outcome", "")).strip() != "done":
             return "dropped"
+        if unreadable_record(member, "pr") is not None:
+            return "unverified"
         if pr_number(member) and pr_state and pr_state.upper() != "MERGED":
             return "unmerged"
         if pr_number(member) and looked_up and not pr_state:
             return "unverified"
         return "done"
-    return "blocked" if task_progress(member["tasks"])[1] else "open"
+    if any(unreadable_record(member, k) is not None for k in ("branch", "merge", "pr")):
+        return "unverified"
+    return "blocked" if task_progress(member["tasks"])[1] or member.get("malformed") else "open"
 
 
 def find_cycle(items: list[dict]) -> list[str] | None:
@@ -183,18 +189,23 @@ def task_after_problems(info: dict) -> dict:
     return {"unknown": unknown, "cycle": cycle}
 
 
+def composition_edges(infos: dict[str, dict | None],
+                      self_repo: str | None = None) -> dict[str, list[str]]:
+    """Composite id -> the local ids its spec items name, for every document that was read.
+
+    A cross-repository key is not followed: its store is read by `read_members`, not by a cycle
+    search. With `self_repo`, a key naming this repository counts as its bare id."""
+    return {str(sid): [key for i in parse_items(info) if i["spec"]
+                       and not is_remote(key := local_key(str(i["spec"]), self_repo))]
+            for sid, info in infos.items() if info is not None}
+
+
 def composition_cycle(infos: dict[str, dict]) -> list[str] | None:
     """One member cycle across composites (`A -> B -> A`), or `None`.
 
-    The graph is composite id -> the local ids its spec items name. A cross-repository key is
-    not followed: its store is read by `read_members`, not by this sweep. `find_cycle` catches
-    the `after:` cycle inside one document; this one catches the document-level loop."""
-    graph: dict[str, list[str]] = {}
-    for sid, info in infos.items():
-        if info is None:
-            continue
-        graph[str(sid)] = [str(i["spec"]) for i in parse_items(info)
-                           if i["spec"] and not is_remote(str(i["spec"]))]
+    `find_cycle` catches the `after:` cycle inside one document; this one catches the
+    document-level loop over `composition_edges`."""
+    graph = composition_edges(infos)
     color: dict[str, int] = {}
     stack: list[str] = []
     for n in graph:

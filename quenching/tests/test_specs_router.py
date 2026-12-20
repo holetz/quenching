@@ -1,7 +1,17 @@
-"""The specs router names every flow it routes ."""
+"""The specs router names every flow it routes, and the grant covers them (structure).
+
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. The behavior
+once pinned as sentences — `autopilot` chosen only on an explicit mention, autonomy recognised and
+never inferred ("Execute isto" is no declaration), and the declared chain ending with one report —
+moves to an eval (spec 2618 task 1.5).
+"""
 import pathlib
 import re
 import unittest
+
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
+from _surface import assert_contract, heading_titles
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ROUTER = REPO / "quenching/skills/quenching-specs/SKILL.md"
@@ -38,23 +48,26 @@ class SpecsRouter(unittest.TestCase):
                     self.assertIn(tool.split("(")[0].strip(), names)
 
     def test_unscoped_bash_states_its_reason(self):
-        self.assertIn("**Why `Bash` is unrestricted here.**", self.text)
+        assert_contract(self, self.text, "**Why `Bash` is unrestricted here.**",
+                        reader="cq components lint (unscoped-Bash marker)")
 
-    def test_explicit_mention_flows_are_stated(self):
-        text = " ".join(self.text.split())
+    def test_explicit_mention_flows_are_marked_only_when_named(self):
+        # Structure: the trigger map marks the flow as reached only when named.
+        triggers = self.text.split("## Triggers by flow", 1)[1].split("\n## ", 1)[0]
         for name in EXPLICIT_MENTION:
             with self.subTest(name=name):
-                self.assertIn(f"`{name}` runs only on an explicit mention", text)
+                self.assertIn(f"{name} (only when named):", triggers)
 
-    def test_declared_autonomy_is_explicit_and_the_one_invariant_exception(self):
-        text = " ".join(self.text.split())
-
-        self.assertIn("## Declared autonomy", text)
-        self.assertIn("recognised, never inferred", text)
-        self.assertIn('"Execute isto" is not a declaration', text)
-        self.assertIn("`orchestrator-forced`", text)
-        self.assertIn("ends with **one report**", text)
-        self.assertIn("except under §Declared autonomy", text)
+    def test_declared_autonomy_is_a_cited_section_with_its_approval_stamp(self):
+        # Structure: the section exists and the invariant's citation resolves to it.
+        self.assertIn("Declared autonomy", heading_titles(self.text))
+        invariants = self.text.split("## Invariants", 1)[1]
+        self.assertIn("§Declared autonomy", invariants)
+        autonomy = self.text.split("## Declared autonomy", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("`autonomous`", autonomy)
+        # Contract: the `approved` record's `by` value the spec validator and `execute` read.
+        assert_contract(self, autonomy, "`orchestrator-forced`",
+                        reader="cq specs record approved.by")
 
 
 if __name__ == "__main__":

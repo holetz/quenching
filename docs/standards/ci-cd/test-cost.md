@@ -2,7 +2,7 @@
 type: standard
 title: Test run cost
 description: What a run may write, how many workers it may take and how much of the suite each tier runs — one temp root outside the repository, a git configuration of the run's own, a shared worker budget and three scopes, with a narrow local gate that never replaces CI
-resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, .github/workflows/ci.yml
+resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, .github/workflows/ci.yml
 tags: [tests, performance, gate, temp, workers, ci]
 timestamp: 2026-11-26
 audience: both
@@ -47,6 +47,14 @@ available cores through one shared budget held by a kernel lock, and a nested ru
 inside its parent's quota instead of queuing behind it. A run that takes every core turns two
 concurrent gates into two slow gates: the measured contention case here ran 399 s against 227 s once
 the workers were bounded.
+
+**How many gates are running is a count of locks, never of processes.** `pgrep -fc verify_repo.sh`
+counts every process of the wrapper (a gate is three, plus any shell whose command line holds the
+string) and cannot see a full `pytest` run started by hand. `scripts/verify_repo.sh` and a whole-suite
+`python3 -m scripts.toolchain.test` run each take one entry of a lock-directory semaphore under the
+clone's git common directory, shared by every worktree and slot, and drop it on exit. A caller reads
+`python3 -m scripts.toolchain.gate_lock count`, or asks `acquire --max 2` and gets a refusal at the cap.
+A killed run leaks nothing: an entry counts only while its owner pid is alive.
 
 **A dedicated runner declares its whole machine.** A lone gate takes half the physical cores, so a
 peer that starts a second later finds its half free. A CI runner holds exactly one gate and no peer

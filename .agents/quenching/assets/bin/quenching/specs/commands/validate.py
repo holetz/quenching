@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 from quenching.common.frontmatter import frontmatter_anomalies
-from quenching.common.output import exit_for
+from quenching.common.output import exit_for, shell_line
 from quenching.common.paths import repo_path
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import SpecBackend
@@ -21,12 +21,14 @@ from quenching.specs.parse.deps import dep_findings, deps_of, find_cycle, find_c
 from quenching.specs.parse.epics import (composition_cycle, composition_findings,
                                          deprecation_findings, has_links, is_remote,
                                          parse_items, task_after_problems)
+from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.edit import unclosed_fence_at
 from quenching.specs.parse.text import body_after_frontmatter
 from quenching.specs.parse.sections import (duplicate_headings, gate_report, parse_impact_standards, ready_report,
                                             section_spans, section_state, stray_headings)
-from quenching.specs.parse.tasks import (_annotation, _files_bad_annotation, files_unreadable,
-                                         operational_entries)
+from quenching.specs.parse.tasks import (MALFORMED_TASK_REMEDY, spec_label_tasks, _annotation, _files_bad_annotation,
+                                         files_unreadable, malformed_tasks,
+                                         operational_entries, verify_pipe_masked)
 from quenching.specs.schema import (MERGE_ANCHORLESS_STRATEGIES, MERGE_NO_PR_STRATEGIES,
                                     MERGE_STRATEGIES, RECORD_NONE_RE, VERIFICATION_POLICIES,
                                     canonical_headings, load_schema)
@@ -71,12 +73,38 @@ def _finding(code: str, severity: str, message: str, **extra) -> dict:
     return {"code": code, "severity": severity, "message": message, **extra}
 
 
-def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: str) -> list[dict]:
-    """`sp-deploy-mirror-undeclared`: an open task editing a deploy source without its mirror.
+def _deploy_manifest_files(repo: str) -> frozenset[str]:
+    """The keys of `files` in `<repo>/.agents/.quenching-deploy.json`; empty when absent or unreadable.
 
-    The execute chain stages only the declared `files:`, and `## Tasks` freezes at `approved`,
-    so a mirror left out costs an extra task or a conclude commit. A warning, never an error."""
+    The spec-verifier's scope check removes the same keys from the diff, so a mirror listed here is
+    implicit (the spec-runner never declares it)."""
+    try:
+        with open(os.path.join(repo, ".agents", ".quenching-deploy.json"), encoding="utf-8") as fh:
+            files = json.load(fh).get("files")
+    except (OSError, ValueError, AttributeError):
+        return frozenset()
+    return frozenset(files) if isinstance(files, dict) else frozenset()
+
+
+def mirror_dir_in_manifest(mirror: str, keys: frozenset[str]) -> bool:
+    """True when a manifest key sits directly in `mirror`'s folder: the deploy installs that folder,
+    so the task's own `cq deploy --write` records the new copy as a key (the verifier discounts it).
+    A folder the manifest lists nothing in (`checks/`, `evals/`, an unshipped `*-align`) is not."""
+    folder = mirror.rsplit("/", 1)[0] + "/"
+    return any(k.startswith(folder) and "/" not in k[len(folder):] for k in keys)
+
+
+def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: str) -> list[dict]:
+    """`sp-deploy-mirror-undeclared`: an open task editing a deploy source whose copy the deploy
+    manifest does not list.
+
+    A mirror that is a key of the manifest's `files` is implicit, never declared (spec-runner,
+    and the verifier's scope check), and so is the copy of a `(new)` source whose folder the
+    manifest lists, which the task's own deploy records. What is left is a copy the manifest does
+    not own, on disk or in a folder the deploy never installs: the execute chain stages only the declared `files:`, and `## Tasks` freezes at `approved`, so
+    it costs an extra task or a conclude commit. A warning, never an error."""
     out: list[dict] = []
+    implicit = _deploy_manifest_files(repo)
     for t in tasks:
         if t["checked"] or t["operational"]:
             continue
@@ -91,8 +119,10 @@ def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: st
                 for target in targets:
                     mirror = target + path[len(prefix):]
                     on_disk = os.path.join(repo, mirror)
-                    if mirror in declared or mirror in missing:
+                    if mirror in declared or mirror in missing or mirror in implicit:
                         continue
+                    if new and not os.path.isfile(on_disk) and mirror_dir_in_manifest(mirror, implicit):
+                        continue   # the task's own deploy records this key: implicit, like the rest
                     if os.path.isfile(on_disk) or (new and os.path.isdir(os.path.dirname(on_disk))):
                         missing.append(mirror)
         if missing:
@@ -102,7 +132,8 @@ def deploy_mirror_findings(tasks: list[dict], repo: str, where: str, spec_id: st
                                 f"declare the copy `cq deploy` rewrites: {', '.join(missing)}",
                                 spec=spec_id, path=where, task=ident, mirrors=missing,
                                 remedy="declare " + ", ".join(f"`{m}`" for m in missing) +
-                                       " in the task's `files:`"))
+                                       " in the task's `files:` (the deploy manifest does not list "
+                                       "it, so the verifier does not discount it)"))
     return out
 
 
@@ -227,6 +258,14 @@ def validate_spec(backend: SpecBackend, s: dict,
                                    "see /docs/standards/code/frontmatter-parser.md"))
 
     schema = load_schema()
+    for name, rspec in schema.get("frontmatter", {}).get("records", {}).items():
+        reason = (unreadable_reason(info, name)
+                  if name != "note" and rspec.get("fields") else None)
+        if reason:
+            out.append(_finding("sp-record-unreadable", "error", f"{where}: {reason}",
+                                spec=spec_id, path=where, key=name,
+                                remedy=f"rewrite `{name}:` in the document as "
+                                       f"`{{{', '.join(f'{f}: …' for f in rspec['fields'])}}}`"))
     for key in schema.get("frontmatter", {}).get("required", []):
         if not str(fm.get(key, "")).strip():
             out.append(_finding("sp-missing-frontmatter", "error",
@@ -258,8 +297,9 @@ def validate_spec(backend: SpecBackend, s: dict,
                             # refused a non-canonical heading before it ever looked at
                             # `--write`, so the only way to close the finding was to edit the
                             # document outside the tool. `--fold` is that action now.
-                            remedy=(f"close it with `cq specs section --fold` — `cq specs "
-                                    f"section {spec_id} --fold \"{h}\"` demotes it into the "
+                            remedy=("close it with `cq specs section --fold` — `"
+                                    + shell_line(["cq", "specs", "section", spec_id, "--fold", h])
+                                    + "` demotes it into the "
                                     "canonical section above, text preserved")))
 
     # A fence the document never closes makes `parse_sections` read every later `## ` as code:
@@ -275,10 +315,12 @@ def validate_spec(backend: SpecBackend, s: dict,
                             f"never closes — every `## ` after it reads as code",
                             spec=spec_id, path=where, line=lineno, opener=opener,
                             heading=holder,
-                            remedy=(f"close the block: `cq specs section {spec_id} \"{holder}\"` "
+                            remedy=("close the block: `"
+                                    + shell_line(["cq", "specs", "section", spec_id, holder]) + "` "
                                     "reads the swallowed sections back inside its body; write "
-                                    f"them back with the fence closed through `cq specs section "
-                                    f"{spec_id} \"{holder},<each swallowed heading>\" --write`"
+                                    "them back with the fence closed through `"
+                                    + shell_line(["cq", "specs", "section", spec_id,
+                                                  f"{holder},<each swallowed heading>", "--write"]) + "`"
                                     if holder else
                                     f"close the block opened at line {lineno}")))
 
@@ -289,7 +331,7 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.append(_finding("sp-gate-unmet", "warn",
                             f"{where}: `## {h}` is required in {s['phase']}/ and is absent",
                             spec=spec_id, path=where, heading=h,
-                            remedy=f"cq specs section {spec_id} \"{h}\" --write"))
+                            remedy=shell_line(["cq", "specs", "section", spec_id, h, "--write"])))
     # Malformed is NOT phase-scoped. Once a heading exists it must say something, in any
     # phase: it is neither an answer nor a not-yet, and leaving it for the promote to catch
     # means a spec looks fine right up until the gate refuses it.
@@ -305,8 +347,8 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.append(_finding("sp-duplicate-heading", "error",
                             f"{where}: `## {h}` appears more than once — the parser reads only "
                             f"the first", spec=spec_id, path=where, heading=h,
-                            remedy=f"cq specs section {spec_id} \"{h}\" --write  (the rewrite "
-                                   "drops the later copies)"))
+                            remedy=shell_line(["cq", "specs", "section", spec_id, h, "--write"])
+                            + "  (the rewrite drops the later copies)"))
     # `Handoff` is warned on by the derived ready gate: a spec that is buildable but has
     # no executor context is incomplete for the next command.
     ready = ready_report({"sections": sections}, schema) if s["phase"] == "plans" else None
@@ -358,6 +400,22 @@ def validate_spec(backend: SpecBackend, s: dict,
                                     remedy="write `files:` as comma-separated paths, or as one "
                                            "list wrapped whole in `[` `]`"))
 
+    # A `verify:` behind a pipe returns the last stage's exit: the task would be committed
+    # green over a red command (spec 750, commit 397b23e). Open tasks only — a closed task's
+    # verify already ran — and never the archive, which is not rewritten (as in spec 2407).
+    if s["phase"] != "archive":
+        for t in tasks:
+            if t["checked"]:
+                continue
+            why = verify_pipe_masked(t["verify"])
+            if why:
+                out.append(_finding("sp-verify-pipe-masked", "error",
+                                    f"{where}: task {t['id'] or t['index']} declares "
+                                    f"`verify: {t['verify']}` — {why}", spec=spec_id,
+                                    path=where, task=t["id"] or t["index"],
+                                    remedy="run it with no pipe, or start the command with "
+                                           "`set -o pipefail;`"))
+
     # `(operational)` is EXCLUSIVE. The parser hands an operational task on as `files: []`,
     # so a path beside the marker survives here as a mixed declaration: the marker would
     # hide that path from the verifier's collection of declared paths, which is the one
@@ -403,6 +461,25 @@ def validate_spec(backend: SpecBackend, s: dict,
                             f"is {why}", spec=spec_id, path=where, task=ident, target=target,
                             remedy="point `(dropped → <id>)` at the live task that "
                                    "delivered the work"))
+
+    # The archive is never rewritten, so there the line is named and blocks nothing.
+    for t in malformed_tasks(text):
+        out.append(_finding("sp-task-malformed", "warn" if s["phase"] == "archive" else "error",
+                            f"{where}: line {t['line']} of ## Tasks, `{t['text']}`, carries a "
+                            f"task box not written as `- [ ] ` — it is not read as a task",
+                            spec=spec_id, path=where, line=t["line"],
+                            remedy=MALFORMED_TASK_REMEDY))
+
+    for t in spec_label_tasks(tasks):
+        label = t["text"].split()[0]
+        out.append(_finding("sp-task-label-shape", "error",
+                            f"{where}: task item `{label} …` uses a spec-item label in a spec "
+                            f"with no member — it gets no id, so `next` and `task --check` "
+                            f"cannot address it", spec=spec_id, path=where,
+                            task=t["index"], line=t["lineno"],
+                            remedy="write the task as `- [ ] <section>.<n> <title>` (for "
+                                   "example `1.1`), or add `— spec: #<id>` if it names a "
+                                   "member spec"))
 
     ids = [t["id"] for t in tasks if t["id"]]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):

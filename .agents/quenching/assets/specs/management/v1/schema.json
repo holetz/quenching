@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.8.0",
+  "x-version": "1.10.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (cq specs capacity), `chatContext` (cq specs context); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -62,7 +62,7 @@
         "areaVia": {"type": ["string", "null"], "description": "where `area` comes from: declared or inferred (spec 752)"},
         "owner": {"type": ["string", "null"], "description": "person id (spec 752)"},
         "assignees": {"type": "array", "items": {"type": "string"}, "description": "person ids (spec 752)"},
-        "iteration": {"type": ["string", "null"], "description": "iteration id (spec 753)"},
+        "iteration": {"type": ["string", "null"], "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive. Was the iteration id (spec 753)"},
         "milestone": {"type": ["string", "null"], "description": "milestone id (spec 753)"},
         "classOfService": {"enum": ["expedite", "fixed-date", "standard", "intangible", null], "description": "spec 758"},
         "due": {"$ref": "#/$defs/date"},
@@ -122,11 +122,11 @@
         "area": {"type": ["string", "null"], "description": "area id (spec 752)"},
         "areaVia": {"type": ["string", "null"], "description": "where `area` comes from: declared or inferred (spec 752)"},
         "areaCandidates": {"type": "array", "items": {"type": "string"}, "description": "the areas tied when none was inferred (spec 752)"},
-        "iteration": {"type": ["string", "null"], "description": "iteration id (spec 753)"},
-        "iterationStart": {"$ref": "#/$defs/date"},
-        "iterationEnd": {"$ref": "#/$defs/date"},
-        "iterationState": {"type": ["string", "null"], "description": "future, current, past or undated on the day read (spec 753)"},
-        "iterationTeam": {"type": ["string", "null"], "description": "the iteration's team (spec 753)"},
+        "iteration": {"type": ["string", "null"], "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive. Was the iteration id (spec 753)"},
+        "iterationStart": {"$ref": "#/$defs/date", "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive."},
+        "iterationEnd": {"$ref": "#/$defs/date", "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive."},
+        "iterationState": {"type": ["string", "null"], "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive. Was future, current, past or undated on the day read (spec 753)"},
+        "iterationTeam": {"type": ["string", "null"], "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive. Was the iteration's team (spec 753)"},
         "milestone": {"type": ["string", "null"], "description": "milestone id (spec 753)"},
         "milestoneDue": {"$ref": "#/$defs/date"},
         "owner": {"type": ["string", "null"], "description": "person id (spec 752)"},
@@ -179,7 +179,7 @@
     },
     "iterationList": {
       "type": "object",
-      "description": "The store's iterations with their derived state (`cq specs iterations`, spec 753).",
+      "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive. Was the store's iterations with their derived state (`cq specs iterations`, spec 753).",
       "required": ["schema", "version", "kind", "ok", "count", "iterations"],
       "properties": {
         "schema": {"const": "management/v1"},
@@ -193,7 +193,7 @@
     },
     "iterationDetail": {
       "type": "object",
-      "description": "One iteration and the specs committed to it (`cq specs iterations <id>`, spec 753).",
+      "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive. Was one iteration and the specs committed to it (`cq specs iterations <id>`, spec 753).",
       "required": ["schema", "version", "kind", "ok", "iteration", "count", "specs"],
       "properties": {
         "schema": {"const": "management/v1"},
@@ -331,6 +331,38 @@
           },
           "additionalProperties": true
         },
+        "production": {
+          "type": "object",
+          "description": "Where the specs done in the integration branch stand against production, the release branch (spec 2594): `leadTime` from capture to the `released` record with its three stretches, and the `awaiting` specs with the days they waited for the promote.",
+          "properties": {
+            "leadTime": {
+              "type": "object",
+              "properties": {
+                "status": {"type": "string"},
+                "percentiles": {"$ref": "#/$defs/percentiles"}
+              },
+              "additionalProperties": true
+            },
+            "unreleased": {"type": "integer"},
+            "awaiting": {
+              "type": "object",
+              "properties": {
+                "count": {"type": "integer"},
+                "maxWaitDays": {"type": "integer"},
+                "specs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"id": {"$ref": "#/$defs/id"}, "waitDays": {"type": "integer"}},
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        },
         "aging": {
           "type": "object",
           "properties": {
@@ -344,7 +376,7 @@
     },
     "forecast": {
       "type": "object",
-      "description": "The Monte Carlo over the history's daily throughput (`cq specs forecast`, spec 754). `target.kind` is items, epic, milestone (when: `forecast.percentiles` of `{days, date}`, `suggestedDue` the p85 date, and with a due `probabilityByDue` and `risk` on-track, at-risk, off-track or late), date or iteration (how many: `forecast.percentiles` of counts, at least that many at that confidence), or dues (`forecast.specs`, each open spec with a due at its place in the rank queue). `forecast.status` is ok, done or insufficient-history; states are open text.",
+      "description": "The Monte Carlo over the history's daily throughput (`cq specs forecast`, spec 754). `target.kind` is items, epic, milestone (when: `forecast.percentiles` of `{days, date}`, `suggestedDue` the p85 date, and with a due `probabilityByDue` and `risk` on-track, at-risk, off-track or late), date (how many; `iteration`, the end of an iteration, is deprecated in spec 2613 and no longer emitted: `forecast.percentiles` of counts, at least that many at that confidence), or dues (`forecast.specs`, each open spec with a due at its place in the rank queue). `forecast.status` is ok, done or insufficient-history; states are open text.",
       "required": ["schema", "version", "kind", "ok", "target", "forecast"],
       "properties": {
         "schema": {"const": "management/v1"},
@@ -382,7 +414,7 @@
     },
     "capacity": {
       "type": "object",
-      "description": "The load check of iterations (`cq specs capacity`, spec 754), in items and relative size, never hours: each entry carries `load` {count, open, done, jobSize, openJobSize}, the `planned` specs, the team's `history` per past iteration and `perIteration` percentiles, and for a current or future iteration `probabilityFits` with `verdict` fits, tight, over or insufficient-history (`past` for one already over) and, with three past iterations, `sizeVerdict`. States are open text.",
+      "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive. Was the load check of iterations (`cq specs capacity`, spec 754), in items and relative size, never hours: each entry carries `load` {count, open, done, jobSize, openJobSize}, the `planned` specs, the team's `history` per past iteration and `perIteration` percentiles, and for a current or future iteration `probabilityFits` with `verdict` fits, tight, over or insufficient-history (`past` for one already over) and, with three past iterations, `sizeVerdict`. States are open text.",
       "required": ["schema", "version", "kind", "ok", "count", "iterations"],
       "properties": {
         "schema": {"const": "management/v1"},
@@ -428,7 +460,7 @@
     },
     "activity": {
       "type": "object",
-      "description": "The management activity feed (`cq specs activity`, spec 755): the events between `since` and `until`, oldest first; `skipped` counts the stored lines that were not events.",
+      "description": "The management activity feed (`cq specs activity`, spec 755): the events between `since` and `until`, oldest first; `skipped` counts the stored lines that were not events; `omitted` counts the older events `limit` left out, and `hint`, present when there are any, says how to read them.",
       "required": ["schema", "version", "kind", "ok", "count", "events"],
       "properties": {
         "schema": {"const": "management/v1"},
@@ -438,6 +470,8 @@
         "since": {"type": ["string", "null"]},
         "until": {"type": ["string", "null"]},
         "count": {"type": "integer"},
+        "omitted": {"type": "integer"},
+        "hint": {"type": "string"},
         "skipped": {"type": "integer"},
         "events": {"type": "array", "items": {"$ref": "#/$defs/event"}}
       },
@@ -460,7 +494,7 @@
     },
     "chatContext": {
       "type": "object",
-      "description": "The chat context (`cq specs context`, spec 757): one bounded snapshot an AI chat talks about the project from — the actor with its roles and the actions it may take, the teams, the current iterations, the top of the `rank` demand, the risks (dues at risk from the forecast, expedite WIP against its limit, aging WIP against the SLE), a summary of the recent activity, the capacity verdict of each current iteration and the tools a chat may call. Every list sits in a section beside `count`, its total before any cut; `budget` says the token ceiling, what the payload used and which sections the cut shortened (`truncated`: `{section, kept, dropped}`; `over` when even the empty lists did not fit). Ids, titles, names and derived fields only: no email, no section body. States are open text.",
+      "description": "The chat context (`cq specs context`, spec 757): one bounded snapshot an AI chat talks about the project from — the actor with its roles and the actions it may take, the teams, the top of the `rank` demand, the risks (dues at risk from the forecast, expedite WIP against its limit, aging WIP against the SLE), a summary of the recent activity and the tools a chat may call. Every list sits in a section beside `count`, its total before any cut; `budget` says the token ceiling, what the payload used and which sections the cut shortened (`truncated`: `{section, kept, dropped}`; `over` when even the empty lists did not fit). Ids, titles, names and derived fields only: no email, no section body. States are open text.",
       "required": ["schema", "version", "kind", "ok", "actor", "demand", "risks", "budget"],
       "properties": {
         "schema": {"const": "management/v1"},
@@ -483,7 +517,7 @@
           "additionalProperties": true
         },
         "teams": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
-        "iterations": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
+        "iterations": {"type": "object", "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive.", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
         "demand": {
           "type": "object",
           "properties": {
@@ -502,7 +536,7 @@
           "additionalProperties": true
         },
         "activity": {"type": "object", "properties": {"status": {"type": ["string", "null"]}, "count": {"type": "integer"}, "byKind": {"type": "object"}, "byActor": {"type": "object"}, "recent": {"type": "array"}}, "additionalProperties": true},
-        "capacity": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
+        "capacity": {"type": "object", "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive.", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
         "tools": {"type": "object", "properties": {"read": {"type": "array", "items": {"type": "string"}}, "write": {"type": "array", "items": {"type": "string"}}, "confirm": {"type": "string"}}, "additionalProperties": true},
         "budget": {"type": "object", "required": ["tokens", "used", "truncated"], "properties": {"tokens": {"type": "integer"}, "used": {"type": "integer"}, "truncated": {"type": "array", "items": {"type": "object", "properties": {"section": {"type": "string"}, "kept": {"type": "integer"}, "dropped": {"type": "integer"}}, "additionalProperties": true}}, "over": {"type": "boolean"}}, "additionalProperties": true}
       },
@@ -572,7 +606,7 @@
     },
     "iteration": {
       "type": "object",
-      "description": "A team's iteration (spec 753).",
+      "description": "DEPRECATED in spec 2613, no longer emitted: iterations (sprints) left quenching; kept optional so v1 stays additive. Was a team's iteration (spec 753).",
       "required": ["id"],
       "properties": {
         "id": {"type": "string"},

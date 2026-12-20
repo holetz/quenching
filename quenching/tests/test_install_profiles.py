@@ -1,11 +1,21 @@
-"""The profile contract is conduction scope, not a host-residency promise."""
+"""The profile contract is conduction scope, not a host-residency promise.
+
+The tests over the instruction surface pin structure only, per
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin: the conductor's
+`specs_read(verb="config")` call, the `shared.profiles.installed` key it reads and the
+`shared.profiles` row of the configuration reference. The behaviors once pinned as sentences — a
+front outside the profile reported as skipped, a profile that never removes a command, an absent
+profile leaving every local front eligible — move to evals (spec 2618 task 1.5).
+"""
 from __future__ import annotations
 
 import json
 import pathlib
+import re
 import unittest
 
 import _paths  # noqa: F401
+from _surface import assert_tool_call
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 STANDARD = REPO_ROOT / "docs" / "standards" / "architecture" / "install-profiles.md"
@@ -25,10 +35,11 @@ class InstallProfileContract(unittest.TestCase):
             self.assertNotIn(forbidden, standard)
 
     def test_root_align_consumes_profile_as_conductor_scope(self):
-        align = ALIGN.read_text(encoding="utf-8").lower()
-        for phrase in ("specs_read(verb=\"config\")", "shared.profiles.installed", "skipped by profile",
-                       "does not remove commands"):
-            self.assertIn(phrase, align)
+        # Structure: the conductor reads the config through the published call, and names the key
+        # `cq`'s config reader (`quenching.specs.config._read_profiles`) parses.
+        align = ALIGN.read_text(encoding="utf-8")
+        assert_tool_call(self, align, "specs_read", verb="config")
+        self.assertIn("`shared.profiles.installed`", align)
 
     def test_manifest_v3_is_one_module_per_vertical_and_front(self):
         from quenching.common import modules
@@ -55,11 +66,13 @@ class InstallProfileContract(unittest.TestCase):
         del design["owned"]["skills"]
         self.assertEqual("quenching-design", modules.namespace_map(REPO_ROOT, manifest)["design"])
 
-    def test_config_reference_uses_the_same_scope_and_default(self):
-        reference = CONFIG_REFERENCE.read_text(encoding="utf-8").lower()
-        self.assertIn("shared.profiles", reference)
-        self.assertIn("all eight local fronts eligible", reference)
-        self.assertIn("conduction scope", reference)
+    def test_config_reference_documents_the_profiles_key(self):
+        # Structure: the configuration table keeps a `shared.profiles` row whose shape is the
+        # `installed` list `cq`'s config reader parses.
+        reference = CONFIG_REFERENCE.read_text(encoding="utf-8")
+        row = re.search(r"(?m)^\| `shared\.profiles` \|([^\n]*)$", reference)
+        self.assertIsNotNone(row, "no `shared.profiles` row in the configuration table")
+        self.assertIn('"installed"', row.group(1))
 
     def test_this_repository_profile_declares_every_current_entry(self):
         config = json.loads(REPO_CONFIG.read_text(encoding="utf-8"))

@@ -98,7 +98,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   `/quenching-knowledge status` prints alongside conformance (concept docs per home, empty homes
   shown as `0`, glossary size, which `standards/` subjects hold anything), carrying **no finding
   code** by design: coding them would make permanent noise of a repo that legitimately has no
-  `mlops/`, omitting them would hide a bundle passing every check while knowing nothing.
+  `catalog/`, omitting them would hide a bundle passing every check while knowing nothing.
 - [**Bundle root**](standards/architecture/bundle-root.md) — the fixed `/docs/` location of a
   target's OKF bundle, and `/.specs/` for a files-backend specs workspace, a convention no
   configuration file names because an LLM executor runs command bodies literally and a root it must
@@ -207,8 +207,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Handoff artifact**](standards/architecture/spec-backend.md) — the session-to-session handoff
   stored on the `quenching` branch under `specs/artifacts/<id>/` (or `_handoffs/` when no spec is
   attached) and read back with `cq specs artifact read`; a different fact from the `## Handoff`
-  section above. `/quenching-specs handoff` (warm cache) and `/quenching-cache handoff` (expired) both
-  write it through `cq specs handoff`.
+  section above. `/quenching-specs handoff` writes it through `cq specs handoff`.
 - **Harness** — the whole environment around the model, mapped on quenching's fronts in
   [the harness map](documentation/harness-map.md); and the *harness file*, its instructions subsystem: `AGENTS.md`
   (legacy `CLAUDE.md`), pointing into `/docs/`. The term is not renamed.
@@ -232,9 +231,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   verification gate actually measures, with an unmeasured shipped root reported as drift rather than
   hidden behind an honest percentage.
 - [**Merge record**](standards/workflows/plan-git-record.md) — the `merge: {strategy, subject, pr}`
-  frontmatter entry stamped by `/quenching-specs conclude`, write-once, **on the work branch before
-  the merge** — which is what makes the merge that command's last action and leaves nothing to be
-  committed to the base after it.
+  frontmatter entry stamped by `/quenching-git merge`, write-once, **after the merge is confirmed**,
+  in the spec store. It proves the merge only while the git does not contradict it.
 - [**Module**](standards/architecture/install-profiles.md) — the unit of `assets/modules.json` that
   `cq deploy --modules` installs: one vertical or one front, named with the `quenching-` prefix;
   `core` is `specs,git,knowledge,components`.
@@ -414,10 +412,6 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   `/quenching-specs execute` runs once inside a newly
   created worktree so a repo with installed dependencies gets a usable tree rather than one that
   breaks at the first `verify:`.
-- [**Zensical**](external/tools/zensical-measured-behaviour.md) — the static site generator the
-  Material for MkDocs team now ships, and the one this plugin's `documentation/` site layer stamps
-  and verifies since spec 1003: it reads a `mkdocs.yml` natively but runs **no MkDocs plugin at
-  all**, so the nav moved from `.pages` sidecars into an explicit `nav` list in `zensical.toml`.
 
 ## How to enrich
 

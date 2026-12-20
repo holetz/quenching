@@ -23,7 +23,6 @@ LINKS = (
      _REPOSITORY + "docs/standards/workflows/plugin-configuration.md"),
 )
 SKILL_DIRS = (".claude/skills", ".agents/skills")
-_SITE_URL = re.compile(r'^\s*site_url\s*=\s*"(https?://[^"\s]+)"', re.MULTILINE)
 _FLOWS = re.compile(r"^Run one [\w-]+ flows?: ([^.:]+)\.")
 
 
@@ -51,14 +50,6 @@ def _catalog(base: Path) -> list[dict]:
     return sorted(seen.values(), key=lambda row: row["name"])
 
 
-def _site(base: Path) -> str | None:
-    try:
-        match = _SITE_URL.search((base / "zensical.toml").read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError):
-        return None
-    return match.group(1) if match else None
-
-
 def _link(base: Path, ident: str, label: str, candidates: tuple[str, ...], url: str | None) -> dict:
     """One link: the first candidate on disk; else the first one, absent, with the published `url`."""
     found = next((rel for rel in candidates if (base / rel).is_file()), None)
@@ -72,5 +63,4 @@ def docs_payload(root: str) -> tuple[int, dict]:
     """`(status, body)` for `GET /api/docs`."""
     base = Path(root)
     links = [_link(base, *row) for row in LINKS]
-    return 200, {"ok": True, "target": root, "links": links, "site": _site(base),
-                 "commands": _catalog(base)}
+    return 200, {"ok": True, "target": root, "links": links, "commands": _catalog(base)}

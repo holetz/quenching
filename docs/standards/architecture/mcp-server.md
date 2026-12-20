@@ -4,7 +4,7 @@ title: The quenching MCP server
 description: A closed parser-derived tool catalog over the cq core, three tool classes, bounded reference resources and a stdio launcher packaged with the plugin layout intact
 resource: quenching/assets/bin/quenching/mcp/**, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/components/mcp_citations.py, quenching/pyproject.toml, quenching/.mcp.json
 tags: [architecture, mcp, distribution, tooling]
-timestamp: 2026-12-11
+timestamp: 2026-12-16
 audience: both
 authority: current
 source: specs 2110, 1020213, 309, 417, 429 and 2366; protocol, catalog, resources and installed-launcher tests
@@ -49,7 +49,7 @@ failed. An exception that still escapes to the stdio loop answers `-32603` as
 
 `quenching/mcp/catalog.py` owns the explicit `CATALOG`: each row names a pillar, fixed verb path
 and class. Its keys are logical names `<pillar>_<verb>[_<subverb>]`, replacing hyphens with
-underscores: `components_read`, `knowledge_site_source`, `git_pr_create`,
+underscores: `components_read`, `knowledge_project`, `git_pr_create`,
 `components_session_context`. Specs keep their logical names, including `specs_section_write` and
 `specs_record`.
 
@@ -89,6 +89,12 @@ citation. A parameter that would move a row out of its class is hidden from the 
 reclassifying it: `specs_artifact_read` takes no `out`, and `specs_handoff_write` takes no `push`,
 which stays with `specs_push` — an `external` verb, published under `specs_external`.
 
+**A call has no stdin.** A verb whose default source is stdin names in its row (`source`) the
+argument the tool requires instead: `specs_artifact_write` refuses a call without `from_path`, with
+`-`, or with a device or pipe such as `/dev/stdin`, before the verb runs. An option that only reads
+stdin is hidden: `security_leak` takes no `pre_push`, whose scan of an empty list would answer clean,
+and its refusal names the `cq` command that works.
+
 **Citation form.** A body cites a covered verb as the call it makes: the unprefixed published tool,
 `verb` first, then the verb's `inputSchema` argument names — `specs_read(verb="status", spec=<id>)`
 — never as `cq <pillar> <verb>` nor by the logical name alone
@@ -100,7 +106,12 @@ on another tree passes `root`, a multi-section write passes `sections` to
 other than `by=human` passes `by`. `cq components lint` holds the form with `sk-cq-cli-citation` and `sk-mcp-unknown-tool` over
 the bodies `components/mcp_citations.py`'s `ENFORCED` names: every `quenching-*` skill and every
 shared reference, and the flow agents under `quenching/agents/`; an agent's `tools:` grants no raw `git`
-or `gh` for a verb a tool covers.
+or `gh` for a verb a tool covers. Three checks run only on
+quenching's own source, never on a target, whose agents and references the user writes: an argument
+named twice in one call is `sk-mcp-unknown-tool` (a call that spans more than 40 lines is not
+checked); a marker that says only `no MCP tool`, or `no MCP tool for <thing>`, exempts nothing,
+because the catalog answers that, while a narrower reason (`no MCP tool publishes --table`) stands;
+and a call in `align/tool-resolution.md` that names its `verb` is checked like any other.
 
 | Class | Meaning | MCP annotation |
 | --- | --- | --- |

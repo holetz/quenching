@@ -15,21 +15,34 @@ import os
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.io import read_text, write_text
-from quenching.common.modules import MANIFEST, load_manifest
+from quenching.common.modules import MANIFEST, load_manifest, release_artifacts
 from quenching.specs.release import (
-    RELEASE_ARTIFACTS,
+    RELEASE_ARTIFACTS as REAL_ARTIFACTS,
     _RELEASE_JSON_VERSION_RE,
     _RELEASE_PY_VERSION_RE,
     bump_release_artifacts,
 )
 
 # One value per artifact `kind`, each pre-set to the old version the bump must move away from.
-PUBLISHED = [p["name"] for p in load_manifest(Path(__file__).resolve().parents[2])["plugins"]
-             if p["marketplace"]]
+# The repository publishes no marketplace plugin, so the lockstep is proved over a synthetic manifest
+# that still declares a catalog and two published plugins.
+PUBLISHED = ["plugin-a", "plugin-b"]
+CATALOG = ".claude-plugin/marketplace.json"
+
+
+def synthetic_manifest():
+    manifest = load_manifest(Path(__file__).resolve().parents[2])
+    manifest["plugins"] = [{"name": name, "path": "plugins/" + name, "marketplace": True} for name in PUBLISHED]
+    manifest["marketplace"] = CATALOG
+    return manifest
+
+
+RELEASE_ARTIFACTS = release_artifacts(synthetic_manifest())
 KINDS = {
     "plain": "9.9.9\n",
     "json": '{\n  "name": "x",\n  "version": "9.9.9"\n}\n',
@@ -49,7 +62,7 @@ class Lockstep(unittest.TestCase):
             path = os.path.join(self.tmp, rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             write_text(path, KINDS[kind])
-        manifest = load_manifest(Path(__file__).resolve().parents[2])
+        manifest = synthetic_manifest()
         source = Path(self.tmp) / manifest["source"] / "assets"
         # Module records name source closures load_manifest checks exist; stand them up empty.
         for module in manifest["modules"]:
@@ -82,11 +95,20 @@ class Lockstep(unittest.TestCase):
         self.assertTrue(result["ok"], result.get("error"))
         self.assertEqual((result["oldVersion"], result["newVersion"]), ("9.9.9", "9.10.0"))
 
-    def test_the_hud_manifest_moves_with_the_lockstep(self):
+    def test_a_published_plugin_manifest_moves_with_the_lockstep(self):
         bump_release_artifacts(self.tmp, "9.10.0")
-        text = read_text(os.path.join(
-            self.tmp, "integrations/claude-hud/.claude-plugin/plugin.json"))
+        text = read_text(os.path.join(self.tmp, "plugins/plugin-a/.claude-plugin/plugin.json"))
         self.assertEqual(json.loads(text)["version"], "9.10.0")
+
+    def test_a_manifest_without_a_catalog_moves_only_the_version_and_the_constant(self):
+        manifest = json.loads(self.manifest_path.read_text())
+        del manifest["marketplace"]
+        manifest["plugins"] = []
+        self.manifest_path.write_text(json.dumps(manifest))
+        result = bump_release_artifacts(self.tmp, "9.10.0")
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual({"quenching/VERSION", "quenching/assets/bin/quenching/common/version.py"},
+                         {a["path"] for a in result["artifacts"]})
 
     def test_every_artifact_reads_back_the_new_version(self):
         bump_release_artifacts(self.tmp, "9.10.0")
@@ -209,7 +231,7 @@ class Lockstep(unittest.TestCase):
                     if failure == "unlisted":
                         document["plugins"] = []
                     elif failure == "wrong path":
-                        document["plugins"][0]["source"] = "./integrations/absent"
+                        document["plugins"][0]["source"] = "./plugins/absent"
                     else:
                         document["plugins"] = None
                     catalog.write_text(json.dumps(document))
@@ -432,7 +454,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 class RealRepoLockstep(unittest.TestCase):
     def test_every_published_version_is_equal(self):
         found = {}
-        for rel, kind in RELEASE_ARTIFACTS:
+        for rel, kind in REAL_ARTIFACTS:
             text = read_text(os.path.join(REPO, rel))
             self.assertIsNotNone(text, rel)
             if kind == "plain":
@@ -441,21 +463,68 @@ class RealRepoLockstep(unittest.TestCase):
                 found[rel] = _RELEASE_PY_VERSION_RE.search(text).group(2)
             elif kind == "json":
                 found[rel] = json.loads(text)["version"]
-        market = json.loads(read_text(os.path.join(REPO, ".claude-plugin/marketplace.json")))
-        for entry in market["plugins"]:
-            self.assertIn("version", entry, entry["name"])
-            found["marketplace:" + entry["name"]] = entry["version"]
         self.assertEqual(len(set(found.values())), 1, found)
 
-    def test_the_marketplace_lists_exactly_the_marketplace_plugins(self):
+    def test_the_repository_declares_no_marketplace_and_nothing_to_distribute(self):
         from quenching.common.modules import distribution_findings
-        self.assertEqual([], distribution_findings(Path(REPO), load_manifest(Path(REPO))))
+        manifest = load_manifest(Path(REPO))
+        self.assertNotIn("marketplace", manifest)
+        self.assertEqual([], manifest["plugins"])
+        self.assertFalse(os.path.exists(os.path.join(REPO, ".claude-plugin/marketplace.json")))
+        self.assertEqual([], distribution_findings(Path(REPO), manifest))
 
-    def test_manifests_carry_no_hard_coded_command_count(self):
-        for rel in (".claude-plugin/marketplace.json",
-                    "integrations/claude-hud/.claude-plugin/plugin.json",
-                    "integrations/claude-cache/.claude-plugin/plugin.json"):
-            self.assertNotRegex(read_text(os.path.join(REPO, rel)), r"\d+ commands", rel)
+
+
+class ReleasedVersionStamp(unittest.TestCase):
+    """`cq specs release 9.9.9` writes `released.version` only where `released` names none
+    (spec 2613): idempotent, and never over a version already written."""
+
+    @staticmethod
+    def _doc(title: str, released: str | None) -> str:
+        from quenching.specs.schema import canonical_headings
+        parts = ["---", f"title: {title}", "date: 2026-12-01", "outcome: done"]
+        if released:
+            parts.append(f"released: {released}")
+        parts += ["---", ""]
+        for heading in canonical_headings():
+            parts += [f"## {heading}", "", "- none — fixture", ""]
+        return "\n".join(parts) + "\n"
+
+    def setUp(self):
+        from quenching.specs.backends.memory import MemoryBackend
+        self.backend = MemoryBackend()
+        self.ids = {}
+        for name, released in (("fresh", "{date: 2026-12-10}"),
+                               ("kept", "{date: 2026-11-01, version: 8.0.0}"),
+                               ("unreleased", None)):
+            self.backend.create_spec("archive", self._doc(name, released))
+            self.ids[name] = str(max(self.backend.docs))
+
+    def released(self, name):
+        return self.backend.read_specs([self.ids[name]])[self.ids[name]]["frontmatter"].get("released")
+
+    def test_only_a_released_without_version_is_stamped(self):
+        from quenching.specs.release import stamp_released_version
+        result = stamp_released_version(self.backend, "9.9.9")
+        self.assertEqual(([self.ids["fresh"]], []), (result["stamped"], result["failed"]), result)
+        self.assertEqual({"date": "2026-12-10", "version": "9.9.9"},
+                         {k: str(v) for k, v in self.released("fresh").items()})
+        self.assertEqual("8.0.0", str(self.released("kept")["version"]))
+        self.assertIsNone(self.released("unreleased"))
+
+    def test_a_second_run_stamps_nothing(self):
+        from quenching.specs.release import stamp_released_version
+        stamp_released_version(self.backend, "9.9.9")
+        again = stamp_released_version(self.backend, "9.9.10")
+        self.assertEqual([], again["stamped"], again)
+        self.assertEqual("9.9.9", str(self.released("fresh")["version"]))
+
+    def test_a_store_that_cannot_be_opened_never_fails_the_release(self):
+        from quenching.specs.commands import release as release_cmd
+        with unittest.mock.patch("quenching.specs.backends.open_backend",
+                                 return_value=(None, {"code": "x", "message": "no store"})):
+            got = release_cmd._stamp_version(".", "9.9.9")
+        self.assertEqual(("no store", []), (got["skipped"], got["stamped"]), got)
 
 
 if __name__ == "__main__":

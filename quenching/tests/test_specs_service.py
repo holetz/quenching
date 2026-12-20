@@ -65,7 +65,7 @@ def info(fm: dict, date: str = "2026-11-01") -> dict:
     return {"frontmatter": {"date": date, **fm}, "date": date}
 
 
-CFG = {"milestones": [R1, R0], "iterations": [], "classesOfService": POLICY}
+CFG = {"milestones": [R1, R0], "classesOfService": POLICY}
 
 
 class ThePolicy(unittest.TestCase):
@@ -385,7 +385,7 @@ class FiveSpecs(Fixture):
 
     def rank(self, **flags) -> tuple[int, dict]:
         args = {"team": None, "area": None, "owner": None, "assignee": None,
-                "iteration": None, "milestone": None, "service": None, **flags}
+                "milestone": None, "service": None, **flags}
         code, raw = run_verb(service_mod.cmd_rank, self.root, as_json=True, **args)
         return code, json.loads(raw)
 
@@ -431,7 +431,7 @@ class TheRank(FiveSpecs):
 
     def test_the_text_names_the_tier_and_the_reason(self):
         _, text = run_verb(service_mod.cmd_rank, self.root, team=None, area=None, owner=None,
-                           assignee=None, iteration=None, milestone=None, service=None)
+                           assignee=None, milestone=None, service=None)
         self.assertIn("1. 4        [expedite] Plan", text)
         self.assertIn("standard; no cost of delay — business, time, risk missing", text)
 
@@ -440,7 +440,7 @@ class TheRank(FiveSpecs):
         self.assertEqual(("rankList", []), (payload["kind"], contract.validate(payload)))
         args = {"phase": None, "lean": False, "full": True, "limit": None, "offset": None,
                 "contract": "management/v1", "team": None, "area": None, "owner": None,
-                "assignee": None, "iteration": None, "milestone": None}
+                "assignee": None, "milestone": None}
         code, raw = run_verb(read_mod.cmd_list, self.root, as_json=True, **args)
         listing = json.loads(raw)
         self.assertEqual((0, []), (code, contract.validate(listing, "specList")))

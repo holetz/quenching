@@ -6,6 +6,8 @@ import io
 import json
 import os
 import pathlib
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -101,7 +103,7 @@ class Deploy(unittest.TestCase):
         document = json.loads(status.stdout)
         self.assertEqual((0, 5), (document["commands"], document["generated"]))
         template = (self.target / ".agents/quenching/assets/templates/harness/agents-root.md").read_text()
-        self.assertIn("quenching-knowledge-add", template)
+        self.assertIn("`/quenching-knowledge add`", template)
         self.assertNotIn("quenching-align:knowledge:add", template)
         check, again = self.run_deploy("--modules", "core", "--check")
         self.assertEqual((0, []), (check, again["changes"]))
@@ -157,6 +159,7 @@ class Deploy(unittest.TestCase):
         warnings = self.run_deploy("--modules", "core", "--check")[1]["warnings"]
         self.assertTrue(any("git config core.hooksPath .agents/quenching/assets/githooks" in w
                             for w in warnings), warnings)
+        self.assertTrue(any("cq git hooks --write" in w for w in warnings), warnings)
         self.git("config", "core.hooksPath", ".agents/quenching/assets/githooks")
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "user.name", "Dev")
@@ -525,6 +528,79 @@ class Deploy(unittest.TestCase):
         settings = json.loads((self.target / ".claude/settings.json").read_text())
         self.assertEqual({"permissions": {"allow": ["Read"]}}, settings)
 
+    def test_the_payload_ships_a_generated_gitignore_for_bytecode(self):
+        rel = ".agents/quenching/.gitignore"
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        ignore = self.target / rel
+        self.assertIn("__pycache__/", ignore.read_text(encoding="utf-8").splitlines())
+        manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
+        self.assertIn(rel, manifest["files"])
+        # A bytecode file written after the deploy is invisible to git, and the check stays clean.
+        cache = self.target / ".agents/quenching/assets/bin/quenching/__pycache__"
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / "x.cpython-312.pyc").write_bytes(b"\0")
+        self.assertEqual("", self.git("ls-files", "--others", "--exclude-standard",
+                                      "--", ".agents/quenching/assets/bin/quenching/__pycache__"))
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--check")[0])
+        # An edit to it is drift like any generated file: the check reports it.
+        ignore.write_text("", encoding="utf-8")
+        code, payload = self.run_deploy("--modules", "core", "--check")
+        self.assertEqual(1, code)
+        self.assertTrue(any(c["path"] == rel for c in payload["changes"]))
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write", "--force")[0])
+        self.assertIn("__pycache__/", ignore.read_text(encoding="utf-8"))
+        self.assertEqual(0, self.run_deploy("--remove", "--write")[0])
+        self.assertFalse(ignore.exists())
+
+    def test_tracked_bytecode_warns_with_the_git_rm_and_the_deploy_never_runs_it(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        _code, clean = self.run_deploy("--modules", "core", "--check")
+        self.assertEqual([], [w for w in clean["warnings"] if "bytecode" in w])
+        pyc = self.target / ".agents/quenching/assets/bin/quenching/__pycache__/x.cpython-312.pyc"
+        pyc.parent.mkdir(parents=True, exist_ok=True)
+        pyc.write_bytes(b"\0")
+        self.git("add", "-f", "--", str(pyc.relative_to(self.target)))
+        _code, payload = self.run_deploy("--modules", "core", "--write")
+        warned = [w for w in payload["warnings"] if "bytecode" in w]
+        self.assertEqual(1, len(warned))
+        self.assertIn("git rm -r --cached", warned[0])
+        self.assertIn(pyc.relative_to(self.target).as_posix(),
+                      self.git("ls-files", "--", ".agents/quenching").splitlines())
+
+    def test_tracked_bytecode_untrack_command_removes_only_bytecode_and_a_clone_still_runs(self):
+        """The notice's command, executed as printed: every `.py` of the package stays tracked."""
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        base = self.target / ".agents/quenching/assets/bin/quenching"
+        planted = [base / "__pycache__/x.cpython-312.pyc", base / "deploy/__pycache__/y.cpython-312.pyc",
+                   base / "deploy/__pycache__/note.txt", base / "old.pyo", base / "loose.pyc"]
+        for path in planted:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"\0")
+        self.git("add", "-A")
+        self.git("add", "-f", "--", *[str(p.relative_to(self.target)) for p in planted])
+        sources = {n for n in self.git("ls-files", "--", ".agents/quenching").splitlines() if n.endswith(".py")}
+        self.assertGreater(len(sources), 50)
+        _code, payload = self.run_deploy("--modules", "core", "--write")
+        warned = [w for w in payload["warnings"] if "bytecode" in w]
+        self.assertEqual(1, len(warned))
+        command = re.search(r"`(git rm [^`]+)`", warned[0]).group(1)
+        subprocess.run(shlex.split(command), cwd=self.target, check=True, capture_output=True)
+        tracked = self.git("ls-files", "--", ".agents/quenching").splitlines()
+        self.assertEqual([], [n for n in tracked if n.endswith((".pyc", ".pyo")) or "__pycache__" in n])
+        self.assertEqual(sources, {n for n in tracked if n.endswith(".py")})
+        # The command is idempotent, and the next deploy no longer warns.
+        subprocess.run(shlex.split(command), cwd=self.target, check=True, capture_output=True)
+        _code, again = self.run_deploy("--modules", "core", "--write")
+        self.assertEqual([], [w for w in again["warnings"] if "bytecode" in w])
+        # A clone of the committed result runs `cq`: no `ModuleNotFoundError` on the package.
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x")
+        clone = self.target.parent / (self.target.name + "-clone")
+        self.addCleanup(shutil.rmtree, clone, ignore_errors=True)
+        subprocess.run(["git", "clone", "-q", str(self.target), str(clone)], check=True, capture_output=True)
+        run = subprocess.run([sys.executable, ".agents/quenching/bin/cq", "--version"], cwd=clone,
+                             capture_output=True, text=True)
+        self.assertEqual(0, run.returncode, run.stderr)
+
     def pycs(self) -> set[str]:
         root = self.target / ".agents/quenching"
         return {p.relative_to(root).as_posix() for p in root.rglob("*.pyc")}
@@ -813,6 +889,32 @@ class Deploy(unittest.TestCase):
                       '    "quenching-spec-verifier": allow\n'
                       '    "quenching-spec-scout": allow\n', text)
         self.assertNotIn("tools:\n  task: false", text)
+
+    def test_no_opencode_agent_may_launch_a_subagent_its_source_does_not_name(self):
+        self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
+        sources = sorted((REPO_ROOT / "quenching" / "agents").glob("*.md"))
+        self.assertTrue(sources)
+        for source in sources:
+            raw = source.read_text(encoding="utf-8")
+            tools = re.search(r"^tools:\s*(.*)$", raw, re.MULTILINE).group(1)
+            named = re.search(r"\bAgent\(([^)]*)\)", tools)
+            granted = {item.strip() for item in named.group(1).split(",")} if named else set()
+            text = (self.target / ".opencode/agents" / f"quenching-{source.name}").read_text(
+                encoding="utf-8")
+            front = text.split("---", 2)[1]
+            block = re.search(r"^  task:\n((?:    .*\n)+)", front, re.MULTILINE)
+            if named:
+                self.assertIsNotNone(block, source.name)
+                rules = re.findall(r'^    "([^"]+)": (\w+)$', block.group(1), re.MULTILINE)
+                self.assertEqual(("*", "deny"), rules[0], source.name)
+                self.assertEqual(granted, {n for n, mode in rules[1:] if mode == "allow"},
+                                 source.name)
+                self.assertTrue(all(mode == "allow" for _, mode in rules[1:]), source.name)
+            elif re.search(r"\bAgent\b", tools):
+                self.assertIsNone(block, source.name)
+            else:
+                self.assertIsNone(block, source.name)
+                self.assertIn("tools:\n  task: false", front, source.name)
 
     def test_a_harness_that_is_not_selected_writes_no_agents(self):
         self.assertEqual(0, self.run_deploy("--modules", "core", "--harness", "claude",
@@ -1113,20 +1215,16 @@ class Deploy(unittest.TestCase):
             self.assertFalse((self.target / rel).exists(), rel)
         self.assertTrue(any("MCP" in w for w in payload["warnings"]))
 
-    def test_opencode_gets_the_depth_and_the_sibling_allows(self):
+    def test_opencode_gets_the_depth_and_the_cq_rules_but_no_sibling_path(self):
         code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
         self.assertEqual(0, code, payload)
         opencode = json.loads((self.target / "opencode.json").read_text())
         self.assertEqual(4, opencode["experimental"]["subagent_depth"])
-        primary = os.path.realpath(self.target).replace(os.sep, "/")
-        home = os.path.expanduser("~").replace(os.sep, "/")
-        wanted = [f"{os.path.dirname(primary)}/{os.path.basename(primary)}-slot-*", f"{primary}.*"]
-        wanted = ["~" + p[len(home):] if p.startswith(home + "/") else p for p in wanted]
-        self.assertEqual({p: "allow" for p in wanted}, opencode["permission"]["external_directory"])
+        self.assertNotIn("external_directory", opencode["permission"])
         self.assertEqual({p: "allow" for p in access.OPENCODE_BASH},
                          opencode["permission"]["bash"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
-        self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": wanted,
+        self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": [],
                           "bash": list(access.OPENCODE_BASH)}, manifest["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
@@ -1144,10 +1242,9 @@ class Deploy(unittest.TestCase):
         self.assertEqual(block, json.loads(manifest_path.read_text())["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
-    def test_check_keeps_the_patterns_another_machine_recorded(self):
-        self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
-                                            "--write")[0])
-        other = ["~/elsewhere/repo-slot-*", "~/elsewhere/repo.*"]
+    def _record_foreign_patterns(self, other):
+        """A checkout an earlier deploy wrote on another machine: its patterns in the file and
+        in the manifest."""
         manifest_path = self.target / ".agents/.quenching-deploy.json"
         manifest = json.loads(manifest_path.read_text())
         manifest["opencodeConfig"]["externalDirectory"] = other
@@ -1156,25 +1253,40 @@ class Deploy(unittest.TestCase):
         opencode["permission"]["external_directory"] = {p: "allow" for p in other}
         (self.target / "opencode.json").write_text(json.dumps(opencode, indent=2) + "\n",
                                                    encoding="utf-8")
-        self.assertEqual([], self.run_deploy("--check")[1]["changes"])
+        return manifest_path
+
+    def test_a_recorded_sibling_pattern_is_drift_and_a_write_strips_it(self):
+        self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
+                                            "--write")[0])
+        manifest_path = self._record_foreign_patterns(
+            ["~/elsewhere/repo-slot-*", "~/elsewhere/repo.*"])
+        self.assertIn("opencode.json",
+                      {c["path"] for c in self.run_deploy("--check")[1]["changes"]})
         self.assertEqual(0, self.run_deploy("--write")[0])
         rewritten = json.loads((self.target / "opencode.json").read_text())
-        self.assertEqual({p: "allow" for p in other}, rewritten["permission"]["external_directory"])
+        self.assertNotIn("external_directory", rewritten["permission"])
+        self.assertEqual(4, rewritten["experimental"]["subagent_depth"])
+        self.assertEqual([], json.loads(manifest_path.read_text())["opencodeConfig"]
+                         ["externalDirectory"])
+        self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
-    def test_write_keeps_what_the_checkout_already_declares(self):
-        # A checkout carrying another machine's patterns and a depth this machine's global config
-        # would hide: a write must leave `opencode.json` and the manifest block as they are.
+    def test_a_user_sibling_pattern_the_manifest_does_not_record_stays(self):
         self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
                                             "--write")[0])
-        other = ["~/elsewhere/repo-slot-*", "~/elsewhere/repo.*"]
-        manifest_path = self.target / ".agents/.quenching-deploy.json"
-        manifest = json.loads(manifest_path.read_text())
-        manifest["opencodeConfig"]["externalDirectory"] = other
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         opencode = json.loads((self.target / "opencode.json").read_text())
-        opencode["permission"]["external_directory"] = {p: "allow" for p in other}
+        opencode["permission"]["external_directory"] = {"~/mine/*": "allow"}
         (self.target / "opencode.json").write_text(json.dumps(opencode, indent=2) + "\n",
                                                    encoding="utf-8")
+        self.assertEqual(0, self.run_deploy("--write")[0])
+        kept = json.loads((self.target / "opencode.json").read_text())
+        self.assertEqual({"~/mine/*": "allow"}, kept["permission"]["external_directory"])
+
+    def test_write_keeps_the_depth_the_checkout_already_declares(self):
+        # A checkout carrying a depth this machine's global config would hide: a write must leave
+        # `opencode.json` and the manifest block as they are.
+        self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
+                                            "--write")[0])
+        manifest_path = self.target / ".agents/.quenching-deploy.json"
         (self.xdg / "opencode").mkdir()
         (self.xdg / "opencode" / "opencode.jsonc").write_text(
             '{"experimental": {"todo": true}}\n', encoding="utf-8")
@@ -1185,38 +1297,27 @@ class Deploy(unittest.TestCase):
         self.assertEqual(block, json.loads(manifest_path.read_text())["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
-    def test_write_derives_again_when_the_file_lost_a_recorded_value(self):
-        self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "opencode",
-                                            "--write")[0])
-        manifest_path = self.target / ".agents/.quenching-deploy.json"
-        manifest = json.loads(manifest_path.read_text())
-        manifest["opencodeConfig"]["externalDirectory"] = ["~/elsewhere/repo.*"]
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        self.assertEqual(0, self.run_deploy("--write")[0])
-        derived = json.loads((self.target / "opencode.json").read_text())
-        self.assertNotIn("~/elsewhere/repo.*", derived["permission"]["external_directory"])
-        self.assertEqual(4, derived["experimental"]["subagent_depth"])
-
-    def test_write_keeps_the_claude_permission_rules_the_checkout_declares(self):
+    def test_the_claude_path_rules_an_earlier_deploy_recorded_leave(self):
         self.assertEqual(0, self.run_deploy("--modules", "specs", "--harness", "claude",
                                             "--write")[0])
         manifest_path = self.target / ".agents/.quenching-deploy.json"
         settings_path = self.target / ".claude/settings.json"
         manifest = json.loads(manifest_path.read_text())
-        recorded = manifest["claudeSettings"]["permissions"]
-        self.assertTrue(recorded)
-        elsewhere = [rule.replace("quenching", "elsewhere") for rule in recorded]
-        manifest["claudeSettings"]["permissions"] = elsewhere
+        self.assertEqual(sorted(access.CLAUDE_BASH), manifest["claudeSettings"]["permissions"])
+        foreign = ["Read(~/elsewhere/repo-slot-*/**)", "Write(~/elsewhere/repo.*/**)"]
+        manifest["claudeSettings"]["permissions"] += foreign
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         settings = json.loads(settings_path.read_text())
-        settings["permissions"]["allow"] = [r for r in settings["permissions"]["allow"]
-                                            if r not in recorded] + elsewhere
+        settings["permissions"]["allow"] += [*foreign, "Bash(mine:*)"]
         settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
-        before = settings_path.read_bytes()
+        self.assertIn(".claude/settings.json",
+                      {c["path"] for c in self.run_deploy("--check")[1]["changes"]})
         self.assertEqual(0, self.run_deploy("--write")[0])
-        self.assertEqual(before, settings_path.read_bytes())
-        self.assertEqual(sorted(elsewhere),
+        allow = json.loads(settings_path.read_text())["permissions"]["allow"]
+        self.assertEqual([*access.CLAUDE_BASH, "Bash(mine:*)"], allow)
+        self.assertEqual(sorted(access.CLAUDE_BASH),
                          json.loads(manifest_path.read_text())["claudeSettings"]["permissions"])
+        self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
     def test_a_slot_resolves_to_its_primary_checkout(self):
         from quenching.deploy.cli import _primary_checkout
@@ -1234,7 +1335,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(0, code, payload)
         opencode = json.loads((self.target / "opencode.json").read_text())
         self.assertNotIn("experimental", opencode)
-        self.assertIn("external_directory", opencode["permission"])
+        self.assertIn("bash", opencode["permission"])
         self.assertTrue(any("subagent_depth" in w and "todo" in w for w in payload["warnings"]))
 
     def test_check_keeps_the_depth_a_global_key_kept_out_of_this_machine(self):
@@ -1338,12 +1439,13 @@ class Deploy(unittest.TestCase):
                           "Bash(*cq git *)": deny, "PowerShell(*cq git *)": deny,
                           "Bash(*nohup *)": guard, "Bash(*sleep *)": guard,
                           "Bash(*&)": guard, "Bash(*worktree add*)": guard,
-                          "Bash(*.env*)": guard, "PowerShell(*worktree add*)": guard}, handlers)
+                          "Bash(*.env*)": guard, "PowerShell(*worktree add*)": guard,
+                          "Bash(az *repos pr *)": guard, "PowerShell(az *repos pr *)": guard}, handlers)
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
         for name in ("dispatch", "adopt-worktree", "warn-hooks-inactive", "deny-claude-coauthor",
-                     "warn-git-add-all", "guard-shell", "guard-edits", "spec-pointer",
-                     "report-check"):
+                     "warn-git-add-all", "guard-shell", "guard-edits", "spec-pointer", "warn-surface-version",
+                     "warn-deploy-health", "report-check"):
             self.assertTrue((self.target / f".agents/quenching/assets/hooks/{name}.py").is_file(), name)
         session = self.session_hooks()
         self.assertEqual(1, len(session))
@@ -1352,8 +1454,8 @@ class Deploy(unittest.TestCase):
         self.assertEqual(300, session[0]["timeout"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
         self.assertEqual(["adopt-worktree", "deny-claude-coauthor", "guard-edits", "guard-shell",
-                          "report-check", "spec-pointer", "warn-git-add-all",
-                          "warn-hooks-inactive"],
+                          "report-check", "spec-pointer", "warn-deploy-health", "warn-git-add-all",
+                          "warn-hooks-inactive", "warn-surface-version"],
                          sorted(manifest["claudeSettings"]["hooks"]))
         self.assertNotIn(".claude/settings.json", manifest["files"])
         before = (self.target / ".claude/settings.json").read_text()
@@ -1375,9 +1477,9 @@ class Deploy(unittest.TestCase):
     def test_a_narrower_module_set_or_harness_removes_only_the_own_hooks(self):
         self.write(".claude/settings.json", json.dumps({"model": "x"}))
         self.run_deploy("--modules", "specs,git", "--write")
-        # 9 shell rules (6 + 3 of guard-shell), the 3 worktree and secret rules of guard-shell
-        # and one editing handler
-        self.assertEqual(13, len(self.hook_commands()))
+        # 9 shell rules (6 + 3 of guard-shell), the 3 worktree and secret rules of guard-shell,
+        # the 2 `az repos pr` rules of guard-shell and one editing handler
+        self.assertEqual(15, len(self.hook_commands()))
         self.assertEqual(2, sum("warn-git-add-all" in c for c in self.hook_commands()))
         self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(7, len(self.hook_commands()))
@@ -1764,15 +1866,15 @@ class TargetLauncher(unittest.TestCase):
         self.assertNotEqual(0, run.returncode)
         self.assertIn("nosuchā", run.stderr.decode("utf-8"))
 
-    def test_it_exposes_fifteen_pillars(self):
+    def test_it_exposes_fourteen_pillars(self):
         run = subprocess.run([sys.executable, str(REAL), "--help"], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         choices = next(line.strip() for line in run.stdout.splitlines()
                        if line.strip().startswith("{") and line.strip().endswith("}"))
         pillars = set(choices[1:-1].split(","))
-        self.assertEqual(15, len(pillars))
+        self.assertEqual(14, len(pillars))
         self.assertEqual({"specs", "knowledge", "design", "components", "ops", "proof", "git",
-                          "toolchain", "delivery", "security", "opensource", "portal", "app", "config", "mcp"}, pillars)
+                          "toolchain", "delivery", "security", "opensource", "portal", "config", "mcp"}, pillars)
 
     def test_it_answers_the_version_lockstep(self):
         run = subprocess.run([*launcher(self.shim), "--version"], capture_output=True, text=True)
@@ -1780,20 +1882,9 @@ class TargetLauncher(unittest.TestCase):
         self.assertEqual(run.stdout.strip(), VERSION)
 
     def test_every_published_version_surface_is_in_lockstep(self):
-        """Every published consumer must receive the same version."""
-        marketplace = json.loads(
-            (REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
-        marketplace_versions = {item["name"]: item["version"] for item in marketplace["plugins"]}
-        self.assertEqual({"quenching-hud", "quenching-vitrine", "quenching-cache"}, set(marketplace_versions))
-        self.assertEqual({VERSION}, set(marketplace_versions.values()), marketplace_versions)
-
-    def test_a_deploy_installs_nothing_of_the_marketplace_mods(self):
-        """The mods install through the marketplace, never through `cq deploy`."""
-        for selection, root in self.roots.items():
-            installed = [str(path.relative_to(root)) for path in root.rglob("*") if path.is_file()]
-            leaked = [path for path in installed if "claude-vitrine" in path or "claude-hud" in path
-                      or "quenching-vitrine" in path or "quenching-hud" in path]
-            self.assertEqual([], leaked, selection)
+        """The source VERSION and the version constant agree: the repository publishes no marketplace."""
+        self.assertEqual(VERSION, (REPO_ROOT / "quenching" / "VERSION").read_text(encoding="utf-8").strip())
+        self.assertFalse((REPO_ROOT / ".claude-plugin" / "marketplace.json").exists())
 
     def test_the_entrypoint_declares_and_checks_the_python_floor_before_package_imports(self):
         source = REAL.read_text(encoding="utf-8")
@@ -1851,7 +1942,7 @@ class TargetLauncher(unittest.TestCase):
         run = self.cq("core", "design", "--help")
         self.assertEqual(2, run.returncode, run.stdout)
         self.assertIn("quenching-design, which is not enabled", run.stderr)
-        self.assertIn("cq deploy --modules", run.stderr)
+        self.assertRegex(run.stderr, r"cq['\"] deploy --target .* --modules \S*quenching-design --write")
         self.assertIn("(module quenching-design is not enabled)", self.cq("core", "--help").stdout)
         rows = {row["name"]: row["enabled"]
                 for row in json.loads(self.cq("core", "modules", "--json").stdout)["modules"]}

@@ -1,14 +1,18 @@
 {
   "version": 1,
-  "about": "Harness profiles for scripts/run_evals.py. `argv` is one host invocation; the standalone tokens {arm} and {extra} expand to the arm's extras and the operator's --extra-arg values, and {prompt}, {model}, {workdir}, {max_turns} are substituted inside any token. An arm absent from `arms` cannot run on that profile. `deploy.<arm>` names the harness whose surface `cq deploy --modules all` installs into the fixture before its commit. The default mode runs each arm in a disposable container: `container.argv` is the command inside the image (its ENTRYPOINT, if any, must exec its arguments) and the standalone token {permission} expands to `container.permission` there and nowhere else. Under --host no profile widens a tool permission: pass one with --extra-arg.",
+  "about": "Harness profiles for scripts/run_evals.py. `argv` is one host invocation; the standalone tokens {arm} and {extra} expand to the arm's extras and the operator's --extra-arg values, and {prompt}, {model}, {workdir}, {max_turns} are substituted inside any token. An arm absent from `arms` cannot run on that profile. `deploy.<arm>` names the harness whose surface `cq deploy --modules all` installs into the fixture before its commit. The default mode runs each arm in a disposable container: `container.argv` is the command inside the image (its ENTRYPOINT, if any, must exec its arguments) and the standalone token {permission} expands to `container.permission` there and nowhere else. `container.credentials` lists the variables the image accepts: a run passes exactly one with --env. Under --host no profile widens a tool permission: pass one with --extra-arg.",
   "profiles": {
     "claude": {
       "argv": ["claude", "-p", "--setting-sources", "project", "--model", "{model}", "--max-turns", "{max_turns}",
                "--output-format", "json", "{arm}", "{extra}", "{prompt}"],
       "arms": {"with": [], "without": []},
       "deploy": {"with": "claude"},
+      "container": {"argv": ["claude", "-p", "--setting-sources", "project", "--model", "{model}", "--max-turns", "{max_turns}",
+                             "--output-format", "json", "{permission}", "{arm}", "{extra}", "{prompt}"],
+                    "permission": ["--permission-mode", "bypassPermissions"],
+                    "credentials": ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"]},
       "output": "claude-json",
-      "note": "The with arm runs in a fixture where `cq deploy` installed every module (the .claude/skills bridge and .agents/quenching/); the without arm gets no deploy. Run from a fixture whose project settings enable no plugin."
+      "note": "The with arm runs in a fixture where `cq deploy` installed every module (the .claude/skills bridge and .agents/quenching/); the without arm gets no deploy. Run from a fixture whose project settings enable no plugin. The image is scripts/eval_images/claude; its entrypoint keeps the credential and the session gets a placeholder."
     },
     "opencode": {
       "argv": ["opencode", "run", "--model", "{model}", "--format", "json", "{arm}", "{extra}", "{prompt}"],

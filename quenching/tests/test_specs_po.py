@@ -1,10 +1,15 @@
 """The digital PO agent (spec 759): its playbooks and its flow keep the guards the epic promised.
 
-The agent is executable prose, so the contract is pinned on the text: every playbook exists as an
-addressable section and cites the management verbs it stands on, every write it may propose is one
-the chat's tool contract carries, and the guard rails (no invented number, no write before the
-human's confirmation, no e-mail, no invented override, `priority` and `approved` left to their
-flows) are written where the agent reads them.
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. What this file
+keeps: every playbook exists as an addressable section and cites the management verbs and payload
+fields it stands on, every write it may propose is one the chat's tool contract carries, the cited
+finding code and environment variable exist, the steps keep their order and Done-when markers, and
+the format rules (no bare CLI citation, no pipe in a cell). The behavior once pinned as sentences —
+every number read from a payload, writing only after the human's OK on the shown table (silence is
+no answer), storing no e-mail, no override the human did not state, `priority`/`approved` left to
+`triage`/`develop`, citing spec ids, flagging duplicates, percentiles in plain words with no hour
+estimate — moves to an eval (spec 2618 task 1.5).
 """
 from __future__ import annotations
 
@@ -13,6 +18,8 @@ import re
 import unittest
 
 import _paths  # noqa: F401
+from _surface import assert_done_when, assert_heading_order, assert_step_order, assert_step_title, \
+    workflow_steps
 from quenching.specs.context import CHAT_TOOLS
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -20,18 +27,19 @@ REFS = REPO / "quenching/skills/quenching-specs/references"
 PLAYBOOKS = REFS / "po" / "playbooks.md"
 FLOW = REFS / "po.md"
 ROUTER = REPO / "quenching/skills/quenching-specs/SKILL.md"
+SPECS_SRC = REPO / "quenching/assets/bin/quenching/specs"
 
 SECTIONS = {
     "The proposal": (),
     "The guard rails": (),
     "Intake and triage of critical demands": ('specs_read(verb="rank"', 'specs_write(verb="service"',
-                                              '"costOfDelay"', "risks.expedite", "Duplicates"),
+                                              '"costOfDelay"', "risks.expedite"),
     "Deadlines": ('specs_read(verb="forecast"', "suggestedDue", "probabilityByDue", "dues=true",
                   "insufficient-history"),
-    "Preparation": ('specs_read(verb="capacity"', 'specs_read(verb="iterations"', "assignees",
+    "Preparation": ('specs_read(verb="rank"', 'specs_read(verb="flow"', "assignees",
                     "link_add", "/quenching-specs develop"),
     "Cadence review": ('specs_read(verb="activity"', 'specs_read(verb="flow"', "over-sle"),
-    "Chat mode": ('specs_read(verb="context"', "budget.truncated", "Cite spec ids"),
+    "Chat mode": ('specs_read(verb="context"', "budget.truncated"),
 }
 
 
@@ -59,7 +67,6 @@ class Playbooks(unittest.TestCase):
         verbs = set(re.findall(r'specs_write\(verb="([a-z_]+)"', table))
         self.assertTrue(verbs)
         self.assertEqual(verbs - set(CHAT_TOOLS["write"]), {"link_add"})
-        self.assertIn("outside the chat's tool contract", table)
 
     def test_every_read_is_in_the_chat_tool_contract(self):
         reads = set(re.findall(r'specs_read\(verb="([a-z_]+)"', PLAYBOOKS.read_text(encoding="utf-8")))
@@ -67,26 +74,30 @@ class Playbooks(unittest.TestCase):
         self.assertLessEqual(reads, set(CHAT_TOOLS["read"]))
 
     def test_priority_and_approved_stay_with_their_flows(self):
+        # Structure: the owning flows are named, and no playbook writes either record.
         body = section(PLAYBOOKS, "The proposal")
-        self.assertIn("**Two writes are never the agent's.**", body)
         self.assertIn("/quenching-specs triage", body)
         self.assertIn("/quenching-specs develop", body)
         self.assertNotRegex(PLAYBOOKS.read_text(encoding="utf-8"), r'name="(priority|approved)"')
 
-    def test_the_guard_rails_are_written(self):
+    def test_the_guard_rails_cite_what_exists(self):
+        # Structure: the payload status, the refusal code, the actor variable and the harness tag
+        # the guard rails name are the ones the CLI and the root harness carry.
         body = section(PLAYBOOKS, "The guard rails")
-        for rule in ("**Never invent a number.**", '`status: "insufficient-history"`',
-                     "**Never write without the human's confirmation in this conversation.**",
-                     "**Never store an e-mail.**", "**Never invent an override.**",
-                     "`sp-role-forbidden`", "`QUENCHING_ACTOR`", "`Language:`"):
-            with self.subTest(rule=rule):
-                self.assertIn(rule, body)
+        source = "\n".join(p.read_text(encoding="utf-8") for p in sorted(SPECS_SRC.rglob("*.py")))
+        for term, shipped in (('`status: "insufficient-history"`', '"insufficient-history"'),
+                              ("`sp-role-forbidden`", '"sp-role-forbidden"'),
+                              ("`QUENCHING_ACTOR`", "QUENCHING_ACTOR"),
+                              ("`Language:`", None)):
+            with self.subTest(term=term):
+                self.assertIn(term, body)
+                if shipped:
+                    self.assertIn(shipped, source)
 
-    def test_no_hour_estimate_and_percentiles_in_plain_words(self):
-        body = section(PLAYBOOKS, "Deadlines")
-        self.assertIn("Explain the percentiles in plain words", body)
-        self.assertIn("85 in 100", body)
-        self.assertIn("never hours", section(PLAYBOOKS, "Intake and triage of critical demands"))
+    def test_the_cadence_review_bounds_the_feed_and_says_when_it_is_incomplete(self):
+        body = section(PLAYBOOKS, "Cadence review")
+        self.assertRegex(body, r'specs_read\(verb="activity"[^)]*limit=\d+\)')
+        self.assertIn("`omitted` above zero", body)
 
     def test_no_bare_cli_citation_and_no_pipe_inside_a_table_cell(self):
         text = PLAYBOOKS.read_text(encoding="utf-8")
@@ -110,30 +121,25 @@ class Flow(unittest.TestCase):
                     self.assertIn(f"§{heading}", body)
 
     def test_every_step_has_a_done_when_and_the_ok_comes_before_the_writes(self):
-        text = FLOW.read_text(encoding="utf-8")
-        steps = re.split(r"^### ", text, flags=re.M)[1:]
-        self.assertEqual(len(steps), 7)
-        for step in steps:
-            with self.subTest(step=step.splitlines()[0]):
-                self.assertIn("**Done when:**", step)
-        body = flat(FLOW)
-        self.assertLess(body.index("### 5. One OK"), body.index("### 6. Write exactly what was approved"))
-        self.assertIn("silence is not an answer", body)
+        self.assertEqual(list(range(1, 8)), list(workflow_steps(FLOW)))
+        assert_done_when(self, FLOW)
+        assert_step_title(self, FLOW, 5, "OK")
+        assert_step_title(self, FLOW, 6, "Write")
+        assert_step_order(self, FLOW, 4, 5, 6, 7)
+        self.assertIn("specs_write", workflow_steps(FLOW)[6]["body"])
+        self.assertNotIn("specs_write(", workflow_steps(FLOW)[5]["body"])
 
-    def test_the_flow_keeps_the_guards_and_never_forks(self):
-        body = flat(FLOW)
-        for rule in ("Never write before the human's OK", "insufficient-history",
-                     "Never write `priority` or `approved`", "never invent an override",
-                     "Never hand this file `context: fork`"):
-            with self.subTest(rule=rule):
-                self.assertIn(rule, body)
+    def test_the_flow_keeps_its_invariants_and_never_forks(self):
+        assert_heading_order(self, FLOW.read_text(encoding="utf-8"), "Workflow", "Invariants")
+        self.assertIn("insufficient-history", flat(FLOW))
         self.assertNotRegex(FLOW.read_text(encoding="utf-8").split("---")[1], r"context:")
         self.assertNotRegex(FLOW.read_text(encoding="utf-8"), r"`cq specs [a-z]")
 
     def test_the_router_routes_po(self):
         text = ROUTER.read_text(encoding="utf-8")
         self.assertIn("| `po` | [references/po.md](.agents/skills/quenching-specs/references/po.md)", text)
-        self.assertIn("po: \"", text)
+        triggers = text.split("## Triggers by flow", 1)[1].split("\n## ", 1)[0]
+        self.assertIn('po: "', triggers)
 
 
 if __name__ == "__main__":

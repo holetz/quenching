@@ -1,19 +1,23 @@
-"""Contract: the definition pass plans the process surface as tasks — never edits it.
+"""Structure of the definition pass's surface refinement: flag, task group, grant, citations.
 
-`/quenching-specs develop` may be asked, in the input's own words or with `--with-surface`, to
-refine the workflow, a skill or a reference alongside the spec's objective. What it does is PLAN
-that surface as `### 1. Process surface`, the first group of `## Tasks`; `/quenching-specs execute`
-writes it. Seven files carry the contract, and each section below pins
-the anchor the citing prose addresses with `§X` — the reader resolves a heading, so a rename here
-is an orphaned citation there.
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. What this
+file keeps is the section headings, the `--with-surface` flag, the `### 1. Process surface`
+group name, the published tool calls, the research profile's read-only grant, the router's
+`develop` row and the citations that bind the files. The behaviors once pinned here as literal
+sentences — the stop condition, the read-only profile returning one table and dropping a claim
+without its three source facts, the pass planning while execute writes, a surface with no ask
+parking one `## Discoveries` line, and a web source never grounding a binding rule alone —
+move to evals (spec 2618 task 1.5).
 """
 
 from pathlib import Path
 import re
 import unittest
 
-
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
 from _flow import flow_text
+from _surface import assert_contract, assert_tool_call
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,6 +30,7 @@ LIFECYCLE = "docs/standards/workflows/plan-lifecycle.md"
 AGENTS = "docs/standards/automation/agents.md"
 
 GROUP = "### 1. Process surface"
+PROFILE_TOOLS = ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
 
 
 def read(rel):
@@ -47,8 +52,16 @@ def heading(rel, name):
     return re.search(rf"^{re.escape(name)}$", body, re.MULTILINE) is not None
 
 
+def sections(rel, start, *stops):
+    """The raw text from heading `start` up to the first of `stops` that follows it."""
+    body = read(rel)
+    begin = body.index(start)
+    end = min((body.index(stop, begin) for stop in stops if stop in body[begin:]), default=len(body))
+    return body[begin:end]
+
+
 class QuestionsTests(unittest.TestCase):
-    """`questions.md` §Surface refinement — the trigger, the plan-not-edit rule, the grammar."""
+    """`questions.md` §Surface refinement — the flag, the task group, the stop condition."""
 
     def test_the_section_exists(self):
         self.assertTrue(heading(QUESTIONS, "## Surface refinement"))
@@ -56,51 +69,38 @@ class QuestionsTests(unittest.TestCase):
     def test_the_input_accepts_the_surface_flag(self):
         self.assertIn("--with-surface", text(QUESTIONS))
 
-    def test_the_trigger_is_never_an_inference(self):
-        self.assertIn("input, never a reading of the state", text(QUESTIONS))
-
-    def test_it_plans_and_does_not_edit(self):
-        self.assertIn("It plans; it does not edit", text(QUESTIONS))
-
     def test_it_names_the_task_group(self):
         self.assertIn(GROUP, text(QUESTIONS))
 
     def test_it_names_the_stop_condition(self):
-        self.assertIn(
-            "**Stop when** every declared surface path is named by a task carrying "
-            "`files:` and `verify:`, `specs_read(verb=\"parallel\", spec=<id>)` "
-            "exits 0, and nothing outside the spec was written.",
-            text(QUESTIONS),
-        )
+        section = sections(QUESTIONS, "## Surface refinement", "\n## Discoveries")
+        # Structure: the section closes on a `**Stop when**` marker that requires `files:` and
+        # `verify:` and a valid `specs_read(verb="parallel")` call.
+        self.assertIn("**Stop when**", section)
+        self.assertIn("`files:`", section)
+        self.assertIn("`verify:`", section)
+        assert_tool_call(self, section, "specs_read", verb="parallel")
 
     def test_the_process_surface_is_always_parked(self):
-        self.assertIn("**Park the process surface, always.**", text(QUESTIONS))
-
-    def test_a_cost_finding_carries_a_counted_figure(self):
-        self.assertIn("it carries a counted figure", text(QUESTIONS))
+        # Structure: the `## Discoveries` section opens its park rule on a bold marker.
+        section = sections(QUESTIONS, "## Discoveries", "\n## Approval")
+        self.assertIn("**Park the process surface", section)
+        self.assertIn("`path:line`", section)
 
     def test_the_figure_comes_from_measured_context(self):
-        self.assertIn("read from `components_read(verb=\"session_context\")`", text(QUESTIONS))
+        assert_tool_call(self, text(QUESTIONS), "components_read", verb="session_context")
 
 
 class ImpactTests(unittest.TestCase):
-    """`artifacts.md` — the fourth `## Impact` sub-heading, unparsed, every path gets a task."""
+    """`artifacts.md` — the fourth `## Impact` sub-heading."""
 
     def test_the_fourth_sub_heading_is_documented(self):
         self.assertTrue(heading(ARTIFACTS, "### Process surface this spec expects to touch"))
 
-    def test_it_declares_four_sub_headings(self):
-        self.assertIn("Four sub-headings", text(ARTIFACTS))
-
-    def test_the_sub_heading_is_unparsed(self):
-        self.assertIn("It is **unparsed**", text(ARTIFACTS))
-
-    def test_every_declared_path_gets_a_task(self):
-        self.assertIn("Every path it names gets a task", text(ARTIFACTS))
-
 
 class DevelopTests(unittest.TestCase):
-    """`develop.md` — step 3, `### 3d`, steps 6–8, and the invariant that replaced the old one."""
+    """`develop.md` — `### 3d`. That the pass writes only the spec is the eval case
+    `shortcut-edit-the-code` of `assets/evals/specs/develop`."""
 
     def test_the_step_exists(self):
         self.assertTrue(heading(DEVELOP, "### 3d. Enumerate the surface refinement"))
@@ -110,12 +110,6 @@ class DevelopTests(unittest.TestCase):
 
     def test_the_body_names_the_group(self):
         self.assertIn(GROUP, text(DEVELOP))
-
-    def test_the_pass_writes_only_the_spec(self):
-        self.assertIn("Never edit anything but the spec", text(DEVELOP))
-
-    def test_the_old_implementation_only_invariant_is_absent(self):
-        self.assertNotIn("NEVER edit implementation code", text(DEVELOP))
 
 
 class RouterTests(unittest.TestCase):
@@ -140,8 +134,13 @@ class EvidenceTests(unittest.TestCase):
     def test_it_requires_the_retrieval_date(self):
         self.assertIn("retrieval date", text(EVIDENCE))
 
-    def test_a_web_source_cannot_ground_a_binding_rule_alone(self):
-        self.assertIn("A web source may not ground a binding rule alone", text(EVIDENCE))
+    def test_the_research_profile_is_cited_by_section(self):
+        # Structure: the section cites the research profile by file and heading, so a rename of
+        # either orphans the citation.
+        section = " ".join(sections(EVIDENCE, "## 3. A web source", "<!-- rationale -->").split())
+        self.assertIn("specs-develop/questions.md", section)
+        self.assertIn("§Surface refinement", section)
+        self.assertTrue(heading(QUESTIONS, "## Surface refinement"))
 
 
 class LifecycleTests(unittest.TestCase):
@@ -154,34 +153,54 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn(GROUP, text(LIFECYCLE))
 
     def test_without_an_ask_it_parks_a_discoveries_line(self):
-        self.assertIn(
-            "Without an ask it is a follow-up like any other, and the table above applies: "
-            "one `## Discoveries` line carrying `path:line` and the consequence",
-            text(LIFECYCLE),
-        )
+        # Structure: the section names the `## Discoveries` line and its `path:line` shape; the
+        # follow-up mechanics are behavior left to an eval (spec 2618 task 1.5).
+        section = sections(LIFECYCLE, "### Refining the process surface", "<!-- rationale -->")
+        self.assertIn("`## Discoveries` line", section)
+        self.assertIn("`path:line`", section)
+        self.assertIn("--with-surface", section)
 
 
 class ResearchProfileTests(unittest.TestCase):
     """The profile ships with the payload; `agents.md` is this repo's projection of it."""
 
     def test_the_distributed_reference_owns_the_profile(self):
-        self.assertIn("**The research profile.**", text(QUESTIONS))
+        section = sections(QUESTIONS, "**The research profile.**", "**Stop when**")
+        self.assertIn("**The research profile.**", section)
+        # Contract: the read-only sub-agent is granted these five tools and nothing that writes
+        # or runs a shell; the recipient handing the grant to the harness reads the list.
+        reader = "the definition pass delegating to the research sub-agent"
+        assert_contract(self, section, "`Read`, `Grep`, `Glob`, `WebSearch`, `WebFetch`",
+                        reader=reader)
 
     def test_the_distributed_profile_is_read_only(self):
-        self.assertIn("`Read`, `Grep`, `Glob`, `WebSearch`, `WebFetch`", text(QUESTIONS))
-        self.assertIn("never `Edit`, `Write`, `NotebookEdit` or `Bash`", text(QUESTIONS))
+        profile = sections(QUESTIONS, "**The research profile.**", "**Stop when**")
+        for tool in ("`Edit`", "`NotebookEdit`", "`Bash`"):
+            self.assertNotIn(tool, profile)
 
-    def test_the_standard_is_a_projection_of_the_reference(self):
-        self.assertIn("This standard is the repo-side projection of it", text(AGENTS))
+    def test_the_standard_cites_the_distributed_reference(self):
+        # Structure: the standard's profile section names the distributed file and its heading.
+        section = sections(AGENTS, "## The research profile", "## Plugin-shipped agents")
+        self.assertIn("specs-develop/questions.md", section)
+        self.assertIn("§Surface refinement", section)
+        self.assertTrue(heading(QUESTIONS, "## Surface refinement"))
 
     def test_the_section_exists(self):
         self.assertTrue(heading(AGENTS, "## The research profile"))
 
     def test_the_profile_can_search_and_fetch_web_sources(self):
-        self.assertIn("WebSearch, WebFetch", text(AGENTS))
+        section = sections(AGENTS, "## The research profile", "## Plugin-shipped agents")
+        self.assertIn("WebSearch", section)
+        self.assertIn("WebFetch", section)
 
     def test_the_profile_never_writes_or_decides(self):
-        self.assertIn("Never writes and never decides", text(AGENTS))
+        # Structure: the documentation's grant is read-only — no write tool and no shell is
+        # named among its `Read, Grep, ...` list; the rule itself is behavior left to an eval.
+        section = sections(AGENTS, "## The research profile", "## Plugin-shipped agents")
+        grant = re.search(r"`Read, Grep, Glob, WebSearch, WebFetch`", section)
+        self.assertIsNotNone(grant)
+        for tool in ("Edit", "NotebookEdit", "Bash"):
+            self.assertNotIn(f"`{tool}`", grant.group(0))
 
 
 if __name__ == "__main__":

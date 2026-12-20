@@ -20,20 +20,13 @@ settings.local.json
 # Documentation pipeline plan-of-record (target-repo scratch, outside docs_dir)
 .quenching/
 
-# Local Zensical output and cache; the source is staged from docs/.
-site/
+# Local caches.
 .cache/
-# Generated, bounded Zensical input; the complete OKF bundle remains under docs/.
-site-source/
 # Throwaway experiment directories.
 .tmp-*/
 
 # Dependencies of the hand-written OpenCode GUI plugin (installed, never committed).
 node_modules/
-
-# The documentation-site checker keeps a committed static fixture named `site/`.
-!quenching/assets/checks/fixtures/documentation-site-check/glossary/site/
-!quenching/assets/checks/fixtures/documentation-site-check/glossary/site/**
 
 # Secrets an agent or a developer may create locally (keep the template trackable)
 .env*

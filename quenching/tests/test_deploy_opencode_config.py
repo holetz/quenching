@@ -128,7 +128,7 @@ class TheWorktreeToolIsNeverDenied(unittest.TestCase):
                 target = guarded_target(tmp, key)
                 for recorded in (None, {"subagentDepth": None, "externalDirectory": [], "bash": [],
                                         "denyTools": [TOOL]}):
-                    extras, _ = cli._opencode_wanted(target, None, {}, patterns=[],
+                    extras, _ = cli._opencode_wanted(target, None, {},
                                                      recorded=recorded)
                     self.assertEqual([], extras["denyTools"])
 
@@ -198,16 +198,6 @@ class TheRecordIsOnlyWhatWasWritten(unittest.TestCase):
         self.assertNotIn("mcp", out)
 
 
-class ThePatterns(unittest.TestCase):
-    def test_the_slots_and_the_store_are_siblings_of_the_primary(self):
-        self.assertEqual(["/srv/p/repo-slot-*", "/srv/p/repo.*"],
-                         mcpfiles.external_patterns("/srv/p/repo", "/home/u"))
-
-    def test_a_primary_under_home_is_written_with_a_tilde(self):
-        self.assertEqual(["~/p/repo-slot-*", "~/p/repo.*"],
-                         mcpfiles.external_patterns("/home/u/p/repo", "/home/u/"))
-
-
 class TheGlobalExperimental(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -256,13 +246,3 @@ class TheGlobalExperimental(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class TheVitrineReadsTheSameGlobals(unittest.TestCase):
-    def test_the_plugin_lists_the_deploys_global_names_in_order(self):
-        source = (PLUGIN_ROOT.parent / "integrations" / "opencode-vitrine" / "src" / "warnings.ts").read_text(encoding="utf-8")
-        import re
-        match = re.search(r"GLOBAL_NAMES = \[([^\]]*)\]", source)
-        self.assertIsNotNone(match)
-        self.assertEqual(list(mcpfiles.GLOBAL_NAMES), re.findall(r'"([^"]+)"', match.group(1)))
-        self.assertIn("OPENCODE_CONFIG", source)

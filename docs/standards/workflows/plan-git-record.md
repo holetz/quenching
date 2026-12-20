@@ -4,10 +4,10 @@ title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
 resource: quenching/references/git/**, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-11-29
+timestamp: 2026-12-16
 audience: both
 authority: background
-source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
+source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
 maintainer: quenching
 ---
 
@@ -20,7 +20,7 @@ in the spec, and whose conventions govern the commits themselves. The procedures
 live in `references/git/**` and `.../specs-execute/execution.md`; this
 standard is the contract they answer to.
 
-## Every record is written before the thing it describes
+## A record is written before the thing it describes, except the merge
 
 This is the rule the rest of the file follows from. A record pointing at a commit can be written
 before that commit when it names something already decided about it. A commit subject is chosen
@@ -31,14 +31,16 @@ Two consequences follow:
 - **`/quenching-specs execute` ticks the box before committing**, so the checkbox travels inside the commit
   that implements it — one task, one commit. A section boundary does not reset, recommit, or rewrite
   those task commits.
-- **`/quenching-git merge` stamps `merge:` on the work branch before merging**, so the merge is the
-  last action of *that* command and **nothing is ever committed to the base branch after it**. One
+- **`/quenching-git merge` stamps `merge:` after the merge is confirmed**, in the spec store, so
+  **nothing is ever committed to the base branch after the merge** and no record claims a merge that
+  did not happen. One
   merge carries the code, the emergent docs (written earlier, by `/quenching-specs conclude`, which
   stops before the merge and hands off to this command) and the spec's distillation;
   reverting it reverts the spec's whole footprint.
 
-A record that cannot be written beforehand is a record that forces a write afterwards, and a write
-after the merge lands where the spec's own branch cannot account for it.
+The merge is the exception because its record is read as proof: `reconcile` archives on it. A run
+that stamped first and stopped before merging left an unmerged spec archived as `done` (spec 2535).
+The store is the `quenching` ref, so the later write touches neither the base nor the work branch.
 
 ## Every record is written where it needs to survive
 
@@ -195,14 +197,14 @@ same admission test — a fact no derivation can reproduce:
   creation; free-text PR creation continues to require its own title/body input.
 
   It is distinct from `merge.pr` below, and the distinction is the whole reason it exists. `merge`
-  is stamped only once the merge is about to happen; the PR route deliberately stops at the open PR,
+  is stamped only once the merge happened; the PR route deliberately stops at the open PR,
   leaving the merge to human review. With only `merge.pr` to write into, that run would have had no
   honest way to record the PR it had just opened — stamping the write-once `merge` for a merge that
   had not been decided would have burned the one write it gets.
 
-- **`merge: {strategy, subject, pr}`** — stamped by `/quenching-git merge`, write-once, **on the
-  work branch before the merge**. The strategy is a human choice, offered by that command, and the
-  subject names the merge it will produce. Under `rebase` and `fast-forward` no merge commit
+- **`merge: {strategy, subject, pr}`** — stamped by `/quenching-git merge`, write-once, **after
+  the merge is confirmed**. The strategy is a human choice, offered by that command, and the
+  subject names the merge it produced. Under `rebase` and `fast-forward` no merge commit
   exists, so the subject is an explicit none; `cq specs validate` reports a record that gets this
   backwards either way, as `sp-bad-merge`.
 
@@ -280,19 +282,16 @@ it does. Three of the four strategies map one-to-one onto a `gh pr merge` flag (
 record` refuses `pr:` set alongside that strategy (`sp-merge-pr-no-route`) and `validate` warns on
 one already written.
 
-The route also decides **when** the record can be stamped, and this is the one place the
-write-before-the-thing rule bends without breaking:
+The route also decides **what confirms** the merge the record is stamped after:
 
-| Route | When `merge:` is stamped | Why not earlier or later |
+| Route | When `merge:` is stamped | Why not earlier |
 | --- | --- | --- |
-| local | on the branch, before the merge | the subject is knowable the moment the strategy is chosen |
-| pull request | on the branch, after the PR is opened and before it is merged | `merge.pr` names something that does not exist until `gh pr create` returns, and the record is write-once — stamping without it would burn the single write |
+| local | after the merge command exits 0 and `git branch --merged <base> --list <work>` prints the branch (a squash has only the exit code) | a run that stops in between would record a merge that never happened, and a command can exit 0 with the base unmoved |
+| pull request | after the provider reports the PR merged (`cq git pr merge` does it) | the PR can still stall or be closed, and the record is write-once — stamping early would burn the single write |
 
-Both stamps still land **before** the merge and **on the work branch**, which is the invariant that
-matters: nothing is written to the base after it. A run interrupted between the stamp and the merge
-leaves the record written and the branch unmerged, which is recoverable — the next run reads the
-recorded subject and merges with it. The reverse can only come from a merge outside these two
-commands' own runs, and is reported rather than repaired.
+A run interrupted between the merge and the stamp leaves a merged branch with no record, which
+ancestry or the PR still proves; a local squash has neither, so stamp it then. A record over an
+unmerged branch is refused, below.
 
 ### What `conclude` hands off
 
@@ -312,16 +311,81 @@ times in two repositories (1518, 1028798, 1030888) before this rule.
 
 `cq specs promote --to archive --outcome done` refuses (`sp-not-merged`, exit 2) while the
 `branch` record names a work ref distinct from its base and none of these holds: the work tip is an
-ancestor of `origin/<base>` and carries commits of its own, a `merge:` record names a strategy, or
-the `pr:` record's PR reads merged (the squash case, where ancestry fails). A branch just cut from
+ancestor of `origin/<base>` and carries commits of its own, a `merge:` record names a strategy the
+git does not contradict (below), or the `pr:` record's PR reads merged and proves the work (the squash
+case, where ancestry fails; the table below). A branch just cut from
 the base, or one that only fast-forwarded to it (`git merge --ff-only`, a `cq git sync` with no
 work), is an ancestor of it too, so ancestry counts for a local ref only when its reflog holds an
 entry that moved it by commit, cherry-pick or revert; a local ref without one, or with an empty or
 expired reflog, falls through to the `pr:` record and otherwise refuses with `<work> has no commits
 of its own`. A remote-only ref has no local reflog and is judged by ancestry alone. This is the
 same guard the slot reclaim applies — both call `has_own_work` in `quenching/git/slots.py` (specs
-2235, 2241). `--force` waives open tasks only; it never reaches
-this refusal. `--outcome abandoned` has nothing to wait for and is not checked.
+2235, 2241). `--force` waives open tasks, a contradicted `merge:` record and a merged PR that does
+not prove the work; with neither on record it never reaches this refusal. `--outcome abandoned` has nothing to wait for and is not checked.
+
+**A `merge:` record proves the merge only while the git does not contradict it** (spec 2535). It
+stands when any of these holds:
+
+- the work ref or the base is not in the clone, or the git cannot answer;
+- the work tip is in `<remote>/<base>` or in the local base (a local merge not pushed yet);
+- every commit of the work has a patch-equivalent in the base (`git cherry`);
+- a base commit outside the work carries the recorded `subject` (a provider's ` (#n)` aside), or the
+  older record's `commit` is in the base. A subject recorded as `X (9)` matches `X (#9)` only when 9 is
+  the recorded PR: another number is another work. The recorded PR is asked here too, and a refusal of
+  its own (below), or its still being open, wins;
+- the `pr:` record's PR reads merged and proves the work, or, with no number there, the one in
+  `merge.pr`;
+- it is a `squash` with neither `subject` nor `commit`, and no PR answers otherwise: nothing was
+  recorded to look for.
+
+Otherwise `promote` refuses and `reconcile` lists the spec as `needs-human`, both naming the ways out:
+merge it; `git fetch` a stale base; or, for a merge the git cannot recognise (a squash retitled in the
+provider with no `pr:` record), `cq specs promote <id> --to archive --outcome done --force` by a person who
+confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot>`.
+
+**What a merged PR proves** (spec 2542). The PR in `pr:`, or in `merge.pr`, proves the delivery only
+when the branch holds no commit of its own beyond the head that merged. A commit the base already has,
+itself or a patch-equivalent, is not the branch's own.
+
+| The PR merged, and | `pr:` | `merge.pr` |
+| --- | --- | --- |
+| the branch is at its head, behind it, or deleted | archives | archives |
+| the branch has commits of its own after it | refuses, with the count | refuses, with the count |
+| its head is not reported, or not in the clone | archives | refuses, unless the recorded `subject` is in the base |
+| the provider names another source branch | refuses | refuses |
+
+The way out of commits left behind is a new PR, whose number replaces the one in `pr:`; `--force` is for a
+person who confirmed nothing is missing. A `merge:` record whose branch is gone stands without asking.
+
+**With a task still open, the `reconcile` row never offers `--force`** (spec 2542): it says how many are
+open and how each closes (`cq specs task <id> --check <task>`, or `--descope <task> --reason <why>`). An
+open member of a composite is named instead, because `cq specs task` refuses it. `promote` called
+directly names both what is open and what the recorded merge lacks, before it mentions `--force`.
+Once none is open, the next `reconcile` archives the spec or names the ways out above.
+
+**A record that is present and not read whole is a refusal, never an absence.** `unreadable_record` in
+`specs/parse/records.py` is the one definition, and it reads the document's lines, because a filled
+value may be the last of two copies. A record is unreadable when:
+
+- the parser returned no fields for it, or the key appears twice;
+- a field repeats, a map part has no key, or a line beneath it was not read;
+- it is indented under a key it does not belong to, or stands outside the fence the parser reads;
+- its key is quoted, capitalised or has no colon, or its fields follow it without indentation.
+
+A blank key, `{}` and a comment alone hold nothing and read as absent; a bare date in `approved`,
+`refined` or `reviewed` is the older form and stays readable. Text under `|` or `>` is prose and is
+never judged.
+
+`promote --outcome done` refuses on an unreadable `branch`, `merge`, `pr`, `approved` or `swept`, and
+on a `branch` that names no `work` (`sp-record-unreadable`, exit 2, not waived by `--force`);
+`promote --to plans` refuses on an unreadable `branch`, `merge` or `pr`
+([plan-lifecycle.md](plan-lifecycle.md) §One active folder);
+`reconcile` lists the spec as `needs-human`; `record` neither prints nor overwrites it; `cq git pr
+create`, the merge stamp and `delegate` refuse; a composite's member is `unverified`; `find` names it
+on a miss; `status` reports it under `promote.unreadable`; and `validate` reports an error. An
+unreadable `merge` never closes a spec: the reservation stays with its holder
+([spec-claims.md](spec-claims.md) §Choosers). The fix is to correct the line in the spec's document
+(spec 2519).
 
 The close is one verb, `cq specs reconcile --write`: it finds every spec of the front whose work is
 merged and archives as `done` each one carrying `## Outcome`, through `promote`'s own gate; one
@@ -381,7 +445,7 @@ names itself.
 **When no checkout holds the base, the run stops without merging.** It names the base it wanted,
 says nothing has it checked out, and names the fix — check the base out, or add a worktree of it.
 It never manufactures a temporary checkout. This costs nothing, because `merge:` is stamped
-*before* the merge: the run resumes with no record falsified.
+only *after* the merge: the run resumes with no record falsified.
 
 ## A worktree is removed after a successful merge, and never forced
 
@@ -448,12 +512,12 @@ branch merged only into `<remote>/<base>` — a PR merged through `gh` moves no 
 into the local base stays with `not-in-remote-base`. A remote branch is listed only when reachable
 from both bases.
 
-`cq git stale --json` is lean by default: the result lists plus `counts` of the rest, with `full: false`. `--full` (`full=true` on the MCP tool) adds the assessed `worktrees`, `heldSlots`, `groups` and the complete `manifest`, which `cleanup` requires. With `--full`, `cq git stale` also assesses registered linked worktrees and prints a complete `manifest`: every
+`cq git stale --json` is lean by default: the result lists plus `counts` of the rest, with `full: false`. `--full` (`full=true` on the MCP tool) adds the assessed `worktrees`, `heldSlots`, `groups` and the complete `manifest`, which `cleanup` requires. Over 50 000 compact characters `--full` loses, in this order, the `preserved` branch rows of the manifest (`preservedCut` counts them by kind and by block reason), the rows of `staleBranches`, `remoteBranches` and `keptBranches` (`listsCut` counts them by list) and only then the candidate branch rows (`candidatesCut` counts them by kind); `manifestMissing` declares the manifest rows, and every count weighs on the budget. The candidate branch row with the shortest text always stays, so a repeated cleanup always advances. A worktree or slot row, `unrecognized` and `workarea` are never cut. `overBudget: true` means nothing else may fall and the payload still passes the budget, never that it is whole; the counts and the candidate rows then come first, ahead of what the MCP guard truncates at 60 000. The lean JSON carries the three lists uncut. With `--full`, `cq git stale` also assesses registered linked worktrees and prints a complete `manifest`: every
 local branch, remote branch and worktree, candidate or preserved, with a stable `id` (derived from
 the kind and the exact ref or canonical path), the observed `tip`, its `tipDate` (the tip's committer
 date, `git show -s --format=%cI`, never creation or last use; `null` with a named source when
 unknown), the reasons, the exact action and a `recommended` flag. The legacy
-`staleBranches`/`keptBranches`/`remoteBranches`/`orphanWorktrees` lists keep their shape. A linked
+`staleBranches`/`keptBranches`/`remoteBranches`/`orphanWorktrees` lists keep the shape of their rows. A linked
 worktree is a candidate only when inspection succeeded, its HEAD is merged into the base, it holds no
 tracked or untracked content and no ignored content outside the regenerable class, is not locked by
 another holder (a slot's own free lock never blocks it), is not the main or current checkout or the
@@ -469,11 +533,12 @@ execution.
 A worktree slot held under a quenching lock is reported apart, as `kind: slot` in the `manifest`
 and with its evidence in `heldSlots`, never as `kind: worktree`. It is a `candidate` with reason
 `archived-holder` only with every piece of evidence in favour: the spec its lock names is in
-`archive`, its HEAD is contained in the already fetched `<remote>/<base>`, its porcelain is clean,
+`archive` — or is not archived but its HEAD is no commit of that spec (subject `<branch>: …`, or a semantic one with a task id, which names no spec and so counts as its own), so
+a parked spec with no work of its own, whose lock is older than 60 minutes and which has no live claim (the claims are always read from `origin`, the remote `specs next` reads, whatever `--remote` the cleanup got; claims that cannot be read, or a `lease.json` that is absent, corrupt or empty, keep it `preserved`, `claims-unreadable`; a repository with no remote reads its local claims), gives the slot back, with reason `parked-holder` instead of `archived-holder` — its HEAD is contained in the already fetched `<remote>/<base>`, its porcelain is clean,
 no ignored content sits outside the regenerable class (`.quenching/handoff/`
 excepted, because the release carries it to the main checkout), and `/proc` shows no process with
 its cwd inside it. Any missing or contrary fact keeps it `preserved` with a named blocker
-(`foreign-lock`, `holder-not-a-spec`, `holder-unknown`, `holder-not-archived`, `base-unresolved`,
+(`foreign-lock`, `holder-not-a-spec`, `holder-unknown`, `holder-not-archived`, `holder-recent`, `holder-claimed`, `claims-unreadable`, `base-unresolved`,
 `unmerged-head`, `inspection-failed`, `dirty`, `ignored-content-unrecognized`,
 `process-lookup-unavailable`, `process-in-slot`). Its action is `cq git prune --slot <path> --id
 <id> --expect-tip <tip> --confirm-inactive`, which re-reads the report and gives the slot back
@@ -505,6 +570,9 @@ Before the first commit of a run, `/docs/standards/git/` is checked **once**. An
 governs verbatim; partial coverage splits (the target's docs for what they cover, the plugin
 defaults for the rest); an `authority: background` git standard still wins over the defaults. The
 report states which one governed.
+
+A declared semantic convention — branch `<type>/<id>-<handle>`, subject `<type>(<scope>): <text>` — is read
+as spec work by every tool and hook that reads the default (`quenching/assets/bin/quenching/common/workref.py`).
 
 With nothing declared, the plugin's defaults apply — branch `plan/<id>-<handle>`, one commit per task with
 the subject `plan/<id>-<handle>: <task-id> <task title>` throughout execution, an optional merge-time

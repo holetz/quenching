@@ -4,7 +4,7 @@ title: Parse honesty
 description: A verifier names its own parse failure instead of reporting it as a content gap — the sidecar shape that adds the signal without changing a return type, why the finding is a warn rather than an error, and the rule that a checker never gains a lossy transform without the diagnostic that reports it
 resource: quenching/assets/bin/quenching/common/frontmatter.py, quenching/assets/bin/cq
 tags: [quality, verification, parsing, findings, severity]
-timestamp: 2026-08-10
+timestamp: 2026-12-17
 audience: both
 authority: current
 source: fix-skills-py-description-truncation spec (task 3.1) — proved by the three tools' selftests in tasks 2.1-2.3
@@ -104,6 +104,30 @@ So the anomaly set is a floor: each tool exempts the forms it genuinely reads an
 `cq knowledge` reads top-level scalars only, so a block list is as unreadable to it as prose and
 it says so; `cq specs` reads block records and stays quiet about them. Both are honest, and they
 disagree about nothing in the canonical list.
+
+## Reading another program's answer
+
+<!-- rules -->
+
+`cq` reads git through its exit codes and its machine formats. No decision rests on a sentence git
+prints, because git translates it, nor on git's version number:
+
+- **An option an older git may not know is tried, then replaced.** The read is repeated in the older
+  form when the first one fails, and a second failure is a refusal. An empty answer from a failed
+  read is never taken for "there is none".
+- **An older form that cannot represent the value refuses.** `git worktree list --porcelain` without
+  `-z` prints a path raw, so a folder name with a line break reads as another folder, and before git
+  2.31 it prints no lock. The reader (`quenching/assets/bin/quenching/common/worktree_list.py`) takes
+  both from the files git keeps under `worktrees/` before it trusts the list.
+- **An option that an older git prints back is not used.** `git rev-parse` does not refuse an option
+  it does not know: it prints it and exits 0, so no failure announces the misread. A path comes from
+  the plain answer, resolved by `real_git_path` (`quenching/assets/bin/quenching/common/git.py`).
+- **A missing remote ref is proved by `git ls-remote --exit-code`**: exit 2 means the remote answered
+  without it. Any other failure (network, credentials, permission) stays an error. It is asked only
+  after a `fetch` failed, so the common path pays no extra request.
+
+The oldest git the `cq` is written for is 2.30; its slots and its store are tested only against a fake
+that answers as 2.30 does by the release notes, never against a real 2.30.
 
 ## Where this applies
 

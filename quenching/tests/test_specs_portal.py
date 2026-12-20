@@ -1,8 +1,11 @@
 """The local spec portal, offline: handlers over the memory fake, and the security gates."""
 
+import contextlib
+import io
 import json
 import os
 import pathlib
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -139,6 +142,8 @@ class Handlers(PortalCase):
         self.assertEqual(stuck["stage"], "blocked")
         self.assertIn("blocked", body["stages"])
         self.assertNotIn("blocked", [r["stage"] for r in body["specs"] if r["title"] != "Stuck"])
+        # On the three-column board a blocked spec stays in its column and asks for the human.
+        self.assertEqual((stuck["column"], stuck["needsYou"]), ("andamento", True))
 
     def test_detail_carries_sections_tasks_and_records(self):
         status, body = self.get("/api/specs/1")
@@ -296,7 +301,10 @@ date: 2026-01-01
         self.assertIn("needs a call", body["blocked"][0]["reasons"][0]["reason"])
         self.assertEqual(body["count"], len({str(m["id"]) for m in body["epicMembers"] if m["id"]}
                                             | {str(b["id"]) for b in body["blocked"]}
-                                            | {str(a["id"]) for a in body["awaitingApproval"]}))
+                                            | {str(a["id"]) for a in body["awaitingApproval"]}
+                                            | {str(a["id"]) for a in body["awaitingMerge"]}))
+        needs = {r["id"] for r in self.get("/api/specs")[1]["specs"] if r["needsYou"]}
+        self.assertIn(mid, needs)  # the open member of the epic, as the Decidir view lists it
 
     def test_human_ignores_plain_specs_and_archived_epics_titled_like_the_mark(self):
         plain = """---
@@ -422,6 +430,95 @@ workItemType: epic
         self.assertEqual(status, 200, body)
         self.assertIn("- found a thing", self.backend.docs[1][1])
 
+    def version(self, heading, spec=1):
+        sections = self.get(f"/api/specs/{spec}?refresh=1")[1]["sections"]
+        return next(s["version"] for s in sections if s["heading"] == heading)
+
+    def save(self, version, body, heading="Problem"):
+        return self.post("section", {"spec": 1, "heading": heading, "body": body,
+                                     "version": version})
+
+    def test_two_writes_from_one_reading_keep_the_first_and_refuse_the_second(self):
+        read, answers = self.version("Problem"), []
+        people = [threading.Thread(target=lambda t=text: answers.append((t, self.save(read, t))))
+                  for text in ("From Ana.", "From Bia.")]
+        for person in people:
+            person.start()
+        for person in people:
+            person.join()
+        (kept, _), (_, (status, body)) = sorted(answers, key=lambda a: a[1][0])
+        self.assertEqual((409, "sp-section-changed"), (status, body["code"]))
+        self.assertEqual((kept, self.version("Problem")), (body["current"], body["version"]))
+        self.assertIn(kept, self.backend.docs[1][1])
+        self.assertEqual(200, self.save(body["version"], "Both.")[0])
+
+    def test_the_text_already_stored_is_not_written_again(self):
+        phase, text = self.backend.docs[1]
+        for body in ("Something is wrong.", "    code\n\n\n- a  \n\n\n", "um\r\ndois\r\n"):
+            stored = text.replace("\nSomething is wrong.\n\n", body)
+            self.backend.docs[1] = (phase, stored)
+            detail = self.get("/api/specs/1?refresh=1")[1]["sections"]
+            read = next(s for s in detail if s["heading"] == "Problem")
+            with mock.patch.object(self.backend, "write_spec") as write:
+                status, answer = self.save(read["version"], read["body"])
+            self.assertEqual((200, "unchanged", read["version"]),
+                             (status, answer["action"], answer["version"]), answer)
+            write.assert_not_called()
+            self.assertEqual(stored, self.backend.docs[1][1])
+
+    def test_the_answers_carry_the_text_they_left(self):
+        status, answer = self.save(self.version("Problem"), "One.")
+        self.assertEqual((200, "One."), (status, answer["body"].strip()))
+        answer = self.post("discovery", {"spec": 1, "text": "found"})[1]
+        self.assertEqual("- found", answer["body"].strip())
+
+    def test_a_section_absent_when_read_is_created_once(self):
+        read = self.version("Proposal")
+        self.assertEqual("absent", read)
+        self.assertEqual(200, self.save(read, "First.", "Proposal")[0])
+        status, body = self.save(read, "Second.", "Proposal")
+        self.assertEqual((409, "First."), (status, body["current"]))
+        self.assertIn("First.", self.backend.docs[1][1])
+
+    def test_a_section_removed_after_it_was_read_is_refused_as_absent(self):
+        read = self.version("Problem")
+        phase, text = self.backend.docs[1]
+        self.backend.docs[1] = (phase, text.replace("## Problem\n\nSomething is wrong.\n\n", ""))
+        status, body = self.save(read, "Mine.")
+        self.assertEqual((409, "absent", ""), (status, body["version"], body["current"]))
+
+    def test_the_same_person_writes_again_with_the_version_of_the_answer(self):
+        version, other = self.version("Problem"), self.version("Tasks")
+        home = os.path.expanduser("~")
+        for text in ("One.", f"Two, in {home}/notes.", "Three.\n\n\n"):
+            status, body = self.save(version, text)
+            self.assertEqual((200, version), (status, body.get("previous")), body)
+            version = body["version"]
+            self.assertEqual(version, self.version("Problem"))
+        self.assertEqual(other, self.version("Tasks"))  # another section is another version
+
+    def test_repeating_a_write_whose_answer_was_lost_passes(self):
+        read = self.version("Problem")
+        self.assertEqual([200, 200], [self.save(read, "Mine.")[0] for _ in range(2)])
+
+    def test_a_discovery_answers_the_versions_it_left_and_reached(self):
+        read = self.version("Discoveries")
+        mine = self.post("discovery", {"spec": 1, "text": "mine"})[1]
+        self.assertEqual(("Discoveries", read), (mine["section"], mine["previous"]))
+        self.assertEqual(200, self.save(mine["version"], "- mine, better", "Discoveries")[0])
+        theirs = self.post("discovery", {"spec": 1, "text": "theirs"})[1]
+        self.assertNotEqual(mine["version"], theirs["previous"])
+
+    def test_a_client_without_a_version_writes_and_a_malformed_one_is_refused(self):
+        self.post("section", {"spec": 1, "heading": "Problem", "body": "Theirs."})
+        self.assertEqual(200, self.post("section", {"spec": 1, "heading": "Problem",
+                                                    "body": "Mine."})[0])
+        for version, heading in ((None, "Problem"), (3, "Problem"), ("x", "Problem,Tasks")):
+            with self.subTest(version=version, heading=heading):
+                status, body = self.save(version, "Other.", heading)
+                self.assertEqual((400, "sp-portal-bad-input"), (status, body["code"]))
+        self.assertIn("Mine.", self.backend.docs[1][1])
+
     def test_an_empty_section_body_is_refused_and_writes_nothing(self):
         before = self.backend.docs[1][1]
         status, body = self.post("section", {"spec": 1, "heading": "Problem", "body": ""})
@@ -430,23 +527,27 @@ workItemType: epic
         self.assertEqual(self.backend.docs[1][1], before)
 
     def test_approve_records_a_human_and_is_write_once(self):
+        page = self.get("/api/specs/1")[1]
+        shown = {"spec": 1, "title": page["spec"]["title"],
+                 "versions": {s["heading"]: s["version"] for s in page["sections"]}}
         # The ready gate is not met by a Problem-only document: refused, nothing written.
-        status, body = self.post("approve", {"spec": 1})
+        status, body = self.post("approve", shown)
         self.assertEqual((status, body["code"]), (422, "sp-portal-not-ready"))
         self.assertNotIn("approved", self.backend.docs[1][1])
         with mock.patch.object(portal_mod, "ready_report",
                                return_value={"ok": True, "missing": [], "malformed": []}):
-            status, body = self.post("approve", {"spec": 1})
+            status, body = self.post("approve", shown)
             self.assertEqual(status, 200, body)
             self.assertIn("by: human", self.backend.docs[1][1])
-            status, body = self.post("approve", {"spec": 1})
+            status, body = self.post("approve", shown)
         self.assertEqual((status, body["ok"]), (409, False))
         self.assertEqual(body["code"], "sp-record-write-once")
 
     def test_reorder_writes_priority_levels(self):
-        status, body = self.post("reorder", {"order": [3, 1, 2]})
+        status, body = self.post("reorder", {"order": [3, 1, 2], "levels": {"1": "", "2": "", "3": ""}})
         self.assertEqual(status, 200, body)
         self.assertEqual(body["written"], 3)
+        self.assertEqual(body["levels"], {"3": "1", "1": "2", "2": "3"})
         self.assertFalse(body["batched"])
         ranked = [r["id"] for r in sorted(self.get("/api/specs?refresh=1")[1]["specs"],
                                           key=lambda r: r["rank"])]
@@ -456,11 +557,12 @@ workItemType: epic
         calls = []
         self.backend.write_specs = lambda items: calls.append(len(items)) or [
             self.backend.write_spec(i, t) for i, t in items]
-        status, body = self.post("reorder", {"order": [2, 3, 1]})
+        status, body = self.post("reorder", {"order": [2, 3, 1],
+                                             "levels": {"1": "", "2": "", "3": ""}})
         self.assertEqual((status, body["batched"], calls), (200, True, [3]))
 
     def test_reorder_with_an_unknown_id_writes_nothing(self):
-        status, body = self.post("reorder", {"order": [1, 99]})
+        status, body = self.post("reorder", {"order": [1, 99], "levels": {"1": "", "99": ""}})
         self.assertNotEqual(status, 200)
         self.assertFalse(body["ok"])
         self.assertNotIn("priority", self.backend.docs[1][1])
@@ -471,11 +573,98 @@ workItemType: epic
         backends_mod._BACKEND_CACHE[self.tmp] = stale
         for route, data in (("section", {"spec": 1, "heading": "Problem", "body": "x"}),
                             ("discovery", {"spec": 1, "text": "x"}),
-                            ("reorder", {"order": [2, 1]})):
+                            ("reorder", {"order": [2, 1], "levels": {"1": "", "2": ""}})):
             with self.subTest(route=route):
                 status, body = self.post(route, data)
                 self.assertEqual((status, body["ok"], body["code"]), (409, False,
                                                                        "sp-gh-stale-write"))
+
+
+READY_FULL = "---\ntitle: {title}\ndate: 2026-01-01\n{extra}---\n\n" + "".join(
+    f"## {h}\n\nWritten.\n\n" for h in ("Problem", "Proposal", "Out of Scope", "Impact",
+                                         "Validation", "Design", "Alternatives Considered",
+                                         "Open Decisions", "Risks")) + "## Tasks\n\n- [ ] 1. first\n"
+DAY = "2026-06-30"
+
+
+class Board(PortalCase):
+    """The three-column board: the column, `needsYou`, the delivery badge and the header."""
+
+    def spec(self, title, extra="", phase="plans", text=None):
+        self.backend.create_spec(phase, text or READY_FULL.format(title=title, extra=extra))
+
+    def rows(self):
+        with mock.patch("quenching.specs.iterations.today", return_value=DAY):
+            body = self.get("/api/specs?refresh=1")[1]
+        return {r["title"]: r for r in body["specs"]}, body
+
+    def test_the_config_and_the_list_name_the_three_columns(self):
+        self.assertEqual(self.get("/api/config")[1]["columns"], ["backlog", "andamento", "concluido"])
+        _, body = self.rows()
+        self.assertEqual(body["columns"], ["backlog", "andamento", "concluido"])
+        self.assertIn("blocked", body["stages"])  # the Gantt and the pills still read the stages
+
+    def test_each_spec_lands_in_its_column(self):
+        self.spec("Approved", "approved: {by: human, date: 2026-01-02}\n")
+        self.spec("Reviewed", "reviewed: {date: 2026-01-03}\n")
+        self.spec("Opened", "pr: {url: https://x/pull/1, date: 2026-01-03}\n")
+        self.spec("Done", "outcome: done\n", phase="archive")
+        self.spec("Dropped", "outcome: abandoned\n", phase="archive")
+        rows, _ = self.rows()
+        self.assertEqual(rows["Approved"]["derivedStage"], "approved")
+        self.assertEqual({t: r["column"] for t, r in rows.items()},
+                         {"Alpha": "andamento", "Beta": "andamento", "Gamma": "andamento",
+                          "Approved": "backlog", "Reviewed": "andamento", "Opened": "andamento",
+                          "Done": "concluido", "Dropped": None})
+        self.assertEqual(rows["Alpha"]["derivedStage"], "executing")
+
+    def test_needs_you_marks_a_pending_approval_and_a_pr_waiting_for_the_merge(self):
+        self.spec("Ready")
+        self.spec("Approved", "approved: {by: human, date: 2026-01-02}\n")
+        self.spec("Opened", "pr: {url: https://x/pull/1, date: 2026-01-03}\n")
+        self.spec("Reviewed", "reviewed: {date: 2026-01-03}\n")
+        rows, _ = self.rows()
+        self.assertEqual(rows["Ready"]["derivedStage"], "ready")
+        self.assertEqual({t: r["needsYou"] for t, r in rows.items()},
+                         {"Alpha": False, "Beta": False, "Gamma": False, "Ready": True,
+                          "Approved": False, "Opened": True, "Reviewed": True})
+        human = self.get("/api/human")[1]
+        self.assertEqual(sorted(a["title"] for a in human["awaitingMerge"]), ["Opened", "Reviewed"])
+        self.assertEqual(human["count"], 3)
+
+    def test_a_concluded_spec_carries_where_it_was_delivered(self):
+        self.spec("Dev", "outcome: done\n", phase="archive")
+        self.spec("Prod", "outcome: done\nreleased: {date: 2026-06-20}\n", phase="archive")
+        self.spec("Rel", "outcome: done\nreleased: {date: 2026-06-20, version: 8.5.0}\n",
+                  phase="archive")
+        rows, _ = self.rows()
+        self.assertEqual([(rows[t]["delivery"], rows[t].get("releaseVersion"))
+                          for t in ("Dev", "Prod", "Rel")],
+                         [("develop", None), ("production", None), ("release", "8.5.0")])
+        self.assertNotIn("delivery", rows["Alpha"])
+
+    def test_the_header_counts_seven_days_and_the_column_opens_on_thirty(self):
+        for title, day in (("Fresh", "2026-06-28"), ("Week", "2026-06-24"),
+                           ("Month", "2026-06-01"), ("Old", "2026-05-31")):
+            self.spec(title, f"outcome: done\nreviewed: {{date: {day}}}\n", phase="archive")
+        rows, body = self.rows()
+        board = body["board"]
+        self.assertEqual((board["concludedSince"], board["concludedRecent"], board["recentDays"]),
+                         ("2026-06-01", 2, 7))
+        shown = sorted(t for t, r in rows.items()
+                       if r["column"] == "concluido" and r["concludedOn"] >= board["concludedSince"])
+        self.assertEqual(shown, ["Fresh", "Month", "Week"])
+        self.assertEqual(rows["Old"]["concludedOn"], "2026-05-31")
+
+    def test_the_lead_time_is_a_number_only_with_enough_releases(self):
+        self.spec("One", "outcome: done\nreviewed: {date: 2026-06-10}\nreleased: {date: 2026-06-20}\n",
+                  phase="archive")
+        self.assertEqual(self.rows()[1]["board"]["leadTimeP85"], "insufficient-history")
+        for n in range(9):
+            self.spec(f"R{n}", f"outcome: done\nreviewed: {{date: 2026-06-10}}\n"
+                               f"released: {{date: 2026-06-{11 + n}}}\n", phase="archive")
+        # captured 2026-01-01: the lead times are 161..170 days, the p85 of ten is the ninth.
+        self.assertEqual(self.rows()[1]["board"]["leadTimeP85"], 169)
 
 
 class Security(PortalCase):
@@ -495,7 +684,8 @@ class Security(PortalCase):
         jar = {**HOST, **ORIGIN, "Cookie": f"qtoken={TOKEN}", "Content-Type": "application/json"}
         self.assertEqual(self.portal.handle("GET", "/api/specs", jar)[0], 200)
         self.assertEqual(self.portal.handle("GET", "/", jar)[0], 200)
-        self.assertEqual(self.portal.handle("POST", "/api/reorder", jar, b'{"order":[1]}')[0], 200)
+        self.assertEqual(self.portal.handle(
+            "POST", "/api/reorder", jar, b'{"order":[1],"levels":{"1":""}}')[0], 200)
         bad = {**jar, "Cookie": "qtoken=nope"}
         self.assertEqual(self.portal.handle("GET", "/api/specs", bad)[0], 401)
 
@@ -554,6 +744,28 @@ class Security(PortalCase):
         js = (portal_mod.static_dir() / "ui" / "sessions.js").read_text(encoding="utf-8")
         self.assertIn('s.pendingTool ? h("span", { class: "chip" }, s.pendingTool) : null', js)
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_waiting_panel_says_when_the_question_was_omitted(self):
+        harness = r"""
+const fs = require("fs"), vm = require("vm");
+const base = { state: "waiting", cwd: "/r", pendingQuestion: null, activity: [], subagents: [] };
+const answers = { config: { sessions: true }, sessions: { ok: true, windowMinutes: 60, sessions: [
+  { ...base, sessionId: "a", questionOmitted: true }, { ...base, sessionId: "b" },
+  { ...base, sessionId: "c", pendingQuestion: "Qual?" }] } };
+const window = {}, quotes = [];
+const fetch = async (url) => ({ ok: true, json: async () => answers[url.split("/api/")[1]] });
+vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), { window, fetch });
+const h = (tag, attrs, ...kids) => { if (tag === "blockquote") quotes.push(kids.join("")); return tag; };
+window.QUIViews.sessions({}, { h, base: () => "" }).then(() => console.log(JSON.stringify(quotes)));
+"""
+        script = portal_mod.static_dir() / "ui" / "sessions.js"
+        done = subprocess.run(["node", "-e", harness, str(script)], capture_output=True, text=True,
+                              encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), [
+            "(texto omitido: a sessão é de outro repositório, dentro deste)",
+            "(esperando, sem texto de pergunta)", "Qual?"])
+
     def test_the_open_url_carries_the_nonce_and_never_the_token(self):
         server = portal_mod.make_server(self.tmp, token=TOKEN)
         self.addCleanup(server.server_close)
@@ -567,6 +779,19 @@ class Security(PortalCase):
         self.assertEqual(len(opened), 1)
         self.assertNotIn(TOKEN, opened[0])
         self.assertIn(f"nonce={server.portal.nonce}", opened[0])
+
+    def test_a_busy_port_is_a_refusal_with_json_and_exit_2(self):
+        from quenching.specs.commands.output import Emitter
+        from test_portal_serve import busy_port
+        port = busy_port(self)
+        args = mock.Mock(host="127.0.0.1", port=port, read_only=False, json=True, open=False,
+                         sessions=False, chat=False, chat_budget_usd=None)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = portal_mod.cmd_serve(args, self.tmp, Emitter())
+        body = json.loads(out.getvalue())
+        self.assertEqual((code, body["code"], body["port"]), (2, "sp-serve-bind", port))
+        self.assertIn("--port", body["message"])
 
     def test_the_page_needs_the_token_but_assets_do_not(self):
         self.assertEqual(self.portal.handle("GET", "/", HOST)[0], 401)
@@ -634,6 +859,7 @@ class Sessions(PortalCase):
                 "\n".join(json.dumps(e) for e in events) + "\n")
             return folder / sid / "subagents"
 
+        self.session = session
         sub = os.path.join(self.tmp, "sub")
         os.mkdir(sub)
         agents = session("1", "s-in", sub, [
@@ -678,6 +904,78 @@ class Sessions(PortalCase):
         self.assertEqual(row["subagents"][0]["agentType"], "quenching:spec-runner")
         self.assertEqual(len(row["activity"]), body["windowMinutes"])
         self.assertTrue(json.loads(self.on.handle("GET", "/api/config", AUTH)[2])["sessions"])
+
+    def test_the_question_of_a_nested_repository_is_omitted_and_the_session_stays(self):
+        nested = os.path.join(self.tmp, "vendor", "nested")
+        subprocess.run(["git", "init", "-q", nested], check=True)
+        self.session("3", "s-nested", nested, [
+            {"type": "assistant", "timestamp": "2026-01-01T00:00:00.000Z", "message": {"content": [
+                {"type": "tool_use", "id": "q2", "name": "AskUserQuestion",
+                 "input": {"questions": [{"question": self.SECRET}]}}]}}])
+        _, _, raw = self.on.handle("GET", "/api/sessions", AUTH)
+        self.assertNotIn(self.SECRET, raw.decode("utf-8"))
+        rows = {s["sessionId"]: s for s in json.loads(raw)["sessions"]}
+        self.assertEqual(set(rows), {"s-in", "s-nested"})
+        self.assertEqual(rows["s-in"]["pendingQuestion"], "Merge now?")
+        row = rows["s-nested"]
+        self.assertEqual(set(row), self.FIELDS | {"questionOmitted"})
+        self.assertEqual((row["pendingQuestion"], row["questionOmitted"], row["state"],
+                          row["pendingTool"]), (None, True, "waiting", "AskUserQuestion"))
+
+    def _latin1_worktree(self):
+        """A linked worktree of `tmp` in a folder whose name is not UTF-8, with a waiting session."""
+        path = os.fsencode(tempfile.mkdtemp(prefix="quenching-latin-")) + b"/proje\xe7o"
+        self.addCleanup(shutil.rmtree, os.path.dirname(path), True)
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        for argv in (["commit", "-q", "--allow-empty", "-m", "x"],
+                     ["worktree", "add", "-q", "--detach", path]):
+            subprocess.run(["git", "-C", self.tmp, *argv], check=True, env=env)
+        cwd = os.fsdecode(path)
+        self.session("4", "s-latin", cwd, [
+            {"type": "assistant", "timestamp": "2026-01-01T00:00:00.000Z", "message": {"content": [
+                {"type": "tool_use", "id": "q3", "name": "ExitPlanMode", "input": {}}]}}])
+        return cwd
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux keeps a name that is not UTF-8")
+    def test_a_worktree_on_a_path_that_is_not_utf8_is_answered_and_round_trips(self):
+        from quenching.portal import serve as serve_mod
+        from quenching.session.worktrees import list_worktrees
+        cwd = self._latin1_worktree()
+        status, headers, raw = self.on.handle("GET", "/api/sessions", AUTH)
+        self.assertEqual(status, 200)
+        row = {s["sessionId"]: s for s in json.loads(raw)["sessions"]}["s-latin"]
+        self.assertEqual((row["cwd"], row["worktree"]["path"], row["pendingQuestion"]),
+                         (cwd, cwd, "plan"))
+        again = self.on.handle("GET", "/api/sessions", {**AUTH, "If-None-Match": headers["ETag"]})
+        self.assertEqual(again[0], 304)
+        central = serve_mod.Central(portal_mod, list_worktrees, [{"name": "p", "path": self.tmp}],
+                                    TOKEN, host="127.0.0.1", port=PORT,
+                                    sessions=self.on.sessions)
+        status, _, raw = central.handle("GET", "/api/projects", AUTH)
+        self.assertEqual(status, 200)
+        self.assertIn(cwd, [w["path"] for w in json.loads(raw)["projects"][0]["worktrees"]])
+        self.assertEqual(central.handle("GET", "/p/p/api/sessions", AUTH)[0], 200)
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux keeps a name that is not UTF-8")
+    def test_the_mcp_server_answers_a_path_that_is_not_utf8(self):
+        cwd = self._latin1_worktree()
+        calls = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                     "protocolVersion": "2025-06-18", "capabilities": {},
+                     "clientInfo": {"name": "t", "version": "1"}}},
+                 *({"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {
+                     "name": "components_read",
+                     "arguments": {"verb": "session_live", "cwd": self.tmp}}} for n in (2, 3))]
+        cq = pathlib.Path(portal_mod.__file__).resolve().parents[2] / "cq"
+        done = subprocess.run(
+            [sys.executable, str(cq), "mcp", "--root", self.tmp], capture_output=True, text=True,
+            encoding="utf-8", timeout=60, input="".join(json.dumps(c) + "\n" for c in calls),
+            env={**os.environ, "HOME": str(self.claude), "QUENCHING_CLAUDE_ROOT": str(self.claude)})
+        answers = {m["id"]: m for m in map(json.loads, done.stdout.splitlines()) if "id" in m}
+        self.assertEqual(set(answers), {1, 2, 3}, done.stderr)
+        for n in (2, 3):
+            payload = json.loads(answers[n]["result"]["content"][0]["text"])
+            self.assertIn(cwd, [s["cwd"] for s in payload["sessions"]])
 
     def test_an_unchanged_poll_is_a_304(self):
         _, headers, _ = self.on.handle("GET", "/api/sessions", AUTH)
@@ -794,6 +1092,30 @@ class Publish(unittest.TestCase):
         self.assertEqual("sp-git-stale-write", body["code"])
         self.assertEqual([int(self.spec)], body["ids"])
         self.assertIn("--drop", body["remedy"])
+
+    def test_a_section_another_process_wrote_is_refused_and_its_text_stays(self):
+        portal = self.portal()
+
+        def problem():
+            detail = self.call(portal, "GET", f"specs/{self.spec}?refresh=1")[1]
+            return next(s for s in detail["sections"] if s["heading"] == "Problem")
+
+        def save(version, body):
+            return self.call(portal, "POST", "section", {"spec": self.spec, "heading": "Problem",
+                                                         "body": body, "version": version})
+        read = problem()["version"]
+        for text in ("Mine.", "Mine again."):
+            status, body = save(read, text)
+            self.assertEqual(200, status, body)
+            read = body["version"]
+        self.cli("section", self.spec, "Problem", "--write", "--json",
+                 stdin="## Problem\n\nFrom the agent.\n")
+        status, body = save(read, "Mine, late.")
+        self.assertEqual(409, status, body)
+        # Inside the store's one-second memo its own compare-and-swap is what refuses.
+        self.assertIn(body["code"], ("sp-section-changed", "sp-git-stale-write"))
+        self.assertEqual("From the agent.", self.cli(
+            "section", self.spec, "Problem", "--json")["body"].strip())
 
     def test_a_read_only_portal_refuses_the_push_and_leaves_the_local_write(self):
         portal = self.portal(read_only=True)
@@ -950,6 +1272,72 @@ class SettingsWrite(PortalCase):
         return self.post("settings", {"key": "shared.ci.enforce", "layer": "project",
                                       "value": "off", **data})
 
+    def test_a_root_that_is_gone_is_refused_and_nothing_lands_above_it(self):
+        above = pathlib.Path(self.tmp, "above")
+        root = above / "gone"
+        root.mkdir(parents=True)
+        portal = portal_mod.Portal(str(root), TOKEN, False, "127.0.0.1", PORT)
+        root.rmdir()
+        data = {"key": "shared.ci.enforce", "layer": "project", "value": "off", "confirm": True}
+        for method, headers, body in (("POST", JSON, json.dumps(data).encode()), ("GET", AUTH, b"")):
+            with self.subTest(method=method):
+                status, _, out = portal.handle(method, "/api/settings", headers, body)
+                self.assertEqual((status, json.loads(out).get("code")),
+                                 (410, "sp-portal-root-missing"))
+                self.assertIn(str(root), json.loads(out)["message"])
+        self.assertEqual(list(above.iterdir()), [])
+        self.assertFalse(self.project.exists())
+
+    CONFIRMED = {"key": "shared.ci.enforce", "layer": "project", "value": "off", "confirm": True}
+
+    def settings_of(self, portal, method):
+        body = json.dumps(self.CONFIRMED).encode() if method == "POST" else b""
+        status, _, out = portal.handle(method, "/api/settings", JSON if method == "POST" else AUTH,
+                                       body)
+        return status, json.loads(out)
+
+    def test_a_root_recreated_empty_is_refused_until_the_project_is_back(self):
+        config = pathlib.Path(".agents", "quenching.json")
+        for kind in ("git", "git and config", "config only", "subfolder"):
+            with self.subTest(kind=kind):
+                above = pathlib.Path(tempfile.mkdtemp(dir=self.tmp))
+                repo = above / "repo"
+                root = repo / "sub" if kind == "subfolder" else repo
+                root.mkdir(parents=True)
+                if kind != "config only":
+                    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+                if "config" in kind:
+                    (repo / ".agents").mkdir()
+                    (repo / config).write_text("{}\n", encoding="utf-8")
+                portal = portal_mod.Portal(str(root), TOKEN, False, "127.0.0.1", PORT)
+                self.assertEqual(self.settings_of(portal, "GET")[0], 200)
+                repo.rename(above / "away")
+                root.mkdir(parents=True)
+                for method in ("POST", "GET"):
+                    status, body = self.settings_of(portal, method)
+                    self.assertEqual((status, body.get("code")), (410, "sp-portal-root-missing"))
+                self.assertEqual([p for p in above.rglob("quenching.json")
+                                  if "away" not in p.parts], [])
+                self.assertEqual(list(root.iterdir()), [])
+                __import__("shutil").rmtree(repo)
+                (above / "away").rename(repo)
+                self.assertEqual(self.settings_of(portal, "GET")[0], 200)
+
+    def test_a_root_without_git_is_still_served(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bare, configured = pathlib.Path(tmp, "a", "bare"), pathlib.Path(tmp, "b", "configured")
+            bare.mkdir(parents=True)
+            (configured / ".agents").mkdir(parents=True)
+            file = configured / ".agents" / "quenching.json"
+            file.write_text("{}\n", encoding="utf-8")
+            for root in (bare, configured):
+                with self.subTest(root=root.name):
+                    portal = portal_mod.Portal(str(root), TOKEN, False, "127.0.0.1", PORT)
+                    for method in ("GET", "POST", "GET"):
+                        status, body = self.settings_of(portal, method)
+                        self.assertEqual(status, 200, body)
+            self.assertEqual(json.loads(file.read_text())["shared"]["ci"]["enforce"], "off")
+
     def test_without_confirm_it_is_a_preview_and_writes_nothing(self):
         status, body = self.set()
         self.assertEqual(status, 200, body)
@@ -1011,14 +1399,12 @@ class Docs(PortalCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def test_the_links_say_which_paths_exist_and_the_site_comes_from_zensical(self):
+    def test_the_links_say_which_paths_exist(self):
         self.put("quenching/README.md", "# manual\n")
-        self.put("zensical.toml", '[project]\n  site_url = "http://127.0.0.1:8000/"\n')
         status, body = self.get("/api/docs")
         self.assertEqual(status, 200)
         exists = {row["id"]: row["exists"] for row in body["links"]}
         self.assertEqual(exists, {"manual": True, "index": False, "configuration": False})
-        self.assertEqual(body["site"], "http://127.0.0.1:8000/")
         self.assertEqual(body["commands"], [])
 
     def test_an_installed_target_resolves_the_deployed_standard_and_falls_back_to_the_published_manual(self):
@@ -1037,11 +1423,6 @@ class Docs(PortalCase):
         self.assertEqual(link["path"], "docs/standards/workflows/plugin-configuration.md")
         self.assertFalse(link["exists"])
         self.assertTrue(link["url"].startswith("https://"))
-
-    def test_no_site_url_is_none_and_a_non_http_one_is_ignored(self):
-        self.assertIsNone(self.get("/api/docs")[1]["site"])
-        self.put("zensical.toml", 'site_url = "javascript:alert(1)"\n')
-        self.assertIsNone(self.get("/api/docs")[1]["site"])
 
     def test_the_catalog_comes_from_the_installed_skill_descriptions(self):
         self.put(".claude/skills/quenching-git/SKILL.md",

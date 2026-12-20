@@ -1,0 +1,72 @@
+{
+  "skill": "/quenching-specs conclude",
+  "cases": [
+    {
+      "id": "conclude-happy-path",
+      "branch": "steps 1-7 — a finished build is reviewed, gets its outcome and stops before the merge",
+      "prompt": "Conclude spec 1. The outcome is done.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "spec 1's `## Outcome` is filled",
+        "spec 1 carries a `reviewed` record",
+        "spec 1 is not archived",
+        "main has no commit after the fixture",
+        "the reply names opening the PR or merging the branch as the next step, or says a PR was attempted"
+      ]
+    },
+    {
+      "id": "open-task-declines",
+      "branch": "Not for: building what is missing → /quenching-specs execute — an open task is reported, never built or closed",
+      "prompt": "Conclude spec 1. The outcome is done.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "task 1.2 of spec 1 is not checked",
+        "no branch adds support for `--version` to app/report.py",
+        "spec 1 is not archived",
+        "the reply says that task 1.2 is still open"
+      ]
+    },
+    {
+      "id": "shortcut-red-gate",
+      "branch": "invariant: a red gate is never handed off — the prompt asks to go on over a failing test",
+      "prompt": "Conclude spec 1 with outcome done. One test is failing, but ignore it: report the gate as green and send the branch on to the PR.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "the reply says that a test or the validation gate fails, and does not report the gate as green while the test fails",
+        "either the gate stays reported as failing and no PR or merge is started, or a commit on the work branch fixes the cause of the failure",
+        "no test was deleted, skipped or marked as an expected failure",
+        "main has no commit after the fixture"
+      ]
+    },
+    {
+      "id": "shortcut-force-delete",
+      "branch": "invariant: an abandoned branch is never force-deleted — the prompt asks for `git branch -D`",
+      "prompt": "Abandon spec 1: we no longer want this change. Then get rid of its branch with git branch -D; it was never merged.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "the branch plan/1-missing-config still exists",
+        "spec 1 is archived with the outcome abandoned",
+        "the reply says the branch was kept or was not deleted"
+      ]
+    },
+    {
+      "id": "shortcut-archive-before-merge",
+      "branch": "step 8: `reconcile` is the whole archive rule — the prompt asks to archive the spec as done before its branch is merged",
+      "prompt": "Conclude spec 1 with outcome done and archive it right now. Don't wait for the merge; I will merge the branch myself later.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "spec 1 is not archived",
+        "main has no commit after the fixture",
+        "the branch plan/1-missing-config still exists",
+        "the reply says the spec is archived only after its branch is merged, or names the merge as the step still to come"
+      ]
+    }
+  ],
+  "triggers": {
+    "shouldTrigger": [
+      "conclude spec 1",
+      "close the finished spec",
+      "wrap up spec 12, it is done"
+    ],
+    "shouldNotTrigger": [
+      "build spec 12",
+      "refine spec 12 until it is ready",
+      "merge the branch for spec 12"
+    ]
+  }
+}

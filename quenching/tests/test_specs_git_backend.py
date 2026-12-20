@@ -359,11 +359,16 @@ class Reading(GitStoreFixture):
             self.assertEqual([1], [r["id"] for r in GitBackend(a_path).list_specs()])
 
     def _fetch_with_failures(self, errors):
-        """`_fetch` on a clone whose fetch spawns fail with `errors` in order, then pass."""
+        """`_fetch` on a clone whose fetch spawns fail with `errors` in order, then pass. The remote
+        has the store branch; one that could not be reached does not answer `ls-remote` either."""
+        GitBackend(self.clone("seed")).create_spec("plans", canonical._case_doc())
         backend = GitBackend(self.clone("a"))
         real, queue, calls = backend._git, list(errors), []
+        unreachable = any("unable to access" in error for error in errors)
 
         def flaky(*argv, **kw):
+            if argv and argv[0] == "ls-remote" and unreachable:
+                return 128, b"", errors[0]
             if argv and argv[0] == "fetch":
                 calls.append(argv)
                 if queue:
@@ -806,7 +811,8 @@ class PendingWrites(GitStoreFixture):
         real = GitBackend._git
 
         def spy(this, *argv, **kwargs):
-            calls.append(argv[0])
+            if this is backend:  # a portal thread left by another test fetches for its own
+                calls.append(argv[0])
             return real(this, *argv, **kwargs)
         with mock.patch.object(git_mod, "FETCH_TTL_S", 0), \
                 mock.patch.object(GitBackend, "_git", spy):

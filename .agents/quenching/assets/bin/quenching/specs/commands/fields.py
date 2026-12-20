@@ -15,7 +15,7 @@ from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
                                           set_frontmatter_key,
                                           set_frontmatter_record, set_frontmatter_title)
-from quenching.specs.parse.records import record_keys
+from quenching.specs.parse.records import record_keys, unreadable_reason
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
                                     VERIFICATION_POLICIES, load_schema)
 
@@ -266,6 +266,18 @@ def cmd_record(args, root: str, out: Emitter) -> int:
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
+    # The portal's own condition, judged on the `info` written below, so the store's
+    # compare-and-swap covers whatever changes after it.
+    guard = getattr(args, "guard", None)
+    if guard and (refusal := guard(info)):
+        out.emit(args.json, {"ok": False, **refusal}, f"refused: {refusal['message']}")
+        return 2
+    unreadable = unreadable_reason(info, args.name) if fields else None
+    if unreadable:
+        out.emit(args.json, {"ok": False, "code": "sp-record-unreadable", "id": info["id"],
+                             "record": args.name, "message": unreadable},
+                 f"refused: {unreadable}")
+        return 2
     current = info["frontmatter"].get(args.name) or None
 
     supersede = getattr(args, "supersede", None)

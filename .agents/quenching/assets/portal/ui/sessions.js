@@ -59,7 +59,8 @@
         waiting.length ? h("ul", { class: "wr-waiting" }, waiting.map((s) => h("li", {},
           h("strong", {}, label(s)), " ", h("span", { class: "meta" }, "desde " + since(s.statusSince || s.lastEvent)),
           s.pendingTool ? h("span", { class: "chip" }, s.pendingTool) : null,
-          h("blockquote", { class: "question" }, s.pendingQuestion || "(esperando, sem texto de pergunta)"))))
+          h("blockquote", { class: "question" }, s.pendingQuestion || (s.questionOmitted
+            ? "(texto omitido: a sessão é de outro repositório, dentro deste)" : "(esperando, sem texto de pergunta)")))))
           : h("p", { class: "empty" }, "Nenhuma sessão esperando por você.")),
       h("section", { class: "panel" },
         h("h3", {}, "Raias"),
@@ -99,6 +100,7 @@
         st.error ? h("p", { class: "wr-off" }, st.error) : null,
         st.cost != null ? h("p", { class: "meta" }, `custo: US$ ${Number(st.cost).toFixed(4)}`) : null);
       send.disabled = !!running;
+      log.toggleAttribute("data-keep", !!st.job); /* ui.js: the answer is only on this screen */
     }
     async function poll(job) {
       while (st.job === job && !DONE.includes(st.status) && root.isConnected) {
@@ -113,13 +115,14 @@
     }
     const form = h("form", { class: "wr-form", on: { submit: async (ev) => {
       ev.preventDefault();
-      const text = question.value.trim();
+      const asked = question.value, text = asked.trim();
       if (!text) return;
       const body = { question: text };
       if (st.worktree) body.worktree = st.worktree;
       send.disabled = true;
       const r = await request(base(), "chat", body);
       if (!r.ok) { st.error = r.message || r.code; st.job = null; paint(); send.disabled = false; return; }
+      question.dataset.sent = asked; /* ui.js: leaving loses nothing */
       Object.assign(st, { job: r.job, status: "running", events: [], next: 0, cost: null, error: "" });
       paint();
       poll(r.job);

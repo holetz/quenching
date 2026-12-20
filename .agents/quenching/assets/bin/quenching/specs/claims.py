@@ -20,7 +20,8 @@ import time
 
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
-from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL
+from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL, NONE, current_session
+from quenching.common.remote import without_credentials
 from quenching.config.autonomy import coerce as coerce_autonomy
 
 CLAIMS = CLAIM_REFS
@@ -80,8 +81,7 @@ def machine_id(root: str) -> str:
 
 
 def session_id(explicit: str | None = None) -> str:
-    return explicit or os.environ.get("OPENCODE_SESSION_ID") \
-        or os.environ.get("CLAUDE_SESSION_ID") or "-"
+    return current_session(explicit) or NONE
 
 
 def holder_of(machine: str, session: str) -> str:
@@ -100,13 +100,13 @@ class Store:
         self.remote = remote
         code, _, _ = _git_run(root, "remote", "get-url", "--", remote)
         if code not in (0, 2):
-            raise ClaimError(f"git could not read the remote: {remote}")
+            raise ClaimError(f"git could not read the remote: {without_credentials(remote)}")
         self.scope = "remote" if code == 0 else "local"
 
     def _git(self, *argv: str) -> str:
         code, out, err = _git_run(self.root, *argv)
         if code != 0:
-            raise ClaimError(f"git {argv[0]} failed: {(err or out).strip()}")
+            raise ClaimError(f"git {argv[0]} failed: {without_credentials(err or out).strip()}")
         return out
 
     # — reading —
@@ -246,13 +246,18 @@ def snapshot(root: str, remote: str = "origin") -> dict:
 
     One fetch (`--prune`) mirrors `refs/quenching/claims/*` into `refs/quenching/remote-claims/*`
     and the rest is local. A repository that git cannot read answers `available: False` with no
-    leases: reading the reservations never fails the caller."""
+    leases: reading the reservations never fails the caller.
+
+    `unreadable` lists the ids whose `lease.json` is absent, corrupt or empty: `Store.lease` answers
+    `{}` for them, which `view` reads as expired, so a chooser that must not free what it cannot read
+    (`cq git stale`) asks this list instead."""
     key = (os.path.abspath(root), remote)
     taken = _TAKEN.get(key)
     if key in _SNAPSHOTS and taken is not None and time.monotonic() - taken < SNAPSHOT_TTL:
         return _SNAPSHOTS[key]
     me = existing_machine(root)
-    snap = {"available": False, "scope": None, "me": me, "at": now(), "leases": {}}
+    snap = {"available": False, "scope": None, "me": me, "at": now(), "leases": {},
+            "unreadable": []}
     try:
         store = Store(root, remote)
         if store.scope == "local":
@@ -267,7 +272,8 @@ def snapshot(root: str, remote: str = "origin") -> dict:
                 if ref.startswith(REMOTE_CLAIMS):
                     found[ref[len(REMOTE_CLAIMS):]] = (sha, store.lease(sha))
         snap.update(available=True, scope=store.scope,
-                    leases={i: lease for i, (_, lease) in found.items()})
+                    leases={i: lease for i, (_, lease) in found.items()},
+                    unreadable=sorted(i for i, (_, lease) in found.items() if not lease))
     except ClaimError:
         pass
     _SNAPSHOTS[key] = snap

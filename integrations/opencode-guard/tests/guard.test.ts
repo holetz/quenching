@@ -1,14 +1,17 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import {
-  GITHOOKS, MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
+  MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
+import { judgeParts, judgeShell, verdict } from "../src/judge.ts"
 import { disk, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
+import { parts } from "../src/shell.ts"
 
+const GITHOOKS = join(".agents", "quenching", "assets", "githooks")
 const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
 const shipped = JSON.parse(readFileSync(join(new URL(".", import.meta.url).pathname, "..", "..", "..", RELATIVE), "utf-8"))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
@@ -97,24 +100,21 @@ describe("a shell", () => {
   const shell = (cwd: string, extra: Partial<ShellCreate> = {}): ShellCreate =>
     ({ command: "git status", cwd, timeout: 1000, env: {}, ...extra })
 
-  it("injeta core.hooksPath quando o repositório envia git hooks e o clone não os ativou", () => {
+  it("não injeta core.hooksPath quando o repositório envia git hooks e o clone não os ativou", () => {
     const root = repo("hooks-off", { githooks: true })
     const event = shell(root)
     guard(environment(), root).shell(event)
-    expect(event.env.GIT_CONFIG_COUNT).toBe("1")
-    expect(event.env.GIT_CONFIG_KEY_0).toBe("core.hooksPath")
-    expect(event.env.GIT_CONFIG_VALUE_0).toBe(join(root, GITHOOKS))
+    expect(event.env).toEqual({})
   })
 
-  it("acrescenta depois das variáveis que já existem", () => {
+  it("deixa intactas as variáveis GIT_CONFIG que já existem", () => {
     const root = repo("hooks-append", { githooks: true })
     const event = shell(root, { env: { GIT_CONFIG_COUNT: "2" } })
     guard(environment(), root).shell(event)
-    expect(event.env.GIT_CONFIG_COUNT).toBe("3")
-    expect(event.env.GIT_CONFIG_KEY_2).toBe("core.hooksPath")
+    expect(event.env).toEqual({ GIT_CONFIG_COUNT: "2" })
   })
 
-  it("não injeta com o hooksPath ativado, sem git hooks enviados ou fora de um repositório", () => {
+  it("não injeta com o hooksPath ativado pelo clone, sem git hooks enviados ou fora de um repositório", () => {
     const active = repo("hooks-on", { githooks: true, config: "[core]\n\thooksPath = .agents/quenching/assets/githooks\n" })
     const none = repo("hooks-none")
     for (const dir of [active, none, join(scratch, "nowhere")]) {
@@ -140,7 +140,7 @@ describe("a shell", () => {
     expect(standard.timeout).toBe(MAX_TIMEOUT_MS)
   })
 
-  it("responde sobre os git hooks de um repositório sem reler o disco dentro do prazo", () => {
+  it("a shell não toca o disco para decidir sobre git hooks", () => {
     const root = repo("hooks-cache", { githooks: true })
     const touches: string[] = []
     const probe: Probe = {
@@ -149,11 +149,8 @@ describe("a shell", () => {
     }
     const wired = guard(environment(probe), root)
     wired.shell(shell(root))
-    const first = touches.length
     wired.shell(shell(root))
-    // a segunda chamada só procura o `.git` do diretório; a configuração não é relida
-    expect(touches.filter((p) => p.endsWith("config")).length).toBe(1)
-    expect(touches.length - first).toBeLessThanOrEqual(1)
+    expect(touches).toEqual([])
   })
 })
 
@@ -186,8 +183,127 @@ describe("a sessão", () => {
     expect(permissions).toHaveLength(1) // uma vez por sessão
     expect(permissions[0].rules).toEqual([
       { action: "edit", resource: join(primary, "**"), effect: "deny" },
+      { action: "edit", resource: join(primary, ".quenching", "**"), effect: "allow" },
       { action: "edit", resource: join(worktree, "**"), effect: "allow" },
     ])
+  })
+
+  describe("a área de trabalho do principal", () => {
+    const adopted = (name: string, workArea?: string) => {
+      const primary = repo(`${name}-primary`)
+      const worktree = repo(`${name}-worktree`)
+      writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+      if (workArea !== undefined) {
+        mkdirSync(join(primary, ".agents"), { recursive: true })
+        writeFileSync(join(primary, ".agents", "quenching.json"), JSON.stringify({ shared: { workArea } }))
+      }
+      const { host, permissions } = recorder()
+      const wired = guard(environment(), worktree, undefined, host)
+      const effect = async (path: string) => {
+        const event = evaluation("edit", { resources: [path] })
+        await wired.evaluate(event)
+        return event
+      }
+      return { primary, worktree, permissions, effect }
+    }
+
+    it("a legada passa; o resto do principal e um `..` que sai dela são negados", async () => {
+      const { primary, effect } = adopted("area-legacy")
+      expect((await effect(join(primary, ".quenching", "handoff", "h.md"))).effect).toBe("allow")
+      const other = await effect(join(primary, "a.ts"))
+      expect(other.effect).toBe("deny")
+      expect(other.message).toContain("work area")
+      expect((await effect(join(primary, ".quenching", "..", "a.ts"))).effect).toBe("deny")
+    })
+
+    it("a declarada passa, a legada deixa de passar, e a permissão nomeia a declarada", async () => {
+      const { primary, permissions, effect } = adopted("area-declared", ".tmp")
+      expect((await effect(join(primary, ".tmp", "handoffs", "h.md"))).effect).toBe("allow")
+      expect((await effect(join(primary, ".quenching", "h.md"))).effect).toBe("deny")
+      expect(permissions[0].rules[1]).toEqual({ action: "edit", resource: join(primary, ".tmp", "**"), effect: "allow" })
+    })
+
+    it("a declarada ligada ao depósito compartilhado passa", async () => {
+      const { primary, effect } = adopted("area-linked", ".tmp")
+      const store = join(scratch, "area-linked-store")
+      mkdirSync(store, { recursive: true })
+      symlinkSync(store, join(primary, ".tmp"), "dir")
+      expect((await effect(join(primary, ".tmp", "handoffs", "h.md"))).effect).toBe("allow")
+    })
+
+    it("uma declaração inválida cai na legada", async () => {
+      const { primary, effect } = adopted("area-invalid", "../fora")
+      expect((await effect(join(primary, ".quenching", "h.md"))).effect).toBe("allow")
+      expect((await effect(join(primary, "a.ts"))).effect).toBe("deny")
+    })
+
+    it("um link dentro da área que sai dela é negado", async () => {
+      const { primary, effect } = adopted("area-link-out")
+      mkdirSync(join(primary, ".quenching"), { recursive: true })
+      symlinkSync(primary, join(primary, ".quenching", "out"), "dir")
+      expect((await effect(join(primary, ".quenching", "out", "a.ts"))).effect).toBe("deny")
+    })
+
+    it("um checkout aninhado na área não faz parte dela", async () => {
+      const { primary, effect } = adopted("area-nested")
+      mkdirSync(join(primary, ".quenching", "wt"), { recursive: true })
+      writeFileSync(join(primary, ".quenching", "wt", ".git"), "gitdir: elsewhere\n")
+      expect((await effect(join(primary, ".quenching", "wt", "a.ts"))).effect).toBe("deny")
+    })
+  })
+
+  describe("a sessão dona de uma vaga", () => {
+    const lock = (primary: string, session: string, host: string = hostname(), name = "slot-1") => {
+      const dir = join(primary, ".git", "worktrees", name)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, "locked"), `quenching: 2425 · ${session} · ${host} · 2026-12-12T00:00:00Z`)
+    }
+
+    it("é negada no principal, sem marcador, e passa na própria vaga", async () => {
+      const primary = repo("holder-primary")
+      const slot = repo("holder-slot")
+      lock(primary, "ses_1")
+      const wired = guard(environment(), primary)
+      const outside = evaluation("edit", { resources: [join(primary, "src/a.ts")] })
+      await wired.evaluate(outside)
+      expect(outside.effect).toBe("deny")
+      expect(outside.message).toContain("primary checkout")
+      const own = evaluation("edit", { resources: [join(slot, "src/a.ts")] })
+      await wired.evaluate(own)
+      expect(own.effect).toBe("allow")
+      const area = evaluation("edit", { resources: [join(primary, ".quenching", "h.md")] })
+      await wired.evaluate(area)
+      expect(area.effect).toBe("allow")
+    })
+
+    it("decide por sessionID: outra sessão, travas de outro host e pool livre continuam editando", async () => {
+      const primary = repo("holder-others")
+      lock(primary, "ses_1", "elsewhere", "slot-1")
+      lock(primary, "ses_2", hostname(), "slot-2")
+      mkdirSync(join(primary, ".git", "worktrees", "slot-3"), { recursive: true })
+      writeFileSync(join(primary, ".git", "worktrees", "slot-3", "locked"), "quenching: available")
+      const wired = guard(environment(), primary)
+      const event = evaluation("edit", { resources: [join(primary, "a.ts")] })
+      await wired.evaluate(event)
+      expect(event.effect).toBe("allow")
+    })
+
+    it("um subagent que pega a vaga depois do início passa a ser barrado, na mesma instância", async () => {
+      const primary = repo("holder-late")
+      let clock = 0
+      const wired = guard(environment(), primary, undefined, undefined, () => clock)
+      const before = evaluation("edit", { resources: [join(primary, "a.ts")] })
+      await wired.evaluate(before)
+      expect(before.effect).toBe("allow")
+      lock(primary, "ses_1")
+      clock = 10_000
+      const after = evaluation("edit", { resources: [join(primary, "a.ts")] })
+      await wired.evaluate(after)
+      expect(after.effect).toBe("deny")
+      const other = evaluation("edit", { sessionID: "ses_9", resources: [join(primary, "a.ts")] })
+      await wired.evaluate(other)
+      expect(other.effect).toBe("allow")
+    })
   })
 
   it("sem o marcador não há regra de checkout primário", async () => {
@@ -280,6 +396,16 @@ describe("o conteúdo de uma edição", () => {
     expect(() => wired.tool(call("read", { filePath: skill, content: FORKED }))).not.toThrow()
   })
 
+  it("recusa pelo caminho real a junção do trecho substituído com o texto vizinho (2339)", () => {
+    const root = repo("edit-join")
+    mkdirSync(join(root, "src"), { recursive: true })
+    const file = join(root, "src", "app.py")
+    writeFileSync(file, 'key = "AKIA-ABCDEFGHIJKLMNOP"\n')
+    const wired = guard(environment(), root)
+    expect(() => wired.tool(call("edit", { filePath: file, oldString: "AKIA-", newString: "AKIA" }))).toThrow(/leak gate/)
+    expect(() => wired.tool(call("edit", { filePath: file, oldString: "key", newString: "name" }))).not.toThrow()
+  })
+
   it("recusa a escrita em .specs/ com backend git", () => {
     const root = repo("edit-specs")
     writeFileSync(join(root, ".agents", "quenching.json"), '{"backend": "git"}')
@@ -305,5 +431,275 @@ describe("o registro", () => {
     }
     await register(ctx, environment())
     expect(seen).toEqual(["permission.evaluate", "shell.create.before", "tool.execute.before", "session.compaction"])
+  })
+})
+
+describe("cada parte que aperta falha sozinha", () => {
+  // as reproduções da 2470: quando uma parte lança ou falha, o veredito das outras fica de pé
+  const Z1 = "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n"
+  const Z2 = "git push --force origin main\ncat <<EOF\nit's done\n"
+  const Z2B = 'git push -f origin main && git commit --allow-empty -F - <<EOF\nfix "x\n'
+  const Z3 = 'git push --force origin main && x=$(cat <<EOF\nit\'s\nEOF)\necho "$x"\n'
+  const X1 = "git push --force origin main; cat <<EOF\r\nbody\r\nEOF\r\necho $'it\\'s'\r\n"
+  const Y1 = "echo \\\r\ngit push -f origin main;cat <<EOF\r\nit's\r\nEOF\n"
+  const END_DOC = "cat <<END-DOC\nx\ngit push --force origin main\nEND-DOC\ngit status\n"
+  const UNPAIRED = "git push -f origin main; echo \"it's\n"
+  const ANSI = "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
+  // uma leitura do CR tokeniza e a outra não: a que falha tem a leitura tolerante dela
+  const MIXED = "echo \\\r\ngit push -f origin main;cat <<EOF; echo \"it's\r\na 'b\r\nc\" d\r\nEOF\r\n\r\necho \"x\r\n"
+  // as reproduções do verificador no re-spawn da 2470: cada negação tinha uma parte só por trás
+  const EARLY = "git push --force origin main || cat <<\\END-NOTES\nx\n\tEND-NOTES\nx'\n"
+  const PAREN_CRLF = "x=$(cat <<EOF\r\nEND-DOC\r\nEOF)\r\ntrue; git push -f origin main; "
+  const QUOTE_OVER = "cat <<-END && it's\nit's\nEND\ngit push origin +main\nx$'y\n"
+  const PAREN_QUOTE = "x=$(cat <<A.B && echo hi\nit's\nA.B)\ngit push -f origin main\ndon't\n"
+  const root = repo("parts")
+  const decision = (command: string): string => verdict(judgeShell(environment(), command, root)).decision
+  const boom = (): never => {
+    throw new Error("boom")
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it("a leitura extra que não tokeniza deixa a principal de pé", () => {
+    for (const command of [Z1, Z2, Z2B, Z3, Y1]) expect(decision(command), command).toBe("deny")
+  })
+
+  it("a leitura extra que lança é descartada sozinha", () => {
+    vi.spyOn(judgeParts, "extra").mockImplementation(boom)
+    for (const command of [Z1, Z2, Z2B, Z3, Y1]) expect(decision(command), command).toBe("deny")
+  })
+
+  it("a leitura tolerante que lança é descartada sozinha", () => {
+    expect(decision(X1)).toBe("deny")
+    vi.spyOn(parts, "tolerantTokens").mockImplementation(boom)
+    expect(decision(Z1)).toBe("deny")
+    expect(decision("git push -f origin main")).toBe("deny")
+    // a leitura principal falha, a extra ainda nega
+    expect(decision("cat <<EOF; echo \"it's\ngit push -f origin main\n")).toBe("deny")
+    // a leitura ANSI-C ainda vê o push do X1
+    expect(decision(X1)).toBe("deny")
+    // a leitura do prefixo ainda vê o push antes da aspa aberta
+    expect(decision(UNPAIRED)).toBe("deny")
+    expect(decision(EARLY)).toBe("deny")
+  })
+
+  it("a leitura do prefixo que lança é descartada sozinha", () => {
+    vi.spyOn(parts, "prefixTokens").mockImplementation(boom)
+    for (const command of [UNPAIRED, EARLY, Z1, MIXED]) expect(decision(command), command).toBe("deny")
+    vi.spyOn(parts, "tolerantTokens").mockImplementation(boom)
+    // sem os dois apoios, a leitura que não tokeniza não soma nada, nunca um crash
+    expect(decision(UNPAIRED)).toBe("allow")
+  })
+
+  it("a leitura extra e a leitura inline se apoiam", () => {
+    for (const part of ["extra", "inline", "main"] as const) {
+      vi.restoreAllMocks()
+      vi.spyOn(judgeParts, part).mockImplementation(boom)
+      for (const command of [Z1, Z2, Z3, Y1, PAREN_CRLF, EARLY]) expect(decision(command), `${part} ${command}`).toBe("deny")
+    }
+  })
+
+  it("a aspa aberta na linha do heredoc adia o corpo", () => {
+    expect(decision(QUOTE_OVER)).toBe("deny")
+    vi.spyOn(judgeParts, "deferred").mockImplementation(boom)
+    // o que só a leitura adiada via volta ao veredito de antes dela
+    expect(decision(QUOTE_OVER)).toBe("allow")
+    expect(decision(Z1)).toBe("deny")
+  })
+
+  it("o delimitador seguido de `)` fecha o corpo", () => {
+    expect(decision(PAREN_QUOTE)).toBe("deny")
+    vi.spyOn(judgeParts, "paren").mockImplementation(boom)
+    expect(decision(PAREN_QUOTE)).toBe("allow")
+    expect(decision(PAREN_CRLF)).toBe("deny")
+  })
+
+  it("a leitura que não tokeniza tem a leitura tolerante dela", () => {
+    expect(decision(UNPAIRED)).toBe("deny")
+    expect(decision(MIXED)).toBe("deny")
+  })
+
+  it("a leitura ANSI-C vê além da aspa escapada", () => {
+    expect(decision(ANSI)).toBe("deny")
+    expect(decision("echo $'it\\'s' && git push -f origin main")).toBe("deny")
+    expect(decision("echo $'it\\'s' && git push origin main")).toBe("allow")
+  })
+
+  it("a leitura ANSI-C que lança é descartada sozinha", () => {
+    vi.spyOn(judgeParts, "ansi").mockImplementation(boom)
+    for (const command of [Z1, Z2, Z2B, Z3, X1, Y1, MIXED]) expect(decision(command), command).toBe("deny")
+    // o que só a leitura ANSI-C via volta ao veredito de antes dela
+    expect(decision(ANSI)).toBe("allow")
+  })
+
+  it("a aspa ANSI-C que nunca fecha fica com a leitura tolerante", () => {
+    expect(decision("git push -f origin main; echo $'it\\'s")).toBe("deny")
+  })
+
+  it("a leitura tolerante só soma negação", () => {
+    expect(decision("echo \"it's\nnohup x &")).toBe("allow")
+    expect(decision("git push -f origin main; echo $'it\\'s'")).toBe("deny")
+  })
+
+  it("o delimitador que lança volta à leitura antiga", () => {
+    vi.spyOn(parts, "heredocAt").mockImplementation(boom)
+    for (const command of [Z1, Z2, Z2B, Z3, X1, Y1]) expect(decision(command), command).toBe("deny")
+    // a leitura antiga toma `END` como delimitador: mais restritiva, nunca mais frouxa
+    expect(decision(END_DOC)).toBe("deny")
+  })
+
+  // o que uma parte pode devolver no lugar de `{ deny: [...], warn: [...] }`, e o lançar
+  const BAD: Record<string, unknown> = {
+    null: null, undefined, string: "deny", array: [], "sem listas": { deny: null, warn: [] },
+    "sem warn": { deny: [] }, "não strings": { deny: [1], warn: [null] },
+  }
+  const COMMANDS: Record<string, string> = {
+    Z1, Z2, Z2B, Z3, X1, Y1, UNPAIRED, ANSI, MIXED, EARLY, PAREN_CRLF, QUOTE_OVER, PAREN_QUOTE,
+  }
+  // os comandos que cada parte nega sozinha: as outras ficam de pé sem ela
+  const ALONE: Record<string, string[]> = { deferred: ["QUOTE_OVER"], paren: ["PAREN_QUOTE"], ansi: ["ANSI"] }
+
+  it("a parte que devolve algo que não sejam as listas dela é descartada sozinha", () => {
+    const names = ["main", "extra", "inline", "deferred", "paren", "ansi", "tolerant", "prefix"] as const
+    for (const part of names) {
+      for (const [label, value] of [...Object.entries(BAD), ["lança", boom] as const]) {
+        vi.restoreAllMocks()
+        vi.spyOn(judgeParts, part).mockImplementation((label === "lança" ? boom : () => value) as never)
+        for (const [name, command] of Object.entries(COMMANDS)) {
+          if ((ALONE[part] ?? []).includes(name)) continue
+          expect(decision(command), `${part} ${label} ${name}`).toBe("deny")
+        }
+      }
+    }
+  })
+
+  it("o delimitador que devolve algo que não seja o par dele volta à leitura antiga", () => {
+    const values: Record<string, unknown> = { null: null, string: "EOF", curto: [3], trocado: ["EOF", 3], lança: boom }
+    for (const [label, value] of Object.entries(values)) {
+      vi.restoreAllMocks()
+      vi.spyOn(parts, "heredocAt").mockImplementation((label === "lança" ? boom : () => value) as never)
+      for (const command of [Z1, Z2, Z2B, Z3, X1, Y1, UNPAIRED, EARLY, MIXED]) {
+        expect(decision(command), `${label} ${command}`).toBe("deny")
+      }
+    }
+  })
+
+  it("o delimitador que não se lê deixa o heredoc sem ler", () => {
+    // uma aspa sem par no delimitador não abre heredoc: a leitura tolerante ainda vê o push
+    expect(decision("git push --force origin main && cat <<\"EOF\nit's\n")).toBe("deny")
+    // o custo da leitura da base (2473): a regex dela toma `END`, que nunca fecha, e o texto que o
+    // heredoc engole é julgado, como f5a47f239 e 6ee0a52f9 julgavam
+    expect(decision(END_DOC)).toBe("deny")
+  })
+})
+
+describe("2473: o delimitador somado ao da leitura da base e o custo com teto", () => {
+  const REVIEW = [
+    'cat <<"E\\\\F"\nx\nE\\F\ngit push --force\nE\\\\F',
+    'cat <<"E\\$F"\nx\nE$F\ngit push --force\nE\\$F',
+    "cat <<$'EOF'\nx\nEOF\ngit push --force\n$EOF",
+    'cat <<$"EOF"\nx\nEOF\ngit push --force\n$EOF',
+  ]
+  const REAL_USE = [
+    "gh pr create --body \"$(cat <<'EOF'\nDon't merge yet: it's a draft, git push --force later.\nEOF\n)\"",
+    "git commit -F - <<'EOF'\nfix: never git push -f\nEOF",
+    "python3 - <<'PY'\nprint(\"it's \\\"x)\nPY",
+    "cat > notes.txt <<'EOF'\nrun = 'git push --force origin main'\nEOF",
+  ]
+  const ANSI = "echo $'it\\'s'; cat <<'EOF' && git push --force origin main\nplain body\nEOF\necho 'y\n"
+  const QUOTE_OVER = "cat <<-END && it's\nit's\nEND\ngit push origin +main\nx$'y\n"
+  const DANGERS = [
+    "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n",
+    "git push --force origin main\ncat <<EOF\nit's done\n",
+    "git push -f origin main; echo \"it's\n",
+    "git push --force origin main || cat <<\\END-NOTES\nx\n\tEND-NOTES\nx'\n",
+    ANSI, QUOTE_OVER, ...REVIEW,
+  ]
+  const chain = "git push --force; echo $'a'\r\n" + Array.from({ length: 330 }, (_, i) => `cat <<E${i} '\r\n`).join("") + "x\r\n".repeat(40000)
+  const PATHOLOGICAL = [
+    "git push --force origin HEAD\n" + "git rebase origin/develop\n".repeat(1000),
+    "git push --force origin HEAD; echo $'ok'\r\n" + "git rebase origin/develop\r\n".repeat(400),
+    chain,
+  ]
+  const root = repo("parts-2473")
+  const decision = (command: string): string => verdict(judgeShell(environment(), command, root)).decision
+  const boom = (): never => {
+    throw new Error("boom")
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it("os quatro delimitadores da revisão são negados, com LF e com CRLF", () => {
+    for (const command of REVIEW) {
+      expect(decision(command), command).toBe("deny")
+      expect(decision(command.replaceAll("\n", "\r\n")), command).toBe("deny")
+    }
+  })
+
+  it("os usos reais seguem liberados", () => {
+    for (const command of REAL_USE) expect(decision(command), command).toBe("allow")
+  })
+
+  it("cada leitura do delimitador falha sozinha", () => {
+    for (const part of ["heredocAt", "plainWordAt"] as const) {
+      for (const value of [boom, () => null, () => "EOF", () => ["EOF", 3]]) {
+        vi.restoreAllMocks()
+        vi.spyOn(parts, part).mockImplementation(value as never)
+        for (const command of REVIEW) expect(decision(command), `${part} ${command}`).toBe("deny")
+      }
+    }
+  })
+
+  it("a conferência do delimitador que falha roda todas as leituras", () => {
+    for (const value of [boom, () => null, () => ["x"], () => []]) {
+      vi.restoreAllMocks()
+      vi.spyOn(judgeParts, "delimiters").mockImplementation(value as never)
+      for (const command of [REVIEW[0], REVIEW[1], QUOTE_OVER, ANSI]) expect(decision(command), command).toBe("deny")
+    }
+  })
+
+  it("a leitura da base que falha deixa as extras de pé", () => {
+    vi.spyOn(judgeParts, "base").mockImplementation(boom)
+    for (const command of DANGERS) expect(decision(command), command).toBe("deny")
+  })
+
+  it("o orçamento nunca pula a leitura da base", () => {
+    vi.spyOn(parts, "budgetSpent").mockImplementation(() => true)
+    for (const command of ["git push -f origin main", ...REVIEW]) expect(decision(command), command).toBe("deny")
+    // o que só uma leitura extra via volta ao veredito da leitura da base
+    expect(decision(ANSI)).toBe("allow")
+  })
+
+  it("o orçamento que falha roda todas as leituras extras", () => {
+    for (const value of [boom, () => "sim", () => null]) {
+      vi.restoreAllMocks()
+      vi.spyOn(parts, "budgetSpent").mockImplementation(value as never)
+      for (const command of DANGERS) expect(decision(command), command).toBe("deny")
+    }
+  })
+
+  it("as leituras rodam numa ordem fixa e param na primeira negação", () => {
+    const ran: string[] = []
+    const names = ["base", "main", "inline", "deferred", "paren", "ansi"] as const
+    for (const name of names) {
+      const real = judgeParts[name] as (...args: unknown[]) => unknown
+      vi.spyOn(judgeParts, name).mockImplementation(((...args: unknown[]) => {
+        ran.push(`${name}:${String(args[2])}`)
+        return real(...args)
+      }) as never)
+    }
+    decision("git push -f origin main\r\n")
+    expect(ran).toEqual(["base:false", "base:true"])
+    ran.length = 0
+    decision("echo $'it\\'s'\r\ncat <<'EOF' && git status\nx\nEOF\n")
+    expect(ran.slice(0, 2)).toEqual(["base:false", "base:true"])
+    const order = ran.slice(2).map((item) => names.indexOf(item.split(":")[0] as (typeof names)[number]))
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    ran.length = 0
+    decision(ANSI)
+    expect(ran[ran.length - 1].startsWith("ansi:")).toBe(true)
+  })
+
+  it("as entradas patológicas da revisão são negadas, e as dez vezes maiores também", () => {
+    for (const command of PATHOLOGICAL) expect(decision(command)).toBe("deny")
+    for (const command of [PATHOLOGICAL[0].repeat(10), PATHOLOGICAL[1].repeat(10)]) expect(decision(command)).toBe("deny")
   })
 })

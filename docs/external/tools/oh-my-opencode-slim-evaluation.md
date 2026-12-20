@@ -36,7 +36,7 @@ ships background tasks, LSP and AST-search tools, MCPs (Exa, Context7, grep.app)
 | 2 | Named model presets with single-parent `extends` and runtime switch (`/preset`) | Model tier and effort fixed in each agent's frontmatter | Applicable | spec 585 |
 | 3 | The orchestrator passes only session ids to the synthesizer; the harness attaches the stored answers, so text is never retyped | The orchestrator receives and relays worker summaries | Applicable | spec 586 |
 | 4 | A `codemap.md` per directory (responsibility, design, flow) as an orientation map | `/docs/index.md` and the glossary orient; no per-area code map | To evaluate | spec 587 |
-| 5 | `agents.orchestrator.subagents` compiled into `subagent allow/deny` permissions | Spawn grant fixed per agent | Applicable, widens a grant | spec 588, the human's decision |
+| 5 | `agents.orchestrator.subagents` compiled into `subagent allow/deny` permissions | The source `tools:` already fixes each agent's spawn grant, and the deploy compiles it into `permission.task` of the generated OpenCode agent (deny-first by name; never wider than the source) | Covered | specs 2239 and 588 (the human's decision, delegated in epic 2443, 2026-12-13; proved on OpenCode 2.5.1) |
 | 6 | Fixer, observer and the synthesizer cannot spawn; nesting depth is limited | `task: false` profile already closes nesting | Covered | none |
 | 7 | Council seats see only their prompt; read-only is enforced by permission config, never prompt text | Read-only agents by frontmatter; clean-context reviewer | Covered | none |
 | 8 | Multimodal observer, tmux panes, native background jobs, LSP and AST tools | Depend on the OpenCode runtime | Not applicable | none |
@@ -44,6 +44,7 @@ ships background tasks, LSP and AST-search tools, MCPs (Exa, Context7, grep.app)
 
 ## Cautions
 
-- Rows 2 and 5 touch configuration and permission surface, which epic 559 reserves for the human
-  (epic 560); neither is authorised by this evaluation.
+- Row 2 touches configuration surface, which epic 559 reserves for the human (epic 560); it is not
+  authorised by this evaluation. Row 5 was decided by the human (delegated in epic 2443,
+  2026-12-13): it only restricts, so no agent gains a subagent.
 - Web extracts support an alternative or a rationale; none grounds a binding rule alone.

@@ -60,6 +60,10 @@ function run(item: Case, index: number): { decision: string; text: string } {
 
 const verdictOf = (found: string[]) => ({ decision: found.length ? "deny" : "allow", text: found.join(" ") })
 
+// Bodies of the Python hooks the plugin has no engine for (a SessionStart warning has no
+// per-session channel in OpenCode): the corpus holds them for the Python runner only.
+const PYTHON_ONLY = new Set(["warn-deploy-health"])
+
 describe("o corpus de conformidade dos hooks", () => {
   it("é bem formado", () => {
     const names = corpus.cases.map((c: Case) => c.name)
@@ -67,6 +71,7 @@ describe("o corpus de conformidade dos hooks", () => {
     expect(new Set(names).size).toBe(names.length)
   })
   corpus.cases.forEach((item: Case, index: number) => {
+    if (PYTHON_ONLY.has(item.body)) return
     it(item.name, () => {
       const got = run(item, index)
       expect(got.decision).toBe(item.expect.decision)

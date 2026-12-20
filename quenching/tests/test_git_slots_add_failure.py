@@ -38,13 +38,15 @@ class AddFailure(base.SlotRepo):
         self.assertNotIn("slots are held", out["message"])
 
     def test_with_wait_a_failed_add_is_refused_at_once(self):
+        poll = 7
+        self.config({"min": 1, "max": 3, "waitMinutes": 1, "pollSeconds": poll})
         with mock.patch.object(slots, "_git_run", _failing_add(slots._git_run)), \
                 mock.patch.object(slots.time, "sleep") as sleep:
             code, out = self.run_verb("acquire", branch="plan/1-a", wait=True)
         self.assertNotEqual(code, 0)
         self.assertEqual(out["code"], "git-worktree-add-failed")
-        # `time` is shared: git retries and locks elsewhere sleep briefly; only the slot poll counts
-        poll = slots.DEFAULTS["pollSeconds"]
+        # `time` is shared: git retries sleep briefly and a portal thread left by another test
+        # sleeps 30 s, so the poll has a period of its own and only it counts
         self.assertNotIn(mock.call(poll), sleep.call_args_list)
 
     def test_a_merged_holder_is_still_reused_before_refusing(self):

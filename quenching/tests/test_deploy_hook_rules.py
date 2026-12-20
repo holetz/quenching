@@ -63,7 +63,7 @@ class DeployRules(unittest.TestCase):
     def test_the_file_carries_the_constants_the_resolved_git_keys_and_the_generated_surface(self):
         git = {"subjectPatterns": ["^plan/\\d+-"], "branchPattern": "^plan/", "protectBranches": True,
                "integrationBranch": "develop", "releaseBranch": "main", "worktreeGuard": True,
-               "ignored": 1}
+               "testRequired": {"code": ["src/**"], "tests": ["tests/**"]}, "ignored": 1}
         self.configure({"git": git})
         self.assertEqual(0, self.deploy("--write"))
         document = self.written()
@@ -152,6 +152,9 @@ class EditRules(unittest.TestCase):
         for label, pattern in leak_patterns.GENERIC_PATTERNS.items():
             self.assertEqual(pattern.pattern, edits["leak"]["patterns"][label]["source"])
         self.assertEqual(leak_patterns.EXEMPT_PATH.pattern, edits["leak"]["exempt"]["source"])
+        for key, pattern in (("sample", leak_patterns.SAMPLE_MARK), ("note", leak_patterns.SAMPLE_NOTE),
+                             ("edge", leak_patterns.VALUE_EDGE)):
+            self.assertEqual(pattern.pattern, edits["leak"][key]["source"], key)
 
 
 if __name__ == "__main__":

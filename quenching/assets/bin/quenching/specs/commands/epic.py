@@ -11,18 +11,22 @@ import re
 import os
 import subprocess
 
-from quenching.common.config import detect_provider
+from quenching.common.config import azure_detect, declared_alias_provider, detect_provider
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.members import origin_url, own_repo, read_members
+from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
-from quenching.specs.parse.epics import (derive_epic, group_titles, local_key, member_key,
-                                         next_label, parse_items, presentation_level,
-                                         pr_number, render_item, split_ref)
+from quenching.specs.parse.epics import (composition_edges, derive_epic, group_titles, is_remote,
+                                         local_key, member_key, next_label, parse_items,
+                                         presentation_level, pr_number, render_item, split_ref)
 from quenching.specs.parse.fields import scalar_break
+from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.sections import parse_sections
+from quenching.specs.parse.tasks import (malformed_field, malformed_lines,
+                                         malformed_tasks_error)
 from quenching.specs.parse.text import HEADING_RE, mask_comments, split_lines
 
 LABEL_RE = re.compile(r"^[A-Za-z0-9][\w.-]*$")
@@ -61,24 +65,25 @@ def _pr_target(member: dict) -> str:
 def _provider(root: str | None) -> str | None:
     """`github`, `azure-boards`, or None when the origin names neither host."""
     try:
-        return detect_provider(root or os.getcwd())[0]
+        root = root or os.getcwd()
+        return detect_provider(root)[0] or declared_alias_provider(root)
     except Exception:  # an unreadable origin keeps the GitHub route
         return None
 
 
 def _pr_view(member: dict, provider: str | None, root: str | None,
-             timeout: int, repo: str | None = None) -> tuple[str, str] | None:
-    """`(state, head branch)` of the member's PR as its provider reports it, or None. Azure is read
-    with `az repos pr show --detect`, which resolves the organization from `root`'s origin; a
+             timeout: int, repo: str | None = None) -> tuple[str, str, str] | None:
+    """`(state, head branch, head commit)` of the member's PR as its provider reports it, or None. Azure is read
+    with `az repos pr show`, in the organization `root`'s origin names (`azure_detect`); a
     member of another repository's store is read with `gh pr view --repo <owner>/<repo>`."""
     if repo:
         argv = ["gh", "pr", "view", _pr_target(member), "--repo", repo,
-                "--json", "state,headRefName"]
+                "--json", "state,headRefName,headRefOid"]
     elif provider == "azure-boards":
-        argv = ["az", "repos", "pr", "show", f"--id={pr_number(member)}", "--detect=true",
-                "--output=json"]
+        argv = ["az", "repos", "pr", "show", f"--id={pr_number(member)}",
+                *azure_detect(root or os.getcwd()), "--output=json"]
     else:
-        argv = ["gh", "pr", "view", _pr_target(member), "--json", "state,headRefName"]
+        argv = ["gh", "pr", "view", _pr_target(member), "--json", "state,headRefName,headRefOid"]
     try:
         r = subprocess.run(spawn_argv(argv), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=root)
         got = json.loads(r.stdout) if r.returncode == 0 else {}
@@ -89,9 +94,12 @@ def _pr_view(member: dict, provider: str | None, root: str | None,
     if provider == "azure-boards":
         state = AZURE_PR_STATE.get(str(got.get("status") or "").strip().lower(), "")
         head = str(got.get("sourceRefName") or "").removeprefix("refs/heads/")
+        source = got.get("lastMergeSourceCommit")
+        commit = source.get("commitId") if isinstance(source, dict) else None
     else:
         state, head = str(got.get("state") or "").strip(), got.get("headRefName")
-    return (state, head) if state else None
+        commit = got.get("headRefOid")
+    return (state, head, str(commit or "")) if state else None
 
 
 def _merge_record_explains_the_head(member: dict, state: str) -> bool:
@@ -246,6 +254,27 @@ def cmd_epic(args, root: str, out: Emitter) -> int:
     return _link_add(args, root, out)
 
 
+def _closing_cycle(backend, composite_id: str, spec_id: str, member: dict,
+                   self_repo: str | None) -> list[str] | None:
+    """The composition cycle that listing `spec_id` in `composite_id` would close, or `None`.
+
+    Only the new edge leaves the composite, so a cycle already in the store refuses nothing it
+    does not take part in. Reads one level of local members per `read_specs` call, starting from
+    the `member` already in hand: a spec with no member costs no read."""
+    if is_remote(spec_id):
+        return None
+    edges = {composite_id: [spec_id]}
+    level = {spec_id: member}
+    while level:
+        found = composition_edges(level, self_repo)
+        edges.update(found)
+        missing = sorted({m for ids in found.values() for m in ids} - set(edges))
+        # An id the store lacks keeps an empty entry, so it is never asked for twice.
+        edges.update({m: [] for m in missing})
+        level = backend.read_specs(missing) if missing else {}
+    return find_cycle_through(edges, composite_id)
+
+
 def _link_add(args, root: str, out: Emitter) -> int:
     # The group becomes a `### N.` heading line: a break would forge the lines after it.
     bad = scalar_break(args.group or "")
@@ -280,6 +309,10 @@ def _link_add(args, root: str, out: Emitter) -> int:
                              "label": existing["label"], "changed": False},
                  f"spec {composite_id}: {existing['label']} -> spec {spec_id} (already linked)")
         return 0
+    # The next free label is read off the items, so an unread one would be given twice.
+    if composite.get("malformed"):
+        return out.emit_err(args.json, malformed_tasks_error(
+            composite, f"nothing was added to '{composite_id}'"))
     after = [a.strip() for a in (args.after or "").split(",") if a.strip()]
     known = {i["label"] for i in items}
     label = args.label or next_label(items)
@@ -291,6 +324,10 @@ def _link_add(args, root: str, out: Emitter) -> int:
         return _refuse(out, args, "sp-link-unknown-dependency",
                        f"--after names no item of spec {composite_id}: "
                        f"{', '.join(unknown)}", unknown=unknown)
+    cycle = _closing_cycle(backend, composite_id, spec_id, member, mine)
+    if cycle:
+        return _refuse(out, args, "sp-link-member-cycle",
+                       f"composition cycle {' -> '.join(cycle)}", cycle=cycle)
     title = str(member["frontmatter"].get("title") or "").strip() or f"Spec {spec_id}"
     text = insert_item(composite, render_item(label, title, spec_id, after), args.group)
     backend.write_spec(composite, text)
@@ -334,11 +371,13 @@ def _row(i: dict) -> dict:
 
 def composition_view(info: dict, derived: dict) -> dict:
     """The derived block a composite's status carries: level, progress, waves, members, the
-    held items with their reasons, and the critical path. Pure projection of `derived`."""
+    held items with their reasons, and the critical path. Pure projection of `derived`. A
+    malformed line of the composite counts in the total and is named in `malformedTasks`."""
     items = derived["items"]
     done = sum(1 for i in items if i["status"] == "done")
     blocked = [{**_row(i), "reasons": [t["reason"] or t["text"] for t in i["member"]["tasks"]
-                                       if t["blocked"]] if i["member"] else []}
+                                       if t["blocked"]] + malformed_lines(i["member"])
+                if i["member"] else []}
                for i in items if i["status"] in HELD]
     for b, i in zip(blocked, [i for i in items if i["status"] in HELD]):
         if i["status"] == "unreadable":
@@ -346,13 +385,14 @@ def composition_view(info: dict, derived: dict) -> dict:
         elif i["status"] == "unmerged":
             b["reasons"] = [f"PR #{pr_number(i['member'])} is {i['prState']}"]
         elif i["status"] == "unverified":
-            b["reasons"] = [f"PR #{pr_number(i['member'])} state could not be read"]
+            b["reasons"] = [unreadable_reason(i["member"], "branch", "merge", "pr")
+                            or f"PR #{pr_number(i['member'])} state could not be read"]
     return {"level": presentation_level(info),
-            "progress": {"done": done, "total": len(items), "blocked": len(blocked),
+            "progress": {"done": done, "total": len(items) + len(info.get("malformed") or []), "blocked": len(blocked),
                          "ready": len(derived["ready"])},
             "groups": derived["groups"], "items": [_row(i) for i in items],
             "blocked": blocked, "criticalPath": derived["criticalPath"],
-            "cycle": derived["cycle"]}
+            "cycle": derived["cycle"], **malformed_field(info)}
 
 
 def cmd_epic_status(args, root: str, out: Emitter) -> int:
@@ -381,6 +421,8 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
               + (f", {g['blocked']} blocked" if g["blocked"] else ""))
     for b in blocked:
         print(f"  [{b['status']}] {b['label']} spec {b['spec']}: {'; '.join(b['reasons'])}")
+    for line in malformed_lines(info):
+        print(f"  {line}")
     if d["cycle"]:
         print(f"  cycle: {' -> '.join(d['cycle'])}")
     elif d["criticalPath"]:
@@ -389,9 +431,10 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
 
 
 def cmd_next_epic(args, root: str, out: Emitter) -> int:
-    """`next --epic <id> [--limit N]` — the ready set: dependencies done, member approved or
+    """`next --epic <id> [--limit N] [--offset N]` — the ready set: dependencies done, member approved or
     ready, not blocked. In-flight members first, then the human's priority, then wave order."""
-    from quenching.specs.commands.next import _priority_rank   # next imports this module
+    from quenching.specs.commands.next import _priority_rank   # next and read import this module
+    from quenching.specs.commands.read import _window
     limit = getattr(args, "limit", None)
     if limit is not None and limit < 1:
         return _refuse(out, args, "sp-bad-limit", "--limit takes a positive number")
@@ -408,24 +451,29 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     ready = sorted(d["ready"] + develop, key=lambda i: (
         i["status"] != "in-progress", _priority_rank(i["member"]["frontmatter"].get("priority"))[0],
         i["group"], order[i["label"]]))
-    shown = ready[:limit] if limit else ready
+    shown, page = _window(ready, args)
     rows = [{**_row(i), "executing": i["status"] == "in-progress",
              "needsDevelop": i["status"] == "not-ready",
              "priority": i["member"]["frontmatter"].get("priority") or None} for i in shown]
-    left = [i for i in d["items"] if i["status"] != "done"]
+    unread = malformed_lines(info)
+    left = sum(1 for i in d["items"] if i["status"] != "done") + len(unread)
     obj = {"ok": True, "spec": info["id"], "level": presentation_level(info),
-           "count": len(rows), "readyTotal": len(ready),
-           "remaining": len(left), "finished": not left and bool(d["items"]),
-           "cycle": d["cycle"], "ready": rows}
+           "count": len(rows), "readyTotal": len(ready), **page,
+           "remaining": left, "finished": not left and bool(d["items"]),
+           "cycle": d["cycle"], "ready": rows, **malformed_field(info)}
     if args.json:
         print(json.dumps(obj, indent=2, ensure_ascii=False))
         return 0
-    if not rows:
-        print(f"spec {info['id']}: nothing ready — {len(left)} item(s) remaining"
+    if not ready:
+        print(f"spec {info['id']}: nothing ready — {left} item(s) remaining"
               if left else f"spec {info['id']}: every item is done")
+        for line in unread:
+            print(f"  {line}")
         return 0
     print(f"spec {info['id']}: {len(rows)} of {len(ready)} ready to run")
     for r in rows:
         print(f"  {r['label']:<5} spec {r['spec']:<8} {r['title']}"
               + ("  (in progress)" if r["executing"] else ""))
+    for line in unread:
+        print(f"  {line}")
     return 0

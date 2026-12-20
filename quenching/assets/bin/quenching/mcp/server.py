@@ -93,6 +93,8 @@ def dispatch(main, argv: list[str], stdin: str | None = None,
     The verb sees an empty stdin unless one is given, never the protocol's; its output is
     captured; a `SystemExit` becomes its exit code; the working directory is restored whatever
     the verb did with it."""
+    from quenching.specs.backends import reset_listing_cache   # local: keeps the server import light
+    reset_listing_cache()   # each verb starts without the listing the previous one left
     out, err = io.StringIO(), io.StringIO()
     held_stdin, held_cwd = sys.stdin, os.getcwd()
     sys.stdin = io.StringIO(stdin or "")
@@ -326,7 +328,8 @@ def private_stdio():
         return sys.stdin, sys.stdout
     sys.stdout.flush()
     proto_in = os.fdopen(os.dup(in_fd), "r", encoding="utf-8")
-    proto_out = os.fdopen(os.dup(out_fd), "w", encoding="utf-8")
+    # A path that is not UTF-8 reaches the answer as a lone surrogate: its `\udcXX` is valid JSON.
+    proto_out = os.fdopen(os.dup(out_fd), "w", encoding="utf-8", errors="backslashreplace")
     null = os.open(os.devnull, os.O_RDONLY)
     os.dup2(null, in_fd)
     os.close(null)

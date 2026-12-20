@@ -46,6 +46,12 @@ and a command may invoke an agent as one step.
   it, and `Skill(<name>)` restricts nothing (measured, Claude Code 2.1.294), so an agent without
   unrestricted `Bash` never holds `Skill`: it `Read`s the command body and follows it with its own
   grants. `cq components lint` reports the breach as `sk-agent-skill-widens` (spec 1365).
+- **A `cq` grant is written with the launcher's path once installed.** `cq deploy` turns
+  `Bash(cq <verb>:*)` into `Bash(.agents/quenching/bin/cq <verb>:*)` and leaves the body's `cq <verb>`
+  as shorthand. The harness matches the typed command literally, so the agent types the path its grant
+  shows. `sk-agent-grant-gap` is a warning when the grant names that path (or its `.cmd` twin) and the
+  body types bare `cq …`, for a user's agent and a shipped one alike. Another path, a `sudo` or
+  `python3` before it, or a command with no grant is an error.
 - **`model`/`effort` pins** are cache-safe here (the agent owns its context) but follow the
   same policy as everywhere: mechanical extraction may run cheap; judgment — anything that
   gates a deletion, ranks, or authors — inherits the session's.

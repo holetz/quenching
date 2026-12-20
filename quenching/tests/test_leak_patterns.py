@@ -38,6 +38,17 @@ class LeakPatternsTest(unittest.TestCase):
                     "/".join(("latest", "a.py"))):
             self.assertFalse(leak_patterns.exempt(rel), rel)
 
+    def test_scan_unmarked_honours_example_marks_on_the_value_or_the_line(self):
+        marked = ("AK" + "IA" + "IOSFODNN7EXAMPLE", "AK" + "IA" + "FAKEFAKEFAKEFAKE")
+        for value in marked:
+            self.assertEqual([], leak_patterns.scan_unmarked(f"k = '{value}'"), value)
+        self.assertEqual(["aws-access-key-id"], leak_patterns.scan_unmarked(f"example = '{AWS_KEY}'"))
+        cpf = "123" + ".456.789-09"
+        self.assertEqual(["brazilian-cpf"], leak_patterns.scan_unmarked(f"cpf = {cpf}"))
+        self.assertEqual([], leak_patterns.scan_unmarked(f"cpf = {cpf}  # leak-ok"))
+        self.assertEqual(["aws-access-key-id"],
+                         leak_patterns.scan_unmarked(f"a = '{marked[0]}'\nb = '{AWS_KEY}'"))
+
     def test_module_imports_only_re(self):
         tree = ast.parse(pathlib.Path(leak_patterns.__file__).read_text(encoding="utf-8"))
         names = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}

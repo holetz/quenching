@@ -26,6 +26,8 @@
     "quenching-specs"
   ],
   "files": {
+    ".agents/quenching/.gitignore": "source",
+
     ".agents/quenching/VERSION": "source",
 
     ".agents/quenching/agents/spec-orchestrator.md": "source",
@@ -39,8 +41,6 @@
     ".agents/quenching/agents/spec-verifier.md": "source",
 
     ".agents/quenching/assets/bin/cq": "source",
-
-    ".agents/quenching/assets/bin/quenching/app/__init__.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/access.py": "source",
 
@@ -61,6 +61,8 @@
     ".agents/quenching/assets/bin/quenching/common/git.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/gitcache.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/governance.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/identity.py": "source",
 
@@ -84,7 +86,11 @@
 
     ".agents/quenching/assets/bin/quenching/common/paths.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/prose.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/surface_version.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/text.py": "source",
 
@@ -94,7 +100,11 @@
 
     ".agents/quenching/assets/bin/quenching/common/workarea.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/workref.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/workspace.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/worktree_list.py": "source",
 
     ".agents/quenching/assets/bin/quenching/components/bench.py": "source",
 
@@ -170,6 +180,8 @@
 
     ".agents/quenching/assets/bin/quenching/deploy/cli.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/deploy/keep.py": "source",
+
     ".agents/quenching/assets/bin/quenching/deploy/mcpfiles.py": "source",
 
     ".agents/quenching/assets/bin/quenching/deploy/rules.py": "source",
@@ -208,7 +220,11 @@
 
     ".agents/quenching/assets/bin/quenching/git/conventions.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/conventions_audit.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/history.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/hooks.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/identity.py": "source",
 
@@ -246,8 +262,6 @@
 
     ".agents/quenching/assets/bin/quenching/knowledge/corpus.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/knowledge/nav.py": "source",
-
     ".agents/quenching/assets/bin/quenching/knowledge/projection.py": "source",
 
     ".agents/quenching/assets/bin/quenching/knowledge/render.py": "source",
@@ -255,8 +269,6 @@
     ".agents/quenching/assets/bin/quenching/knowledge/resource.py": "source",
 
     ".agents/quenching/assets/bin/quenching/knowledge/schema.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/knowledge/site_source.py": "source",
 
     ".agents/quenching/assets/bin/quenching/knowledge/stale.py": "source",
 
@@ -349,6 +361,8 @@
     ".agents/quenching/assets/bin/quenching/session/commands/inflow.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/commands/live.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/session/commands/memory.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/commands/read.py": "source",
 
@@ -522,6 +536,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/portal_modules.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/portal_runtime.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/portal_settings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
@@ -578,9 +594,15 @@
 
     ".agents/quenching/assets/hooks/spec-pointer.py": "source",
 
+    ".agents/quenching/assets/hooks/test-required.py": "source",
+
+    ".agents/quenching/assets/hooks/warn-deploy-health.py": "source",
+
     ".agents/quenching/assets/hooks/warn-git-add-all.py": "source",
 
     ".agents/quenching/assets/hooks/warn-hooks-inactive.py": "source",
+
+    ".agents/quenching/assets/hooks/warn-surface-version.py": "source",
 
     ".agents/quenching/assets/knowledge/assets/glossary-abbreviations.txt": "source",
 
@@ -628,8 +650,6 @@
 
     ".agents/quenching/assets/knowledge/standards/index.md": "source",
 
-    ".agents/quenching/assets/knowledge/standards/mlops/index.md": "source",
-
     ".agents/quenching/assets/knowledge/standards/naming/index.md": "source",
 
     ".agents/quenching/assets/knowledge/standards/platform/index.md": "source",
@@ -643,6 +663,24 @@
     ".agents/quenching/assets/knowledge/vision/index.md": "source",
 
     ".agents/quenching/assets/modules.json": "source",
+
+    ".agents/quenching/assets/opencode-guard/README.md": "source",
+
+    ".agents/quenching/assets/opencode-guard/package.json": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/guard.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/index.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/judge.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/probe.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/rules.ts": "source",
+
+    ".agents/quenching/assets/opencode-guard/src/shell.ts": "source",
+
+    ".agents/quenching/assets/opensource/controls.json": "source",
 
     ".agents/quenching/assets/portal/ui/deploy.css": "source",
 
@@ -729,20 +767,6 @@
     ".agents/quenching/assets/templates/standard-front.md": "source",
 
     ".agents/quenching/assets/templates/vision/area.md": "source",
-
-    ".agents/quenching/assets/zensical/README.md": "source",
-
-    ".agents/quenching/assets/zensical/azure-pipelines-docs.yml": "source",
-
-    ".agents/quenching/assets/zensical/ci-github-pages.yml": "source",
-
-    ".agents/quenching/assets/zensical/fixtures/azure-remotes.json": "source",
-
-    ".agents/quenching/assets/zensical/quenching.css": "source",
-
-    ".agents/quenching/assets/zensical/requirements.txt": "source",
-
-    ".agents/quenching/assets/zensical/zensical.toml.tmpl": "source",
 
     ".agents/quenching/bin/cq": "source",
 
@@ -884,35 +908,11 @@
 
     ".agents/skills/quenching-knowledge/references/define.md": "source",
 
-    ".agents/skills/quenching-knowledge/references/documentation-build.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/documentation-plan.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/documentation-produce.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/documentation-review.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/documentation-write.md": "source",
-
     ".agents/skills/quenching-knowledge/references/glossary-backfill.md": "source",
 
     ".agents/skills/quenching-knowledge/references/import-memory.md": "source",
 
     ".agents/skills/quenching-knowledge/references/import.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/agent-readability.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/architecture.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/craft.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/quality.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/validation.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/visual.md": "source",
-
-    ".agents/skills/quenching-knowledge/references/knowledge-documentation/zensical-capabilities.md": "source",
 
     ".agents/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md": "source",
 
@@ -1024,6 +1024,8 @@
 
     ".agents/skills/quenching-specs/references/specs-execute/step-7-report-and-hand-off.md": "source",
 
+    ".agents/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
+
     ".agents/skills/quenching-specs/references/status.md": "source",
 
     ".agents/skills/quenching-specs/references/triage.md": "source",
@@ -1038,13 +1040,7 @@
 
     ".claude/agents/quenching-spec-verifier.md": "source",
 
-    ".claude/rules/command-fork.md": "source",
-
-    ".claude/rules/import-memory-models.md": "source",
-
     ".claude/skills/.generated-files.json": "source",
-
-    ".claude/skills/commands-tighten/SKILL.md": "source",
 
     ".claude/skills/quenching-align/SKILL.md": "source",
 
@@ -1104,35 +1100,11 @@
 
     ".claude/skills/quenching-knowledge/references/define.md": "source",
 
-    ".claude/skills/quenching-knowledge/references/documentation-build.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/documentation-plan.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/documentation-produce.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/documentation-review.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/documentation-write.md": "source",
-
     ".claude/skills/quenching-knowledge/references/glossary-backfill.md": "source",
 
     ".claude/skills/quenching-knowledge/references/import-memory.md": "source",
 
     ".claude/skills/quenching-knowledge/references/import.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/agent-readability.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/architecture.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/craft.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/quality.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/validation.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/visual.md": "source",
-
-    ".claude/skills/quenching-knowledge/references/knowledge-documentation/zensical-capabilities.md": "source",
 
     ".claude/skills/quenching-knowledge/references/knowledge-import-memory/memory-routing.md": "source",
 
@@ -1244,15 +1216,17 @@
 
     ".claude/skills/quenching-specs/references/specs-execute/step-7-report-and-hand-off.md": "source",
 
+    ".claude/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
+
     ".claude/skills/quenching-specs/references/status.md": "source",
 
     ".claude/skills/quenching-specs/references/triage.md": "source",
 
-    ".claude/skills/references-tighten/SKILL.md": "source",
-
     ".claude/skills/release/SKILL.md": "source",
 
     ".claude/skills/skill-map/SKILL.md": "source",
+
+    ".claude/skills/surface-tighten/SKILL.md": "source",
 
     ".github/agents/quenching-spec-orchestrator.agent.md": "source",
 
@@ -1264,10 +1238,6 @@
 
     ".github/agents/quenching-spec-verifier.agent.md": "source",
 
-    ".github/instructions/command-fork.instructions.md": "source",
-
-    ".github/instructions/import-memory-models.instructions.md": "source",
-
     ".github/workflows/copilot-setup-steps.yml": "source",
 
     ".opencode/agents/quenching-spec-orchestrator.md": "source",
@@ -1278,7 +1248,23 @@
 
     ".opencode/agents/quenching-spec-scout.md": "source",
 
-    ".opencode/agents/quenching-spec-verifier.md": "source"
+    ".opencode/agents/quenching-spec-verifier.md": "source",
+
+    ".opencode/plugins/quenching-guard/README.md": "source",
+
+    ".opencode/plugins/quenching-guard/package.json": "source",
+
+    ".opencode/plugins/quenching-guard/src/guard.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/index.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/judge.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/probe.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/rules.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/shell.ts": "source"
   },
   "bootstrap": [
     ".quenching/bootstrap/bootstrap.cmd",
@@ -1310,6 +1296,8 @@
       "guard-edits",
       "adopt-worktree",
       "warn-hooks-inactive",
+      "warn-surface-version",
+      "warn-deploy-health",
       "spec-pointer",
       "report-check",
       "warn-git-add-all",
@@ -1333,10 +1321,7 @@
   "opencodeConfig": {
     "subagentDepth": null,
     "denyTools": [],
-    "externalDirectory": [
-      "~/Projetos/quenching-slot-*",
-      "~/Projetos/quenching.*"
-    ],
+    "externalDirectory": [],
     "bash": [
       ".agents/quenching/bin/cq",
       ".agents/quenching/bin/cq *",

@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The local spec portal (cq specs serve) reads only the specs store open_backend reads, exposes a fixed set of GET and POST routes plus, under --chat, a read-only claude -p chat polled by job, keeps its loopback, token, Host/Origin and CSP guarantees, builds every node with textContent, carries the design system's tokens verbatim in a delimited block pinned by test, reuses cockpit UX patterns but never its code, shows the spec-runner's run record on the card, and redeploys the surface with every change
 resource: quenching/assets/bin/quenching/specs/portal.py, quenching/assets/bin/quenching/specs/chat.py, quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/session/portal.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-11-03
+timestamp: 2026-12-18
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160 and 744; owner decisions B-O1 to B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578 and 2613; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -33,8 +33,9 @@ The one exception is the live Claude Code sessions, and only when the portal was
 live session's transcript, through `quenching.session.live.read_live`, keeping only the sessions
 whose `cwd` lies inside a worktree of this repository (`quenching.session.worktrees.list_worktrees`).
 It never opens a `*.key` file and never returns `messagingSocketPath`, a `pid`, a `tool_result` or
-a raw tool `input`. Without the flag, nothing under `~/.claude` is read and the session code is
-not even imported. `specs/portal.py` never imports `quenching.session`: the reader is lent to it.
+a raw tool `input`. Without the flag, nothing under `~/.claude` is read and the reader is not
+lent; the session code is loaded with the rest at start (§A deploy under an open portal), and
+loading reads nothing. `specs/portal.py` never imports `quenching.session`: the reader is lent to it.
 `cq` declares the loan in its `LOANS` table (`specs` borrows `specs.portal.sessions` from
 `quenching.session.portal`) and registers it at dispatch, through `quenching.common.lent.lend`,
 only when the module carrying the session package is enabled; the portal calls
@@ -70,7 +71,18 @@ Recent use lives beside it, in `~/.config/quenching/recent.json` (`{"schemaVersi
 [{"name", "at"}]}`, newest first, at most 20, replaced atomically). `cq portal recent [--touch <name>]
 [--json]` prints the registered names by recent use or marks one as used, refusing an unregistered name
 (`portal-project-not-found`); an absent or unreadable file is an empty list and a name no longer
-registered is dropped on read. The tray reads both files directly, with no token.
+registered is dropped on read.
+
+## The one interface
+
+`cq portal serve`, opened in the browser (`--open`, or the printed URL), is the only interface of
+configuration and board: the board, the ranking, Decidir, epics, Gantt and sessions live in the page,
+and the **Configuração** page (`#/settings`, §The new interface) edits every key of the registry
+through `POST /api/settings`, which runs `cq config set|unset` in process with a preview and a
+confirmation. No other editor exists, and `cq config set` stays the only writer behind it. The
+portal runs on demand from the CLI; nothing starts it by itself, and no daemon or service keeps it
+alive. `projects.json` and `recent.json` serve only the project selector of this portal: they name
+which repositories the page lists and in what order, and never carry configuration.
 
 ## Central server
 
@@ -86,8 +98,14 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   by `list_worktrees`, never through `git`. Registry entries that resolve to the same git common dir
   collapse into the first (a registered worktree is its repository's worktree, not a project), and
   each worktree carries `slot` (its folder is named `<repo>-slot-<n>`) and `locked` (git's `locked`
-  file exists for it), read as files. It also carries `compatible`, `installedVersion` and
-  `version` (§The version block);
+  file exists for it), read as files. It also carries `missing` (below), and `compatible`,
+  `installedVersion` and `version` (§The version block);
+- a project is `missing` when its registered path holds no `.git`: the folder was deleted, unmounted,
+  or recreated empty. Every verb resolves its repository by climbing, so it would read and write the
+  folder above. Every `/p/<name>/api/` route, reads included, is therefore refused before the version
+  block with `410 portal-project-missing`, naming the path and `cq portal remove`; the project is not
+  warmed and emits no `change`. The check is one file test per request, so a folder put back is
+  served again with no restart;
 - `GET /api/projects` also returns `recent`, the served names by recent use. `POST /api/recent
   {project}` marks one as used (an unknown name is a 404 `portal-unknown-project`) and `POST
   /api/projects {path}` registers the repository holding a folder (`registry.add`; a non-repository is
@@ -105,7 +123,11 @@ single token, host and port. `quenching/portal/serve.py`'s `Central.handle` chec
   with `{projects: {<name>: <signature>}}`, then `event: change` with `{project, signature}` each
   time a project's ref signature (`Portal.change_token`, no network) moves, and a `: keepalive`
   comment every 15 s; a project whose backend keeps no signature never emits `change`. It is the
-  push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`;
+  push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`. The
+  handler waits between two ticks on the socket itself, so a stream the client closed gives its thread
+  back at once, not at the next `keepalive`. A
+  signature that moved also expires the index the `Portal` holds, so the read a `change` provokes is
+  never the older one;
 - a `POST` under `/p/<name>/api/` to a project whose installed major differs from the app's is
   refused before the project's `Portal` sees it (§The version block);
 - `/p/<name>/api/<route>` (token required) strips the prefix and hands the request, query string
@@ -126,7 +148,10 @@ replaced atomically) once bound: `schemaVersion`, `pid`, `host`, `port`, `token`
 `startedAt`, `version`; it removes it on exit only when the `pid` is its own. `read_discovery` returns
 it only when a TCP connect to `host:port` succeeds (never a signal to the `pid`, which is destructive
 on Windows), and `cq portal info [--json]` prints it, refusing `portal-not-running` (exit 2) otherwise.
-The desktop shell and `cq app open` read this file.
+
+A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
+`host`, `port`, the reason and the way out, under `cq portal serve`, `cq specs serve` and
+`cq specs sync serve` (`specs/portal.py`'s `bind_refusal`). No discovery file is written.
 
 ## Routes
 
@@ -138,28 +163,82 @@ terminal's, and `/api/deploy`, delegating to `cq deploy`'s own `main` (§The dep
 
 The read payloads the page consumes are fixed field by field:
 
-- `GET /api/specs` answers `{ok, fetchedAt, ttlSeconds, count, specs[], stages[]}`. A spec row
-  carries `id, title, phase, stage, date, summary, priority, rank, complexity, progress{checked,
-  blocked, total}, subject, tags, assignee, run`; nothing else reaches the page.
+- `GET /api/specs` answers `{ok, fetchedAt, ttlSeconds, count, specs[], stages[], columns[],
+  board}`. A spec row carries `id, title, phase, stage, date, summary, priority, rank, complexity,
+  progress{checked, blocked, total}, subject, tags, assignee, run, column, needsYou`, and a
+  `concluido` row also `delivery`, `releaseVersion` and `concludedOn`; nothing else reaches the
+  page. `column` and `needsYou` are the board's projection (§The board, spec 2613); `stage` stays
+  the derived stage, which the pills and the Gantt still read. `board` is `{day, concludedSince,
+  concludedRecent, recentDays, leadTimeP85}`, computed once per snapshot by `forecast.py`'s own
+  `departures` and `production`; `leadTimeP85` is a number of days or the literal
+  `insufficient-history`, never a number drawn below the floor. Without `contract`
+  the answer also carries `signature`, the refs' signature of the index it was read from (null when
+  the backend keeps none), which the page compares with the one in `hello`.
 - `GET /api/specs/<id>` answers `{spec, sections, tasks, records, timeline, ready, executeCommand}`.
-  `sections` are `{heading, state, body}` with `state` in `present|absent`; `tasks` carry
+  `sections` are `{heading, state, body, version}` with `state` in `filled|empty|absent`; `tasks` carry
   `checked, blocked, reason, verify, commit`; `ready` is `{ok, missing[]}`.
+- **The section version.** `version` is a digest of one section's text as it is stored: without the
+  blank lines around it, with the first line's indentation and with its paths normalized as the store
+  writes them (`absent` for a section that does not exist). The rule is one function, `section_text`
+  (`parse/text.py`), which every section write of the CLI, the MCP server and the portal uses too, so
+  a change of indentation alone is written. Every text print of a section uses it as well, so what
+  `cq specs section` prints can be written back and the section's text stays the same. The
+  first line's indentation goes only where that line is grammar: a `### ` heading or a task line in
+  `## Tasks`, the `### N.` of a block in `## Handoff`. Any other first line stays as written. `POST /api/section`
+  takes it back as `version` and refuses `409 sp-section-changed`, writing nothing, when the stored section is another; the refusal carries `section`, `current` (the stored
+  text) and its `version`. The check runs on the read the write itself splices into, so the store's
+  compare-and-swap covers a change made after it. Another section's change never refuses, and a text
+  equal to the stored one passes and is not written: the answer says `action: "unchanged"` and no byte
+  of the spec moves. The answers of `/api/section` and `/api/discovery` carry `section`, `body` (the text left),
+  `previous` and `version`, so one page's successive writes follow one another. A body with no
+  `version` is written unchecked; one that is not a string, or beside a comma-separated `heading`, is
+  `400 sp-portal-bad-input`. `cq specs section --write` takes no version.
+- **The order saved.** `POST /api/reorder` takes `order`, the id list that becomes levels 1..N, and
+  `levels`, for each id of `order` what the page read as its priority: the level, else the criticality,
+  else an empty string. When one of them is another now, or a spec of the list was archived, it refuses
+  `409 sp-reorder-changed` and writes none of the levels. The refusal carries `changed` (`{id, read, current, archived}`)
+  and `current`, the open specs in the stored order (`{id, title, level}`). The check and the write run
+  under the project's lock, on refs read again at that moment. When another process writes one of the
+  documents in between, the git store refuses the whole batch and the server reads and checks again, up to
+  three times, so only a changed priority refuses. A change of a section, or of a spec outside `order`,
+  never does, and an order already stored passes with `written: 0`. A good answer carries the `levels` it
+  left. A body without `levels` comes from a page opened before the update: `409
+  sp-reorder-levels-missing`, in Portuguese because that page shows it as it comes, and nothing is
+  written. A store without a batch write (GitHub, Azure Boards) answers reads from a listing in memory,
+  so each save reads that listing once more (`relist`) and checks it before the first write. What changes
+  after that, during the write, stops it there with the store's own refusal: the earlier levels stay
+  written, the answer says how many (`written`, `pending`, `levels`), the page shows both numbers, and
+  saving again writes the rest.
+- **The approval.** `POST /api/approve` takes `spec`, `title` and `versions`, the version of each section
+  with text that the page showed. When the title or one of those sections is another now, or a section
+  the page did not show has text, it refuses `409 sp-approve-changed` and stamps nothing. The refusal
+  carries `title` and `changed` (`{section, current, version}`, both empty when the section lost its
+  text). What the page does not show (a priority, the card, another record, a section created empty)
+  never refuses. The check and the `ready` gate run on the read the stamp is written over, after the same
+  fresh read as the order's: refs read again, or the listing read once more (`relist`). When another
+  process writes the document in between, the git store refuses and the server reads and checks again, up
+  to three times; GitHub and Azure Boards answer with the store's own refusal, and nothing is stamped. A
+  body without `versions` comes from a page opened before the update: `409 sp-approve-versions-missing`,
+  in Portuguese like the order's. `cq specs record` takes no version.
 - `GET /api/epics` answers `{supported, epics[]}`. The route keeps its historical name; a row is
   one composite — any spec whose `## Tasks` names a member — and carries `id, title, level, items[],
   groups[], cycle, criticalPath, children[], done, total`; an item carries `{label, title, spec,
   after, group, groupTitle, waitingOn, status}`. `level` is the derived `story|feature|epic`.
   Dependencies and the critical path are the server's `derive_epic`, never the page's.
-- `GET /api/human` answers `{fetchedAt, count, epicMembers[], blocked[], awaitingApproval[]}`.
+- `GET /api/human` answers `{fetchedAt, count, epicMembers[], blocked[], awaitingApproval[],
+  awaitingMerge[]}`; `awaitingMerge` is an open spec carrying a `pr` record or `reviewed`, and
+  `count` covers all four queues. The queues and a spec row's `needsYou` come from ONE function
+  (`_queues`), so the Decidir view and the board's counter never disagree on a card.
   The rows carry ids and reasons, not dates; the page reads age from the matching spec row.
   It walks only the `plans` phase, so an archived spec is never in `blocked[]`: a blocked card
   carries its written reason only while the spec is open, and falls back to `(sem motivo escrito)`
   once it is archived. That is a limit of the payload, not a rendering bug.
-- `GET /api/config` answers `{writable, readOnlyReason, ttlSeconds, stages[], headings[],
-  sessions, chat, chatBudgetUsd}`.
+- `GET /api/config` answers `{writable, readOnlyReason, ttlSeconds, stages[], columns[], headings[],
+  sessions, chat, chatBudgetUsd}`; `columns` is `["backlog", "andamento", "concluido"]`.
 
 - `GET /api/settings[?category=<id>&key=<prefix>]` answers the payload of `cq config schema --values` (`categories[]`, `keys[]` with their pt-BR copy, `values{key: {value, source, path}}`, `layerPaths`), built by the same `config.schema_payload`; an unknown category is a 404 `cq-config-category-unknown`, and a `key` prefix matching nothing is a 404 `cq-config-key-unknown`. It is read-only: the Configuração page (`ui/settings.js`, its own script and `settings.css`, called by `ui.js` for the `#/settings` route) has no POST route behind it, and writing configuration stays in `cq config set`.
 - `GET /api/modules` answers `{ok, target, source, version, installedVersion, compatible, deployed, modules[], installed[], command}`: the registry's owning modules (`name`, `short`, `installed`, `core`, `packages`, `skills`), the version the target's deploy manifest records against the source's, `compatible` (`null` with no manifest, else whether the two major parts match, decision D14 of epic 732), and the `cq deploy` command a human runs from a terminal. `GET /api/deploy-plan[?modules=<name,name>]` answers the payload of `cq deploy --json` (`changes`, `conflicts`, `warnings`, `written: false`), built by `deploy.cli.deploy_plan` over the target for the chosen registry names (absent: what the manifest recorded; an unknown name is `400 sp-deploy-bad-modules`), plus `planId` and `versionJump` (§The deploy route). The Módulos page (`ui/deploy.js`, called by `ui.js` for `#/modules`) writes through `POST /api/deploy`; a project whose `compatible` is `false` is marked in the switcher and on every page, with the way to update it there.
-- `GET /api/docs` answers `{ok, target, links[], site, commands[]}`: the navigation links (`id`, `label`, `path`, `exists`, and `url` when the link is absent — the manual `quenching/README.md`, `docs/index.md` and `docs/standards/workflows/plugin-configuration.md`; each link resolves through an ordered list of candidate paths, so the configuration standard is also found at its deployed copy `.agents/quenching/references/specs-align/plugin-configuration.md`, and a link with no candidate on disk and a published copy carries that page as an `https` `url`, which the tab shows as "versão publicada" — the deploy ships neither the manual nor `docs/`, so an installed target never reads those two as plain "ausente"), the `site_url` the target's `zensical.toml` declares when it is `http(s)` (else `null`), and the command catalog read from the installed skills' `SKILL.md` frontmatter under `.claude/skills` and `.agents/skills` (`name`, `flows` parsed from a `Run one X flow: a, b.` description, `description`). Read-only and built by `specs/portal_docs.py`: no file's content is served and no POST route exists; the Guia page (`ui/guide.js`) shows the catalog, and the paths and the declared site link, only.
+- `GET /api/docs` answers `{ok, target, links[], commands[]}`: the navigation links (`id`, `label`, `path`, `exists`, and `url` when the link is absent — the manual `quenching/README.md`, `docs/index.md` and `docs/standards/workflows/plugin-configuration.md`; each link resolves through an ordered list of candidate paths, so the configuration standard is also found at its deployed copy `.agents/quenching/references/specs-align/plugin-configuration.md`, and a link with no candidate on disk and a published copy carries that page as an `https` `url`, which the tab shows as "versão publicada" — the deploy ships neither the manual nor `docs/`, so an installed target never reads those two as plain "ausente"), and the command catalog read from the installed skills' `SKILL.md` frontmatter under `.claude/skills` and `.agents/skills` (`name`, `flows` parsed from a `Run one X flow: a, b.` description, `description`). Read-only and built by `specs/portal_docs.py`: no file's content is served and no POST route exists; the Guia page (`ui/guide.js`) shows the catalog, and the paths only.
 - `GET /api/schedule` answers `{ok, fetchedAt, cycle, nodes, criticalPath}` as `cq specs schedule`
   derives it over the snapshot, each node carrying the portal's `stage`; the Gantt page (`#/gantt`)
   only draws it, as SVG built with `createElementNS`, and recomputes no date. It is read-only:
@@ -196,14 +275,23 @@ The read payloads the page consumes are fixed field by field:
 - A POST request writes to the store through the CLI's own verb. On the git backend a write lands in the clone's local pending commit and reaches the remote only at the next sync point; a capture is a local write too, so every route, `/api/capture` included, stays local until a code push, a PR, `cq specs push` or `POST /api/push`. `cmd_serve` starts with `GIT_TERMINAL_PROMPT=0`, so a push without usable credentials fails with an error instead of blocking the server on a prompt. Every write route goes through the backend's write path, and with a card provider configured (`card: {provider: github}`) that path reaches `gh`: it creates the card on capture (`cmd_new` → `resolve_card_client`) and, through `_card_transitions` in the git backend at the sync, updates it when the `lifecycle_key` changed between the remote tip and the pushed commit (title, board state, phase, labels or tags). Which routes trigger it follows from that mechanism, not from a list. This describes what exists; it grants nothing new.
 - The portal's reads see the clone's pending writes: the backend's one-second tip memo holds the pending ref beside the remote tip, so a write made by another process of the clone is read once that memo and the portal's own snapshot TTL expire.
 - `GET /api/specs` rows carry `run`: the spec's `run` record (`state`, `verifier`, `date`), rebuilt field by field, or null. The `quenching:spec-runner` writes it through `cq specs record` at the end of its step (spec 1774, decision A: the orchestrator holds no write grant); `NOTE` and `TOKENS` never reach the store or the page. The card shows it as a chip and the drawer's records timeline lists it. It is a read of the same store: no route, no process.
+- A `/api/` call to a portal whose project is gone is `410 sp-portal-root-missing`, reads included:
+  this is what `cq specs serve` answers when the folder disappears, or is recreated empty, while it
+  runs. `Portal` records at start the nearest folder at or above the root holding `.git` or a
+  configuration file, and refuses while that marker is absent (a repository needs its `.git` back). A
+  root nothing marked at start is served while the folder exists, so `.git` is never required of it.
 - Static assets are read-only: any non-GET/HEAD method on them is a 405.
 - `GET /api/sessions` returns `generatedAt`, `windowMinutes` and, per session, exactly
   `sessionId`, `cwd`, `worktree` (`{path, branch, main}` or null), `state`, `status`,
   `statusSince`, `lastEvent`, `pendingQuestion` (the question texts of an unanswered
   `AskUserQuestion`, or `plan` for `ExitPlanMode`), `subagents[{agentType, start, end, active}]`
-  and `activity` (60 per-minute counts). Every row is rebuilt field by field, so a field Claude
-  Code adds tomorrow never reaches the page. It starts no process: the liveness check is a
-  signal 0, and worktrees are read from the git directory, not through `git`.
+  and `activity` (60 per-minute counts). A session with a pending question in a repository
+  other than the portal's, found in one of these folders, stays in the list with `pendingQuestion`
+  null and `questionOmitted: true`, which the Sessões view says in words; no other row carries the
+  field. Every row is rebuilt field by field, so a field Claude Code adds tomorrow never reaches the
+  page. It starts no process: the liveness check is a signal 0, and worktrees are read from the git
+  directory, not through `git`. A path that is not UTF-8 is answered with its bytes as `\udcXX`
+  escapes, and never as an error.
 
 ## The deploy route
 
@@ -229,6 +317,31 @@ project's root, and only the plan the human saw:
 - It keeps every POST gate (token, `Origin`, `application/json`, `MAX_BODY`) and `writes_enabled`,
   so `--read-only` refuses it with `403 sp-read-only`. It never commits or pushes what the deploy
   wrote.
+
+## A deploy under an open portal
+
+A `cq deploy`, or a `git pull` in the checkout the server runs from, rewrites the code a running
+portal loaded. Both servers behave the same (`specs/portal_runtime.py`), and neither restarts itself:
+
+- **Everything is loaded at start.** `pin` imports every module a route may ask for later, so no
+  request mixes two versions and no write stops halfway on an import. A lazy import a route reaches
+  belongs to a package in `PACKAGES`.
+- **The change is seen by metadata.** `changed` compares the date and size of the loaded files, never
+  their content, at most once a second, and stops looking after the first difference. A deploy that
+  changes no code gives no notice.
+- **Every API answer says so**, in the header `X-Quenching-Restart` with the command to run, and the
+  central stream sends `event: restart` with `{command}` once. Status and body stay as they were, and
+  without a deploy there is no header. The page shows a banner and redraws nothing.
+- **What reads the surface from disk is refused** with `409 sp-portal-restart`, carrying `restart`:
+  `/api/modules`, `/api/deploy-plan` and `/api/deploy`. The deploy is checked again after its tree is
+  built and before the first byte (`main(before_write=)`), so it writes whole or not at all.
+- **Every other route keeps working**, spec writes included, with the code in memory: a text being
+  edited can still be saved before the restart.
+
+No route drops the connection on an exception: `respond`, which both servers use, answers
+`500 sp-portal-failed` with its name, or `409 sp-portal-restart` when the code moved or an import
+failed, and prints the traceback to stderr. A `Content-Length` that is not a size is
+`400 sp-portal-bad-length`.
 
 ## The version block
 
@@ -272,7 +385,7 @@ Kept as `portal.py` documents them in its docstring:
   accepted in a URL (`?token=` is refused). The URL the portal prints and `--open` hands to the
   browser holds only a random one-use nonce: `GET /?nonce=` trades it once for the cookie with a
   200 that sets it and carries a minimal page with `<meta http-equiv="refresh" content="0; url=/">`
-  (with `?p=` when the app asked for a project), never a 303: the WebKitGTK of the desktop app drops
+  (with `?p=` when a project was asked for), never a 303: some webviews drop
   the `Strict` cookie on the request that follows a redirect. A used or wrong nonce is a 401. The token never reaches the argv, the history
   or any script of `ui/`.
 - `Host` must name the bound loopback address; `Origin`, when sent, must be this server, and
@@ -306,7 +419,7 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 
 ## The new interface
 
-The interface of the desktop app (epic 732, member M5) is served by the same server under `/ui/`
+The interface of the portal (epic 732, member M5) is served by the same server under `/ui/`
 (`assets/portal/ui/`: `index.html`, `ui.css`, `icons.js`, `vlist.js`, `markdown.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`). It is the only interface: `/`, `/index.html`, `/ui` and `/ui/` all
 answer with `ui/index.html` (the page itself needs the cookie; the nonce redirect keeps `?p=<project>`), and the old page (`app.js`, `app.css`, `index.html` and the settings, modules and docs tabs of the portal root) was retired in epic 732, member M12. Its security and token-parity tests live in `test_portal_ui_next.py`. It needs no server code: `_static` serves any file under the
 assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
@@ -333,9 +446,7 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   Choosing a project calls `window.QUI.switchProject`, which `ui.js` exposes and which changes the open
   project in place and announces `quenching:project`; the switcher then sends `POST /api/recent`. It
   is the second file of `ui/` that sends a POST, and only to `recent` and `projects`. The default
-  project is `?p=`, else the latest used, else the first. The tray's **Projetos recentes** submenu
-  (`recents.rs`, rebuilt only when the list changes) shows the window and runs `window.QUI.switchProject`
-  in the page.
+  project is `?p=`, else the latest used, else the first.
 - **Configuração page.** `ui/settings.js` (and `ui/settings.css`) registers `settings`
   (`#/settings`): the keys of `GET /api/settings` by category with their effective value and source,
   and, for an editable key, a layer (`project`, or `local` when the key's scope allows it), the
@@ -344,12 +455,30 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   (§The settings route). A refusal is shown with its message and remedy.
 - **Write pages (M7).** `ui/write.js` registers `capture` (`#/capture`: title, problem and size →
   `POST /api/capture`), `reorder` (`#/reorder`: the ranking with up/down buttons, "Salvar ordem" sends
-  the whole id list to `POST /api/reorder`) and `push` (`#/push`: the pending writes of `GET /api/specs`
-  and "Enviar" → `POST /api/push`, never with `drop`, so a stale write is shown as a refusal). Each page
+  the whole id list and the priorities read to `POST /api/reorder`; refused, the moved order stays in the
+  list, and below it the page shows what changed, the stored order and two buttons, one that writes the
+  person's order over it and one that takes the stored order) and `push` (`#/push`: the pending writes of `GET /api/specs`
+  and "Enviar" → `POST /api/push`, never with `drop`, so a stale write is shown as a refusal). An accepted
+  `push` or `capture` that answers `cardFailures` says the spec was stored and its card was not updated,
+  with each `message` as text; that warning survives the redraw the write causes, until the person closes
+  it or writes again on that page. Each page
   reads `GET /api/config` and, when `writable` is false, shows `readOnlyReason` and disables its buttons.
 - **Detail actions (M7).** `ui/detail.js` registers `detailActions(spec, {h, api, base})`, which `ui.js`
   calls at the end of the detail and appends: a section write (`POST /api/section`), a discovery
   (`POST /api/discovery`) and, for a `captured` or `ready` spec, "Aprovar" (`POST /api/approve`). The
+  field opens with the stored text of the chosen section, empty when the section does not exist, and
+  changes with the choice. Unsaved text is kept per section until the page is left: the section list
+  marks it "(não gravado)", and it holds the automatic redraw even when its section is not the one
+  in the field. A form that replaces stored text always shows that text first. The
+  section goes with the version the page read (§Routes, the section version). On `sp-section-changed`
+  the typed text stays, the stored one is shown below it, and only the button "Gravar no lugar do
+  atual" writes over it: "Gravar seção" keeps sending the version first read, so a repeated click is
+  refused again. A discovery moves the page's version only when its `previous` is the one held and its
+  `body` continues the text held, and then its line enters the field or the draft too, so saving
+  Discoveries afterwards keeps it. "Aprovar" sends what the page showed (§Routes, the approval). On
+  `sp-approve-changed` the page shows the current text of what changed and, below it, the button "Aprovar
+  o texto atual"; "Aprovar" keeps sending what was first shown, so a repeated click is refused again.
+  Typed text stays in the field, and approving the current text does not let a draft be written over it. The
   script never says who approved: the server checks the `ready` gate (`sp-portal-not-ready` lists what is
   missing) and stamps `by=human`.
 - **Sessões and Chat (M7).** `ui/sessions.js` registers `sessions` (`#/sessions`, `GET /api/sessions`)
@@ -381,7 +510,33 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   viewport.
 - **Live.** It subscribes to the central `GET /api/events` (the root one, not a project's prefix); a
   `change` of the open project rereads the lists, `hello` marks the
-  connection live, an error marks it offline and falls back to a 30 s reread.
+  connection live, an error marks it offline and falls back to a 30 s reread. The next `hello`
+  stops that timer and rereads once, for what changed while the stream was down. Any other `hello`
+  rereads only when its signature for the open project is not the `signature` of the page's own read:
+  a change between that read and the stream's start sends no event.
+- **Only a visible tab holds the stream.** A browser opens six HTTP/1.1 connections per server for all
+  its tabs and every project together, and each stream holds one. A tab that becomes hidden closes its stream and its 30 s
+  timer, and one opened in the background connects when it is first seen. Back in front, the tab opens
+  one stream and, on its `hello` or its error (`cq specs serve` has no `/api/events`), rereads once. It
+  redraws only when the signature moved, when there is none to compare, in `#/sessions`, or over an
+  error; otherwise the screen stays as it was. An automatic redraw gives each list its scroll back. The
+  chat does not use the stream: its short polls go on in a hidden tab. The limit left is six visible windows
+  of the same browser: the sixth loads and its requests wait until one of them is hidden or closed.
+- **An automatic redraw never discards an edit.** The data is reread, but the page waits while a field
+  of `main` has the focus or a value other than the one it was drawn with, or while an element
+  carries `data-unsaved` (an edit that is not a field, such as the moved rows of `#/reorder`) or
+  `data-keep` (what a redraw would erase and leaving may drop: a refused approval, the chat's answer,
+  the deploy plan on display, an approval or a push with no answer yet). The
+  page says it is paused and checks again every 5 s. A page that keeps a field filled after saving
+  sets its `data-saved` to the value sent, and clears a field only if it still holds that value:
+  what was typed while the request ran is a new draft. When two draws overlap, only the latest
+  enters the page.
+- **Leaving asks before it discards a draft.** With unsaved text, another screen and another project
+  ask through `confirm`, and reload and close through `beforeunload`, in the browser's own words.
+  Staying keeps the screen, the text and the address. A draft is a text field whose value is not the
+  clean one above, or an element with `data-unsaved`; a field only focused, a choice in a list, a
+  checkbox and a search ask nothing. A page that keeps sent text on the screen sets its `data-sent`
+  to it, which silences the question without releasing the automatic redraw. No draft is stored.
 - **Side menu.** Three sections, each a `role="group"` named by its title (Specs: Quadro, Ranking, Decidir with its counter, Épicos, Gantt; Ações: Capturar, Reordenar, Enviar; Agentes: Sessões, Chat), and a footer fixed outside the scrolling area (Módulos, Configuração, Guia and the "ao vivo" indicator). Every item has one icon of the design-system set (`icons.js`, same paths as `ICONS` in `design-system/build.py`, drawn by `createElementNS`) and a label that is always visible. The current item is in ink, not accent: heat is only the Decidir counter when it is above zero. The counter is the server's `human.count`.
 - **Same rules as before.** Nodes are built with `createElement`/`createElementNS`; an inline style
   is set through CSSOM (`el.style`), never as an attribute, because the CSP forbids it; `ui.css`
@@ -422,14 +577,30 @@ page; the decision queue carries a badge and never replaces it. Theme is `auto|l
 density is `comfortable|compact`, both stored under `q2.*` and both left usable when storage is
 unavailable. The icon surface is CSS shapes and inline SVG of the brand, not a library.
 
-The board groups by stage, subject, priority, assignee, complexity or type; priority group names
-are the four bands the data actually carries (`P1 · crítica` to `P4 · baixa`, from `criticality`,
-falling back to a 1–4 level), and unknown complexity is “sem complexidade”. It sorts by rank,
-date, title or progress, filters by facets, hides empty columns, collapses a column with
-`aria-expanded` and saves at most twelve views locally. Board state lives in the URL
-(`group`, `sort`, `q`, repeated `f=key:value`) and is restored on load; a saved view is local
-preference, never store data. Cards never drag between stages: the stage is derived, so reorder
-is the ranking view's job, with buttons as the keyboard alternative and one commit per reorder.
+### The board
+
+The board is **continuous flow** (spec 2613): three columns, always drawn, and no lane per stage —
+when agents build, a spec crosses the middle in about a day, and what waits is the human.
+
+- **Backlog** — every open spec not being built: captured, in development, ready and approved,
+  in the Ranking's order. **Em andamento** — only what is being built: derived `executing`, or an
+  open spec with a `pr` record or `reviewed` waiting for its merge. **Concluído** — archived
+  `done`, newest first, the last 30 days by default with a "ver todas" toggle; an abandoned spec is
+  not on the board.
+- **Every card carries its stage as a badge** (capturada, em desenvolvimento, pronta, aprovada, em
+  execução, aguardando conclusão, PR aberto, bloqueada), and a Concluído card its delivery
+  (`delivery`): "em develop" before the promote stamps `released`, "em produção" after it, "release
+  X.Y.Z" once `/release` wrote `released.version`.
+- **"Precisa de você" is a badge, never a column**: a card with `needsYou` (a pending approval, a
+  blocked task, an open member of a "decidir com o humano" epic, a PR waiting for its merge). The
+  header counts them and the counter is the one-click filter (`aria-pressed`); it carries no WIP
+  limit and turns no colour. Beside it, the specs concluded in the last 7 days and the lead time
+  p85 to production, or "histórico insuficiente".
+- **Cards never drag between columns**: the column is derived, so reorder is the ranking view's
+  job, with buttons as the keyboard alternative and one commit per reorder.
+
+The six groupings, the facets and the twelve saved views that spec 2130 documented here were never
+built in `ui.js`; this section replaces them rather than describing a board the page does not draw.
 
 The detail is one builder used by both the drawer (`<dialog>`, focus returned to the opener) and
 the full page. It shows the nine definition sections in order, the markdown subset below, a

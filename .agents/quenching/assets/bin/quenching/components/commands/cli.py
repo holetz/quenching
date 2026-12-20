@@ -153,13 +153,12 @@ def collect_skill_use(root: str) -> tuple[dict, dict]:
     from quenching.session.commands.cache import _inside, _sessions, _tables, opencode_db
     from quenching.session.opencode_transcript import _lines, _parts
     from quenching.session.parse import read_lines, read_session
-    from quenching.session.transcript import resolve_project_dir
+    from quenching.session.transcript import own_sessions, resolve_project_dirs
 
     cwd = Path(root).resolve()
     skills: dict = {}
     sessions = {"claude": 0, "opencode": 0}
-    project, _ = resolve_project_dir(cwd)
-    for path in sorted(project.glob("*.jsonl")) if project else []:
+    for path in sorted(own_sessions(resolve_project_dirs(cwd)[0], cwd)):
         try:
             merge_skill_use(skills, read_session(path)["skills"])
             sessions["claude"] += 1

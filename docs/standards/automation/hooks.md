@@ -4,10 +4,10 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-04
+timestamp: 2026-12-17
 audience: both
 authority: current
-source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); lineage in ADR 0004
+source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -66,6 +66,36 @@ deterministic 95% may share a matcher with a `prompt` rung for the judgment tail
   the repos that never installed it. Lead with the guard, and keep the checker's own exit code:
   `test -f "<path>" || exit 0; python3 "<path>"`. A missing handler must be a **no-op**, never a
   finding about the handler.
+- **The wired path starts at `$CLAUDE_PROJECT_DIR`, in both halves of the guard and inside double
+  quotes.** A hook runs in the session's current directory: from a subfolder a `./` path makes the
+  guard skip the check in silence, and without the guard it exits 2 and blocks the tool on
+  `PreToolUse`. The proof of a wiring runs the wired command from the root **and** from a subfolder;
+  running the script alone does not exercise the path. `quenching/tests/test_hook_mold.py` holds the
+  shipped mold to this rule.
+
+## When a prohibition becomes a mechanism
+
+A rule leaves the prose for code when code can decide it with no exception and no judgement. The
+preferred form is the first that fits:
+
+1. **A refusal inside `cq`.** It reaches every client.
+2. **A lint error in the repository gate.** It reaches every client, after the edit.
+3. **A hook.** It stops the act at once, only in the clients that run it, and it fails open.
+
+**The prose leaves only when every supported client is covered**: Claude Code, OpenCode and Copilot.
+A hook alone does not cover them while Copilot has no live proof, and a hook with a known open
+failure covers none. In both cases one mention stays, in the step where the act happens.
+
+**A mechanism covers the moment it reads.** A hook or a lint over a source file stops the edit, not
+the choice a model makes while running that file, so a line addressed to the running model stays.
+
+**The refusal teaches the right path.** Its message says what to do instead and why, in one
+sentence: the reader no longer has the prose.
+
+| Rule | Mechanism |
+| --- | --- |
+| no `context: fork` in a command with a human gate | `sk-fork-gate` (lint error) and `guard-edits` |
+| no `haiku` pin in the import-memory sources | `sk-import-memory-model` (lint error) and `guard-edits` |
 
 ## A stable prompt prefix
 
@@ -119,6 +149,31 @@ Comment lines and everything past the scissors line are not the message, so the 
 `cq`. It fails open: an invalid pattern or value skips the pattern check with a warning, and an
 unreadable configuration or an interpreter that cannot run it lets the commit through.
 
+## The test-beside-code check
+
+<!-- rules -->
+
+**A task commit that changes code carries a test, where the repository opted in.** Nothing else
+asks it at the moment of the commit: `develop` only checks that a task has a `verify:` line and the
+verifier audits afterwards. Only a githook reaches every client, so `cq deploy` ships the check as
+`assets/hooks/test-required.py`, run by the shipped `commit-msg` after `commit-msg.py` (only that
+hook has the subject and the staged files together). This repository's `scripts/githooks/commit-msg`
+runs the source body.
+
+It judges only where `shared.git.testRequired` is declared
+([plugin-configuration.md](../workflows/plugin-configuration.md)); absent, nothing is judged. Then:
+
+- a commit is a task's when `HEAD` is a `plan/<id>-…` or a semantic `<type>/<id>-…` branch and the
+  subject is that branch, or on the latter `<type>(<scope>)`, a colon and a task id (`1.2`); `record`, `conclude` and `merge` subjects, any other branch and a detached
+  `HEAD` are not judged;
+- a staged set (`git diff --cached`) touching a `code` glob and no `tests` glob is warned about
+  (`mode: warn`, the default, exit 0) or refused (`mode: block`, exit 1), the message naming the
+  `tests` globs that would satisfy it;
+- a staged file matching `tests` counts as a test even when it also matches `code`.
+
+It runs no test and judges no coverage or quality. A malformed value warns and judges nothing, and
+the hook fails open like its neighbours.
+
 ## The branch protection githooks
 
 <!-- rules -->
@@ -170,6 +225,15 @@ enters the deployed entry on the strength of this survey: each needs a run on a 
 `.claude/settings.json` and the Claude-family settings before a Copilot run is measured, risk
 accepted. A Copilot that ignored it would run every handler on every shell call; what one that
 rejected it would do stays **inconclusive**.
+
+**Decision of 2026-12-13 (spec 2316, epic 2443) replaces that accepted risk.** Protection never
+depends on a runtime honouring `if`: every hook with `if` in `quenching/assets/modules.json`
+refilters in its own body (a `FAST` pre-check, as `guard-shell.py` does), and
+`quenching/tests/test_hook_rules_cost.py` (`IfIsRefilteredInTheBody`) fails when one does not — a call its
+rules do not name gets `{}` with no file read and no process. A runtime that ignores `if` therefore
+only pays cost. No live Copilot proof is required. **Residual risk:** a runtime that refuses the
+whole hooks file because of the `if` field would switch every hook off; nothing detects that today.
+`cq doctor` is where to flag it when a detection exists.
 
 **Measured on Claude Code.** A throwaway project outside the repository declared five `PreToolUse`
 `Bash` handlers, each appending a marker, and ran
@@ -312,7 +376,7 @@ process. The rules only save cost: the body still matches the command itself, so
 ignores `if` gets the same result, and the PowerShell tool, never measured, keeps the unfiltered
 handler. Shipped with `quenching-specs`: `spec-pointer` shares the
 `SessionStart` pair of `adopt-worktree` and, on `source: compact` only, reads `.git/HEAD` and answers
-a constant pointer to `cq specs status <id>` for a `plan/<id>-…` branch (`{}` elsewhere);
+a constant pointer to `cq specs status <id>` for a `plan/<id>-…` or semantic `<type>/<id>-…` branch (`{}` elsewhere);
 `report-check` runs on `SubagentStop` of the spec runner and verifier and, when the event carries
 `last_assistant_message`, blocks once asking to redo a report that lacks lines of the fixed format
 — without the field it answers `{}` and the check is not delivered.
@@ -369,9 +433,12 @@ whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 command that skips the git hooks — `--no-verify`, `git commit -n`, `git -c core.hooksPath=` — since
 the leak and identity gates only exist while those hooks run. Both rules share one body, so a shell
 call runs them in one body; the file keeps its first rule's name because the dispatcher is handed
-it by name. Its `if` names `git *` for `Bash` and `PowerShell`. Cost claim: every `git` shell call × two
-regexes over the raw input inside the shared dispatcher process, zero tokens on no-match, and no
-process on any other call; a regex hit is confirmed on the tokenized
+it by name. Its `if` names `git *` for `Bash` and `PowerShell`. Cost claim: every `git` shell call × one
+pass over the raw input per rule inside the shared dispatcher process — each rule's fast path is
+`git` then the rest, searched from the first `git` of each stretch the rule reads (between
+separators for staging, between newlines for the bypass), since read as one regex it rescanned the
+text once per `git` and took 45 s on 10,000 lines, past the dispatcher's deadline — zero tokens on
+no-match, and no process on any other call; a fast-path hit is confirmed on the tokenized
 command, so a quoted commit message or an `echo` that only mentions a flag stays silent. It reads the command text only — a hook path
 set by `git config` beforehand, a variable or an alias goes unseen — so it is a reminder, not a
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
@@ -382,9 +449,15 @@ no frontmatter hook.
 `--force-with-lease` (git lets the force win), `--mirror` (git force-updates every ref it pushes), or
 a refspec starting with `+`, each also as an abbreviation git may resolve to it (`--for`/`--forc`
 for `--force`, `--m` up to `--mirro` for `--mirror`) — while a branch deletion (`--delete`, a `:x` refspec) and
-`--force-with-lease` alone pass; `gh pr merge --admin`, also as `--admin=<value>` unless the
-value is one gh reads as false; and, in the integration flow, `gh pr create --base <release>` from any branch
-but the integration one. It **warns** on a raw `gh pr merge`, a branch created outside
+`--force-with-lease` alone pass; the creation of a push-mirrored remote, which makes a plain `git push` force every
+ref (`git remote add --mirror` or `--mirror=push`, `git config remote.<x>.mirror true`; `--mirror=fetch`,
+`git clone --mirror` and `mirror false` pass), without reading any configuration at `git push` — a mirrored
+remote that already exists in `.git/config` goes unseen; `gh pr merge --admin`, also as `--admin=<value>` unless the
+value is one gh reads as false; `az repos pr update|create --bypass-policy` (bare, `=<value>` or its unambiguous
+abbreviation, unless the value is one `az` reads as false: `false`, `f`, `no`, `n`, `0`; the call is `az repos pr` when ANY position after `az` holds `repos` followed by `pr`, a `\`+newline continuation is joined in both runtimes, in the verdict and in the `FAST` pre-check; a CR has two readings, which the guard judges both in both runtimes whenever the command holds one, keeping the strictest verdict (`deny` > `warn` > allow): every CR removed before the command is read, as in a Cygwin `igncr` shell (`\`+CRLF stays a continuation), and every CR a literal character of the word, as in bash on Linux, whether raw, glued to a word, after `\` with or without an LF (never whitespace: `--force\`+CRLF+`-with-lease` is no `--force` and `cp .env /tmp/x \`+CRLF+`./backup/` has no `./backup/` destination), where an LF after it still ends the command, so the next line runs as a command of its own and is judged as one. A heredoc's delimiter has three readings, summed like the others in both runtimes: the regex of the base reading (`<<`, an optional `-`, `\`, a quote, an identifier), which never changes and always runs; bash's word after its quote removal, which runs to the next unquoted metacharacter (blank, LF, `;`, `&`, `|`, `<`, `>`, `(`, `)`), keeps `'…'` literal, lets `\` escape only `\`, `$`, `` ` ``, `"` and the newline inside `"…"`, expands the escapes of `$'…'` and reads `$"…"` as `"…"`, so `<<END-NOTES` closes on `END-NOTES`, `<<"E\\F"` on `E\F` and `<<$'EOF'` on `EOF`; and the word with its quotes only dropped, the reading before that quote removal. A word that starts with a digit opens nothing (`$((1<<2))` stays arithmetic); each takes the CR glued to it in the same reading as the line that closes it (in the Linux reading both carry the marker and the comparison is exact, as bash does with `EOF\r`; in the `igncr` reading both lose it). The regex reads `<<END-DOC` as `END`, which never closes, so a body that only mentions a forced push under a hyphenated delimiter is denied: a cost kept on the safe side. **The base reading runs first and the others only add to it; time is a failure too.** The base reading (the first reading with the regex, every CR reading) always runs, with no budget. The extra readings — the first reading with the other readings of the delimiter, then the in-place, deferred, `EOF)` and ANSI-C readings, each with the regex and with every other reading of the delimiter that reads some `<<` otherwise — run after it in that fixed order and stop at the first denial; in the hook they also stop when an internal budget of 10 s from the start of the judgment runs out, well under the dispatcher's `--deadline=25`, so an overrun drops only extra readings and the verdict is never looser than the base reading's. A budget that fails runs every extra reading, as before it existed. In the plugin, which starts no process and has no deadline, the budget is the same and optional: a divergence between the runtimes that only happens when it runs out is accepted. Each question the hook asks `git` (`merge-base --is-ancestor HEAD @{u}`) runs once per (directory, arguments) in one judgment, however many readings ask it, and a memory that fails leaves the question to `git`; the search for the line that closes a heredoc jumps between the occurrences of its delimiter instead of reading the body line by line. Every reading that tightens is a reading of its own, added by the strictest verdict, and one that raises is discarded alone, in both runtimes: a heredoc that never closes swallows the rest of the command, as bash reads it, and the swallowed lines are judged apart as a command of their own (the worst case); a command holding `$'` also gets an ANSI-C reading, where `\'` does not close the quote; and a reading that does not tokenize (an unpaired quote, in a heredoc body or anywhere else) is read once more line by line, its quotes and `\` as plain characters, and only that tolerant reading's denials count, so a command that tokenizes in every reading keeps its verdict and one that does not can no longer let a `git push --force` before it through. No denial hangs on a single part: the reading that does not tokenize also counts the denials of the tokens read before the word it fails on (its prefix, apart from the tolerant reading); the swallowed lines are also read in place, the heredoc that never closes left in the text (backing up the reading apart); a reading starts the heredoc bodies at the first newline outside quotes, as bash does when a quote opened on the `<<` line runs past it (`cat <<END && it's`); and a reading closes a body on the delimiter followed by `)`, as bash 5.2 closes `$(cat <<EOF … EOF)`. Commands inside a double-quoted `"$(…)"` are still read as one word by every reading (a residual). A `cd` fails in bash, so the working directory stays the previous one and the guard does not change it (the next command is judged where it would run without the `cd`), when it carries that literal CR in any of its words (glued to the target, or as an argument of its own) or has more than one operand (`too many arguments`); a dangling `\` at the end of the command is dropped, so it cannot fail the reading and hide what precedes it; the plugin and the hook agree that a path leaves the checkout only when it is `..`, starts with `../` or is absolute elsewhere, so a name such as `..cache` is inside. The `FAST` pre-check also tests the command with every CR removed (the `igncr` reading), so `gi`+CR+`t push --force` reaches the full judgment in both runtimes; it, whose `az…repos` pattern crosses a line break in both and which reads the command field and never the event's JSON (so text that is not executed, as a `description`, cannot change the verdict), and the az guard protects against a mistake, not against deliberate evasion: the real block is the server's branch policy); and, in the integration flow,
+`gh pr create --base <release>` and `az repos pr create --target-branch <release>` (with or without `refs/heads/`)
+from any branch but the integration one. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
+or `--auto-complete true`, a branch created outside
 `shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
 `git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
 `shared.git.subjectPatterns`, and a loop left in the background (`nohup`, a final `&`, `while`/`until`
@@ -396,7 +469,7 @@ process, the slot pattern is a copy of `slots._slot_pattern` that a conformance 
 destination the text does not fix (`$`, a backtick) passes. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
-copy by variable, alias or script goes unseen. Its `if` names `git *` and `gh pr *` for both shells,
+copy by variable, alias or script goes unseen. Its `if` names `git *`, `gh pr *` and `az repos pr *` for both shells,
 plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*` and `*.env*` for `Bash` and `*worktree add*` for
 `PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
 inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
@@ -407,13 +480,13 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 a body: `cq deploy` writes `rules.json` beside the dispatcher, in the payload's `assets/hooks/`
 (`version`, `constants`, `edits`, `git`, `generated`). `constants` holds what the bodies used to carry — the
 agents whose co-authorship is refused, their `noreply` domains, the opt-out variables, the `plan/`
-branch pattern, the subject length limit, the spec-store branch and the release opt-out variable;
+branch pattern, the work branch pattern (`workBranch`, the semantic commit types included), the subject length limit, the spec-store branch and the release opt-out variable;
 `git` holds the `shared.git` keys `subjectPatterns`, `branchPattern`, `protectBranches`,
-`integrationBranch`, `releaseBranch` and `worktreeGuard`, resolved from the repository's configuration (the legacy
+`integrationBranch`, `releaseBranch`, `worktreeGuard` and `testRequired`, resolved from the repository's configuration (the legacy
 `.claude/quenching.json` wins while it exists); `generated` is the surface `guard-edits` protects; `edits` carries what `guard-edits` refuses by
 content — the `.specs/` directory and the configuration files that declare the backend, the skill
 sources, the import-memory sources, `FORK_ALLOWED`, the `context: fork` and `haiku` expressions and
-the generic leak patterns of `quenching/common/leak_patterns.py` with their exempt paths, each
+the generic leak patterns of `quenching/common/leak_patterns.py` with their sample paths and example marks, each
 expression as `{source, flags}` in JavaScript's flag letters. `guard-edits.py` keeps the same values
 as its own constants, so it judges without the file, and `test_deploy_hook_rules.py` holds the two
 equal.
@@ -436,8 +509,14 @@ and `cq deploy --write`; a path under `.specs/` when the repository declares `ba
 `context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
 result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
 introduced in the import-memory sources; and content that introduces a match of a generic leak
-pattern (`quenching/common/leak_patterns.py`, the same set `cq security leak` scans), outside test
-and fixture paths (`tests/`, `fixtures/`, `testdata/`). The hook loads that module by path, never
+pattern (`quenching/common/leak_patterns.py`, the same set `cq security leak` scans). Under test and
+fixture paths (`tests/`, `fixtures/`, `testdata/`) the path is no longer exempt: only a match marked as an
+example is let through, by `fake`, `dummy`, `example` or `placeholder` in the value (the `EXAMPLE`
+suffix of AWS's documentation keys included) or `leak-ok` on its line. The value ends at whitespace,
+quotes and the punctuation `= , : ; ? & / @ ( ) [ ] { } < >`, so a mark on the variable name
+(`FAKE_KEY=<key>`), on another CSV column or on a URL host glued to the key does not exempt it, and a
+real secret pasted into a test is still refused; the marks are honoured only there. The cost is paid only by a write whose text
+matches a pattern. The hook loads that module by path, never
 importing the `cq` package, and the reason names the pattern label and never the matched text.
 "Introduced" is more occurrences in the resulting text than
 in the current one. The root judged is the **edited file's** (first ancestor carrying `.git`), so a
@@ -458,15 +537,23 @@ It declares **no `if`**: two of its checks depend on the session, not on the pat
 an edit that escapes into the primary checkout and the ephemeral-write warning — and the leak,
 `context: fork` and `haiku` checks judge content outside the generated surface, so a path filter
 would hide them. Cost claim: every edit × one dispatcher process, the leak patterns and the edited
-file; `rules.json` only for a dot-directory path; in a worktree, one marker file; zero tokens on
-no-match. Like any hook, it is not a boundary: a
+file; `rules.json` only for a dot-directory path; in a worktree, one marker file; for a path inside
+a primary checkout and an event that carries a session id, one listing of `worktrees/` and one read
+per locked slot; zero tokens on no-match. Like any hook, it is not a boundary: a
 shell redirect writes the same file unseen.
 
 **The primary-checkout guard.** `adopt-worktree` writes the primary checkout's path into
 the file `quenching-primary` in the git dir of a linked worktree. When that marker exists, `guard-edits` denies an
 Edit/Write whose resolved path is inside the primary and outside the session's worktree; without the
-marker nothing changes. The reason cites no absolute path. A deliberate write to the primary uses
-`git -C`, which the guard does not read.
+marker nothing changes. The same denial covers a **session that holds a slot** even when it started
+in the primary and never left it: the lock of a slot (`quenching: <holder> · <session> · <host> ·
+<date>`, written by `cq git worktree acquire`) names the session, and an edit inside the primary by
+the session whose id (the hook payload's `session_id`; the `sessionID` of the call in the OpenCode
+plugin, decided per session, never once per plugin instance) is in a lock of this host is denied
+with the same reason. A session that holds no slot (the human's own, `/release`, the knowledge and
+tighten skills, the no-worktree mode) edits the primary as before. A lock that names no session
+(`-`, when the `cq` that took the slot received no session id) covers nothing. The reason cites no
+absolute path. A deliberate write to the primary uses `git -C`, which the guard does not read.
 
 **The ephemeral-write warning.** A `Write` outside the session's root, outside any repository and
 outside a `scratchpad` directory is **warned, never blocked**, with a constant message citing
@@ -478,6 +565,33 @@ repository ships `.agents/quenching/assets/githooks` and the key is absent, retu
 `additionalContext` with the activation command (`git config core.hooksPath
 .agents/quenching/assets/githooks`); otherwise `{}`. It reads only the local config, so a key set
 globally still warns. It forces nothing: the key is a per-machine choice.
+
+**`warn-surface-version`.** A `SessionStart` body of `quenching-specs`, same sources, 30-second timeout.
+A worktree cut before an upgrade keeps the old hooks, commands and `cq` until it is rebased, so the
+body compares `.agents/quenching/VERSION` of the checkout with the same file of the remote base ref
+(`origin/<shared.git.integrationBranch>`, else the `origin/HEAD` branch, else `origin/main`), read with
+`git show` from the local object database: no `fetch`, each git process capped at 5 seconds. Different
+versions → a constant `additionalContext` with both and `git merge <ref>` / `git rebase <ref>`; equal,
+absent, unreadable, or a source repository whose `quenching/VERSION` equals the deployed one → `{}`.
+`cq doctor` prints the same comparison in one `surface:` line and never changes its exit code for it.
+It updates nothing: the worktree is the human's to rebase.
+
+**`warn-deploy-health`.** A `SessionStart` body of `quenching-specs`, same sources, 30-second timeout.
+It asks whether *this install* is whole and whether the user's machine can run `cq`, with no `cq`
+process and no `fetch`. **Bootstrap:** `shutil.which("cq")` on the session's `PATH`; absent → the
+bootstrap did not run, and the message carries `python3 .quenching/bootstrap/bootstrap.py --write` when
+that file exists, else the deploy command. **Deploy lockstep**, the file-level equivalent of
+`cq deploy --check`: it reads `.agents/.quenching-deploy.json` and reports drift when the manifest
+`version` differs from `.agents/quenching/VERSION`, a recorded file is missing, a recorded sha256
+matches neither the raw bytes nor the bytes with CRLF folded to LF (the two the deploy accepts), or,
+in the source repository (whose manifest records `source` instead of hashes), `quenching/VERSION`
+differs from the deployed one. Up to five paths are named, with the command that fixes it
+(`python3 quenching/assets/bin/cq deploy --target . --write` in the source repository,
+`python3 <quenching checkout>/quenching/assets/bin/cq deploy --target . --write` in a target). A
+repository with no manifest, a whole one or any failure → `{}`. It only warns: it never blocks the
+session, refuses a commit or writes. It does not compare a target with the payload tree (not on
+disk there); that stays `cq deploy --check`'s job. The shared corpus holds its cases for the Python
+runner only (a case may patch `env`, notably `PATH`).
 
 **`adopt-worktree`.** `quenching-specs` declares one **rung-4** `SessionStart` hook over the four
 sources (`startup|resume|clear|compact`), running `assets/hooks/adopt-worktree.py` with a 300-second
@@ -556,15 +670,23 @@ bodies read), never by a copy of the values.
   the path rules of `guard-edits` (the generated surface, the primary checkout).
 - **The content rules of `guard-edits` run on `tool.hook("execute.before")`**, the only hook that
   hands over the tool's `input`: a write under `.specs/` with `backend: git`, `context: fork` or a
-  `haiku` model introduced in the skill sources, and a leak pattern introduced outside tests and
-  fixtures. The edit tools are matched with or without a namespace prefix, their arguments read as
+  `haiku` model introduced in the skill sources, and a leak pattern introduced (in tests and
+  fixtures, only one marked as an example passes). The edit tools are matched with or without a namespace prefix, their arguments read as
   `guard-edits.py` reads them (`filePath`, `content`, `oldString`/`newString`, `edits`, the
   `*** Begin Patch` text in `patchText`), and a refusal throws with the Python body's reason. The
-  values come from the `edits` section of `rules.json`. The edited file and the backend
-  configuration are read only for a path under `.specs/` or the skill sources, or when the new text
-  matches a leak pattern, so a match formed only across the edge of a replacement escapes the
-  plugin where the Python body would see it. The ephemeral-write warning stays in the Python body
-  only: it judges the session's directory, not the content.
+  values come from the `edits` section of `rules.json`. The backend configuration is read only for
+  a path under `.specs/`; the edited file is read for a path under the skill sources, for a whole-file
+  write whose new text matches a leak pattern, and for **every replacement** (`oldString`/`newString`,
+  `edits`): a secret formed by the junction of the new text with its neighbours is invisible in the
+  new text alone, and the plugin compares the file before and after as `guard-edits.py` does, so
+  the two bodies agree (spec 2339; the limit spec 2332 had documented is gone). **Cost claim:**
+  every replacement on a path inside a repository that ships the leak rule × one file read × the
+  leak patterns over the result (the "before" scan runs only when the "after" one matches); measured
+  on 2026-12-13 with a 138 kB file (2 000 lines), median 0.3–0.5 ms and max 2.2 ms per edit,
+  against a model call that takes seconds (`cost.test.ts`, `edit-cost`). It trades the
+  `shared.guidance.autopilot` cost caution for parity, by the owner's delegated decision. The
+  ephemeral-write warning stays in the Python body only: it judges the session's directory, not
+  the content.
 - **The native `worktree_create` is refused on `tool.hook("execute.before")`**, because that tool has
   no permission step and the permission hook never sees it: the trigger carries `codemode`, so a
   direct call and `tools.opencode.worktree_create` reach it alike, and a throw fails the call with the
@@ -580,11 +702,19 @@ bodies read), never by a copy of the values.
   (commit on a branch there, detach, `cq git worktree acquire`), and `cq git stale` marks it
   `harness: "opencode"`, so the cleanup collects it once clean and merged. The slot flow
   never calls that tool: it cuts through `cq git worktree acquire`.
-- **The shell hook** (`shell.hook("create.before")`) exports `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` so
-  `core.hooksPath` reaches the shipped githooks in a clone that never activated them, and caps `timeout`.
+- **The shell hook** (`shell.hook("create.before")`) caps `timeout`. It sets no `GIT_CONFIG_*`: the
+  shipped githooks run the open repository's launcher, so only a `core.hooksPath` the clone itself
+  declared activates them.
 - **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
   linked-worktree session; `session.instructions.entry.put` carries the spec pointer and the deploy and
   gate pendings; the `compaction` hook writes the pointer again.
+- **The deploy installs the plugin.** With the `opencode` harness, `cq deploy` copies the package
+  (`package.json`, `README.md`, `src/`; never `node_modules` or tests) into the target's
+  `.opencode/plugins/quenching-guard/`, the folder OpenCode loads on its own, so the user's
+  `opencode.json` gets no `plugins` entry; the copy is rewritten on every deploy, listed in the
+  manifest (`--check` reports drift, `--remove` takes it out), and the deploy warns of the absence
+  only when its own source carries no plugin. The package is read from the copy the payload
+  carries for a target-local deploy, else from `integrations/opencode-guard/`.
 - **The plugin may be missing, and that is reported, never fixed.** With the `opencode` harness
   deployed, `cq doctor` reads the project and the global OpenCode configuration (`plugins` or
   `plugin`) and the plugin directories OpenCode loads (`.opencode/plugins/`,

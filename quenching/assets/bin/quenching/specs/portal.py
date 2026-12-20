@@ -55,10 +55,12 @@ from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+from quenching.common.config import CONFIG_FILES
 from quenching.common.dates import today
 from quenching.common.lent import borrow
 from quenching.common.output import OK
 from quenching.specs import chat as chat_mod
+from quenching.specs import portal_runtime
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.commands.create import cmd_new
@@ -75,12 +77,13 @@ from quenching.specs.parse.deps import schedule
 from quenching.specs.parse.epics import (derive_epic, parse_items, presentation_level,
                                          split_ref)
 from quenching.specs.parse.fields import set_frontmatter_record
-from quenching.specs.parse.records import spec_records
-from quenching.specs.parse.sections import ready_report, section_state
+from quenching.specs.parse.records import record_of, spec_records, unreadable_reason
+from quenching.specs.parse.sections import ready_report, section_state, section_version
+from quenching.specs.parse.text import section_text
 from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
 from quenching.specs.portal_settings import settings_payload, write_payload
-from quenching.specs.parse.tasks import task_progress
+from quenching.specs.parse.tasks import SPEC_REF_RE, malformed_field, malformed_lines, spec_progress
 from quenching.specs.schema import canonical_headings
 
 TOKEN_HEADER = "X-Quenching-Token"
@@ -88,8 +91,12 @@ COOKIE_NAME = "qtoken"
 TTL_SECONDS = 5.0
 FETCH_REFRESH_S = 30.0  # the background fetch period; reads never wait on the remote
 MAX_BODY = 1_000_000
+CHECKED_ATTEMPTS = 3
 STAGE_ORDER = ["captured", "ready", "approved", "executing", "blocked", "review",
                "archived"]
+COLUMNS = ["backlog", "andamento", "concluido"]
+CONCLUDED_DAYS = 30  # the board's Concluído column opens on this many days of departures
+RECENT_DAYS = 7
 CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed")
 SESSION_FIELDS = ("sessionId", "cwd", "state", "status", "statusSince", "lastEvent",
                   "pendingQuestion", "pendingTool", "activity")
@@ -108,18 +115,22 @@ def static_dir() -> Path | None:
     return None
 
 
+def _encoded(obj: dict, **options) -> bytes:
+    """`obj` as UTF-8 JSON. A path that is not UTF-8 carries a lone surrogate, written as the JSON
+    escape `\\udcXX`, so the page reads and sends back the same path."""
+    return json.dumps(obj, ensure_ascii=False, **options).encode("utf-8", "backslashreplace")
+
+
 def _json(status: int, obj: dict) -> tuple[int, dict, bytes]:
     return status, {"Content-Type": "application/json; charset=utf-8",
-                    "Cache-Control": "no-store"}, \
-        json.dumps(obj, ensure_ascii=False).encode("utf-8")
+                    "Cache-Control": "no-store"}, _encoded(obj)
 
 
 def _validated(headers: dict, obj: dict, volatile: str = "fetchedAt") -> tuple[int, dict, bytes]:
     """A list read with a change token: the ETag hashes the content without `volatile` (which
     moves on every rebuild), and a matching `If-None-Match` is a body-less 304."""
     stable = {k: v for k, v in obj.items() if k != volatile}
-    etag = '"' + hashlib.sha256(json.dumps(
-        stable, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:32] + '"'
+    etag = '"' + hashlib.sha256(_encoded(stable, sort_keys=True)).hexdigest()[:32] + '"'
     if etag in [t.strip() for t in headers.get("if-none-match", "").split(",")]:
         return 304, {"ETag": etag, "Cache-Control": "no-store"}, b""
     status, out, body = _json(200, obj)
@@ -141,6 +152,12 @@ def _status_for(payload: dict) -> int:
     return 422
 
 
+def _rank_value(priority: dict) -> str:
+    """What ranks a spec in its `priority` record: the level, else the criticality, else nothing.
+    `ui/write.js` derives the same value from the row it read."""
+    return str(priority.get("level") or priority.get("criticality") or "")
+
+
 _EPIC_ITEM_KEYS = ("label", "title", "spec", "after", "group", "groupTitle", "waitingOn",
                    "status")
 
@@ -150,6 +167,22 @@ HUMAN_EPIC_MARK = "decidir com o humano"
 # sys.stdin/stdout/stderr belong to the process, so the lock that guards their redirection does too.
 # Always taken after `Portal.lock` and never held while taking another: no deadlock between portals.
 _STDIO_LOCK = threading.RLock()
+
+
+def _anchor(root: str) -> tuple[str, tuple[str, ...]] | None:
+    """`(folder, markers)`: the nearest folder at or above `root` that a verb would resolve to, and
+    the files any one of which keeps it that project. A repository stays one only by its `.git`.
+    None when nothing marks it: such a root is served for as long as the folder exists."""
+    here = os.path.abspath(root)
+    while True:
+        if os.path.exists(os.path.join(here, ".git")):
+            return here, (".git",)
+        if any(os.path.isfile(os.path.join(here, name)) for name in CONFIG_FILES):
+            return here, (".git", *CONFIG_FILES)
+        up = os.path.dirname(here)
+        if up == here:
+            return None
+        here = up
 
 
 class _SnapshotStore:
@@ -171,6 +204,7 @@ class Portal:
                  host: str = "127.0.0.1", port: int = 0, nonce: str | None = None,
                  sessions: dict | None = None, chat: dict | None = None) -> None:
         self.root, self.token, self.read_only = root, token, read_only
+        self.anchor = _anchor(root)  # what made the root a project when the server started
         self.serve_cmd = "cq specs serve"  # the command the 401 names; the central door overrides
         self.sessions = sessions  # {"read"} lent by the session pillar under --sessions, else None
         self.chat = chat  # {"claude", "budget", "worktrees"} under --chat, else None
@@ -179,6 +213,16 @@ class Portal:
         self.host, self.port = host, port
         self.lock = threading.RLock()
         self._cache: dict | None = None
+
+    def root_missing(self) -> bool:
+        """Whether the root is gone, or was recreated without what made it a project: every verb
+        would then climb and act on the folder above it."""
+        if not os.path.isdir(self.root):
+            return True
+        if self.anchor is None:
+            return False
+        folder, markers = self.anchor
+        return not any(os.path.exists(os.path.join(folder, name)) for name in markers)
 
     # ── gates ────────────────────────────────────────────────────────────────────────────
     def allowed_hosts(self) -> set[str]:
@@ -281,6 +325,9 @@ class Portal:
             return _error(405, "sp-portal-method", "GET or POST only")
         if not self.check_token(headers):
             return _error(401, "sp-portal-token", "a valid token is required on every API call")
+        if self.root_missing():
+            return _error(410, "sp-portal-root-missing", f"the project at {self.root} is gone: put "
+                                                         "it back, or stop this server")
         route = path[len("/api/"):].strip("/")
         if write:
             ok, why = self.writes_enabled()
@@ -308,12 +355,14 @@ class Portal:
             ok, why = self.writes_enabled()
             return _json(200, {"ok": True, "writable": ok, "readOnlyReason": why,
                                "ttlSeconds": TTL_SECONDS, "stages": STAGE_ORDER,
-                               "headings": canonical_headings(),
+                               "columns": COLUMNS, "headings": canonical_headings(),
                                "sessions": self.sessions is not None,
                                "chat": self.chat is not None,
                                "chatBudgetUsd": self.chat["budget"] if self.chat else None})
         if route == "settings":
             return _json(*settings_payload(self.root, query))
+        if route in ("modules", "deploy-plan") and portal_runtime.changed(now=True):
+            return _json(409, portal_runtime.refusal(self.serve_cmd))
         if route == "modules":
             return _json(*modules_payload(self.root))
         if route == "deploy-plan":
@@ -331,13 +380,17 @@ class Portal:
             if isinstance(snap, tuple):
                 return snap
             if route == "specs":
+                _, needs = self._queues(snap)
+                rows = [{**r, "needsYou": str(r["id"]) in needs} for r in snap["rows"]]
                 obj = {"ok": True, "fetchedAt": snap["at"], "ttlSeconds": TTL_SECONDS,
-                       "count": len(snap["rows"]), "specs": snap["rows"], "stages": STAGE_ORDER,
-                       "pending": self._pending()}
+                       "count": len(rows), "specs": rows, "stages": STAGE_ORDER,
+                       "columns": COLUMNS, "board": snap["board"], "pending": self._pending()}
                 name = (query.get("contract") or [None])[0]
                 if name is not None and name not in CONTRACTS:
                     return _error(400, "sp-portal-unknown-contract",
                                   f"unknown contract: {name}; known: {', '.join(CONTRACTS)}")
+                if not name:  # what the page compares with the stream's; no part of `management/v1`
+                    obj["signature"] = snap["signature"]
                 return _validated(headers, envelope(obj, "specList", name) if name else obj)
             if route.startswith("specs/"):
                 return self._detail(snap, route.split("/", 1)[1])
@@ -409,7 +462,10 @@ class Portal:
         when the backend keeps no signature or cannot be opened."""
         with self.lock:
             backend, err = open_backend(self.root)
-            return None if err else self._signature(backend)
+            signature = None if err else self._signature(backend)
+            if self._cache and signature is not None and self._cache["signature"] != signature:
+                self._cache["at"] = 0.0  # the page is about to be told: its read must not be older
+            return signature
 
     def warm(self) -> bool:
         """Open the index now, so the next read is a cache hit: `_snapshot(False)` costs one
@@ -467,32 +523,90 @@ class Portal:
         for rank, r in enumerate(plans, 1):
             r["rank"] = rank
         self._cache = {"at": now, "rows": rows, "infos": {str(i["id"]): i for i in infos},
-                       "backend": backend.name, "signature": signature}
+                       "backend": backend.name, "signature": signature,
+                       "board": self._board(backend, infos, rows)}
         return self._cache
+
+    def _board(self, backend, infos: list[dict], rows: list[dict]) -> dict:
+        """The board's header and each concluded row's `concludedOn`, read as `cq specs flow`
+        reads them: a departure dated by the flow metrics, the lead time to production's p85 or
+        `insufficient-history`, never a number drawn from too few samples."""
+        from quenching.specs import forecast as fc
+        from quenching.specs import iterations
+        from quenching.specs.config import load_config
+        try:
+            events, _ = backend.list_events(None, None)
+        except BackendRefusal:
+            events = []
+        evs = fc.events_by_spec(events)
+        cfg = load_config(self.root, detect_provider_info=False)
+        policy, day = cfg["flow"], iterations.today()
+        archived = [i for i in infos if i["phase"] == "archive"]
+        departed = {str(r["spec"]): r["day"]
+                    for r in fc.departures(archived, evs, cfg, policy["cycleStart"])[0]}
+        for r in rows:
+            if r["column"] == "concluido":
+                r["concludedOn"] = departed.get(str(r["id"]))
+        lead = fc.production(archived, evs, policy, day)["leadTime"]
+        recent = fc.add_days(day, -(RECENT_DAYS - 1))
+        return {"day": day, "concludedSince": fc.add_days(day, -(CONCLUDED_DAYS - 1)),
+                "concludedRecent": sum(1 for d in departed.values() if recent <= d <= day),
+                "recentDays": RECENT_DAYS,
+                "leadTimeP85": lead["percentiles"]["85"] if lead["status"] == "ok"
+                else fc.INSUFFICIENT}
 
     @staticmethod
     def _stage(info: dict) -> str:
         if info["phase"] == "archive":
             return "archived"
-        if task_progress(info["tasks"])[1] > 0:
+        if spec_progress(info)[1] > 0 or info.get("malformed"):
             return "blocked"
         if info["frontmatter"].get("reviewed"):
             return "review"
         stage = info["stage"]
         return stage if stage in STAGE_ORDER else "captured"
 
+    @staticmethod
+    def _awaiting_merge(info: dict) -> bool:
+        """Still open with the review stamped or a PR recorded: the merge is the human's."""
+        fm = info["frontmatter"]
+        return info["phase"] == "plans" and bool(fm.get("reviewed") or fm.get("pr"))
+
+    @classmethod
+    def _column(cls, info: dict) -> str | None:
+        """The board column: an abandoned archived spec is on no column."""
+        if info["phase"] == "archive":
+            done = str(info["frontmatter"].get("outcome", "")).strip() == "done"
+            return "concluido" if done else None
+        if info["stage"] == "executing" or cls._awaiting_merge(info):
+            return "andamento"
+        return "backlog"
+
+    @staticmethod
+    def _delivery(fm: dict) -> dict:
+        """Where a concluded spec stands: in develop until the promote stamps `released`, then
+        in production, or in the release its `version` names."""
+        released = fm.get("released")
+        if not released:
+            return {"delivery": "develop"}
+        version = released.get("version") if isinstance(released, dict) else None
+        return {"delivery": "release", "releaseVersion": str(version)} if version \
+            else {"delivery": "production"}
+
     def _row(self, info: dict) -> dict:
         fm = info["frontmatter"]
-        checked, blocked, total = task_progress(info["tasks"])
+        checked, blocked, total = spec_progress(info)
         tags = fm.get("tags") or []
         locator = str(info.get("path") or "")
         card = fm.get("card") or fm.get("issue") or (locator if locator.startswith("http") else "")
         merge = fm.get("merge") if isinstance(fm.get("merge"), dict) else {}
         priority = fm.get("priority") if isinstance(fm.get("priority"), dict) else None
         run = fm.get("run") if isinstance(fm.get("run"), dict) else None
+        column = self._column(info)
         return {
             "id": info["id"], "title": str(fm.get("title") or ""), "phase": info["phase"],
             "stage": self._stage(info), "derivedStage": info["stage"], "date": info["date"],
+            "column": column, **(self._delivery(fm) if column == "concluido" else {}),
             "summary": str(fm.get("summary") or ""), "priority": priority, "rank": None,
             "complexity": (priority or {}).get("complexity"),
             "progress": {"checked": checked, "blocked": blocked, "total": total},
@@ -509,7 +623,8 @@ class Portal:
             return _error(404, "sp-unknown-spec", f"no spec {spec_id}")
         records = spec_records(info["frontmatter"])
         sections = [{"heading": h, "state": section_state(info["sections"], h),
-                     "body": info["sections"].get(h, {}).get("body", "")}
+                     "body": info["sections"].get(h, {}).get("body", ""),
+                     "version": section_version(info["sections"], h, self.root)}
                     for h in canonical_headings()]
         tasks = [{k: t.get(k) for k in ("id", "text", "checked", "blocked", "state", "reason",
                                          "verify", "commit", "subject", "files")}
@@ -518,7 +633,8 @@ class Portal:
         ready = ready_report(info) if info["phase"] == "plans" else None
         row = next(r for r in snap["rows"] if str(r["id"]) == spec_id)
         return _json(200, {"ok": True, "fetchedAt": snap["at"], "spec": row,
-                           "sections": sections, "tasks": tasks, "records": records,
+                           "sections": sections, "tasks": tasks, **malformed_field(info),
+                           "records": records,
                            "timeline": timeline, "ready": ready,
                            "executeCommand": f"/quenching-specs execute {info['id']}"})
 
@@ -539,11 +655,17 @@ class Portal:
                         "snippet": " ".join(text[lo:at + 90].split()) if at >= 0 else ""})
         return _json(200, {"ok": True, "query": q, "count": len(out), "results": out[:100]})
 
+    @staticmethod
+    def _is_epic(info: dict) -> bool:
+        """A member was read, or a malformed line links one: such an epic is shown, never hidden."""
+        return bool(parse_items(info)) or any(SPEC_REF_RE.search(t["text"])
+                                              for t in info.get("malformed") or [])
+
     def _epics(self, snap: dict) -> dict:
         """Composition progress — every spec whose `## Tasks` names a member. The route keeps
         its historical name; the derivation no longer reads `workItemType: epic` or a `parent:`
         back-reference."""
-        epics = [i for i in snap["infos"].values() if parse_items(i)]
+        epics = [i for i in snap["infos"].values() if self._is_epic(i)]
         members, unreadable = self._members(snap, epics)
         rows = []
         for e in epics:
@@ -556,7 +678,8 @@ class Portal:
                          "children": [{"id": i["spec"], "title": i["title"],
                                        "stage": i["status"]} for i in derived["items"]],
                          "done": sum(1 for i in derived["items"] if i["status"] == "done"),
-                         "total": len(derived["items"])})
+                         "total": len(derived["items"]) + len(e.get("malformed") or []),
+                         **malformed_field(e)})
         return {"supported": bool(epics), "epics": rows}
 
     def _schedule(self, snap: dict) -> dict:
@@ -580,13 +703,18 @@ class Portal:
         return members, unreadable
 
     def _human(self, snap: dict) -> dict:
-        """What waits for the human, read from the snapshot alone: open members of the epics
-        titled `HUMAN_EPIC_MARK`, specs with a blocked task, and ready specs nobody approved."""
+        return {"fetchedAt": snap["at"], **self._queues(snap)[0]}
+
+    def _queues(self, snap: dict) -> tuple[dict, set[str]]:
+        """What waits for the human, read from the snapshot alone, and the ids it names: open
+        members of the epics titled `HUMAN_EPIC_MARK`, specs with a blocked task or a malformed
+        task line, ready specs nobody approved and specs whose PR waits for the merge. The
+        board's `needsYou` reads the same ids, so the counter and the Decidir view agree."""
         infos = snap["infos"]
         rows = {str(r["id"]): r for r in snap["rows"]}
         epics = [e for e in infos.values()
                  if HUMAN_EPIC_MARK in str(e["frontmatter"].get("title") or "").lower()
-                 and parse_items(e)
+                 and self._is_epic(e)
                  and e["phase"] != "archive"]
         members, unreadable = self._members(snap, epics)
         epic_members, seen = [], set()
@@ -609,13 +737,14 @@ class Portal:
                                      "status": it["status"]})
                 if sid:
                     seen.add(sid)
-        blocked, waiting = [], []
+        blocked, waiting, merging = [], [], []
         for sid, info in infos.items():
             row = rows[sid]
             if info["phase"] != "plans":
                 continue
             reasons = [{"task": t.get("id"), "reason": t.get("reason") or ""}
                        for t in info["tasks"] if t.get("blocked")]
+            reasons += [{"task": None, "reason": line} for line in malformed_lines(info)]
             if reasons:
                 blocked.append({"id": info["id"], "title": row["title"], "stage": row["stage"],
                                 "reasons": reasons})
@@ -623,9 +752,13 @@ class Portal:
             if info["stage"] == "ready" and not info["frontmatter"].get("approved"):
                 waiting.append({"id": info["id"], "title": row["title"], "stage": row["stage"]})
                 seen.add(sid)
-        return {"fetchedAt": snap["at"], "count": len(seen) + sum(
-                    1 for m in epic_members if not m["id"]),
-                "epicMembers": epic_members, "blocked": blocked, "awaitingApproval": waiting}
+            if self._awaiting_merge(info):
+                merging.append({"id": info["id"], "title": row["title"], "stage": row["stage"],
+                                "pr": row["pr"]})
+                seen.add(sid)
+        return {"count": len(seen) + sum(1 for m in epic_members if not m["id"]),
+                "epicMembers": epic_members, "blocked": blocked, "awaitingApproval": waiting,
+                "awaitingMerge": merging}, seen
 
     def _sessions(self) -> dict:
         """The live sessions inside this repository's worktrees, rebuilt field by field."""
@@ -638,6 +771,8 @@ class Portal:
             tree = next((w for path, w in reals
                          if real == path or real.startswith(path + os.sep)), None)
             out = {k: row.get(k) for k in SESSION_FIELDS}
+            if row.get("questionOmitted"):
+                out["questionOmitted"] = True
             out["worktree"] = {"path": tree["path"], "branch": tree["branch"],
                                "main": tree["main"]} if tree else None
             out["subagents"] = [{k: s.get(k) for k in SUBAGENT_FIELDS}
@@ -762,7 +897,7 @@ class Portal:
             "name": title, "title": title, "verification": None,
             "subject": data.get("subject") or None, "type": data.get("type") or None,
             "tags": ",".join(tags) if isinstance(tags, list) else None,
-            "complexity": data.get("complexity") or None}, f"## Problem\n\n{problem}\n")
+            "complexity": data.get("complexity") or None}, f"## Problem\n\n{section_text('Problem', data['problem'])}\n")
 
     def _section(self, data: dict):
         spec, heading = str(data.get("spec", "")).strip(), self._text(data, "heading")
@@ -772,8 +907,15 @@ class Portal:
                 return v
         if not spec:
             return _error(400, "sp-portal-bad-input", "`spec` is required")
+        # The version the page read; absent from a client that does not send it (no check).
+        version = data.get("version")
+        if "version" in data and (not isinstance(version, str) or "," in heading):
+            return _error(400, "sp-portal-bad-input",
+                          "`version` is a string and goes with one `heading`")
         return self._verb(cmd_section, {"spec": spec, "heading": heading, "moment": None,
-                                        "write": True, "scope": None, "fold": None}, body + "\n")
+                                        "write": True, "scope": None, "fold": None,
+                                        "expect": version},
+                          section_text(heading, data["body"]) + "\n")
 
     def _discovery(self, data: dict):
         spec, text = str(data.get("spec", "")).strip(), self._text(data, "text")
@@ -781,7 +923,7 @@ class Portal:
             return text
         if not spec:
             return _error(400, "sp-portal-bad-input", "`spec` is required")
-        return self._verb(cmd_discover, {"spec": spec, "text": text})
+        return self._verb(cmd_discover, {"spec": spec, "text": text, "expect": None})
 
     def _push(self, data: dict):
         """Publish every pending write in one gesture, the same verb the CLI runs. `--drop`
@@ -796,79 +938,199 @@ class Portal:
     def _deploy(self, data: dict):
         """Decision D4 of epic 732: write the deploy plan the human confirmed by its `planId`,
         one deploy at a time; a refusal of the deploy is a 409 carrying its code."""
-        return _json(*deploy_payload(self.root, data, _STDIO_LOCK))
+        def stale():
+            return portal_runtime.refusal(self.serve_cmd) if portal_runtime.changed(now=True) else None
+        return _json(*deploy_payload(self.root, data, _STDIO_LOCK, stale))
 
     def _approve(self, data: dict):
-        """A human clicked: stamp `approved: {by: human}` through the CLI's own `record` verb.
-        The ready gate is checked first, exactly as `execute` does before it stamps."""
-        spec = str(data.get("spec", "")).strip()
+        """A human clicked: stamp `approved: {by: human}` through the CLI's own `record` verb, only
+        over the text the page showed (`versions`, `title`). The ready gate is checked too, exactly
+        as `execute` does before it stamps."""
+        spec, read, title = str(data.get("spec", "")).strip(), data.get("versions"), data.get("title")
         if not spec:
             return _error(400, "sp-portal-bad-input", "`spec` is required")
+        if read is None:
+            # A page opened before the update shows this text as it comes, so it is in its language.
+            return _error(409, "sp-approve-versions-missing",
+                          "esta tela foi aberta antes de o portal ser atualizado e não informa o "
+                          "texto que mostrou; nada foi aprovado",
+                          remedy="copie o que digitou e não gravou, recarregue a página, leia a "
+                                 "spec e aprove de novo")
+        if not isinstance(title, str) or not isinstance(read, dict) or not all(
+                isinstance(v, str) for v in read.values()):
+            return _error(400, "sp-portal-bad-input",
+                          "`versions` maps each section the page showed to its version, and `title` "
+                          "is a string")
         backend, err = open_backend(self.root)
         if err:
             return _json(_status_for(err), {"ok": False, **{k: v for k, v in err.items()
                                                             if k != "exit"}})
-        info, rerr = backend.read_spec(spec)
-        if rerr:
-            return _json(_status_for(rerr), {"ok": False, **{k: v for k, v in rerr.items()
-                                                             if k != "exit"}})
-        if info["phase"] == "plans":
-            ready = ready_report(info)
-            if not ready["ok"]:
-                return _error(422, "sp-portal-not-ready",
-                              "the ready gate is not met; fill the missing sections first",
-                              missing=ready["missing"], malformed=ready["malformed"])
-        return self._verb(cmd_record, {"spec": spec, "name": "approved",
-                                       "set": [f"date={today()}", "by=human"]})
+        self._relist(backend)
+        for attempts_left in reversed(range(CHECKED_ATTEMPTS)):
+            self._signature(backend)  # drops the backend's tip memo: a write made outside is seen
+            answer = self._verb(cmd_record, {
+                "spec": spec, "name": "approved", "set": [f"date={today()}", "by=human"],
+                "guard": lambda info: self._unapprovable(info, read, title)})
+            # Another process wrote the document after the check: judge again what it changed.
+            if (isinstance(answer, dict) or not attempts_left
+                    or "expectedBlob" not in json.loads(answer[2])):
+                return answer
+
+    def _unapprovable(self, info: dict, read: dict, title: str) -> dict | None:
+        """Why this document cannot be approved by who read `read` and `title`: they say something
+        else now, or the ready gate is not met. A section the page did not show is absent from
+        `read`, and counts only once it has text."""
+        changed = []
+        for heading in canonical_headings():
+            filled = section_state(info["sections"], heading) == "filled"
+            version = section_version(info["sections"], heading, self.root)
+            if read.get(heading, "") not in ((version,) if filled else (version, "")):
+                body = info["sections"][heading]["body"] if filled else ""
+                changed.append({"section": heading, "version": version if filled else "",
+                                "current": section_text(heading, body)})
+        current = str(info["frontmatter"].get("title") or "")
+        if changed or current != title:
+            return {"code": "sp-approve-changed", "changed": changed, "title": current,
+                    "message": "the text changed after the page read it; nothing was approved"}
+        ready = ready_report(info)
+        if info["phase"] == "plans" and not ready["ok"]:
+            return {"code": "sp-portal-not-ready", "missing": ready["missing"],
+                    "malformed": ready["malformed"],
+                    "message": "the ready gate is not met; fill the missing sections first"}
+        return None
+
+    @staticmethod
+    def _relist(backend) -> None:
+        """GitHub and Azure Boards answer reads from a listing in memory: read it once more."""
+        if getattr(backend, "write_specs", None) is None:
+            backend.relist()
 
     def _reorder(self, data: dict):
         """Write `priority.level` 1..N for the ids in `order`: ONE commit through the backend's
         batch helper (`write_specs`, the git store) when it has one, else a write per spec.
-        Nothing is written when any id is unknown or the backend refuses the batch."""
-        order = data.get("order")
+        Nothing is written when any id is unknown, the backend refuses the batch, or a priority is
+        no longer the one the page read (`levels`)."""
+        order, read = data.get("order"), data.get("levels")
         if not isinstance(order, list) or not order or not all(
                 isinstance(i, (int, str)) for i in order):
             return _error(400, "sp-portal-bad-input", "`order` must be a non-empty id list")
         order = [str(i) for i in order]
         if len(set(order)) != len(order):
             return _error(400, "sp-portal-bad-input", "`order` repeats an id")
+        if read is None:
+            # A page opened before the update shows this text as it comes, so it is in its language.
+            return _error(409, "sp-reorder-levels-missing",
+                          "esta tela foi aberta antes de o portal ser atualizado e não informa as "
+                          "prioridades que leu; nada foi gravado",
+                          remedy="anote a ordem que montou, recarregue a página e monte de novo")
+        if not isinstance(read, dict) or not all(isinstance(read.get(i), str) for i in order):
+            return _error(400, "sp-portal-bad-input",
+                          "`levels` must map every id of `order` to the priority the page read")
         backend, err = open_backend(self.root)
         if err:
             return _json(_status_for(err), {"ok": False, **{k: v for k, v in err.items()
                                                             if k != "exit"}})
-        items = []
+        self._relist(backend)
+        for attempts_left in reversed(range(CHECKED_ATTEMPTS)):
+            self._signature(backend)  # drops the backend's tip memo: a write made outside is seen
+            items = self._reordered(backend, order, read)
+            if isinstance(items, tuple):
+                return items
+            try:
+                return self._write_order(backend, order, items)
+            except BackendRefusal as e:
+                # Another process wrote one of these documents after the read above and the whole
+                # batch was refused: read again, and refuse only if a priority is what changed.
+                if not attempts_left or "expectedBlob" not in e.err:
+                    raise
+
+    def _reordered(self, backend, order: list[str], read: dict) -> list | tuple:
+        """The `(info, text)` pairs `order` changes, or the ready refusal."""
+        items, changed = [], []
         for level, spec_id in enumerate(order, 1):
             info, rerr = backend.read_spec(spec_id)
             if rerr:
                 return _json(_status_for(rerr), {"ok": False, **{k: v for k, v in rerr.items()
                                                                  if k != "exit"}})
-            current = info["frontmatter"].get("priority")
-            current = dict(current) if isinstance(current, dict) else {}
+            unreadable = unreadable_reason(info, "priority")
+            if unreadable:
+                return _error(409, "sp-record-unreadable", f"spec {spec_id}: {unreadable}")
+            current = record_of(info, "priority")
+            archived = info["phase"] == "archive"
+            if archived or _rank_value(current) != read[spec_id]:
+                changed.append({"id": spec_id, "read": read[spec_id],
+                                "current": _rank_value(current), "archived": archived})
             if str(current.get("level", "")) == str(level):
                 continue
             merged = {**current, "level": str(level), "date": today()}
             fields = ["level", "criticality", "complexity", "date"]
             items.append((info, set_frontmatter_record(
                 info["text"], "priority", {k: merged[k] for k in fields if k in merged})))
-        if not items:
-            return {"written": 0, "order": order, "batched": False}
+        # The very order already stored loses nothing: a save whose answer was lost passes.
+        if changed and (items or any(c["archived"] for c in changed)):
+            snap = self._snapshot(True)
+            if isinstance(snap, tuple):
+                return snap
+            rows = sorted((r for r in snap["rows"] if r["rank"]), key=lambda r: r["rank"])
+            return _error(409, "sp-reorder-changed",
+                          "the priority of these specs changed after the page read it; nothing "
+                          "was written", changed=changed,
+                          current=[{"id": str(r["id"]), "title": r["title"],
+                                    "level": _rank_value(r["priority"] or {})} for r in rows])
+        return items
+
+    @staticmethod
+    def _write_order(backend, order: list[str], items: list):
+        levels = {spec_id: str(level) for level, spec_id in enumerate(order, 1)}
         batch = getattr(backend, "write_specs", None)
-        if batch is not None:
+        if batch is not None and items:
             batch(items)
-            return {"written": len(items), "order": order, "batched": True}
+            return {"written": len(items), "order": order, "levels": levels, "batched": True}
         done = 0
         try:
             for info, text in items:
                 backend.write_spec(info, text)
                 done += 1
         except BackendRefusal as e:
+            wrote = {str(info["id"]) for info, _ in items[:done]}
             payload = {"ok": False, **{k: v for k, v in e.err.items() if k != "exit"},
-                       "written": done, "pending": len(items) - done}
+                       "written": done, "pending": len(items) - done,
+                       "levels": {i: level for i, level in levels.items() if i in wrote}}
             return _json(_status_for(e.err), payload)
-        return {"written": done, "order": order, "batched": False}
+        return {"written": done, "order": order, "levels": levels, "batched": False}
 
 
 # ── the server ───────────────────────────────────────────────────────────────────────────
+def respond(request, method: str, handle, command: str) -> None:
+    """Answer one HTTP request with `handle`'s tuple. An exception is a JSON answer, never a dropped
+    connection, and an API answer carries the restart `command` once the code on disk moved."""
+    try:
+        length = int(request.headers.get("Content-Length") or 0)
+    except ValueError:
+        length = -1
+    if length < 0:
+        request.close_connection = True  # the body's end is unknown
+        status, headers, payload = _error(400, "sp-portal-bad-length", "Content-Length is not a size")
+    else:
+        body = request.rfile.read(min(length, MAX_BODY + 1)) if length else b""
+        try:
+            status, headers, payload = handle(method, request.path, dict(request.headers), body)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 — named in the answer and on stderr
+            status, headers, payload = _json(*portal_runtime.failure(exc, command))
+    if urlsplit(request.path).path.startswith(("/api/", "/p/")) and portal_runtime.changed():
+        headers = {**headers, portal_runtime.HEADER: command}
+    try:
+        request.send_response(status)
+        for k, v in headers.items():
+            request.send_header(k, v)
+        request.send_header("Content-Length", str(len(payload)))
+        request.end_headers()
+        if method != "HEAD":
+            request.wfile.write(payload)
+    except ConnectionError:
+        request.close_connection = True  # the page left before the answer: nobody is there to read it
+
+
 def is_loopback(host: str) -> bool:
     if host == "localhost":
         return True
@@ -876,6 +1138,13 @@ def is_loopback(host: str) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def bind_refusal(host: str, port: int, exc: Exception) -> dict:
+    """The refusal of a server whose bind failed: a busy or forbidden port, or one out of range."""
+    return {"code": "sp-serve-bind", "exit": 2, "host": host, "port": port,
+            "message": f"cannot listen on {host} port {port}: {getattr(exc, 'strerror', None) or exc}"
+                       "; stop what holds it, or pass another --port (0 picks a free one)"}
 
 
 def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bool = False,
@@ -892,16 +1161,7 @@ def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bo
         protocol_version = "HTTP/1.1"
 
         def _run(self, method: str) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(min(length, MAX_BODY + 1)) if length else b""
-            status, headers, payload = portal.handle(method, self.path, dict(self.headers), body)
-            self.send_response(status)
-            for k, v in headers.items():
-                self.send_header(k, v)
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            if method != "HEAD":
-                self.wfile.write(payload)
+            respond(self, method, portal.handle, portal.serve_cmd)
 
         def do_GET(self): self._run("GET")
         def do_HEAD(self): self._run("HEAD")
@@ -998,7 +1258,11 @@ def cmd_serve(args, root: str, out: Emitter) -> int:
     if refusal:
         return out.emit_err(args.json, refusal)
     read_only = bool(args.read_only)
-    server = make_server(root, host, args.port, read_only, sessions=sessions, chat=chat)
+    portal_runtime.pin()
+    try:
+        server = make_server(root, host, args.port, read_only, sessions=sessions, chat=chat)
+    except (OSError, OverflowError) as exc:
+        return out.emit_err(args.json, bind_refusal(host, args.port, exc))
     portal = server.portal
     shown = "localhost" if host == "localhost" else host
     url = f"http://{shown if ':' not in shown else '[' + shown + ']'}:{portal.port}/" \

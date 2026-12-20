@@ -23,12 +23,74 @@ command that ran in it, so a finding can carry a count and a quoted turn instead
 
 ## Where a transcript lives
 
-One JSONL file per session, at `~/.claude/projects/<cwd-slug>/<session-id>.jsonl` — the same tree
+One JSONL file per session, at `~/.claude/projects/<folder>/<session-id>.jsonl` — the same tree
 `/quenching-knowledge import-memory` already drains `memory/` from. `resolve_transcript`
-(`session/transcript.py:40`) takes an explicit path, a bare session id, or resolves the newest file for the
-current `cwd` by encoding it with the same `encode_cwd` charset (`session/transcript.py:14`) that convention
-already uses. The file is readable while its own session is still running; only the in-flight
+(`session/transcript.py`) takes an explicit path, a bare session id, or resolves the newest file for the
+current `cwd` by the folder name below. The file is readable while its own session is still running; only the in-flight
 turn — the one the human is already looking at — is missing.
+
+### The folder name has one rule
+
+- **`claude_project_name` (`common/paths.py`) is the only place that spells it.** Every character
+  outside `[A-Za-z0-9]` becomes `-`, counted in UTF-16 units: `meu_app` is `meu-app`, `com espaço` is
+  `com-espa-o`, an emoji is `--`. Up to 200 characters the name is whole; a longer one is cut at 200
+  and gets `-` and a 32-bit hash of the path in base 36. Measured on Claude Code 2.1.347 on Linux.
+- **The older spelling** (only `\`, `/`, `:` and `.` replaced) is read together with the current one
+  (`claude_project_names`). When both folders exist, the session readers join the sessions of this
+  repository from the two, the most recent wins, and an id present in both counts once, from its
+  most recent copy (`own_sessions`). Each transcript is tested on its own: a proven folder proves
+  nothing about the other.
+- **The leak guard accuses both spellings** of the home directory, without the cut: the home is only
+  the start of the name (`common/leak.py`).
+- **No flow text spells the folder.** A flow that needs the project memory calls
+  `cq components session memory`.
+
+### The project memory is deleted only from a proven folder
+
+`session memory` (`session/commands/memory.py`) looks at the `cwd`, up to the checkout's root, then
+at the main checkout, and never above. The rule joins paths (`a_b`, `a-b` and `a/b` share one
+folder), so the folder is proven only when at least one session in it recorded a directory of this
+repository and none recorded another. Otherwise the verb exits 1 with `se-memory-unconfirmed`, and
+nothing is deleted before a person confirms the path. Memory that another project left there with no
+session to show it is not detected.
+
+Between the two spellings of one directory, the verb answers with the folder that holds memories, the
+proven one first. When both spellings of
+the directory hold memories, `other` carries the second folder with its own proof and its own
+`se-memory-unconfirmed`, and the flow treats it after the first.
+
+## Which session is read when nobody names one
+
+- **The automatic choice never leaves the current repository.** It looks at the `cwd`, climbs to the
+  checkout's root and, for a worktree inside the main checkout, ends at that one
+  (`repository_dirs`, `session/transcript.py`). Above it there is no transcript: the refusal says to
+  pass the session id. Outside a repository only the exact directory counts.
+- **The folder name does not prove the repository; the transcript's `cwd` does.** `a.b`, `a_b` and `a/b` share one
+  folder, so a transcript counts only when the first `cwd` it records is of the current repository
+  (`ran_here`, `session/transcript.py`): a subdirectory, a linked worktree and a symbolic link of it
+  are. One that records no `cwd` is not confirmed and is never the default. A reader that lists the
+  folder itself (`cost`, `cache`, `components status`) applies the same test.
+- **The OpenCode and Copilot stores obey it downwards too:** a session of another repository nested
+  under the `cwd` is never the default (`same_repository`, `session/worktrees.py`).
+- **An explicit id or path reads any session**, of any project.
+- **The list of live sessions is whole; the text is not.** `session live` without `--cwd` shows every
+  live session, but the pending question of one outside the current repository (`same_repository`)
+  comes as `null` with `questionOmitted: true` (`session/commands/live.py`). `--cwd` and the
+  portal narrow the list to the folders of one repository's worktrees and apply the same test against
+  the directory named, the `--cwd` or the portal's root (`read_live`, `session/live.py`). Any other
+  repository found in those folders stays in the list with its question omitted: one nested there, a
+  submodule, or one created where a registered worktree used to be. Only a `--cwd` outside any
+  repository shows the text of every session under it.
+- **What git's files do not confirm is another repository.** `.git` and `commondir` are read as
+  bytes and decoded as the system spells paths, so a path that is not UTF-8 compares like any other;
+  an unreadable or invalid one omits the question and never takes the list down
+  (`session/worktrees.py`). A session file that recorded such a path with U+FFFD in place of the
+  byte no longer names the directory, and is not matched back to it.
+- **A flow always passes the id.** The MCP server does not inherit the harness's variable, so a flow
+  that calls `session_digest`, `session_cost`, `session_context` or `session_list` about its own run passes
+  `transcript=` with `$OPENCODE_SESSION_ID`, else `$CLAUDE_CODE_SESSION_ID`, read from the shell.
+  With neither set it skips the read and says so: inside one repository the newest session may still
+  be another conversation. `quenching/tests/test_session_id_in_flows.py` holds the flows to it.
 
 ## The two entry forms
 

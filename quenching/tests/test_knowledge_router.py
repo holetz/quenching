@@ -3,9 +3,12 @@ import pathlib
 import re
 import unittest
 
+import _paths  # noqa: F401 — must precede the `quenching` import
+from quenching.components.commands import lint
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ROUTER = REPO / "quenching/skills/quenching-knowledge/SKILL.md"
-FLOWS = ('add', 'learn', 'define', 'glossary-backfill', 'import', 'import-memory', 'status', 'documentation-plan', 'documentation-write', 'documentation-review', 'documentation-build', 'documentation-produce')
+FLOWS = ('add', 'learn', 'define', 'glossary-backfill', 'import', 'import-memory', 'status')
 EXPLICIT_MENTION = ()
 
 
@@ -41,7 +44,8 @@ class KnowledgeRouter(unittest.TestCase):
     def test_unscoped_bash_states_its_reason(self):
         front = self.text.split("---")[1]
         if re.search(r"(^|, )Bash(,|$)", front):
-            self.assertIn("**Why `Bash` is unrestricted here.**", self.text)
+            # Contract read by `cq components lint` (`lint.marker_present`, `sk-unscoped-bash`).
+            self.assertTrue(lint.marker_present(self.text, "Bash"))
 
     def test_grant_is_the_union_of_the_flows(self):
         front = self.text.split("---")[1]
@@ -54,18 +58,6 @@ class KnowledgeRouter(unittest.TestCase):
                 with self.subTest(flow=flow, tool=tool):
                     cmd = tool.strip()
                     self.assertTrue(covered(cmd, granted), cmd)
-
-    def test_the_since_ref_is_resolved_by_a_cq_verb_never_raw_git(self):
-        """`--desde` once ran `git rev-parse` with no git grant and degraded to the full run."""
-        for flow in ("documentation-produce", "documentation-plan"):
-            with self.subTest(flow=flow):
-                ref = (ROUTER.parent / "references" / f"{flow}.md").read_text(encoding="utf-8")
-                tools = re.search(r"^allowed-tools: (.*)$", ref, re.M).group(1)
-                self.assertNotIn("Bash(git", tools)
-                self.assertNotIn("git rev-parse", ref)
-                self.assertIn('git_read(verb="history_diff", revs=["<ref>"], name_only=true)', ref)
-        produce = (ROUTER.parent / "references" / "documentation-produce.md").read_text(encoding="utf-8")
-        self.assertIn("never an invalid ref", produce)
 
 
 if __name__ == "__main__":

@@ -46,7 +46,7 @@ class CentralCase(unittest.TestCase):
         self.projects, self.backends = [], {}
         for name, titles in TITLES.items():
             root = self.tmp / name.replace(" ", "-")
-            root.mkdir()
+            (root / ".git").mkdir(parents=True)
             backend = MemoryBackend()
             for title in titles:
                 backend.create_spec("plans", DOC.format(title=title))
@@ -227,6 +227,78 @@ class Compatibility(CentralCase):
         self.assertIsNone(rows["beta b"]["compatible"])
 
 
+class MissingProject(CentralCase):
+    """A registered folder that is gone is refused: its verbs would act on the folder above."""
+    WRITE = {"key": "shared.ci.enforce", "layer": "project", "value": "required", "confirm": True}
+
+    def setUp(self):
+        super().setUp()
+        self.root = pathlib.Path(self.central.portals["alpha"].root)
+
+    def above(self):
+        return sorted(p.name for p in self.tmp.iterdir())
+
+    def test_a_confirmed_settings_write_never_lands_in_the_folder_above(self):
+        for recreated in (False, True):
+            with self.subTest(recreated=recreated):
+                shutil.rmtree(self.root)
+                if recreated:
+                    self.root.mkdir()
+                before = self.above()
+                status, body = self.call("POST", "/p/alpha/api/settings", JSON, self.WRITE)
+                self.assertEqual(self.above(), before)
+                self.assertEqual((status, body["code"]), (410, "portal-project-missing"), body)
+                self.assertEqual(body["path"], str(self.root))
+                self.assertIn(str(self.root), body["message"])
+                self.assertIn("`cq portal remove alpha`", body["message"])
+                self.root.mkdir(exist_ok=True)
+
+    def test_every_route_is_refused_and_the_other_project_still_answers(self):
+        shutil.rmtree(self.root)
+        for method, route in (("GET", "specs"), ("GET", "settings"), ("GET", "config"),
+                              ("POST", "deploy"), ("POST", "chat"), ("POST", "capture")):
+            with self.subTest(route=route):
+                status, body = self.call(method, f"/p/alpha/api/{route}",
+                                         JSON if method == "POST" else AUTH,
+                                         {} if method == "POST" else None)
+                self.assertEqual((status, body["code"]), (410, "portal-project-missing"), body)
+        self.assertEqual(self.call("GET", self.prefix("beta b") + "/api/specs")[0], 200)
+
+    def test_its_row_never_lists_the_worktrees_of_a_repository_above(self):
+        (self.tmp / ".git").mkdir()
+        shutil.rmtree(self.root)
+        rows = {p["name"]: p for p in self.call("GET", "/api/projects")[1]["projects"]}
+        self.assertEqual([w["path"] for w in rows["alpha"]["worktrees"]], [str(self.root)])
+
+    def test_the_list_marks_it_and_a_folder_put_back_is_served_again(self):
+        def marks():
+            return {p["name"]: p["missing"]
+                    for p in self.call("GET", "/api/projects")[1]["projects"]}
+        self.assertEqual(marks(), {"alpha": False, "beta b": False})
+        away = self.tmp / "away"
+        self.root.rename(away)
+        self.assertEqual(marks(), {"alpha": True, "beta b": False})
+        away.rename(self.root)
+        self.assertEqual(marks(), {"alpha": False, "beta b": False})
+        self.assertEqual(self.call("GET", "/p/alpha/api/specs")[0], 200)
+
+    def test_warming_and_events_never_open_the_backend_of_a_missing_project(self):
+        shutil.rmtree(self.root)
+        opened = []
+        real = portal_mod.open_backend
+
+        def spy(root):
+            opened.append(root)
+            return real(root)
+        self.central.warm_n = 2
+        with mock.patch.object(portal_mod, "open_backend", spy), \
+                mock.patch.object(self.central, "recent", return_value=[]):
+            self.central.rebalance()
+            signatures = self.central._signatures()
+        self.assertEqual(set(opened), {self.central.portals["beta b"].root})
+        self.assertIsNone(signatures["alpha"])
+
+
 class Chat(CentralCase):
     def test_a_project_chat_runs_in_its_own_worktree_only(self):
         from test_specs_chat import install_fake
@@ -263,6 +335,17 @@ class LiveServer(CentralCase):
                                      headers={portal_mod.TOKEN_HEADER: TOKEN})
         with opener.open(req) as resp:
             self.assertEqual(json.loads(resp.read())["count"], 2)
+
+
+def busy_port(case):
+    """A loopback port another socket holds, exclusively on Windows, where reuse would share it."""
+    sock = socket.socket()
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+    case.addCleanup(sock.close)
+    return sock.getsockname()[1]
 
 
 class Command(unittest.TestCase):
@@ -313,6 +396,20 @@ class Command(unittest.TestCase):
         lent_mod.lend(serve_mod.WORKTREES, "quenching.session.worktrees")
         rc, body = self.run_json("--host", "0.0.0.0")
         self.assertEqual((rc, body["code"]), (2, "sp-serve-host"))
+
+    def test_a_bind_that_fails_is_a_refusal_and_leaves_no_discovery_file(self):
+        lent_mod.lend(serve_mod.SPECS, "quenching.specs.portal")
+        lent_mod.lend(serve_mod.WORKTREES, "quenching.session.worktrees")
+        for port in (busy_port(self), 70000):
+            with self.subTest(port=port), mock.patch.object(
+                    serve_mod.registry, "list_projects",
+                    return_value=[{"name": "a", "path": os.environ["HOME"]}]):
+                rc, body = self.run_json("--port", str(port))
+                self.assertEqual((rc, body["ok"], body["code"], body["port"]),
+                                 (2, False, "sp-serve-bind", port))
+                self.assertIn(str(port), body["message"])
+                self.assertIn("--port", body["message"])
+                self.assertFalse(serve_mod.registry.discovery_path().exists())
 
     def test_cmd_serve_passes_the_default_n_and_the_flag(self):
         self.assertEqual(serve_mod.DEFAULT_WARM, 2)
@@ -525,6 +622,27 @@ class Events(CentralCase):
         text = self.drive([{}, {}, {}])
         self.assertNotIn("event: change", text)
 
+    def test_the_read_after_a_change_event_is_not_the_held_index(self):
+        backend, portal = self.backends["alpha"], self.central.portals["alpha"]
+        backend.index_signature = lambda: (len(backend.docs), None)
+        before = self.call("GET", "/p/alpha/api/specs")[1]
+        self.assertEqual([2, None], before["signature"])
+        stream = self.central.events(wait=1, sleep=lambda _: backend.create_spec(
+            "plans", DOC.format(title="A3")))
+        self.assertIn(b'"alpha": [2, null]', next(stream))
+        self.assertIn(b'"project": "alpha", "signature": [3, null]', next(stream))
+        stream.close()
+        after = self.call("GET", "/p/alpha/api/specs")[1]
+        self.assertEqual((3, [3, None]), (after["count"], after["signature"]))
+        with mock.patch.object(backend, "list_specs") as listed:  # an unmoved index is still held
+            portal.change_token()
+            self.assertEqual(3, self.call("GET", "/p/alpha/api/specs")[1]["count"])
+        listed.assert_not_called()
+
+    def test_the_contract_read_carries_no_signature(self):
+        status, body = self.call("GET", "/p/alpha/api/specs?contract=management/v1")
+        self.assertEqual((200, False), (status, "signature" in body))
+
     def test_a_real_socket_streams_events_with_the_token(self):
         for portal in self.central.portals.values():
             portal.change_token = lambda: "sig"
@@ -549,6 +667,42 @@ class Events(CentralCase):
         with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
             conn.sendall(f"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
             self.assertIn(b" 401 ", conn.recv(4096))
+
+    def test_a_page_that_left_before_the_answer_is_not_an_error(self):
+        for where in ("end_headers", "wfile.write"):
+            with self.subTest(where):
+                request = mock.MagicMock(headers={}, path="/api/events", close_connection=False)
+                request.configure_mock(**{f"{where}.side_effect": BrokenPipeError})
+                portal_mod.respond(request, "GET", lambda *_: (404, {}, b"{}"), "cq")
+                self.assertTrue(request.close_connection)
+
+    def test_a_closed_stream_gives_its_thread_back_before_the_next_keepalive(self):
+        for portal in self.central.portals.values():
+            portal.change_token = lambda: "sig"
+        server = serve_mod.make_central_server(self.central)
+        ended, finish = [], server.shutdown_request
+        server.shutdown_request = lambda request: (finish(request), ended.append(request))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        ask = (f"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+               f"{portal_mod.TOKEN_HEADER}: {TOKEN}\r\n\r\n").encode()
+        conns = [socket.create_connection(("127.0.0.1", port), timeout=5) for _ in range(10)]
+        for conn in conns:
+            self.addCleanup(conn.close)
+            conn.sendall(ask)
+            data = b""
+            while b"event: hello" not in data:
+                data += conn.recv(4096)
+        for conn in conns[1:]:
+            conn.close()
+        deadline = time.monotonic() + 5
+        while len(ended) < 9 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(9, len(ended), "the open stream stays, the closed ones end")
 
 
 class Discovery(unittest.TestCase):

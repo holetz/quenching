@@ -24,7 +24,7 @@ This repository runs the integration flow —
 integration branch (`develop`) through a reviewed pull request under the light CI, only
 `/quenching-git promote` carries it to the primary branch (`main`) under the full CI, and the
 release is the one deliberate act
-that moves the version-carrying artifacts (the source `VERSION`, the marketplace's, and each marketplace plugin's `plugin.json` — `integrations/claude-hud/`, `integrations/claude-vitrine/` and `integrations/claude-cache/`)
+that moves the version-carrying artifacts (the source `VERSION` and the version constant; a marketplace catalog and each marketplace plugin's `plugin.json` only where the manifest declares them — none today)
 ([docs/standards/ci-cd/versioning-release.md](/docs/standards/ci-cd/versioning-release.md))
 and creates a tag. This command is that deliberate act. The mechanical half — the artifact
 bump, the commit, the tag — is `quenching/assets/bin/cq specs release <version>`, already
@@ -143,7 +143,11 @@ githooks refuse any other direct write to the primary.
 QUENCHING_RELEASE=1 git -C <primary checkout from step 1> push origin <primary-branch> <version>
 ```
 Exit **0** on `cq specs release` → the artifacts moved, the bump commit landed on the primary
-branch, the tag points at it. Exit **2** → the verb undoes what it wrote before returning (artifacts restored, a release commit
+branch, the tag points at it, and the same verb wrote `released.version` = `<version>` into every
+spec whose `released` record names no version yet (the specs the promotes carried since the
+previous tag; spec 2613): the payload's `releasedVersion.stamped` lists them, and a store it could
+not open or a write it refused is `skipped`/`failed` there, reported and never a reason to undo the
+tag. Publish that store write with `cq specs push`. Exit **2** → the verb undoes what it wrote before returning (artifacts restored, a release commit
 not yet published reset with `--soft`), so with `partial: false` nothing was bumped and the tree is back to its entry state; report the refusal's `message`
 plainly — this is recoverable (fix what it names, typically a lockstep already drifted or a checkout
 on the wrong branch, then re-run this same `cq specs release <version>` command by hand from the

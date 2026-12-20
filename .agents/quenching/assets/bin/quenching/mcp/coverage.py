@@ -25,7 +25,6 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
     ("specs", "mcp"): "the specs-only mount of the server itself",
     ("specs", "serve"): "long-running local portal",
     ("portal", "serve"): "long-running central portal",
-    ("app", "open"): "launches a desktop window for the operator; no agent grant needs it",
     ("specs", "migrate"): "one-time store migration the operator runs; may create remote work items",
     ("specs", "export"): "writes a directory of files outside the store, for the operator",
     ("specs", "delegate"): "creates a GitHub cloud-agent task: the human's delegation, and the "
@@ -33,6 +32,8 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
     ("specs", "claim", "take"): "taking a live lease is the human's call only; no agent grant may reach it",
     ("git", "worktree", "adopt"): "the SessionStart hook runs it before the MCP server is connected, "
                                   "and the orchestrator's grant is the CLI; it prepares one checkout",
+    ("git", "hooks"): "writes this clone's core.hooksPath, a machine-local git setting the "
+                      "operator chooses; `cq doctor` names the command",
     ("git", "worktree", "workspace"): "writes a machine-local editor file for the operator; the tasks "
                                       "seed runs it and no agent grant needs it",
 }

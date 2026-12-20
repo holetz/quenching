@@ -27,6 +27,8 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from _tools import fake_tool
 from _flow import flow_text
+from _surface import (assert_contract, assert_done_when, assert_step_order, assert_step_title,
+                      assert_tool_call, fenced_code, heading_titles, workflow_steps)
 from quenching.git.base import (_init_default_branch, _is_host_default, _origin_head_branch,
                                 resolve_base)
 from quenching.git.conventions import STANDARDS_DIR, _declared_docs
@@ -51,10 +53,7 @@ COMMIT_COMMAND = PLUGIN_ROOT / "skills" / "quenching-git" / "references" / "comm
 COMMIT_INCREMENTAL_COMMAND = PLUGIN_ROOT / "skills" / "quenching-git" / "references" / "commit-incremental.md"
 CLEANUP_COMMAND = PLUGIN_ROOT / "skills" / "quenching-git" / "references" / "cleanup.md"
 SYNC_COMMAND = PLUGIN_ROOT / "skills" / "quenching-git" / "references" / "sync.md"
-
-
-def _normalise_prose(text: str) -> str:
-    return " ".join(text.translate(str.maketrans("", "", "*_`")).split())
+VERIFIER = PLUGIN_ROOT / "agents" / "spec-verifier.md"
 
 
 def _run(cwd: str, *argv: str) -> None:
@@ -1197,10 +1196,7 @@ class Audit(RepoCase):
             "templates/other.yml": "steps: []\n"})
         self.assertEqual(sorted(got), ["azure-pipelines-docs.yml", "templates/main.yml"])
 
-    def test_grants_ignore_an_azure_template_the_plugin_distributes_but_keep_a_real_root(self):
-        tpl = "quenching/assets/zensical/azure-pipelines-docs.yml"
-        self._commit_file(tpl, "steps: []\n", "template")
-        self.assertEqual(self._grants(), [])
+    def test_grants_keep_a_nested_azure_pipelines_file_and_a_real_root(self):
         self._commit_file("integrations/foo/assets/deep/x/azure-pipelines-prod.yaml", "steps: []\n", "other")
         self.assertEqual([g["path"] for g in self._grants()], ["integrations/foo/assets/deep/x/azure-pipelines-prod.yaml"])
         self._commit_file("azure-pipelines.yml", "steps: []\n", "root")
@@ -1497,7 +1493,10 @@ class Audit(RepoCase):
         before = _cq_json(self.repo, *self._reflog_args())["reflog"]
         _run(self.wt, "update-ref", "refs/heads/spec/1", "HEAD")
         _run(self.wt, "update-ref", "-m", "noop", "refs/heads/spec/1", "HEAD")
-        self.assertEqual(_cq_json(self.repo, *self._reflog_args())["reflog"], before)
+        after = _cq_json(self.repo, *self._reflog_args())["reflog"]
+        self.assertEqual({k: v for k, v in after.items() if k != "headOmitted"},
+                         {k: v for k, v in before.items() if k != "headOmitted"})
+        self.assertEqual(after["headOmitted"], before["headOmitted"] + 2)   # the two no-move entries count as missing
 
     def test_reflog_keeps_a_rewind_that_carries_a_message(self):
         self._commit_more()
@@ -1563,6 +1562,165 @@ class Audit(RepoCase):
         _run(self.wt, "checkout", "-q", "spec/1")
         rewrites = _cq_json(self.repo, *self._reflog_args())["rewrites"]
         self.assertEqual(rewrites, {"branch": [], "head": []})
+
+    def test_payload_puts_errors_and_complete_first(self):
+        proc = self._audit("--worktree", self.wt, "--base", "main", "--branch", "spec/1")
+        keys = list(json.loads(proc.stdout))
+        self.assertEqual(keys[:3], ["ok", "errors", "complete"])
+
+    def test_head_reflog_starts_at_the_switch_onto_the_branch(self):
+        self._reuse_slot()
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        self.assertNotIn("commit (initial): previous spec", head)
+        self.assertFalse([x for x in head if "previous spec" in x])
+        self.assertTrue([x for x in head if x.startswith("checkout: moving from previous to spec/1")])
+
+    def test_head_reflog_keeps_a_reset_after_the_switch(self):
+        self._reuse_slot()
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        self.assertTrue([x for x in head if x.startswith("reset")])
+
+    def test_head_reflog_stays_whole_when_the_switch_discards_commits(self):
+        self._commit_more()
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "branch", "-D", "spec/1")
+        _run(self.wt, "checkout", "-q", "-b", "spec/1", "main")
+        payload = _cq_json(self.repo, *self._reflog_args())
+        self.assertTrue([x for x in payload["reflog"]["head"] if x.startswith("commit: task 2")])
+
+    def _amend_then(self, *steps):
+        _run(self.wt, "commit", "-q", "--amend", "-m", "amended", "--allow-empty")
+        for step in steps:
+            _run(self.wt, *step)
+
+    def _head_has(self, prefix):
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        return [x for x in head if x.startswith(prefix)]
+
+    def test_head_rewrites_ignore_another_specs_amend_in_a_reused_slot(self):
+        _run(self.wt, "checkout", "-q", "-b", "previous", "main")
+        _run(self.wt, "commit", "-q", "--allow-empty", "-m", "previous spec")
+        _run(self.wt, "commit", "-q", "--amend", "--allow-empty", "-m", "previous amended")
+        _run(self.wt, "checkout", "-q", "-f", "spec/1")
+        payload = _cq_json(self.repo, *self._reflog_args())
+        self.assertEqual(payload["rewrites"]["head"], [])
+        self.assertTrue([x for x in payload["reflog"]["head"] if x.startswith("commit (amend)")])
+
+    def _own_clone(self, *branch):
+        """A clone in place of the slot: its `HEAD` reflog starts with no checkout entry."""
+        self.wt = self.repo = os.path.join(self.tmp, "clone")
+        _run(self.tmp, "clone", "-q", *branch, os.path.join(self.tmp, "repo"), self.wt)
+        _run(self.wt, "config", "user.email", "test@example.com")
+        _run(self.wt, "config", "user.name", "Test")
+        _run(self.wt, "commit", "-q", "--allow-empty", "-m", "first")
+
+    def _head_rewrites(self):
+        return _cq_json(self.repo, *self._reflog_args())["rewrites"]["head"]
+
+    def test_head_rewrites_ignore_the_base_branchs_amend_in_a_clone(self):
+        self._own_clone()
+        self._amend_then(("checkout", "-q", "-b", "spec/1"))
+        self._commit_more()
+        self.assertEqual(self._head_rewrites(), [])
+        self.assertTrue(self._head_has("commit (amend)"))
+
+    def test_head_rewrites_ignore_the_first_branchs_amend_in_a_worktree(self):
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "branch", "-D", "spec/1")
+        self.wt = os.path.join(self.tmp, "wt2")
+        _run(self.repo, "worktree", "add", "-q", "-b", "previous", self.wt)
+        _run(self.wt, "commit", "-q", "--allow-empty", "-m", "previous spec")
+        self._amend_then(("checkout", "-q", "-b", "spec/1"))
+        self._commit_more()
+        self.assertEqual(self._head_rewrites(), [])
+
+    def test_head_rewrites_keep_the_audited_branchs_amend_in_a_clone(self):
+        self._own_clone("-b", "spec/1")
+        _run(self.wt, "branch", "-q", "main", "origin/main")
+        self._amend_then(("checkout", "-q", "--detach"), ("checkout", "-q", "spec/1"))
+        self._commit_more()
+        self.assertEqual(len([x for x in self._head_rewrites() if x.startswith("commit (amend)")]), 1)
+
+    def test_head_rewrites_keep_an_amend_before_an_orphan_switch_and_a_recreated_branch(self):
+        self._amend_then(("checkout", "-q", "--orphan", "other"), ("commit", "-q", "--allow-empty", "-m", "root"),
+                         ("branch", "-D", "spec/1"), ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue([x for x in self._head_rewrites() if x.startswith("commit (amend)")])
+
+    def test_head_rewrites_keep_an_amend_before_a_rename_and_a_recreated_branch(self):
+        self._amend_then(("branch", "-m", "spec/1", "renamed"), ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue([x for x in self._head_rewrites() if x.startswith("commit (amend)")])
+
+    def test_head_reflog_keeps_a_reset_back_to_its_checkouts_sha(self):
+        _run(self.wt, "checkout", "-q", "-b", "other")
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self._commit_more()
+        payload = _cq_json(self.repo, *self._reflog_args())
+        head = payload["reflog"]["head"]
+        self.assertTrue([x for x in head if x.startswith("reset")])
+        self.assertTrue([x for x in head if x.startswith("checkout: moving from") and x.endswith("to other")])
+        self.assertEqual(payload["rewrites"]["head"], [])
+
+    def test_head_reflog_keeps_a_reset_back_to_its_checkouts_sha_on_the_audited_branch(self):
+        _run(self.wt, "checkout", "-q", "-b", "spec/2")
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self._commit_more()
+        self.assertTrue(self._head_has("reset"))
+
+    def test_head_reflog_drops_an_old_reset_that_moved_nothing(self):
+        _run(self.wt, "checkout", "-q", "-b", "other")
+        _run(self.wt, "reset", "-q", "--hard", "HEAD")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self._commit_more()
+        self.assertFalse(self._head_has("reset"))
+
+    def test_head_reflog_keeps_an_amend_when_branch_is_recreated_after_a_detach(self):
+        self._amend_then(("checkout", "-q", "--detach"), ("branch", "-D", "spec/1"),
+                         ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue(self._head_has("commit (amend)"))
+
+    def test_head_reflog_keeps_an_amend_when_branch_is_recreated_after_another_branch(self):
+        _run(self.wt, "branch", "other", "main")
+        self._amend_then(("checkout", "-q", "other"), ("branch", "-D", "spec/1"),
+                         ("checkout", "-q", "-b", "spec/1"))
+        self.assertTrue(self._head_has("commit (amend)"))
+
+    def test_head_reflog_keeps_a_reset_before_leaving_and_returning(self):
+        self._commit_more()
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "checkout", "-q", "spec/1")
+        self.assertTrue(self._head_has("reset"))
+
+    def test_head_reflog_filters_four_hundred_old_entries_but_shows_the_two_rewrites(self):
+        _run(self.wt, "checkout", "-q", "-b", "previous", "main")   # a real switch: `--orphan` logs no checkout entry
+        for n in range(200):
+            _run(self.wt, "commit", "-q", "--allow-empty", "-m", f"old {n}")
+        _run(self.wt, "commit", "-q", "--amend", "--allow-empty", "-m", "old amended")
+        for n in range(197):
+            _run(self.wt, "commit", "-q", "--allow-empty", "-m", f"older {n}")
+        _run(self.wt, "reset", "-q", "--hard", "HEAD~1")
+        _run(self.wt, "checkout", "-q", "-f", "spec/1")
+        payload = _cq_json(self.repo, *self._reflog_args())
+        head = payload["reflog"]["head"]
+        self.assertLess(len(json.dumps(head, separators=(",", ":"))), 5000)
+        self.assertTrue([x for x in head if x.startswith("commit (amend)")])
+        self.assertTrue([x for x in head if x.startswith("reset")])
+        self.assertTrue([x for x in head if x.startswith("checkout: moving")])
+        self.assertGreater(payload["reflog"]["headOmitted"], 390)
+        self.assertEqual(payload["rewrites"]["head"], [])   # both happened on `previous`, not on the audited branch
+        self.assertEqual(list(payload)[:3], ["ok", "errors", "complete"])
+
+    def test_head_reflog_is_whole_without_a_switch(self):
+        head = _cq_json(self.repo, *self._reflog_args())["reflog"]["head"]
+        self.assertTrue([x for x in head if x.startswith("commit: task")])
 
     def test_expired_reflog_is_an_error_not_a_clean_audit(self):
         _run(self.wt, "reflog", "expire", "--expire=now", "--all")
@@ -1801,6 +1959,102 @@ class AuditConcluded(RepoCase):
         self.assertEqual(self._concluded(), [])
 
 
+class AuditConcludedSiblingPrefix(RepoCase):
+    """A conclude commit prefixed with another branch of the same spec still counts as concluded."""
+
+    BRANCH = "plan/610-fields-stale"
+
+    def setUp(self):
+        super().setUp()
+        self.wt = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", "-b", self.BRANCH, self.wt)
+        _run(self.wt, "config", "user.email", "test@example.com")
+        _run(self.wt, "config", "user.name", "Test")
+
+    def _commit(self, rel: str, msg: str):
+        pathlib.Path(self.wt, rel).write_text("x\n", encoding="utf-8")
+        _run(self.wt, "add", rel)
+        _run(self.wt, "commit", "-q", "-m", msg)
+
+    def _concluded(self) -> list[str]:
+        payload = _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main",
+                           "--branch", self.BRANCH)
+        self.assertTrue(payload["complete"], payload["errors"])
+        return payload["concluded"]
+
+    def test_a_sibling_branch_of_the_same_spec_counts(self):
+        self._commit("task.txt", "plan/610-spec: 1.1 the task")
+        self._commit("log.md", "plan/610-spec: conclude release: changelog entry")
+        self.assertEqual(self._concluded(), ["log.md"])
+
+    def test_another_specs_prefix_does_not_count(self):
+        self._commit("log.md", "plan/611-spec: conclude release: changelog entry")
+        self.assertEqual(self._concluded(), [])
+
+    def test_a_prefix_without_the_branch_form_does_not_count(self):
+        self._commit("log.md", "spec/610: conclude release: changelog entry")
+        self.assertEqual(self._concluded(), [])
+
+
+class AuditRenamed(RepoCase):
+    """`renamed`: the paths the branch's own commits renamed inside one folder, the chain collapsed."""
+
+    BODY = "".join(f"line {n} of the migration body\n" for n in range(20))
+
+    def setUp(self):
+        super().setUp()
+        self.wt = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", "-b", "plan/9-x", self.wt)
+        _run(self.wt, "config", "user.email", "test@example.com")
+        _run(self.wt, "config", "user.name", "Test")
+
+    def _write(self, rel: str):
+        path = pathlib.Path(self.wt, rel)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(self.BODY, encoding="utf-8")
+        _run(self.wt, "add", rel)
+        _run(self.wt, "commit", "-q", "-m", f"plan/9-x: add {rel}")
+
+    def _move(self, old: str, new: str):
+        path = pathlib.Path(self.wt, new)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _run(self.wt, "mv", old, new)
+        _run(self.wt, "commit", "-q", "-m", f"plan/9-x: move {old}")
+
+    def _renamed(self) -> list[dict]:
+        payload = _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main",
+                           "--branch", "plan/9-x")
+        self.assertTrue(payload["complete"], payload["errors"])
+        return payload["renamed"]
+
+    def test_a_renumbered_file_in_the_same_folder_is_listed(self):
+        self._write("db/040_x.sql")
+        self._move("db/040_x.sql", "db/045_x.sql")
+        self.assertEqual(self._renamed(), [{"from": "db/040_x.sql", "to": "db/045_x.sql"}])
+
+    def test_a_chain_collapses_to_the_first_origin(self):
+        self._write("db/040_x.sql")
+        self._move("db/040_x.sql", "db/045_x.sql")
+        self._move("db/045_x.sql", "db/046_x.sql")
+        self.assertEqual(self._renamed(), [{"from": "db/040_x.sql", "to": "db/046_x.sql"}])
+
+    def test_a_move_across_folders_is_not_listed(self):
+        self._write("db/040_x.sql")
+        self._move("db/040_x.sql", "other/040_x.sql")
+        self.assertEqual(self._renamed(), [])
+
+    def test_a_renamed_file_deleted_later_is_not_listed(self):
+        self._write("db/040_x.sql")
+        self._move("db/040_x.sql", "db/045_x.sql")
+        _run(self.wt, "rm", "-q", "db/045_x.sql")
+        _run(self.wt, "commit", "-q", "-m", "plan/9-x: drop it")
+        self.assertEqual(self._renamed(), [])
+
+    def test_no_rename_lists_nothing(self):
+        self._write("db/040_x.sql")
+        self.assertEqual(self._renamed(), [])
+
+
 class AuditRelocation(RepoCase):
     """`grants` and `lowered` accept a relocation only on proof: a byte-for-byte copy of its source, or
     the namespace rewrite the BASE manifest assigns. A grant added, a source-less surface and a head the
@@ -1895,92 +2149,94 @@ class VerifierGrants(unittest.TestCase):
             self.assertFalse(grant.startswith(("git ", "bash ")), grant)
 
     def test_check_9_cites_the_surfaces_the_grants_audit_covers(self):
-        text = " ".join((PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8").split())
+        # Structure: check 9 names each surface path the audit reads, and the fail-closed markers
+        # the audit emits are the ones the verifier quotes. How each surface is read (at any
+        # depth, transitively, a CI include's first level, a prose key at an exact path) is the
+        # audit's own behavior, covered by the `test_grants_*` cases of `Audit` in this file.
+        text = " ".join(VERIFIER.read_text(encoding="utf-8").split())
+        check = text.split("9. Grants:", 1)[1].split("10. Ruler:", 1)[0]
         for surface in (".claude-plugin/*.json", ".codex-plugin/*.json", ".mcp.json", ".lsp.json",
-                        "(symlink)", "at any depth", "`hooks`, `mcpServers` or `lspServers`",
                         ".gitlab-ci.yml", "azure-pipelines*.yml", "bitbucket-pipelines.yml",
-                        ".circleci/", ".buildkite/", ".github/actions/", "(no line read)",
-                        "GitLab `include`/`local:`", "`trigger: include:`", "only the list's first level a path",
-                        "Azure `template:`", "`@self` included", "GitHub `uses: ./`",
-                        "`./` the whole repository",
-                        "is read as JSON", "a prose key at an exact path", "a reordered `plugins[]`",
-                        "transitively"):
-            self.assertIn(surface, text)
+                        ".circleci/", ".buildkite/", ".github/actions/", ".github/workflows/",
+                        "`hooks`", "`mcpServers`", "`lspServers`", "`include`", "`template:`",
+                        "`uses: ./`", "`plugins[]`"):
+            self.assertIn(surface, check)
+        audit = (PLUGIN_ROOT / "assets" / "bin" / "quenching" / "git" / "audit.py").read_text(encoding="utf-8")
+        for marker in ("(removed or rewritten lines)", "(symlink)", "(no line read)",
+                       "(unparsed frontmatter)", "(deleted)"):
+            self.assertIn(f'"{marker}"', audit)
+            assert_contract(self, check, f"`{marker}`", reader="spec-verifier check 9, quoting the audit's `grants`")
 
     def test_checks_9_and_10_name_the_proof_that_absolves_a_relocation(self):
-        text = " ".join((PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8").split())
-        for phrase in ("a relocation proved by the audit", "byte-for-byte copy of its source",
-                       "`quenching:<head>` to `<module>:<head>`", "the branch's own manifest never proves",
-                       "its namespace rewrite by the same BASE map", "an unknown head never absolves",
-                       "a deleted or relocated gate stays FAIL"):
-            self.assertIn(phrase, text)
+        # Structure: the payload field and the namespace-rewrite format the relocation proof reads.
+        # Which relocation the audit absolves is covered by `AuditRelocation` in this file.
+        text = " ".join(VERIFIER.read_text(encoding="utf-8").split())
+        self.assertIn("the payload's `generated`", text)
+        assert_contract(self, text, "`quenching:<head>` to `<module>:<head>`",
+                        reader="spec-verifier checks 9 and 10, matching the audit's BASE map")
 
 
 class VerifierOperationalTask(unittest.TestCase):
-    """The verifier reads the `(operational)` DECLARATION, and the scope check stays the
-    guard that keeps it from hiding a diff: the marker excuses the sha it owes and adds no
-    path to the union, so anything the task wrote is still outside the declaration."""
+    """Check 2 reads the `operational` field of the task the store reports, and check 3 reads the
+    runner's `GATE_EXIT:` field. Which task owes a sha, and that the gate's `inconclusive` decides
+    nothing, are behavior left to evals (spec 2618 task 1.5)."""
 
     @classmethod
     def setUpClass(cls):
-        cls.text = " ".join((PLUGIN_ROOT / "agents" / "spec-verifier.md")
-                            .read_text(encoding="utf-8").split())
+        cls.text = " ".join(VERIFIER.read_text(encoding="utf-8").split())
 
-    def test_check_2_excuses_only_the_operational_task(self):
-        self.assertIn("it is the ONE kind of checked task that owes no sha", self.text)
-        self.assertIn("Every other checked task without a sha is FAIL", self.text)
-        self.assertIn('"operational": true', self.text)
+    def test_check_2_reads_the_operational_field_of_the_store(self):
+        check = self.text.split("2. Commits:", 1)[1].split("3. Gate:", 1)[0]
+        assert_tool_call(self, check, "specs_read", verb="show", contains=("tasks=[<t>]",))
+        assert_contract(self, check, '"operational": true', reader="spec-verifier check 2, from specs_read(verb=\"show\")")
+        self.assertIn("(operational)", check)
 
-    def test_check_3_reads_the_gate_exit_claim(self):
-        self.assertIn("Read the code the worker reported on its own `GATE_EXIT:` line as a "
-                      "CLAIM", self.text)
-        self.assertIn("`inconclusive` is an absent line or `not-run`", self.text)
-        self.assertIn("3 gate: ok|inconclusive|fail", self.text)
-        self.assertIn("an `inconclusive` gate is listed in the evidence and never decides "
-                      "the verdict", self.text)
-        self.assertNotIn("inconclusive gate or", self.text)
-
-    def test_check_4_still_fails_a_file_an_operational_task_wrote(self):
-        self.assertIn("An operational task contributes no path to the union, so a file it "
-                      "wrote stays outside and is FAIL", self.text)
+    def test_check_3_reads_the_gate_exit_field_and_returns_its_three_states(self):
+        check = self.text.split("3. Gate:", 1)[1].split("4. Scope:", 1)[0]
+        self.assertIn("`GATE_EXIT:`", check)
+        for state in ("`ok`", "`inconclusive`", "`fail`", "`not-run`"):
+            self.assertIn(state, check)
+        assert_contract(self, self.text, "3 gate: ok|inconclusive|fail",
+                        reader="spec-orchestrator, reading the verifier's fixed return format")
 
 
 class VerifierScopeCheck(unittest.TestCase):
-    def test_check_4_applies_scope_only_after_removing_proven_copies(self):
-        text = (PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8")
-        check = " ".join(text.split("4. Scope:", 1)[1].split("5. Hygiene:", 1)[0].split())
-        self.assertIn("`n/a` only when `changed` is empty", check)
-        self.assertIn("Every remaining path outside the union is FAIL, including when the union is empty", check)
-        self.assertLess(check.index("remove the payload's `generated`"),
-                        check.index("Every remaining path outside the union is FAIL"))
-        self.assertIn("only proven generated copies passes scope, never `n/a`", check)
-        self.assertNotIn("a task with `files: []` that regenerated mirrors included", check)
+    """Check 4 subtracts what the audit proved before it compares the union: the payload fields it
+    reads, the deploy manifest it `Read`s, the per-task read and the evidence line the conductor
+    reads, in that order. When scope is `n/a`, that an empty union still fails, that proven copies
+    alone pass and that any other path stays listed are behavior left to evals (spec 2618 task 1.5)."""
+
+    @classmethod
+    def setUpClass(cls):
+        text = VERIFIER.read_text(encoding="utf-8")
+        cls.check = " ".join(text.split("4. Scope:", 1)[1].split("5. Hygiene:", 1)[0].split())
+
+    def test_check_4_subtracts_in_order_before_comparing(self):
+        marks = ("the payload's `generated`", "`.agents/.quenching-deploy.json`",
+                 "the payload's `concluded`", "`renamed`",
+                 'specs_read(verb="show", spec=<id>, tasks=[<t>])')
+        for mark in marks:
+            self.assertIn(mark, self.check)
+        places = [self.check.index(mark) for mark in marks]
+        self.assertEqual(places, sorted(places))
 
     def test_check_4_names_where_the_tasks_files_are_read(self):
-        text = " ".join((PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8").split())
-        self.assertIn("specs_read(verb=\"show\", spec=<id>, tasks=[<t>])", text)
-        self.assertIn("carries no `files:`", text)
+        assert_tool_call(self, self.check, "specs_read", verb="show", contains=("tasks=[<t>]",))
+        self.assertIn("`changed`", self.check)
 
-    def test_check_4_subtracts_the_audits_generated_paths(self):
-        text = " ".join((PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8").split())
-        self.assertIn("remove the payload's `generated`", text)
-        self.assertIn("byte-for-byte copy of their source", text)
+    def test_check_4_lists_the_subtracted_paths_apart_for_the_conductor(self):
+        assert_contract(self, self.check, "`conclude: <paths>`", reader="the conductor reading the verifier's evidence")
+        assert_contract(self, self.check, "`renamed: <from> → <to>`", reader="the conductor reading the verifier's evidence")
 
-    def test_check_4_discounts_only_what_the_deploy_regenerates_from_a_changed_source(self):
-        text = (PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8")
-        check = " ".join(text.split("4. Scope:", 1)[1].split("5. Hygiene:", 1)[0].split())
-        self.assertIn("regenerated by the deploy", check)
-        self.assertIn("only when `changed` holds a path under `quenching/`", check)
-        self.assertIn("`files` of the branch's `.agents/.quenching-deploy.json`", check)
-        self.assertIn("any other path stays listed", check)
 
-    def test_check_4_subtracts_the_conclude_commits_and_lists_them_apart(self):
-        text = (PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8")
-        check = " ".join(text.split("4. Scope:", 1)[1].split("5. Hygiene:", 1)[0].split())
-        self.assertIn("remove the payload's `concluded`", check)
-        self.assertIn("`conclude: <paths>`", check)
-        self.assertLess(check.index("remove the payload's `concluded`"),
-                        check.index("Compare the remaining paths"))
+class VerifierHistoryCheck(unittest.TestCase):
+    def test_check_7_reads_the_audits_history_fields(self):
+        # Structure: the payload fields check 7 reads. Which reflog moves count as a rewrite is the
+        # audit's own rule, covered by the `test_head_rewrites_*` cases of `Audit` in this file.
+        text = VERIFIER.read_text(encoding="utf-8")
+        check = " ".join(text.split("7. History:", 1)[1].split("8. Conclusion:", 1)[0].split())
+        for field in ("`ancestry`", "`rewrites.branch`", "`rewrites.head`", "`SHAS`", "`/quenching-git sync`"):
+            self.assertIn(field, check)
 
 
 class OrchestratorGrants(unittest.TestCase):
@@ -1996,73 +2252,51 @@ class OrchestratorGrants(unittest.TestCase):
         self.assertNotIn("git stash list:*", grants)
 
     def test_the_verifier_prompt_carries_the_gate_exit_the_worker_reported(self):
+        # Contract: the orchestrator relays the runner's `GATE_EXIT:` field, the one check 3 reads.
+        # Relaying it verbatim, and `sem relato` when none came, is behavior left to an eval.
         text = " ".join((PLUGIN_ROOT / "agents" / "spec-orchestrator.md").read_text(encoding="utf-8").split())
-        self.assertIn("carries the worker's `GATE_EXIT:` line verbatim as a claim", text)
-        self.assertIn("`sem relato` when it reported none", text)
-        self.assertNotIn("`GATE:` line as a claim", text,
-                         "the exit code is its own line — the verifier never parses `GATE:` "
-                         "for a number")
+        assert_contract(self, text, "`GATE_EXIT:`", reader="spec-verifier check 3")
+        self.assertIn("`GATE_EXIT:`", " ".join(VERIFIER.read_text(encoding="utf-8").split()))
 
-    def test_the_delegation_prompt_opens_with_the_fixed_text(self):
-        """Fixed text first is what lets two prompts of the same type share a cacheable
-        prefix; the variables that differ per spec close the brief."""
-        text = " ".join((PLUGIN_ROOT / "agents" / "spec-orchestrator.md").read_text(encoding="utf-8").split())
-        self.assertIn("it OPENS with the fixed text every prompt of that type shares", text)
-        self.assertIn("and CLOSES with the variables: the spec id", text)
-        self.assertLess(text.index("it OPENS with the fixed text"),
-                        text.index("and CLOSES with the variables: the spec id"))
+    # The delegation prompt's order (fixed text first, variables last, for a shared cacheable
+    # prefix) is behavior, left to an eval (spec 2618 task 1.5).
 
 
 class RunnerGateExit(unittest.TestCase):
-    """The gate's exit code is a FIELD of the runner's fixed report — never a number a
-    verifier has to find inside prose.
-
-    A worker once cost a whole extra runner because `GATE:` carried the command and the code
-    together and the report named no code at all. `GATE_EXIT:` is what the verifier reads,
-    and it is owed in every STATE, `blocked` and `failed` included: a gate that did not run
-    says `not-run`."""
+    """The gate's exit code is a FIELD of the runner's fixed report — never a number a verifier has
+    to find inside prose. That both lines are owed in every STATE is behavior left to an eval
+    (spec 2618 task 1.5); what stays here is the fixed report the readers parse."""
 
     @classmethod
     def setUpClass(cls):
-        cls.text = " ".join((PLUGIN_ROOT / "agents" / "spec-runner.md")
-                            .read_text(encoding="utf-8").split())
+        text = (PLUGIN_ROOT / "agents" / "spec-runner.md").read_text(encoding="utf-8")
+        report = text.split("## Return format", 1)[1]
+        cls.report = fenced_code(report.split("\n## ", 1)[0])
 
     def test_the_report_splits_the_verdict_from_the_exit_code(self):
-        self.assertIn("GATE: pass | fail | not-run — <command>", self.text)
-        self.assertIn("GATE_EXIT: <the exit code that command returned, or `not-run`>",
-                      self.text)
-        self.assertNotIn("GATE: pass | fail | not-run — <command and exit code>", self.text)
-
-    def test_both_lines_are_owed_in_every_state(self):
-        self.assertIn("`GATE:` and `GATE_EXIT:` are present in EVERY STATE, `blocked` and "
-                      "`failed` included", self.text)
-        self.assertIn("a gate that did not run says `GATE_EXIT: not-run`, never an omitted "
-                      "line", self.text)
+        reader = "spec-orchestrator and spec-verifier check 3, parsing the runner's fixed report"
+        assert_contract(self, self.report, "GATE: pass | fail | not-run — <command>", reader=reader)
+        assert_contract(self, self.report,
+                        "GATE_EXIT: <the exit code that command returned, or `not-run`>", reader=reader)
+        lines = [line.split(":", 1)[0] for line in self.report.splitlines()]
+        self.assertEqual(lines.index("GATE") + 1, lines.index("GATE_EXIT"))
 
 
 class BranchDirtyCut(unittest.TestCase):
     """The one exception to the clean-tree precondition: a caller that authorized a cut from
-    `origin/<base>` proceeds, and the dirty paths stay in the base — never in the worktree."""
+    `origin/<base>` proceeds. What stays here is the structure: step 1 reads `status` and decides
+    before step 3 cuts from `origin/<base>`, and step 5 reports. That the authorization is the
+    caller's word, that the dirty paths stay in the base and are reported, that the exception is
+    worktree-only and that anything else refuses are behavior left to evals (spec 2618 task 1.5)."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.text = " ".join((PLUGIN_ROOT / "skills" / "quenching-git" / "references" / "branch.md")
-                            .read_text(encoding="utf-8").split())
+    FLOW = PLUGIN_ROOT / "skills" / "quenching-git" / "references" / "branch.md"
 
-    def test_an_authorized_cut_proceeds_and_names_what_stays_behind(self):
-        self.assertIn("an authorized cut is the one exception, and the authorization is the "
-                      "caller's word, never this command's inference", self.text)
-        self.assertIn("they stay in the base and never enter the new worktree", self.text)
-        self.assertIn("also state the dirty paths that stayed in the base", self.text)
-
-    def test_the_exception_is_worktree_only(self):
-        self.assertIn("The exception is **worktree-only**", self.text)
-        self.assertIn("a dirty tree there stays a refusal", self.text)
-        self.assertIn("The Branch form in a dirty checkout is always a refusal", self.text)
-
-    def test_an_unauthorized_dirty_tree_still_refuses(self):
-        self.assertIn("Anything short of that explicit authorization → refuse, name the "
-                      "offending paths, and stop", self.text)
+    def test_the_dirty_check_gates_the_cut(self):
+        assert_step_order(self, self.FLOW, 1, 3, 5)
+        assert_done_when(self, self.FLOW, 1, 3, 5)
+        steps = workflow_steps(self.FLOW)
+        self.assertIn("`status`", steps[1]["body"])
+        self.assertIn("`origin/<base>`", steps[1]["body"])
 
 
 class Worktree(RepoCase):
@@ -2408,25 +2642,31 @@ class Conventions(RepoCase):
 
 
 class PullRequestPayload(unittest.TestCase):
-    """The PR command's spec-id payload is a deterministic, fixture-shaped contract.
+    """The PR command's spec-id payload: the published reads, the section order, the provider-native
+    link formats and the one confirmation step.
 
-    The command surface is Markdown rather than executable Python. These fixtures therefore
-    exercise the observable payload recipe and its provider gates without making a network call or
-    pretending that a live PR can be proved offline.
+    A surface test pins what breaks, never how a sentence reads; see
+    `docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. Left to
+    evals (spec 2618 task 1.5): an absent optional section is omitted, never invented; the item is
+    read from the status, never derived from `path` or the id; a mismatched or absent item ends the
+    body with `Spec <id>` and no closing keyword; on Azure no `Closes` sentence is invented; the
+    source-branch deletion is a separate offer.
     """
 
     @classmethod
     def setUpClass(cls):
         cls.command = PR_CREATE.read_text(encoding="utf-8")
-        cls.payload_step = cls.command.split("### 2. Resolve title, body and the provider link", 1)[1]
+        cls.payload_step = workflow_steps(PR_CREATE)[2]["body"]
 
     def test_spec_payload_names_the_canonical_sections_in_order(self):
-        self.assertIn('specs_read(verb="section", spec=<id>, headings="Problem,Proposal,Impact,Validation,Tasks")', self.payload_step)
+        assert_step_title(self, PR_CREATE, 2, "title", "body")
+        assert_tool_call(self, self.payload_step, "specs_read", verb="status", contains=("spec=<id>",))
+        assert_tool_call(self, self.payload_step, "specs_read", verb="section",
+                         contains=('headings="Problem,Proposal,Impact,Validation,Tasks"',))
         positions = [self.payload_step.index(f"`{heading}`") for heading in
-                     ("Problem", "Proposal", "Impact", "Validation")]
+                     ("Problem", "Proposal", "Impact", "Validation", "Tasks")]
         self.assertEqual(positions, sorted(positions))
-        self.assertIn("`Tasks` summary", self.payload_step)
-        self.assertIn("branch facts", _normalise_prose(self.payload_step))
+        self.assertIn("`branch`", self.payload_step)
 
     def test_pr_create_selects_a_named_remote_and_defaults_to_origin(self):
         command = self.command.lower()
@@ -2437,39 +2677,34 @@ class PullRequestPayload(unittest.TestCase):
         self.assertNotIn("git push -u", command)
         self.assertIn("origin", command)
 
-    def test_missing_optional_sections_are_omitted_not_fabricated(self):
-        payload_step = _normalise_prose(self.payload_step)
-        self.assertIn("optional", payload_step)
-        self.assertIn("invent", payload_step)
+    def test_the_provider_link_reads_the_status_item_and_uses_native_formats(self):
+        step = " ".join(self.payload_step.split())
+        for field in ("`item`", "`item.provider`", "`item.number`", "`card`"):
+            self.assertIn(field, step)
+        assert_contract(self, step, "`Closes #<n>`", reader="GitHub's closing-keyword parser")
+        self.assertIn("`work_item=<n>`", step)
+        assert_tool_call(self, step, "git_external", verb="pr_create")
+        self.assertIn("work_item=<n>", fenced_code(workflow_steps(PR_CREATE)[4]["body"]))
 
-    def test_prose_assertions_match_reflowed_markdown(self):
-        reflowed = (self.payload_step.replace("branch facts", "branch\n**facts**")
-                    .replace("never replace it with invented prose",
-                             "never **replace**\n`it` with invented prose"))
-        payload_step = _normalise_prose(reflowed)
-        self.assertIn("branch facts", payload_step)
-        self.assertIn("never replace it with invented prose", payload_step)
+    def test_the_declared_pr_body_does_not_ask_for_closes_unconditionally(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        body = json.loads((root / ".agents" / "quenching.json").read_text(encoding="utf-8")
+                          )["shared"]["gitConventions"]["prBody"]
+        self.assertIn("`Closes #<n>` only when the status `item` is a GitHub item and the PR is on GitHub", body)
+        self.assertIn("`card` record", body)
+        self.assertIn("no closing keyword", body)
 
-    def test_provider_locator_fixture_keeps_github_and_azure_native(self):
-        github = "append exactly `Closes #<n>` to the generated body"
-        self.assertIn("take it from the status id, never from path", _normalise_prose(self.payload_step))
-        azure = "pass it as `work_item=<n>` to `git_external(verb=\"pr_create\")`"
-        self.assertIn(github, self.payload_step)
-        self.assertIn(azure, self.payload_step)
-        self.assertIn("do not invent a `Closes #<n>` sentence", self.payload_step)
+    def test_payload_is_fixed_before_the_single_external_write_confirmation(self):
+        assert_step_order(self, PR_CREATE, 2, 3, 4)
+        assert_done_when(self, PR_CREATE, 2, 4)
+        assert_step_title(self, PR_CREATE, 4, "one confirmation")
+        self.assertEqual(self.command.count("(.agents/quenching/references/specs-develop/questions.md) §1"), 1)
 
-    def test_payload_is_shown_once_before_the_single_external_write_confirmation(self):
-        self.assertEqual(self.command.count("decision sheet"), 1)
-        self.assertIn("provider-native link (or its absence)", self.payload_step)
-        self.assertIn("one confirmation", self.command.lower())
-
-    def test_azure_source_branch_deletion_is_an_explicit_offer(self):
+    def test_azure_source_branch_deletion_is_an_explicit_argument(self):
         command = self.command.lower()
-        reference = MERGE_REFERENCE.read_text(encoding="utf-8").lower()
-        combined = f"{command}\n{reference}"
-        self.assertIn("separate source-branch deletion offer", combined)
+        reference = MERGE_REFERENCE.read_text(encoding="utf-8")
         self.assertIn("delete_source_branch=true", command)
-        self.assertIn("squash", reference)
+        self.assertIn("The squash caveat", heading_titles(reference))
 
     def test_status_command_routes_both_providers_and_normalizes_the_snapshot(self):
         command = PR_STATUS_SHORTCUT.read_text(encoding="utf-8") + PR_STATUS.read_text(encoding="utf-8")
@@ -2477,7 +2712,7 @@ class PullRequestPayload(unittest.TestCase):
         combined = f"{command}\n{reference}"
         for phrase in (
             "specs_read(verb=\"config\")",
-            "git remote get-url origin",
+            "git_read(verb=\"state\")",
             "gh repo view",
             "gh pr view",
             "gh api graphql",
@@ -2508,8 +2743,6 @@ class PullRequestPayload(unittest.TestCase):
             "authentication",
             "permission",
             "not-found",
-            "never pushes",
-            "never push, create, edit",
         ):
             self.assertIn(phrase, combined)
         for forbidden in (
@@ -2523,41 +2756,33 @@ class PullRequestPayload(unittest.TestCase):
             self.assertNotIn(forbidden, command)
 
     def test_push_command_resolves_destination_upstream_and_normal_refspec(self):
+        # Structure: the commands and calls each step runs. The refusals (dirty tree, detached HEAD,
+        # divergence, no commits ahead) are behavior left to evals (spec 2618 task 1.5).
         command = PUSH_COMMAND.read_text(encoding="utf-8")
         lower = command.lower()
         for phrase in (
             "git status --porcelain --untracked-files=all",
             "git branch --show-current",
-            "git remote -v",
-            "git remote get-url <remote>",
+            "git_read(verb=\"state\")",
             "git_read(verb=\"base\")",
             "git ls-remote",
             "git rev-list --left-right --count",
             "git log",
             "git reflog show <branch>",
-            "git push --set-upstream",
+            "git_external(verb=\"push\", branch=<branch>",
             "git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha>",
-            "head:refs/heads/<branch>",
+            "refs/heads/<branch>:refs/heads/<branch>",
             "askuserquestion",
-            "origin",
-            "dirty tree",
-            "detached head",
-            "divergent",
-            "no commits ahead",
             "/quenching-git pr-create",
         ):
             self.assertIn(phrase.lower(), lower)
+        self.assertNotIn("head:refs/heads", lower)
 
-    def test_push_command_only_allows_a_confirmed_lease_after_proven_rebase(self):
+    def test_push_command_runs_no_other_write(self):
+        # Structure: no other write command appears. That a lease needs a proven rebase and a fresh
+        # confirmation of the shown SHAs is behavior left to an eval (spec 2618 task 1.5).
         command = PUSH_COMMAND.read_text(encoding="utf-8").lower()
-        for required in (
-            "same work after a rebase",
-            "expected remote sha",
-            "current\nremote sha",
-            "fresh confirmation",
-            "unproven divergence",
-        ):
-            self.assertIn(required, command)
+        assert_step_order(self, PUSH_COMMAND, 2, 3, 4, 5)
         for forbidden in (
             "git fetch",
             "git add",
@@ -2591,7 +2816,6 @@ class PullRequestPayload(unittest.TestCase):
             "git revert --continue",
             "git revert --abort",
             "askuserquestion",
-            "no spec record",
             "specs_write(verb=\"task\", spec=",
             'action="uncheck"',
             "reason=",
@@ -2599,7 +2823,9 @@ class PullRequestPayload(unittest.TestCase):
         ):
             self.assertIn(phrase.lower(), lower)
 
-    def test_revert_command_preserves_history_and_does_not_publish_or_rewrite(self):
+    def test_revert_command_preserves_history_and_reopens_only_after_the_commit(self):
+        # Structure: no rewriting or publishing command, and step 5 runs `git revert` before it
+        # reopens the task. Never resolving a conflict is behavior left to an eval.
         command = REVERT_COMMAND.read_text(encoding="utf-8").lower()
         for forbidden in (
             "git reset",
@@ -2611,37 +2837,37 @@ class PullRequestPayload(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, command)
         self.assertIsNone(re.search(r"(?<!quenching-)git push", command))
-        self.assertIn("new revert commit", command)
-        self.assertIn("never resolve a conflict", command)
-        self.assertIn("only after", command)
-        self.assertIn("new revert commit is verified", command)
+        create = workflow_steps(REVERT_COMMAND)[5]["body"]
+        self.assertLess(create.index("git revert <target>"), create.index('specs_write(verb="task"'))
+        assert_done_when(self, REVERT_COMMAND, 4, 5)
 
     def test_cleanup_selects_reported_remote_branches_before_deleting(self):
-        cleanup = CLEANUP_COMMAND.read_text(encoding="utf-8").lower()
+        # Structure: the report field, the guarded calls and the four separate decisions. A remote
+        # branch never in the local selection is behavior left to an eval (spec 2618 task 1.5).
+        text = CLEANUP_COMMAND.read_text(encoding="utf-8")
+        cleanup = text.lower()
         self.assertIn("remoteBranches".lower(), cleanup)
         self.assertIn("git push <remote> --delete", cleanup)
-        self.assertIn("git_external(verb=\"prune\", remote_branch=<branch>, remote=<remote>", cleanup)
+        assert_tool_call(self, text, "git_external", verb="prune",
+                         contains=("remote_branch=<branch>", "remote=<remote>", "expect_tip=<tip>", "id=<id>"))
         self.assertIn("remote:<name>", cleanup)
-        self.assertIn("remote=<remote>", cleanup)
-        self.assertIn("local selection", cleanup)
-        self.assertIn("remote selection", cleanup)
-        self.assertIn("remote branch is never", cleanup)
-        self.assertIn("confirmation", cleanup)
-        self.assertIn("decision sheet", cleanup)
+        for decision in ("**D1", "**D2", "**D3", "**D4"):
+            self.assertIn(decision, text)
+        self.assertIn("(.agents/quenching/references/specs-develop/questions.md) §1", text)
         self.assertEqual(cleanup.count("**askuserquestion**"), 0)
 
-    def test_cleanup_does_not_fetch_or_prune_implicitly(self):
-        cleanup = CLEANUP_COMMAND.read_text(encoding="utf-8").lower()
-        self.assertIn("do not fetch", cleanup)
-        self.assertIn("git remote prune", cleanup)
-        self.assertIn("fresh `remotebranches` list", cleanup)
-
-    def test_cleanup_protects_force_and_unreported_remote_deletion(self):
-        cleanup = CLEANUP_COMMAND.read_text(encoding="utf-8").lower()
-        self.assertIn("never delete a remote branch", cleanup)
-        self.assertIn("did not report in `remotebranches`", cleanup)
-        self.assertIn("git push --force", cleanup)
-        self.assertIn("never --force", cleanup)
+    def test_cleanup_acts_on_a_fresh_report_with_no_fetch(self):
+        # Structure: step 1 reads the full report, and no fetch or prune command is granted or run.
+        # That nothing unreported is deleted is the `prune` verb's own re-read (exit 2), covered by
+        # its tests; never forcing is left to an eval (spec 2618 task 1.5).
+        text = CLEANUP_COMMAND.read_text(encoding="utf-8")
+        assert_tool_call(self, workflow_steps(CLEANUP_COMMAND)[1]["body"], "git_read", verb="stale",
+                         contains=("remote=<remote>", "full=true"))
+        grant = re.search(r"^allowed-tools: (.*)$", text, re.M).group(1)
+        self.assertNotIn("git fetch", grant)
+        self.assertNotIn("git remote", grant)
+        self.assertNotIn("git fetch", fenced_code(text))
+        self.assertNotIn("--force", fenced_code(text))
 
 
 class CommitVerb(RepoCase):
@@ -2706,82 +2932,98 @@ class CommitVerb(RepoCase):
 
 
 class CommitSubjectContract(unittest.TestCase):
-    def test_omitted_subject_derives_or_refuses_without_a_question(self):
-        command = COMMIT_COMMAND.read_text(encoding="utf-8").lower()
-        self.assertNotIn("omitted → ask", command)
-        self.assertIn("explicit subject always wins", command)
-        self.assertIn("ambiguous or missing context", command)
-        self.assertIn("refuse", command)
-        self.assertNotIn("askuserquestion", command)
+    """Structure of `/quenching-git commit`. Left to evals (spec 2618 task 1.5): an explicit subject
+    always wins; ambiguous or missing context refuses without a question; the command commits the
+    existing index only, never staging, amending or bypassing hooks."""
+
+    def test_omitted_subject_derives_from_the_spec_without_a_question(self):
+        command = COMMIT_COMMAND.read_text(encoding="utf-8")
+        grant = re.search(r"^allowed-tools: (.*)$", command, re.M).group(1)
+        self.assertNotIn("AskUserQuestion", grant)
+        step = workflow_steps(COMMIT_COMMAND)[2]["body"]
+        assert_tool_call(self, step, "git_write", verb="specs", contains=("branch=<current-branch>",))
+        assert_tool_call(self, step, "specs_read", verb="next", contains=("spec=<spec-id>",))
 
     def test_subject_resolution_keeps_the_staged_index_boundary(self):
-        command = COMMIT_COMMAND.read_text(encoding="utf-8").lower()
-        self.assertIn("commits the existing index only", command)
-        self.assertIn("never `git add -a`", command)
-        self.assertIn("amends history", command)
+        command = COMMIT_COMMAND.read_text(encoding="utf-8")
+        grant = re.search(r"^allowed-tools: (.*)$", command, re.M).group(1)
+        self.assertNotIn("git add", grant)
+        assert_tool_call(self, workflow_steps(COMMIT_COMMAND)[3]["body"], "git_write", verb="commit",
+                         contains=("subject=<subject>",))
+        assert_step_order(self, COMMIT_COMMAND, 1, 2, 3, 4)
 
 
 class SyncContract(unittest.TestCase):
+    """Structure of `/quenching-git sync`. Left to evals (spec 2618 task 1.5): no persistent fetch
+    configuration is changed, and the flow never publishes itself."""
+
     @classmethod
     def setUpClass(cls):
-        cls.lower = SYNC_COMMAND.read_text(encoding="utf-8").lower()
+        cls.text = SYNC_COMMAND.read_text(encoding="utf-8")
+        cls.lower = cls.text.lower()
 
     def test_sync_fetches_without_persisting_pruning_configuration(self):
-        for phrase in ("git remote get-url origin", "git fetch origin <base>",
-                       "no persistent fetch configuration is changed", "no-remote"):
+        for phrase in ("git remote get-url origin", "git fetch origin <base>", "no-remote"):
             self.assertIn(phrase, self.lower)
         for forbidden in ("git config fetch.prune", "fetch.prune=true", "configure fetch.prune",
                           "pruning configuration"):
             self.assertNotIn(forbidden, self.lower)
+        self.assertNotIn("git config", re.search(r"^allowed-tools: (.*)$", self.text, re.M).group(1))
 
     def test_sync_hands_rebased_publication_to_push_with_a_lease(self):
         self.assertIn("force-with-lease", self.lower)
         self.assertIn("quenching-git push", self.lower)
-        self.assertIn("do not publish", self.lower)
+        self.assertNotIn("git push", re.search(r"^allowed-tools: (.*)$", self.text, re.M).group(1))
 
 
 class IncrementalCommitContract(unittest.TestCase):
+    """Structure of `/quenching-git commit-incremental`: its snapshot commands, the guard step before
+    the staging step, the explicit `git add --` form, its patterns and limits. Left to evals (spec
+    2618 task 1.5): a clean snapshot is a no-op; unmerged, unreadable, oversized or secret content
+    refuses before any `git add`; secret values never reach the report; the fallback subject is one
+    short English imperative; hooks and signing stay on and a failure leaves earlier commits and the
+    remaining changes intact."""
+
     @classmethod
     def setUpClass(cls):
         cls.command = COMMIT_INCREMENTAL_COMMAND.read_text(encoding="utf-8")
         cls.lower = cls.command.lower()
+        cls.steps = workflow_steps(COMMIT_INCREMENTAL_COMMAND)
 
     def test_snapshot_covers_clean_staged_unstaged_and_untracked_states(self):
+        snapshot = fenced_code(self.steps[1]["body"])
         for phrase in ("git status --short", "git diff --name-status", "git diff --cached --name-status",
-                       "git ls-files --others --exclude-standard", "clean\nsnapshot", "no-op"):
-            self.assertIn(phrase.lower(), self.lower)
+                       "git ls-files --others --exclude-standard"):
+            self.assertIn(phrase, snapshot)
 
     def test_safety_guards_stop_before_staging(self):
-        for phrase in ("unmerged", "pre-staging refusal", "credential", "secret", "cannot be read safely",
-                       "no `git add` run before every guard passes"):
-            self.assertIn(phrase.lower(), self.lower)
+        assert_step_order(self, COMMIT_INCREMENTAL_COMMAND, 1, 4)
+        assert_done_when(self, COMMIT_INCREMENTAL_COMMAND, 1, 4)
+        for number, step in self.steps.items():
+            if number != 4:
+                self.assertNotIn("git add", fenced_code(step["body"]), number)
+        self.assertIn("git add --", fenced_code(self.steps[4]["body"]))
 
     def test_each_group_stages_explicit_paths_without_broad_selectors(self):
-        self.assertIn("git add --", self.lower)
-        self.assertIn("explicit path list", self.lower)
-        self.assertIn("never uses `git add -a`", self.lower)
-        self.assertIn("git add .", self.lower)
+        code = fenced_code(self.command)
+        self.assertIn("git add --", code)
+        for broad in ("git add -A", "git add .", "git add -u"):
+            self.assertNotIn(broad, code)
 
     def test_subjects_are_resolved_without_interaction_and_reported(self):
-        for phrase in ("gitconventions.commitSubject", "chore: <short english imperative>",
-                       "one short imperative subject", "resolved english subject"):
-            self.assertIn(phrase.lower(), self.lower)
-        self.assertIn("askuserquestion", self.lower)
-        self.assertIn("confirmation", self.lower)
-        self.assertNotIn("without confirmation", self.lower)
+        self.assertIn("gitconventions.commitsubject", self.lower)
+        self.assertIn("`chore: ", self.lower)
+        grant = re.search(r"^allowed-tools: (.*)$", self.command, re.M).group(1)
+        self.assertIn("AskUserQuestion", grant)
 
-    def test_content_guards_have_bounded_reads_and_do_not_report_secret_values(self):
-        for phrase in ("1 mib per file", "10 mib total", "scan content, not only filenames",
-                       "private-key headers", "api[_-]?key", "client[_-]?secret",
-                       "never the value"):
+    def test_content_guards_have_bounded_reads_and_named_patterns(self):
+        for phrase in ("1 mib per file", "10 mib total", "api[_-]?key", "client[_-]?secret"):
             self.assertIn(phrase, self.lower)
 
-    def test_hooks_and_failures_preserve_previous_commits_and_residue(self):
-        for phrase in ("hooks stay enabled", "if staging fails\nor a commit fails", "leave earlier commits intact",
-                       "preserve the remaining\nworktree changes", "never amend, reset"):
-            self.assertIn(phrase.lower(), self.lower)
-        self.assertIn("--no-verify", self.lower)
-        self.assertIn("--no-gpg-sign", self.lower)
+    def test_no_command_bypasses_hooks_signing_or_history(self):
+        code = fenced_code(self.command)
+        for forbidden in ("--no-verify", "--no-gpg-sign", "--amend", "git reset"):
+            self.assertNotIn(forbidden, code)
 
 
 if __name__ == "__main__":
@@ -3793,6 +4035,31 @@ class PrChecksVerb(RepoCase):
         proc = _cq(self.repo, "pr", "checks", "--url", f"{self.URL} --x", env=self.env)
         self.assertEqual(proc.returncode, 2, proc.stdout)
 
+    def test_a_number_reads_the_same_checks_as_its_url(self):
+        green = '[{"name":"gate","bucket":"pass"}]'
+        by_url = self._read(green)
+        env = {**self.env, "FAKE_GH_CHECKS": green,
+               "FAKE_GH_VIEW": json.dumps({"number": 42, "state": "OPEN", "url": self.URL,
+                                           "baseRefName": "main", "headRefName": "x"})}
+        proc = _cq(self.repo, "pr", "checks", "--number", "42", env=env)
+        self.assertEqual((proc.returncode, json.loads(proc.stdout)), (0, by_url))
+
+    def test_an_unreadable_number_is_an_error_and_reads_no_check(self):
+        proc = _cq(self.repo, "pr", "checks", "--number", "42",
+                   env={**self.env, "FAKE_GH_VIEW": ""})
+        payload = json.loads(proc.stdout)
+        self.assertEqual((proc.returncode, payload["ok"], payload["state"], payload["reason"]),
+                         (1, False, "error", "unreadable"))
+        self.assertNotIn('"checks"', self.log.read_text())
+
+    def test_neither_both_or_a_non_positive_number_is_refused_before_gh(self):
+        for argv, code in (((), "git-pr-target-invalid"),
+                           (("--url", self.URL, "--number", "42"), "git-pr-target-invalid"),
+                           (("--number", "0"), "git-pr-number-invalid")):
+            proc = _cq(self.repo, "pr", "checks", *argv, env=self.env)
+            self.assertEqual((proc.returncode, json.loads(proc.stdout)["code"]), (2, code), argv)
+        self.assertFalse(self.log.exists())
+
     def test_pr_merge_carries_the_same_explanation_when_there_is_no_check(self):
         env = {**self.env, "FAKE_GH_CHECKS": "", "FAKE_GH_CHECKS_RC": "1",
                "FAKE_GH_CHECKS_ERR": "no checks reported on the 'x' branch"}
@@ -3804,7 +4071,9 @@ class PrChecksVerb(RepoCase):
 
     def test_the_mcp_catalog_lists_it_as_a_read(self):
         from quenching.mcp import catalog
-        self.assertEqual(catalog.CATALOG["git_pr_checks"].cls, "read")
+        row = catalog.CATALOG["git_pr_checks"]
+        self.assertEqual(row.cls, "read")
+        self.assertIn("--number=42", catalog.argv(row, {"number": 42}, "/r")[0])
 
 
 class PullRequestVerbs(RepoCase):
@@ -4465,18 +4734,14 @@ class OrchestratorPublishTools(unittest.TestCase):
             self.assertNotIn(broad, self.tools)
         self.assertIn("Bash(cq git pr merge:*)", self.tools)
 
-    def test_an_existing_pr_is_adopted_never_opened_twice(self):
-        """The `autonomous` conclude opens the PR before the verifier sees the branch, so the
-        orchestrator's publish ADOPTS it: a second `pr create` would be a second PR for one
-        branch, and a FAIL after the PR exists never deletes it."""
+    def test_an_existing_pr_is_read_from_the_status_before_publishing(self):
+        """Structure: the publish step reads the spec's `pr` from its status and reports it on the
+        runner's `PR:` field. That an existing PR is adopted, never opened twice, and that a FAIL
+        after it exists never deletes it, is behavior left to an eval (spec 2618 task 1.5)."""
         text = " ".join(self.agent.read_text(encoding="utf-8").split())
-        self.assertIn("an existing PR is ADOPTED", text)
-        self.assertIn("never opened a second", text)
-        self.assertIn("a FAIL after the PR exists never deletes it", text)
-        self.assertIn("Your publish opens the PR when none exists and otherwise pushes the "
-                      "branch so the adopted PR updates itself", text)
-        self.assertNotIn("**Publish after PASS.** A spec the spec-verifier accepted, with no "
-                         "PR yet", text)
+        assert_tool_call(self, text, "specs_read", verb="status", contains=("spec=<id>",))
+        self.assertIn("carries `pr`", text)
+        assert_contract(self, text, "`PR:`", reader="spec-orchestrator, reading the runner's fixed report")
 
 
 class OrchestratorPublishGrants(unittest.TestCase):
@@ -4539,7 +4804,8 @@ class OrchestratorPublishGrants(unittest.TestCase):
 
     def test_the_cleanup_is_not_granted_and_the_note_hands_it_to_the_vertical(self):
         text = " ".join((PLUGIN_ROOT / "agents" / "spec-orchestrator.md").read_text(encoding="utf-8").split())
-        self.assertIn("cleanup pending: /quenching-git cleanup", text)
+        # Structure: the NOTE names the flow that retires it; its wording is the human's to read.
+        self.assertIn("/quenching-git cleanup", text)
         self.assertNotIn("cq git worktree retire", text)
 
 

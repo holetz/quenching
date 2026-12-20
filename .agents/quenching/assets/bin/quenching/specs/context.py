@@ -3,7 +3,7 @@ about, in `management/v1` shape (kind `chatContext`).
 
 This module is the pure half — the budget, the cut with its markers, the activity summary and
 the tool contract a chat may call. `commands/context.py` gathers the blocks from the same
-derivations the dedicated verbs use (`rank`, `forecast --dues`, `flow`, `capacity`, `activity`,
+derivations the dedicated verbs use (`rank`, `forecast --dues`, `flow`, `activity`,
 `roles`) and hands them here. Stdlib only; nothing here reads the store.
 
 The budget is in tokens, measured as `ceil(chars / CHARS_PER_TOKEN)` of the compact JSON. Fixed
@@ -20,21 +20,20 @@ DEFAULT_BUDGET, MIN_BUDGET, MAX_BUDGET = 2000, 500, 20000
 CAPS = {"demand": 10, "dues": 5, "aging": 5, "recent": 5}
 # The lists the cut shortens, least needed first: a path into the payload, then a label.
 CUT_ORDER = (("activity", "recent"), ("demand", "items"), ("risks", "aging", "items"),
-             ("risks", "dues", "items"), ("capacity", "items"), ("iterations", "items"),
-             ("teams", "items"))
+             ("risks", "dues", "items"), ("teams", "items"))
 CONFIRM = "propose-then-confirm"
 # What a chat may call through the grouped MCP tools: reads at will, writes only after the human
 # confirmed the proposal. Every write goes through the role guard of `cli.main`.
 CHAT_TOOLS = {
-    "read": ["context", "status", "list", "rank", "flow", "forecast", "capacity", "activity",
-             "iterations", "milestones", "areas", "people", "teams", "whoami", "roles",
+    "read": ["context", "status", "list", "rank", "flow", "forecast", "activity",
+             "milestones", "areas", "people", "teams", "whoami", "roles",
              "epic_progress", "section"],
-    "write": ["create", "record", "team", "area", "owner", "assignees", "iteration",
+    "write": ["create", "record", "team", "area", "owner", "assignees",
               "milestone", "service", "due", "discover"],
     "confirm": CONFIRM,
 }
 DEMAND_KEYS = ("rank", "tier", "id", "title", "stage", "classOfService", "due", "wsjf", "team",
-               "iteration", "reason")
+               "reason")
 DUE_KEYS = ("id", "title", "due", "p85", "probabilityByDue", "risk")
 AGING_KEYS = ("id", "title", "ageDays", "sleDays", "flag")
 RECENT_KEYS = ("at", "spec", "kind", "actor")

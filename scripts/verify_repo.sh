@@ -34,14 +34,39 @@ export -f python3  # the bash checks this gate starts (citation-check) call `pyt
 # a gate that never finishes leaves none, and a caller's claim of a green gate proves nothing.
 python3 -m scripts.toolchain.gate_record clear || true
 GATE_TMP=""
+# One entry in the machine-wide gate semaphore (`scripts/toolchain/gate_lock.py`) for as long as this
+# gate runs: `python3 -m scripts.toolchain.gate_lock count` is the number of gates and full suites
+# running, whatever wrapper started them. A nested run (the env var) adds none, and a failure to
+# take one never fails the gate: the count is information, not a correctness condition.
+GATE_LOCK_ENTRY=""
+if [ -z "${QUENCHING_GATE_LOCK_HELD:-}" ]; then
+  GATE_LOCK_ENTRY="$(python3 -m scripts.toolchain.gate_lock acquire --pid $$ --kind gate 2>/dev/null || true)"
+  if [ -n "$GATE_LOCK_ENTRY" ]; then export QUENCHING_GATE_LOCK_HELD="$GATE_LOCK_ENTRY"; fi
+fi
+# Every `run_check` step appends `name<TAB>seconds` here; the EXIT trap prints the slowest ones so a
+# gate that takes minutes says where the time went (a step that never reaches `run_check` is absent).
+GATE_STEP_TIMES=()
 finish_gate() {
   local rc=$?
   trap - EXIT
+  if [ -n "$GATE_LOCK_ENTRY" ]; then python3 -m scripts.toolchain.gate_lock release "$GATE_LOCK_ENTRY" || true; fi
+  if [ "${#GATE_STEP_TIMES[@]}" -gt 0 ]; then
+    printf '\nslowest steps (total %ss):\n' "$SECONDS"
+    printf '%s\n' "${GATE_STEP_TIMES[@]}" | sort -t$'\t' -k2 -nr | head -n 5 | awk -F'\t' '{printf "  %5ss  %s\n", $2, $1}' || true
+  fi
   python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "${TEST_SCOPE:-unknown}" || true
   if [ -n "$GATE_TMP" ]; then rm -rf "$GATE_TMP"; fi
   exit "$rc"
 }
 trap finish_gate EXIT
+
+# The gate runs every step even after one fails, so a flake never hides the steps behind it and one
+# run reports every red. A failed step is recorded here and the gate exits non-zero at the end;
+# `set -e` stays on for anything that is not a step, so a broken script still stops.
+FAILED_STEPS=()
+record_failure() {
+  FAILED_STEPS+=("$1")
+}
 
 run_check() {
   local name="$1"
@@ -50,10 +75,15 @@ run_check() {
   printf '+ '
   printf '%q ' "$@"
   printf '\n'
+  local started=$SECONDS elapsed
   if ! "$@"; then
     printf 'FAILED: %s\n' "$name" >&2
-    return 1
+    record_failure "$name"
   fi
+  elapsed=$((SECONDS - started))
+  GATE_STEP_TIMES+=("$name"$'\t'"$elapsed")
+  printf '<== %s: %ss\n' "$name" "$elapsed"
+  return 0
 }
 
 # The suite runs ONCE per gate. `pytest-randomly` supplies the order evidence the proof contract
@@ -96,7 +126,7 @@ printf '\ntemp root: %s\nworkers: %s\n' "$GATE_TMP" "$TEST_WORKERS"
 # line-endings notice: a checkout whose working copy is CRLF while the index holds LF (a reused slot
 # after a `.gitattributes` change) fails every byte-exact test. A sample of the index is read, the fix
 # command is named, and nothing is rewritten: the fix discards edits, so a human runs it on a clean tree.
-eol_drift="$(git ls-files --eol 2>/dev/null | head -n 200 | awk '$1 == "i/lf" && $2 == "w/crlf"' | wc -l)" || true
+eol_drift="$(git ls-files --eol 2>/dev/null | head -n 200 | awk '{ split($0, p, "\t") } $1 == "i/lf" && $2 == "w/crlf" && p[1] !~ /eol=crlf/' | wc -l)" || true
 if [ "${eol_drift//[[:space:]]/}" -gt 0 ] 2>/dev/null; then
   printf 'NOTICE: %s of the first 200 tracked files are CRLF in the working copy and LF in the index; byte-exact tests will fail here. On a CLEAN tree run: git rm --cached -r -q . && git reset --hard -q\n' "${eol_drift//[[:space:]]/}"
 fi
@@ -124,12 +154,10 @@ TEST_SCOPE_BASE="${QUENCHING_TEST_BASE:-$(python3 -m scripts.toolchain.test --pr
 TARGETS=(quenching/tests)
 WITH_COVERAGE=1
 SUITE_SKIP=""
-# The site and the plugin steps are fixed cost the diff usually never touches. Only the affected
-# scope, with a readable diff, may skip them; every other path (full scope, a selector that failed,
-# an unreadable selection) keeps both at 1, so CI and `/release` run them as before.
-RUN_SITE=1
+# The plugin step is fixed cost the diff usually never touches. Only the affected scope, with a
+# readable diff, may skip it; every other path (full scope, a selector that failed, an unreadable
+# selection) keeps it at 1, so CI and `/release` run it as before.
 RUN_INTEGRATIONS=1
-SITE_SKIP_REASON=""
 INTEGRATIONS_SKIP_REASON=""
 if [ "$TEST_SCOPE" = affected ]; then
   WITH_COVERAGE=0
@@ -142,22 +170,17 @@ if [ "$TEST_SCOPE" = affected ]; then
     if CHANGED_LINES="$(printf '%s' "$SELECTION_JSON" | python3 -c '
 import json, sys
 doc = json.load(sys.stdin)
-site = ("docs/", "quenching/skills/", "quenching/references/", "zensical.toml",
-        "quenching/assets/zensical/", "quenching/assets/checks/documentation-site-check.py",
-        "quenching/assets/bin/quenching/knowledge/", "scripts/verify_repo.sh")
-plugins = ("integrations/", "scripts/cache_plugin_sync.py", "scripts/verify_repo.sh")
+plugins = ("integrations/", "scripts/verify_repo.sh")
 # The hooks conformance corpus is also read by the integrations/opencode-guard tests.
 plugins += ("quenching/tests/fixtures/hooks/",)
 changed = doc["changed"]
 unreadable = doc.get("diffUnreadable", False)
 def hit(prefixes):
     return unreadable or any(p == q or p.startswith(q if q.endswith("/") else q + "/") for p in changed for q in prefixes)
-print("SITE\t" + ("1" if hit(site) else "0"))
 print("PLUGINS\t" + ("1" if hit(plugins) else "0"))
 ')"; then
       while IFS=$'\t' read -r tag value; do
         case "$tag" in
-          SITE) if [ "$value" = 0 ]; then RUN_SITE=0; fi ;;
           PLUGINS) if [ "$value" = 0 ]; then RUN_INTEGRATIONS=0; fi ;;
         esac
       done <<< "$CHANGED_LINES"
@@ -198,6 +221,7 @@ for test in doc["tests"]:
 fi
 
 pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -n "$TEST_WORKERS")
+pytest_args+=(--durations=15)
 if [ "$WITH_COVERAGE" = 1 ]; then
   # Python >= 3.12 measures through `sys.monitoring` (`COVERAGE_CORE=sysmon`), cheaper than the C
   # tracer older interpreters default to; the totals are identical, so the floor is unchanged. An
@@ -267,7 +291,7 @@ if [ "$ops_rc" -eq 2 ] && [[ "$ops_out" == *"opsRoot"* ]]; then
   printf 'INCONCLUSIVE: ops front not adopted in this repository (op-config-missing is expected).\n'
 elif [ "$ops_rc" -ne 0 ]; then
   printf '%s\nFAILED: ops doctor\n' "$ops_out" >&2
-  exit 1
+  record_failure "ops doctor"
 else
   printf '%s\n' "$ops_out"
 fi
@@ -283,6 +307,8 @@ run_check "docs bundle" \
   python3 quenching/assets/bin/cq knowledge validate docs
 run_check "docs doctor" \
   python3 quenching/assets/bin/cq knowledge doctor docs
+run_check "knowledge projection" \
+  python3 quenching/assets/bin/cq knowledge project docs --check
 # A checkout that installed the surface with `cq deploy` keeps it in lockstep with this source;
 # `--check` with no flags reuses the manifest's recorded selection. A checkout that never adopted
 # deploy mode has nothing to compare, and says so instead of reporting a green it did not measure.
@@ -296,7 +322,6 @@ fi
 skip_step() {
   printf '\n==> %s\nSKIPPED: %s\n' "$1" "$2"
 }
-SITE_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no docs/, quenching/skills|references, zensical.toml or site tooling; the full gate (CI and /release) runs it."
 INTEGRATIONS_SKIP_REASON="QUENCHING_TEST_SCOPE=affected and the diff touches no integrations/; the full gate (CI and /release) runs it."
 INTEGRATIONS_SKIP_REASON="$INTEGRATIONS_SKIP_REASON The hooks corpus (quenching/tests/fixtures/hooks/) counts as integrations/ here."
 # `$BASH` is the shell running this gate: a bare `bash` may be another one (WSL's launcher on Windows).
@@ -308,149 +333,6 @@ run_check "functional-checks selfcheck" \
   "$BASH" quenching/assets/checks/functional-checks.sh --selfcheck
 run_check "functional-checks selftest" \
   "$BASH" quenching/assets/checks/functional-checks.sh --selftest
-if [ "$RUN_SITE" = 1 ]; then
-  run_check "documentation site source" \
-    python3 quenching/assets/bin/cq knowledge site-source docs site-source --write
-  run_check "Zensical strict build" \
-    uv run zensical build --clean --strict
-  run_check "built-site checks" \
-    python3 quenching/assets/checks/documentation-site-check.py site --local --remote-policy error
-else
-  skip_step "documentation site source" "$SITE_SKIP_REASON"
-  skip_step "Zensical strict build" "$SITE_SKIP_REASON"
-  skip_step "built-site checks" "$SITE_SKIP_REASON"
-fi
-
-# The quenching-hud mod is validated and tested by the host's own tools. Without `claude` the skip is
-# stated loudly, as with `coverage`: a local gate must not demand an install, but the release has it.
-if [ "$RUN_INTEGRATIONS" = 0 ]; then
-  skip_step "quenching-hud plugin" "$INTEGRATIONS_SKIP_REASON"
-elif command -v claude >/dev/null 2>&1; then
-  run_check "quenching-hud plugin" \
-    claude plugin validate integrations/claude-hud
-  run_check "quenching-hud plugin tests" \
-    claude plugin test integrations/claude-hud
-else
-  printf '\n==> quenching-hud plugin\n'
-  printf 'SKIPPED: `claude` is not on PATH; integrations/claude-hud was not validated.\n'
-fi
-# The same hud.test.ts runs under plain `node`, so the CI, which has node but no `claude`, tests the
-# HUD too. There a missing node fails the step: a SKIPPED would leave the merge green over an
-# untested HUD.
-if [ "$RUN_INTEGRATIONS" = 0 ]; then
-  skip_step "quenching-hud tests (node)" "$INTEGRATIONS_SKIP_REASON"
-elif command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
-  run_check "quenching-hud tests (node)" \
-    node --experimental-strip-types integrations/claude-hud/tests/hud.check.mjs
-elif [ -n "${CI:-}" ]; then
-  run_check "quenching-hud tests (node)" \
-    "$BASH" -c 'echo "no node with --experimental-strip-types (22.6+) on PATH; CI must test the HUD" >&2; exit 1'
-else
-  skip_step "quenching-hud tests (node)" "no \`node\` with --experimental-strip-types (22.6+) on PATH; integrations/claude-hud was not tested."
-fi
-
-# The quenching-cache bands (Claude Code and OpenCode) carry generated copies of quenching's price
-# table and handoff template, and the OpenCode one the shared core too; a stale copy is refused
-# here, with or without `claude`.
-run_check "quenching-cache generated copies" \
-  python3 scripts/cache_plugin_sync.py --check
-if [ "$RUN_INTEGRATIONS" = 0 ]; then
-  skip_step "quenching-cache plugin and tests" "$INTEGRATIONS_SKIP_REASON"
-elif command -v claude >/dev/null 2>&1; then
-  run_check "quenching-cache plugin" \
-    claude plugin validate integrations/claude-cache
-  run_check "quenching-cache tests" \
-    claude plugin test integrations/claude-cache
-else
-  printf '\n==> quenching-cache plugin\n'
-  printf 'SKIPPED: `claude` is not on PATH; integrations/claude-cache was not validated or tested.\n'
-fi
-
-# The quenching-vitrine mod (the Claude Desktop Specs pane) is validated and tested the same way:
-# the engine type-checks its hooks and runs its UI tests on the terminal and the desktop surface.
-if [ "$RUN_INTEGRATIONS" = 0 ]; then
-  skip_step "quenching-vitrine plugin and tests" "$INTEGRATIONS_SKIP_REASON"
-elif command -v claude >/dev/null 2>&1; then
-  run_check "quenching-vitrine plugin" \
-    claude plugin validate integrations/claude-vitrine
-  run_check "quenching-vitrine plugin tests" \
-    claude plugin test integrations/claude-vitrine
-else
-  printf '\n==> quenching-vitrine plugin\n'
-  printf 'SKIPPED: `claude` is not on PATH; integrations/claude-vitrine was not validated or tested.\n'
-fi
-
-# The OpenCode vitrine is TypeScript against the GUI SDK it pins; a type error there ships a page
-# that fails only inside Desktop. Its dependencies are a local `npm install`, so without
-# `node_modules` the skip is stated, as with `claude` above.
-if [ -d integrations/opencode-vitrine/node_modules ] && command -v npx >/dev/null 2>&1; then
-  run_check "opencode-vitrine typecheck" \
-    npx --prefix integrations/opencode-vitrine tsc --noEmit -p integrations/opencode-vitrine
-else
-  printf '\n==> opencode-vitrine typecheck\n'
-  printf 'SKIPPED: integrations/opencode-vitrine/node_modules is absent (run `npm ci` there); the vitrine was not typechecked.\n'
-fi
-# The warnings bench needs only `node` (strip-types), so it still runs when the typecheck above is
-# skipped: an undefined name in the plugin's status path fails here instead of only inside OpenCode.
-if [ "$RUN_INTEGRATIONS" = 0 ]; then
-  skip_step "opencode-vitrine warnings bench" "$INTEGRATIONS_SKIP_REASON"
-  skip_step "opencode-vitrine remote deploy bench" "$INTEGRATIONS_SKIP_REASON"
-elif command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
-  run_check "opencode-vitrine warnings bench" \
-    node --experimental-strip-types integrations/opencode-vitrine/bench/warnings.check.mjs
-  run_check "opencode-vitrine remote deploy bench" \
-    node --experimental-strip-types integrations/opencode-vitrine/bench/remote.check.mjs
-else
-  skip_step "opencode-vitrine warnings bench" "no \`node\` with --experimental-strip-types (22.6+) on PATH; the vitrine's warnings were not exercised."
-  skip_step "opencode-vitrine remote deploy bench" "no \`node\` with --experimental-strip-types (22.6+) on PATH; the vitrine's deploy origin was not exercised."
-fi
-
-# The OpenCode quenching-cache port: its tracker, handoff and load checks need only `node`
-# (strip-types); the typecheck needs the SDK it pins, so without `node_modules` that skip is stated.
-if [ "$RUN_INTEGRATIONS" = 0 ]; then
-  skip_step "opencode-cache typecheck, checks and bench" "$INTEGRATIONS_SKIP_REASON"
-else
-  if [ -d integrations/opencode-cache/node_modules ] && command -v npx >/dev/null 2>&1; then
-    run_check "opencode-cache typecheck" \
-      npx --prefix integrations/opencode-cache tsc --noEmit -p integrations/opencode-cache
-  else
-    printf '\n==> opencode-cache typecheck\n'
-    printf 'SKIPPED: integrations/opencode-cache/node_modules is absent (run `npm ci` there); the port was not typechecked.\n'
-  fi
-  if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
-    run_check "opencode-cache tracker, handoff and auto-compaction checks" \
-      bash -c 'cd integrations/opencode-cache && node --experimental-strip-types tests/track.check.mjs && node --experimental-strip-types tests/handoff.check.mjs && node --experimental-strip-types tests/autocompact.check.mjs'
-    if [ -d integrations/opencode-cache/node_modules ]; then
-      run_check "opencode-cache load bench" \
-        bash -c 'cd integrations/opencode-cache && node --experimental-strip-types bench/load.ts'
-    else
-      skip_step "opencode-cache load bench" "integrations/opencode-cache/node_modules is absent (run \`npm ci\` there); the bench loads the SDK."
-    fi
-  else
-    skip_step "opencode-cache checks and bench" "no \`node\` with --experimental-strip-types (22.6+) on PATH; the port was not exercised."
-  fi
-fi
-
-# The OpenCode quota band reads a credential and talks to the network, so its checks also hold the
-# security contour (one destination, one process, no write, no log). They need only `node`; the
-# typecheck needs the local `npm ci`, and says so when it is absent.
-if [ "$RUN_INTEGRATIONS" = 0 ]; then
-  skip_step "opencode-quota typecheck" "$INTEGRATIONS_SKIP_REASON"
-  skip_step "opencode-quota checks" "$INTEGRATIONS_SKIP_REASON"
-else
-  if [ -d integrations/opencode-quota/node_modules ] && command -v npx >/dev/null 2>&1; then
-    run_check "opencode-quota typecheck" \
-      npx --prefix integrations/opencode-quota tsc --noEmit -p integrations/opencode-quota
-  else
-    skip_step "opencode-quota typecheck" "integrations/opencode-quota/node_modules is absent (run \`npm ci\` there); the quota band was not typechecked."
-  fi
-  if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
-    run_check "opencode-quota checks" \
-      bash -c 'cd integrations/opencode-quota && node --experimental-strip-types tests/usage.check.mjs && node --experimental-strip-types tests/fetch.check.mjs && node tests/surface.check.mjs'
-  else
-    skip_step "opencode-quota checks" "no \`node\` with --experimental-strip-types (22.6+) on PATH; the quota band was not exercised."
-  fi
-fi
 
 # quenching-guard applies the hook rules inside OpenCode and answers the same conformance corpus as
 # the Python hooks (quenching/tests/fixtures/hooks/cases.json), so a rule that drifts between the two
@@ -482,15 +364,20 @@ if [ "${QUENCHING_FUNCTIONAL:-}" != "1" ]; then
   printf 'SKIPPED: set QUENCHING_FUNCTIONAL=1 to measure that the command surface loads (the release runs it).\n'
 elif ! command -v claude >/dev/null 2>&1; then
   printf 'FAILED: surface-load checks — QUENCHING_FUNCTIONAL=1 but `claude` is not on PATH.\n' >&2
-  exit 1
+  record_failure "surface-load checks"
 else
   printf '+ bash quenching/assets/checks/functional-checks.sh\n'
   functional_rc=0
   bash quenching/assets/checks/functional-checks.sh || functional_rc=$?
   if [ "$functional_rc" -ne 0 ]; then
     printf 'FAILED: surface-load checks (exit %s; 2 is inconclusive and does not pass when the measurement was requested)\n' "$functional_rc" >&2
-    exit 1
+    record_failure "surface-load checks"
   fi
 fi
 
+if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
+  printf '\nRepository verification FAILED: %d step(s) failed:\n' "${#FAILED_STEPS[@]}" >&2
+  printf '  - %s\n' "${FAILED_STEPS[@]}" >&2
+  exit 1
+fi
 printf '\nRepository verification passed.\n'

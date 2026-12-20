@@ -133,6 +133,12 @@ class Arguments(unittest.TestCase):
         self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": ["Problem", "Tasks"]}),
                          ["section", "1", "Problem,Tasks"])
 
+    def test_section_heading_singular_is_the_headings_string(self):
+        self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "heading": "Problem"}),
+                         ["section", "1", "Problem"])
+        args = {"spec": 1, "heading": "Problem", "headings": "Tasks"}
+        self.assertTrue(mcp.call_tool("specs_section", args, "/x")[1])
+
     def test_section_headings_list_refuses_a_bad_item(self):
         for headings in (["Problem", "--write"], ["Problem", ""], ["A,B"], [1.5], ["x"] * 14, []):
             payload, failed = mcp.call_tool("specs_section", {"spec": 1, "headings": headings}, "/x")
@@ -412,6 +418,8 @@ class Writes(unittest.TestCase):
         payload, failed, _ = self.call("specs_record", {"spec": 1, "name": "approved",
                                                         "fields": {"by": "human"}})
         self.assertEqual(payload["code"], "mcp-bad-arguments")
+        self.assertIn("pass `by` beside `name`", payload["message"])
+        self.assertIn("orchestrator-forced", payload["message"])
         payload, failed, asked = self.call("specs_record", {"spec": 1, "name": "approved"},
                                            {"action": "accept", "content": {"confirm": True}})
         # the ready gate is unmet for this skeleton: refused before the human is even asked

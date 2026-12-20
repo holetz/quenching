@@ -206,6 +206,41 @@ class PushVerb(GitStoreFixture):
         self.assertEqual([2], payload["specs"]["sent"])
         self.assertTrue(self.remote_file("specs/2.md").endswith("with the code\n"))
 
+    def _code_push(self, branch):
+        with mock.patch("os.getcwd", return_value=self.path), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = git_push.cmd_push(SimpleNamespace(branch=branch, remote="origin", json=True))
+        return code, json.loads(out.getvalue())
+
+    def _remote_ref(self, ref):
+        return _sh(self.path, "ls-remote", "origin", ref).split()[:1]
+
+    def test_a_code_push_of_another_branch_publishes_that_branch_not_head(self):
+        self.write(2, "pushed from elsewhere")
+        _sh(self.path, "checkout", "--quiet", "-b", "plan/2-x")
+        _sh(self.path, "-c", "user.name=f", "-c", "user.email=f@example.test", "commit",
+            "--quiet", "--allow-empty", "-m", "work")
+        wanted = _sh(self.path, "rev-parse", "HEAD").strip()
+        _sh(self.path, "checkout", "--quiet", "-b", "plan/other")
+        _sh(self.path, "-c", "user.name=f", "-c", "user.email=f@example.test", "commit",
+            "--quiet", "--allow-empty", "-m", "head work")
+        head = _sh(self.path, "rev-parse", "HEAD").strip()
+        self.assertNotEqual(wanted, head)
+        code, payload = self._code_push("plan/2-x")
+        self.assertEqual(0, code, payload)
+        self.assertEqual([wanted], self._remote_ref("refs/heads/plan/2-x"))
+        self.assertEqual([], self._remote_ref("refs/heads/plan/other"))
+        self.assertEqual([2], payload["specs"]["sent"])   # the store still syncs
+        self.assertTrue(self.remote_file("specs/2.md").endswith("pushed from elsewhere\n"))
+
+    def test_a_code_push_of_a_branch_absent_locally_is_refused_and_publishes_nothing(self):
+        self.write(2, "must stay pending")
+        code, payload = self._code_push("plan/ghost")
+        self.assertEqual(2, code, payload)
+        self.assertEqual("git-push-ref-invalid", payload["code"])
+        self.assertEqual([], self._remote_ref("refs/heads/plan/ghost"))
+        self.assertIsNotNone(self.backend._pending())   # the store was not synced either
+
     def test_a_merge_syncs_after_its_stamp(self):
         def gh(*argv):
             if "state" in argv:

@@ -74,6 +74,22 @@ class AzurePrChecks(unittest.TestCase):
             self.assertEqual((rc, payload["state"]), (0, "green"))
             self.assertIn("--org=https://org.visualstudio.com", self.calls[0])
 
+    def test_a_number_is_resolved_to_the_web_url_and_reads_its_policies(self):
+        shown = json.dumps({"pullRequestId": 226343, "status": "active",
+                            "sourceRefName": "refs/heads/x", "targetRefName": "refs/heads/main",
+                            "repository": {"webUrl": URL.rsplit("/pullrequest/", 1)[0]}})
+        with mock.patch.object(pull, "_provider", return_value="azure-boards"), \
+                mock.patch.object(pull, "_az", return_value=(0, shown, "")), \
+                mock.patch.object(pull, "_gh") as gh, \
+                mock.patch.object(azure_pull, "_az", return_value=(
+                    0, json.dumps([_policy("approved")]), "")) as az, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = pull.cmd_pr(SimpleNamespace(action="checks", url=None, number=226343, json=True))
+        gh.assert_not_called()
+        payload = json.loads(out.getvalue())
+        self.assertEqual((rc, payload["state"], payload["url"]), (0, "green", URL))
+        self.assertIn("--id=226343", az.call_args.args)
+
     def test_a_malformed_url_is_refused_before_az(self):
         for url in (f"{URL} --x", URL.replace("pullrequest", "pullrequests"),
                     URL.replace("/226343", "/0")):

@@ -6,7 +6,7 @@ resource: quenching/README.md
 tags:
   - reference
   - commands
-timestamp: 2026-10-29
+timestamp: 2026-12-16
 audience: both
 authority: current
 source: quenching/README.md §The 61 commands (long rows condensed); command set held in lockstep by test_commands_catalog.py
@@ -28,7 +28,7 @@ Every command drives the bundled stdlib CLI rather than touching providers or fi
 cq knowledge …   # the OKF bundle: validate, project, …
 cq design …      # the DTCG source: build, import, render, …
 cq specs …       # the provider-owned specs front
-cq components …  # the .claude/ surface: doctor, lint, registry, translate
+cq components …  # the .claude/ surface: doctor, lint, registry, bridge
 cq proof …       # the target-declared verification surface: inventory, doctor, status, ratchet
 cq git …         # the git pillar's deterministic queries
 cq deploy …      # install the surface in a target repository (top-level, not a front)
@@ -49,7 +49,7 @@ Acts on the `/docs/` OKF bundle.
 
 | Command | Does |
 | --- | --- |
-| `/quenching-knowledge` | The single entry point of the knowledge flows: picks one of the thirteen flows (add, align, define, learn, import, import-memory, glossary-backfill, status, documentation build, plan, produce, review, write) by the flow you name and loads that flow's reference; each typed shortcut stays. |
+| `/quenching-knowledge` | The single entry point of the knowledge flows: picks one of the twelve flows (add, define, learn, import, import-memory, glossary-backfill, status, documentation build, plan, produce, review, write) by the flow you name and loads that flow's reference; no alias entry stands for a flow. |
 | `/quenching-align knowledge` | Forces `/docs/` into the canonical OKF bundle and pulls in out-of-band content — probe first, ONE confirmed plan, looped to a fixpoint. |
 | `/quenching-knowledge status` | The front's only **read-only** view: where the bundle stands, what drifted. Writes nothing. |
 | `/quenching-knowledge add` | Inserts ONE concept doc — right home, right type, honest stamp. |
@@ -58,11 +58,6 @@ Acts on the `/docs/` OKF bundle.
 | `/quenching-knowledge glossary-backfill` | Sweeps the whole bundle for terms nobody defined, and backfills them. |
 | `/quenching-knowledge import` | Imports an external source — files, folders, URLs — into the bundle as many docs, with provenance. |
 | `/quenching-knowledge import-memory` | Drains the project's Claude Code memory into the bundle, then clears it. |
-| `/quenching-knowledge documentation-produce` | Conducts the whole documentation pipeline: site layer, sourced pages, bounded review, strict-build QA. |
-| `/quenching-knowledge documentation-plan` | Builds the sourced architecture — reader journeys and the output contracts each page answers to. |
-| `/quenching-knowledge documentation-write` | Writes the Diátaxis pages from that plan, sourced and never invented. |
-| `/quenching-knowledge documentation-review` | Scores pages against the quality gate **without changing a byte**. |
-| `/quenching-knowledge documentation-build` | Owns the Zensical site layer — extensions, CSS, nav, and the strict build. |
 
 ## The specs front
 
@@ -71,12 +66,12 @@ commands share is explained in [The spec lifecycle](../documentation/spec-lifecy
 
 | Command | Does |
 | --- | --- |
-| `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `orchestrate`, `handoff` or `po` by the flow you name or the spec's stage, and loads that flow's reference. The seven typed commands stay as thin shortcuts. |
+| `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `orchestrate`, `handoff` or `po` by the flow you name or the spec's stage, and loads that flow's reference. No alias entry stands for a flow. |
 | `/quenching-specs status` | The front's only **read-only** view: specs by derived stage, the records as history, verifier and provider findings. |
 | `/quenching-specs create` | ONE spec, ONE call, ONE closing screen — a sentence becomes `## Problem` and `summary:`; a plan file becomes every section it actually supports. |
 | `/quenching-specs develop` | Compose + refine in one pass: takes the spec to a closed ready set, argues with it, ends at the approval close. Records `refined:`; never edits code. |
 | `/quenching-specs execute` | Builds `## Tasks` one verified commit at a time — clean tree, inline worktree cut from the base, `verify:` under the spec's policy, code and tick in ONE commit. |
-| `/quenching-specs conclude` | Closes a spec out, **merging last**: branch review, emergent `/docs/`, archive (`outcome:`), distillation, `merge:` stamp — then the merge, and nothing after it. |
+| `/quenching-specs conclude` | Closes a spec out, **merging last**: branch review, emergent `/docs/`, distillation — then the merge, its `merge:` stamp and the archive (`outcome:`). |
 | `/quenching-specs improve` | Typed only. Maps relevant improvement opportunities with evidence, settles the owner's decisions, and turns the approved plan into an epic of member specs. |
 | `/quenching-specs orchestrate` | Launches the `orchestrator` agent over an epic or a list of specs: waves, at most 3 workers, accepted only on a verifier PASS. |
 | `/quenching-specs handoff` | Compacts the current conversation into a handoff stored beside its spec on the `quenching` branch, and closes with the next session's opening prompt. |
@@ -105,7 +100,7 @@ Acts on the target repository's `.claude/` automation surface.
 
 | Command | Does |
 | --- | --- |
-| `/quenching-components` | The single entry point of the components flows: picks `rules`, `command-new`, `agent-new`, `hook-new`, `entrypoint-new`, `layer-new`, `genre-new`, `command-eval` or `command-retro` by the flow you name and loads that flow's reference; each typed shortcut stays. |
+| `/quenching-components` | The single entry point of the components flows: picks `rules`, `command-new`, `agent-new`, `hook-new`, `entrypoint-new`, `layer-new`, `genre-new`, `command-eval` or `command-retro` by the flow you name and loads that flow's reference; no alias entry stands for a flow. |
 | `/quenching-align components` | Converges `.claude/` onto one file per entry point, audits every body against the writing doctrine, rewrites every description. |
 | `/quenching-align status components` | Reports command count, fronts and finding codes for the target automation surface without writing. |
 | `/quenching-components command-new` | Mints or edits ONE command — the structural half, including its `description`. |
@@ -181,7 +176,7 @@ align. The specs front hands off to it rather than executing git itself.
 
 | Command | Does |
 | --- | --- |
-| `/quenching-git` | The single entry point of the git flows: picks `branch`, `commit`, `merge`, `sync`, `conflict-resolve`, `pr-create`, `pr-review` or `pr-status` by the flow you name and loads that flow's reference; each typed shortcut stays. |
+| `/quenching-git` | The single entry point of the git flows: picks `branch`, `commit`, `merge`, `sync`, `conflict-resolve`, `pr-create`, `pr-review` or `pr-status` by the flow you name and loads that flow's reference; no alias entry stands for a flow. |
 | `/quenching-git branch` | Takes isolation for a build: a worktree by default and unasked, a plain branch only when the human asks, stating the cost and stamping the `branch:` record. |
 | `/quenching-git commit` | Commits what is already staged, under the target's own convention when one is declared. Never `git add -A`. |
 | `/quenching-git commit-incremental` | Turns the current worktree's pending changes into cohesive commits with explicit paths and safe stop conditions. |

@@ -15,13 +15,14 @@ import os
 import sys
 
 from quenching.common.config import GitFlowRefusal
-from quenching.common.output import REFUSAL, NoAbbrevParser, emit_err, fold_option
+from quenching.common.output import REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option
 from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
 from quenching.git.base import cmd_base
 from quenching.git.commit import cmd_commit
 from quenching.git.conventions import cmd_conventions
 from quenching.git.history import cmd_history
+from quenching.git.hooks import cmd_hooks
 from quenching.git.identity import cmd_identity
 from quenching.git.preflight import cmd_preflight
 from quenching.git.prune import cmd_prune
@@ -39,7 +40,7 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "commit": cmd_commit, "audit": cmd_audit, "state": cmd_state,
             "push": cmd_push, "prune": cmd_prune, "pr": cmd_pr,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
-            "refresh": cmd_refresh, "workarea": cmd_workarea}
+            "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
@@ -76,6 +77,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("conventions", help="read-if-present: whether the target declares "
                                              "its own docs/standards/git/**, or the "
                                              "plugin's defaults govern")
+    sp.add_argument("--audit", action="store_true",
+                    help=CliHelp("count, per author, the commits whose subject follows the "
+                                 "declared `shared.git.subjectPatterns`"))
+    sp.add_argument("--since", metavar="DATE",
+                    help=CliHelp("audit only the commits from this date on (any date git "
+                                 "accepts); default: the whole history of --ref"))
+    sp.add_argument("--ref", metavar="REF",
+                    help=CliHelp("the branch or ref the audit reads; default: HEAD"))
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("workarea", help="the work area's folder for one subject, created: "
@@ -123,6 +132,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--spec", metavar="ID",
                     help="acquire/add: stamp this spec's `branch` record (base, work) once the "
                          "worktree is taken; refused before any write when the spec does not own --branch")
+    sp.add_argument("--allow-open-deps", action="store_true", dest="allow_open_deps",
+                    help="acquire: go on past an open `dependsOn`; needs --reason")
+    sp.add_argument("--reason", metavar="TEXT",
+                    help="acquire: why the open dependency is taken")
     sp.add_argument("--wait", action="store_true",
                     help="acquire: at the limit, retry every shared.worktreeSlots.pollSeconds "
                          "until a slot frees or the wait times out (then needs-human)")
@@ -130,8 +143,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire --wait: give up after N minutes (default "
                          "shared.worktreeSlots.waitMinutes, 30)")
     sp.add_argument("--session", metavar="ID",
-                    help="acquire: the session named in the lock reason (default "
-                         "$OPENCODE_SESSION_ID or $CLAUDE_SESSION_ID)")
+                    help="acquire: the lock's session (default $OPENCODE_SESSION_ID or "
+                         "$CLAUDE_CODE_SESSION_ID; MCP: pass it)")
     sp.add_argument("--no-setup", action="store_true",
                     help="acquire/adopt/add: do not run the declared `worktreeSetup` in the "
                          "worktree (it runs by default, once, after the link)")
@@ -233,8 +246,10 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("checks", help="read-only: a PR's checks as green|red|skipped|pending|none"
                                       "|error, their names and, for none, why")
-    pp.add_argument("--url", required=True, metavar="URL",
+    pp.add_argument("--url", metavar="URL",
                     help="the PR's URL, a GitHub pull URL or the Azure web URL `pr create` prints")
+    pp.add_argument("--number", type=int, metavar="N",
+                    help="the PR's id on the configured provider, instead of the URL")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("record", help="stamp a spec's `pr` record with a PR opened elsewhere"
                                       "; checks --spec owns --head and the "
@@ -289,6 +304,11 @@ def build_parser() -> argparse.ArgumentParser:
                       help="every commit named on stdin by the pre-push hook")
     sp.add_argument("--remote", metavar="NAME",
                     help="--pre-push: the destination remote (the hook's first argument)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("hooks", help="point this clone's core.hooksPath at the shipped githooks "
+                                       "(preview by default; never overwrites another hooksPath)")
+    sp.add_argument("--write", action="store_true", help="write core.hooksPath (default: preview)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     for verb in READ_VERBS:

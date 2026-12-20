@@ -47,6 +47,35 @@ class Superficie(unittest.TestCase):
         self.assertEqual(findings, [])
         self.assertEqual(set(payload["flows"]), set(bench.FLOWS))
 
+    def test_superficie_agent_over_its_ceiling_is_a_finding_and_at_it_is_clean(self):
+        root = target()
+        write(root / ".claude/agents/quenching-spec-runner.md", "---\nname: quenching-spec-runner\n---\n" + "a" * 400)
+        size = bench.tokens(len((root / ".claude/agents/quenching-spec-runner.md").read_text(encoding="utf-8")))
+        payload, _ = bench.measure(root, ("claude",))
+        self.assertEqual(payload["harnesses"]["claude"]["agentTokens"]["spec-runner"], size)
+        _, findings = bench.measure(root, ("claude",), {"agent": {"spec-runner": size}})
+        self.assertEqual(findings, [])
+        _, findings = bench.measure(root, ("claude",), {"agent": {"spec-runner": size - 1}})
+        self.assertEqual([f["code"] for f in findings], ["ct-bench-agent-over"])
+        self.assertIn("spec-runner", findings[0]["message"])
+        self.assertEqual((findings[0]["tokens"], findings[0]["budget"]), (size, size - 1))
+
+    def test_superficie_agent_size_does_not_follow_the_pillars_the_target_mounts(self):
+        root = target()
+        agent = root / ".claude/agents/quenching-spec-runner.md"
+        head, body = "---\nname: quenching-spec-runner\n", "model: x\n---\ntools: prose stays\n" + "a" * 400
+
+        def size() -> int:
+            return bench.measure(root, ("claude",))[0]["harnesses"]["claude"]["agentTokens"]["spec-runner"]
+
+        write(agent, head + body)
+        bare = size()
+        self.assertEqual(bare, bench.tokens(len(head + body)))
+        for mounted in (3, 30):
+            write(agent, head + "tools: " + ", ".join(["mcp__quenching__specs_read"] * mounted) + "\n" + body)
+            self.assertEqual(size(), bare)
+        self.assertEqual(bench.DEFAULT_BUDGET["agent"]["spec-runner"], 4_600)
+
     def test_superficie_flow_ceiling_adds_router_flow_and_cited_sections(self):
         payload, _ = bench.measure(target(), ("claude",))
         row = payload["flows"]["develop"]
@@ -154,6 +183,62 @@ class Superficie(unittest.TestCase):
         self.assertEqual(budget["flow"]["develop"], 7)
         self.assertEqual(budget["flow"]["create"], bench.DEFAULT_BUDGET["flow"]["create"])
         self.assertEqual(budget["prefix"], bench.DEFAULT_BUDGET["prefix"])
+
+
+class Direcionamento(unittest.TestCase):
+    SHARED = "Read the whole reference before the first step of this flow runs."
+    PINNED = "The report names every file"
+    Q = "quenching"
+
+    def surface(self) -> pathlib.Path:
+        root = pathlib.Path(tempfile.mkdtemp())
+        write(root / f"{self.Q}/skills/a/SKILL.md", f"Never push. Do not merge.\n\n{self.SHARED}\n")
+        write(root / f"{self.Q}/references/b.md", f"{self.SHARED}\n\nThe report names\nevery file it wrote.\n")
+        write(root / f"{self.Q}/agents/c.md", "You must not wait.\n")
+        write(root / f"{self.Q}/tests/test_x.py", f'assert "{self.PINNED}" in text\nassert "a b c d" in text\n')
+        return root
+
+    def test_direcionamento_counts_per_file_and_in_total(self):
+        root = self.surface()
+        payload = bench.measure_directives(root)
+        skill = payload["files"][f"{self.Q}/skills/a/SKILL.md"]
+        self.assertEqual(skill["chars"], len((root / f"{self.Q}/skills/a/SKILL.md").read_text(encoding="utf-8")))
+        self.assertEqual((skill["prohibitions"], skill["repeated"], skill["pinned"]), (2, 1, 0))
+        reference = payload["files"][f"{self.Q}/references/b.md"]
+        self.assertEqual((reference["prohibitions"], reference["repeated"], reference["pinned"]), (0, 1, 1))
+        total = payload["total"]
+        self.assertEqual((total["files"], total["prohibitions"], total["repeated"], total["pinned"]), (3, 3, 1, 1))
+        self.assertEqual(total["chars"], sum(row["chars"] for row in payload["files"].values()))
+        self.assertEqual(payload["folders"]["agents"]["prohibitions"], 1)
+        self.assertEqual(payload["pinnedBy"], {f"{self.Q}/tests/test_x.py": 1})
+
+    def test_direcionamento_reads_an_installed_surface(self):
+        root = pathlib.Path(tempfile.mkdtemp())
+        write(root / ".agents/skills/a/SKILL.md", "Never push.\n")
+        write(root / ".agents/quenching/references/b.md", "Push once.\n")
+        payload = bench.measure_directives(root)
+        self.assertEqual((payload["total"]["files"], payload["total"]["prohibitions"]), (2, 1))
+
+    def test_direcionamento_within_budget_is_clean_and_over_budget_is_a_finding(self):
+        status, payload = run(layers=("direcionamento",), target=str(self.surface()))
+        self.assertEqual((status, payload["findings"]), (0, []))
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as handle:
+            json.dump({"direcionamento": {"chars": 1, "prohibitions": 1}}, handle)
+            low = handle.name
+        self.addCleanup(pathlib.Path(low).unlink)
+        status, payload = run(layers=("direcionamento",), target=str(self.surface()), budget=low)
+        self.assertEqual(status, 1)
+        self.assertEqual(sorted(f["code"] for f in payload["findings"] if f["severity"] == "error"),
+                         ["ct-bench-directives-chars", "ct-bench-directives-prohibitions"])
+        status, payload = run(layers=("direcionamento",), target=str(self.surface()),
+                              budget=str(self.write_budget({"direcionamento": {"chars": 10_000}})))
+        self.assertEqual(payload["findings"], [])
+        self.assertEqual(run(layers=("direcionamento",), target=tempfile.mkdtemp())[0], 2)
+
+    def write_budget(self, document):
+        path = pathlib.Path(tempfile.mkdtemp()) / "budget.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return path
 
 
 class EstagiosDoDevelop(unittest.TestCase):

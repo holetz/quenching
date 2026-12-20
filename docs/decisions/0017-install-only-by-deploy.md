@@ -2,7 +2,7 @@
 type: decision
 title: quenching reaches a repository only through cq deploy; the plugin distributions are retired
 description: Why the eight Claude module plugins, the read-only specs reader, the Codex plugin and the OpenCode user-level distribution were removed, and which plugins stay because they install into no repository
-resource: quenching/assets/modules.json, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/checks/functional-checks.sh, .claude-plugin/marketplace.json
+resource: quenching/assets/modules.json, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/checks/functional-checks.sh
 tags: [decision, architecture, plugin, deploy, distribution]
 timestamp: 2026-11-03
 audience: both

@@ -2,18 +2,17 @@
  * A fiação do plugin: o que cada hook da API de plugin V2 decide com o motor de `judge.ts`. A
  * superfície que o plugin usa vem como tipo estrutural, para o teste rodar sem o OpenCode.
  */
-import { join } from "node:path"
+import { hostname } from "node:os"
+import { basename, dirname, join } from "node:path"
 import {
   changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
   type Env, type Found,
 } from "./judge.ts"
 import { isAbsolute, resolve } from "node:path"
+import { realpathSync } from "node:fs"
 
 /** O teto de uma shell sem limite declarado: 10 minutos, em ms. */
 export const MAX_TIMEOUT_MS = 600_000
-/** Dentro deste prazo a resposta sobre os git hooks de um repositório vale sem tocar o disco. */
-export const HOOKS_TTL_MS = 60_000
-export const GITHOOKS = join(".agents", "quenching", "assets", "githooks")
 
 type Callback<T> = (input: T) => Promise<void> | void
 type HookRegistrar<Spec> = <Name extends keyof Spec>(name: Name, callback: Callback<Spec[Name]>) => Promise<unknown>
@@ -53,9 +52,18 @@ export const POINTER_KEY = "quenching.spec"
 export const PENDING_KEY = "quenching.pending"
 /** O marcador que `adopt-worktree` deixa no diretório git de uma worktree ligada. */
 export const PRIMARY_MARKER = "quenching-primary"
+/** A trava de uma vaga: `quenching: <holder> · <session> · <host> · <date>` (`slots.py`). */
+const LOCK_PREFIX = "quenching: "
+const LOCK_SEP = " · "
+/** A validade do marcador e das travas lidos para uma sessão. */
+const CACHE_MS = 5_000
 const PRIMARY_REASON =
   "quenching: this session works in a linked worktree and this path is in the primary checkout, outside it. " +
-  "Edit the same relative path inside the worktree; a deliberate write to the primary goes through `git -C`."
+  "Only the primary's work area (the folder `cq git workarea` returns) is writable from here; " +
+  "edit the same relative path inside the worktree; a deliberate write to the primary goes through `git -C`."
+/** Os arquivos de configuração, na ordem em que `cq` os lê, e a área de trabalho legada. */
+const CONFIGS = [join(".claude", "quenching.json"), join(".agents", "quenching.json")]
+const LEGACY_WORK_AREA = ".quenching"
 /** O id da ferramenta nativa, com ou sem o espaço de nomes (`opencode_`, `opencode.`). */
 const WORKTREE_TOOL = /(?:^|[._])worktree_create$/
 /** As ferramentas de edição, com ou sem o espaço de nomes: o `input` delas é o que o arquivo recebe. */
@@ -113,10 +121,10 @@ export interface Guard {
 }
 
 /** O núcleo dos hooks de permissão e de shell, sem registrar nada. */
-export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, host?: Host): Guard {
+export function guard(
+  env: Env, base: string, limit: number = MAX_TIMEOUT_MS, host?: Host, now: () => number = Date.now,
+): Guard {
   const pending = new Map<string, string[]>()
-  const hooks = new Map<string, { at: number; value: string | null }>()
-  const now = Date.now
 
   const note = (sessionID: string, warns: string[]): void => {
     if (!warns.length) return
@@ -125,40 +133,98 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
     pending.set(sessionID, held)
   }
 
-  /** O diretório de git hooks que o repositório envia e o clone não ativou, ou null. */
-  const inactiveHooks = (cwd: string): string | null => {
-    const root = repository(env, cwd)
-    if (root === null) return null
-    const cached = hooks.get(root)
-    if (cached && now() - cached.at < HOOKS_TTL_MS) return cached.value
-    let value: string | null = null
-    const shipped = join(root, GITHOOKS)
-    if (env.probe.exists(shipped)) {
-      let common = gitDir(env, root)
-      const shared = (env.probe.read(join(common, "commondir")) ?? "").split("\n")[0].trim()
-      if (shared) common = join(common, shared)
-      const config = env.probe.read(join(common, "config")) ?? ""
-      if (!/^[ \t]*hookspath[ \t]*=/im.test(config)) value = shipped
-    }
-    hooks.set(root, { at: now(), value })
-    return value
-  }
-
   // --- por sessão: o que se grava uma vez e o que muda com o trabalho ---------------------------
 
   const begun = new Set<string>()
   const owed = new Map<string, { deploy: boolean; gate: boolean }>()
-  let primary: { value: string | null } | null = null
+  /** Um valor por sessão, válido por `CACHE_MS`: o marcador e as travas mudam durante a sessão. */
+  const fresh = <T>(cache: Map<string, { value: T; at: number }>, key: string, compute: () => T): T => {
+    const held = cache.get(key)
+    if (held && now() - held.at < CACHE_MS) return held.value
+    const value = compute()
+    cache.set(key, { value, at: now() })
+    return value
+  }
+  const primaries = new Map<string, { value: string | null; at: number }>()
+  const holders = new Map<string, { value: boolean; at: number }>()
 
   /** O checkout primário que `adopt-worktree` registrou para esta worktree ligada, ou null. */
-  const primaryOf = (): string | null => {
-    if (primary === null) {
+  const primaryOf = (sessionID: string): string | null =>
+    fresh(primaries, sessionID, () => {
       const root = repository(env, base)
       const dir = root === null ? null : gitDir(env, root)
       const text = dir === null ? null : env.probe.read(join(dir, PRIMARY_MARKER))
-      primary = { value: text?.trim() || null }
+      return text?.trim() || null
+    })
+
+  /** Se a sessão é nomeada pela trava de uma vaga deste host no checkout primário `root`. */
+  const holdsSlot = (sessionID: string, root: string): boolean =>
+    fresh(holders, `${sessionID}\0${root}`, () => {
+      const dir = join(root, ".git", "worktrees")
+      const host = hostname()
+      for (const name of env.probe.list?.(dir) ?? []) {
+        const parts = (env.probe.read(join(dir, name, "locked")) ?? "").trim().split(LOCK_SEP)
+        if (parts.length >= 3 && parts[0].startsWith(LOCK_PREFIX) && parts[1] === sessionID && parts[2] === host) {
+          return true
+        }
+      }
+      return false
+    })
+
+  /**
+   * A área de trabalho que `cq git workarea` resolve para o checkout primário `main`, relativa a ele:
+   * o `shared.workArea` declarado (relativo, sem `.` nem `..`), senão o `.quenching/` legado.
+   */
+  const workArea = (main: string): string => {
+    for (const name of CONFIGS) {
+      const text = env.probe.read(join(main, name))
+      if (text === null) continue
+      let value: unknown
+      try {
+        value = JSON.parse(text.replace(/^\uFEFF/, ""))?.shared?.workArea
+      } catch {
+        value = null
+      }
+      if (typeof value !== "string" || !value.trim()) return LEGACY_WORK_AREA
+      const candidate = value.trim().replace(/[\\/]+$/, "")
+      const full = resolve(main, candidate)
+      return isAbsolute(candidate) || full === main || inside(main, full) === null ? LEGACY_WORK_AREA : candidate
     }
-    return primary.value
+    return LEGACY_WORK_AREA
+  }
+
+  /** O caminho real: o do ancestral mais fundo que existe, com o resto do caminho acrescentado. */
+  const real = (path: string): string => {
+    let head = resolve(path)
+    const tail: string[] = []
+    for (;;) {
+      try {
+        return join(realpathSync(head), ...tail.reverse())
+      } catch {
+        const parent = dirname(head)
+        if (parent === head) return resolve(path)
+        tail.push(basename(head))
+        head = parent
+      }
+    }
+  }
+
+  /** Se o caminho real fica na área de trabalho real de `main`, fora de um checkout aninhado nela. */
+  const inWorkArea = (main: string, full: string): boolean => {
+    const area = real(join(main, workArea(main)))
+    const target = real(full)
+    if (inside(area, target) === null) return false
+    const nested = repository(env, dirname(target))
+    return nested === null || inside(area, nested) === null
+  }
+
+  /** Uma sessão dona de uma vaga editando um caminho do checkout primário (decidido por `sessionID`). */
+  const holderInPrimary = (sessionID: string, path: string): boolean => {
+    if (!sessionID || sessionID === "-") return false
+    const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
+    const root = repository(env, dirname(full))
+    if (root === null || env.probe.isFile(join(root, ".git"))) return false
+    return holdsSlot(sessionID, root) && !inWorkArea(root, full)
   }
 
   const pointerText = (): string | null => {
@@ -178,21 +244,22 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
   const begin = async (sessionID: string): Promise<void> => {
     if (!host || begun.has(sessionID)) return
     begun.add(sessionID)
-    const main = primaryOf()
+    const main = primaryOf(sessionID)
     if (main) {
       await host.permissions(sessionID, [
         { action: "edit", resource: join(main, "**"), effect: "deny" },
+        { action: "edit", resource: join(main, workArea(main), "**"), effect: "allow" },
         { action: "edit", resource: join(base, "**"), effect: "allow" },
       ])
     }
     await writePointer(sessionID)
   }
 
-  const escapesToPrimary = (path: string): boolean => {
-    const main = primaryOf()
+  const escapesToPrimary = (sessionID: string, path: string): boolean => {
+    const main = primaryOf(sessionID)
     if (!main) return false
     const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
-    return inside(main, full) !== null && inside(base, full) === null
+    return inside(main, full) !== null && inside(base, full) === null && !inWorkArea(main, full)
   }
 
   const track = async (sessionID: string, paths: string[], command: string | null): Promise<void> => {
@@ -231,7 +298,9 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
       } else if (EDIT_ACTIONS.has(action) && event.resources.length) {
         edited.push(...event.resources)
         found = judgeEdit(env, edited, directoryOf(event, base))
-        if (edited.some(escapesToPrimary)) found.deny.push(PRIMARY_REASON)
+        if (edited.some((path) => escapesToPrimary(event.sessionID, path) || holderInPrimary(event.sessionID, path))) {
+          found.deny.push(PRIMARY_REASON)
+        }
       }
       if (!found) return
       const { decision, text } = verdict(found)
@@ -257,14 +326,8 @@ export function guard(env: Env, base: string, limit: number = MAX_TIMEOUT_MS, ho
       if (decision === "deny") throw new Error(text)
     },
     shell(event) {
-      const shipped = inactiveHooks(event.cwd || base)
-      if (shipped) {
-        const count = Number.parseInt(event.env.GIT_CONFIG_COUNT ?? "0", 10)
-        const index = Number.isFinite(count) && count >= 0 ? count : 0
-        event.env.GIT_CONFIG_COUNT = String(index + 1)
-        event.env[`GIT_CONFIG_KEY_${index}`] = "core.hooksPath"
-        event.env[`GIT_CONFIG_VALUE_${index}`] = shipped
-      }
+      // Nenhum `core.hooksPath` é injetado: os githooks do repositório aberto rodam o launcher que ele
+      // fornece, então só o `hookspath` que o próprio clone declarou (opt-in humano) os ativa.
       if (!Number.isFinite(event.timeout) || event.timeout <= 0 || event.timeout > limit) event.timeout = limit
     },
   }

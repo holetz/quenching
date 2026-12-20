@@ -589,6 +589,61 @@ class AgentGrantGap(unittest.TestCase):
                                                self.WHERE), [])
         self.assertEqual(_agent_grant_findings(body, "Bash, Read", self.WHERE), [])
 
+    def test_a_bare_call_granted_by_the_launcher_path_is_warned_once_with_what_to_type(self):
+        body = "call `cq git worktree adopt --json` once, then `cq git worktree adopt`"
+        for launcher in (".agents/quenching/bin/cq", ".agents/quenching/bin/cq.cmd"):
+            found = _agent_grant_findings(body, f"Read, Bash({launcher} git worktree adopt:*)", self.WHERE)
+            self.assertEqual([("sk-agent-grant-gap", "warn")],
+                             [(f["code"], f["severity"]) for f in found], launcher)
+            self.assertIn(f"type `{launcher} git worktree adopt --json`", found[0]["message"])
+
+    def test_a_body_that_types_what_the_warning_asks_is_clean(self):
+        for launcher in (".agents/quenching/bin/cq", ".agents/quenching/bin/cq.cmd"):
+            self.assertEqual(_agent_grant_findings(
+                f"call `{launcher} git worktree adopt --json`",
+                f"Bash({launcher} git worktree adopt:*)", self.WHERE), [], launcher)
+
+    def test_only_a_bare_cq_is_warned_and_any_other_spelling_is_an_error(self):
+        path = ".agents/quenching/bin/cq"
+        verb = "git worktree adopt"
+        for typed in (f"OUT=$(cq {verb})", f"$(cq {verb})", f"$ cq {verb}", f"cd x && cq {verb}",
+                      f"cd x && {path} {verb}", f"OUT={path} {verb}", f"$ {path} {verb}", f'"{path}" {verb}', f'"cq" {verb}'):
+            found = _agent_grant_findings(f"```bash\n{typed}\n```", f"Bash({path} {verb}:*)", self.WHERE)
+            self.assertEqual([("sk-agent-grant-gap", "error")],
+                             [(f["code"], f["severity"]) for f in found], typed)
+
+    def test_the_granted_launcher_is_clean_only_when_typed_character_by_character(self):
+        path = ".agents/quenching/bin/cq"
+        grant = f"{path} git worktree adopt"
+        exact = (grant, f"{grant} --json", f"{grant} && ls")
+        error = (f'{path} "git" worktree adopt --json', f"{path} git worktree 'adopt' --json",
+                 f"{path} git  worktree  adopt", f"{path}  git worktree adopt", f"{path} [git] worktree adopt",
+                 f"{grant}, then", f"{grant})", f"{grant};", f"OUT=$({grant})")
+        continued = (f"{path} \\\n  git worktree adopt", f"{path} git worktree \\\n  adopt",
+                     f"{grant} \\\n  --json")
+        table = [(typed, fenced, []) for typed in exact for fenced in (False, True)]
+        table += [(typed, fenced, ["error"]) for typed in error for fenced in (False, True)]
+        table += [(typed, True, ["error"]) for typed in continued]
+        for typed, fenced, expected in table:
+            with self.subTest(typed=typed, fenced=fenced):
+                body = f"```bash\n{typed}\n```" if fenced else f"run `{typed}` once"
+                found = _agent_grant_findings(body, f"Bash({grant}:*)", self.WHERE)
+                self.assertEqual(expected, [f["severity"] for f in found])
+
+    def test_a_warned_call_does_not_hide_a_sibling_verb_without_a_grant(self):
+        found = _agent_grant_findings("`cq git worktree adopt` and `cq git worktree slots`",
+                                      "Bash(.agents/quenching/bin/cq git worktree adopt:*)", self.WHERE)
+        self.assertEqual([("warn", "cq git worktree adopt"), ("error", "cq git worktree slots")],
+                         [(f["severity"], f["invocation"]) for f in found])
+
+    def test_the_installed_launcher_covers_no_other_verb_and_no_other_path_counts(self):
+        body = "call `cq git worktree adopt --json` once"
+        for grant in (".agents/quenching/bin/cq git worktree slots", ".agents/quenching/bin/cqx git",
+                      "tools/cq git worktree adopt", "x/.agents/quenching/bin/cq git worktree adopt"):
+            found = _agent_grant_findings(body, f"Bash({grant}:*)", self.WHERE)
+            self.assertEqual([(f["code"], f["severity"]) for f in found],
+                             [("sk-agent-grant-gap", "error")], grant)
+
     def test_a_line_that_says_the_agent_does_not_run_the_verb_is_clean(self):
         for body in ("The steward does not run `cq specs record`.",
                      "It skips the command's `cq specs record` stamp.",
@@ -1000,6 +1055,31 @@ def ops_router(tmp: str, description: str) -> dict:
            "frontmatter": {"description": description}}
     cmd["anomalies"], cmd["hooks"], cmd["hooksParsed"], cmd["bodyLines"] = [], {}, True, 3
     return cmd
+
+
+class ImportMemoryModel(unittest.TestCase):
+    SOURCES = ("import-memory.md", "knowledge-import-memory/memory-routing.md")
+
+    def _codes(self, relpath: str, body: str) -> list[str]:
+        with tempfile.TemporaryDirectory() as d:
+            skill = pathlib.Path(d) / "skills" / "quenching-knowledge"
+            target = skill / "references" / relpath
+            target.parent.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("---\nname: quenching-knowledge\ndescription: x\n---\n\n# k\n")
+            target.write_text(body)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cmd_lint(SimpleNamespace(json=True, path=d), d)
+            return [f["code"] for f in json.loads(out.getvalue())["findings"]]
+
+    def test_a_haiku_pin_in_the_import_memory_sources_is_an_error(self):
+        for relpath in self.SOURCES:
+            with self.subTest(relpath=relpath):
+                self.assertIn("sk-import-memory-model", self._codes(relpath, "# m\n\nwith `model: haiku`\n"))
+
+    def test_naming_the_tier_and_pinning_it_elsewhere_are_clean(self):
+        self.assertNotIn("sk-import-memory-model", self._codes(self.SOURCES[0], "# m\n\nnot on haiku\n"))
+        self.assertNotIn("sk-import-memory-model", self._codes("glossary-backfill.md", "# m\n\n`model: haiku`\n"))
 
 
 class GenericSurface(unittest.TestCase):

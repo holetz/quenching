@@ -98,6 +98,20 @@ class Patterns(LeakEnv):
         with mock.patch.dict(os.environ, {"HOME": "/"}):
             self.assertEqual(leak.path_patterns(), {})
 
+    def test_the_slug_is_caught_in_the_spelling_of_the_client_and_in_the_older_one(self):
+        for home, slugs in (("/home/joao_silva", ("-home-joao-silva", "-home-joao_silva")),
+                            ("/home/joão silva", ("-home-jo-o-silva", "-home-joão silva")),
+                            ("/home/" + "a_b" * 80, ("-home-" + "a-b" * 80, "-home-" + "a_b" * 80))):
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                pats = leak.path_patterns()
+                for slug in slugs:
+                    with self.subTest(slug[:40]):
+                        line = f"see ~/.claude/projects/{slug}-repo/memory\n"
+                        self.assertEqual(["home-slug"], [f.label for f in leak.scan_text("f", line, pats)])
+                        self.assertEqual("see ~/.claude/projects/<project>/memory\n",
+                                         leak.normalize_paths(line))
+                self.assertEqual([], leak.scan_text("f", "~/.claude/projects/-home-joana-repo\n", pats))
+
     def test_slug_of_a_root_home_ignores_a_flag_and_a_word_ending_in_it(self):
         slug = "-" + "root"
         text = f"run cq --root . then temp{slug} and {slug}-repo\n"
