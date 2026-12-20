@@ -99,7 +99,9 @@ command that owns it, phrased so it can be run as-is:
 | The command body itself (wording, order, a missing gate) | `/quenching-components command-new` |
 
 A finding that fits two layers is filed under the one that closes it; a human correction is never
-sent to the command body when an upstream layer caused it.
+sent to the command body when an upstream layer caused it. A finding handed to a command body names
+the fix in this order, and stops at the first that closes it: correct the code, edit the existing
+rule, raise the flow's or agent's effort when the work came out shallow, and only then add a line.
 **Done when:** each finding names its layer and the one command that closes it.
 
 ### 7. Self-check

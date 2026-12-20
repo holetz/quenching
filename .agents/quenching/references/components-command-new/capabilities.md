@@ -1,6 +1,6 @@
 # The execution profile — strategic capability use, priced
 
-Every the host lever a command, agent, or hook may use, each stated three ways: what it
+Every host lever a command, agent, or hook may use, each stated three ways: what it
 buys, what it costs, and the default. Thresholds and finding codes live in `.agents/quenching/bin/cq components` and
 `docs/standards/automation/skills.md` — this file names the code, never the number.
 

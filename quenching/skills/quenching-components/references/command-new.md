@@ -120,7 +120,7 @@ Fill `automation/command.md` per
 [components-command-new/doctrine.md](.agents/quenching/references/components-command-new/doctrine.md): description front-loads the leading
 concept, one verbatim trigger per branch in the second sentence, `Not for:` boundary;
 steps end in checkable **Done when** criteria; every line passes the no-op test;
-prescriptions positive; body well under 500 lines; the description within the 1,536-char cap.
+prescriptions positive; body under the size cap and the description under the metadata cap (`lint` reports both by code).
 For an edit, apply the doctrine to the diff — cure the named failure mode
 (sediment, sprawl, negation, …), keep the rest. List the old description's quoted triggers first;
 each survives the draft, or is reported with the `/quenching-components command-eval <command>`
