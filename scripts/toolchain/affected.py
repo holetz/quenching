@@ -50,8 +50,6 @@ GLOBAL = (
     "scripts/toolchain/",
 )
 IRRELEVANT = (
-    "site/",
-    "site-source/",
     ".agents/",
     ".claude/",
     ".opencode/",

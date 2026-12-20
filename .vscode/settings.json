@@ -4,9 +4,7 @@
 {
   "files.exclude": {
     ".agents/quenching": true,
-    ".claude/skills": true,
-    "site": true,
-    "site-source": true
+    ".claude/skills": true
   },
   "chat.agent.maxRequests": 100
 }

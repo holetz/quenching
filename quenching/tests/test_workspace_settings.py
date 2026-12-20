@@ -148,12 +148,12 @@ class TheReport(unittest.TestCase):
 
     def test_a_partial_exclusion_names_the_missing_path(self):
         document = workspace.recommended()
-        del document["files.exclude"]["site-source"]
+        del document["files.exclude"][".claude/skills"]
         self.write(json.dumps(document))
         report = workspace.report(str(self.root))
         self.assertFalse(report["complete"])
-        self.assertEqual(["site-source"], report["missingExclusions"])
-        self.assertIn("site-source", report["missingExclusions"])
+        self.assertEqual([".claude/skills"], report["missingExclusions"])
+        self.assertIn(".claude/skills", report["missingExclusions"])
 
     def test_a_low_request_ceiling_is_a_gap(self):
         document = workspace.recommended()
@@ -178,8 +178,7 @@ class TheReport(unittest.TestCase):
         self.write("""
         {
           // the block the doctor prints
-          "files.exclude": {".agents/quenching": true, ".claude/skills": true, "site": true,
-                            "site-source": true},
+          "files.exclude": {".agents/quenching": true, ".claude/skills": true},
           "chat.agent.maxRequests": 100,
         }
         """)
@@ -321,11 +320,11 @@ class TheDoctor(unittest.TestCase):
 
     def test_a_partial_file_names_the_gap(self):
         document = workspace.recommended()
-        del document["files.exclude"]["site"]
+        del document["files.exclude"][".agents/quenching"]
         self.settings(json.dumps(document))
         code, human = self.run_doctor()
         self.assertEqual(0, code)
-        self.assertIn("site", human)
+        self.assertIn(".agents/quenching", human)
         self.assertIn("cq doctor --workspace", human)
 
 

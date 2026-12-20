@@ -98,8 +98,6 @@
       ".ruff_cache",
       ".pytest_cache",
       "__pycache__",
-      "site",
-      "site-source",
       ".quenching/coverage"
     ],
     "workspace": {
@@ -138,9 +136,7 @@
       "integrations",
       "scripts",
       "design-system",
-      "experiments",
-      "site",
-      "site-source"
+      "experiments"
     ],
     "ratchetPath": ".coverage-floor.json",
     "cost": {
