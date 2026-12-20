@@ -70,28 +70,10 @@ To set work aside, make a WIP commit under the task's own subject (`plan/<id>-<h
 a resumed run closes the task on it per execution.md §The precondition. If a command seems to need one
 of these, stop and return `STATE: blocked` with the reason.
 
-To prove a regression test fails without the fix, copy the test into a worktree of the
-base, run it there, and report one `RED: <test> fails without <fix> (copied test, base worktree)`
-line (execution.md §The validation loop). Create it at the fixed path `.quenching/red` with
-`git worktree add --detach .quenching/red <base>`. Run the copied test with `PYTHONDONTWRITEBYTECODE=1` (and `-p no:cacheprovider` under pytest) so no ignored cache blocks the removal.
-A Python test runs against the base tree's source with your worktree's interpreter: from
-`.quenching/red`, `PYTHONPATH="$PWD/<src>" PYTHONDONTWRITEBYTECODE=1 "$WORKTREE/.venv/bin/python" -m pytest -p no:cacheprovider <test>`
-(or the runner the task's `verify:` names; `<src>` is the base tree's import root, `$WORKTREE` your
-worktree). `uv run` here builds a fresh `.venv` without the dev dependencies, and your venv alone
-imports the FIXED source (its editable install), so the copy passes falsely. Before trusting
-the result, `PYTHONPATH="$PWD/<src>" "$WORKTREE/.venv/bin/python" -c 'import <module>; print(<module>.__file__)'`
-must print a path under `.quenching/red`; any other path voids the proof.
-A JS package's test (the OpenCode plugin) needs its installed dependencies, which the base worktree
-lacks: install them in your worktree when absent (`npm --prefix <pkg> ci`), link them from your
-worktree root with an absolute target, `ln -s "$PWD/<pkg>/node_modules" .quenching/red/<pkg>/node_modules`
-(a relative target points at itself), and run `npm --prefix .quenching/red/<pkg> test`. Delete the
-link with `rm .quenching/red/<pkg>/node_modules` (no `-r`, no trailing slash) before the remove: the
-ignore rule `node_modules/` matches only a directory, so the link is untracked and the remove refuses it. Before you return, make the tree match the base again: delete the copied test if it is new, but when it
-overwrote a file that already exists in the base, rewrite that file with
-`git -C .quenching/red cat-file --filters HEAD:<file> > .quenching/red/<file>` (this restores
-checkout bytes, including EOL and configured smudge conversions). Then run `git worktree remove .quenching/red` (without `--force`, on that path only), then `rmdir .quenching`
-if it is empty: a leftover worktree or empty directory under your own `.quenching/` blocks the
-retirement of the spec's worktree. If the remove refuses, return `STATE: blocked` with the reason. The base lacks the fix, so `git apply -R` has nothing to reverse.
+To prove a regression test fails without the fix, follow execution.md §The RED proof (the base
+worktree at the fixed path `.quenching/red`, the copied test, the cleanup before you return), and report one
+`RED: <test> fails without <fix> (copied test, base worktree)` line. If the remove refuses, return
+`STATE: blocked` with the reason.
 
 ## Budget
 
