@@ -88,7 +88,8 @@ def cmd_bench(args, root: str) -> int:
             if layer == "superficie":
                 payload[layer], found = bench.measure(target, args.harness, budget)
             elif layer == "direcionamento":
-                payload[layer], found = bench.measure_directives(target), []
+                payload[layer] = bench.measure_directives(target)
+                found = bench.directives_findings(payload[layer], budget)
             else:
                 payload[layer], found = bench_cycle.measure(target, keep=args.keep_fixture)
             findings.extend(found)
