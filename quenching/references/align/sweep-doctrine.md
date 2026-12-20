@@ -2,8 +2,8 @@
 
 <!-- rules -->
 
-The plugin has **two** aligns: `/quenching-align knowledge` (`/docs/`) and
-`/quenching-align components` (`.agents/` and the Claude bridge) — plus `/quenching-align`, which conducts both. The specs front is
+Every local front has an align: `knowledge` (`/docs/`), `design`, `components` (`.agents/` and the
+Claude bridge), `ops`, `proof`, `toolchain`, `delivery` and `opensource`, conducted by `/quenching-align`. The specs front is
 provider-owned and has no align.
 Everything about **how** the operation behaves is identical across them and lives here; only a
 front's own deltas (what it inventories, which findings it produces, what its verifier is) stay in
@@ -169,8 +169,9 @@ it deliberately did not close, each with the command that closes it.
 | --- | --- | --- |
 | `/docs/` | `/quenching-align knowledge` | `knowledge_read(verb="validate", bundle=<knowledge-dir>)` — exit 0 **and** no `dir-no-index` / `index-broken-link` / `index-orphan` (they are WARN; read the findings) |
 | `.agents/` + bridge | `/quenching-align components` | `components_read(verb="lint")` + `components_read(verb="doctor")`, `components_write(verb="migrate")` reporting `conformant: true` (empty plan) and `components_write(verb="bridge", check=true)` exit 0, plus `components_write(verb="registry_reindex")` reporting `changed: false` for the zone |
+| every other front | `/quenching-align <front>` | the front's `<front>_read(verb="doctor")`, as its `align.md` step 1 names it |
 
-All three verifiers read the same contract — `--json` on every subcommand and exit **0** ok · **1**
+Every front's verifier reads the same contract — `--json` on every subcommand and exit **0** ok · **1**
 findings · **2** refusal — so an align branches on data it did not have to interpret. Warnings are
 reported and never set the exit code; an align that ends on exit 0 with warnings names each one by
 its code rather than implying the front is clean.

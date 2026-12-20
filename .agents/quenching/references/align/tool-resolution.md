@@ -1,7 +1,7 @@
 # Resolving the quenching tool
 
 Front-neutral: every command body shells out to the same single entry point, `cq`, naming its
-front as the first argument. The fronts are `specs`, `git`, `knowledge`, `components`, `design`,
+front as the first argument. The fronts are `specs`, `git`, `knowledge`, `components`, `design`, `opensource`,
 `ops`, `proof`, `toolchain`, `delivery`, and `security`; all resolve it the same way.
 
 ## Resolving the tool

@@ -13,7 +13,7 @@ An align asks for ONE human confirmation, at run start, that authorizes the enti
 the pass cap or convergence. Every command
 an align invokes as a stage carries **one** exception sentence pointing here and never restates
 it: the `/docs/` stages (`/quenching-knowledge import-memory`, `/quenching-align components`, `/quenching-knowledge glossary-backfill`), the
-`specs/` stages (`/quenching-specs conclude`, `/quenching-specs triage`), the five front aligns when `/quenching-align`
+`specs/` stages (`/quenching-specs conclude`, `/quenching-specs triage`), the front aligns when `/quenching-align`
 invokes them, and — under the low mode only —
 `/quenching-git pr-create`, the one stage this contract's grantor is a conductor rather than an
 align.
@@ -116,8 +116,8 @@ reporting zero `dir-no-index` / `index-broken-link` / `index-orphan` for `/docs/
 WARN — exit 0 alone does not prove them clear, read the findings); `specs_read(verb="doctor")` +
 `specs_read(verb="validate")` clean, and nothing else, for `specs/`; `components_read(verb="lint")` + `components_read(verb="doctor")` exiting 0
 **and** `components_write(verb="registry_reindex")` reporting `changed: false` for `.claude/`; `ops_read(verb="doctor")`
-plus `ops_write(verb="registry", check=true)` for `ops/`; and `proof_read(verb="doctor")` plus its generated README check
-for `proof/`.
+plus `ops_write(verb="registry", check=true)` for `ops/`; `proof_read(verb="doctor")` plus its generated README check
+for `proof/`; and `<front>_read(verb="doctor")` for `design`, `toolchain`, `delivery` and `opensource`.
 
 - **Converged (stop, success):** a pass is **empty** *and* the front is **clean**. This is the
   fixpoint. Report it; the sweep writes no log entry about its own run.
