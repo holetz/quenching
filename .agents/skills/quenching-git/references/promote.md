@@ -11,7 +11,7 @@ Under the integration flow (`shared.git.integrationBranch` declared) every spec 
 integration branch; only this flow reaches the primary (`releaseBranch`). It opens ONE PR
 integration → primary, merges it under `shared.ci.enforce` — the full CI, never
 `integrationEnforce` — and, when the primary carries content the integration branch lacks, opens
-the back-merge PR primary → integration. A release is `/release`'s, which calls this flow first; this flow versions and tags nothing.
+the back-merge PR primary → integration. A release is `/quenching-git release`'s (in this repository, `/release`'s), which runs after this flow; this flow versions and tags nothing.
 
 ## Workflow
 

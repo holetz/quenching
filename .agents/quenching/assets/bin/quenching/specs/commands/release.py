@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from quenching.common.changelog import entry_body, tag_message
 from quenching.common.git import _git, _git_run, origin_head_branch, path_text
 from quenching.common.config import infer_release_branch, load_config
 from quenching.common.modules import distribution_findings, load_manifest
@@ -156,7 +157,14 @@ def cmd_release(args, root: str, out: Emitter) -> int:
     # `git commit`'s own output is the summary, not a hash — report HEAD's bare hash so the
     # release command's self-check can compare it to `rev-parse <version>^{commit}`.
     commit_hash = _git(repo, "rev-parse", "HEAD").strip()
-    code, _, err = _git_run(repo, "tag", "-a", new_version, "-m", subject, env=env)
+    # The tag carries the changelog entry, so the notes travel with it (spec 2630).
+    try:
+        with open(os.path.join(repo, "CHANGELOG.md"), encoding="utf-8") as fh:
+            notes = entry_body(fh.read(), new_version) or ""
+    except (OSError, UnicodeDecodeError):
+        notes = ""
+    code, _, err = _git_run(repo, "tag", "-a", new_version, "--cleanup=verbatim", "-F", "-",
+                            stdin=tag_message(subject, notes), env=env)
     if code != 0:
         # The release commit is undone only while it is still HEAD and on no remote branch;
         # otherwise it may already be someone's base and is left for the release skill.
@@ -177,7 +185,7 @@ def cmd_release(args, root: str, out: Emitter) -> int:
     out.emit(args.json,
              {"ok": True, "oldVersion": result["oldVersion"], "newVersion": new_version,
               "branch": primary, "commit": commit_hash,
-              "artifacts": result["artifacts"], "tag": new_version, "subject": subject,
+              "artifacts": result["artifacts"], "tag": new_version, "subject": subject, "notes": notes,
               "releasedVersion": released},
              f"release: {result['oldVersion']} -> {new_version}, tagged {new_version}; "
              f"released.version on {len(released['stamped'])} spec(s)")
