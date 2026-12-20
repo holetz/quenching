@@ -1,61 +1,72 @@
-"""Contract: each consumer names the shared.autonomy key it reads, and the canonical merge text stays."""
+"""Structure: each consumer names the `shared.autonomy` key it reads, and the canonical merge text
+the orchestrator parses stays where it is written and read.
 
-from pathlib import Path
-import re
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. What this
+file keeps is the `config_read` call and the keys it names, the `key=` fields the orchestrator
+reads from its brief, the canonical policy text, the `TaskStop` the Liveness rule calls and the
+`approved`/`epic_progress` calls with their arguments. The behavior once pinned as sentences — the
+slot belonging to the spec across every launch, a valid flag winning over the key, and re-reading
+the mtime and the child check right before `TaskStop` with both readings recorded — moves to evals
+(spec 2618 task 1.5).
+"""
+from __future__ import annotations
+
 import unittest
+from pathlib import Path
 
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
+from _surface import assert_contract, assert_tool_call
+from quenching.config.autonomy import DEFAULTS
 
 ROOT = Path(__file__).resolve().parents[2]
 CANONICAL = "forced execution, push, PR and merge of every member"
+POLICY_READER = "spec-orchestrator, step 4 (the merge word)"
 
 
-def text(rel):
-    return re.sub(r"\s+", " ", (ROOT / rel).read_text(encoding="utf-8"))
+def text(rel: str) -> str:
+    return " ".join((ROOT / rel).read_text(encoding="utf-8").split())
+
+
+ORCHESTRATE = "quenching/skills/quenching-specs/references/orchestrate.md"
+ORCHESTRATOR = "quenching/agents/spec-orchestrator.md"
+AUTOPILOT = "quenching/skills/quenching-specs/references/autopilot.md"
 
 
 class AutonomyProseTests(unittest.TestCase):
     def test_orchestrate_reads_its_keys_from_the_effective_config(self):
-        body = text("quenching/skills/quenching-specs/references/orchestrate.md")
-        self.assertIn("config_read(verb=\"show\", effective=true)", body)
+        body = text(ORCHESTRATE)
+        assert_tool_call(self, body, "config_read", verb="show", contains=("effective=true",))
         for key in ("runAloneUpTo", "merge", "maxWorkers"):
+            self.assertIn(key, DEFAULTS)
             self.assertIn(f"shared.autonomy.{key}", body)
+            # Contract: the brief carries `key=<v>`, which the spec-orchestrator reads.
+            assert_contract(self, body, f"{key}=<v>", reader="spec-orchestrator, protocol step 1")
 
     def test_orchestrator_consumes_the_three_values_and_keeps_the_merge_text(self):
-        body = text("quenching/agents/spec-orchestrator.md")
-        for key in ("runAloneUpTo=", "merge=", "maxWorkers"):
+        body = text(ORCHESTRATOR)
+        for key in ("runAloneUpTo=", "merge=", "maxWorkers="):
             self.assertIn(key, body)
-        self.assertIn(CANONICAL, body)
+        assert_contract(self, body, CANONICAL, reader=POLICY_READER)
+        self.assertIn("**Parallelism.**", body)
 
-    def test_orchestrator_counts_the_slot_per_spec_across_every_launch(self):
-        body = text("quenching/agents/spec-orchestrator.md")
-        self.assertIn("The slot belongs to the spec, never to the runner", body)
-        self.assertIn("the re-spawn after a FAIL", body)
-        self.assertIn("the spec-verifier's window", body)
-        self.assertIn("the merge all happen inside that one slot", body)
-        self.assertIn("slots occupied < maxWorkers", body)
-
-    def test_autopilot_reads_its_keys_and_the_flag_wins(self):
-        body = text("quenching/skills/quenching-specs/references/autopilot.md")
-        self.assertIn("shared.autonomy.maxLaunches", body)
-        self.assertIn("shared.autonomy.livenessMinutes", body)
-        self.assertIn("the flag wins over the key", body)
-        self.assertIn(CANONICAL, body)
-
-
-    def test_autopilot_rechecks_a_stall_before_stopping_the_worker(self):
-        body = " ".join(text("quenching/skills/quenching-specs/references/autopilot.md").split())
-        self.assertIn("right before `TaskStop`, read the mtime and the child check **again**", body)
-        self.assertIn("write both readings (time, mtime, child present) in the round record", body)
+    def test_autopilot_reads_its_keys_and_writes_the_canonical_text(self):
+        body = text(AUTOPILOT)
+        for key in ("maxLaunches", "livenessMinutes"):
+            self.assertIn(key, DEFAULTS)
+            self.assertIn(f"shared.autonomy.{key}", body)
+        assert_contract(self, body, CANONICAL, reader=POLICY_READER)
+        self.assertIn("`TaskStop`", body)
 
     def test_the_autonomous_stamp_and_the_epic_read_are_cited_with_their_arguments(self):
         """2545: a body that names only `by=` or only the verb costs a refused call."""
-        stamp = 'specs_write(verb="record", spec=<id>, name="approved", by="orchestrator-forced")'
         for rel in ("quenching/skills/quenching-specs/references/develop.md",
                     "quenching/agents/spec-runner.md"):
-            self.assertIn(stamp, text(rel), rel)
+            assert_tool_call(self, text(rel), "specs_write", verb="record",
+                             contains=("spec=<id>", 'name="approved"', 'by="orchestrator-forced"'))
         self.assertNotIn("approved --set", text("quenching/references/specs-develop/questions.md"))
-        self.assertIn('specs_read(verb="epic_progress", epic=<id>)',
-                      text("quenching/agents/spec-orchestrator.md"))
+        assert_tool_call(self, text(ORCHESTRATOR), "specs_read", verb="epic_progress",
+                         contains=("epic=<id>",))
 
 
 if __name__ == "__main__":

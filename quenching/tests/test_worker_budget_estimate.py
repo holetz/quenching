@@ -1,23 +1,35 @@
-"""Contract: the worker budget is a size estimate; only the conductor budget stops a run.
+"""Structure: the worker budget is a size estimate; only the conductor budget stops a run.
 
-The surfaces are prose, so the fixture pins the sentences that bind them: the runner never returns
-`budget:`, `execute` carries on past a section boundary without measuring it, and the orchestrator keeps
-the between-wave stop the autopilot relaunches.
+A surface test pins what breaks, never how a sentence reads; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. What this
+file keeps is the runner's `## Budget` section and its citation, the absence of the `NOTE: budget:`
+prefix (the one the autopilot relaunches on) from the runner, the section-boundary sub-step of
+execute and its citation, and the orchestrator's conductor budget agreeing with the one
+`session context` enforces. The behavior once pinned as sentences — the runner's estimate not being
+a stop limit and the section boundary never being a question — moves to evals (spec 2618 task
+1.5). The autopilot relaunching on `budget:` is covered by
+`test_autopilot_budget.OrchestratorBudgetTests.test_the_audit_step_measures_and_returns_the_budget_note`.
+The standard's own sentences are durable knowledge, outside the instruction surface, and stay pinned.
 """
+from __future__ import annotations
 
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
 from _flow import flow_text
-
+from _surface import heading_titles
+from quenching.session.commands.context import BUDGETS
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "quenching/agents/spec-runner.md"
 ORCHESTRATOR = ROOT / "quenching/agents/spec-orchestrator.md"
 SPECS = ROOT / "quenching/skills/quenching-specs/references"
-AUTOPILOT = SPECS / "autopilot.md"
+STEP_5 = SPECS / "specs-execute/step-5-implement-tasks.md"
+CADENCE = ROOT / "quenching/references/specs-execute/execution-cadence.md"
 STANDARD = ROOT / "docs/standards/automation/context-discipline.md"
+STANDARD_HEADINGS = heading_titles(STANDARD.read_text(encoding="utf-8"))
 
 
 def flat(path):
@@ -26,34 +38,29 @@ def flat(path):
 
 class TheWorkerEstimateTests(unittest.TestCase):
     def test_runner_never_returns_a_budget_stop(self):
-        runner = flat(RUNNER)
+        runner = RUNNER.read_text(encoding="utf-8")
+        budget = runner.split("## Budget", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("§Measured", budget)
+        self.assertIn("Measured context budgets", STANDARD_HEADINGS)
+        flat_runner = " ".join(runner.split())
+        self.assertNotIn("NOTE: budget:", flat_runner)
+        self.assertNotIn("budget stop", flat_runner)
 
-        self.assertIn("size estimate", runner)
-        self.assertIn("It is not a stop limit", runner)
-        self.assertNotIn("NOTE: budget:", runner)
-        self.assertNotIn("budget stop", runner)
-
-    def test_execute_boundary_carries_on_without_a_budget_question(self):
+    def test_execute_boundary_is_its_own_sub_step_with_its_citation(self):
         body = flat(SPECS / "execute.md")
         step = body[body.index("h. **At a section boundary"):body.index("**Pause if:**")]
-
-        self.assertIn("the boundary is never a question", step)
+        self.assertIn("§The section boundary", step)
+        self.assertTrue(any(title.startswith("The section boundary")
+                            for title in heading_titles(CADENCE.read_text(encoding="utf-8"))))
         self.assertNotIn("exit 1", step)
 
 
 class TheConductorStopTests(unittest.TestCase):
-    def test_orchestrator_keeps_the_between_wave_stop(self):
+    def test_orchestrator_budget_matches_the_enforced_conductor_budget(self):
         orchestrator = flat(ORCHESTRATOR)
-
-        self.assertIn("You stay under 150k tokens of context, and that number stops you", orchestrator)
-        self.assertIn("NOTE: budget: <peak>/<budget> before wave <N>", orchestrator)
+        self.assertIn(f"{BUDGETS['conductor'] // 1000}k tokens", orchestrator)
+        self.assertIn(f"{BUDGETS['worker'] // 1000}k", orchestrator)
         self.assertNotIn("budget stop without progress", orchestrator)
-
-    def test_autopilot_relaunches_the_conductor_note(self):
-        autopilot = flat(AUTOPILOT)
-
-        self.assertIn("A `budget:` continue is relaunched", autopilot)
-        self.assertIn("its own conductor budget, measured between waves", autopilot)
 
 
 class TheStandardTests(unittest.TestCase):

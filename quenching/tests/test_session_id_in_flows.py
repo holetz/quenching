@@ -1,10 +1,17 @@
-"""Every flow that reads this session through the MCP server names it (text contract).
+"""Every flow that reads this session through the MCP server names it (call structure).
 
 The server does not inherit the harness's session variable, so a call without an id lets the tool
-choose, and the choice may be another conversation."""
+choose, and the choice may be another conversation. A surface test pins what breaks, never how a
+sentence reads (`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin):
+the published call's `transcript=` argument and the environment variables it is read from. The
+behavior once pinned as a sentence — with neither variable set, skip the read and say so in the
+report — moves to an eval (spec 2618 task 1.5)."""
 import re
 import unittest
 from pathlib import Path
+
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
+from _surface import assert_tool_call
 
 ROOT = Path(__file__).resolve().parents[1]
 SWEEP = ROOT / "skills/quenching-specs/references/specs-conclude/step-6-sweep.md"
@@ -38,9 +45,13 @@ class SessionIdInFlows(unittest.TestCase):
 
     def test_the_sweep_reads_the_id_from_the_shell_or_skips_and_says_so(self):
         text = flat(SWEEP.read_text(encoding="utf-8"))
-        self.assertIn('components_read(verb="session_digest", transcript=<session id>, cap=5)', text)
-        self.assertIn("`$OPENCODE_SESSION_ID`, else `$CLAUDE_CODE_SESSION_ID`, read from the shell", text)
-        self.assertIn("Neither set → skip the read and say so in the report", text)
+        # Structure: the published call passes the session id; the id comes from these variables,
+        # OpenCode's first.
+        assert_tool_call(self, text, "components_read", verb="session_digest",
+                         contains=("transcript=<session id>",))
+        opencode, claude = text.find("$OPENCODE_SESSION_ID"), text.find("$CLAUDE_CODE_SESSION_ID")
+        self.assertNotEqual(-1, opencode)
+        self.assertLess(opencode, claude)
 
 
 if __name__ == "__main__":
