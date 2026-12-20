@@ -16,6 +16,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import SpecBackend
 from quenching.specs.commands.output import Emitter, front_fields, read_one
 from quenching.specs.parse import PHASES
+from quenching.specs.parse.spec import scan_phase
 from quenching.specs.members import origin_url, own_repo, read_members
 from quenching.specs.parse.deps import dep_findings, deps_of, find_cycle, find_cycle_through
 from quenching.specs.parse.epics import (composition_cycle, composition_findings,
@@ -733,7 +734,7 @@ def cmd_validate(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    phase = getattr(args, "phase", None)
+    phase = scan_phase(getattr(args, "phase", None), args.spec)
     specs = backend.list_specs(phase)
     findings: list[dict] = []
 
