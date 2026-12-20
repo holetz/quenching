@@ -219,10 +219,26 @@ class Direcionamento(unittest.TestCase):
         payload = bench.measure_directives(root)
         self.assertEqual((payload["total"]["files"], payload["total"]["prohibitions"]), (2, 1))
 
-    def test_direcionamento_is_a_signal_without_findings_and_refuses_a_target_with_no_surface(self):
+    def test_direcionamento_within_budget_is_clean_and_over_budget_is_a_finding(self):
         status, payload = run(layers=("direcionamento",), target=str(self.surface()))
         self.assertEqual((status, payload["findings"]), (0, []))
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as handle:
+            json.dump({"direcionamento": {"chars": 1, "prohibitions": 1}}, handle)
+            low = handle.name
+        self.addCleanup(pathlib.Path(low).unlink)
+        status, payload = run(layers=("direcionamento",), target=str(self.surface()), budget=low)
+        self.assertEqual(status, 1)
+        self.assertEqual(sorted(f["code"] for f in payload["findings"] if f["severity"] == "error"),
+                         ["ct-bench-directives-chars", "ct-bench-directives-prohibitions"])
+        status, payload = run(layers=("direcionamento",), target=str(self.surface()),
+                              budget=str(self.write_budget({"direcionamento": {"chars": 10_000}})))
+        self.assertEqual(payload["findings"], [])
         self.assertEqual(run(layers=("direcionamento",), target=tempfile.mkdtemp())[0], 2)
+
+    def write_budget(self, document):
+        path = pathlib.Path(tempfile.mkdtemp()) / "budget.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return path
 
 
 class EstagiosDoDevelop(unittest.TestCase):

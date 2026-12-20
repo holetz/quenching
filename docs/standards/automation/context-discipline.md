@@ -172,6 +172,11 @@ step that fires it**, never by cutting a rule or by raising the limit.
   rules to fit and spec 2381 had to restore one; spec 2386 moved loads and brought the execute
   peak from 15012 to 14476 and the develop peak from 14891 to 13587 tokens, reproduced by
   `cq components bench --json` (`superficie.flows.<flow>.tokens`).
+- **The `direcionamento` layer carries its own budget.** Measured after the 2588 sweep on
+  2026-12-20 (2603): 1,075,489 characters and 862 prohibitions across 163 files of
+  `quenching/skills/`, `quenching/references/` and `quenching/agents/`. It is a non-regression
+  ruler like the others: a total above it is a finding, and raising it is a visible edit to
+  `DEFAULT_BUDGET` with the reason.
 
 ## The rules/rationale marker convention
 

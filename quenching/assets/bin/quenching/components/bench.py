@@ -8,8 +8,8 @@ the router plus the flow reference plus every cited `§` section, measured by th
 (the bridge projection of its `.agents/skills` source excepted, ADR 0022) and a citation that does not resolve are findings; the verb exits 1 on any of them.
 
 Layer `direcionamento` measures the text itself: the characters, direct prohibitions, sentences
-repeated across files and sentences a test pins literally, per file and in total. It is a signal
-with no budget yet, so it reports and never finds.
+repeated across files and sentences a test pins literally, per file and in total. Its budget is
+the measured total of `chars` and `prohibitions`: above it is a finding.
 
 The budget is a non-regression ruler, not a cut target: `DEFAULT_BUDGET` carries the numbers of
 this repository, and `--budget FILE` carries a target's own, in the same shape.
@@ -72,7 +72,26 @@ DEFAULT_BUDGET: dict[str, dict[str, int]] = {
     # harnesses, measured at 8.5.0 plus a ~2% margin (2434).
     "agent": {"spec-orchestrator": 6_650, "spec-runner": 4_600, "spec-verifier": 4_400,
               "spec-reviewer": 1_150, "spec-scout": 500},
+    # `direcionamento` is the instruction text itself, measured on this repository on 2026-12-20
+    # after the 2588 sweep (2603): a non-regression ruler, raised only by a visible edit.
+    "direcionamento": {"chars": 1_075_489, "prohibitions": 862},
 }
+
+
+def directives_findings(payload: dict, budget: dict) -> list[dict]:
+    """The `direcionamento` totals against the budget: above `chars` or `prohibitions` is a finding."""
+    limit = budget.get("direcionamento") or {}
+    total = payload["total"]
+    out: list[dict] = []
+    for key, name in (("chars", "chars"), ("prohibitions", "prohibitions")):
+        ceiling = limit.get(key)
+        if ceiling is not None and total[key] > ceiling:
+            out.append(finding(
+                f"ct-bench-directives-{name}", "error",
+                f"direcionamento: {total[key]} {name}, budget {ceiling}",
+                value=total[key], budget=ceiling,
+                remedy="cut the instruction surface (/surface-tighten), or raise the budget with the reason"))
+    return out
 
 
 def tokens(chars: int) -> int:
