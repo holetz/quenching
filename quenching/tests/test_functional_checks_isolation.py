@@ -84,7 +84,7 @@ print(json.dumps({"message": {"content": [{"type": "tool_use", "name": tool, "in
 
 
 class FunctionalSessionIsolation(unittest.TestCase):
-    def run_harness(self, *, foreign=False, registry="valid", align_cap=False):
+    def run_harness(self, *, foreign=False, registry="valid", align_cap=False, only="1,2,3,4"):
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)
             write_fake_claude(folder)
@@ -109,10 +109,15 @@ class FunctionalSessionIsolation(unittest.TestCase):
             # after the routing probes. Pointing it at the shared checkout would race with any
             # parallel test (pytest-xdist) that moves a ref there, so measure a private copy.
             repo = folder / "repo"
-            shutil.copytree(ROOT / "quenching", repo / "quenching",
-                            ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+            # The harness never reads `quenching/tests` (the suite's own 300+ files); copying
+            # them was most of each case's cost.
+            source = ROOT / "quenching"
+            skip = shutil.ignore_patterns("__pycache__", ".pytest_cache")
+            shutil.copytree(source, repo / "quenching",
+                            ignore=lambda d, names: set(skip(d, names)) | (
+                                {"tests"} if pathlib.Path(d) == source else set()))
             subprocess.run(["git", "init", "-q", str(repo)], env=env, check=True)
-            run = subprocess.run([BASH, str(SCRIPT), "--only", "1,2,3,4", str(repo)],
+            run = subprocess.run([BASH, str(SCRIPT), "--only", only, str(repo)],
                                  env=env, capture_output=True, text=True, encoding="utf-8")
             calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(settings.read_text(encoding="utf-8"), original)
@@ -134,7 +139,8 @@ class FunctionalSessionIsolation(unittest.TestCase):
     def test_missing_or_malformed_registry_is_inconclusive(self):
         for registry in ("missing", "malformed"):
             with self.subTest(registry=registry):
-                run, _ = self.run_harness(registry=registry)
+                # An unreadable registry measures nothing in any check: one is enough.
+                run, _ = self.run_harness(registry=registry, only="1")
                 self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
                 self.assertIn("nothing could be measured", run.stdout)
 
