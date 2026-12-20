@@ -44,7 +44,9 @@ OKF bundle present, derive which standards the branch diff's own paths answer to
 the shell, never a walk of `/docs/standards/<subject>/` — and read exactly those, per
 [align/evidence-doctrine.md](.agents/quenching/references/align/evidence-doctrine.md)
 §1 §2. Apply what they require *of the merge* rather than of any one task — a version bumped across
-artifacts a standard says must move together, a changelog entry, a manifest re-stamped. This is the
+artifacts a standard says must move together, a changelog entry, a manifest re-stamped. A changelog
+entry written at a merge goes under `## Unreleased`, never under a version heading: the
+`/quenching-git release` flow promotes that section to `## X.Y.Z` and tags with it. This is the
 only correct moment for it: the whole branch is written, so what the release *is* is knowable.
 
 Nothing is invented. A repo whose standards attach nothing to a merge gets nothing, silently, and

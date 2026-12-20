@@ -2,12 +2,12 @@
 type: standard
 title: Branch flow — trunk or integration, PR onto the base, deliberate release
 description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with no cadence, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
-resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
+resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/skills/quenching-git/references/release.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-12-12
+timestamp: 2026-12-20
 audience: both
 authority: current
-source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); lineage in ADR 0004
+source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -96,15 +96,21 @@ habit: one question only, at the single moment where it fits.
   is not automatable: see [versioning-release.md](../ci-cd/versioning-release.md) on why a
   versioning policy stays out of scope.
 - **How the release is executed** — the artifacts' lockstep and the tag, mechanically — is the
-  `cq specs release` verb, which refuses any checkout not on the primary.
+  `cq specs release` verb, which refuses any checkout not on the primary; in a target repository,
+  `cq git release tag`, which commits only `CHANGELOG.md`. Either tag is annotated with the
+  `## X.Y.Z` changelog entry, and `cq git release publish` turns the pushed tag into the provider's
+  release: a GitHub Release with the entry as notes, or on Azure DevOps the tag itself
+  ([versioning-release.md](../ci-cd/versioning-release.md) §The changelog entry travels with the tag).
 
 ## Publication is always local
 
 `/release` runs the promote, then the bump, the commit and the tag on `main` with no release PR,
-pushes `main` and the tag, and back-merges `main → develop` by PR — proven by
+pushes `main` and the tag, publishes the GitHub Release from the changelog entry, and back-merges
+`main → develop` by PR — proven by
 `git merge-base --is-ancestor origin/main origin/develop` — so the next promote never conflicts on
 the version artifacts. Each spec's review already happened in its entry PR; the release only
-chooses when the accumulation becomes a version.
+chooses when the accumulation becomes a version. A target repository runs the same sequence through
+`/quenching-git release`, after `/quenching-git promote` under the integration flow.
 
 ## The consumer changes nothing
 

@@ -46,6 +46,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/cache.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/changelog.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/config.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/dates.py": "source",
@@ -241,6 +243,8 @@
     ".agents/quenching/assets/bin/quenching/git/push.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/refresh.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/release.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/slots.py": "source",
 
@@ -898,6 +902,8 @@
 
     ".agents/skills/quenching-git/references/push.md": "source",
 
+    ".agents/skills/quenching-git/references/release.md": "source",
+
     ".agents/skills/quenching-git/references/revert.md": "source",
 
     ".agents/skills/quenching-git/references/sync.md": "source",
@@ -1089,6 +1095,8 @@
     ".claude/skills/quenching-git/references/promote.md": "source",
 
     ".claude/skills/quenching-git/references/push.md": "source",
+
+    ".claude/skills/quenching-git/references/release.md": "source",
 
     ".claude/skills/quenching-git/references/revert.md": "source",
 

@@ -83,6 +83,9 @@ CATALOG: dict[str, Row] = {
     "git_pr_merge": Row("git", ("pr", "merge"), "external", True),
     "git_worktree_retire": Row("git", ("worktree", "retire"), "write", True),
     "git_prune": Row("git", ("prune",), "external", True),
+    # The release notes (spec 2630): `draft --write` and `tag` write the checkout, `publish` the provider.
+    **_rows("git", "write", "release draft", "release tag"),
+    **_rows("git", "external", "release publish"),
     **_rows("config", "read", "show", "check", "host"),
     **_rows("config", "write", "init"),
     **_rows("ops", "read", "doctor", "status"),
