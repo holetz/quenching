@@ -66,6 +66,10 @@ class TaskExecutionContractTests(unittest.TestCase):
         self.assertNotIn("git commit -m", command)
         self.assertNotIn('--subject "plan/<id>-<handle>', command)
 
+    def test_runner_points_at_the_red_proof_and_keeps_the_evidence_line(self):
+        flat_text = " ".join(RUNNER.read_text(encoding="utf-8").split())
+        self.assertIn("execution.md §The RED proof", flat_text)
+
     def test_red_is_measured_in_a_base_worktree_without_stash(self):
         for text in (REFERENCE.read_text(encoding="utf-8"), RUNNER.read_text(encoding="utf-8")):
             flat_text = " ".join(text.split())
@@ -75,7 +79,7 @@ class TaskExecutionContractTests(unittest.TestCase):
             self.assertNotIn("(git apply -R", flat_text)
 
     def test_red_worktree_is_removed_before_returning(self):
-        for text in (REFERENCE.read_text(encoding="utf-8"), RUNNER.read_text(encoding="utf-8")):
+        for text in (REFERENCE.read_text(encoding="utf-8"),):
             flat_text = " ".join(text.split())
             # Structure: the exact fixed-path commands are published, without --force.
             self.assertIn("git worktree add --detach .quenching/red <base>", flat_text)
@@ -84,7 +88,7 @@ class TaskExecutionContractTests(unittest.TestCase):
             self.assertNotIn("worktree remove --force", flat_text)
 
     def test_red_cleanup_restores_tracked_file_from_base(self):
-        for text in (REFERENCE.read_text(encoding="utf-8"), RUNNER.read_text(encoding="utf-8")):
+        for text in (REFERENCE.read_text(encoding="utf-8"),):
             flat_text = " ".join(text.split())
             # Structure: the restoration command is cat-file, not show/checkout/restore.
             self.assertIn("git -C .quenching/red cat-file --filters HEAD:<file>", flat_text)
@@ -94,7 +98,7 @@ class TaskExecutionContractTests(unittest.TestCase):
 
     def test_red_cleanup_restores_checkout_bytes_and_removes_worktree(self):
         test_path = "tests/test_x.py"
-        for carrier in (REFERENCE, RUNNER):
+        for carrier in (REFERENCE,):
             text = carrier.read_text(encoding="utf-8")
             restore = re.search(
                 r"`(git -C \.quenching/red [^`]+ HEAD:<file>) > \.quenching/red/<file>`",
@@ -141,7 +145,7 @@ class TaskExecutionContractTests(unittest.TestCase):
 
     def test_red_links_js_dependencies_and_unlinks_before_removal(self):
         link = ".quenching/red/<pkg>/node_modules"
-        for carrier in (REFERENCE, RUNNER):
+        for carrier in (REFERENCE,):
             flat_text = " ".join(carrier.read_text(encoding="utf-8").split())
             with self.subTest(carrier=carrier.name):
                 # Structure: the exact link/run/unlink commands and their order.
@@ -177,7 +181,7 @@ class TaskExecutionContractTests(unittest.TestCase):
             self.assertEqual((installed / "marker").read_text(), "installed\n")
 
     def test_red_runs_python_against_the_base_tree_source(self):
-        for carrier in (REFERENCE, RUNNER):
+        for carrier in (REFERENCE,):
             flat_text = " ".join(carrier.read_text(encoding="utf-8").split())
             with self.subTest(carrier=carrier.name):
                 self.assertIn('`PYTHONPATH="$PWD/<src>" PYTHONDONTWRITEBYTECODE=1 '
