@@ -67,5 +67,27 @@ class Marker(unittest.TestCase):
         self.assertEqual(set(layers.INTEGRATION_MODULES), names)
 
 
+class ProseReadersStayLight(unittest.TestCase):
+    """A prose cut of the git front reaches its phrase readers in the `--affected` run (spec 2622):
+    they live in `test_git_prose.py`, outside the deferred layer, not in `test_git.py`."""
+
+    PROSE = ("quenching/skills/quenching-git/references/commit-incremental.md",
+             "quenching/skills/quenching-git/references/branch.md",
+             "quenching/skills/quenching-git/references/pr-create.md",
+             "quenching/skills/quenching-git/references/cleanup.md",
+             "quenching/agents/spec-verifier.md")
+
+    def test_a_git_prose_change_selects_its_readers_outside_the_integration_layer(self):
+        from scripts.toolchain import affected
+        self.assertNotIn("test_git_prose.py", layers.INTEGRATION_MODULES)
+        for path in self.PROSE:
+            with self.subTest(path=path):
+                got = affected.select(REPO_ROOT, files=[path])
+                self.assertFalse(got.complete)
+                light = {test for test in got.tests
+                         if pathlib.Path(test).name not in layers.INTEGRATION_MODULES}
+                self.assertIn("quenching/tests/test_git_prose.py", light)
+
+
 if __name__ == "__main__":
     unittest.main()
