@@ -5,13 +5,47 @@ README; this file keeps the versioned record that `cq specs release` checks befo
 
 Since 7.0.0 quenching reaches a repository only through `cq deploy`: the target carries its own
 copy of the tool at `.agents/quenching/bin/cq` and upgrades by deploying again from a newer release
-tag. The only plugins left are the ones that install into no repository (the HUD, the OpenCode
-vitrine and the Omnigent operator agent).
+tag. Since 9.0.0 no accessory plugin ships: the HUD, the vitrines, the cache and the quota left
+with the desktop app, and the portal served by `cq` is the one interface.
 
 What a bump moves, when it moves, and why each half of the lockstep matters is one rule with one
 owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.md). The
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
+
+## 9.0.0
+
+Release maior: saem superfícies que um repositório instalado podia usar.
+
+**Removido** (#1097, #1098, #1118, #1122): o app desktop (`quenching-desktop`) e o `cq app open`
+(2608); os plugins acessórios: vitrines, HUD, cache e quota (2609); o site Zensical, os comandos
+`documentation-*`, o template de CI `azure-pipelines-docs.yml` e as checagens do site (2624); os
+padrões `mlops` do bundle padrão (2625). O portal servido pela CLI passa a ser a única interface de
+configuração e board (2610).
+
+**Diretivas enxutas** (épico 2605, a partir da 2588): um critério único para o texto de instrução,
+proibição vira mecanismo ou prescrição, `/surface-tighten` e o `/quenching-align components` leva o
+corte ao projeto-alvo com OK próprio (2602). Todas as frentes foram varridas (2596–2600). A varredura
+geral contra a linha de base não achou delta negativo além do ruído (2601). A camada
+`direcionamento` do `cq components bench` agora tem orçamento: 1.075.489 caracteres e 862 proibições
+(2603).
+
+**Testes de estrutura** (2618): os testes que fixavam a redação das diretivas viraram asserções de
+estrutura (`quenching/tests/_surface.py`), contrato com leitor nomeado ou caso de eval. As frases
+fixadas caíram de 475 para 94, e entraram doze casos de eval novos.
+
+**Fluxo e specs** (2594, 2613, 2591, 2587): specs acompanhadas pelo tempo até produção (`released`),
+fluxo contínuo estilo Kanban como padrão quando agentes executam, separar conversa de pedido antes
+de agir, e branch/commit semânticos declarados reconhecidos como trabalho de spec. Um hook
+SessionStart verifica bootstrap e deploy (2611).
+
+**Correções** (2606, 2614, 2619, 2623, 2626, 2629 e mais): `worktree_acquire` com a work ref só no
+origin; o gate afetado não cai mais para a suíte inteira por causa da UI do portal; git anterior ao
+2.36 e em outro idioma (2582); o portal com seis abas ou mais (2584) e a credencial na URL de
+`origin` (2586); a pasta do Claude Code em caminho com acento (2565); a pergunta pendente de repositório
+aninhado (2558); exclusões de `site` removidas do código; testes de caminho POSIX no Windows.
+
+**Visão** (2627): `docs/vision/` ganhou as visões por área (plugin, specs, proof, knowledge).
 
 ## 8.5.0
 
