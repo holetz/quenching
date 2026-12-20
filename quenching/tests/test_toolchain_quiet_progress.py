@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import pathlib
 import subprocess
@@ -16,6 +17,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+HAS_PYTEST = importlib.util.find_spec("pytest") is not None
 
 CASES = """
 import pytest
@@ -39,6 +41,7 @@ def test_boom():
 """
 
 
+@unittest.skipUnless(HAS_PYTEST, "the case runs pytest")
 class QuietProgress(unittest.TestCase):
     def run_pytest(self, *extra: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:
