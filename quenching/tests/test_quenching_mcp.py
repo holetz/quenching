@@ -50,6 +50,11 @@ class Catalog(unittest.TestCase):
                 self.assertTrue(name.startswith(row.pillar + "_"))
                 catalog.resolve(row)
 
+    def test_every_catalogued_verb_carries_a_help_summary(self):
+        for name, row in catalog.CATALOG.items():
+            with self.subTest(name):
+                self.assertTrue(catalog.resolve(row).help, f"{name}: add_parser without help=")
+
     def test_the_long_running_verbs_are_not_catalogued(self):
         paths = {(row.pillar, row.path) for row in catalog.CATALOG.values()}
         for verb in (("specs", ("serve",)), ("portal", ("serve",)), ("specs", ("mcp",))):

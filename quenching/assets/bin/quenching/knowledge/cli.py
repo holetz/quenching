@@ -206,6 +206,12 @@ _VERB_DECLARERS = {"validate": _declare_validate, "doctor": _declare_surface,
                    "status": _declare_surface, "project": _declare_project,
                    "listing": _declare_listing}
 
+_VERB_HELP = {"validate": "validate the OKF bundle and report findings",
+              "doctor": "check the documentation surface against its config",
+              "status": "summarize the documentation surface",
+              "project": "write the deterministic projection of the bundle",
+              "listing": "check or rewrite the generated listing rows of standards/index.md"}
+
 
 def build_parser() -> argparse.ArgumentParser:
     """The pillar's verbs with their real options, for a caller that checks a call against them.
@@ -220,7 +226,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"cq knowledge {VERSION}")
     sub = parser.add_subparsers(dest="verb")
     for name, declare in _VERB_DECLARERS.items():
-        declare(sub.add_parser(name))
+        declare(sub.add_parser(name, help=_VERB_HELP[name]))
     return parser
 
 
