@@ -592,7 +592,10 @@ session gets the same guards and the `quenching` MCP server with no settings or 
 For subagents, declare `shared.projections: ["github"]`: the deploy writes
 `.github/agents/quenching-<name>.agent.md`
 from the same five agent sources, with the Copilot tool aliases, the model band and
-`include-custom-instructions: true`, so the repository's `AGENTS.md` reaches the subagent. Without
+`include-custom-instructions: true`, so the repository's `AGENTS.md` reaches the subagent. Copilot's
+`execute` has no scope, so an agent whose shell grant the registered MCP server covers gets no
+`execute` at all; one that keeps a residue (or runs with `cliFallback`) gets the whole `execute`, and
+the deploy warns `copilot-unscoped-shell` naming the agent and the prefixes. Without
 the key nothing in `.github/` changes. The hook
 command is one polyglot line that bash, PowerShell and cmd parse alike, started by the repository's
 `shared.mcp.command` prefix (else the Python the deploy finds on the machine, no version pinned; a

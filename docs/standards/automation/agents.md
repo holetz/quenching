@@ -73,7 +73,7 @@ the skills in `.agents/skills` and the MCP registration only.
 
 The Copilot projection maps the grant the Claude one already carries, never the raw source:
 `Read` → `read`, `Grep`/`Glob` → `search`, `Edit`/`Write` → `edit`, `WebFetch`/`WebSearch` → `web`,
-`TodoWrite` → `todo`, `Agent`/`Task` → `agent`, every `Bash` grant → `execute`, and
+`TodoWrite` → `todo`, `Agent`/`Task` → `agent`, a `Bash` grant → `execute` (below), and
 `mcp__quenching__<tool>` → `quenching/<tool>` (`quenching/*` for the whole server). `<tool>` is a
 published `<pillar>_<class>` name ([mcp-server.md](../architecture/mcp-server.md) §Closed catalog):
 a `Bash(cq <verbs>:*)` grant becomes the group tool of each verb under it, so it also reaches the
@@ -83,6 +83,17 @@ Copilot alias and is dropped; a head with no mapping refuses the deploy (`ct-dep
 capability never disappears in silence. The mount filters the names the same way: a pillar the
 server does not publish declares no tool, and a narrowed deploy keeps the shell grant of a verb
 whose tool the mount hides (`mcp/coverage.py`).
+
+**`execute` is all or nothing on Copilot**: the client has no shell with a scope, so a
+`Bash(<prefix>:*)` grant is either covered by the MCP tools or becomes the whole shell. The Copilot
+projection narrows the grant whenever the deploy registers the server and `shared.mcp.cliFallback`
+is off, in any mount, independent of the narrowing the other projections apply. A prefix grant the
+published tools cover becomes `quenching/<tool>` and the agent gets no `execute`; only the residue
+(a verb with no tool, or a pillar the mount hides) and a repository with no registered server or
+with `cliFallback: true` keep `execute`. That shell is wider than the Claude grant, so the body
+carries the prefixes as one line of prose and the deploy warns `copilot-unscoped-shell` per agent,
+naming the prefixes. It never refuses: the reviewer would lose its gate. An agent only loses
+`execute` through this rule, never gains it.
 
 The model band projects too. The source's `model`/`effort` are a band, not a client id: `opus` and
 `sonnet` map to an ordered list of the client's models, strongest first, written as `model` with
