@@ -10,6 +10,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.components.mcp_citations import exempt_lines
 from quenching.deploy import tree as deploy_tree
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -24,8 +25,15 @@ class CitationTreeTest(unittest.TestCase):
                                           ["claude"], mcp=mcp)["tree"]
 
     def hits(self, built):
-        return {rel for rel, (data, _) in built.items()
-                if rel.endswith(".md") and HIDDEN.search(data.decode("utf-8"))}
+        """Bodies citing a hidden pillar outside the lines a `cli:` marker keeps as written."""
+        out = set()
+        for rel, (data, _) in built.items():
+            if rel.endswith(".md"):
+                lines = data.decode("utf-8").splitlines()
+                skip = exempt_lines(lines)
+                if any(HIDDEN.search(line) for i, line in enumerate(lines) if i not in skip):
+                    out.add(rel)
+        return out
 
     def test_core_mount_leaves_no_hidden_tool_citation_and_all_keeps_the_source(self):
         everything = self.build({"mount": "all", "command": ["python3"]})
@@ -34,6 +42,8 @@ class CitationTreeTest(unittest.TestCase):
         self.assertEqual(self.hits(core), set())
         orchestrate = core[".agents/skills/quenching-specs/references/orchestrate.md"][0].decode()
         self.assertIn(".agents/quenching/bin/cq config show --effective", orchestrate)
+        resolution = core[".agents/quenching/references/align/tool-resolution.md"][0].decode()
+        self.assertIn('`knowledge_write(verb="project")` is `cq knowledge project`', resolution)
 
     def test_all_and_absent_mount_are_byte_for_byte_the_same_text(self):
         everything = self.build({"mount": "all", "command": ["python3"]})
