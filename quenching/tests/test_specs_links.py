@@ -76,6 +76,33 @@ class LinkCommands(unittest.TestCase):
         self.assertIn(" -> ".join(cycle), got["message"])
         self.assertEqual(before, self.b.read_spec(composite)[0]["text"])
 
+    def batch(self, members, composite=1):
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(members))):
+            return link(self.b, composite, None, batch=True)
+
+    def test_batch_links_in_one_write_and_keeps_a_linked_member(self):
+        link(self.b, 1, 2)
+        code, got = self.batch([{"spec": 2}, {"spec": 3, "group": "Wave 1"},
+                                {"spec": 4, "after": "2,3"}])
+        self.assertEqual(0, code, got)
+        self.assertEqual([(m["label"], m["changed"]) for m in got["members"]],
+                         [("S1", False), ("S2", True), ("S3", True)])
+        self.assertEqual(["S1", "S2", "S3"], self.labels())
+        after = {i["label"]: i["after"] for i in parse_items(self.b.read_spec(1)[0])}
+        self.assertEqual(["S1", "S2"], after["S3"])
+
+    def test_batch_refuses_whole_on_any_member(self):
+        before = self.b.read_spec(1)[0]["text"]
+        for members, code in (([{"spec": 3}, {"spec": 3}], "sp-link-batch-duplicate"),
+                              ([{"spec": 3}, {"spec": 1}], "sp-link-self"),
+                              ([{"spec": 3}, {"spec": 4, "after": ["S9"]}],
+                               "sp-link-unknown-dependency"),
+                              ([{"spec": 3, "bogus": 1}], "sp-link-batch-bad"),
+                              ([], "sp-link-batch-bad")):
+            got = self.batch(members)
+            self.assertEqual((2, code), (got[0], got[1].get("code")), members)
+        self.assertEqual(before, self.b.read_spec(1)[0]["text"])
+
     def test_link_add_is_the_verb_and_epic_add_is_an_alias(self):
         code, got = link(self.b, 1, 3, group="Wave 1")
         self.assertEqual((0, "S1"), (code, got["label"]), got)

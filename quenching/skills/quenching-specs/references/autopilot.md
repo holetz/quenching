@@ -130,14 +130,14 @@ round's start ref: `git rev-parse main`.
 a fix spec, or an authorized cut from `origin/<base>` — and recorded.
 
 ### 2. Queue
-List the loose specs (open, in no epic) plus the open members of epics of earlier rounds (`Autopilot <date> — rodada <n>`), of the "decide with the human" epics and of every other open epic of the store, with `specs_read(verb="list")`, and the store's
+List the loose specs (open, in no epic) plus the open members of epics of earlier rounds (`Autopilot <date> — rodada <n>`), of the "decide with the human" epics and of every other open epic of the store, with `specs_read(verb="list")` (lean: no stage) and their stage, records and ready verdict in one `specs_read(verb="status", specs=[<id>, …])` per 20 ids, never one `status` per spec, and the store's
 errors with `specs_read(verb="validate", by_code=true)` (the open specs by default; `phase="all"` adds the archive, whose warnings run to ~118k chars). Before any of them enters or is developed, one `quenching-spec-scout` per batch proves
 it is still relevant against the current code and the `shared.guidance.autopilot` of step 1, and classifies it
 `relevant`, `superseded` (another spec or merge already absorbed the pain: cite it), `stale` (a cited `path:line` or command no longer exists) or `needs-human`:
 
 - `superseded` or `stale` → record the evidence in `## Outcome`
   (`specs_write(verb="section_write", spec=<id>, heading="Outcome", body=<body>)`) and `specs_write(verb="promote", spec=<id>, outcome="abandoned")`; a round epic left with no open member is closed;
-- it needs the human (the forced-decisions list) → `specs_write(verb="link_add", epic=<human-composite>, spec=<id>)`;
+- it needs the human (the forced-decisions list) → into the human composite, every such spec in one `specs_write(verb="link_add", epic=<human-composite>, members=[{"spec": <id>}, …])`;
 - its `claim` is `live` and not `mine` → another machine is building it: it stays out of this
   round's queue and is named in the report with the holder (`take` is the human's);
   an expired or terminal lease leaves it in;
@@ -166,8 +166,8 @@ The map is ephemeral, under `<ephemeral area>/autopilot/<date>/`.
 members (title, `complexity`, dependencies), this session creates the composite and the members
 itself: search by title in `specs_read(verb="list")` first
 (a match is reused), then `specs_write(verb="create", name=<title>, complexity=<level>)` per member and
-`specs_write(verb="link_add", epic=<composite>, spec=<spec>, after=<labels>, group=<wave>)` (labels `S<n>` returned by
-earlier `link add` calls), serializing any two members that touch the same files with `after:`.
+every member in one `specs_write(verb="link_add", epic=<composite>, members=[{"spec": <spec>, "group": <wave>, "after": [<label or member spec>]}, …])`
+(one atomic write, refused whole; `after` may name a member spec of the same list, and the payload returns each `S<n>`), serializing any two members that touch the same files with `after:`.
 Read an exit 2's message before the next attempt.
 **Decomposition, by this session.** Members not yet decided, or waves that need reading file
 overlap, are decomposed here from the queue and the kept candidates (file overlap, not a token estimate),

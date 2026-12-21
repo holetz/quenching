@@ -281,7 +281,54 @@ def _claim(info: dict, root: str) -> dict | None:
                           str(info["id"]) in snap["leases"] and closed(info, root))
 
 
+MAX_BRIEF = 20
+
+
+def _brief_row(info: dict) -> dict:
+    """The few facts a conductor triages on: stage, the stamped records and the ready verdict."""
+    checked, blocked, total = spec_progress(info)
+    ready = ready_report(info) if info["phase"] == "plans" else None
+    return {"id": info["id"], "title": info["frontmatter"].get("title", ""),
+            "phase": info["phase"], "stage": info["stage"],
+            "records": [name for name, value in spec_records(info["frontmatter"]).items()
+                        if value is not None],
+            "ready": None if ready is None else bool(ready.get("ok")),
+            "tasks": {"checked": checked, "blocked": blocked, "total": total}}
+
+
+def _cmd_status_brief(args, root: str, out: Emitter) -> int:
+    """`status --specs a,b,…` — one summary row per spec from ONE store read; an id the store
+    lacks is a row with `found: false`, never a refusal of the others."""
+    ids = list(dict.fromkeys(s.strip().lstrip("#") for s in args.specs.split(",") if s.strip()))
+    if not ids or len(ids) > MAX_BRIEF:
+        return out.emit_err(args.json, {"code": "sp-bad-specs", "exit": 2,
+                                        "message": f"--specs takes 1 to {MAX_BRIEF} spec ids"})
+    if args.spec or getattr(args, "epic", None):
+        return out.emit_err(args.json, {"code": "sp-epic-conflict", "exit": 2,
+                                        "message": "pass --specs alone, without --spec or --epic"})
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    got = backend.read_specs(ids)
+    rows = [_brief_row(got[i]) if got.get(i) else {"id": i, "found": False} for i in ids]
+    obj = {"ok": True, "specs": rows}
+    if args.json:
+        print(json.dumps(out.announced(obj), indent=2, ensure_ascii=False))
+        return 0
+    print(out.receipt_line(), end="")
+    for row in rows:
+        if row.get("found") is False:
+            print(f"{row['id']} — not found")
+            continue
+        t = row["tasks"]
+        print(f"{row['id']} [{row['stage']}] {t['checked']}/{t['total']} "
+              f"records: {', '.join(row['records']) or '-'} — {row['title']}")
+    return 0
+
+
 def cmd_status(args, root: str, out: Emitter) -> int:
+    if getattr(args, "specs", None):
+        return _cmd_status_brief(args, root, out)
     if getattr(args, "epic", None):
         if args.spec:
             return out.emit_err(args.json, {"code": "sp-epic-conflict", "exit": 2,

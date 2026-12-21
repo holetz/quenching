@@ -10,6 +10,7 @@ import json
 import re
 import os
 import subprocess
+import sys
 
 from quenching.common.config import azure_detect, declared_alias_provider, detect_provider
 from quenching.common.tools import spawn_argv
@@ -17,6 +18,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.members import origin_url, own_repo, read_members
+from quenching.specs.parse import derive_info
 from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.epics import (composition_edges, derive_epic, group_titles, is_remote,
@@ -251,6 +253,10 @@ def cmd_epic(args, root: str, out: Emitter) -> int:
                        "choose a link command: add or remove")
     if action == "remove":
         return _link_remove(args, root, out)
+    if getattr(args, "batch", False):
+        return _link_add_batch(args, root, out)
+    if not getattr(args, "spec", None):
+        return _refuse(out, args, "sp-no-target", "name the member spec, or pass --batch")
     return _link_add(args, root, out)
 
 
@@ -334,6 +340,129 @@ def _link_add(args, root: str, out: Emitter) -> int:
     out.emit(args.json, {"ok": True, "composite": composite_id, "spec": spec_id,
                          "label": label, "changed": True},
              f"spec {composite_id}: {label} -> spec {spec_id}")
+    return 0
+
+
+MAX_BATCH = 50
+BATCH_KEYS = {"spec", "group", "after", "label"}
+
+
+def _batch_entries(args, out: Emitter):
+    """`(entries, None)` read off stdin — a JSON list of `{spec, group?, after?, label?}` — or
+    `(None, exit_code)` after a refusal. `after` is a list or a comma-separated string."""
+    try:
+        raw = json.loads(sys.stdin.read() or "null")
+    except ValueError as exc:
+        return None, _refuse(out, args, "sp-link-batch-bad", f"--batch reads a JSON list: {exc}")
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_BATCH:
+        return None, _refuse(out, args, "sp-link-batch-bad",
+                             f"--batch takes a JSON list of 1 to {MAX_BATCH} members")
+    entries = []
+    for n, item in enumerate(raw, 1):
+        if not isinstance(item, dict) or "spec" not in item or set(item) - BATCH_KEYS:
+            return None, _refuse(out, args, "sp-link-batch-bad",
+                                 f"member {n} is an object with `spec` and optional "
+                                 "`group`, `after`, `label`", index=n)
+        after = item.get("after") or []
+        if isinstance(after, str):
+            after = after.split(",")
+        if not isinstance(after, list) or not all(isinstance(a, (str, int)) for a in after):
+            return None, _refuse(out, args, "sp-link-batch-bad",
+                                 f"member {n}: `after` is a list of labels or specs", index=n)
+        group, label = item.get("group"), item.get("label")
+        for key, value in (("group", group), ("label", label)):
+            if value is not None and not isinstance(value, str):
+                return None, _refuse(out, args, "sp-link-batch-bad",
+                                     f"member {n}: `{key}` is a string", index=n)
+        bad = scalar_break(group or "")
+        if bad:
+            return None, _refuse(out, args, "sp-bad-scalar",
+                                 f"member {n}: group is one line with no control character — "
+                                 f"got {bad}", field="group", char=bad, index=n)
+        entries.append({"spec": str(item["spec"]).strip().lstrip("#"),
+                        "group": group or None, "label": label or None,
+                        "after": [str(a).strip() for a in after if str(a).strip()]})
+    return entries, None
+
+
+def _link_add_batch(args, root: str, out: Emitter) -> int:
+    """`link add <composite> --batch` — N members from a JSON list on stdin, in ONE write.
+
+    Each member is placed as `link add` places it, in list order, over the document the
+    previous one left, so a fresh `S<n>` follows the last and `after` may name a label or a
+    member spec id — one already listed or earlier in the same list. Any refusal refuses the
+    whole list and writes nothing."""
+    if any(getattr(args, key, None) for key in ("spec", "after", "group", "label")):
+        return _refuse(out, args, "sp-link-batch-bad",
+                       "--batch carries every member on stdin: give no spec, --after, --group "
+                       "or --label beside it")
+    entries, code = _batch_entries(args, out)
+    if code is not None:
+        return code
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    composite_id, mine = str(args.epic), own_repo(origin_url(root))
+    ids = []
+    for entry in entries:
+        spec_id = member_key(entry["spec"])
+        if split_ref(spec_id)[0]:
+            spec_id = local_key(spec_id, mine)
+        if spec_id == composite_id:
+            return _refuse(out, args, "sp-link-self", "a spec cannot be its own member")
+        if spec_id in ids:
+            return _refuse(out, args, "sp-link-batch-duplicate",
+                           f"spec {spec_id} appears twice in the list", id=spec_id)
+        ids.append(spec_id)
+    composite, _, code = load_epic(backend, composite_id, args, out, root)
+    if code is not None:
+        return code
+    if composite.get("malformed"):
+        return out.emit_err(args.json, malformed_tasks_error(
+            composite, f"nothing was added to '{composite_id}'"))
+    got, unreadable = read_members(backend, ids, root)
+    if unreadable:
+        first = sorted(unreadable)[0]
+        return _refuse(out, args, "sp-link-member-unreadable",
+                       f"the store holding {first} could not be read", id=first)
+    descriptor = {k: composite[k] for k in ("id", "phase", "folder", "legacy", "path")
+                  if k in composite}
+    working, rows = composite, []
+    for entry, spec_id in zip(entries, ids):
+        member = got.get(spec_id)
+        if member is None:
+            return _refuse(out, args, "sp-unknown-id", f"no spec with id '{spec_id}'", id=spec_id)
+        items = parse_items(working)
+        by_spec = {local_key(i["spec"], mine): i["label"] for i in items if i["spec"]}
+        if spec_id in by_spec:
+            rows.append({"spec": spec_id, "label": by_spec[spec_id], "changed": False})
+            continue
+        known = {i["label"] for i in items}
+        after = [a if a in known else by_spec.get(member_key(a), a) for a in entry["after"]]
+        unknown = [a for a in after if a not in known]
+        if unknown:
+            return _refuse(out, args, "sp-link-unknown-dependency",
+                           f"spec {spec_id}: `after` names no item of spec {composite_id}: "
+                           f"{', '.join(unknown)}", unknown=unknown, id=spec_id)
+        label = entry["label"] or next_label(items)
+        if not LABEL_RE.match(label) or label in known:
+            return _refuse(out, args, "sp-link-bad-label",
+                           f"label '{label}' is used or not a plain token", id=spec_id)
+        cycle = _closing_cycle(backend, composite_id, spec_id, member, mine)
+        if cycle:
+            return _refuse(out, args, "sp-link-member-cycle",
+                           f"composition cycle {' -> '.join(cycle)}", cycle=cycle)
+        title = str(member["frontmatter"].get("title") or "").strip() or f"Spec {spec_id}"
+        text = insert_item(working, render_item(label, title, spec_id, after), entry["group"])
+        working = derive_info(descriptor, text)
+        rows.append({"spec": spec_id, "label": label, "changed": True})
+    changed = any(row["changed"] for row in rows)
+    if changed:
+        backend.write_spec(composite, working["text"])
+    out.emit(args.json, {"ok": True, "composite": composite_id, "members": rows,
+                         "changed": changed},
+             "\n".join(f"spec {composite_id}: {row['label']} -> spec {row['spec']}"
+                       + ("" if row["changed"] else " (already linked)") for row in rows))
     return 0
 
 

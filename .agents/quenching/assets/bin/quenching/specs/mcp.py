@@ -148,8 +148,18 @@ def _list(args: dict) -> list[str]:
             + _contract(args))
 
 
+MAX_BRIEF = 20
+
+
 def _status(args: dict) -> list[str]:
-    return ["status", "--spec", _id(args, "spec", True)] + _contract(args)
+    specs = args.get("specs")
+    if specs is None:
+        return ["status", "--spec", _id(args, "spec", True)] + _contract(args)
+    if args.get("spec") is not None or args.get("contract") is not None:
+        raise ToolArgs("give `specs` alone, or `spec` (with `contract`) — not both")
+    if not isinstance(specs, list) or not 1 <= len(specs) <= MAX_BRIEF:
+        raise ToolArgs(f"`specs` must be a list of 1 to {MAX_BRIEF} spec ids")
+    return ["status", "--specs", ",".join(_id({"specs": s}, "specs", True) for s in specs)]
 
 
 def _show(args: dict) -> list[str]:
@@ -256,6 +266,15 @@ SECTIONS = {"type": "array", "minItems": 1, "maxItems": MAX_SECTIONS,
             "items": {"type": "object", "properties": {"heading": {"type": "string"},
                                                        "body": {"type": "string"}},
                       "required": ["heading", "body"], "additionalProperties": False}}
+MEMBERS = {"type": "array", "minItems": 1, "maxItems": 50,
+           "description": "several members in one atomic write, in order",
+           "items": {"type": "object",
+                     "properties": {"spec": SPEC, "group": {"type": "string"},
+                                    "label": {"type": "string"},
+                                    "after": {"type": ["string", "array"],
+                                              "items": {"type": "string"},
+                                              "description": "labels or member spec ids"}},
+                     "required": ["spec"], "additionalProperties": False}}
 
 # name -> (description, input schema, argv builder, paged payload key or None)
 TOOLS: dict[str, tuple] = {
@@ -269,8 +288,11 @@ TOOLS: dict[str, tuple] = {
         "specs"),
     "specs_status": (
         "One spec's derived stage, section states, task progress, records and ready gate. "
-        "Carries no section body.",
-        _schema({"spec": SPEC, **CONTRACT}, ["spec"]), _status, None),
+        "Carries no section body. `specs` (a list, at most 20) instead returns one brief row "
+        "per spec from one read: stage, stamped record names, ready, task counts.",
+        _schema({"spec": SPEC, "specs": {"type": "array", "items": SPEC, "minItems": 1,
+                                         "maxItems": 20},
+                 **CONTRACT}), _status, None),
     "specs_show": (
         "One spec's map, or only the named tasks (`tasks`: ids) with their files, pattern and "
         "verify, or the whole document with `full` (never together with `tasks`; above the "
@@ -464,7 +486,48 @@ def _w_epic_add(args: dict) -> list[str]:
     return argv + (["--move"] if args.get("move") is True else [])
 
 
+MAX_MEMBERS = 50
+
+
+def _members(args: dict) -> list[dict] | None:
+    """`members` as the CLI's `--batch` list, or None when the call does not carry it."""
+    members = args.get("members")
+    if members is None:
+        return None
+    if not isinstance(members, list) or not 1 <= len(members) <= MAX_MEMBERS:
+        raise ToolArgs(f"`members` must be a list of 1 to {MAX_MEMBERS} objects")
+    if any(args.get(key) is not None for key in ("spec", "after", "group", "label")):
+        raise ToolArgs("give `members`, or `spec` with its `after`, `group`, `label` — not both")
+    out = []
+    for item in members:
+        if not isinstance(item, dict) or "spec" not in item or set(item) - {"spec", "group",
+                                                                           "after", "label"}:
+            raise ToolArgs("each of `members` is an object with `spec` and optional `group`, "
+                           "`after`, `label`")
+        entry = {"spec": _id(item, "spec", True)}
+        for key in ("group", "label"):
+            value = _text(item, key)
+            if value:
+                entry[key] = value
+        after = item.get("after")
+        if after is not None:
+            if isinstance(after, str):
+                after = [a for a in after.split(",") if a.strip()]
+            if not isinstance(after, list):
+                raise ToolArgs("a member's `after` is a list of labels or member spec ids")
+            entry["after"] = [_text({"after": a}, "after", True) for a in after]
+        out.append(entry)
+    return out
+
+
+def _w_link_add_stdin(args: dict) -> str | None:
+    members = _members(args)
+    return json.dumps(members) if members is not None else None
+
+
 def _w_link_add(args: dict) -> list[str]:
+    if _members(args) is not None:
+        return ["link", "add", _id(args, "epic", True), "--batch"]
     argv = ["link", "add", _id(args, "epic", True), _id(args, "spec", True)]
     for key in ("after", "group", "label"):
         value = _text(args, key)
@@ -579,10 +642,13 @@ WRITES: dict[str, tuple] = {
                  "move": {"type": "boolean"}}, ["epic", "spec"]), _w_epic_add, None, None, None),
     "specs_link_add": (
         "List a spec as a member of a composite (`epic`): the composite's `## Tasks` gains a spec "
-        "item; the member may belong to several composites.",
+        "item; the member may belong to several composites. `members` lists several in ONE "
+        "atomic write, in order (`after` may name a label or a member spec of the list), "
+        "refused whole on any error; the payload returns each label.",
         _schema({"epic": SPEC, "spec": SPEC, "after": {"type": "string"},
-                 "group": {"type": "string"}, "label": {"type": "string"}},
-                ["epic", "spec"]), _w_link_add, None, None, None),
+                 "group": {"type": "string"}, "label": {"type": "string"},
+                 "members": MEMBERS},
+                ["epic"]), _w_link_add, _w_link_add_stdin, None, None),
     "specs_link_remove": (
         "Take a spec out of a composite; refuses while another item waits `after` it.",
         _schema({"epic": SPEC, "spec": SPEC}, ["epic", "spec"]),

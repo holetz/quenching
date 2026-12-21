@@ -32,7 +32,8 @@ class MechanicalCaptureTests(unittest.TestCase):
         self.assertIn("**Mechanical capture", body)
         self.assertIn("**Decomposition", body)
         assert_tool_call(self, body, "specs_write", verb="create", contains=("name=", "complexity="))
-        assert_tool_call(self, body, "specs_write", verb="link_add", contains=("after=", "group="))
+        assert_tool_call(self, body, "specs_write", verb="link_add",
+                         contains=("members=", '"group":', '"after":'))
         # No agent of the old delegation is named (neither exists in `quenching/agents/`).
         self.assertNotIn("spec-architect", TEXT)
         self.assertNotIn("`proposal-only`", TEXT)

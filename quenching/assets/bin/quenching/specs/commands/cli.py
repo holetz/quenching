@@ -150,6 +150,8 @@ def _add_read(sub) -> None:
                                                 "or its composition when it lists member specs"))
     add_spec(sp, False)
     sp.add_argument("--epic", help="force the composition view for a spec ID")
+    sp.add_argument("--specs", help="comma-separated spec IDs (at most 20): one brief row each — "
+                                    "stage, stamped records, ready, task counts — from one read")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present; never fetch "
                          "(git store only — other backends refuse)")
@@ -364,7 +366,11 @@ def _add_next_and_epic(sub) -> None:
     lsub = sp.add_subparsers(dest="link_cmd")
     lp = add_json(lsub.add_parser("add", help="list a spec as a member of another"))
     lp.add_argument("epic", help="the composite spec ID")
-    lp.add_argument("spec", help="the member spec ID")
+    lp.add_argument("spec", nargs="?", help="the member spec ID (omitted with --batch)")
+    lp.add_argument("--batch", action="store_true",
+                    help="read the members from stdin — a JSON list of {spec, group?, after?, "
+                         "label?} — and write them in one atomic write; `after` may name a "
+                         "member spec id of the list")
     lp.add_argument("--after", help="comma-separated item labels this one waits for")
     lp.add_argument("--group", help="the `### N.` group (wave) to list it under; "
                                     "created when new")
