@@ -117,7 +117,7 @@ only writers. The value is JSON when it parses (`6`, `true`, `["a"]`) and text o
 validated against the registry's type, range and choices (`cq-config-value-invalid`), an unknown key
 is refused (`cq-config-key-unknown`), and a `project` key is refused in the local layer
 (`cq-config-scope-project`). Every other key keeps its value and its place; `unset` also removes
-the blocks it leaves empty. The one interactive editor is the Configuração page of `cq portal serve`,
+the blocks it leaves empty. The one interactive editor is the Configuração page of `cq specs serve`,
 which runs these same two verbs with a preview and a confirmation
 ([specs-portal.md](../architecture/specs-portal.md) §The one interface). A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
 the file. `cq config schema --values` adds each key's effective value, the source layer and the
@@ -419,14 +419,11 @@ no second register.
 
 ## Settings read outside the file
 
-Four things configure the plugin without being keys of the configuration file, and none is a
+Three things configure the plugin without being keys of the configuration file, and none is a
 second home for those keys:
 
 - `.claude/hooks/hooks-config.json` and `hooks-config.local.json` carry the checker's `okfValidate`
   block; `shared.okfValidate` wins key by key (`knowledge/config.py`).
-- `~/.config/quenching/projects.json` is the portal's registry of projects (`portal/registry.py`), and
-  `recent.json` beside it orders them: both feed only the project selector of `cq portal serve`, never
-  a configuration key.
 - Constants in code: the `git` and `gh` timeouts and the probe's app-server deadline are not keys.
 - `$QUENCHING_GIT_TIMEOUT_S` (seconds, a positive number) overrides, per process, the 60 s default of the
   `git` commands `cq` runs through `common/git.py` and of every `cq git preflight` probe; absent or
