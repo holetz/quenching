@@ -149,7 +149,7 @@ For "preparing specs, epics and tracks per team and per person without a PO":
   iterations left quenching): `specs_read(verb="rank", team=<team>)` gives the front in order, and
   the candidates are its top open items still short of building — captured, in development or
   ready without the go. For each, propose what would let it start: the scope rows above, a split,
-  a due from `specs_read(verb="forecast")`, and the next step that is another flow's
+  a due from `specs_read(verb="forecast", items=<the item's position in that ranking>)` (or `epic=<id>` for a member of an epic; `forecast` with no question is refused), and the next step that is another flow's
   (`/quenching-specs develop <id>` for the body and the go). Stop at the first items the team can
   take; the ranking itself stays `/quenching-specs triage`'s.
 - **Load per person.** `specs_read(verb="list", assignee=<person>, phase="plans")` per member, set
