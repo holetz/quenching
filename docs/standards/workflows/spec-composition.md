@@ -112,6 +112,14 @@ The composite's `## Tasks` is the single place an edge lives. The member writes 
   linking itself is `sp-link-self`; a member that would close a composition cycle is `sp-link-member-cycle`
   (exit 2, nothing written), with the path in `cycle`. Only the new item is judged: a cycle already in the store blocks neither
   `link remove` nor a link that does not close one, and another repository's store is never followed.
+- `cq specs link add <composite> --batch` reads the members from stdin — a JSON list of `{spec,
+  group?, after?, label?}`, at most 50 — and places each in list order as the single form would,
+  over the document the previous one left, in ONE write. `after` may name a label or a member spec
+  already listed or earlier in the list; a member already listed is kept (`changed: false`). Any
+  refusal above, or a repeated member (`sp-link-batch-duplicate`) or a bad list
+  (`sp-link-batch-bad`), refuses the whole list with nothing written. The MCP form is
+  `specs_write(verb="link_add", epic=<composite>, members=[…])`; the payload's `members` carries
+  each label.
 - `cq specs link remove <composite> <spec>` drops the item, and reports `changed: false` when it was
   not listed. It refuses (`sp-epic-move-dependents`, nothing written) while another item of the
   composite waits `after` the one being removed.
