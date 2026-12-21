@@ -133,6 +133,22 @@ class Arguments(unittest.TestCase):
         self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": ["Problem", "Tasks"]}),
                          ["section", "1", "Problem,Tasks"])
 
+    def test_section_headings_json_string_is_read_as_the_list(self):
+        self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": '["Problem", "Tasks"]'}),
+                         ["section", "1", "Problem,Tasks"])
+        self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": '["Problem"]'}),
+                         ["section", "1", "Problem"])
+
+    def test_section_headings_json_string_keeps_the_list_refusals(self):
+        for headings in ('["A,B"]', '["Problem", "--write"]', '[1.5]', '[]'):
+            payload, failed = mcp.call_tool("specs_section", {"spec": 1, "headings": headings}, "/x")
+            self.assertTrue(failed, headings)
+            self.assertEqual(payload["code"], "mcp-bad-arguments", headings)
+
+    def test_section_headings_non_list_bracket_string_stays_a_single_heading(self):
+        self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": "[abc"}),
+                         ["section", "1", "[abc"])
+
     def test_section_heading_singular_is_the_headings_string(self):
         self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "heading": "Problem"}),
                          ["section", "1", "Problem"])
