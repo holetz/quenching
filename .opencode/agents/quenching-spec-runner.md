@@ -1,6 +1,7 @@
 ---
 description: "Builds ONE already-developed spec in its own worktree (execute, conclude; develop only under declared autonomy) through the quenching commands, then returns a fixed report. Use per spec inside an orchestrated run."
 mode: subagent
+model: "claude-agent/sonnet"
 permission:
   edit: allow
   webfetch: deny

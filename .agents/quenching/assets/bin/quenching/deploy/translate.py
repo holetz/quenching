@@ -391,9 +391,20 @@ def _task_grant(names: list[str]) -> str | dict[str, str]:
     return {"*": "deny", **dict.fromkeys(allowed, "allow")}
 
 
+def opencode_model(value: str, models: dict[str, str] | None) -> str | None:
+    """The host id (`providerID/modelID`) `shared.opencodeModels` maps a source band to, or None
+    when the agent declares no band, `inherit`, or the map does not name it."""
+    band = scalar_value(value)
+    if not band or band == "inherit" or not models:
+        return None
+    return models.get(band)
+
+
 def opencode_agent_document(raw: str, name: str, narrow: bool = False,
-                            mount: frozenset[str] | None = None) -> str:
-    """An OpenCode subagent: `mode: subagent`, deny-first permissions and the translated body."""
+                            mount: frozenset[str] | None = None,
+                            models: dict[str, str] | None = None) -> str:
+    """An OpenCode subagent: `mode: subagent`, deny-first permissions and the translated body.
+    A band the `models` map resolves becomes `model:`, so the worker never inherits the caller's."""
     fields, body = split_frontmatter(raw)
     description = scalar_value(fields.get("description", ""))
     if not description:
@@ -405,6 +416,9 @@ def opencode_agent_document(raw: str, name: str, narrow: bool = False,
         granted["task"] = task
     out = ["---", f"description: {json.dumps(transform_platform(description), ensure_ascii=False)}",
            "mode: subagent"]
+    host = opencode_model(fields.get("model", ""), models)
+    if host:
+        out.append(f"model: {json.dumps(host)}")
     if granted:
         out.append("permission:")
         for key, value in granted.items():
