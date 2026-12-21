@@ -55,6 +55,15 @@ class Selection(unittest.TestCase):
                 self.assertIn("quenching/tests/test_specs_task_marker_readers.py", got.tests)
                 self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
 
+    def test_the_project_portal_shell_selects_its_own_tests(self):
+        for path in ("quenching/assets/portal/shell/js/shell.js",
+                     "quenching/assets/portal/shell/vendor/manifest.json"):
+            with self.subTest(path=path):
+                got = self.selected(path)
+                self.assertFalse(got.complete)
+                self.assertIn("quenching/tests/test_portal_shell.py", got.tests)
+                self.assertIn("quenching/tests/test_portal_server.py", got.tests)
+
     def test_a_direct_import_adds_a_test_the_rule_does_not_name(self):
         got = self.selected("quenching/assets/bin/quenching/config/autonomy.py")
         self.assertFalse(got.complete)
