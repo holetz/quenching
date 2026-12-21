@@ -222,6 +222,8 @@ task descoped with no replacement (`"descoped": true`) owes no sha; its reason g
   `grep '"total"'` passes at any value.
 - **A Python test** uses `python3 -m unittest discover -s <tests dir> -p test_x.py` from the repo root,
   which puts the tests directory on `sys.path` so sibling helpers import.
+  Never `python3 -m unittest <a>.<b>` over a directory with no `__init__.py`: the validator
+  refuses it (`sp-verify-unittest-dotted`).
 
 ### `[P]` — parallel-eligible
 
