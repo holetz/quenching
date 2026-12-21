@@ -406,7 +406,7 @@ class Verbs(Base):
             parser.parse_args(["sync", "serve", "--secret", "x"])
 
     def test_serve_refuses_a_busy_port(self):
-        from test_portal_serve import busy_port
+        from test_portal_server import busy_port
         out = io.StringIO()
         args = Namespace(sync_cmd="serve", json=True, host="127.0.0.1", port=busy_port(self))
         with mock.patch.dict(os.environ, {sync_cmd.ENV_SECRET: SECRET}), \

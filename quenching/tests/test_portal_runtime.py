@@ -23,12 +23,10 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.deploy import cli as deploy_cli
-from quenching.portal import serve as portal_serve
-from quenching.specs import portal as portal_mod
 from quenching.specs import portal_modules, portal_runtime
 
 PLUGIN = pathlib.Path(__file__).resolve().parents[1]
-COMMANDS = {"specs": "cq specs serve", "portal": "cq portal serve"}
+COMMANDS = {"specs": "cq specs serve"}
 
 
 class Disposable:
@@ -58,10 +56,7 @@ class Disposable:
 
     def start(self, case, tmp):
         server, self.prefix = self.server, ""
-        if server == "portal":
-            self.cli("portal", "add", str(self.repo), "--name", "demo")
-            self.prefix = "/p/demo"
-        argv = [server, *(["--root", str(self.repo)] if server == "specs" else []), "serve", "--json"]
+        argv = [server, "--root", str(self.repo), "serve", "--json"]
         self.errors = open(tmp / "stderr", "w+", encoding="utf-8")
         case.addCleanup(self.errors.close)
         self.process = subprocess.Popen([sys.executable, str(self.cq), *argv], env=self.env,
@@ -243,13 +238,6 @@ class TheRuntime(unittest.TestCase):
                 status, body = portal_runtime.failure(exc, "cq specs serve")
                 self.assertEqual(expected, (status, body["code"]))
                 self.assertIn(type(exc).__name__, printed.getvalue())
-
-    def test_the_stream_says_it_once(self):
-        central = portal_serve.Central(portal_mod, lambda root: [], [], "t")
-        with mock.patch.object(portal_runtime, "changed", return_value=True):
-            sent = b"".join(central.events(limit=3, sleep=lambda _s: None))
-        self.assertEqual(1, sent.count(b"event: restart"))
-        self.assertIn(b'{"command": "cq portal serve"}', sent)
 
 
 if __name__ == "__main__":

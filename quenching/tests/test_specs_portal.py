@@ -783,7 +783,7 @@ window.QUIViews.sessions({}, { h, base: () => "" }).then(() => console.log(JSON.
 
     def test_a_busy_port_is_a_refusal_with_json_and_exit_2(self):
         from quenching.specs.commands.output import Emitter
-        from test_portal_serve import busy_port
+        from test_portal_server import busy_port
         port = busy_port(self)
         args = mock.Mock(host="127.0.0.1", port=port, read_only=False, json=True, open=False,
                          sessions=False, chat=False, chat_budget_usd=None)
@@ -940,8 +940,6 @@ class Sessions(PortalCase):
 
     @unittest.skipUnless(sys.platform == "linux", "only Linux keeps a name that is not UTF-8")
     def test_a_worktree_on_a_path_that_is_not_utf8_is_answered_and_round_trips(self):
-        from quenching.portal import serve as serve_mod
-        from quenching.session.worktrees import list_worktrees
         cwd = self._latin1_worktree()
         status, headers, raw = self.on.handle("GET", "/api/sessions", AUTH)
         self.assertEqual(status, 200)
@@ -950,13 +948,6 @@ class Sessions(PortalCase):
                          (cwd, cwd, "plan"))
         again = self.on.handle("GET", "/api/sessions", {**AUTH, "If-None-Match": headers["ETag"]})
         self.assertEqual(again[0], 304)
-        central = serve_mod.Central(portal_mod, list_worktrees, [{"name": "p", "path": self.tmp}],
-                                    TOKEN, host="127.0.0.1", port=PORT,
-                                    sessions=self.on.sessions)
-        status, _, raw = central.handle("GET", "/api/projects", AUTH)
-        self.assertEqual(status, 200)
-        self.assertIn(cwd, [w["path"] for w in json.loads(raw)["projects"][0]["worktrees"]])
-        self.assertEqual(central.handle("GET", "/p/p/api/sessions", AUTH)[0], 200)
 
     @unittest.skipUnless(sys.platform == "linux", "only Linux keeps a name that is not UTF-8")
     def test_the_mcp_server_answers_a_path_that_is_not_utf8(self):
