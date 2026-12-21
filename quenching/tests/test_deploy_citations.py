@@ -51,6 +51,19 @@ class RewriteTest(unittest.TestCase):
         self.assertIs(citations.rewrite(text, None), text)
         self.assertEqual(citations.unrewritable(text, None), [])
 
+    def test_a_cli_marker_keeps_the_span_as_written(self):
+        example = '`knowledge_write(verb="project")` is `cq knowledge project`'
+        for text in (example + " <!-- cli: fallback -->\n",
+                     "<!-- cli: fallback -->\n" + example + ",\nstill the paragraph.\n",
+                     "```text\nconfig_read(verb=\"show\")   # cli: fallback\n```\n"):
+            with self.subTest(text=text):
+                self.assertEqual(citations.rewrite(text, CORE), text)
+                self.assertEqual(citations.unrewritable(text, CORE), [])
+        after = "<!-- cli: fallback -->\n" + example + "\n\n" + example + "\n"
+        self.assertEqual(citations.rewrite(after, CORE),
+                         "<!-- cli: fallback -->\n" + example + "\n\n"
+                         f"`{CQ} knowledge project` is `cq knowledge project`\n")
+
     def test_idempotent(self):
         once = citations.rewrite('config_read(verb="show", effective=true)', CORE)
         self.assertEqual(citations.rewrite(once, CORE), once)

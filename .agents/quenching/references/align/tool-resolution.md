@@ -67,7 +67,8 @@ published tool, a published tool whose first argument names no verb it serves, o
    `cq specs claim take`, …) and any verb the server's `tools/list` does not name.
 2. **A line marked `cli: <reason>`** — `<!-- cli: <reason> -->` at the end of the line, or alone on
    the line before a block (it then covers that whole paragraph or fenced block), and
-   `# cli: <reason>` at the end of a line inside a fenced block. The reasons are closed:
+   `# cli: <reason>` at the end of a line inside a fenced block. Under a named mount the deploy
+   leaves a covered tool citation as written, so a worked mapping stays `X is cq …`. The reasons are closed:
    - **flag** — the call needs a flag the tool does not publish (`specs_read(verb="next")` no `table`,
      `specs_write(verb="promote")` no `force`).
    - **fallback** — the block documents the CLI synopsis itself, beside the tool it falls back
@@ -75,15 +76,17 @@ published tool, a published tool whose first argument names no verb it serves, o
 
 ## The fallback: a session with no server
 
+<!-- cli: fallback -->
 With no `quenching` server, or a verb the server does not list, the call runs `cq` as below and
 **the run's report says so** — `MCP: fallback cq <pillar> <verb> — <no tool | no server>` — so a
 fallback is never silent. The call maps back mechanically: `<pillar>_<class>(verb="<verb…>", …)` is
 `cq <pillar> <verb…>` (the class drops; each `_` of the verb a word break, `-` inside a word:
-`.agents/quenching/bin/cq knowledge project` is `cq knowledge project`, `cq <pillar> --help` settles a
+`knowledge_write(verb="project")` is `cq knowledge project`, `cq <pillar> --help` settles a
 doubt), and each other argument is the flag of the same name with `_` read as `-`
 (`rules_only=true` is `--rules-only`, a list repeats the flag).
 The hand-written specs tools name their arguments apart from the CLI:
 
+<!-- cli: fallback -->
 | Tool | CLI |
 | --- | --- |
 | `specs_read(verb="status", spec=X)`, `specs_read(verb="show", spec=X, tasks=[T])` | `cq specs status X`, `cq specs show X --task T` |

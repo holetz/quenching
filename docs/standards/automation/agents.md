@@ -89,7 +89,9 @@ whose tool the mount hides (`mcp/coverage.py`).
 citation of a pillar the mount hides as the `cq <pillar> <verb> …` line of the target's launcher
 (`deploy/citations.py`, the arguments mapped from the verb's own `build_parser()`, never a table),
 over the installed `.agents/quenching/`, `.agents/skills/`, `.claude/` and `.opencode/` text, so the
-model is never sent to a tool the session lacks. Mount `all` or none rewrites nothing, and the source
+model is never sent to a tool the session lacks. A citation on a line a `cli: <reason>` marker
+covers is left as written, so the worked mapping of `align/tool-resolution.md` §The fallback keeps
+both sides. Mount `all` or none rewrites nothing, and the source
 in `quenching/` stays written for the whole server. A citation the deploy cannot render (an argument
 with no flag, `verb="help"`, a call that never closes) is the lint finding `sk-mcp-hidden-citation`;
 under a named mount `sk-cq-cli-citation` does not fire for the pillars it hides in the installed
