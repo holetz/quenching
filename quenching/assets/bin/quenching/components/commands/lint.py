@@ -1302,7 +1302,7 @@ def project_prose_files(project: str) -> list[str]:
 
 def cmd_lint(args, root: str) -> int:
     deployed = None if args.path else root
-    mount = mcp_citations.mount_of(root)
+    mount = mcp_citations.mount_of(args.path or root)
     source = source_behind(root) if deployed else None
     if source:
         root = source

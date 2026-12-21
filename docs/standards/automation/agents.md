@@ -84,6 +84,16 @@ capability never disappears in silence. The mount filters the names the same way
 server does not publish declares no tool, and a narrowed deploy keeps the shell grant of a verb
 whose tool the mount hides (`mcp/coverage.py`).
 
+**The text follows the mount the same way.** A body is written for the whole server and cites
+`<pillar>_<class>(verb="<v>", k=v, …)`; with a named `shared.mcp.mount`, the deploy renders each
+citation of a pillar the mount hides as the `cq <pillar> <verb> …` line of the target's launcher
+(`deploy/citations.py`, the arguments mapped from the verb's own `build_parser()`, never a table),
+over the installed `.agents/quenching/`, `.agents/skills/`, `.claude/` and `.opencode/` text, so the
+model is never sent to a tool the session lacks. Mount `all` or none rewrites nothing, and the source
+in `quenching/` stays written for the whole server. A citation the deploy cannot render (an argument
+with no flag, `verb="help"`, a call that never closes) is the lint finding `sk-mcp-hidden-citation`;
+under a named mount `sk-cq-cli-citation` does not fire for the pillars it hides.
+
 **`execute` is all or nothing on Copilot**: the client has no shell with a scope, so a
 `Bash(<prefix>:*)` grant is either covered by the MCP tools or becomes the whole shell. The Copilot
 projection narrows the grant whenever the deploy registers the server and `shared.mcp.cliFallback`
