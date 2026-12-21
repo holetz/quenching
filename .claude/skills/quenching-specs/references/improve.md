@@ -89,10 +89,10 @@ run with the map as its only output.
 ### 6. Materialize the composite
 Composition is a property of the document, not a type: create the composite with the ordinary type, and the target's `workItemTypes` carries no `epic` entry.
 
-1. **Composite.** Create it with `specs_write(verb="create", name=<title>)`. Fill its `## Problem` (the goal),
+1. **Composite.** Create it and fill it in ONE call, `specs_write(verb="create", name=<title>,
+   sections=[{"heading": …, "body": …}, …])`: its `## Problem` (the goal),
    `## Proposal`, `## Out of Scope`, `## Risks`, `## Validation` (done criteria per wave) and
-   `## Design` (the recorded decisions, **including the autonomy policy chosen in step 5, dated, in the canonical text of that choice**) with
-   `specs_write(verb="section_write", spec=<id>, heading="<Heading>", body=<body>)`, one call per heading.
+   `## Design` (the recorded decisions, **including the autonomy policy chosen in step 5, dated, in the canonical text of that choice**).
 2. **Members.** For each approved candidate, in wave order:
    - Search the lean listing by title first, so a retry never duplicates.
    - Create it with `.agents/quenching/bin/cq specs new "<title>"` with the suggested `--type`, `--subject`, `--tags` and <!-- cli: flag -->
