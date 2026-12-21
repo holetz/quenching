@@ -78,7 +78,7 @@ the timestamp in; never read the clock inside a case.
 
 `target.kind` is `skill`, `rule`, `hook`, `agent` or `agents-md-line`; a non-skill target keeps the same two-arm contract, and `skill` stays the name the artifacts directory mirrors.
 
-Every field is required. `branch` names which path through the workflow the case exercises.
+Every field is required. `branch` names which path through the workflow the case exercises. One optional key: `max_turns`, a positive integer, is the case's floor under the runner's `--max-turns`, given alike to every arm — for a case whose `with` arm spends turns in a sub-agent the harness counts in the parent.
 
 <!-- rationale -->
 **Why a mirrored tree** (§Where the artifacts live): a command is a single file with no folder to

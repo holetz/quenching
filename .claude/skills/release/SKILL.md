@@ -1,15 +1,7 @@
 ---
 name: release
 description: >-
-  Publish what the primary branch accumulated as a deliberate release — quenching's
-  version lockstep, the git tag, and the push to origin. Use when the user
-  asks to "publish a release", "cut a release", "release this", "is it time to release",
-  or "publish quenching". Judges patch/minor/major from what actually accumulated and
-  asks for confirmation before touching anything; when the primary branch carries exactly
-  one PR since the last release, asks once whether this is a release or a habit (under the
-  integration flow, the specs integrated into develop since the last tag). When it
-  finishes: the bump and its tag live on the primary branch's tip, on origin. Not for:
-  concluding or merging ONE spec into the primary branch → /quenching-specs conclude.
+  Publish a deliberate release of the primary branch: version lockstep, changelog entry, tag, push and GitHub Release. Use for "publish a release", "cut a release". Not for: merging ONE spec → /quenching-specs conclude.
 argument-hint: "[version — optional, skips the proposal and confirms this exact X.Y.Z]"
 allowed-tools: Bash(git:*), Bash(python3:*), Bash(gh api:*), Bash(QUENCHING_FULL_GATE=1 QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh:*), Read, AskUserQuestion
 ---
@@ -89,10 +81,19 @@ runs from the primary checkout: exit 1 (a prefix or flow budget passed, a citati
 resolve, a verb of the cycle that failed) or 2 stops the release and reports the findings — the plan
 is never presented over a red bench. Its fixed cost and the cycle times go in the plan.
 
-Present ONE plan and wait for it: the proposed version, under the integration flow "promote
+**Draft the changelog entry from what accumulated.** With `CHANGELOG.md` holding no `## <version>`
+yet, `python3 quenching/assets/bin/cq git release draft <version> --since <last-tag> --to origin/<base> --json`
+prints the entry: the `## Unreleased` body, when there is one, and one line per merged PR with its
+spec id. Write it into the primary checkout's `CHANGELOG.md` as the human corrected it — the theme
+paragraphs of the earlier entries are the model, the PR list the evidence — after step 3b, because
+`cq specs release` accepts a tree dirty with `CHANGELOG.md` alone. The entry is the release's one
+source of notes: the annotated tag and the GitHub Release both read it.
+
+Present ONE plan and wait for it: the proposed version, the entry as it will be written, under the integration flow "promote
 `<base>` → `<releaseBranch>` by PR (step 3b)", "bump the version artifacts and tag `<version>` on
 the primary branch", "push the primary branch and the tag `<version>` to origin" and "back-merge
 `<releaseBranch>` → `<base>` by PR (step 5)" —
+then "publish the GitHub Release from the entry" (step 4b) —
 the push is part of this same plan, not a second confirmation, because an unpushed release reaches
 nobody who deploys from the tag. **Done when:** the human has confirmed one exact `X.Y.Z`,
 or declined — a decline stops the run with nothing written.
@@ -158,6 +159,17 @@ no longer HEAD): do **not** say nothing changed and do **not** re-run — report
 payload names and stop for the human, since the tree or the primary branch holds a half release. **Done when:** `cq specs
 release` exited 0 and the push succeeded — or the run has stopped naming exactly which step failed.
 
+### 4b. Publish the GitHub Release
+```bash
+( cd <primary checkout from step 1> && python3 quenching/assets/bin/cq git release publish <version> --json )
+```
+It reads the `## <version>` entry back, checks that origin holds the annotated tag, and runs
+`gh release create <version> --verify-tag --notes-file -` (or `gh release edit` when the release
+already exists, so a re-run is safe). Exit 0 → the payload's `url` is the release. Exit 1 (`gh`
+refused) or 2 → the tag stands: report **GitHub Release pending** with the message, never undo the
+tag, and re-run this same command once the cause is fixed.
+**Done when:** the payload names the release's `url`, or the pending release is reported.
+
 ### 5. Back-merge, self-check and report
 Under the integration flow the bump lives only on the primary, and the next promote would conflict
 on the version artifacts without it: run [promote.md](/quenching/skills/quenching-git/references/promote.md)
@@ -178,7 +190,7 @@ is the tip the release published. `^{commit}` is required because the tag is ann
 `rev-parse <version>` yields the tag object, never the commit. The JSON `commit` from step 4 must
 also match `git -C <primary checkout> rev-parse <version>^{commit}`.
 Report the old and new version, the artifacts that moved (from step 4's JSON `artifacts`),
-the tag, and that both are on origin.
+the tag, that both are on origin, and the GitHub Release's URL from step 4b (or that it is pending).
 **Done when:** the ancestry checks pass, the JSON `commit` matches the tag's commit, and the
 report names what changed — or names the mismatch as a finding rather than claiming success.
 

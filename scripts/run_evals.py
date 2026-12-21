@@ -159,6 +159,9 @@ def check_suite(directory: Path) -> tuple[dict | None, list[str], list[str]]:
         if not isinstance(assertions, list) or not assertions or \
                 not all(isinstance(a, str) and a.strip() for a in assertions):
             errors.append(f"{where}: `assertions` must be a non-empty list of strings")
+        turns = case.get("max_turns")
+        if "max_turns" in case and (isinstance(turns, bool) or not isinstance(turns, int) or turns < 1):
+            errors.append(f"{where}: `max_turns` must be a positive integer")
     triggers = data.get("triggers")
     if not isinstance(triggers, dict) or not all(
             isinstance(triggers.get(k), list) for k in ("shouldTrigger", "shouldNotTrigger")):
@@ -181,8 +184,9 @@ def load_profiles(path: Path) -> dict:
 
 
 def arm_values(args, case: dict, workdir: str) -> dict:
-    """The substitution values of one arm."""
-    return {"prompt": case["prompt"], "model": args.model, "workdir": workdir, "max_turns": str(args.max_turns)}
+    """The substitution values of one arm; a case's `max_turns` is a floor under `--max-turns`, for every arm."""
+    turns = max(args.max_turns, case.get("max_turns", 0))
+    return {"prompt": case["prompt"], "model": args.model, "workdir": workdir, "max_turns": str(turns)}
 
 
 def profile_arm(arm: str) -> str:

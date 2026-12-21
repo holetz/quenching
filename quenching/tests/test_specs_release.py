@@ -333,6 +333,20 @@ class CmdReleaseCommit(Lockstep):
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual(self.git("rev-list", "-n1", "9.10.0"), self.git("rev-parse", "HEAD"))
 
+    def test_the_annotated_tag_carries_the_changelog_entry(self):
+        self.install_deploy_stub(manifest=True, body=GENERATOR)
+        write_text(os.path.join(self.tmp, "CHANGELOG.md"),
+                   "# Changelog\n\n## 9.10.0\n\n# not a comment\n- the change (#7)\n\n## 9.9.9\n")
+        self.assertEqual(self.release(), 0)
+        self.assertEqual(self.git("tag", "-l", "--format=%(contents)", "9.10.0"),
+                         "release: 9.9.9 -> 9.10.0\n\n# not a comment\n- the change (#7)\n\n")  # git adds a newline
+
+    def test_an_entry_with_no_body_tags_with_the_subject_alone(self):
+        self.install_deploy_stub(manifest=True, body=GENERATOR)
+        self.assertEqual(self.release(), 0)
+        self.assertEqual(self.git("tag", "-l", "--format=%(contents)", "9.10.0"),
+                         "release: 9.9.9 -> 9.10.0\n\n")
+
     def test_the_release_commit_declares_itself_to_the_branch_protection(self):
         hook = os.path.join(self.tmp, ".git", "hooks", "pre-commit")
         os.makedirs(os.path.dirname(hook), exist_ok=True)

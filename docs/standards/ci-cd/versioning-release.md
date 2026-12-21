@@ -2,12 +2,12 @@
 type: standard
 title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the manifest of any marketplace plugin and its catalog (none today) and the bundled cq identity — and the copies it regenerates before the release commit
-resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py
+resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/bin/quenching/common/changelog.py, quenching/assets/bin/quenching/git/release.py
 tags: [release, versioning, lockstep, plugin, distribution]
-timestamp: 2026-12-16
+timestamp: 2026-12-20
 audience: both
 authority: current
-source: modularizar-specs-knowledge-components, one-entry-point, notice-installed-tool-version-drift, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, configurable-branch-strategy, spec 1634, spec 1635 (module extraction); Codex marketplace upgrade regression, 2026-10-22; spec 2125 (release redeploys the surface); spec 2160 (install only by deploy); spec 2168, spec 740; lineage in ADR 0004, 0013, 0017
+source: modularizar-specs-knowledge-components, one-entry-point, notice-installed-tool-version-drift, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, configurable-branch-strategy, spec 1634, spec 1635; Codex marketplace upgrade regression, 2026-10-22; spec 2125 (release redeploys the surface); spec 2160 (install only by deploy); spec 2168, spec 740, spec 2630; lineage in ADR 0004, 0013, 0017
 maintainer: quenching
 ---
 
@@ -131,11 +131,36 @@ points at it, contained in the primary branch. A bump committed after the tag wo
 thing the release forbids outright, the same way a post-merge commit to the base is forbidden
 everywhere else in this front.
 
-## The tag publishes no app
+## The changelog entry travels with the tag, and the provider publishes it
 
-Pushing the release tag `X.Y.Z` builds and publishes nothing: no workflow reacts to it, and no desktop app
-or installer is attached to the release. What reaches a machine comes from `cq deploy` and the bootstrap
+The `## X.Y.Z` entry of `CHANGELOG.md` is the release's one source of notes. `cq specs release`
+annotates the tag with the release subject followed by the entry's body
+(`git tag -a --cleanup=verbatim -F -`, so a `#` line survives), and the payload returns it as
+`notes`; an entry with only its heading tags with the subject alone. The `/release` command drafts the
+entry before the plan with `cq git release draft <version>` — the `## Unreleased` body, when the file
+keeps one, and one line per merge of `<last tag>..<tip>` on the tip's first-parent line, with its PR
+number and spec id — and the human corrects it before the bump.
+
+After the push, `cq git release publish <version>` turns the tag into the provider's release, reading
+the same entry back:
+
+| Provider (from `origin`) | What `publish` does | `kind` |
+| --- | --- | --- |
+| GitHub | `gh release create <tag> --verify-tag --notes-file -`, or `gh release edit` when it exists — a re-run is safe | `release` |
+| Azure DevOps | nothing to create: Azure Repos has no release object, so the annotated tag on `origin` is the release, and the payload links its page (`…/_git/<repo>?version=GT<tag>`) | `tag` |
+| neither | refused (`git-release-no-provider`, exit 2): the tag stays the release | — |
+
+A tag not on the remote is refused (`git-release-tag-unpushed`), and a `gh` refusal is exit 1 with the
+tag left standing: the release is then reported pending, never undone. Nothing is attached to the
+release: no workflow reacts to the tag, and no app or installer is built from it. What reaches a
+machine comes from `cq deploy` and the bootstrap
 ([ADR 0027](../../decisions/0027-remove-quenching-desktop.md)).
+
+A target repository publishes its own releases through `/quenching-git release`: the same three verbs,
+with `cq git release tag <version>` standing in for `cq specs release` — it commits `CHANGELOG.md`
+alone on the primary branch under `QUENCHING_RELEASE=1` and creates the annotated tag, never pushing.
+A changelog entry its conclude writes at a merge goes under `## Unreleased`, which the release
+promotes to `## X.Y.Z`; its own version artifacts move by its standards, not by these verbs.
 
 ## What a bump does not need to do any more
 

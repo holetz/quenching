@@ -465,12 +465,14 @@ when nothing changed.
 
 ## Delegation is permitted; the orchestrator never is
 
-A per-task executor sub-agent is permitted when the task **declares `files:`** and **touches no
-`/docs/`**, pinned to the session model by default.
+An executor sub-agent is permitted for a task that **declares `files:`** and **touches no
+`/docs/`**, pinned to the session model by default. It is spawned by file or by section of tasks,
+never per task: the cost rule is owned by `context-discipline.md` §What a delegated executor costs.
 
 ### The small-tier rung
 
-The executor may run on `haiku` for ONE task when **all** of ADR 0014's
+A task may run on `haiku`, as a model downgrade inside that one sub-agent and not a spawn of its
+own, for ONE attempt when **all** of ADR 0014's
 conditions hold:
 
 1. **Protected oracle** — an executable `verify:`, and the tests it runs sit outside the task's

@@ -190,12 +190,15 @@ class DependencyCommands(unittest.TestCase):
         self.seed_dependency(3, [], phase="archive", outcome="done")
         before = copy.deepcopy(self.backend.docs)
         with patch.object(self.backend, "read_specs", wraps=self.backend.read_specs) as reader:
-            self.assertEqual([], self.dependency_findings())
+            self.assertEqual([], self.dependency_findings("--phase", "all"))
             reader.assert_not_called()
             self.assertEqual([], self.dependency_findings("--spec", "1"))
             reader.assert_called_once_with(["2", "3"])
             reader.reset_mock()
             self.assertEqual([], self.dependency_findings("--phase", "plans"))
+            reader.assert_called_once_with(["3"])
+            reader.reset_mock()
+            self.assertEqual([], self.dependency_findings())
             reader.assert_called_once_with(["3"])
         self.assertEqual(before, self.backend.docs)
 

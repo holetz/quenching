@@ -13,14 +13,16 @@ import unittest
 CQ = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
 
 # Measured on Python 3.14 after the lazy dispatch: 172 for `specs --help`, 176 for `specs status`,
-# against 281 and 280 before. The ceiling leaves room for the interpreter's own version drift.
+# against 281 and 280 before; with `-S`, 191 and 227 on every interpreter measured. The ceiling leaves room for the interpreter's own version drift.
 MODULE_CEILING = 230
 FORBIDDEN = ("http.server", "http.client", "email", "socket", "statistics", "decimal")
 
 
 def imported_modules(*argv: str) -> list[str]:
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
-    result = subprocess.run([sys.executable, "-X", "importtime", str(CQ), *argv],
+    # `-S` skips `site`: a bare interpreter loads `_distutils_hack`, `apport_python_hook` and
+    # `usercustomize` that the gate's venv python does not, which moved the count by 2 (232 vs 230).
+    result = subprocess.run([sys.executable, "-S", "-X", "importtime", str(CQ), *argv],
                             capture_output=True, env=env, timeout=120)
     lines = result.stderr.decode("utf-8", "replace").splitlines()
     return [line.rsplit("|", 1)[1].strip() for line in lines

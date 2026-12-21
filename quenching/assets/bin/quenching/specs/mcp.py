@@ -142,7 +142,7 @@ def _scope(args: dict) -> list[str]:
 
 def _list(args: dict) -> list[str]:
     argv = ["list", "--lean"]
-    phase = _choice(args, "phase", PHASES)
+    phase = _choice(args, "phase", (*PHASES, "all"))
     plan = [arg for key in PLAN for arg in (f"--{key}", _text(args, key)) if _text(args, key)]
     return (argv + (["--phase", phase] if phase else []) + _scope(args) + plan
             + _contract(args))
@@ -255,7 +255,7 @@ TOOLS: dict[str, tuple] = {
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
         "`team`, `area`, `owner`, `assignee` narrow it to a scope, `milestone` to a "
         "plan, and add both to each row.",
-        _schema({"phase": {"type": "string", "enum": list(PHASES)}, **PAGE, **SCOPE, **PLAN,
+        _schema({"phase": {"type": "string", "enum": [*PHASES, "all"]}, **PAGE, **SCOPE, **PLAN,
                  **CONTRACT}),
         _list,
         "specs"),

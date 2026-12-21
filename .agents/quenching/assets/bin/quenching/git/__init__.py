@@ -29,6 +29,7 @@ from quenching.git.prune import cmd_prune
 from quenching.git.pull import cmd_pr
 from quenching.git.push import cmd_push
 from quenching.git.refresh import cmd_refresh
+from quenching.git.release import add_parser as add_release_parser, cmd_release
 from quenching.git.slugs import cmd_specs
 from quenching.git.stale import cmd_stale
 from quenching.git.state import cmd_state
@@ -40,7 +41,8 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "commit": cmd_commit, "audit": cmd_audit, "state": cmd_state,
             "push": cmd_push, "prune": cmd_prune, "pr": cmd_pr,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
-            "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea}
+            "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
+            "release": cmd_release}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
@@ -275,6 +277,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "the merge reads the record scripts/verify_repo.sh wrote for the PR's "
                          "head (.quenching/gate/record.json), never a declared exit")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    add_release_parser(sub)
 
     sp = sub.add_parser("refresh", help="fast-forward the local base branch to <remote>/<base> — "
                                          "never discards a commit or an uncommitted change, "

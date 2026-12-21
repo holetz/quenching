@@ -125,9 +125,10 @@ def _add_scope_filters(sp) -> None:
 
 
 def _add_read(sub) -> None:
-    sp = add_json(sub.add_parser("list", help="every spec, by folder and derived stage"))
-    sp.add_argument("--phase", choices=list(PHASES),
-                    help="cut the listing to one phase (default: every phase)")
+    sp = add_json(sub.add_parser("list", help="the open specs (plans) by folder and derived stage; `--phase all` adds the archive"))
+    sp.add_argument("--phase", choices=[*PHASES, "all"],
+                    help="cut the listing to one phase (default: plans, the open specs; "
+                         "`all` adds the archive)")
     sp.add_argument("--lean", action="store_true",
                     help="use the provider's native index; omit document-derived fields "
                          "(`--json` is lean unless `--full`)")
@@ -430,9 +431,10 @@ def _add_inspection(sub) -> None:
     sp.add_argument("text")
 
     sp = add_json(sub.add_parser("validate", help="the canonical set, the gates, the sp-* codes"))
-    add_spec(sp, False, "one spec ID (default: every spec)")
-    sp.add_argument("--phase", choices=list(PHASES),
-                    help="cut the sweep to one phase (default: every phase)")
+    add_spec(sp, False, "one spec ID (default: the open specs)")
+    sp.add_argument("--phase", choices=[*PHASES, "all"],
+                    help="cut the sweep to one phase (default: plans, the open specs, or "
+                         "every phase with --spec; `all` adds the archive)")
     sp.add_argument("--by-code", action="store_true", dest="by_code",
                     help="one line per (code, severity) with the count and the specs, "
                          "instead of one line per finding")

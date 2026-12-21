@@ -107,16 +107,39 @@ class Selection(unittest.TestCase):
         self.assertTrue(got.complete)
         self.assertIn("is global", got.reasons[0])
 
+    def _fixture(self, files: dict[str, str]) -> pathlib.Path:
+        """A throwaway tree, so a case asserts on its own files and not on another test's text."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        for name, body in files.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(body, encoding="utf-8")
+        return root
+
     def test_an_agent_body_selects_the_tests_that_cite_it(self):
-        got = self.selected("quenching/agents/spec-runner.md")
+        # Assembled so the citation check does not read the fixture paths as claims about this checkout.
+        agents = "quenching/" + "agents"
+        root = self._fixture({f"{TESTS}/test_base.py": "", f"{agents}/one.md": "", f"{agents}/two.md": "",
+                              f"{TESTS}/test_cites_one.py": f'P = "{agents}/one.md"\n',
+                              f"{TESTS}/test_cites_two.py": f'P = "{agents}/two.md"\n'})
+        with mock.patch.object(affected, "RULES", (affected.Rule((f"{agents}/",), ("test_base",)),)):
+            got = affected.select(root, files=[f"{agents}/one.md"])
+            other = affected.select(root, files=[f"{agents}/two.md"])
         self.assertFalse(got.complete)
         # Read by name, not by import: only the citation scan reaches it.
-        self.assertIn("quenching/tests/test_specs_run_record.py", got.tests)
-        self.assertIn("quenching/tests/test_git.py", self.selected("quenching/agents/spec-verifier.md").tests)
+        self.assertIn(f"{TESTS}/test_cites_one.py", got.tests)
+        self.assertNotIn(f"{TESTS}/test_cites_two.py", got.tests)
+        self.assertIn(f"{TESTS}/test_cites_two.py", other.tests)
 
     def test_a_skill_reference_selects_the_tests_that_cite_it(self):
-        got = self.selected("quenching/skills/quenching-specs/references/conclude.md")
-        self.assertIn("quenching/tests/test_specs_conclude_autonomous.py", got.tests)
+        ref = "quenching/" + "skills/quenching-specs/references/conclude.md"
+        root = self._fixture({ref: "", f"{TESTS}/test_base.py": "",
+                              f"{TESTS}/test_cites_ref.py": f'P = "{ref}"\n'})
+        with mock.patch.object(affected, "RULES", (affected.Rule(("quenching/" + "skills/",), ("test_base",)),)):
+            got = affected.select(root, files=[ref])
+        self.assertIn(f"{TESTS}/test_cites_ref.py", got.tests)
 
     def test_an_unreadable_test_makes_the_citation_scan_fail_open(self):
         with mock.patch.object(affected, "_tests_citing", side_effect=affected._TestUnreadable("t.py")):
@@ -124,9 +147,13 @@ class Selection(unittest.TestCase):
         self.assertTrue(got.complete)
 
     def test_a_changed_test_selects_the_tests_that_import_it(self):
-        got = self.selected("quenching/tests/test_specs_git_backend.py")
+        root = self._fixture({f"{TESTS}/test_base_case.py": "",
+                              f"{TESTS}/test_importer.py": "import test_base_case\n",
+                              f"{TESTS}/test_loner.py": "import unittest\n"})
+        got = affected.select(root, files=[f"{TESTS}/test_base_case.py"])
         self.assertFalse(got.complete)
-        self.assertIn("quenching/tests/test_leak_store_guard.py", got.tests)
+        self.assertIn(f"{TESTS}/test_importer.py", got.tests)
+        self.assertNotIn(f"{TESTS}/test_loner.py", got.tests)
 
     def test_a_glob_that_matches_nothing_fails_open(self):
         broken = (affected.Rule(("mystery/",), ("test_git", "test_vanished_*")),)

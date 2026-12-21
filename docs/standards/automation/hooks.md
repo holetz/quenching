@@ -189,8 +189,9 @@ It judges only where `shared.git.protectBranches` is `true`
 
 - `pre-commit` refuses a commit while `HEAD` is the integration branch, the release branch or the
   spec store branch `quenching`; a detached `HEAD` is not judged;
-- `pre-push` refuses a ref line that updates or deletes `refs/heads/<integration>` or
-  `refs/heads/<release>`; tags and every other ref pass;
+- `pre-push` refuses a ref line that updates or deletes `refs/heads/<integration>`,
+  `refs/heads/<release>` or `refs/heads/<store>` (the spec store branch `quenching`, which no
+  release exemption opens); tags and every other ref pass;
 - `QUENCHING_RELEASE=1` lets the release branch through, and no other. `cq specs release` exports it
   to its commit and tag, and the `release` skill declares it on the push of the primary;
 - `cq`'s own store writes use `commit-tree` and `push --no-verify`, so they reach no hook and need
