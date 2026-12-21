@@ -319,6 +319,14 @@ class Deploy(unittest.TestCase):
         self.assertEqual(0, self.run_deploy("--modules", "specs", "--write")[0])
         self.assertFalse((self.target / ".github/agents").exists())
 
+    def test_the_deploy_output_warns_of_the_copilot_agent_that_keeps_execute(self):
+        self.configure_projections(["github"])
+        code, payload = self.run_deploy("--modules", "specs", "--write")
+        self.assertEqual(0, code)
+        warned = [w for w in payload["warnings"] if w.startswith("copilot-unscoped-shell:")]
+        self.assertEqual(["quenching-spec-orchestrator", "quenching-spec-reviewer"],
+                         [w.split()[1].rstrip(":") for w in warned], warned)
+
     def test_an_unknown_projection_is_refused_before_anything_is_written(self):
         self.configure_projections(["copilot"])
         code, payload = self.run_deploy("--modules", "specs", "--write")
