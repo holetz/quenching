@@ -221,6 +221,73 @@ def verify_path_findings(tasks: list[dict], repo: str, where: str, spec_id: str)
     return out
 
 
+def _unittest_dotted(verify: str) -> list[tuple[str, str]]:
+    """`(base, dotted)` for each `python3 -m unittest <a>.<b>` target `verify:` names.
+
+    Only the dotted-module form is read; `unittest discover ...` and option tokens are not
+    targets. `base` is the directory a preceding `cd <dir> &&` moved to ('' for none)."""
+    out: list[tuple[str, str]] = []
+    base = ""
+    for segment in _SEGMENT_RE.split(verify):
+        try:
+            toks = shlex.split(segment)
+        except ValueError:
+            continue
+        if not toks:
+            continue
+        if toks[0] == "cd":
+            if len(toks) != 2 or posixpath.isabs(toks[1]) or _UNDECIDABLE & set(toks[1]):
+                return out
+            base = posixpath.normpath(posixpath.join(base, toks[1]))
+            continue
+        if "unittest" not in toks or "discover" in toks:
+            continue
+        i = toks.index("unittest")
+        if i == 0 or toks[i - 1] != "-m":
+            continue
+        for t in toks[i + 1:]:
+            if t.startswith("-") or _UNDECIDABLE & set(t):
+                continue
+            if re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+", t):
+                out.append((base, t))
+    return out
+
+
+def verify_unittest_dotted_findings(tasks: list[dict], repo: str, where: str,
+                                    spec_id: str) -> list[dict]:
+    """`sp-verify-unittest-dotted`: an open task's `verify:` runs `python3 -m unittest <a>.<b>`
+    where the package directory of `<a>` has no `__init__.py`.
+
+    Such a package cannot be imported by dotted name (a sibling helper like `_paths` is not on
+    `sys.path`), so the verify passes the develop and fails at execute, after `## Tasks` froze.
+    The form that works is `python3 -m unittest discover -s <tests dir> -p <file>.py`."""
+    out: list[dict] = []
+    for t in tasks:
+        if t["checked"] or not t["verify"]:
+            continue
+        bad: list[str] = []
+        for base, dotted in _unittest_dotted(t["verify"]):
+            parts = dotted.split(".")
+            # The deepest existing directory along the dotted path is the module's package.
+            for n in range(len(parts) - 1, 0, -1):
+                d = posixpath.normpath(posixpath.join(t.get("cwd") or "", base, *parts[:n]))
+                full = os.path.join(repo, d)
+                if os.path.isdir(full):
+                    if not os.path.isfile(os.path.join(full, "__init__.py")) and dotted not in bad:
+                        bad.append(dotted)
+                    break
+        if bad:
+            ident = t["id"] or t["index"]
+            out.append(_finding("sp-verify-unittest-dotted", "error",
+                                f"{where}: task {ident} has a `verify:` `python3 -m unittest "
+                                f"{bad[0]}` whose package has no `__init__.py`: the dotted form "
+                                f"cannot import it", spec=spec_id, path=where, task=ident,
+                                targets=bad,
+                                remedy="use `python3 -m unittest discover -s <tests dir> -p "
+                                       "<file>.py` from the repo root"))
+    return out
+
+
 def validate_spec(backend: SpecBackend, s: dict,
                   emitter: Emitter | None = None, sink: dict | None = None,
                   repo: str | None = None) -> list[dict]:
@@ -519,6 +586,7 @@ def validate_spec(backend: SpecBackend, s: dict,
     if repo:
         out.extend(deploy_mirror_findings(tasks, repo, where, spec_id))
         out.extend(verify_path_findings(tasks, repo, where, spec_id))
+        out.extend(verify_unittest_dotted_findings(tasks, repo, where, spec_id))
 
     # `next` opens a task only once every `after:` label is done, so a label nothing carries or
     # a loop between tasks leaves the spec waiting forever with no line named.
