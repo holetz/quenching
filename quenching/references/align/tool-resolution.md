@@ -83,7 +83,7 @@ fallback is never silent. The call maps back mechanically: `<pillar>_<class>(ver
 `cq <pillar> <verb…>` (the class drops; each `_` of the verb a word break, `-` inside a word:
 `knowledge_write(verb="project")` is `cq knowledge project`, `cq <pillar> --help` settles a
 doubt), and each other argument is the flag of the same name with `_` read as `-`
-(`rules_only=true` is `--rules-only`, a list repeats the flag).
+(`rules_only=true` is `--rules-only`, a list repeats the flag; the two batch lists in the table below are the exception).
 The hand-written specs tools name their arguments apart from the CLI:
 
 <!-- cli: fallback -->
@@ -99,6 +99,8 @@ The hand-written specs tools name their arguments apart from the CLI:
 | `specs_read(verb="list", phase=P)` (absent `P` = `plans`; `all` adds the archive), `specs_read(verb="next", spec=X)`, `specs_read(verb="next")` | `cq specs list --phase P` (absent: `plans`), `cq specs next X`, `cq specs next --front` |
 | `specs_write(verb="promote", spec=X, to=P, outcome=O)` | `cq specs promote X --to P --outcome O` |
 | `specs_write(verb="link_add", epic=E, spec=X, after=A)`, `specs_read(verb="epic_progress", epic=E)` | `cq specs link add E X --after A`, `cq specs status E` |
+| `specs_read(verb="status", specs=[a, b])` | `cq specs status --specs a,b` (one comma-separated value; repeating `--specs` keeps only the last id) |
+| `specs_write(verb="link_add", epic=E, members=[…])` | `cq specs link add E --batch` with the members' JSON list on stdin (there is no `--members`) |
 | `specs_external(verb="push")` | `cq specs push` |
 
 An id is `X` or `--spec X` (`cq specs`), a branch `<branch>` or `--branch <branch>` (`cq git specs`); both forms count once if equal, a usage error if different.
