@@ -302,11 +302,16 @@ def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: i
             waited = True
         time.sleep(_POLL)
     print(f"[slots] {len(held)} of {total} slot(s) under {root}", file=out, flush=True)
+    if not held:
+        # An empty result is never released by its caller, so its registration would stay live
+        # (and shrink every peer's share) until the process exits; drop it with the wait.
+        if gate is not None:
+            gate.release()
+        return Held([])
     held_result = Held(held, gate)
-    if held:
-        held_result.exported = str(len(held))
-        os.environ[HELD_ENV] = held_result.exported
-        atexit.register(held_result.release)
+    held_result.exported = str(len(held))
+    os.environ[HELD_ENV] = held_result.exported
+    atexit.register(held_result.release)
     return held_result
 
 
@@ -333,9 +338,11 @@ def _budget(config, want: int | None = None) -> int:
               flush=True)
         held = acquire(limit=want)
     if not len(held):
-        import pytest
-
-        raise pytest.UsageError(
+        try:
+            from pytest import UsageError as failure
+        except ImportError:  # the budget is a plugin hook, but stay clear without pytest too
+            failure = RuntimeError
+        raise failure(
             f"no test slot became free after {EXTRA_CYCLES + 1} wait cycle(s) under "
             f"{slot_root()}; raise {TIMEOUT_ENV} or retry when the other gates finish")
     config._quenching_held = held
