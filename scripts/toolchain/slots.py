@@ -338,9 +338,11 @@ def _budget(config, want: int | None = None) -> int:
               flush=True)
         held = acquire(limit=want)
     if not len(held):
-        import pytest
-
-        raise pytest.UsageError(
+        try:
+            from pytest import UsageError as failure
+        except ImportError:  # the budget is a plugin hook, but stay clear without pytest too
+            failure = RuntimeError
+        raise failure(
             f"no test slot became free after {EXTRA_CYCLES + 1} wait cycle(s) under "
             f"{slot_root()}; raise {TIMEOUT_ENV} or retry when the other gates finish")
     config._quenching_held = held

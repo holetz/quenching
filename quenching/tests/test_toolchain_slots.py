@@ -8,6 +8,7 @@ exercises the pure decisions (platform paths, core count, share) and the pytest 
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import os
 import pathlib
@@ -197,7 +198,8 @@ class Plugin(unittest.TestCase):
             os.environ.pop(slots.HELD_ENV, None)
             with self.assertRaises(Exception) as caught:
                 slots._budget(SimpleNamespace())
-        self.assertEqual("UsageError", type(caught.exception).__name__)
+        if importlib.util.find_spec("pytest") is not None:
+            self.assertEqual("UsageError", type(caught.exception).__name__)
         self.assertEqual(slots.EXTRA_CYCLES + 1, budget.call_count)
         self.assertIn(slots.TIMEOUT_ENV, str(caught.exception))
 
