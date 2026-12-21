@@ -1102,6 +1102,31 @@ class GenericSurface(unittest.TestCase):
             self.assertNotIn("sk-no-commands", [f["code"] for f in report["findings"]])
             self.assertEqual({f["command"] for f in report["findings"]} - {"/front-verb"}, set())
 
+    def test_a_skill_folder_is_one_command_with_its_references(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp, "src")
+            skill = root / "skills" / "front-verb"
+            (skill / "references").mkdir(parents=True)
+            (root / "VERSION").write_text("1.0.0\n", encoding="utf-8")
+            (root / "assets").mkdir()
+            (root / "assets" / "modules.json").write_text("{}", encoding="utf-8")
+            (skill / "references" / "a.md").write_text("A reference.\n", encoding="utf-8")
+            (skill / "SKILL.md").write_text(
+                "---\ndescription: a skill\n---\n\nSee "
+                "[a](.agents/skills/front-verb/references/a.md).\n", encoding="utf-8")
+            reports = []
+            for target in (str(skill), str(skill / "SKILL.md")):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    cmd_lint(SimpleNamespace(path=target, json=True), str(root))
+                reports.append(json.loads(out.getvalue()))
+
+        for report in reports:
+            self.assertEqual(report["commandCount"], 1)
+            codes = [f["code"] for f in report["findings"]]
+            self.assertNotIn("sk-reference-root", codes)
+            self.assertEqual({f["command"] for f in report["findings"]} - {"/front-verb"}, set())
+
 
 if __name__ == "__main__":
     unittest.main()
