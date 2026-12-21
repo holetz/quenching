@@ -72,6 +72,18 @@ def _activity_rows(bundle_root: str, ignore_globs: tuple[str, ...]) -> list[tupl
     return rows
 
 
+def _top_rows(rows: list[tuple[str, dict]], top: int) -> list[tuple[str, dict]]:
+    """Keep the `top` widest intervals across the bundle: `0d` and unmeasured entries never rank."""
+    ranked = [(entry["days"], i, j) for i, (_, act) in enumerate(rows) if act.get("scopeMeasured")
+              for j, entry in enumerate(act["entries"]) if entry.get("days")]
+    ranked.sort(key=lambda r: (-r[0], r[1], r[2]))
+    keep: dict[int, set[int]] = {}
+    for _, i, j in ranked[:top]:
+        keep.setdefault(i, set()).add(j)
+    return [(rel, dict(act, entries=[e for j, e in enumerate(act["entries"]) if j in keep[i]]))
+            for i, (rel, act) in enumerate(rows) if i in keep]
+
+
 HOMES = ("standards", "vision", "decisions", "tutorials", "how-to", "documentation", "project",
          "concepts", "external", "catalog")
 EXEMPT_DENSITY_NAMES = {"index.md", "log.md", "CLAUDE.md", "AGENTS.md"}
@@ -165,6 +177,8 @@ def _declare_validate(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("bundle", nargs="?", default="docs")
     parser.add_argument("--root", default=".", help="repository root (default: current directory)")
     parser.add_argument("--activity", action="store_true", help="report activity instead of findings")
+    parser.add_argument("--top", type=int, default=None, metavar="N",
+                        help="with --activity: only the N widest intervals, `0d` never ranked")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
 
 
@@ -267,7 +281,12 @@ def run_cli(argv: list[str]) -> int:
     # would rebuild the verdict out of adjacency. It also exits 0 whatever it prints — there
     # is no interval that is a failure.
     if args.activity:
+        if args.top is not None and args.top < 1:
+            return refuse({"code": "knowledge-bad-top",
+                           "message": "--top takes a positive number of intervals"}, as_json)
         rows = _activity_rows(target, ignore_globs)
+        if args.top is not None:
+            rows = _top_rows(rows, args.top)
         if as_json:
             print(json.dumps([dict(activity, path=rel) for rel, activity in rows], indent=2))
         else:
