@@ -1,5 +1,6 @@
 """Under a named mount the citation lint speaks the target's form: a hidden pillar's tool citation
-with no CLI rewrite is a finding, and its CLI spelling is no `sk-cq-cli-citation`."""
+with no CLI rewrite is a finding, and in a deployed body its CLI spelling is no
+`sk-cq-cli-citation`; quenching's source stays written for the whole server under any mount."""
 import pathlib
 import sys
 import tempfile
@@ -16,9 +17,9 @@ PATH = "skills/quenching-specs/references/develop.md"
 CORE = frozenset({"specs", "git", "components"})
 
 
-def codes(body, mount):
+def codes(body, mount, source=True):
     return [f["code"] for f in mcp_citations.findings(body, {"command": "-", "path": PATH},
-                                                      source=True, mount=mount)]
+                                                      source=source, mount=mount)]
 
 
 class HiddenPillarTest(unittest.TestCase):
@@ -34,9 +35,15 @@ class HiddenPillarTest(unittest.TestCase):
         self.assertEqual(
             codes('`config_read(verb="show", bogus=1)` <!-- cli: fallback -->\n', CORE), [])
 
-    def test_the_cli_spelling_of_a_hidden_pillar_is_not_flagged_but_a_mounted_one_is(self):
-        self.assertEqual(codes("run `cq config show --effective`\n", CORE), [])
-        self.assertEqual(codes("run `cq config show --effective`\n", None), ["sk-cq-cli-citation"])
+    def test_a_deployed_body_may_spell_a_hidden_pillar_in_cli_but_not_a_mounted_one(self):
+        self.assertEqual(codes("run `cq config show --effective`\n", CORE, source=False), [])
+        self.assertEqual(codes("run `cq git state`\n", CORE, source=False),
+                         ["sk-cq-cli-citation"])
+
+    def test_the_source_cli_spelling_is_flagged_whatever_the_checkout_mount(self):
+        for mount in (CORE, None):
+            self.assertEqual(codes("run `cq config show --effective`\n", mount),
+                             ["sk-cq-cli-citation"])
         self.assertEqual(codes("run `cq git state`\n", CORE), ["sk-cq-cli-citation"])
 
     def test_mount_of_reads_the_repository_declaration(self):

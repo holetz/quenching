@@ -84,7 +84,7 @@ from quenching.specs.portal_docs import docs_payload
 from quenching.specs.portal_modules import deploy_payload, modules_payload, plan_payload
 from quenching.specs.portal_settings import settings_payload, write_payload
 from quenching.specs.parse.tasks import SPEC_REF_RE, malformed_field, malformed_lines, spec_progress
-from quenching.specs.schema import canonical_headings
+from quenching.specs.schema import canonical_headings, is_done
 
 TOKEN_HEADER = "X-Quenching-Token"
 COOKIE_NAME = "qtoken"
@@ -576,8 +576,7 @@ class Portal:
     def _column(cls, info: dict) -> str | None:
         """The board column: an abandoned archived spec is on no column."""
         if info["phase"] == "archive":
-            done = str(info["frontmatter"].get("outcome", "")).strip() == "done"
-            return "concluido" if done else None
+            return "concluido" if is_done(info["frontmatter"]) else None
         if info["stage"] == "executing" or cls._awaiting_merge(info):
             return "andamento"
         return "backlog"

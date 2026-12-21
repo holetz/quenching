@@ -135,8 +135,10 @@ class TheDays(unittest.TestCase):
         rows, counts = fc.departures(
             [done(1, "2026-11-10", approved="2026-11-08", team="core"),
              spec(2, outcome="abandoned", reviewed={"date": "2026-11-10"}),
-             spec(3, outcome="done")], {}, CFG, "commitment")
-        self.assertEqual(({"abandoned": 1, "undated": 1}, [1]),
+             spec(3, outcome="done"),
+             spec(4, merge={"strategy": "squash"}, reviewed={"date": "2026-11-12"})],
+            {}, CFG, "commitment")
+        self.assertEqual(({"abandoned": 1, "undated": 1}, [1, 4]),
                          (counts, [r["spec"] for r in rows]))
         self.assertEqual(("core", 3, "approved", "standard"),
                          (rows[0]["team"], rows[0]["cycleDays"], rows[0]["startVia"],
