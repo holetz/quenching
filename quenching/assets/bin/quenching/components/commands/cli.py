@@ -60,7 +60,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--json", action="store_true", help="machine-readable output")
         return sp
 
-    sp = sub.add_parser("lint")
+    sp = sub.add_parser(
+        "lint", help="lint the command sources in the repo (source tree, not the install)")
     sp.add_argument("path", nargs="?",
                     help="a command file, a commands/ directory, a surface root, or one skill "
                          "folder or SKILL.md (one command with its references)")
@@ -73,17 +74,18 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a JSON baseline whose totalBytes is an allowed ceiling")
     add_json(sp)
 
-    add_json(sub.add_parser("doctor"))
+    add_json(sub.add_parser(
+        "doctor", help="check the installed command surface (the deploy, not the sources)"))
     add_json(sub.add_parser("status", help="summarize the command surface"))
 
-    sp = sub.add_parser("registry")
+    sp = sub.add_parser("registry", help="maintain the commands registry doc")
     sp.add_argument("registry_cmd", choices=["reindex"])
     sp.add_argument("--registry", help="path to the registry doc "
                                        "(default: nearest "
                                        f"{'/'.join(REGISTRY_RELPATH)} upward)")
     add_json(sp)
 
-    sp = sub.add_parser("read")
+    sp = sub.add_parser("read", help="read a markdown file by section, or list its heading index")
     sp.add_argument("path", help="a markdown file")
     sp.add_argument("--sections", action="append", default=[],
                     help="a section name, or several comma-separated; "
