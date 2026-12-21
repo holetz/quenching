@@ -172,10 +172,13 @@ Read an exit 2's message before the next attempt.
 **Decomposition, by this session.** Members not yet decided, or waves that need reading file
 overlap, are decomposed here from the queue and the kept candidates (file overlap, not a token estimate),
 then the composite and the members are created with the same `specs_write(verb="create")` and `specs_write(verb="link_add")`.
-Either way, write the composite's `## Design` as a read, an append and one write,
-because `specs_write(verb="section_write")` replaces the section: `specs_read(verb="section", spec=<composite>,
-headings="Design")`, the round's dated bullets appended, the body back through
-`specs_write(verb="section_write", spec=<composite>, heading="Design", body=<body>)`. It carries the **autonomy
+An epic this session creates (the composite, the human epic) is born whole: one
+`specs_write(verb="create", name=<title>, complexity=<level>, sections=[{"heading": "Problem", …},
+{"heading": "Design", …}])`, since an empty `## Problem` fails `validate` with `sp-empty-section`.
+A reused epic's `## Design` is a read, an append and one write, because `section_write` replaces
+the section: `specs_read(verb="section", spec=<epic>, headings="Design")`, the round's dated
+bullets appended, the body back through `specs_write(verb="section_write", spec=<epic>,
+heading="Design", body=<body>)`. Either way the `## Design` carries the **autonomy
 policy** (the step 1 `shared.guidance.autopilot` verbatim, when declared; forced execution, push, PR and merge of every member after a verifier PASS, authorized by
 this invocation, with its date) and **every decision this session took as the delegated owner**,
 each a dated bullet with the evidence it rests on — the step 1 dirty-checkout answer, an abandoned
@@ -184,7 +187,7 @@ it, since a decision that lives in a brief is lost at the next relaunch; the bri
 name the composite and the bullet. Check the result with
 `specs_read(verb="epic_progress", epic=<composite>)` and `specs_read(verb="validate", by_code=true)`.
 **Done when:** the composite exists with its waves, its `## Design` carries the dated policy and
-this round's decisions, and `validate` raises no `sp-link-*` finding.
+this round's decisions, and `validate` raises no `sp-link-*` or `sp-empty-section` finding.
 
 ### 5. Orchestrate
 A reused queue epic follows the same two modes below.
@@ -226,8 +229,8 @@ a command, its output, the `path:line` — and omits style, plus a security revi
 the epic touched a grant, a hook or anything that executes. That review hunts the widening a worker
 makes by mistake; deliberate evasion of the audit is outside it. The range gets one review.
 
-Each finding the reviewer reproduced becomes a loose spec (`specs_write(verb="create")`, then its `## Problem` with
-the reproduction), queued for the next round; `NONE` creates none.
+Each finding the reviewer reproduced becomes a loose spec, its `## Problem` carrying the reproduction in the same
+`specs_write(verb="create", sections=[…])`, queued for the next round; `NONE` creates none.
 **Done when:** the review returned and each reproduced finding is a spec.
 
 ### 7. Gate and audit
