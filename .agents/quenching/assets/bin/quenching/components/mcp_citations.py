@@ -9,7 +9,8 @@ bodies `ENFORCED` names:
 * `sk-mcp-hidden-citation` — with a named `shared.mcp.mount`, a `<pillar>_<class>(` citation of a
   pillar the mount leaves out that the deploy cannot render as its CLI line (`deploy/citations.py`):
   the installed text would still send the model to a tool the session lacks. Under that mount the
-  CLI is the target's form, so `sk-cq-cli-citation` is not raised for the pillars it hides.
+  CLI is the target's form, so `sk-cq-cli-citation` is not raised for the pillars it hides — in a
+  deployed body only: quenching's source (`source=True`) stays written for the whole server.
 * `sk-mcp-unknown-tool` — a `<pillar>_<…>(` citation that is no call of the published catalog: the
   tool is one `<pillar>_<class>` (`read`, `write`, `external`) and its first argument names the verb,
   `git_read(verb="state", …)`. A bare per-verb name (`git_state(`) is refused with the form to cite.
@@ -199,6 +200,8 @@ def findings(body: str, where: dict, source: bool = False,
     if source:
         lines = [NO_TOOL.sub("", line) for line in lines]
     skip = exempt_lines(lines)
+    # The source is written for the whole server: the checkout's mount exempts only a deployed body.
+    hidden = None if source else mount
     out: list[dict] = []
     if mount is not None and not home:
         from quenching.deploy import citations
@@ -222,7 +225,7 @@ def findings(body: str, where: dict, source: bool = False,
                     # A pillar this install does not ship (a core-only target citing
                     # `cq security`) publishes no tool here, so the CLI form stands.
                     cli = None
-                if cli is None or cli not in tools or mount is not None and cli[0] not in mount:
+                if cli is None or cli not in tools or hidden is not None and cli[0] not in hidden:
                     continue
                 cited = "cq " + " ".join(cli)
                 out.append(finding(
