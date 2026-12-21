@@ -173,6 +173,24 @@ class Plugin(unittest.TestCase):
             self.assertEqual(2, slots._budget(config))
         self.assertEqual(1, budget.call_count)
 
+    def test_the_budget_waits_more_cycles_then_takes_the_slot(self):
+        got = slots.Held([slots.Slot(0, -1)])
+        with mock.patch.dict(os.environ), mock.patch.object(
+                slots, "acquire", side_effect=[slots.Held([]), got]) as budget:
+            os.environ.pop(slots.HELD_ENV, None)
+            self.assertEqual(1, slots._budget(SimpleNamespace()))
+        self.assertEqual(2, budget.call_count)
+
+    def test_the_budget_fails_clearly_instead_of_running_serially(self):
+        with mock.patch.dict(os.environ), mock.patch.object(
+                slots, "acquire", return_value=slots.Held([])) as budget:
+            os.environ.pop(slots.HELD_ENV, None)
+            with self.assertRaises(Exception) as caught:
+                slots._budget(SimpleNamespace())
+        self.assertEqual("UsageError", type(caught.exception).__name__)
+        self.assertEqual(slots.EXTRA_CYCLES + 1, budget.call_count)
+        self.assertIn(slots.TIMEOUT_ENV, str(caught.exception))
+
     @unittest.skipUnless(slots.HAS_XDIST, "xdist owns the worker count")
     def test_an_explicit_worker_count_is_clamped_and_the_worker_list_rebuilt(self):
         config = SimpleNamespace(

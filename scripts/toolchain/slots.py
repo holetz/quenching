@@ -11,8 +11,8 @@ its locks with its file descriptors, so a killed gate leaks nothing and no clean
 failure path. Each gate also registers itself, so a second gate knows how many peers are live and
 takes `cores / max(2, live)` — half the machine for one gate, because the peer that starts a second
 later must find its half free. A gate that finds no slot waits, printing the holders' pids, up to
-`QUENCHING_TEST_SLOT_TIMEOUT` seconds, then runs serially instead of failing: a budget is a
-performance decision, never a correctness one.
+`QUENCHING_TEST_SLOT_TIMEOUT` seconds, (`acquire` then returns no slot). The pytest plugin never turns that into a serial run of the whole
+suite: it waits `EXTRA_CYCLES` more cycles, then fails with a clear message.
 
 Load it with `-p scripts.toolchain.slots`; `scripts/toolchain/test.py` and the gate do. The
 `unittest` fallback path does not, and simply runs without a budget.
@@ -45,6 +45,7 @@ TIMEOUT_ENV = "QUENCHING_TEST_SLOT_TIMEOUT"
 HELD_ENV = "QUENCHING_TEST_SLOTS_HELD"
 HAS_XDIST = importlib.util.find_spec("xdist") is not None
 DEFAULT_TIMEOUT = 300.0
+EXTRA_CYCLES = 3  # further waits of the plugin before it fails instead of going serial
 _POLL = 0.2
 _STALE_SECONDS = 5.0
 
@@ -322,8 +323,23 @@ def _budget(config, want: int | None = None) -> int:
     if inherited.isdigit() and int(inherited) > 0:
         config._quenching_slots = 0
         return 0
-    config._quenching_held = acquire(limit=want)
-    return len(config._quenching_held)
+    held = acquire(limit=want)
+    # A timeout with no slot never means "run the whole suite serially": wait more cycles, then
+    # fail with a clear message.
+    for cycle in range(EXTRA_CYCLES):
+        if len(held):
+            break
+        print(f"[slots] still no slot; retry {cycle + 1} of {EXTRA_CYCLES}", file=sys.stderr,
+              flush=True)
+        held = acquire(limit=want)
+    if not len(held):
+        import pytest
+
+        raise pytest.UsageError(
+            f"no test slot became free after {EXTRA_CYCLES + 1} wait cycle(s) under "
+            f"{slot_root()}; raise {TIMEOUT_ENV} or retry when the other gates finish")
+    config._quenching_held = held
+    return len(held)
 
 
 def xdist_auto_num_workers(config) -> int:  # pragma: no cover - exercised by real runs
