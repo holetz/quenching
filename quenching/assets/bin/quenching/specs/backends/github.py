@@ -3,6 +3,7 @@
 Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -335,7 +336,22 @@ def empty_listing_refusal(action: str, pages, open_issues: int | None = None) ->
     }
 
 
-def short_listing_refusal(action: str, pages, open_issues: int | None) -> dict | None:
+def _closed_recently(issue: dict, now: float) -> bool:
+    """A closed non-PR issue whose `closed_at` lies within `GH_CACHE_TTL_S` of `now`."""
+    if issue.get("state") != "closed":
+        return False
+    stamp = issue.get("closed_at")
+    if not isinstance(stamp, str):
+        return False
+    try:
+        closed = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return False
+    return 0 <= now - closed <= GH_CACHE_TTL_S
+
+
+def short_listing_refusal(action: str, pages, open_issues: int | None,
+                          now: float | None = None) -> dict | None:
     """The exit-2 refusal for a full listing that holds FEWER open issues than the repository
     reports open — proof of truncation, where zero specs is only suspicion.
 
@@ -350,6 +366,14 @@ def short_listing_refusal(action: str, pages, open_issues: int | None) -> dict |
                if isinstance(issue, dict) and "pull_request" not in issue
                and issue.get("state") == "open")
     if seen >= open_issues:
+        return None
+    # The counter lags a close by minutes while the REST listing already shows the issue
+    # closed: issues closed within the cache window explain that much of the shortfall.
+    now = time.time() if now is None else now
+    recent = sum(1 for page in pages for issue in (page or [])
+                 if isinstance(issue, dict) and "pull_request" not in issue
+                 and _closed_recently(issue, now))
+    if seen + recent >= open_issues:
         return None
     return {
         "code": "sp-gh-short-listing", "exit": 2, "action": action, "observed": seen,
