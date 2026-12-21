@@ -19,6 +19,7 @@ import datetime as _dt
 import random
 
 from quenching.specs.iterations import _day
+from quenching.specs.schema import is_done
 
 FLOW = {"minSamples": 10, "historyDays": 90, "cycleStart": "commitment", "slePercentile": 85,
         "trials": 2000}
@@ -170,7 +171,7 @@ def departures(archived: list[dict], evs: dict[str, list[dict]], cfg: dict,
     rows, counts = [], {"abandoned": 0, "undated": 0}
     for info in archived:
         fm = info.get("frontmatter") or {}
-        if str(fm.get("outcome", "")).strip() != "done":
+        if not is_done(fm):
             counts["abandoned"] += 1
             continue
         mine = evs.get(str(info["id"]), [])
@@ -400,7 +401,7 @@ def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, d
     done_rows = []
     for info in archived:
         fm = info.get("frontmatter") or {}
-        if str(fm.get("outcome", "")).strip() != "done":
+        if not is_done(fm):
             continue
         mine = evs.get(str(info["id"]), [])
         departed, _ = departure_of(info, mine)

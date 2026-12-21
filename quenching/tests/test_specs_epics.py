@@ -179,6 +179,16 @@ class Scenarios:
         self.assertEqual("dropped", member_state(
             {**base, "frontmatter": {"merge": {"strategy": "squash"}, "outcome": "abandoned"}}))
 
+    def test_is_done_is_the_one_delivery_predicate(self):
+        from quenching.specs.schema import is_done
+        merge = {"strategy": "squash"}
+        cases = (({"outcome": " done "}, True), ({"merge": merge}, True),
+                 ({"merge": merge, "outcome": ""}, True), ({"outcome": None}, False),
+                 ({"merge": merge, "outcome": "abandoned"}, False), ({"outcome": "DONE"}, False))
+        for fm, expected in cases:
+            with self.subTest(fm=fm):
+                self.assertIs(expected, is_done(fm))
+
     def archive_with_pr(self, spec_id, state):
         b = self.backend
         info, _ = b.read_spec(spec_id)

@@ -32,7 +32,7 @@ from quenching.specs.parse.tasks import (MALFORMED_TASK_REMEDY, spec_label_tasks
                                          operational_entries, verify_pipe_masked)
 from quenching.specs.schema import (MERGE_ANCHORLESS_STRATEGIES, MERGE_NO_PR_STRATEGIES,
                                     MERGE_STRATEGIES, RECORD_NONE_RE, VERIFICATION_POLICIES,
-                                    canonical_headings, load_schema)
+                                    canonical_headings, is_done, load_schema)
 
 DESCOPED_RE = re.compile(r"—\s*descoped\s*:", re.IGNORECASE)
 
@@ -611,7 +611,7 @@ def validate_spec(backend: SpecBackend, s: dict,
                             f"{where}: ready to build, but nobody has interrogated it",
                             spec=spec_id, path=where,
                             remedy="run a refinement pass, or build as-is (never gated)"))
-    if s["phase"] == "archive" and not fm.get("outcome") and not fm.get("merge"):
+    if s["phase"] == "archive" and not fm.get("outcome") and not is_done(fm):
         out.append(_finding("sp-no-outcome", "warn",
                             f"{where}: archived with no `outcome:` — done and abandoned "
                             f"read alike", spec=spec_id, path=where,

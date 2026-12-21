@@ -610,12 +610,13 @@ class Board(PortalCase):
         self.spec("Opened", "pr: {url: https://x/pull/1, date: 2026-01-03}\n")
         self.spec("Done", "outcome: done\n", phase="archive")
         self.spec("Dropped", "outcome: abandoned\n", phase="archive")
+        self.spec("Merged", "merge: {strategy: squash, subject: s}\n", phase="archive")
         rows, _ = self.rows()
         self.assertEqual(rows["Approved"]["derivedStage"], "approved")
         self.assertEqual({t: r["column"] for t, r in rows.items()},
                          {"Alpha": "andamento", "Beta": "andamento", "Gamma": "andamento",
                           "Approved": "backlog", "Reviewed": "andamento", "Opened": "andamento",
-                          "Done": "concluido", "Dropped": None})
+                          "Done": "concluido", "Dropped": None, "Merged": "concluido"})
         self.assertEqual(rows["Alpha"]["derivedStage"], "executing")
 
     def test_needs_you_marks_a_pending_approval_and_a_pr_waiting_for_the_merge(self):
