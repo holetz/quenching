@@ -893,6 +893,63 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
                          "applies to a slot.")
 
 
+PUSH_WARNING = ("`git push` runs only when the request names it: use `/quenching-git push`, "
+                "or `/quenching-git pr-create` to open a PR.")
+BRANCH_DELETE_WARNING = ("deleting a branch is `/quenching-git cleanup`, run only when the request "
+                         "names it; never `-D`.")
+COMMIT_ALL_WARNING = ("a commit takes only what is in the index: use `/quenching-git commit`, "
+                      "not `-a`/`--all`.")
+COMMIT_VALUE_OPTIONS = ("--message", "--file", "--author", "--date", "--reuse-message",
+                        "--reedit-message", "--fixup", "--squash", "--template", "--cleanup")
+
+
+def plain_push(args: list[str]) -> bool:
+    """A push with no force-with-lease form: the call the request must have named."""
+    for arg in args:
+        if arg == "--":
+            break
+        name = arg.partition("=")[0]
+        if len(name) >= 9 and "--force-with-lease".startswith(name):
+            return False
+    return True
+
+
+def deletes_branch(args: list[str]) -> bool:
+    """`git branch -d`, `-D`, `--delete` (also grouped, as `-fd`, or abbreviated)."""
+    for arg in args:
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            if len(arg) >= 4 and "--delete".startswith(arg):
+                return True
+        elif arg.startswith("-") and set(arg[1:]) & {"d", "D"}:
+            return True
+    return False
+
+
+def commits_all(args: list[str]) -> bool:
+    """`git commit -a`, `--all`, or a short cluster holding `a` before a value letter."""
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg == "--":
+            break
+        elif arg.startswith("--"):
+            name = arg.partition("=")[0]
+            if len(name) >= 4 and "--all".startswith(name):
+                return True
+            skip = arg in COMMIT_VALUE_OPTIONS
+        elif arg.startswith("-") and len(arg) > 1:
+            for index, letter in enumerate(arg[1:], 1):
+                if letter == "a":
+                    return True
+                if letter in "mFCctSu":
+                    skip = letter in "mFCct" and index == len(arg) - 1
+                    break
+    return False
+
+
 def judge_git(call, found: dict) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
@@ -906,6 +963,12 @@ def judge_git(call, found: dict) -> None:
                              "every ref, which `git push --mirror` is denied for: add the remote "
                              "without `--mirror` (or `--mirror=fetch`) and push with "
                              "`--force-with-lease`.")
+    if subcommand == "push" and not forces_push(args) and plain_push(args):
+        found["warn"].append(PUSH_WARNING)
+    if subcommand == "branch" and deletes_branch(args):
+        found["warn"].append(BRANCH_DELETE_WARNING)
+    if subcommand == "commit" and commits_all(args):
+        found["warn"].append(COMMIT_ALL_WARNING)
     name = new_branch(subcommand, args)
     if name and "$" not in name:
         pattern = git_settings(directory).get("branchPattern")

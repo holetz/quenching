@@ -300,6 +300,58 @@ function leaves(rel: string): boolean {
   return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)
 }
 
+const PUSH_WARNING = "`git push` runs only when the request names it: use `/quenching-git push`, or `/quenching-git pr-create` to open a PR."
+const BRANCH_DELETE_WARNING = "deleting a branch is `/quenching-git cleanup`, run only when the request names it; never `-D`."
+const COMMIT_ALL_WARNING = "a commit takes only what is in the index: use `/quenching-git commit`, not `-a`/`--all`."
+const COMMIT_VALUE_OPTIONS = ["--message", "--file", "--author", "--date", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--template", "--cleanup"]
+
+/** Um push sem forma force-with-lease: a chamada que o pedido precisava ter nomeado. */
+export function plainPush(args: string[]): boolean {
+  for (const arg of args) {
+    if (arg === "--") break
+    const name = arg.split("=")[0]
+    if (name.length >= 9 && "--force-with-lease".startsWith(name)) return false
+  }
+  return true
+}
+
+/** `git branch -d`, `-D`, `--delete` (também agrupado, como `-fd`, ou abreviado). */
+export function deletesBranch(args: string[]): boolean {
+  for (const arg of args) {
+    if (arg === "--") break
+    if (arg.startsWith("--")) {
+      if (arg.length >= 4 && "--delete".startsWith(arg)) return true
+    } else if (arg.startsWith("-") && /[dD]/.test(arg.slice(1))) return true
+  }
+  return false
+}
+
+/** `git commit -a`, `--all`, ou um grupo curto com `a` antes de uma letra que leva valor. */
+export function commitsAll(args: string[]): boolean {
+  let skip = false
+  for (const arg of args) {
+    if (skip) {
+      skip = false
+    } else if (arg === "--") {
+      break
+    } else if (arg.startsWith("--")) {
+      const name = arg.split("=")[0]
+      if (name.length >= 4 && "--all".startsWith(name)) return true
+      skip = COMMIT_VALUE_OPTIONS.includes(arg)
+    } else if (arg.startsWith("-") && arg.length > 1) {
+      for (let index = 1; index < arg.length; index += 1) {
+        const letter = arg[index]
+        if (letter === "a") return true
+        if ("mFCctSu".includes(letter)) {
+          skip = "mFCct".includes(letter) && index === arg.length - 1
+          break
+        }
+      }
+    }
+  }
+  return false
+}
+
 function judgeGit(env: Env, call: GitCall, found: Found): void {
   const { subcommand, args, directory } = call
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
@@ -309,6 +361,9 @@ function judgeGit(env: Env, call: GitCall, found: Found): void {
   if (mirrorsRemote(subcommand, args)) {
     found.deny.push("a push-mirrored remote makes every `git push` to it force-update every ref, which `git push --mirror` is denied for: add the remote without `--mirror` (or `--mirror=fetch`) and push with `--force-with-lease`.")
   }
+  if (subcommand === "push" && !forcesPush(args) && plainPush(args)) found.warn.push(PUSH_WARNING)
+  if (subcommand === "branch" && deletesBranch(args)) found.warn.push(BRANCH_DELETE_WARNING)
+  if (subcommand === "commit" && commitsAll(args)) found.warn.push(COMMIT_ALL_WARNING)
   const name = newBranch(subcommand, args)
   if (name && !name.includes("$")) {
     const pattern = gitSettings(env, directory).branchPattern
