@@ -274,6 +274,20 @@ class Deploy(unittest.TestCase):
             self.assertIn(rel, projected["manifest"]["files"])
         self.assertNotIn(".github/agents", "".join(plain["manifest"]["files"]))
 
+    def copilot_tools_of(self, built, name):
+        text = built["tree"][f".github/agents/quenching-{name}.agent.md"][0].decode("utf-8")
+        return next(line for line in text.splitlines() if line.startswith("tools:"))
+
+    def test_copilot_drops_execute_where_the_registered_server_covers_the_prefixes(self):
+        for mount in ("all", "core"):
+            built = deploy_tree.build_tree(
+                PLUGIN_ROOT, self.target, ["quenching-specs"], ["claude"],
+                projections=["github"], mcp={"mount": mount, "command": ["python3"]})
+            with self.subTest(mount=mount):
+                for name in ("spec-scout", "spec-verifier"):
+                    self.assertNotIn("execute", self.copilot_tools_of(built, name))
+                self.assertIn("execute", self.copilot_tools_of(built, "spec-reviewer"))
+
     def configure_projections(self, value):
         self.write(".agents/quenching.json",
                    json.dumps({"shared": {"projections": value}}, indent=2) + "\n")

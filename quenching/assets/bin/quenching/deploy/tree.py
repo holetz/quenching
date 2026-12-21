@@ -554,6 +554,10 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     # A named mount publishes fewer tools: the grants it writes never name a tool the server does
     # not publish, so `.claude/agents` and `.opencode/agents` do not declare phantom tools.
     from quenching.mcp import catalog as mcp_catalog
+    # The Copilot `execute` is all or nothing, so its criterion is independent of the mount: with
+    # the server registered and no CLI fallback, `narrowed` keeps the shell grant only for the
+    # verbs (or hidden pillars) the published tools do not cover.
+    copilot_narrow = bool(mcp) and not mcp.get("cliFallback")
     mount = (None if not mcp or mcp["mount"] == "all"
              else frozenset(mcp_catalog.mount_pillars(mcp["mount"])))
     missing = [package for package in packages
@@ -781,10 +785,10 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         # The GitHub Copilot harness reads the native format, not the Claude one; a repository
         # declares the projection, so a target without Copilot pays no second register.
         for name, path in _agents(source).items():
+            raw = path.read_text(encoding="utf-8")
+            document = translate.copilot_agent_document(raw, name, copilot_narrow, mount)
             _add(tree, f"{GITHUB_AGENTS}/{translate.agent_name(name)}.agent.md",
-                 translate.copilot_agent_document(path.read_text(encoding="utf-8"), name,
-                                                  narrow, mount).encode(),
-                 0o644)
+                 document.encode(), 0o644)
         # The cloud agent's environment: the client's setup workflow, generated from what the
         # target already declares, never from a client branch in the deploy.
         _add(tree, translate.COPILOT_SETUP,
