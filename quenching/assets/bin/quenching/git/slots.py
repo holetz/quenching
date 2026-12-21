@@ -368,6 +368,10 @@ def _merged_holder(cwd: str, slot: dict, base_sha: str | None) -> bool:
     return _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0
 
 
+BOOTSTRAP_WARNING = ("the reused slot lost `.quenching/bootstrap/*` and nothing regenerates it: "
+                     "run `cq deploy --write` in the slot before anything that needs the bootstrap")
+
+
 def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
           freed: list) -> tuple[dict | None, bool, dict | None]:
     """Lock one slot for the caller: a free clean one, else a new one under the cap, else a held
@@ -619,6 +623,8 @@ def acquire(args) -> int:
                "paths": results or [],
                "linkRefusal": link_refusal, "setup": setup, "eolDrift": drift,
                "markerRefusal": marker_refusal}
+    if slot.get("bootstrap"):
+        payload["bootstrapWarning"] = BOOTSTRAP_WARNING
     if stamp:
         payload["branchRecord"] = stamp
     if (parse_reason(reason) or {}).get("session") == NONE:
@@ -631,6 +637,8 @@ def acquire(args) -> int:
     human += [f"freed: {f['path']} (merged {f['branch']})" for f in freed]
     human += [f"handoff moved: {h['from']} -> {h['to']}" for h in slot.get("handoff", [])]
     human += [f"bootstrap cleared: {rel}" for rel in slot.get("bootstrap", [])]
+    if slot.get("bootstrap"):
+        human.append(f"warning: {BOOTSTRAP_WARNING}")
     human += _link_lines(results or [])
     if marker_refusal:
         human.append(f"primary marker not written: {marker_refusal}")

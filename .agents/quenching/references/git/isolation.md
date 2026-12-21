@@ -124,6 +124,9 @@ after the merge — detached at the remote base and re-locked as free under `que
   generated in `.quenching/bootstrap/` (`bootstrapCleared` in the payload): a previous branch's
   copy reads as drift to `cq deploy --check`, an absent one does not, and `cq deploy --write`
   regenerates it.
+  Nothing regenerates it on its own, so the payload carries `bootstrapWarning` (and the human
+  output a `warning:` line) whenever files were cleared: run `cq deploy --write` in the slot before
+  anything that needs the bootstrap. No file cleared, no warning.
 - `shared.worktreeSlots.min` (default 4) is a **floor**: `/quenching-git cleanup` never offers
   the lowest-numbered free slots up to it (`slot-floor`); free slots above it are candidates.
 - A slot is released only clean: a dirty tree, or ignored content no `shared.regenerablePaths`
