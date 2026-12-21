@@ -23,6 +23,7 @@ from quenching.specs.parse.refs import is_remote, local_key, member_key, split_r
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import SPEC_REF_RE, TAIL_RE, task_progress
 from quenching.specs.parse.text import HEADING_RE
+from quenching.specs.schema import is_done
 
 # The 100-sub-issue ceiling a GitHub parent card carries (to be confirmed); `validate` warns.
 MAX_ITEMS = 100
@@ -126,11 +127,7 @@ def member_state(member: dict | None, pr_state: str | None = None,
     if member is None:
         return "missing"
     if member["phase"] == "archive":
-        fm = member["frontmatter"]
-        outcome = str(fm.get("outcome", "")).strip()
-        # A PR closed by the provider archives the spec with a `merge` record and no outcome:
-        # that is a delivery, not a drop. An explicit `abandoned` stays dropped.
-        if outcome != "done" and not (not outcome and fm.get("merge")):
+        if not is_done(member["frontmatter"]):
             return "dropped"
         if unreadable_record(member, "pr") is not None:
             return "unverified"
