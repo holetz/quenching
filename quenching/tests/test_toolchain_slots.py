@@ -152,6 +152,16 @@ class Acquisition(unittest.TestCase):
         self.assertEqual(1, len(rest))
         self.assertLess(elapsed, 2, "a partial acquisition waited with a slot in hand")
 
+    def test_empty_retries_leave_no_orphan_gate_registrations(self):
+        peer = slots.acquire(root=self.root, total=2, limit=2, timeout=1)
+        self.addCleanup(peer.release)
+        before = slots.live_gates(self.root)
+        for _ in range(3):
+            empty = slots.acquire(root=self.root, total=2, limit=1, timeout=0.1,
+                                  stream=io.StringIO())
+            self.assertEqual(0, len(empty))
+        self.assertEqual(before, slots.live_gates(self.root))
+
     def test_releasing_the_last_hold_clears_the_exported_count(self):
         held = slots.acquire(root=self.root, total=2, limit=1, timeout=1)
         self.assertEqual("1", os.environ.get(slots.HELD_ENV))

@@ -302,11 +302,16 @@ def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: i
             waited = True
         time.sleep(_POLL)
     print(f"[slots] {len(held)} of {total} slot(s) under {root}", file=out, flush=True)
+    if not held:
+        # An empty result is never released by its caller, so its registration would stay live
+        # (and shrink every peer's share) until the process exits; drop it with the wait.
+        if gate is not None:
+            gate.release()
+        return Held([])
     held_result = Held(held, gate)
-    if held:
-        held_result.exported = str(len(held))
-        os.environ[HELD_ENV] = held_result.exported
-        atexit.register(held_result.release)
+    held_result.exported = str(len(held))
+    os.environ[HELD_ENV] = held_result.exported
+    atexit.register(held_result.release)
     return held_result
 
 
