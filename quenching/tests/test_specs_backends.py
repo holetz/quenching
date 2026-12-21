@@ -6,6 +6,7 @@ both the canonical observations and the provider-specific wire shape remain cove
 """
 
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -966,6 +967,24 @@ class GhEmptyListing(unittest.TestCase):
         page = [[{"number": 1, "state": "open"}]]
         exc, _forget, _write = self._load_with_reread(page, memoized=2, reread="")
         self.assertEqual(exc.err.get("code"), "sp-gh-short-listing")
+
+    def test_a_shortfall_covered_by_recently_closed_issues_does_not_refuse(self):
+        now = 1_800_000_000.0
+        stamp = datetime.datetime.fromtimestamp(now - 60, datetime.timezone.utc).isoformat()
+        pages = [[{"number": 1, "state": "open"},
+                  {"number": 2, "state": "closed", "closed_at": stamp}]]
+        self.assertIsNone(gh_mod.short_listing_refusal("listing", pages, 2, now=now))
+
+    def test_a_shortfall_not_covered_by_recent_closes_still_refuses(self):
+        now = 1_800_000_000.0
+        old = datetime.datetime.fromtimestamp(now - 3600, datetime.timezone.utc).isoformat()
+        recent = datetime.datetime.fromtimestamp(now - 60, datetime.timezone.utc).isoformat()
+        pages = [[{"number": 1, "state": "open"},
+                  {"number": 2, "state": "closed", "closed_at": old},
+                  {"number": 3, "state": "closed", "closed_at": "garbage"},
+                  {"number": 4, "state": "closed", "closed_at": recent}]]
+        self.assertEqual(gh_mod.short_listing_refusal("listing", pages, 3, now=now)["code"],
+                         "sp-gh-short-listing")
 
     def test_a_listing_holding_every_open_issue_does_not_refuse(self):
         page = json.dumps([[{"number": 1, "state": "open"}, {"number": 2, "state": "open"}]])
