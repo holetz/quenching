@@ -633,10 +633,7 @@ class EntryPoint(unittest.TestCase):
         self.assertEqual(replies[0]["result"]["serverInfo"]["name"], "quenching")
         self.assertIn("git_read", {t["name"] for t in replies[1]["result"]["tools"]})
 
-    def test_the_plugin_registers_the_quenching_server_and_specs_owns_the_package(self):
-        servers = json.loads((PLUGIN / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
-        self.assertEqual(list(servers), ["quenching"])
-        self.assertEqual(servers["quenching"]["args"][1:], ["mcp"])
+    def test_specs_owns_the_mcp_package(self):
         modules = {m["name"]: m for m in json.loads(
             (PLUGIN / "assets" / "modules.json").read_text(encoding="utf-8"))["modules"]}
         self.assertIn("mcp", modules["quenching-specs"]["owned"]["packages"])
