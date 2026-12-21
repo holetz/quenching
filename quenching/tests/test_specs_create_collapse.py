@@ -167,6 +167,17 @@ class TheCollapsedCapture(_Workspace):
         self.assertEqual(obj["unresolvedBlocks"], [2])
         self.assertEqual(self.list_ids(), [])
 
+    def test_the_stray_refusal_names_the_heading_and_suggests_the_nearest_canonical(self):
+        code, obj = self.run_new(
+            stdin="## Problem\n\nO problema.\n\n## Proposed Approach\n\nX\n")
+        self.assertEqual(code, 2)
+        self.assertEqual(obj["stray"], ["Proposed Approach"])
+        self.assertEqual(obj["heading"], "Proposed Approach")
+        self.assertEqual(obj["suggest"], {"Proposed Approach": "Proposal"})
+        self.assertIn("`Proposed Approach` is not canonical; the closest is `Proposal`",
+                      obj["message"])
+        self.assertEqual(self.list_ids(), [])
+
     def test_a_repeated_heading_in_the_stream_refuses_and_creates_nothing(self):
         code, obj = self.run_new(
             stdin="## Problem\n\nA\n\n## Problem\n\nB\n")
