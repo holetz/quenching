@@ -455,6 +455,7 @@ class TheCeiling(SlotRepo):
         code, out = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(code, 0, out)
         self.assertEqual(out["bootstrapCleared"], [])
+        self.assertNotIn("bootstrapWarning", out)
 
     def test_a_reused_free_slot_drops_the_stale_generated_bootstrap(self):
         _code, got = self.run_verb("acquire", branch="plan/1-x")
@@ -467,6 +468,7 @@ class TheCeiling(SlotRepo):
                          [".quenching/bootstrap/bootstrap.cmd", ".quenching/bootstrap/bootstrap.py",
                           ".quenching/bootstrap/bootstrap.sh"])
         self.assertFalse(folder.exists())
+        self.assertIn("cq deploy --write", out["bootstrapWarning"])
 
     def test_only_the_generated_bootstrap_files_are_dropped(self):
         _code, got = self.run_verb("acquire", branch="plan/1-x")
