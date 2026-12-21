@@ -2,7 +2,7 @@
 type: standard
 title: The quenching MCP server
 description: A closed parser-derived tool catalog over the cq core, three tool classes, bounded reference resources and a stdio launcher packaged with the plugin layout intact
-resource: quenching/assets/bin/quenching/mcp/**, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/components/mcp_citations.py, quenching/pyproject.toml, quenching/.mcp.json
+resource: quenching/assets/bin/quenching/mcp/**, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/components/mcp_citations.py, quenching/pyproject.toml
 tags: [architecture, mcp, distribution, tooling]
 timestamp: 2026-12-16
 audience: both
