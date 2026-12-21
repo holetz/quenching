@@ -4,7 +4,7 @@
     "quenching": {
       "type": "local",
       "command": [
-        "python3",
+        "{env:QUENCHING_PYTHON}",
         ".agents/quenching/assets/bin/cq",
         "mcp",
         "--only",
