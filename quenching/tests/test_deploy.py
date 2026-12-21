@@ -1011,7 +1011,7 @@ class Deploy(unittest.TestCase):
         self.assertIn('[mcp_servers.quenching]\ncommand = "/opt/py/bin/python3"\n'
                       'args = [".agents/quenching/assets/bin/cq", "mcp"]', codex)
         opencode = json.loads((self.target / "opencode.json").read_text())
-        self.assertEqual(["{env:QUENCHING_PYTHON}", ".agents/quenching/assets/bin/cq", "mcp"],
+        self.assertEqual(["/opt/py/bin/python3", ".agents/quenching/assets/bin/cq", "mcp"],
                          opencode["mcp"]["quenching"]["command"])
         self.assertTrue(opencode["mcp"]["quenching"]["enabled"])
         for rel in (".mcp.json", "opencode.json"):

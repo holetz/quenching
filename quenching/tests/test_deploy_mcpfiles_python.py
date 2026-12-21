@@ -47,13 +47,12 @@ class TheClaudeEntry(unittest.TestCase):
 
 
 class TheOtherHarnessesKeepTheLiteralPrefix(unittest.TestCase):
-    """Codex's `config.toml` expands nothing: a variable there would break every machine that does
-    not set it. OpenCode takes `{env:QUENCHING_PYTHON}` (epic 2690), without a default."""
+    """OpenCode's `{env:VAR}` has no default and Codex's `config.toml` expands nothing: a variable
+    there would break every machine that does not set it."""
 
     def test_opencode_and_codex(self):
         opencode = json.loads(mcpfiles.merged(mcpfiles.OPENCODE, None, ARGV))
-        self.assertEqual(["{env:QUENCHING_PYTHON}", *ARGV[1:]],
-                         opencode["mcp"]["quenching"]["command"])
+        self.assertEqual(ARGV, opencode["mcp"]["quenching"]["command"])
         self.assertEqual("legacy", opencode["mcp"]["quenching"]["protocol"])
         codex = mcpfiles.merged(mcpfiles.CODEX, None, ARGV)
         self.assertIn('command = "python3"', codex)

@@ -600,15 +600,6 @@ def claude_command(argv: list[str]) -> str:
     return "${" + ENV + ":-" + argv[0] + "}" if single and "$" not in argv[0] else argv[0]
 
 
-def opencode_command(argv: list[str]) -> list[str]:
-    """The `opencode.json` `command` array: the same one-word prefix `claude_command` swaps for the
-    variable is `{env:QUENCHING_PYTHON}` here, the form OpenCode expands (it has no `:-` default)."""
-    single = len(argv) > 1 and argv[1].endswith("/assets/bin/cq")
-    if single and "$" not in argv[0]:
-        return ["{env:" + ENV + "}", *argv[1:]]
-    return list(argv)
-
-
 def expand_command(value: str, env: dict) -> str:
     """`value` with `${VAR}` and `${VAR:-default}` expanded, an unset or empty variable taking the
     default as bash's `:-` does — what a caller that starts the registered server itself needs."""
@@ -623,8 +614,7 @@ def merged(rel: str, text: str | None, argv: list[str], extras: dict | None = No
     if rel == OPENCODE:
         # `legacy` opens on `initialize`, which `cq mcp` serves: under `auto` OpenCode 2.2 probes
         # the 2026-07-28 revision first, and a late answer fails the connection outright.
-        entry = {"type": "local", "command": opencode_command(argv), "enabled": True,
-                 "protocol": "legacy"}
+        entry = {"type": "local", "command": list(argv), "enabled": True, "protocol": "legacy"}
         return _json_merge(text, "mcp", entry, schema=True, extras=extras, rel=rel,
                            defaults=("enabled",))
     return _json_merge(text, "mcpServers", {"type": "stdio", "command": claude_command(argv),
