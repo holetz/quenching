@@ -62,7 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("lint")
     sp.add_argument("path", nargs="?",
-                    help="a command file, a commands/ directory, or a surface root")
+                    help="a command file, a commands/ directory, a surface root, or one skill "
+                         "folder or SKILL.md (one command with its references)")
     add_json(sp)
 
     sp = sub.add_parser("cost", help="measure command and reference context cost")

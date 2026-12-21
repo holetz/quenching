@@ -19,7 +19,7 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.cq_calls import check_cq_calls, extract_calls
 from quenching.components.hooks import hook_ladder_findings
 from quenching.components import mcp_citations
-from quenching.components.surface import (AGENTS_DIR, COMMANDS_DIR, REFERENCES_DIR, SKILL_FILE,
+from quenching.components.surface import (AGENTS_DIR, COMMANDS_DIR, REFERENCES_DIR, SKILL_FILE, SKILLS_DIR,
                                           SURFACE_MISSING,
                                           _quoted_phrases, agent_definitions,
                                           body_after_frontmatter, discover_commands,
@@ -1240,6 +1240,12 @@ def resolve_lint_targets(path_arg: str | None, root: str) -> tuple[str, list[dic
         base = os.path.dirname(os.path.dirname(target))
         return base, [c for c in discover_skills(base)
                       if os.path.abspath(c["path"]) == target], []
+    if os.path.isdir(target) and os.path.isfile(os.path.join(target, SKILL_FILE)):
+        # One skill folder is ONE command with its references, never a commands/ tree.
+        skill = os.path.join(target, SKILL_FILE)
+        base = os.path.dirname(target)
+        return base, [c for c in discover_skills(base)
+                      if os.path.abspath(c["path"]) == os.path.abspath(skill)], []
     if os.path.isfile(target):
         base = nearest_commands_dir(target) or os.path.dirname(target)
         return base, [c for c in discover_commands(base)
@@ -1255,6 +1261,9 @@ def surface_root_of(base: str, root: str) -> str:
     surface (`skills/` and no `commands/`, as the source of quenching) is its own root too."""
     probe = os.path.abspath(base)
     if os.path.basename(probe) == COMMANDS_DIR:
+        return os.path.dirname(probe)
+    if os.path.basename(probe) == SKILLS_DIR and not os.path.isdir(os.path.join(probe, COMMANDS_DIR)):
+        # A `skills/` folder is the entry-point tree of the surface that holds it.
         return os.path.dirname(probe)
     if os.path.isdir(entry_points_dir(probe)):
         return probe
