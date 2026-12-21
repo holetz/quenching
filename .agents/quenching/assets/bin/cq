@@ -208,6 +208,20 @@ def absent_note(name: str) -> str:
     return "" if present(name) else f" (module {module_owners().get(name, '?')} is not enabled)"
 
 
+def installed_modules(root: str | None) -> list[str] | None:
+    """The modules a target's deploy manifest lists, from the file beside an installed root
+    (`<target>/.agents/quenching` -> `<target>/.agents/.quenching-deploy.json`); None when the
+    root has no manifest beside it (the source) or the manifest is unreadable or lists none."""
+    if not root:
+        return None
+    try:
+        manifest = json.loads(_read(os.path.join(os.path.dirname(root), ".quenching-deploy.json")) or "")
+    except ValueError:
+        return None
+    modules = manifest.get("modules") if isinstance(manifest, dict) else None
+    return [str(m) for m in modules] if isinstance(modules, list) and modules else None
+
+
 def run_modules(argv: list[str]) -> int:
     """`cq modules [--json]`: which principal modules this process can reach."""
     parser = CQArgumentParser(prog="cq modules", description="list the quenching modules this cq can reach")
@@ -224,6 +238,9 @@ def run_modules(argv: list[str]) -> int:
         if found and entry["root"] is None:
             entry["root"] = found  # the plugin root whose commands/ a conductor reads
     for entry in modules.values():
+        installed = installed_modules(entry["root"])
+        if installed is not None and entry["name"] not in installed:
+            entry["enabled"] = False  # a mirrored package is not an installed module
         if not entry["enabled"]:
             entry["root"] = None
     rows = list(modules.values())
