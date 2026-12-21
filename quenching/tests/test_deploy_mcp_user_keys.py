@@ -45,7 +45,7 @@ class TheJsonEntries(unittest.TestCase):
                               {"type": "local", "command": ["old"], "enabled": False,
                                "environment": {"K": "v"}, "timeout": 5000})
         self.assertIs(False, entry["enabled"])
-        self.assertEqual(ARGV, entry["command"])
+        self.assertEqual(["{env:QUENCHING_PYTHON}", *ARGV[1:]], entry["command"])
         self.assertEqual("legacy", entry["protocol"])
 
     def test_opencode_enables_a_fresh_entry(self):
