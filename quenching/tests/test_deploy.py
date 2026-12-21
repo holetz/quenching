@@ -287,6 +287,21 @@ class Deploy(unittest.TestCase):
                 for name in ("spec-scout", "spec-verifier"):
                     self.assertNotIn("execute", self.copilot_tools_of(built, name))
                 self.assertIn("execute", self.copilot_tools_of(built, "spec-reviewer"))
+                warned = "\n".join(built["warnings"])
+                self.assertIn("copilot-unscoped-shell: quenching-spec-reviewer", warned)
+                self.assertNotIn("quenching-spec-scout", warned)
+
+    def test_copilot_keeps_execute_and_warns_with_the_cli_fallback_or_no_server(self):
+        for mcp in ({"mount": "all", "command": ["python3"], "cliFallback": True}, None):
+            built = deploy_tree.build_tree(
+                PLUGIN_ROOT, self.target, ["quenching-specs"], ["claude"],
+                projections=["github"], mcp=mcp)
+            with self.subTest(mcp=mcp):
+                for name in ("spec-scout", "spec-verifier"):
+                    self.assertIn("execute", self.copilot_tools_of(built, name))
+                    self.assertIn(f"copilot-unscoped-shell: quenching-{name}",
+                                  "\n".join(built["warnings"]))
+                self.assertNotIn("quenching-spec-runner", "\n".join(built["warnings"]))
 
     def configure_projections(self, value):
         self.write(".agents/quenching.json",

@@ -558,6 +558,7 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     # the server registered and no CLI fallback, `narrowed` keeps the shell grant only for the
     # verbs (or hidden pillars) the published tools do not cover.
     copilot_narrow = bool(mcp) and not mcp.get("cliFallback")
+    copilot_warnings: list[str] = []
     mount = (None if not mcp or mcp["mount"] == "all"
              else frozenset(mcp_catalog.mount_pillars(mcp["mount"])))
     missing = [package for package in packages
@@ -789,6 +790,15 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
             document = translate.copilot_agent_document(raw, name, copilot_narrow, mount)
             _add(tree, f"{GITHUB_AGENTS}/{translate.agent_name(name)}.agent.md",
                  document.encode(), 0o644)
+            fields, _ = translate.split_frontmatter(raw)
+            if "execute" in translate.copilot_tools(fields.get("tools", ""), copilot_narrow, mount):
+                prefixes = translate.copilot_unscoped_prefixes(
+                    fields.get("tools", ""), copilot_narrow, mount)
+                if prefixes:
+                    copilot_warnings.append(
+                        f"copilot-unscoped-shell: {translate.agent_name(name)} gets the whole "
+                        "`execute` in .github/agents; Copilot cannot scope "
+                        + ", ".join(f"`{prefix}`" for prefix in prefixes))
         # The cloud agent's environment: the client's setup workflow, generated from what the
         # target already declares, never from a client branch in the deploy.
         _add(tree, translate.COPILOT_SETUP,
@@ -858,4 +868,4 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
                                       "permissions": []}
     return {"tree": tree, "seeds": seeds, "manifest": document, "settings": settings,
             "mirrored": sorted(set(mirrored)), "bootstrap": bootstrap_files,
-            "sweep": sorted(set(sweep))}
+            "sweep": sorted(set(sweep)), "warnings": copilot_warnings}
