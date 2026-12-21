@@ -19,7 +19,7 @@ The payload (skeleton, molds, validator) lives at `.agents/quenching/assets/`; t
 - [knowledge-align/conformance.md](.agents/quenching/references/knowledge-align/conformance.md) §Bundle level §Structural integrity (whole-tree — CLI + `Stop` only) §Resource integrity (per-doc — every mode) — the exact checks the validator applies.
 - [knowledge-align/cycle.md](.agents/quenching/references/knowledge-align/cycle.md) §The stage pipeline §Finding → owning-command routing table — the stage pipeline, the parallel-prep flow, and the finding → owning-command routing table.
 
-The executable checker is the target-local `.agents/quenching/bin/cq` (`knowledge_read(verb="validate")` → exit 0 = conforms), the one
+The executable checker is the target-local `.agents/quenching/bin/cq` (`.agents/quenching/bin/cq knowledge validate` → exit 0 = conforms), the one
 form every body writes —
 [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
 §Resolving the tool.
@@ -76,7 +76,7 @@ write stays gated by the workflow below.
 Resolve the bundle at its fixed root `/docs/`, then read all three signals and nothing
 else:
 ```text
-knowledge_read(verb="validate")   # structure: exit 0 = conformant
+.agents/quenching/bin/cq knowledge validate   # structure: exit 0 = conformant
 components_read(verb="session_memory")   # out-of-band store 1: any undrained memory? exit 2 `se-no-memory` = none
 ```
 plus one `Read` of each harness file that exists (`AGENTS.md`, and a legacy root `CLAUDE.md` that
@@ -185,8 +185,8 @@ plan was rejected and nothing was written.
   a freshly folded cluster, and a catalog schema dir all get a front door). Each listing links
   its real children (no `dir-no-index`, no `index-broken-link`, no `index-orphan` left behind);
   strip stray frontmatter; for `standards/index.md` rebuild only the
-  `<!-- BEGIN/END GENERATED -->` zone with `knowledge_write(verb="listing", write=true)`, then confirm it with
-  `knowledge_write(verb="listing", check=true)`.
+  `<!-- BEGIN/END GENERATED -->` zone with `.agents/quenching/bin/cq knowledge listing --write`, then confirm it with
+  `.agents/quenching/bin/cq knowledge listing --check`.
 - **Write** `okf_version: "0.2"` into the root `/docs/index.md` frontmatter.
 - A `log.md` is neither created nor touched.
 
@@ -263,8 +263,8 @@ in the same run. A sub-agent returns `needs-human:` carrying the areas and the q
 **Done when:** the offer was made once and answered, or `vision/` already held an area.
 
 ### 8. Verify, then decide: loop or stop
-Re-run the applicable convergence checks in this order: `knowledge_read(verb="validate")`,
-`knowledge_write(verb="project", check=true)`. The projection check is skipped only when the
+Re-run the applicable convergence checks in this order: `.agents/quenching/bin/cq knowledge validate`,
+`.agents/quenching/bin/cq knowledge project --check`. The projection check is skipped only when the
 glossary projection is absent. When the
 glossary is mandatory, pass an explicitly evidenced renderable term with `--glossary-term` (for
 example `SCD2`), never the first lexical glossary entry. This sequence is the convergence gate:

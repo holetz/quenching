@@ -7,7 +7,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, Bash(python3:*), As
 **Input**: `$ARGUMENTS` (one genre name or a short description of it).
 
 This command mints one stable editorial contract. It does not produce an instance of the document;
-`design_write(verb="render")` does that after fields have data.
+`.agents/quenching/bin/cq design render` does that after fields have data.
 
 ## Workflow
 
@@ -53,8 +53,7 @@ background run or hook. Wait for one OK.
 Invoke one call, with every medium in `media` and every field in `field`:
 
 ```text
-design_write(verb="genre_new", slug=<slug>, name="<name>", register="<register>",
-                 media=["<medium>", …], field=["<name>:<required|optional>:<description>", …])
+.agents/quenching/bin/cq design genre new --name <name> --register <register> --media <medium> --media … --field "<name>:<required|optional>:<description>" --field … <slug>
 ```
 
 Fill the generated genre's Composition and Guardrails sections with the accepted content without

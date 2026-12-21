@@ -7,7 +7,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Bash(git:*), Bash, Read, Grep, Glob, 
 **Input**: `$ARGUMENTS` — no flag runs **ONE round** (steps 1–8) and stops. `--until-dry` repeats
 rounds until the queue runs dry; `--until <date-time with offset>` (e.g. `2026-10-09T07:00-03:00`)
 repeats them until the deadline (and stops at a dry queue). `--max-workers <n>` sets the worker ceiling, within 1–8; without it the ceiling is `shared.autonomy.maxWorkers` (default **3**), a valid flag wins over the key, and a value outside 1–8 is ignored and named in the final report. `--max-launches <n>` sets the
-launch ceiling; without it the ceiling is `shared.autonomy.maxLaunches` from `config_read(verb="show", effective=true)`
+launch ceiling; without it the ceiling is `shared.autonomy.maxLaunches` from `.agents/quenching/bin/cq config show --effective`
 (default **40**, provisional: fixed after the human reads the measurement of the last three runs), and the flag wins over the key. `--max-tree-tokens <n>` sets an opt-in ceiling on the tokens measured per
 model across the tree, with **no default**: without it nothing is read or compared. Optionally focus areas as in `/quenching-specs improve`.
 Typed by the human: **the invocation is the human's delegation** for the whole run, and it authorizes every
@@ -88,7 +88,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
 ### 1. Health
 Resolve `cq` per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
 §Resolving the tool; branch on the exit code. Read the root harness for the gate command and the
-ephemeral area, and `shared.guidance.autopilot` from `config_read(verb="show", effective=true)` when declared: the project's focus and cautions, a criterion for
+ephemeral area, and `shared.guidance.autopilot` from `.agents/quenching/bin/cq config show --effective` when declared: the project's focus and cautions, a criterion for
 steps 2–3 within the forced-decisions invariant. Check, on `main`: `git stash list` is empty, `git worktree list` holds only this
 run's worktrees, and the gate is green. Anything red there → this round's first spec is fixing it
 (`specs_write(verb="create")`, then steps 4–5 on it alone).

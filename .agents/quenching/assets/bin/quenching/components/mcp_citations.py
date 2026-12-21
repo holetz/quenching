@@ -6,6 +6,10 @@ bodies `ENFORCED` names:
 * `sk-cq-cli-citation` — a `cq <pillar> <verb>` whose verb has a tool (a catalog row or a
   hand-written specs tool), on a line no `cli: <reason>` marker covers. A verb with no tool — an
   `EXCEPTIONS` entry of `mcp/coverage.py`, or one no row publishes — is the CLI's by right.
+* `sk-mcp-hidden-citation` — with a named `shared.mcp.mount`, a `<pillar>_<class>(` citation of a
+  pillar the mount leaves out that the deploy cannot render as its CLI line (`deploy/citations.py`):
+  the installed text would still send the model to a tool the session lacks. Under that mount the
+  CLI is the target's form, so `sk-cq-cli-citation` is not raised for the pillars it hides.
 * `sk-mcp-unknown-tool` — a `<pillar>_<…>(` citation that is no call of the published catalog: the
   tool is one `<pillar>_<class>` (`read`, `write`, `external`) and its first argument names the verb,
   `git_read(verb="state", …)`. A bare per-verb name (`git_state(`) is refused with the form to cite.
@@ -45,6 +49,18 @@ NO_TOOL = re.compile(rf"<!--\s*{_DENIES}-->|#\s*{_DENIES}$", re.IGNORECASE)
 # How many lines one call may span before its argument list is left unread.
 CALL_LINES = 40
 FENCE = re.compile(r"^\s*(```|~~~)")
+
+
+def mount_of(root: str) -> frozenset[str] | None:
+    """The pillars the repository's `shared.mcp.mount` publishes, or None (`all`, absent, unreadable)."""
+    from quenching.common.config import repository_document
+    document, _info, _refusal = repository_document(root)
+    shared = (document or {}).get("shared")
+    raw = shared.get("mcp") if isinstance(shared, dict) else None
+    value = raw.get("mount", "all") if isinstance(raw, dict) else "all"
+    if not isinstance(value, str) or value == "all" or catalog.mount_refusal(value):
+        return None
+    return frozenset(catalog.mount_pillars(value))
 
 
 def enforced(path: str) -> bool:
@@ -169,9 +185,11 @@ def exempt_lines(lines: list[str]) -> set[int]:
     return out
 
 
-def findings(body: str, where: dict, source: bool = False) -> list[dict]:
+def findings(body: str, where: dict, source: bool = False,
+             mount: frozenset[str] | None = None) -> list[dict]:
     """The citation-form findings of one body; `where["path"]` decides whether it is enforced, and
-    `source` whether it is quenching's own source, held to the stricter checks."""
+    `source` whether it is quenching's own source, held to the stricter checks. `mount` is the
+    named mount of the repository being linted (None: the whole server)."""
     path = str(where.get("path", ""))
     home = cli_home(path)
     if not enforced(path) or home and not source:
@@ -182,6 +200,18 @@ def findings(body: str, where: dict, source: bool = False) -> list[dict]:
         lines = [NO_TOOL.sub("", line) for line in lines]
     skip = exempt_lines(lines)
     out: list[dict] = []
+    if mount is not None and not home:
+        from quenching.deploy import citations
+        for number, head, why in citations.unrewritable("\n".join(lines), mount):
+            if number - 1 in skip:
+                continue
+            out.append(finding(
+                "sk-mcp-hidden-citation", "error",
+                f"`{head}(` cites a pillar the mount `{','.join(sorted(mount))}` does not publish "
+                f"and the deploy cannot render it as a CLI line: {why} (body line {number})",
+                remedy="write the call as `<pillar>_<class>(verb=\"<v>\", flag=value, …)` with arguments "
+                       "the verb's parser has, or mark the line `cli: <reason>`",
+                invocation=head, line=number, **where))
     for index, line in enumerate(lines):
         number = index + 1
         if index not in skip and not home:
@@ -192,7 +222,7 @@ def findings(body: str, where: dict, source: bool = False) -> list[dict]:
                     # A pillar this install does not ship (a core-only target citing
                     # `cq security`) publishes no tool here, so the CLI form stands.
                     cli = None
-                if cli is None or cli not in tools:
+                if cli is None or cli not in tools or mount is not None and cli[0] not in mount:
                     continue
                 cited = "cq " + " ".join(cli)
                 out.append(finding(

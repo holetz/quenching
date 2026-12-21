@@ -144,7 +144,7 @@ with this skill's deltas kept inline:
   `specs_read(verb="validate", spec=<id>)` — the ID the create reported — as the self-check per
   [specs-develop/spec-driven.md](.agents/quenching/references/specs-develop/spec-driven.md)
   §The spec document §The gates and the stage-scoped explicit-none rule
-  (`knowledge_read(verb="validate")` never covers the specs front); carry the memory source in the spec's
+  (`.agents/quenching/bin/cq knowledge validate` never covers the specs front); carry the memory source in the spec's
   own record.
   **Never stamp an OKF `type:` on it** — a spec is not a concept doc, and never invent a
   `priority`: an unranked spec is `/quenching-specs triage`'s to place.
