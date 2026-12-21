@@ -171,6 +171,14 @@ class Scenarios:
         _, got = run(read_cmd.cmd_status, b, epic=EPIC_ID, spec=None)
         self.assertEqual(["dropped"], [x["status"] for x in got["blocked"]])
 
+    def test_an_archived_member_with_a_merge_record_and_no_outcome_is_not_dropped(self):
+        from quenching.specs.parse.epics import member_state
+        base = {"phase": "archive", "tasks": "", "frontmatter": {"merge": {"strategy": "squash"}}}
+        self.assertEqual("done", member_state(base))
+        self.assertEqual("dropped", member_state({**base, "frontmatter": {}}))
+        self.assertEqual("dropped", member_state(
+            {**base, "frontmatter": {"merge": {"strategy": "squash"}, "outcome": "abandoned"}}))
+
     def archive_with_pr(self, spec_id, state):
         b = self.backend
         info, _ = b.read_spec(spec_id)
