@@ -174,6 +174,14 @@ def _headings(args: dict) -> str | None:
             raise ToolArgs("give `headings` or `heading`, not both")
         return _text(args, "heading")
     value = args.get("headings")
+    if isinstance(value, str) and value.lstrip().startswith("["):
+        # a client often sends the list serialized as a string: read it as the list
+        try:
+            decoded = json.loads(value)
+        except ValueError:
+            decoded = None
+        if isinstance(decoded, list):
+            value = decoded
     if not isinstance(value, list):
         return _text(args, "headings")
     if len(value) > MAX_SECTIONS:
