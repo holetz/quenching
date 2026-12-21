@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import os
 import pathlib
 import subprocess
 import sys
@@ -208,7 +209,8 @@ class EndToEnd(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, "-m", "scripts.toolchain.test",
              "quenching/tests/test_toolchain_layers.py", "--", "-q"],
-            cwd=REPO_ROOT, capture_output=True, text=True)
+            cwd=REPO_ROOT, capture_output=True, text=True,
+            env={**os.environ, "QUENCHING_TEST_SLOTS_HELD": "1"})  # nested: takes no slot
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("target(s) given", proc.stderr)
         self.assertIn("integration:", proc.stderr)

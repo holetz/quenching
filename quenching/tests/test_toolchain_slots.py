@@ -174,19 +174,20 @@ class Plugin(unittest.TestCase):
         self.assertEqual(1, budget.call_count)
 
     def test_the_budget_waits_more_cycles_then_takes_the_slot(self):
-        os.environ.pop(slots.HELD_ENV, None)
         got = slots.Held([slots.Slot(0, -1)])
-        with mock.patch.object(slots, "acquire", side_effect=[slots.Held([]), got]) as budget:
+        with mock.patch.dict(os.environ), mock.patch.object(
+                slots, "acquire", side_effect=[slots.Held([]), got]) as budget:
+            os.environ.pop(slots.HELD_ENV, None)
             self.assertEqual(1, slots._budget(SimpleNamespace()))
         self.assertEqual(2, budget.call_count)
 
     def test_the_budget_fails_clearly_instead_of_running_serially(self):
-        import pytest
-
-        os.environ.pop(slots.HELD_ENV, None)
-        with mock.patch.object(slots, "acquire", return_value=slots.Held([])) as budget:
-            with self.assertRaises(pytest.UsageError) as caught:
+        with mock.patch.dict(os.environ), mock.patch.object(
+                slots, "acquire", return_value=slots.Held([])) as budget:
+            os.environ.pop(slots.HELD_ENV, None)
+            with self.assertRaises(Exception) as caught:
                 slots._budget(SimpleNamespace())
+        self.assertEqual("UsageError", type(caught.exception).__name__)
         self.assertEqual(slots.EXTRA_CYCLES + 1, budget.call_count)
         self.assertIn(slots.TIMEOUT_ENV, str(caught.exception))
 
