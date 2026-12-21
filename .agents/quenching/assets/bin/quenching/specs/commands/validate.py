@@ -611,7 +611,7 @@ def validate_spec(backend: SpecBackend, s: dict,
                             f"{where}: ready to build, but nobody has interrogated it",
                             spec=spec_id, path=where,
                             remedy="run a refinement pass, or build as-is (never gated)"))
-    if s["phase"] == "archive" and not fm.get("outcome"):
+    if s["phase"] == "archive" and not fm.get("outcome") and not fm.get("merge"):
         out.append(_finding("sp-no-outcome", "warn",
                             f"{where}: archived with no `outcome:` — done and abandoned "
                             f"read alike", spec=spec_id, path=where,
