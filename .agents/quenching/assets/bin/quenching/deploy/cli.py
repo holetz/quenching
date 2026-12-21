@@ -1161,6 +1161,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         built["manifest"]["opencodeConfig"] = built["mcpMerge"]["opencode"]
     result = plan(target, built, previous, workspace=workspace_declared)
     result["warnings"] = [*result.get("warnings", []), *mcp_warnings, *dispatch_warnings,
+                          *built.get("warnings", []),
                           *_identity_hooks_warnings(target),
                           # The plugin this very deploy writes is no absence to warn about.
                           *([] if f"{deploy_tree.OPENCODE_PLUGIN}/package.json" in built["tree"]
