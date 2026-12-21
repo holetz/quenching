@@ -14,6 +14,7 @@ sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 from quenching.deploy import mcpfiles  # noqa: E402
 
 ARGV = ["python3", ".agents/quenching/assets/bin/cq", "mcp"]
+OPENCODE_ARGV = ["{env:QUENCHING_PYTHON}", *ARGV[1:]]
 PATTERNS = ["~/p/repo-slot-*", "~/p/repo.*"]
 BASH = [".agents/quenching/bin/cq *", "python3 .agents/quenching/bin/cq *"]
 EXTRAS = {"subagentDepth": mcpfiles.SUBAGENT_DEPTH, "externalDirectory": PATTERNS, "bash": BASH}
@@ -33,8 +34,16 @@ class TheOpencodeEntry(unittest.TestCase):
     `initialize` after a late answer; the entry pins `legacy`, the handshake `cq mcp` serves."""
 
     def test_the_entry_pins_the_legacy_protocol(self):
-        self.assertEqual({"type": "local", "command": ARGV, "enabled": True, "protocol": "legacy"},
-                         merge(None)["mcp"]["quenching"])
+        self.assertEqual({"type": "local", "command": OPENCODE_ARGV, "enabled": True,
+                          "protocol": "legacy"}, merge(None)["mcp"]["quenching"])
+
+    def test_the_command_names_the_interpreter_variable(self):
+        self.assertEqual("{env:QUENCHING_PYTHON}", merge(None)["mcp"]["quenching"]["command"][0])
+
+    def test_a_multiword_prefix_stays_literal(self):
+        out = mcpfiles.merged(mcpfiles.OPENCODE, None, ["py", "-3", "x/assets/bin/cq", "mcp"])
+        self.assertEqual(["py", "-3", "x/assets/bin/cq", "mcp"],
+                         json.loads(out)["mcp"]["quenching"]["command"])
 
     def test_an_entry_without_the_key_gets_it_on_the_next_merge(self):
         old = json.dumps({"mcp": {"quenching": {"type": "local", "command": ARGV,
