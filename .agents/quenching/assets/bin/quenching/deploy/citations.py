@@ -190,15 +190,22 @@ def render(group: str, body: str, launcher: str) -> tuple[str | None, str]:
 
 
 def scan(text: str, mount: frozenset[str], launcher: str = translate.CQ):
-    """Every citation of a pillar outside `mount`: `(start, end, cli line | None, why)`."""
+    """Every citation of a pillar outside `mount`: `(start, end, cli line | None, why)`. A
+    citation starting on a line a `cli: <reason>` marker covers is the author's, written to show
+    the form (the fallback mapping itself), and is neither rewritten nor listed."""
     pattern = _hidden_re(mount)
     if pattern is None:
         return
+    from quenching.components.mcp_citations import exempt_lines
+    skip = exempt_lines(text.splitlines()) if "cli:" in text else set()
     position = 0
     while True:
         match = pattern.search(text, position)
         if match is None:
             return
+        if text.count("\n", 0, match.start()) in skip:
+            position = match.end()
+            continue
         close = _close(text, match.end())
         if close is None:
             yield match.start(), match.end(), None, f"`{match.group(1)}(` never closes"
