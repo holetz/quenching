@@ -341,9 +341,9 @@ With `QUENCHING_SPECS_SYNC=1` and the `azure-boards` backend, every read is answ
 
 ### The quenching MCP server — the CLI catalog and references
 
-`cq mcp` starts the stdio `quenching` server. The Claude Code plugin registers it from its own
-`.mcp.json`; a deployed target instead gets `cq deploy`'s entry for the whole server
-(`.agents/quenching/assets/bin/cq mcp`, started by a direct interpreter, never `uv run`) merged into
+`cq mcp` starts the stdio `quenching` server. A repository registers it through the entry `cq deploy`
+writes for the whole server into the `.mcp.json` at the target's root
+(`.agents/quenching/assets/bin/cq mcp`, started by a direct interpreter, never `uv run`), merged into
 its own harness files, always (`shared.mcp` only overrides the mount — `specs` for the specs-only
 server — and the Python prefix, and the target's other entries are kept); a harness that reads
 neither manifest launches `cq mcp` itself.
