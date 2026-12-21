@@ -27,6 +27,15 @@ ASSET_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "..", "specs"))
 VERIFICATION_POLICIES = ("per-task", "per-section", "end-of-plan")
 DEFAULT_VERIFICATION = "per-section"
 OUTCOMES = ("done", "abandoned")
+
+
+def is_done(fm: dict) -> bool:
+    """Whether an archived spec delivered: `outcome: done`, or no outcome beside a `merge`
+    record (a PR the provider closed archives the spec that way). `abandoned` never is."""
+    outcome = str(fm.get("outcome") or "").strip()
+    return outcome == "done" or (not outcome and bool(fm.get("merge")))
+
+
 # The four strategies `/quenching-specs conclude` offers. Two of them create no merge commit, so the
 # record has no subject to name and carries an explicit none instead — a fact about the
 # strategy, not a gap in the record.
