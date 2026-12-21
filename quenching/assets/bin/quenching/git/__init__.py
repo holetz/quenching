@@ -340,8 +340,21 @@ def main(argv: list[str]) -> int:
         if not os.path.isdir(root):
             print(f"cq git: --root {root!r} is not a directory", file=sys.stderr)
             return REFUSAL
+        try:
+            held_cwd = os.getcwd()
+        except OSError:
+            held_cwd = None
         os.chdir(root)
+    else:
+        held_cwd = None
     try:
         return DISPATCH[args.cmd](args)
     except GitFlowRefusal as exc:
         return emit_err(getattr(args, "json", False), exc.err)
+    finally:
+        # An in-process caller keeps its cwd: `--root` moves it only for this call.
+        if held_cwd is not None:
+            try:
+                os.chdir(held_cwd)
+            except OSError:
+                pass
