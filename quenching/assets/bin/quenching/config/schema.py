@@ -406,6 +406,10 @@ _k("shared.dispatch", "object", None, "ops", "project", "cq deploy",
    ("Hook dispatcher", "The PreToolUse timeout of the hook dispatcher and the repository's own hook bodies it runs in the same process (PreToolUse, PostToolUse, SessionStart, Stop or SubagentStop), each with an optional `if` list of permission rules; edit in the file."),
    ("Despachante de hooks", "O timeout do PreToolUse do despachante de hooks e os corpos de hook do próprio repositório que ele roda no mesmo processo, cada um com uma lista `if` opcional de regras de permissão; edite no arquivo."))
 
+_k("shared.opencodeModels", "object", None, "ops", "project", "cq deploy",
+   ("OpenCode model pins", "Maps each source model band (`opus`, `sonnet`) to the host's `providerID/modelID`; cq deploy writes it as `model:` in `.opencode/agents/` so a worker does not inherit the caller's model, and warns when a band has no entry. Edit in the file."),
+   ("Pins de modelo no OpenCode", "Mapeia cada faixa de modelo da fonte (`opus`, `sonnet`) para o `providerID/modelID` do host; o cq deploy escreve como `model:` em `.opencode/agents/` para o worker não herdar o modelo do chamador, e avisa quando uma faixa não tem entrada. Edite no arquivo."))
+
 _k("shared.projections", "strings", [], "ops", "project", "cq deploy",
    ("Client projections", "The client file families cq deploy writes from the same source; `github` writes `.github/agents/`, `.github/instructions/` and `.github/workflows/copilot-setup-steps.yml`, and seeds `REVIEW.md`."),
    ("Projeções por cliente", "As famílias de arquivos por cliente que o cq deploy escreve da mesma fonte; `github` escreve `.github/agents/`, `.github/instructions/` e `.github/workflows/copilot-setup-steps.yml`, e semeia o `REVIEW.md`."))

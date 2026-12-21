@@ -917,6 +917,26 @@ class Deploy(unittest.TestCase):
         self.assertIn("Source model tier: `sonnet`.", text)
         self.assertIn("tools:\n  task: false", text)
 
+    def test_the_opencode_agents_carry_the_pinned_model_when_the_band_is_mapped(self):
+        self.write(".agents/quenching.json", json.dumps(
+            {"shared": {"opencodeModels": {"sonnet": "claude-agent/sonnet"}}}))
+        code, payload = self.run_deploy("--modules", "core", "--write")
+        self.assertEqual(0, code)
+        text = (self.target / ".opencode/agents/quenching-spec-runner.md").read_text(
+            encoding="utf-8")
+        self.assertIn('mode: subagent\nmodel: "claude-agent/sonnet"\n', text)
+        self.assertFalse([w for w in payload.get("warnings", [])
+                          if "opencode-model-unpinned" in w and "`sonnet`" in w])
+
+    def test_an_unmapped_band_leaves_no_model_and_warns(self):
+        code, payload = self.run_deploy("--modules", "core", "--write")
+        self.assertEqual(0, code)
+        text = (self.target / ".opencode/agents/quenching-spec-runner.md").read_text(
+            encoding="utf-8")
+        self.assertNotIn("\nmodel:", text)
+        self.assertTrue([w for w in payload.get("warnings", [])
+                         if w.startswith("opencode-model-unpinned")])
+
     def test_the_opencode_orchestrator_may_launch_only_the_agents_its_source_names(self):
         self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
         text = (self.target / ".opencode/agents/quenching-spec-orchestrator.md").read_text(
