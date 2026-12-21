@@ -1949,6 +1949,22 @@ class TargetLauncher(unittest.TestCase):
         self.assertTrue(rows["quenching-specs"])
         self.assertFalse(rows["quenching-design"])
 
+    def test_a_mirrored_package_is_not_an_enabled_module(self):
+        """Packages kept as `mirrors` sit in the tree, but only the manifest's modules are enabled."""
+        with tempfile.TemporaryDirectory() as tmp:
+            target = pathlib.Path(tmp) / "mirrored"
+            shutil.copytree(self.roots["all"] / ".agents", target / ".agents", symlinks=True)
+            manifest = target / ".agents/.quenching-deploy.json"
+            document = json.loads(manifest.read_text(encoding="utf-8"))
+            document["modules"] = ["quenching-specs", "quenching-knowledge"]
+            manifest.write_text(json.dumps(document), encoding="utf-8")
+            run = subprocess.run([*launcher(target / ".agents/quenching/bin/cq"), "modules", "--json"],
+                                 capture_output=True, text=True)
+        self.assertEqual(0, run.returncode, run.stderr)
+        rows = {row["name"]: row["enabled"] for row in json.loads(run.stdout)["modules"]}
+        self.assertTrue(rows["quenching-specs"] and rows["quenching-knowledge"], rows)
+        self.assertFalse(rows["quenching-design"] or rows["quenching-ops"], rows)
+
     def test_a_target_with_every_module_reaches_every_front(self):
         self.assertEqual(0, self.cq("all", "design", "--help").returncode)
         rows = json.loads(self.cq("all", "modules", "--json").stdout)["modules"]

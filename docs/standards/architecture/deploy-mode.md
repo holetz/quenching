@@ -131,7 +131,7 @@ module the selection left out and that the previous manifest did not own is buil
 like a selected module's. A stale copy is an `update` (never `ct-deploy-unowned`): `--check`
 reports it (exit 1) and `--write` refreshes it. The manifest lists those folders under `mirrors`,
 so the next run still treats them as mirrors; a folder the manifest owns without a `mirrors` entry
-is a deselected module and leaves with the write. A module the target never carried adds nothing.
+is a deselected module and leaves with the write. A module the target never carried adds nothing. `cq modules` reports `enabled` only for a module the manifest's `modules` lists, so a mirrored package in the tree never reads as an installed module.
 
 A selected module's skill is built from the source's `skills/<name>/`, or re-asserted from the copy
 the target already holds (a vendored payload carries no skill source). When neither copy provides
