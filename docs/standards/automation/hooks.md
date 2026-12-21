@@ -659,6 +659,18 @@ The full pricing doctrine lives once, in
 this standard is the repo-side projection of it. An unparseable `settings*.json` is
 `sk-hook-unparseable` — every hook wired in it is dead.
 
+## Git outside a flow warns
+
+The flows call git through the MCP server (`git_external`, a subprocess of the server), never through the model's shell. A `git push`, a `git branch -d` or a `git commit -a` that reaches `guard-shell` is therefore outside a flow by construction, and the hook needs no signal to tell. Each is **warned, never blocked** (warn by default; block by consent), through the same `warns` channel as the other `guard-shell` warnings (`systemMessage` plus `additionalContext`), so the text reaches the model at the moment of the action:
+
+| Call | Warning points to |
+| --- | --- |
+| `git push` with no force form and no `--force-with-lease` | `/quenching-git push`, or `/quenching-git pr-create` to open a PR: a push runs only when the request names it |
+| `git branch -d`, `-D`, `--delete` (grouped or abbreviated included) | `/quenching-git cleanup`, only when named; never `-D` |
+| `git commit -a`, `--all` (a short cluster holding `a` before a value letter, as `-am`) | `/quenching-git commit`: a commit takes only the index |
+
+The three texts are byte-stable (they are in the cached prefix) and identical in `guard-shell.py` and in `judgeGit` of `integrations/opencode-guard/src/judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both. A forced push stays a denial, and `cq git push` is no `git` call, so neither takes the new warning.
+
 ## OpenCode: the `quenching-guard` plugin
 
 OpenCode does not run the hooks of `.claude/settings.json`, so `integrations/opencode-guard/`
