@@ -710,8 +710,9 @@ class Migrate(unittest.TestCase):
         config = [arg for name in ("clean", "smudge", "required")
                   for arg in ("-c", f"filter.b.{name}={self.git('config', '--default', '', f'filter.b.{name}').strip()}")
                   ] if "filter.b" in self.git("config", "--list") else []
-        subprocess.run(["git", *config, "clone", "-q", str(self.repo), f"{tmp.name}/clone"], check=True,
-                       capture_output=True)
+        done = subprocess.run(["git", *config, "clone", "-q", str(self.repo), f"{tmp.name}/clone"],
+                              cwd=tmp.name, capture_output=True, text=True)
+        self.assertEqual(0, done.returncode, done.stderr)
         return pathlib.Path(tmp.name) / "clone"
 
     def test_a_filtered_file_with_a_pending_edit_still_checks_out_in_a_clone(self):
