@@ -92,7 +92,8 @@ over the installed `.agents/quenching/`, `.agents/skills/`, `.claude/` and `.ope
 model is never sent to a tool the session lacks. Mount `all` or none rewrites nothing, and the source
 in `quenching/` stays written for the whole server. A citation the deploy cannot render (an argument
 with no flag, `verb="help"`, a call that never closes) is the lint finding `sk-mcp-hidden-citation`;
-under a named mount `sk-cq-cli-citation` does not fire for the pillars it hides. A target that
+under a named mount `sk-cq-cli-citation` does not fire for the pillars it hides in the installed
+text, while the lint of the source ignores the checkout's mount. A target that
 moves from a named mount back to `all` gets the tool form again by redeploying from the source, not
 from its already rendered payload.
 
