@@ -26,7 +26,7 @@ the homes and the insert procedure in
   glossary are figures, and resource activity is a figure, never a verdict that a doc is wrong.
 - **Split the output the way the sweeps split it:** what `/quenching-align knowledge` fixes on one OK, what its later stages then drive, and what
   neither closes because it needs a human.
-- **Cheap by construction.** One `knowledge_read(verb="validate")`, one glob, and reads of the files the report names.
+- **Cheap by construction.** One `.agents/quenching/bin/cq knowledge validate`, one glob, and reads of the files the report names.
 
 ## Workflow (one read, one report)
 
@@ -43,8 +43,8 @@ never on prose.
 **Done when:** the bundle root and the checker are resolved, or their absence recorded.
 
 ### 2. Collect (read-only)
-- `knowledge_read(verb="status")` — the status payload, a superset of validate: `findings`, `findingCodes`, `ok`, `controls`, `density`. It is the only source of the controls report (§4 item 6) and of every conformance finding.
-- `knowledge_read(verb="validate", activity=true, top=5)` — the resource-activity figure, only its five widest intervals (`0d` never ranks; the whole feed is ~58 kB for a few lines), per doc and
+- `.agents/quenching/bin/cq knowledge status` — the status payload, a superset of validate: `findings`, `findingCodes`, `ok`, `controls`, `density`. It is the only source of the controls report (§4 item 6) and of every conformance finding.
+- `.agents/quenching/bin/cq knowledge validate --activity --top 5` — the resource-activity figure, only its five widest intervals (`0d` never ranks; the whole feed is ~58 kB for a few lines), per doc and
   per `resource:` entry (CLI only; per [conformance.md](.agents/quenching/references/knowledge-align/conformance.md)
   §Resource activity it emits no finding and never runs in the hook path).
 - `Glob` `/docs/**/*.md` for the density counts (the payload's `density` is not used in its place), and read `/docs/index.md`, each home's `index.md`,

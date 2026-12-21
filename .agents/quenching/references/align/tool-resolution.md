@@ -43,7 +43,7 @@ The harness adds its prefix — Claude Code calls `mcp__quenching__<tool>`, Open
 `quenching_<tool>` — and the body never writes it. `--json` is the server's and is never written.
 A call that acts on a tree other than the server's workspace — a worktree, a target repository —
 names it as `root`, which every verb takes: `git_write(verb="commit", subject="<subject>",
-root="<worktree>")`, `delivery_read(verb="status", root="<target root>")`. Several spec sections go
+root="<worktree>")`, `.agents/quenching/bin/cq --root "<target root>" delivery status`. Several spec sections go
 in ONE `specs_write(verb="section_write", spec=<id>, sections=[{"heading": …, "body": …}, …])`,
 atomic as the CLI's stream, and an `approved` the human did not decide carries its `by`:
 `specs_write(verb="record", spec=<id>, name="approved", by="session")`.
@@ -79,7 +79,7 @@ With no `quenching` server, or a verb the server does not list, the call runs `c
 **the run's report says so** — `MCP: fallback cq <pillar> <verb> — <no tool | no server>` — so a
 fallback is never silent. The call maps back mechanically: `<pillar>_<class>(verb="<verb…>", …)` is
 `cq <pillar> <verb…>` (the class drops; each `_` of the verb a word break, `-` inside a word:
-`knowledge_write(verb="project")` is `cq knowledge project`, `cq <pillar> --help` settles a
+`.agents/quenching/bin/cq knowledge project` is `cq knowledge project`, `cq <pillar> --help` settles a
 doubt), and each other argument is the flag of the same name with `_` read as `-`
 (`rules_only=true` is `--rules-only`, a list repeats the flag).
 The hand-written specs tools name their arguments apart from the CLI:
