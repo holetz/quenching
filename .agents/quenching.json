@@ -42,6 +42,10 @@
       ],
       "mount": "core"
     },
+    "opencodeModels": {
+      "opus": "claude-agent/opus",
+      "sonnet": "claude-agent/sonnet"
+    },
     "projections": [
       "github"
     ],

@@ -92,6 +92,19 @@ def _worktree_setup(target: Path) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
+def _opencode_models(target: Path) -> dict[str, str]:
+    """`shared.opencodeModels` from the repository layer: source band -> the host's
+    `providerID/modelID`. Read through `repository_document`, like the projections; a malformed
+    value is ignored here (the deploy then warns the band is unpinned)."""
+    document, _info, refusal = repository_document(str(target))
+    shared = (document or {}).get("shared") if not refusal else None
+    raw = shared.get("opencodeModels") if isinstance(shared, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {band: host.strip() for band, host in raw.items()
+            if isinstance(band, str) and isinstance(host, str) and "/" in host.strip()}
+
+
 DISPATCH_EVENTS = ("PreToolUse", "PostToolUse", "SessionStart", "Stop", "SubagentStop")
 DISPATCH_MIN_TIMEOUT = claude_settings.DEADLINE_MARGIN + 1
 DISPATCH_DEFAULT_TIMEOUT = 30  # a repository body's timeout when neither it nor the block names one
@@ -1142,7 +1155,8 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
                                        hooks_python=hooks_python, projections=projections,
                                        workspace=workspace_declared,
                                        worktree_setup=_worktree_setup(target),
-                                       dispatch=dispatch)
+                                       dispatch=dispatch,
+                                       opencode_models=_opencode_models(target))
     except (OSError, ValueError) as exc:
         return {"code": "ct-deploy-source", "message": str(exc),
                 "remedy": getattr(exc, "remedy", None)

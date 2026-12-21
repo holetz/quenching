@@ -1,6 +1,7 @@
 ---
 description: "Audits a spec's real git and spec state and returns PASS or FAIL with evidence. Use before accepting any worker result. Read-only; never edits or fixes."
 mode: subagent
+model: "claude-agent/sonnet"
 permission:
   edit: deny
   webfetch: deny
