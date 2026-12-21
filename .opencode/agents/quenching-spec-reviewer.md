@@ -1,6 +1,7 @@
 ---
 description: "Reviews an epic's accepted commits for correctness, and for security when they touch a grant, hook or executable, reporting only findings it reproduced. Use once per epic, launched by the autopilot conductor. Read-only; never edits or fixes."
 mode: subagent
+model: "claude-agent/opus"
 permission:
   edit: deny
   webfetch: deny

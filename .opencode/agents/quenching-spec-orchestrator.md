@@ -1,6 +1,7 @@
 ---
 description: "Conducts an epic or a queue of specs (never a single spec) as dependency waves, delegating each spec to a worker, accepting a result only on a spec-verifier PASS and publishing it. Use for multi-spec runs; never edits files itself."
 mode: subagent
+model: "claude-agent/opus"
 permission:
   edit: deny
   webfetch: deny

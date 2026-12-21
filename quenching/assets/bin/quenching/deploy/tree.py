@@ -547,7 +547,8 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
                projections: list[str] | None = None,
                workspace: bool = False,
                worktree_setup: str | None = None,
-               dispatch: dict | None = None) -> dict:
+               dispatch: dict | None = None,
+               opencode_models: dict[str, str] | None = None) -> dict:
     manifest = load_modules(source)
     selected = _selected_modules(manifest, modules)
     if not selected:
@@ -564,6 +565,7 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     # verbs (or hidden pillars) the published tools do not cover.
     copilot_narrow = bool(mcp) and not mcp.get("cliFallback")
     copilot_warnings: list[str] = []
+    unpinned: set[str] = set()
     mount = (None if not mcp or mcp["mount"] == "all"
              else frozenset(mcp_catalog.mount_pillars(mcp["mount"])))
     missing = [package for package in packages
@@ -771,10 +773,20 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         # OpenCode reads `.opencode/agents/`, not `.claude/agents/`; without this copy a target
         # would keep every skill and lose the operator agents.
         for name, path in _agents(source).items():
+            raw = path.read_text(encoding="utf-8")
             _add(tree, f"{OPENCODE_AGENTS}/{translate.agent_name(name)}.md",
-                 translate.opencode_agent_document(path.read_text(encoding="utf-8"), name,
-                                                   narrow, mount).encode(),
+                 translate.opencode_agent_document(raw, name, narrow, mount,
+                                                   opencode_models).encode(),
                  0o644)
+            band = translate.scalar_value(translate.split_frontmatter(raw)[0].get("model", ""))
+            if band and band != "inherit" and not translate.opencode_model(band, opencode_models):
+                unpinned.add(band)
+        if unpinned:
+            copilot_warnings.append(
+                "opencode-model-unpinned: no `shared.opencodeModels` entry for "
+                + ", ".join(f"`{band}`" for band in sorted(unpinned))
+                + "; the .opencode/agents workers inherit the caller's model (declare "
+                "{band: \"providerID/modelID\"})")
         # The plugin is the only thing that refuses in an OpenCode session (the hooks of
         # `.claude/settings.json` do not run there), so it travels with the harness. Rewritten on
         # every deploy, it keeps the version of the rest of the surface and is checked for drift.

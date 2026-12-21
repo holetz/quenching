@@ -1,6 +1,7 @@
 ---
 description: "Maps the code and standards a set of specs will touch once, as file:line pointers and standard sections, so workers do not each re-search. Read-only; returns at most ~2k tokens."
 mode: subagent
+model: "claude-agent/sonnet"
 permission:
   edit: deny
   webfetch: deny
