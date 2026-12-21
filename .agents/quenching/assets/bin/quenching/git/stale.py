@@ -533,7 +533,7 @@ def _slim_entry(e: dict) -> dict:
         if ign["regenerable"]:
             slim["regenerable"] = _top_dirs(ign["regenerable"])
         if ign["unrecognized"]:
-            slim["unrecognized"] = ign["unrecognized"]
+            slim["unrecognized"] = _top_dirs(ign["unrecognized"])
         if ign.get("workarea"):
             slim["workarea"] = ign["workarea"]
         row["ignored"] = slim
@@ -565,7 +565,7 @@ def _compact(report: dict) -> dict:
     (`candidatesCut` counts them by kind); `omitted`, `manifestMissing` and `manifestComplete` say what
     is not there, so a cut manifest is never read as complete. The candidate branch row with
     the shortest text always stays, so a repeated cleanup always advances. Worktree and slot rows,
-    `unrecognized`, `workarea` and blockers are never cut. `overBudget: true` means nothing else
+    `workarea` and blockers are never cut, and `unrecognized` is grouped like `regenerable`. `overBudget: true` means nothing else
     may fall and the payload still passes the budget; the cuts above were made and are declared, and
     the payload is reordered by `_act_first`."""
     out = dict(report)
@@ -679,12 +679,10 @@ def cmd_stale(args) -> int:
             lines.append(f"    migrate: {migrate_hint(w['path'])}")
         for classification in ("regenerable", "unrecognized"):
             paths = w["ignored"][classification]
-            if paths and classification == "regenerable":
+            if paths:
                 grouped = _top_dirs(paths)
                 tops = ", ".join(f"{t['path']} ({t['count']})" for t in grouped["top"])
-                lines.append(f"    ignored.regenerable: {grouped['count']} paths: {tops}")
-            elif paths:
-                lines.append(f"    ignored.{classification}: {', '.join(paths)}")
+                lines.append(f"    ignored.{classification}: {grouped['count']} paths: {tops}")
     held = report["heldSlots"]
     lines.append("held slots:" if held else "held slots: none")
     for r in held:

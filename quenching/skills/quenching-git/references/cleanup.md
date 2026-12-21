@@ -18,7 +18,7 @@ The `full` emission fits the MCP guard (50 000 compact characters): `dateSource`
 does not fit the informative fields go first — `omitted` lists them (`action.argv`, `heldSlots`, `worktrees`, `groups`; an omitted
 `groups` means grouping the candidates yourself from the manifest rows), then the preserved `branch` rows from the end of the
 `manifest` (`preservedCut` counts them by kind and by block reason), then the rows of `staleBranches`, `remoteBranches` and `keptBranches`, in that order (`listsCut` counts them by list), and only then the candidate `branch` and `remote-branch` rows (`candidatesCut` counts them by kind). **`manifestComplete: false` means `manifestMissing` rows are not in hand**: say how many, offer for pruning only the rows
-shown, never read the manifest as the complete list, and tell the human that pruning what is shown and running cleanup again shows the rest. Worktree and slot rows, `unrecognized` and `workarea` paths and blockers are never cut. **`overBudget: true` means nothing else may fall and the payload still passes the budget**: the cuts above were made and are declared, so it is not whole. The payload then opens with the counts and the candidate rows, so a truncated answer (`truncated: true`, JSON cut in `text`) still shows them: prune from those rows. For the rest, or if the call fails, use the CLI instead of the MCP: `cq git stale --full --json`. <!-- cli: fallback -->
+shown, never read the manifest as the complete list, and tell the human that pruning what is shown and running cleanup again shows the rest. Worktree and slot rows, `workarea` paths and blockers are never cut. **`overBudget: true` means nothing else may fall and the payload still passes the budget**: the cuts above were made and are declared, so it is not whole. The payload then opens with the counts and the candidate rows, so a truncated answer (`truncated: true`, JSON cut in `text`) still shows them: prune from those rows. For the rest, or if the call fails, use the CLI instead of the MCP: `cq git stale --full --json`. <!-- cli: fallback -->
 While a `branch` or `remote-branch` candidate exists, at least one such row is always shown (the shortest). A name cut from a list or from the `manifest` is in `cq git stale --json` on the CLI, which lists every branch uncut. <!-- cli: fallback -->
 The report contains local `staleBranches` (removable), `keptBranches` (staying, with reasons), fetched `remoteBranches` from `<remote>`, registered
 `orphanWorktrees`, assessed `worktrees`, the `manifest` and its `groups`, and unregistered `unregisteredWorktrees` siblings with their path, branch and
@@ -26,9 +26,9 @@ size. A branch is removable only when merged into both the base and the fetched 
 (`<remote>/<base>`); otherwise it is kept with `local-base-behind` (merged on the server only: the
 local base needs updating), `not-in-remote-base` or `remote-base-unresolved` (`remoteBaseState`).
 Each assessed worktree and its `manifest` entry carries
-`ignored: {regenerable, unrecognized}` (in the `full` emission, `regenerable` is a count plus its top-level directories and `unrecognized` every path; an empty class is absent). An otherwise eligible worktree with only
+`ignored: {regenerable, unrecognized}` (in the `full` emission, `regenerable` and `unrecognized` are each a count plus their top-level directories; the exact `unrecognized` paths are in `git -C <worktree> status --ignored`; an empty class is absent). An otherwise eligible worktree with only
 regenerable ignored content is `candidate` and `recommended: true`; unrecognized ignored content
-makes it `preserved`, with blocker `ignored-content-unrecognized` and the exact paths listed. A
+makes it `preserved`, with blocker `ignored-content-unrecognized` and the paths grouped. A
 worktree slot (`../<repo>-slot-<n>`) carries its `slot` number: a held slot is `locked`, and the
 lowest-numbered free slots up to `shared.worktreeSlots.min` are `preserved` with blocker
 `slot-floor` — warm on purpose. Only a free slot above the floor is a `candidate`
@@ -75,7 +75,7 @@ selection; and **D4**, the archived slots to release. Each lists numbered choice
   (recommended) is this eligible subset, else `none`. Show each worktree's exact path and both
   ignored classes, read from the entry's `ignored` in `manifest` (the only place the full report
   carries it): `ignored.regenerable`, what removal would discard, as a `count` and the top-level
-  directories holding it, and `ignored.unrecognized`, every path in full. Show preserved worktrees under "kept — not removable" with their exact
+  directories holding it, and `ignored.unrecognized`, the same grouping (read the exact paths with `git -C <worktree> status --ignored` before the human decides). Show preserved worktrees under "kept — not removable" with their exact
   paths, blockers and both classes; never offer them for pruning.
 - **D4 — archived slots:** list the `kind: slot` candidates with slot number, path, the spec its
   lock names, the tip, and the handoff files the release will move to the main checkout's

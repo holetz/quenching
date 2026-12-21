@@ -119,7 +119,7 @@ class Assessment(RepoCase):
         self.assertEqual(row["ignored"], {
             "regenerable": [os.path.join("output", ".coverage")], "unrecognized": []})
 
-    def test_full_emission_groups_the_regenerable_once_and_keeps_unrecognized_whole(self):
+    def test_full_emission_groups_the_regenerable_once_and_groups_unrecognized_too(self):
         from quenching.git.stale import cmd_stale
         self._exclude(".venv/", "*.tmp")
         path = self._worktree()
@@ -137,7 +137,8 @@ class Assessment(RepoCase):
         entry = next(e for e in emitted["manifest"] if e["kind"] == "worktree")
         self.assertEqual(entry["ignored"]["regenerable"],
                          {"count": 1, "top": [{"path": ".venv/", "count": 1}]})
-        self.assertEqual(entry["ignored"]["unrecognized"], ["notes.tmp"])
+        self.assertEqual(entry["ignored"]["unrecognized"],
+                         {"count": 1, "top": [{"path": "notes.tmp", "count": 1}]})
         self.assertIn("ignored-content-unrecognized",
                       next(w for w in emitted["worktrees"])["blockers"])
 
@@ -211,7 +212,8 @@ class Assessment(RepoCase):
             self.assertTrue(want["reasons"])
             if want["kind"] == "worktree":
                 self.assertTrue(want["ignored"]["unrecognized"])
-                self.assertEqual(e["ignored"]["unrecognized"], want["ignored"]["unrecognized"])
+                self.assertEqual(e["ignored"]["unrecognized"]["count"],
+                                 len(want["ignored"]["unrecognized"]))
                 self.assertEqual(e["ignored"]["workarea"], want["ignored"]["workarea"])
                 self.assertNotIn("action", e)
             else:
@@ -459,7 +461,7 @@ class Assessment(RepoCase):
         self.assertTrue(out["overBudget"])
         worktrees = [e for e in out["manifest"] if e["kind"] == "worktree"]
         self.assertEqual(len(worktrees), 12)
-        self.assertTrue(all(len(e["ignored"]["unrecognized"]) == 400 for e in worktrees))
+        self.assertTrue(all(e["ignored"]["unrecognized"]["count"] == 400 for e in worktrees))
         self.assertTrue(all(len(e["ignored"]["workarea"]) == 3 for e in worktrees))
         self.assertEqual(out["manifestMissing"], 4)
         self.assertFalse(out["manifestComplete"])
