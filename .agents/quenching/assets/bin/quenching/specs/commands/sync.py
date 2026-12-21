@@ -17,9 +17,9 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter
-from quenching.specs.portal import bind_refusal, is_loopback
 from quenching.specs.sync import (EventError, SyncCache, SyncedBackend, apply_event, cache_dir,
                                   reconcile_ttl)
 
