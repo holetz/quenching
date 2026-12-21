@@ -33,7 +33,7 @@ Set `TARGET_ROOT` to the target repository root, or `.` when the caller did not 
 target. Run:
 
 ```text
-ops_read(verb="doctor", root="$TARGET_ROOT")
+.agents/quenching/bin/cq --root "$TARGET_ROOT" ops doctor
 ```
 
 Read the returned configuration and inventory state. Stop on exit `2`, naming every missing key;
@@ -100,7 +100,7 @@ Apply the snippet for the declared router from
 leave an archived entry point out of the active router. Then regenerate the registry:
 
 ```text
-ops_write(verb="registry", write=true, root="$TARGET_ROOT")
+.agents/quenching/bin/cq --root "$TARGET_ROOT" ops registry --write
 ```
 
 The generator owns the marked block. Preserve authored prose around it and do not edit generated
@@ -115,8 +115,8 @@ Run the closing verifier and, when it reports a finding, fix only the new entry 
 router registration or the generated registry block:
 
 ```text
-ops_read(verb="doctor", root="$TARGET_ROOT")
-ops_write(verb="registry", check=true, root="$TARGET_ROOT")
+.agents/quenching/bin/cq --root "$TARGET_ROOT" ops doctor
+.agents/quenching/bin/cq --root "$TARGET_ROOT" ops registry --check
 ```
 
 For a write-capable entry point, exercise the preview path without `--apply` and confirm no

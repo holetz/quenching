@@ -21,7 +21,7 @@ Resolve `cq` per [align/tool-resolution.md](.agents/quenching/references/align/t
 **Done when:** the composite id or the list of spec ids is verified to exist.
 
 ### 2. Check who can run alone
-Read `config_read(verb="show", effective=true)` once and take the `shared.autonomy.runAloneUpTo`,
+Read `.agents/quenching/bin/cq config show --effective` once and take the `shared.autonomy.runAloneUpTo`,
 `shared.autonomy.merge` and `shared.autonomy.maxWorkers` lines; exit 0 without a line means the
 default (`low`, `policy`, `3`). Read each spec's metadata with `specs_read(verb="status", spec=<id>)`: `complexity` comes from
 `records.priority.complexity` and `approved` from `records.approved`. Split the set from these

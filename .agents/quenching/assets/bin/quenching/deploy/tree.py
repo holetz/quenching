@@ -19,6 +19,7 @@ from quenching.common.workspace import TASKS_PATH, snippet as workspace_snippet,
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge
 from quenching.deploy import bootstrap as deploy_bootstrap
+from quenching.deploy import citations as deploy_citations
 from quenching.deploy import mcpfiles
 from quenching.deploy import rules as deploy_rules
 from quenching.deploy import settings as claude_settings
@@ -41,6 +42,10 @@ GUARD_PAYLOAD = "assets/opencode-guard"
 GUARD_SOURCES = (GUARD_PAYLOAD, "../integrations/opencode-guard")
 GUARD_FILES = ("package.json", "README.md", "src")
 GITHUB_AGENTS = ".github/agents"
+# The installed text a model reads: where a named mount renders tool citations as CLI lines.
+CITATION_PREFIXES = (PAYLOAD + "/references/", PAYLOAD + "/agents/", PAYLOAD + "/assets/templates/",
+                     SKILLS + "/", CLAUDE_SKILLS + "/", CLAUDE_AGENTS + "/",
+                     OPENCODE_AGENTS + "/", GITHUB_AGENTS + "/")
 # What the manifest records for a file in the plugin's own source repository instead of its sha256.
 # There every generated file is a function of a tracked source, so a per-file hash only makes two
 # PRs that change the same file conflict on its manifest line (spec 520).
@@ -804,6 +809,16 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         _add(tree, translate.COPILOT_SETUP,
              translate.copilot_setup_document(_python_file(target), worktree_setup,
                                               runtime).encode("utf-8"), 0o644)
+
+    # A named mount publishes fewer tools: the text the model reads cites a hidden pillar's verb as
+    # the CLI line of the same parser, never as a tool the session lacks. `all` rewrites nothing.
+    if mount is not None:
+        for rel, (data, mode) in list(tree.items()):
+            if rel.endswith(".md") and rel.startswith(CITATION_PREFIXES):
+                text = data.decode("utf-8")
+                rendered = deploy_citations.rewrite(text, mount)
+                if rendered is not text:
+                    tree[rel] = (rendered.encode("utf-8"), mode)
 
     seeds = {
         "AGENTS.md": _agents_md(target, dirs),

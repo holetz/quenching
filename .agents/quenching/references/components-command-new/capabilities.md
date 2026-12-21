@@ -162,7 +162,7 @@ only with evidence.
    to an *operation* ("every edit under `db/migrations/` is checked") rather than a workflow.
 3. **A gated wide event** — `Stop`/`UserPromptSubmit` hooks made cheap by construction:
    dirty-gated by a marker file so a turn that touched nothing relevant costs one stat (the
-   `knowledge_read(verb="validate")` `stopScan: "dirty"` precedent), or `once: true` for a per-session check.
+   `.agents/quenching/bin/cq knowledge validate` `stopScan: "dirty"` precedent), or `once: true` for a per-session check.
 4. **An unmatched session-wide hook** — the top of the ladder, and a finding
    (`sk-hook-unmatched`) unless its body states why nothing narrower catches its cases.
 

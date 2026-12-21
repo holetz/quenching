@@ -111,12 +111,12 @@ standalone. The PR route is the low mode's answer — review relocated, never re
 
 <!-- rules -->
 Let a pass be **empty** when every applicable stage reports "nothing to do." Let a front be
-**clean** when its own verifier passes: `knowledge_read(verb="validate", bundle=<knowledge>)` exiting 0 **and**
+**clean** when its own verifier passes: `.agents/quenching/bin/cq knowledge validate <knowledge>` exiting 0 **and**
 reporting zero `dir-no-index` / `index-broken-link` / `index-orphan` for `/docs/` (these are
 WARN — exit 0 alone does not prove them clear, read the findings); `specs_read(verb="doctor")` +
 `specs_read(verb="validate")` clean, and nothing else, for `specs/`; `components_read(verb="lint")` + `components_read(verb="doctor")` exiting 0
-**and** `components_write(verb="registry_reindex")` reporting `changed: false` for `.claude/`; `ops_read(verb="doctor")`
-plus `ops_write(verb="registry", check=true)` for `ops/`; `proof_read(verb="doctor")` plus its generated README check
+**and** `components_write(verb="registry_reindex")` reporting `changed: false` for `.claude/`; `.agents/quenching/bin/cq ops doctor`
+plus `.agents/quenching/bin/cq ops registry --check` for `ops/`; `.agents/quenching/bin/cq proof doctor` plus its generated README check
 for `proof/`; and `<front>_read(verb="doctor")` for `design`, `toolchain`, `delivery` and `opensource`.
 
 - **Converged (stop, success):** a pass is **empty** *and* the front is **clean**. This is the

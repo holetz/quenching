@@ -198,8 +198,8 @@ travel inside the local commit, and a failed write leaves the commit available f
 
 **A diff that creates, moves, renames or deletes a module under `quenching/tests/fixtures/`, or
 changes the declared proof layers or cost contract, runs the proof README check first (the
-generated block lists those, not the test modules), `proof_write(verb="readme", check=true, root="<worktree>")`,
-and a stale answer runs `proof_write(verb="readme", write=true, root="<worktree>")`
+generated block lists those, not the test modules), `.agents/quenching/bin/cq --root <worktree> proof readme --check`,
+and a stale answer runs `.agents/quenching/bin/cq --root <worktree> proof readme --write`
 and stages `quenching/README.md` in this same task's commit (the README was not in the task's `files:`, so record it with one `specs_write(verb="discover")` line).**
 
 Run the shell half as **one chained call** in the worktree, gate included; commit after it

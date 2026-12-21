@@ -180,6 +180,8 @@
 
     ".agents/quenching/assets/bin/quenching/deploy/bootstrap.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/deploy/citations.py": "source",
+
     ".agents/quenching/assets/bin/quenching/deploy/cli.py": "source",
 
     ".agents/quenching/assets/bin/quenching/deploy/keep.py": "source",
