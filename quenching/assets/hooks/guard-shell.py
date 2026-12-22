@@ -4,7 +4,8 @@ Denies:
 
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
-* in the integration flow (`shared.git.integrationBranch` declared), `gh pr create --base <release>`
+* in the integration flow (`shared.git.integrationBranch` declared), `gh pr edit --base <release>`,
+  whose head the command does not say, and `gh pr create --base <release>` (or its alias `pr new`)
   and `az repos pr create --target-branch <release>` from any branch but the integration one;
   under `shared.git.promotion: selective` the head the command declares (`--head`,
   `--source-branch`), else the checked-out branch, passes when every merge base it has with
@@ -1065,14 +1066,15 @@ def selective(directory) -> bool:
     return bool(settings.get("integrationBranch")) and settings.get("promotion") == "selective"
 
 
-def judge_release_pr(base: str, directory, found: dict) -> None:
+def judge_release_pr(bases, directory, found: dict) -> None:
     """A PR into the release branch in the integration flow, under `promotion: merge`: only the
-    promote reaches it, from the integration branch."""
+    promote reaches it, from the integration branch. `bases` is what each reading of the options
+    declares; one that names the release is enough."""
     settings = git_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     branch = current_branch(directory)
-    if integration and base == release and branch and branch != integration:
+    if integration and release in bases and branch and branch != integration:
         found["deny"].append(f"a PR from `{branch}` targets `{integration}`, not `{release}`: "
                              f"only `/quenching-git promote` carries `{integration}` to "
                              f"`{release}`.")
@@ -1123,13 +1125,15 @@ OWN_COMMAND = ("is judged before the command runs, and this one may change the b
 
 
 def judge_braces(words: list[str], directory, found: dict) -> None:
-    """Under `promotion: selective`, a `pr create` with a brace expansion among its words: the
+    """Under `promotion: selective`, a `pr create` or `pr new` with a brace expansion among its words: the
     options, the base included, are not the ones the text shows."""
     if not words or not any("{" in word for word in words) or not selective(directory):
         return
     text = " ".join(words)
     if (os.path.basename(words[0]) in ("gh", "az") or words[0].startswith("{")) \
-            and re.search(r"\b(gh|az)\b", text) and re.search(r"\bpr\b.*\bcreate\b", text, re.S) \
+            and re.search(r"\b(gh|az)\b", text) \
+            and (re.search(r"\bpr\b.*\bcreate\b|\bpr[\s,{}]+new\b", text, re.S)
+                 or (gh_call(words) or [])[:2] == ["pr", "new"]) \
             and expands(_command)[1]:
         branch = current_branch(directory) or "HEAD"
         release = git_settings(directory).get("releaseBranch") or "main"
@@ -1141,9 +1145,13 @@ GH_CREATE_VALUES = ("--assignee", "--base", "--body", "--body-file", "--head", "
                     "--milestone", "--project", "--recover", "--repo", "--reviewer", "--template",
                     "--title")
 GH_CREATE_LETTERS = "aBbFHlmpRrTt"
+# The same with `--attach`, newer than some gh, and the ones only `gh pr edit` has.
+GH_VALUES = GH_CREATE_VALUES + ("--attach", "--add-assignee", "--add-label", "--add-project",
+                                "--add-reviewer", "--remove-assignee", "--remove-label",
+                                "--remove-project", "--remove-reviewer")
 
 
-def gh_option(args: list[str], long: str, short: str) -> str | None:
+def gh_option(args: list[str], long: str, short: str, values=GH_CREATE_VALUES) -> str | None:
     """The value `gh pr create` reads for an option: `--head x`, `--head=x`, `-H x`, `-Hx`, `-H=x` or
     the end of a cluster (`-dH x`); the last one wins, None without one and `""` when its value is
     missing."""
@@ -1158,7 +1166,7 @@ def gh_option(args: list[str], long: str, short: str) -> str | None:
                 continue
             name, value = "-" + found.group(1), found.group(3)
             equals = found.group(2) or value
-        elif name not in GH_CREATE_VALUES:
+        elif name not in values:
             index += 1
             continue
         if not equals:
@@ -1187,6 +1195,25 @@ def az_option(args: list[str], long: str, short: str) -> str | None:
     return head
 
 
+def gh_readings(args: list[str], whole: list[str], long: str, short: str) -> list[str | None]:
+    """What each reading of the call declares for an option: with and without its `-R`, and with
+    either table of the options that take a value."""
+    return [gh_option(words, long, short, values)
+            for words in (args, whole) for values in (GH_CREATE_VALUES, GH_VALUES)]
+
+
+def judge_retarget(bases, directory, found: dict) -> None:
+    """`gh pr edit --base <release>` in the integration flow: the command does not say which head the
+    open PR has, so it is denied from every checkout and under every `promotion`."""
+    settings = git_settings(directory)
+    integration = settings.get("integrationBranch")
+    release = settings.get("releaseBranch") or "main"
+    if integration and release in bases:
+        found["deny"].append(f"`gh pr edit --base {release}` retargets an open PR whose head the "
+                             f"command does not say: only `/quenching-git promote` carries "
+                             f"`{integration}` to `{release}`.")
+
+
 def judge_gh(args: list[str], directory, found: dict, settled: bool = True,
              words: list[str] | None = None) -> None:
     """`args` is the call without its `-R`; `words`, the call as written, where a `-R` may also be
@@ -1199,15 +1226,20 @@ def judge_gh(args: list[str], directory, found: dict, settled: bool = True,
         else:
             found["warn"].append("a raw `gh pr merge` skips `shared.ci.enforce`: merge with "
                                  "`cq git pr merge`.")
-    elif args[:2] == ["pr", "create"]:
-        base = option_value(args[2:], "--base", "-B")
-        if selective(directory):
-            whole = args if words is None else words[1:]
-            judge_selective_pr((base, gh_option(whole, "--base", "-B")),
-                               (gh_option(args[2:], "--head", "-H"), gh_option(whole, "--head", "-H")),
-                               directory, found, settled)
-        elif base is not None:
-            judge_release_pr(base, directory, found)
+        return
+    if args[:2] not in (["pr", "create"], ["pr", "new"], ["pr", "edit"]):
+        return
+    whole = args if words is None else words[1:]
+    bases = gh_readings(args[2:], whole, "--base", "-B")
+    if args[1] == "edit":
+        judge_retarget(bases, directory, found)
+        return
+    bases.append(option_value(args[2:], "--base", "-B"))
+    if selective(directory):
+        judge_selective_pr(bases, gh_readings(args[2:], whole, "--head", "-H"), directory, found,
+                           settled)
+    else:
+        judge_release_pr(bases, directory, found)
 
 
 AZ_FALSE = ("false", "f", "no", "n", "0")  # what az reads as a false boolean
@@ -1249,13 +1281,14 @@ def judge_az(args: list[str], directory, found: dict, settled: bool = True) -> N
             found["warn"].append("a raw `az repos pr update` completion skips `shared.ci.enforce`: merge "
                                  "with `cq git pr merge`.")
     else:
-        target = option_value(rest, "--target-branch", "-t")
+        targets = [value.removeprefix("refs/heads/") for value in
+                   (option_value(rest, "--target-branch", "-t"),
+                    az_option(rest, "--target-branch", "-t")) if value]
         if selective(directory):
-            targets = (target, az_option(rest, "--target-branch", "-t"))
-            judge_selective_pr([value.removeprefix("refs/heads/") for value in targets if value],
-                               (az_option(rest, "--source-branch", "-s"),), directory, found, settled)
-        elif target is not None:
-            judge_release_pr(target.removeprefix("refs/heads/"), directory, found)
+            judge_selective_pr(targets, (az_option(rest, "--source-branch", "-s"),), directory, found,
+                               settled)
+        else:
+            judge_release_pr(targets, directory, found)
 
 
 def judge(command: str, directory) -> dict:

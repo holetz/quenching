@@ -365,6 +365,63 @@ class AzurePullRequests(Repository):
         self.assertSilent("az repos pr create --target-branch main")
 
 
+class ReleasePullRequestForms(Repository):
+    """Every spelling gh and az accept for a PR into the release branch, under each `promotion`."""
+    CREATES = ("gh pr new --base main", "gh pr new -B main", "gh pr create -dB main",
+               "gh pr create -dBmain", "gh pr new -dfB=main", "gh -R o/r pr new --base=main",
+               "gh pr create --title -R --base main", "gh pr create --attach -t -dB main",
+               "az repos pr create --target main", "az repos pr create --ta=refs/heads/main")
+    EDITS = ("gh pr edit 5 --base main", "gh pr edit 5 -B main", "gh pr edit --base=main 5",
+             "gh pr edit -Bmain", "gh pr edit 5 --title -R --base main",
+             "gh pr edit 5 --attach -t --base main", "gh -R o/r pr edit 5 -B main")
+    FREE = ("gh pr new --base develop", "gh pr create -dB develop", "gh pr new --title t",
+            "gh pr edit 5 --base develop", "gh pr edit 5 --title t --body '--base main'",
+            "gh pr edit 5 --add-label --base --title main", "gh pr edit 5 --title --base=main",
+            "gh pr edit 5 --add-label {new,main}", "gh pr create --base develop --title -dBmain",
+            "gh pr view 5", "gh pr view new --json baseRefName", "gh pr list --base main",
+            "az repos pr create --target develop", "az repos pr create --title main",
+            "az repos pr update --id 5 --title main")
+
+    def promotions(self):
+        for promotion in (None, "merge", "selective"):
+            self.declare({**FLOW, **({"promotion": promotion} if promotion else {})})
+            with self.subTest(promotion=promotion):
+                yield
+
+    def test_every_form_of_a_release_pr_is_denied_from_a_work_branch(self):
+        for _ in self.promotions():
+            for command in self.CREATES + self.EDITS:
+                with self.subTest(command=command):
+                    self.assertDenied(command, "`main`")
+
+    def test_a_retarget_is_denied_from_every_checkout(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "init")
+        git(self.root, "branch", "develop")
+        for checkout in (("develop",), ("--detach",)):
+            git(self.root, "switch", "-q", *checkout)
+            for _ in self.promotions():
+                with self.subTest(checkout=checkout):
+                    self.assertDenied(self.EDITS[0], "only `/quenching-git promote`")
+
+    def test_what_does_not_reach_the_release_passes(self):
+        for _ in self.promotions():
+            for command in self.FREE:
+                with self.subTest(command=command):
+                    self.assertSilent(command)
+
+    def test_the_promote_opens_its_pr_from_the_integration_under_merge(self):
+        git(self.root, "symbolic-ref", "HEAD", "refs/heads/develop")
+        for command in self.CREATES:
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_the_trunk_flow_has_no_rule(self):
+        self.declare({"releaseBranch": "main"})
+        for command in self.CREATES + self.EDITS:
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+
 class SelectivePromotion(Repository):
     """Under `promotion: selective` a PR into the release branch passes from a head that carries
     nothing only the integration branch has; anything else, git silent included, is denied."""
@@ -385,6 +442,18 @@ class SelectivePromotion(Repository):
         git(self.root, "commit", "-q", "--allow-empty", "-m", "copy")
         self.assertSilent("gh pr create --base main --title t")
         self.assertSilent("az repos pr create --target-branch refs/heads/main --title t")
+
+    def test_a_promotion_branch_opens_its_pr_with_every_form(self):
+        git(self.root, "switch", "-q", "-c", "promo/1", "origin/main")
+        for command in ("gh pr new --base main", "gh pr create -dB main", "gh pr new -dBmain -H promo/1",
+                        "gh pr create --base main --attach a.png", "az repos pr create --target main"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        for command in ("gh pr new --base main --{title,head}=develop", "gh pr {new,--base=main}",
+                        "gh -R o/r pr new {-B,main}"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "in a command of its own")
+        self.assertDenied("gh pr new -dB main --attach -t --head develop", "a PR from `develop`")
 
     def test_a_head_carrying_integration_commits_is_denied(self):
         git(self.root, "switch", "-q", "-c", "plan/8-y", "develop")
