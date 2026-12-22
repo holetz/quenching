@@ -214,6 +214,18 @@ class Reads(StoreCase):
         self.assertEqual((data["discoveries"], data["decisions"]), (["achado solto"], ["escolhido A"]))
         self.assertEqual(data["cli"], f"cq specs show {self.beta} --json")
 
+    def test_the_spec_read_marks_a_live_reservation_and_not_an_expired_one(self):
+        with self._snapshot_with(self.alfa, "2026-12-23T00:00:00Z"):
+            self.assertEqual(self.panel.spec(self.ctx, {"id": self.alfa})["claimed"], "maria")
+        with self._snapshot_with(self.alfa, "2026-12-21T00:00:00Z"):
+            self.assertIsNone(self.panel.spec(self.ctx, {"id": self.alfa})["claimed"])
+
+    def test_the_spec_read_carries_the_tags(self):
+        text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\ntags: [infra, ux]")
+        self.backend.create_spec("plans", text)
+        delta = str(self.backend.list_specs("plans")[-1]["id"])
+        self.assertEqual(self.panel.spec(self.ctx, {"id": delta})["tags"], ["infra", "ux"])
+
     def test_an_unknown_spec_is_404_with_the_verbs_code(self):
         with self.assertRaises(pm.Refused) as caught:
             self.panel.spec(self.ctx, {"id": "999999"})
