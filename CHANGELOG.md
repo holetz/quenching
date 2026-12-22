@@ -13,28 +13,84 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
-## Unreleased
+## 10.0.0
 
-- O portal segue a referência visual do dono: moldura grafite nos dois temas, menu com ícones e grupos que recolhem, busca de telas e specs, avisos, board por etapa com contagens que filtram, Portfólio em tabela, spec com trilha de etapas e abas, e Gantt por épico. Logo, nome e cor de destaque vêm de `shared.portal.brand`, e o `cq doctor` diz por que um valor foi recusado (2744).
-- O portal não espera a rede: a consulta de PR dos membros de épico e a busca do store e das reservas vão para segundo plano, leituras repetidas saem da memória, mover um cartão grava só as specs que precisam de nível e a criação pede o assunto quando o store os declara (2753).
-- `guard-shell` e o guard do OpenCode leem mais formas de levar um PR à primária no fluxo de integração: `gh pr new`,
-  opções curtas agrupadas (`-dB main`), a opção antes do subcomando (`gh pr -B main create`) e
-  `az repos pr create --target`; `gh pr edit --base <primária>` é negado de qualquer branch. Sob `promotion: selective`, o
-  PR sem head declarada a partir da integração ou de um checkout destacado também é negado (2718).
-- `cq knowledge validate` deixa de acusar `glossary-snippet-stale` num checkout CRLF e no snippet do esqueleto que o alvo nunca gerou, e reporta `unreadable` em vez de cair quando o glossário ou o snippet não é UTF-8 (2741).
-- `cq deploy`: no repositório-fonte, o espelho órfão de uma fonte renomeada ou removida, ainda não commitado e intocado, é apagado em vez de recusado como edição; um espelho trocado por symlink passa a ser mantido no caminho de remoção, em qualquer alvo (2713).
-- `cq knowledge validate` reporta `glossary-snippet-stale` quando o snippet de abreviações ficou atrás do glossário, com o comando que o regenera; um bundle sem snippet segue passando (2714).
-- `cq git promotion-branch` (promoção seletiva): `--resume` refaz a regeneração que falhou e aceita o que foi posto em stage depois de uma recusa por hook; caminhos não ASCII são lidos corretamente; um gerado apagado na primária continua apagado (2730).
-- Promoção seletiva: os commits são copiados na ordem de develop, intercalados entre specs; `--resume` não refaz a cópia que saiu vazia e recusa (`git-promotion-state-unknown`) quando não sabe o que foi tratado (2732).
-- Promoção seletiva: a spec com revert no histórico (em develop, na primária ou trazido por back-merge) é recusada; `cq git inventory` a lista em `reverted`, com os reverts e a promoção à mão. `--resume` termina quando um commit de origem já traz um trailer de `cherry-pick -x` (2734).
-- Promoção seletiva: a spec revertida na primária é recusada também quando chegou lá por merge, e o trailer herdado de outra spec não a dá mais por promovida. A saída de texto e a recusa mostram os shas a citar na promoção à mão e distinguem a spec revertida da que trouxe o revert (`undoesSpec`). Limite conhecido, como antes: uma cópia parcial com o trailer da spec conta como inteira, sem aviso; confira à mão a spec de que só parte de um commit chegou à primária (2755).
-- A recusa de argumento desconhecido do servidor MCP sugere o nome certo (`did you mean`) quando o verbo tem um único argumento livre; a referência traz a chamada completa de `title`, `tags`, `verification` e `discover` (2710).
-- Hotfix a partir da primária: uma branch `hotfix/<id>-…` é cortada da primária, fecha sob o gate completo, recebe `released` e volta à integração por `cq git back-merge`, que também atende o promote e o release; `cq git hotfix-checks` lista os comandos de `shared.git.hotfix.preflight` que casam o diff. O PR do hotfix abre por `cq git pr create`. Sob `promotion: selective`, o `guard-shell` nega o PR para a primária com a integração como head declarada, com outro comando antes dele ou com texto que o bash reescreve (2699).
-- `/quenching-git release` conduz o release inteiro por estágios que a configuração liga: selecionar, testar (com trava de custo e janela), promover, publicar e voltar. `cq git release status` diz quais estão ligados, quais estão feitos e qual é o próximo, e qualquer sessão retoma dali. Várias specs vão numa spec de release; o merge na primária pede declaração própria. Chaves novas: `specs.release.executorRoot`, `run`, `publish` e `workItemType` (2701).
-- Janela do release por arquivo: um merge na integração só espera quando muda um arquivo que o release também muda. Os gerados (`shared.git.generated`) e os globs de `specs.release.window.ignore` ficam fora da comparação, e uma janela já aberta por diretório continua valendo até fechar. `cq git window check` dá a mesma resposta a uma política de branch ou a um passo de CI, para o provedor que completa o merge sozinho (2739).
-- Marcos de muitos para muitos: a spec aceita `milestones` (a chave `milestone` segue lida), o marco guarda dono, "pronto quando" e entrega, `cq specs milestone-set` o cria, move e entrega, o escopo inclui composição e dependências e `cq specs milestones <id>` responde o que falta; o contrato `management/v1` passa a 1.14.0, só com campos novos (2758).
-- `cq git window check` e `cq git pr merge` retêm com `release-window-unreadable` o que não dá para julgar: `shared`, `shared.git`, `integrationBranch` ou `releaseBranch` de tipo errado, `window.json` com campo de tipo errado e um diretório fora de um repositório git. No `check`, `--base` aceita também `origin/<branch>` e `refs/remotes/origin/<branch>`, uma base que o remoto não tem é retida enquanto há janela aberta, e `held` é `true` em todo exit 1 (2762).
-- **Muda o nível das specs** (2756): Story é a spec, Feature é toda spec com item de spec, em qualquer número de ondas, e Épico é só o declarado com `level: epic` (`cq specs level <id> epic`, `cq specs new --level epic`). Os agrupamentos de duas ou mais ondas passam de `spec:epic` a `spec:feature` nos cartões, sem reescrita no store: quem filtra um quadro por `spec:epic` deixa de vê-los até declarar o épico. O portal lê o nível, não `workItemType`.
+Release maior: o portal antigo sai, e o release passa a ser conduzido por estágios.
+
+**Removido** (épico 2689; 2695): `cq portal add|list|info|recent|remove|bench` e as opções
+`--sessions`, `--chat` e `--chat-budget-usd` do `serve`. `cq specs serve` continua como alias do
+portal novo, `cq portal serve`, que abre sobre o projeto atual.
+
+**Muda o nível das specs** (2756): story é a spec, feature é toda spec com item de spec, em qualquer
+número de ondas, e épico é só o declarado com `level: epic` (`cq specs level <id> epic`,
+`cq specs new --level epic`). Nada é reescrito no store, mas os agrupamentos de duas ou mais ondas
+passam de `spec:epic` a `spec:feature` nos cartões: quem filtra um quadro por `spec:epic` deixa de
+vê-los até declarar o épico. O portal lê o nível, não `workItemType`.
+
+**Release por estágios** (épico 2702): `/quenching-git release` conduz selecionar, testar, promover,
+publicar e voltar, conforme a configuração liga cada um; `cq git release status` diz o que está
+feito e qual é o próximo, e qualquer sessão retoma dali (2701). Várias specs vão numa spec de
+release, e o merge na primária pede declaração própria. A trava de custo dos testes lê a estimativa,
+o real e a cobertura (2697, 2715), e a cadência e a idade máxima de uma spec na integração são
+declaradas (2700). Release, changelog e tag usam o que GitHub e Azure DevOps oferecem (2630). Chaves
+novas: `specs.release.executorRoot`, `run`, `publish` e `workItemType`.
+
+**Janela do release** (2698, 2739, 2762): enquanto um release está em teste, um merge na integração
+só espera quando muda um arquivo que o release também muda; os gerados e os globs de
+`specs.release.window.ignore` ficam fora. `cq git window check` dá a mesma resposta a um passo de
+CI, e o que não dá para julgar é retido com `release-window-unreadable`: config ou `window.json` de
+tipo errado e, no `check`, uma base que o remoto não tem. Fora de um repositório git, só é retido
+sempre quando nenhuma branch de integração está declarada.
+
+**Promoção seletiva** (2696, 2730, 2734, 2755), sob `promotion: selective`: `cq git inventory` lista
+o que a primária ainda não tem, e `cq git promotion-branch` copia as specs escolhidas na ordem de
+develop, com retomada por `--resume`. Uma spec com revert no histórico, em qualquer das duas
+branches, é recusada, com os shas para a promoção à mão. Um trailer de `cherry-pick -x` herdado da
+mensagem da fonte não dá mais outra spec por promovida.
+
+**Hotfix** (2699, 2718): uma branch `hotfix/<id>-…` é cortada da primária, fecha sob o gate completo
+e volta à integração por `cq git back-merge`, que também atende o promote e o release. O
+`guard-shell` e o guard do OpenCode leem mais formas de levar um PR à primária.
+
+**Portal novo** (épico 2689; 2691 a 2694, 2712, 2717, 2744, 2753): Início, Tarefas, Portfólio, Gantt com
+caminho crítico, Configuração e Deploy num shell só, com as escritas do PO. As páginas não esperam a
+rede, mover um cartão grava só o que muda, e o visual segue a referência do dono, com logo e marca
+pela configuração.
+
+**Marcos** (2758): uma spec aceita vários marcos, o escopo de um marco inclui composição e
+dependências, e `cq specs milestones <id>` responde o que falta para a data. O contrato
+`management/v1` passa a 1.14.0, só com campos novos.
+
+**MCP e agentes** (2643, 2645, 2655, 2672, 2673, 2679, 2680, 2686, 2703, 2706, 2710): chamadas em
+lote no `link_add`, argumento desconhecido com sugestão do nome certo, `specs list` e `validate` só
+nas specs abertas por padrão, e os agentes do OpenCode com o modelo fixado e sem guard em duplicidade.
+
+**Gate e conhecimento** (2634, 2637, 2638, 2641, 2664, 2667, 2714, 2722, 2737, 2740, 2741): a seleção
+afetada enxerga mais leitores e não para por arquivo não rastreado, a saída do gate encolhe, e
+`cq knowledge validate` acusa o snippet do glossário atrasado sem errar em checkout CRLF.
+
+**Correções** (2642, 2653, 2654, 2659, 2670, 2674, 2683, 2713, 2719 e mais): a branch do store de
+specs protegida no `pre-push`, o espelho órfão de uma fonte renomeada apagado pelo deploy, uma spec
+arquivada com merge lida como concluída, e workers em paralelo sem rascunho compartilhado.
+
+**Limites conhecidos**, a corrigir depois desta versão:
+
+- Promoção seletiva: uma cópia parcial que carrega o trailer da spec conta como inteira, sem aviso. É o
+  caso do commit de outra spec, do hotfix que entra por squash ou por uma branch sem id, e do arquivo
+  deixado de fora por conflito. Confira à mão a spec que teve só parte de um commit levada para a
+  primária. Na promoção à mão, um sha que outro commit listado já cita vai num commit próprio, ou
+  promover a spec de novo pode duplicar código (2776).
+- Uma spec que um hotfix levou à primária sem trailer volta ao inventário depois do back-merge, e
+  promovê-la restaura o que foi apagado (2764).
+- O PR da receita de um back-merge em conflito é retido pela janela, que só fecha depois dele (2765).
+- Janela: um `integrationBranch` escrito `origin/develop`, ou que nomeia uma branch inexistente,
+  responde livre; um `window.json` ilegível só sai apagando a ref à mão (2762).
+- `cq git release status` dá por encerrado o release de uma spec reaberta ou com a publicação no
+  provedor pendente, lê como trunk uma `integrationBranch` de tipo errado e exige o remoto `origin`.
+  Sob `promotion: selective`, trata como já promovido o membro revertido na integração: confira a
+  lista `reverted` do `cq git inventory` antes de carimbar `released` (2772).
+- Rode `cq specs push` antes de usar um cq 9.x no mesmo clone: ele apaga um `milestone-set` ainda não
+  enviado (2773).
 
 ## 9.0.0
 
