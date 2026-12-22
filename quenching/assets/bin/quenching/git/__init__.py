@@ -26,6 +26,7 @@ from quenching.git.hooks import cmd_hooks
 from quenching.git.identity import cmd_identity
 from quenching.git.inventory import cmd_inventory
 from quenching.git.preflight import cmd_preflight
+from quenching.git.promotion import cmd_promotion_branch
 from quenching.git.prune import cmd_prune
 from quenching.git.pull import cmd_pr
 from quenching.git.push import cmd_push
@@ -43,7 +44,8 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "push": cmd_push, "prune": cmd_prune, "pr": cmd_pr,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
             "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
-            "release": cmd_release, "inventory": cmd_inventory}
+            "release": cmd_release, "inventory": cmd_inventory,
+            "promotion-branch": cmd_promotion_branch}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
@@ -65,6 +67,19 @@ def build_parser() -> argparse.ArgumentParser:
                                            "paths, probable dependencies, unowned commits")
     sp.add_argument("--remote", default="origin", metavar="REMOTE",
                     help="the remote whose fetched branches are compared (default: origin)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("promotion-branch", help="cut a branch from <remote>/<release> and "
+                                                  "cherry-pick -x the chosen specs' pending "
+                                                  "commits in entry order (selective promotion); "
+                                                  "never fetches or pushes")
+    sp.add_argument("--specs", action="append", required=True, metavar="IDS",
+                    help="spec ids the inventory lists, comma-separated or repeated")
+    sp.add_argument("--name", required=True, metavar="BRANCH", help="the branch to cut")
+    sp.add_argument("--remote", default="origin", metavar="REMOTE",
+                    help="the remote whose fetched branches are read (default: origin)")
+    sp.add_argument("--resume", action="store_true",
+                    help="continue an existing promotion branch, a resolved pick included")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("specs", help="read, add or remove native spec IDs in a branch's own "

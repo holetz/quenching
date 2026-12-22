@@ -1,0 +1,177 @@
+"""`cq git promotion-branch` (spec 2696): the chosen specs copied by `cherry-pick -x` onto a branch
+cut from the primary, generated files regenerated in the same commit with the hooks on, a source
+conflict stopping for the person promoting, and `--resume` by the trailer. Real repositories."""
+from __future__ import annotations
+
+import json
+import pathlib
+import stat
+import subprocess
+import sys
+import textwrap
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.git.promotion import PromotionStop, is_generated, promote
+from test_git_inventory import CQ, FLOW, SELECTIVE, Flow, git
+
+GEN = {"shared": {"git": {**SELECTIVE["shared"]["git"], "generated": ["gen/**"],
+                          "regenerate": f"{sys.executable} regen.py"}}}
+# The target's generator: gen/all.txt is the sorted concatenation of src/*.txt.
+REGEN = textwrap.dedent("""\
+    import pathlib
+    lines = sorted(p.read_text().strip() for p in pathlib.Path("src").glob("*.txt"))
+    pathlib.Path("gen").mkdir(exist_ok=True)
+    pathlib.Path("gen/all.txt").write_text("\\n".join(lines) + "\\n")
+    """)
+
+
+def trailers(repo: str, rng: str) -> list[str]:
+    out = git(repo, "log", "--reverse", "--format=%B%x1e", rng)
+    return [ln.split()[-1].rstrip(")") for rec in out.split("\x1e") for ln in rec.splitlines()
+            if ln.startswith("(cherry picked from commit ")]
+
+
+class Generated(unittest.TestCase):
+    def test_globs(self):
+        self.assertTrue(is_generated("gen/a/b.txt", ["gen/**"]))
+        self.assertTrue(is_generated("x.lock", ["*.lock"]))
+        self.assertFalse(is_generated("src/gen.txt", ["gen/**"]))
+
+
+class PromotionBranch(unittest.TestCase):
+    def setUp(self):
+        self.flow = Flow(self)
+        self.repo = self.flow.repo
+
+    def promote(self, specs, cfg=None, name="promo/1") -> dict:
+        git(self.repo, "checkout", "-q", "develop")
+        return promote(self.repo, cfg or SELECTIVE, FLOW, specs, name)
+
+    def test_copies_only_the_chosen_specs_in_entry_order(self):
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.spec("plan/102-b", {"b.txt": "b\n"})
+        c = self.flow.spec("plan/103-c", {"c.txt": "c\n"})
+        out = self.promote(["103", "101"])
+        self.assertEqual(out["specs"], ["101", "103"])
+        self.assertEqual(trailers(self.repo, "origin/main..promo/1"), [a["commit"], c["commit"]])
+        self.assertEqual(git(self.repo, "rev-parse", "--abbrev-ref", "HEAD").strip(), "promo/1")
+        self.assertFalse(pathlib.Path(self.repo, "b.txt").exists())
+        self.assertEqual(git(self.repo, "merge-base", "HEAD", "origin/develop").strip(),
+                         self.flow.head("origin/main"))
+
+    def test_refusals(self):
+        self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        merge_cfg = {"shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"}}}
+        cases = [(["101"], merge_cfg, "git-promotion-not-selective"),
+                 (["999"], SELECTIVE, "git-promotion-unknown-spec")]
+        for specs, cfg, code in cases:
+            with self.subTest(code=code), self.assertRaises(PromotionStop) as ctx:
+                self.promote(specs, cfg)
+            self.assertEqual(ctx.exception.err["code"], code)
+        self.promote(["101"])
+        with self.assertRaises(PromotionStop) as ctx:
+            self.promote(["101"])
+        self.assertEqual(ctx.exception.err["code"], "git-promotion-branch-exists")
+        pathlib.Path(self.repo, "README.md").write_text("dirty\n", encoding="utf-8")
+        with self.assertRaises(PromotionStop) as ctx:
+            self.promote(["101"], name="promo/2")
+        self.assertEqual(ctx.exception.err["code"], "git-promotion-dirty")
+
+    def test_a_source_conflict_stops_and_resume_keeps_the_hotfix(self):
+        a = self.flow.spec("plan/101-a", {"app.txt": "one\nfeature\n"})
+        self.flow.hotfix({"app.txt": "one\nhotfix\n"})
+        with self.assertRaises(PromotionStop) as ctx:
+            self.promote(["101"])
+        err = ctx.exception.err
+        self.assertEqual((err["code"], err["files"], err["source"]),
+                         ("git-promotion-conflict", ["app.txt"], a["commit"]))
+        self.assertIn("feature", err["diff"])
+        with self.assertRaises(PromotionStop) as ctx:
+            promote(self.repo, SELECTIVE, FLOW, ["101"], "promo/1")
+        self.assertEqual(ctx.exception.err["code"], "git-promotion-pick-in-progress")
+        pathlib.Path(self.repo, "app.txt").write_text("one\nhotfix\nfeature\n", encoding="utf-8")
+        git(self.repo, "add", "app.txt")
+        out = promote(self.repo, SELECTIVE, FLOW, ["101"], "promo/1", resume=True)
+        self.assertEqual([x["source"] for x in out["applied"]], [a["commit"]])
+        self.assertIn("hotfix", pathlib.Path(self.repo, "app.txt").read_text(encoding="utf-8"))
+        self.assertEqual(trailers(self.repo, "origin/main..promo/1"), [a["commit"]])
+        again = promote(self.repo, SELECTIVE, FLOW, ["101"], "promo/1", resume=True)
+        self.assertEqual((again["applied"], [s["reason"] for s in again["skipped"]]),
+                         ([], ["already-applied"]))
+
+    def _generator(self) -> None:
+        self.flow.write("regen.py", REGEN)
+        self.flow.write("src/base.txt", "base\n")
+        self.flow.write("gen/all.txt", "base\n")
+        git(self.repo, "checkout", "-q", "main")
+        self.flow.commit("add the generator")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--ff-only", "main")
+        self.flow.push()
+
+    def test_a_generated_only_conflict_is_regenerated_in_the_same_commit(self):
+        self._generator()
+        self.flow.spec("plan/101-a", {"src/a.txt": "alpha\n", "gen/all.txt": "alpha\nbase\n"})
+        b = self.flow.spec("plan/102-b", {"src/b.txt": "beta\n",
+                                          "gen/all.txt": "alpha\nbase\nbeta\n"})
+        out = self.promote(["102"], GEN)
+        self.assertEqual([(x["source"], x["regenerated"]) for x in out["applied"]],
+                         [(b["commit"], True)])
+        self.assertEqual(pathlib.Path(self.repo, "gen/all.txt").read_text(encoding="utf-8"),
+                         "base\nbeta\n")
+        self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "")
+        self.assertEqual(git(self.repo, "rev-list", "--count", "origin/main..HEAD").strip(), "1")
+        self.assertIn("gen/all.txt", git(self.repo, "show", "--name-only", "--format=", "HEAD"))
+        self.assertEqual(trailers(self.repo, "origin/main..HEAD"), [b["commit"]])
+
+    def test_a_clean_copy_touching_generated_is_regenerated_by_amend(self):
+        self._generator()
+        a = self.flow.spec("plan/101-a", {"src/a.txt": "alpha\n", "gen/all.txt": "stale\n"})
+        out = self.promote(["101"], GEN)
+        self.assertTrue(out["applied"][0]["regenerated"])
+        self.assertEqual(pathlib.Path(self.repo, "gen/all.txt").read_text(encoding="utf-8"),
+                         "alpha\nbase\n")
+        self.assertEqual(trailers(self.repo, "origin/main..HEAD"), [a["commit"]])
+
+    def test_a_target_hook_refusing_the_regenerated_content_stops(self):
+        self._generator()
+        hook = pathlib.Path(self.repo, ".git", "hooks", "pre-commit")
+        hook.write_text("#!/bin/sh\nif git diff --cached -- gen | grep -q '^+alpha'; then\n"
+                        "  echo 'pre-commit: alpha is not allowed' >&2; exit 1\nfi\n",
+                        encoding="utf-8")
+        hook.chmod(hook.stat().st_mode | stat.S_IXUSR)
+        self.flow.spec("plan/101-a", {"src/a.txt": "alpha\n", "gen/all.txt": "stale\n"})
+        with self.assertRaises(PromotionStop) as ctx:
+            self.promote(["101"], GEN)
+        err = ctx.exception.err
+        self.assertEqual(err["code"], "git-promotion-hook-refused")
+        self.assertIn("alpha is not allowed", err["output"])
+
+
+class Command(unittest.TestCase):
+    def test_the_cli_builds_the_branch_and_refuses_with_exit_2(self):
+        flow = Flow(self)
+        flow.declare(SELECTIVE)
+        git(flow.repo, "add", ".agents/quenching.json")
+        git(flow.repo, "checkout", "-q", "main")
+        flow.commit("declare")
+        git(flow.repo, "checkout", "-q", "develop")
+        git(flow.repo, "merge", "-q", "--ff-only", "main")
+        flow.push()
+        a = flow.spec("plan/101-a", {"a.txt": "a\n"})
+        git(flow.repo, "checkout", "-q", "develop")
+
+        def run(*argv):
+            proc = subprocess.run([sys.executable, CQ, "git", "promotion-branch", *argv, "--json"],
+                                  cwd=flow.repo, capture_output=True, text=True, encoding="utf-8")
+            return proc.returncode, json.loads(proc.stdout)
+
+        code, out = run("--specs", "101", "--name", "promo/x")
+        self.assertEqual((code, [x["source"] for x in out["applied"]]), (0, [a["commit"]]))
+        code, out = run("--specs", "101", "--name", "promo/x")
+        self.assertEqual((code, out["code"]), (2, "git-promotion-branch-exists"))
+
+
+if __name__ == "__main__":
+    unittest.main()
