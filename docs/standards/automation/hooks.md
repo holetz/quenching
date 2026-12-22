@@ -459,7 +459,7 @@ abbreviation, unless the value is one `az` reads as false: `false`, `f`, `no`, `
 `gh pr edit --base <release>` from every checkout and under every `promotion`, because the command does not say which head the
 open PR has, and `gh pr create --base <release>` (or its alias `gh pr new`) and `az repos pr create --target-branch <release>`
 (with or without `refs/heads/`, or abbreviated from `--ta` on) from any branch but the integration one. The base is read in every
-form gh accepts (`--base x`, `--base=x`, `-B x`, `-Bx`, the end of a group such as `-dB x`), by more than one reading of the
+form gh accepts (`--base x`, `--base=x`, `-B x`, `-Bx`, the end of a group such as `-dB x`, any of them also before the subcommand: `gh pr -B x create`), by more than one reading of the
 options, and one reading that names the release is enough; `az repos pr update` has no target option. The rule for a new PR covers a hotfix cut from the primary too: under `shared.git.promotion: merge` (the
 default) neither guard judges the head, and a hotfix opens its PR with `cq git pr create`, which no hook sees. Under
 `promotion: selective` the head judged is the one the command
@@ -480,7 +480,7 @@ the value of another option (`--title -R --head develop`) hides neither the head
 **What this rule does not see**: under `merge`, the declared head of a PR opened from the integration branch or from a detached checkout; refs that are all stale, since it never fetches; a `cd` in an
 earlier command to a directory the event does not carry; the repository named by `-R`/`--repo` or `--repository`, whose head is
 judged by the local refs; a base that is a variable or is not declared; a `git push` whose configuration (`remote.<x>.push`) or `pre-push` hook does more than send the branch;
-what runs after or beside the PR in the same command; an option written before the subcommand (`gh pr -B <release> create`); an alias, a script or `gh api` that opens the PR; a PR opened
+what runs after or beside the PR in the same command; an alias, a script or `gh api` that opens the PR; a PR opened
 clean whose branch receives integration commits later; and, in the OpenCode guard, a base hidden by a brace expansion or by a `-R` that is an option's value. The server's branch policy is the block for those. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside
 `shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one

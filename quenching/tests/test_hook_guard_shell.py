@@ -369,12 +369,15 @@ class ReleasePullRequestForms(Repository):
     """Every spelling gh and az accept for a PR into the release branch, under each `promotion`."""
     CREATES = ("gh pr new --base main", "gh pr new -B main", "gh pr create -dB main",
                "gh pr create -dBmain", "gh pr new -dfB=main", "gh -R o/r pr new --base=main",
+               "gh pr -B main create", "gh -B main pr create", "gh pr --base=main new --title t",
+               "gh pr -Bmain -R o/r create", "gh pr --title t --base main create",
                "gh pr create --title -R --base main", "gh pr create --attach -t -dB main",
                "az repos pr create --target main", "az repos pr create --ta=refs/heads/main")
     EDITS = ("gh pr edit 5 --base main", "gh pr edit 5 -B main", "gh pr edit --base=main 5",
-             "gh pr edit -Bmain", "gh pr edit 5 --title -R --base main",
+             "gh pr edit -Bmain", "gh pr -B main edit 5", "gh pr edit 5 --title -R --base main",
              "gh pr edit 5 --attach -t --base main", "gh -R o/r pr edit 5 -B main")
     FREE = ("gh pr new --base develop", "gh pr create -dB develop", "gh pr new --title t",
+            "gh pr -B develop create", "gh pr --title main create", "gh pr --json title view 5",
             "gh pr edit 5 --base develop", "gh pr edit 5 --title t --body '--base main'",
             "gh pr edit 5 --add-label --base --title main", "gh pr edit 5 --title --base=main",
             "gh pr edit 5 --add-label {new,main}", "gh pr create --base develop --title -dBmain",

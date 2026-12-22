@@ -626,7 +626,7 @@ export function gitCall(words: string[], directory: string | null): GitCall | nu
   return rest.length ? { subcommand: rest[0], args: rest.slice(1), directory: where } : null
 }
 
-/** As palavras depois de `gh`, sem `-R`/`--repo`, ou null. */
+/** As palavras depois de `gh`, sem `-R`/`--repo` e com as duas do comando na frente (`subcommandFirst`), ou null. */
 export function ghCall(words: string[]): string[] | null {
   if (!words.length || basename(words[0]) !== "gh") return null
   let rest = words.slice(1)
@@ -639,7 +639,26 @@ export function ghCall(words: string[]): string[] | null {
       rest = rest.slice(1)
     }
   }
-  return kept
+  return subcommandFirst(kept)
+}
+
+/** `pr -B main create` como `pr create -B main`: o gh aceita a opção antes do subcomando e, como o grupo não a conhece, lê a
+ * palavra seguinte como o valor dela, salvo com `=` ou numa opção curta mais longa (`-Bmain`). */
+function subcommandFirst(args: string[]): string[] {
+  const names: string[] = []
+  const options: string[] = []
+  let index = 0
+  while (index < args.length && names.length < 2) {
+    const arg = args[index]
+    let size = 1
+    if (!arg.startsWith("-")) names.push(arg)
+    else {
+      if (!arg.includes("=") && (arg.startsWith("--") || arg.length === 2)) size = 2
+      options.push(...args.slice(index, index + size))
+    }
+    index += size
+  }
+  return [...names, ...options, ...args.slice(index)]
 }
 
 /** As palavras depois de `az repos pr` de uma chamada `az repos pr <subcomando>`, ou null. A chamada é `az repos pr`

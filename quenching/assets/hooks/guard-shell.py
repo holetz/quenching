@@ -547,7 +547,8 @@ def git_call(words: list[str], directory):
 
 
 def gh_call(words: list[str]) -> list[str] | None:
-    """The words after `gh`, its `-R`/`--repo` option dropped, else None."""
+    """The words after `gh`, its `-R`/`--repo` option dropped and the two words of the command first
+    (`subcommand_first`), else None."""
     if not words or os.path.basename(words[0]) != "gh":
         return None
     rest, kept = words[1:], []
@@ -559,7 +560,27 @@ def gh_call(words: list[str]) -> list[str] | None:
         else:
             kept.append(rest[0])
             rest = rest[1:]
-    return kept
+    return subcommand_first(kept)
+
+
+def subcommand_first(args: list[str]) -> list[str]:
+    """`pr -B main create` as `pr create -B main`: gh takes an option before the subcommand and, as
+    the group does not know it, reads the next word as its value unless it has a `=` or is a longer
+    short option (`-Bmain`)."""
+    names: list[str] = []
+    options: list[str] = []
+    index = 0
+    while index < len(args) and len(names) < 2:
+        arg = args[index]
+        size = 1
+        if not arg.startswith("-"):
+            names.append(arg)
+        else:
+            if "=" not in arg and (arg.startswith("--") or len(arg) == 2):
+                size = 2
+            options += args[index:index + size]
+        index += size
+    return names + options + args[index:]
 
 
 def az_call(words: list[str]) -> list[str] | None:
