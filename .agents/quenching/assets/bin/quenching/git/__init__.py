@@ -37,6 +37,7 @@ from quenching.git.release import add_parser as add_release_parser, cmd_release
 from quenching.git.slugs import cmd_specs
 from quenching.git.stale import cmd_stale
 from quenching.git.state import cmd_state
+from quenching.git.window import cmd_window
 from quenching.git.workarea import cmd_workarea
 from quenching.git.worktree import cmd_worktree
 
@@ -47,8 +48,8 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
             "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
             "release": cmd_release, "inventory": cmd_inventory,
-            "promotion-branch": cmd_promotion_branch, "hotfix-checks": cmd_hotfix_checks,
-            "back-merge": cmd_back_merge}
+            "promotion-branch": cmd_promotion_branch, "window": cmd_window,
+            "hotfix-checks": cmd_hotfix_checks, "back-merge": cmd_back_merge}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
@@ -114,7 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="remote whose fetched branches are reported (default: origin)")
     sp.add_argument("--full", action="store_true",
                     help="also print the assessed worktrees, held slots, manifest and groups "
-                         "(the default JSON carries the result and their counts)")
+                         "(the default JSON: the result and their counts)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("conventions", help="read-if-present: whether the target declares "
@@ -181,7 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire: why the open dependency is taken")
     sp.add_argument("--wait", action="store_true",
                     help="acquire: at the limit, retry every shared.worktreeSlots.pollSeconds "
-                         "until a slot frees or the wait times out (then needs-human)")
+                         "until a slot frees or it times out (then needs-human)")
     sp.add_argument("--timeout-minutes", type=int, dest="timeout_minutes", metavar="N",
                     help="acquire --wait: give up after N minutes (default "
                          "shared.worktreeSlots.waitMinutes, 30)")
@@ -189,11 +190,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire: the lock's session (default $OPENCODE_SESSION_ID or "
                          "$CLAUDE_CODE_SESSION_ID; MCP: pass it)")
     sp.add_argument("--no-setup", action="store_true",
-                    help="acquire/adopt/add: do not run the declared `worktreeSetup` in the "
-                         "worktree (it runs by default, once, after the link)")
+                    help="acquire/adopt/add: do not run the declared `worktreeSetup` (by default "
+                         "it runs once, after the link)")
     sp.add_argument("--discard-ignored", action="store_true",
-                    help="retire: remove the worktree even though it holds ignored files "
-                         "that are not symlinks")
+                    help="retire: remove the worktree despite ignored files that are not "
+                         "symlinks")
     sp.add_argument("--write", action="store_true",
                     help="workspace: write the `.code-workspace` file (default: print it)")
     sp.add_argument("--all", action="store_true",
@@ -315,14 +316,30 @@ def build_parser() -> argparse.ArgumentParser:
                     help="stamp this spec's `merge` record once the PR is merged")
     pp.add_argument("--allow-no-checks", action="store_true",
                     help="deprecated, no effect: declare `shared.ci.enforce` in the project "
-                         "layer instead (required | when-present | off)")
+                         "layer (required | when-present | off)")
     pp.add_argument("--gate-exit", type=int, metavar="N",
-                    help="deprecated, no effect: with `shared.ci.enforce` other than `required` "
-                         "the merge reads the record scripts/verify_repo.sh wrote for the PR's "
-                         "head (.quenching/gate/record.json), never a declared exit")
+                    help="deprecated, no effect: a relaxed `shared.ci.enforce` reads the record "
+                         "verify_repo.sh wrote for the PR's head "
+                         "(.quenching/gate/record.json), never a declared exit")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
 
     add_release_parser(sub)
+
+    sp = sub.add_parser("window", help="the release window: while a release is under test, a merge "
+                                        "into the integration branch that touches it waits")
+    window = sp.add_subparsers(dest="action", required=True)
+    wp = window.add_parser("open", help="open the window for a release's specs; one at a time")
+    wp.add_argument("--spec", required=True, metavar="ID", help="the release spec")
+    wp.add_argument("--specs", action="append", required=True, metavar="IDS",
+                    help="inventory spec ids")
+    wp.add_argument("--json", action="store_true", help="machine-readable output")
+    wp = window.add_parser("close", help="close the release's own window, or abandon any")
+    wp.add_argument("--spec", metavar="ID", help="the release that opened it")
+    wp.add_argument("--abandon", action="store_true", help="close any window; needs reason")
+    wp.add_argument("--reason", metavar="TEXT", help="why it is abandoned")
+    wp.add_argument("--json", action="store_true", help="machine-readable output")
+    wp = window.add_parser("show", help="the open window and the commands the target declares")
+    wp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("refresh", help="fast-forward the local base branch to <remote>/<base> — "
                                          "never discards a commit or an uncommitted change, "

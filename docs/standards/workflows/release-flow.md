@@ -7,7 +7,7 @@ tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), decisions D1–D6 of the same day
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), decisions D1–D6 of the same day; spec 2698 (the window commands)
 maintainer: quenching
 ---
 
@@ -76,6 +76,23 @@ An index the gate needs and cannot find refuses `sp-test-index-missing` (exit 2)
   field where a number is refused). Never `pass`.
 - The value compared is the `cost` returned; weighing it by the impact of the table is the
   estimator's job, and `impact` is only a column here.
+
+## The window commands
+
+While the release is under test, the release window ([branching.md](../git/branching.md) §The release
+window) holds the merges that touch it. `specs.release.window` declares what the target does around
+it, such as copying production data over what a spec outside the release changed, and undoing that:
+
+| Key | Value | Announced |
+| --- | --- | --- |
+| `open` | a command, optional | once the window is open, before the tests run |
+| `close` | a command, optional | when the release closes the window |
+
+It is a project key, read from the repository file only; a wrong shape, a blank command or an unknown
+sub-key refuses `sp-selective-config-invalid` (exit 2). Both are **announced, never executed by
+`cq`** ([extension-points.md](../automation/extension-points.md)): `cq git window show` returns them as
+`commands`, the flow prints the one that applies, and the agent conducting the release runs it. Unlike
+`testCost`, no verb needs their output to decide.
 
 ## The record and the artifact
 
