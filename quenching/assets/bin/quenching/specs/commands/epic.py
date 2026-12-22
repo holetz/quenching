@@ -11,6 +11,9 @@ import re
 import os
 import subprocess
 import sys
+import threading
+import time
+from queue import Queue
 
 from quenching.common.config import azure_detect, declared_alias_provider, detect_provider
 from quenching.common.tools import spawn_argv
@@ -51,6 +54,80 @@ def remember_merged() -> None:
     global _MERGED
     if _MERGED is None:
         _MERGED = {}
+
+
+class DeferredLookups:
+    """PR lookups answered from memory and asked on background threads, for a server whose pages
+    never wait on the provider. `MERGED` is final; an open or failed answer is asked again after
+    `RETRY_S`, the last one standing meanwhile. `answers` counts the answers that arrived, so a
+    caller that caches a read knows when to redo it."""
+
+    RETRY_S = 600.0
+
+    def __init__(self) -> None:
+        self.answers = 0
+        self._known: dict = {}      # key -> (answer or None, monotonic instant)
+        self._asking: set = set()
+        self._queue: Queue = Queue()
+        self._lock = threading.Lock()
+        self._workers = 0
+
+    def get(self, key, ask):
+        """The answer held for `key`, or None; `ask` is queued when there is none worth keeping."""
+        with self._lock:
+            held = self._known.get(key)
+            if held is not None:
+                got, at = held
+                if (got and got[0] == "MERGED") or time.monotonic() - at < self.RETRY_S:
+                    return got
+            if key not in self._asking:
+                self._asking.add(key)
+                self._queue.put((key, ask))
+                if self._workers < PR_LOOKUPS:
+                    self._workers += 1
+                    threading.Thread(target=self._work, daemon=True,
+                                     name="quenching-pr-lookup").start()
+            return held[0] if held is not None else None
+
+    def unanswered(self) -> int:
+        """How many PRs are being asked for the first time: what still reads as unverified."""
+        with self._lock:
+            return len(self._asking - set(self._known))
+
+    def _work(self) -> None:
+        while True:
+            key, ask = self._queue.get()
+            try:
+                got = ask()
+            except Exception:  # noqa: BLE001 — a failed lookup is an answer to retry later
+                got = None
+            with self._lock:
+                self._known[key] = (got, time.monotonic())
+                self._asking.discard(key)
+                self.answers += 1
+
+
+# None keeps every lookup inline, as the CLI and the MCP server read.
+_DEFERRED: DeferredLookups | None = None
+
+
+def defer_lookups() -> DeferredLookups:
+    """Answer PR states from memory and ask the provider in the background from now on: only the
+    portal turns it on."""
+    global _DEFERRED
+    if _DEFERRED is None:
+        _DEFERRED = DeferredLookups()
+    return _DEFERRED
+
+
+def deferred_lookups() -> DeferredLookups | None:
+    return _DEFERRED
+
+
+def _merge_record_names_the_pr(member: dict) -> bool:
+    rec = member["frontmatter"].get("merge")
+    named = str(rec.get("pr", "")).strip() if isinstance(rec, dict) else ""
+    return bool(named) and named == pr_number(member)
 
 
 def _refuse(out: Emitter, args, code: str, message: str, **extra) -> int:
@@ -124,26 +201,35 @@ def pr_states(members: dict, root: str | None = None, timeout: int = 15) -> dict
     member's `merge:` record names that same merged PR, which is what a branch renamed after the
     write-once `branch:` stamp looks like. A member with no `branch.work` has nothing to
     contradict. The lookups run concurrently (each is one network round trip), so a composite
-    pays the slowest of them rather than their sum; the answer keeps the members' order."""
+    pays the slowest of them rather than their sum; the answer keeps the members' order.
+
+    Under `defer_lookups` nothing waits: a member whose `merge:` record names its PR is `MERGED`
+    with no lookup, and the rest answer from memory, unverified until the background answers."""
     wanted = [(str(sid), m, split_ref(sid)[0]) for sid, m in members.items()
               if m and m["phase"] == "archive" and pr_number(m)]
+    deferred = _DEFERRED
+    recorded = {sid for sid, m, _ in wanted
+                if deferred is not None and _merge_record_names_the_pr(m)}
+    out: dict[str, str] = dict.fromkeys(recorded, "MERGED")
+    wanted = [w for w in wanted if w[0] not in recorded]
     provider = (_provider(root) or "github") if any(r is None for _, _, r in wanted) else None
 
     def key(w):
         return (None if w[2] else provider, w[2], root, _pr_target(w[1]))
 
     def view(w):
+        if deferred is not None:
+            return deferred.get(key(w), lambda: _pr_view(w[1], key(w)[0], root, timeout, w[2]))
         if _MERGED is not None and key(w) in _MERGED:
             return _MERGED[key(w)]
         return _pr_view(w[1], key(w)[0], root, timeout, w[2])
 
-    if len(wanted) > 1:
+    if deferred is None and len(wanted) > 1:
         from concurrent.futures import ThreadPoolExecutor   # lazy: a leaf status never pays it
         with ThreadPoolExecutor(max_workers=min(PR_LOOKUPS, len(wanted))) as pool:
             views = list(pool.map(view, wanted))
     else:
         views = [view(w) for w in wanted]
-    out: dict[str, str] = {}
     for w, got in zip(wanted, views):
         sid, m = w[0], w[1]
         if got is None:
