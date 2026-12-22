@@ -163,6 +163,16 @@ def _cache_path(key: str) -> str:
 
 _UNSET = object()
 
+# Every derived field of a lean row: derived, demanded of a cached row and read from this one table,
+# so a new field is recomputed instead of missing from a row another version cached.
+_LEAN_FIELDS = {
+    "title": lambda info: info["frontmatter"].get("title", ""),
+    "records": derive_labels,
+    "epic": lambda info: info["frontmatter"].get("epic"),
+    "workItemType": lambda info: info["frontmatter"].get("workItemType"),
+    "level": presentation_level,
+}
+
 
 class GitBackend(SpecBackend):
     """Specs on a git branch, written by plumbing and read from the remote-tracking ref.
@@ -592,7 +602,7 @@ class GitBackend(SpecBackend):
             cache = LeanCache(self._lean_cache_dir())
             # Only blobs the cache has not derived yet are read: a warm listing loads no text.
             cold = [snapshot.blobs[path] for spec_phase, path in index.values()
-                    if cache.get(lean_key(spec_phase, snapshot.blobs[path])) is None]
+                    if cache.get(lean_key(spec_phase, snapshot.blobs[path]), _LEAN_FIELDS) is None]
             if cold:
                 self._texts(cold)
         rows = []
@@ -603,21 +613,15 @@ class GitBackend(SpecBackend):
             if lean:
                 blob = snapshot.blobs[path]
                 key = lean_key(spec_phase, blob)
-                fields = cache.get(key)
+                fields = cache.get(key, _LEAN_FIELDS)
                 if fields is None:
                     info = derive_info(row, snapshot[path][1])
-                    fields = {"title": info["frontmatter"].get("title", ""),
-                              "records": derive_labels(info),
-                              "epic": info["frontmatter"].get("epic"),
-                              "workItemType": info["frontmatter"].get("workItemType"),
-                              "level": presentation_level(info)}
+                    fields = {name: derive(info) for name, derive in _LEAN_FIELDS.items()}
                     cache.put(key, fields)
                 row.update({"title": fields["title"],
                             "state": "closed" if spec_phase == "archive" else "open",
-                            "records": list(fields["records"]),
-                            "epic": fields["epic"],
-                            "workItemType": fields["workItemType"],
-                            "level": fields["level"]})
+                            **{name: fields[name] for name in _LEAN_FIELDS},
+                            "records": list(fields["records"])})
             rows.append(row)
         if cache is not None:
             cache.save({lean_key(ph, snapshot.blobs[p]) for ph, p in index.values()})
