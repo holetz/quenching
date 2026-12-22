@@ -192,6 +192,16 @@ class Tools(unittest.TestCase):
         self.assertEqual(payload["id"], 1)
         self.assertNotIn("Something.", json.dumps(payload))
 
+    def test_show_refuses_a_section_argument_with_the_section_call_ready(self):
+        for key in ("section", "sections", "heading", "headings"):
+            payload, failed = self.call("specs_show", {"spec": 1, key: "Design"})
+            self.assertTrue(failed, key)
+            self.assertEqual("mcp-bad-arguments", payload["code"])
+            self.assertIn('specs_read(verb="section", spec=1, headings=["Design"])',
+                          payload["message"], key)
+        payload, _ = self.call("specs_show", {"spec": 1, "sections": ["Design", "Tasks"]})
+        self.assertIn('headings=["Design", "Tasks"]', payload["message"])
+
     def test_show_returns_the_map_or_only_the_named_task(self):
         payload, _ = self.call("specs_show", {"spec": 1})
         self.assertEqual(payload["view"], "index")
