@@ -100,6 +100,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
     ctx, code = fcmd._read(args, root, out)
     if ctx is None:
         return code
+    from quenching.git.window import risk as window_risk
     from quenching.specs.areas import spec_scope
     from quenching.specs.roles import role_report
     cfg, day, policy, scope = ctx["cfg"], ctx["day"], ctx["policy"], ctx["scope"]
@@ -132,7 +133,8 @@ def cmd_context(args, root: str, out: Emitter) -> int:
                      "expedite": cx.expedite_wip([(i["id"], s) for i, s in ranked],
                                                  cfg["classesOfService"]["expedite"]
                                                  ["wipLimit"]),
-                     "aging": cx.aging_alerts(aged, sle["status"])},
+                     "aging": cx.aging_alerts(aged, sle["status"]),
+                     "window": window_risk(root)},
            "activity": _activity(root, scope, person, day),
            "tools": cx.CHAT_TOOLS}
     obj = cx.fit(obj, budget)
@@ -155,6 +157,12 @@ def _text(obj: dict) -> str:
     lines.append(f"  risks: {risks['dues']['count']} due(s) at risk · expedite "
                  f"{risks['expedite']['count']}/{risks['expedite']['limit']} · "
                  f"{risks['aging']['count']} aging")
+    window = risks["window"]
+    if window:
+        lines.append(f"  release window: {window['release']} open for {window['ageDays']} day(s), "
+                     f"by {window['openedBy']}, members {', '.join(window['members'])}"
+                     if window["status"] == "open" else
+                     f"  release window: unreadable — {window['message']}")
     lines.append(f"  activity since {obj['activity']['since'] or '—'}: "
                  f"{obj['activity']['count']} event(s)")
     b = obj["budget"]
