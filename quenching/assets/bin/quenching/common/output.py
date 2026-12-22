@@ -72,6 +72,14 @@ class NoAbbrevParser(argparse.ArgumentParser):
         kwargs.setdefault("allow_abbrev", False)
         super().__init__(*args, **kwargs)
 
+    def parse_args(self, args=None, namespace=None):
+        """A leftover argument is refused by the parser of the verb that was called: argparse lets
+        it rise to the root, whose usage lists every verb and none of this one's arguments."""
+        namespace, extra = self.parse_known_args(args, namespace)
+        if extra:
+            _called(self, namespace).error(f"unrecognized arguments: {' '.join(extra)}")
+        return namespace
+
 
 class CQArgumentParser(NoAbbrevParser):
     """The parser shared by entry points that own the CQ usage contract.
@@ -84,6 +92,16 @@ class CQArgumentParser(NoAbbrevParser):
     def error(self, message: str) -> None:
         self.print_usage(sys.stderr)
         self.exit(USAGE, f"{self.prog}: error: {message}\n")
+
+
+def _called(parser: argparse.ArgumentParser, namespace) -> argparse.ArgumentParser:
+    """The deepest subparser `namespace` chose, from `parser` down."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            chosen = action.choices.get(getattr(namespace, action.dest, None))
+            if chosen is not None:
+                return _called(chosen, namespace)
+    return parser
 
 
 def _positionals(tokens: list[str], parser: argparse.ArgumentParser) -> list[str]:
