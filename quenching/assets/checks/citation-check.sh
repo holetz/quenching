@@ -14,9 +14,13 @@
 # cannot see it by construction: it resolves against THIS checkout, where every standard exists.
 #
 #   usage:  ./citation-check.sh [--half 1|2|3] [/path/to/repo]
+#           ./citation-check.sh --paths-stdin < NUL-separated paths   (the task lane)
 #   exit :  0 every selected half passed
 #           1 a half failed — a dead name survives, or a citation resolves to nothing
 #           2 nothing could be measured — no verdict, do not read it as a pass
+#
+# `--paths-stdin` measures only the cited paths and commands of the files named on stdin, with half
+# 2's own rules; a set that cites nothing is a pass. The gate never passes it.
 #
 # THE ARGUMENT IS THE REPOSITORY ROOT, AND ANYTHING ELSE EXITS 2. Every pathspec here is written
 # from the root, so a subdirectory does not narrow the sweep — it DISARMS the exclusions. Run from
@@ -54,10 +58,12 @@ set -uo pipefail
 
 HALF="1,2,3"
 REPO=""
+SCOPED=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --half)   HALF="${2:-}"; shift 2 ;;
     --half=*) HALF="${1#*=}"; shift ;;
+    --paths-stdin) SCOPED=1; HALF=2; shift ;;
     -h|--help) sed -n '2,/^set -uo pipefail/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
     *)        REPO="$1"; shift ;;
   esac
@@ -323,12 +329,17 @@ fi
 # naming a script, a link into `assets/` — has no other instrument, breaks under exactly this
 # rename, and is measured with no exception.
 # --------------------------------------------------------------------------- #
+half2_files () {
+  if [ "$SCOPED" = 1 ]; then cat; else git ls-files -z -- . "${GENERATED_EXCLUDE[@]}"; fi
+}
+
 if want 2; then
   echo "2. the new names were born"
-  git ls-files -z -- . "${GENERATED_EXCLUDE[@]}" | python3 -c '
+  half2_files | python3 -c '
 import json, os, re, sys
 
 plugin = "quenching"
+scoped = sys.argv[1] == "1"
 
 # `.agents/quenching/<path>`: the payload path a command body cites, which names a file under the
 # source tree in this checkout.
@@ -403,7 +414,8 @@ def is_frozen_eval_run(rel):
 
 for rel in sys.stdin.buffer.read().split(b"\x00"):
     rel = rel.decode("utf-8", "replace")
-    if not rel or rel.endswith((".png", ".jpg", ".gif", ".ico")):
+    # The pathspec of the full listing already drops the deployed payload; a named list does not.
+    if not rel or rel.startswith(".agents/quenching/") or rel.endswith((".png", ".jpg", ".gif", ".ico")):
         continue
     if rel == plugin + "/assets/checks/citation-check.sh":
         continue
@@ -494,12 +506,14 @@ bad += report("cited commands", cmd_findings, cmds_checked,
 
 # A run that extracted no candidates measured nothing. Half 2 passes vacuously over an empty
 # corpus, which is the same failure mode the arming proof covers for half 1.
-if paths_checked == 0 or cmds_checked == 0:
+if not scoped and (paths_checked == 0 or cmds_checked == 0):
     print("  nothing could be measured — this is not a pass")
     sys.exit(2)
 sys.exit(1 if bad else 0)
-'
-  case $? in
+' "$SCOPED"
+  status=$?
+  if [ "$SCOPED" = 1 ]; then exit "$status"; fi
+  case $status in
     0) ;;
     2) echo; echo "  half 2 could not be measured"; exit 2 ;;
     *) FAIL=$((FAIL+1)) ;;
