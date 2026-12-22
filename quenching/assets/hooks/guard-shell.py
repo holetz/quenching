@@ -5,11 +5,13 @@ Denies:
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr create --base <release>`
-  and `az repos pr create --target-branch <release>` from any branch but the integration one;
-  under `shared.git.promotion: selective` the head the command declares (`--head`,
-  `--source-branch`), else the checked-out branch, passes when every merge base it has with
-  `origin/<integration>` is in `origin/<release>` (three git calls of 5 s, asked only for such a
-  PR; a head that does not resolve, or git that does not answer, denies).
+  and `az repos pr create --target-branch <release>` from any branch but the integration one; the
+  head the command declares (`--head`, `--source-branch`), else the checked-out branch, passes when
+  every merge base it has with `origin/<integration>` is in `origin/<release>` (git calls of 5 s,
+  asked only for such a PR; a head that does not resolve, or git that does not answer, denies).
+  From a named branch that is not the integration one, the head is never the integration branch,
+  and nothing but a plain `git push` may run before the PR in the same command (`plain_push`,
+  `substitutes`): the head is judged before the command runs.
 
 Warns on:
 
@@ -648,6 +650,7 @@ def current_branch(directory) -> str | None:
 
 PUBLISHED = ("merge-base", "--is-ancestor", "HEAD", "@{u}")
 _answers: dict | None = None  # the git answers of one `judge`, by (directory, arguments)
+_command = ""  # the whole command of one `judge`, which `substitutes` reads
 
 
 def recalled(key):
@@ -984,12 +987,91 @@ def carries_only_release(directory, head: str, integration: str, release: str) -
     return answer
 
 
-def judge_release_pr(base: str, head: str | None, directory, found: dict) -> None:
+# The options of a `git push` that sends the named branch as it is; any other makes it not plain.
+PUSH_OPTIONS = ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--progress",
+                "--force-with-lease", "--no-verify")
+PUSH_NAME = re.compile(r"[\w./@-]+")  # no `:` or `+` refspec, no expansion
+# A heredoc with a quoted delimiter, whose body bash never expands; the rest of its line is kept.
+LITERAL_BODY = re.compile(r"(?<!<)<<(-)?[ \t]*(['\"])([\w-]+)\2([^\n]*)\n(?:.*?\n)??(?(1)\t*)\3"
+                          r"(?=[ \t]*(?:\n|\)|$))", re.S)
+CAT_FILES = re.compile(r"\$\(\s*cat(?:\s+[\w./~@-]+)*\s*\)")
+MOST_HEREDOCS = 20  # past it the command counts as unread: the search for each body is linear
+
+
+def plain_push(words: list[str]) -> bool:
+    """Whether one raw segment is a `git push` that changes neither `HEAD`, the directory, the
+    repository nor another branch's content: no prefix, no global option, at most a remote and one
+    name, never a `src:dst` refspec."""
+    if words[:2] != ["git", "push"] or any(set(word) & set("($`") for word in words):
+        return False
+    args = without_redirects(words)[2:]
+    names = [arg for arg in args if not arg.startswith("-")]
+    return (all(arg in PUSH_OPTIONS for arg in args if arg.startswith("-"))
+            and len(names) <= 2 and all(PUSH_NAME.fullmatch(name) for name in names))
+
+
+def substitutes(command: str) -> bool:
+    """Whether the command runs a substitution (`$(...)`, a backtick, `<(...)`, `>(...)`), which
+    bash runs before the program that takes it. `$(cat <files>)` and `$(cat <<'EOF' ...)` only read
+    and do not count; `$((` does, on the safe side."""
+    if command.count("<<") > MOST_HEREDOCS:
+        return True
+    text = CAT_FILES.sub("_", LITERAL_BODY.sub(r" \4\n", command.replace("\r", "")))
+    if "<<" in text:  # an expanded body: its quotes are plain characters, so they hide nothing
+        return "$(" in text or "`" in text or "<(" in text or ">(" in text
+    quote, index = None, 0
+    while index < len(text):
+        char = text[index]
+        if quote == "'":
+            quote = None if char == "'" else quote
+        elif char == "\\":
+            index += 1
+        elif char == "`" or text.startswith("$(", index):
+            return True
+        elif quote:
+            quote = None if char == quote else quote
+        elif text.startswith(("<(", ">("), index):
+            return True
+        elif text.startswith("$'", index):
+            end = ansi_quote(text, index)
+            index = end[0] if end else len(text)
+            continue
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (index == 0 or text[index - 1] in " \t\n;&|("):
+            end = text.find("\n", index)
+            index = len(text) if end < 0 else end
+            continue
+        index += 1
+    return False
+
+
+def in_place(words: list[str]) -> bool:
+    """Whether the segment runs its program once and in the repository of its directory: no loop
+    keyword and no `GIT_*`, `GH_REPO` or `GH_HOST` assignment before it."""
+    wrappers = words[:len(words) - len(command_words(words))]
+    return not any(word in ("while", "until") or re.match(r"(GIT_\w*|GH_REPO|GH_HOST)=", word)
+                   for word in wrappers)
+
+
+def tracks(directory, branch: str, integration: str) -> bool:
+    """Whether `branch` has the integration branch as its upstream, which `gh pr create` without
+    `--head` may take as the head."""
+    return git_lines(directory, "config", "--get", f"branch.{branch}.merge") == [
+        f"refs/heads/{integration}"]
+
+
+def judge_release_pr(base: str, head: str | None, directory, found: dict,
+                     settled: bool = True) -> None:
     """A PR into the release branch in the integration flow passes from a head that carries nothing
     only the integration has: a hotfix or a promotion branch, cut from the release. `head` is the
     one the command declares, None when it declares none and the checked-out branch is the head.
     Under `promotion: merge` the integration branch itself also passes from its own checkout or a
-    detached one: that PR is the promote."""
+    detached one: that PR is the promote.
+
+    From any other named branch the integration branch is never the head, even when the local refs
+    say the release already has it (they may be stale), and the head passes only when `settled`:
+    nothing that runs before the PR in the same command can change what was judged here."""
     settings = git_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
@@ -1002,7 +1084,16 @@ def judge_release_pr(base: str, head: str | None, directory, found: dict) -> Non
             declared is None or (not selective and declared == integration)):
         return
     head = branch if declared is None else declared
-    if carries_only_release(directory, head, integration, release):
+    elsewhere = bool(branch) and branch != integration
+    promotes = elsewhere and (head == integration or (
+        declared is None and tracks(directory, branch, integration)))
+    if not promotes and carries_only_release(directory, head, integration, release):
+        if elsewhere and not (settled and not substitutes(_command)):
+            found["deny"].append(f"a PR from `{head}` into `{release}` is judged before the command "
+                                 "runs, and what precedes it here may change the branch, the "
+                                 "directory or the repository: open the PR in a command of its own "
+                                 "(only a plain `git push` may come before it; pass a text with "
+                                 "`--body-file` or `$(cat <file>)`, never another substitution).")
         return
     if selective:
         found["deny"].append(f"a PR from `{head}` into `{release}` carries commits only "
@@ -1065,7 +1156,7 @@ def az_head(args: list[str]) -> str | None:
     return head
 
 
-def judge_gh(args: list[str], directory, found: dict) -> None:
+def judge_gh(args: list[str], directory, found: dict, settled: bool = True) -> None:
     if args[:2] == ["pr", "merge"]:
         if any(arg == "--admin" or (arg.startswith("--admin=") and arg[8:] not in FALSE_FLAGS)
                for arg in args):
@@ -1078,7 +1169,7 @@ def judge_gh(args: list[str], directory, found: dict) -> None:
         base = option_value(args[2:], "--base", "-B")
         if base is None:
             return
-        judge_release_pr(base, gh_head(args[2:]), directory, found)
+        judge_release_pr(base, gh_head(args[2:]), directory, found, settled)
 
 
 AZ_FALSE = ("false", "f", "no", "n", "0")  # what az reads as a false boolean
@@ -1105,7 +1196,7 @@ def az_true(value) -> bool:
     return value is True or (isinstance(value, str) and value.lower() not in AZ_FALSE)
 
 
-def judge_az(args: list[str], directory, found: dict) -> None:
+def judge_az(args: list[str], directory, found: dict, settled: bool = True) -> None:
     if args[:2] not in (["pr", "update"], ["pr", "create"]):
         return
     rest = args[2:]
@@ -1123,7 +1214,8 @@ def judge_az(args: list[str], directory, found: dict) -> None:
         target = option_value(rest, "--target-branch", "-t")
         if target is None:
             return
-        judge_release_pr(target.removeprefix("refs/heads/"), az_head(rest), directory, found)
+        judge_release_pr(target.removeprefix("refs/heads/"), az_head(rest), directory, found,
+                         settled)
 
 
 def judge(command: str, directory) -> dict:
@@ -1146,10 +1238,10 @@ def judge(command: str, directory) -> dict:
     each with the regex and with every other reading of the delimiter that reads some `<<` otherwise
     (`other_delimiters`); they stop at the first denial and when `EXTRAS_BUDGET` runs out, so an overrun only drops
     extra readings and the verdict is never looser than the base reading's."""
-    global _answers, _deadline
+    global _answers, _command, _deadline
     found: dict = {"deny": [], "warn": []}
     splits = (False, True) if "\r" in command else (False,)
-    _answers, _deadline = {}, None
+    _answers, _command, _deadline = {}, command, None
     began = time.monotonic()
     try:
         for split in splits:
@@ -1164,7 +1256,7 @@ def judge(command: str, directory) -> dict:
             if found["deny"]:
                 break
     finally:
-        _answers, _deadline = None, None
+        _answers, _command, _deadline = None, "", None
     return found
 
 
@@ -1341,9 +1433,13 @@ def judge_prefix(command: str, split: bool, directory, ansi: bool = False, **mod
 
 def judge_reading(tokens: list[str], directory, found: dict) -> None:
     judge_background(tokens, found)
-    for words in segments(tokens):
+    # a text read apart from its command (`judge_extra`) does not know what runs before it
+    following = _depth == 0
+    for raw in segments(tokens):
         check()
-        words = command_words(without_redirects(words))
+        settled = following and in_place(raw)
+        following = following and plain_push(raw)
+        words = command_words(without_redirects(raw))
         if words[:1] == ["cd"] and len(words) > 1:
             operands = [word for word in words[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
             # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
@@ -1356,10 +1452,10 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
             judge_git(call, found)
         args = gh_call(words)
         if args:
-            judge_gh(args, directory, found)
+            judge_gh(args, directory, found, settled)
         az = az_call(words)
         if az:
-            judge_az(az, directory, found)
+            judge_az(az, directory, found, settled)
 
 
 def event_of(raw: str) -> tuple[str | None, str | None]:
