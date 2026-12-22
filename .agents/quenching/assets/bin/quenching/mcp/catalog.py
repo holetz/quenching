@@ -86,6 +86,10 @@ CATALOG: dict[str, Row] = {
     # The release notes (spec 2630): `draft --write` and `tag` write the checkout, `publish` the provider.
     **_rows("git", "write", "release draft", "release tag"),
     **_rows("git", "external", "release publish"),
+    # The selective promotion (spec 2696): the inventory reads the fetched refs, nothing remote.
+    **_rows("git", "read", "inventory"),
+    # Cuts and fills the promotion branch in the checkout; the push stays `git_external`'s.
+    **_rows("git", "write", "promotion-branch"),
     **_rows("config", "read", "show", "check", "host"),
     **_rows("config", "write", "init"),
     **_rows("ops", "read", "doctor", "status"),

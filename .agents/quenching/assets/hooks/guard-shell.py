@@ -5,7 +5,11 @@ Denies:
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr create --base <release>`
-  and `az repos pr create --target-branch <release>` from any branch but the integration one.
+  and `az repos pr create --target-branch <release>` from any branch but the integration one;
+  under `shared.git.promotion: selective` the head the command declares (`--head`,
+  `--source-branch`), else the checked-out branch, passes when every merge base it has with
+  `origin/<integration>` is in `origin/<release>` (three git calls of 5 s, asked only for such a
+  PR; a head that does not resolve, or git that does not answer, denies).
 
 Warns on:
 
@@ -947,6 +951,115 @@ def judge_background(tokens: list[str], found: dict) -> None:
 FALSE_FLAGS = ("0", "f", "F", "false", "FALSE", "False")  # what gh's `strconv.ParseBool` reads as false
 
 
+def git_lines(directory, *args) -> list[str] | None:
+    """The output lines of one git call of 5 s; None when it fails or does not answer."""
+    try:
+        done = subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True,
+                              timeout=5)
+    except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: a NUL in the head
+        return None
+    return done.stdout.splitlines() if done.returncode == 0 else None
+
+
+def carries_only_release(directory, head: str, integration: str, release: str) -> bool:
+    """Whether the branch `head` carries nothing only the integration branch has: every merge base
+    of it with `origin/<integration>` is in `origin/<release>`. The PR is made of the remote branch
+    and the local one may be ahead of it, so both are judged where they exist. False when neither
+    does, or when git does not answer. Asked once per head and directory in one `judge`."""
+    if repository(directory) is None:
+        return False
+    key = (directory, "promotion", head, integration, release)
+    known = recalled(key)
+    if isinstance(known, bool):
+        return known
+    refs = (f"refs/heads/{head}", f"refs/remotes/origin/{head}")
+    # `show-ref` matches the end of a name, so its answer is filtered down to the two exact ones
+    shas = [line.split(" ", 1)[0] for line in git_lines(directory, "show-ref", *refs) or ()
+            if line.partition(" ")[2] in refs]
+    bases = shas and git_lines(directory, "merge-base", "--all",
+                               f"refs/remotes/origin/{integration}", *shas)
+    answer = bool(bases) and git_lines(directory, "rev-list", "--max-count=1", *bases, "--not",
+                                       f"refs/remotes/origin/{release}") == []
+    remember(key, answer)
+    return answer
+
+
+def judge_release_pr(base: str, head: str | None, directory, found: dict) -> None:
+    """A PR into the release branch in the integration flow: only the promote reaches it. Under
+    `promotion: selective` a head that carries nothing only the integration has (a promotion or a
+    hotfix branch) passes; `head` is the one the command declares, None when it declares none and
+    the checked-out branch is the head."""
+    settings = git_settings(directory)
+    integration = settings.get("integrationBranch")
+    release = settings.get("releaseBranch") or "main"
+    branch = current_branch(directory)
+    if not (integration and base == release):
+        return
+    selective = settings.get("promotion") == "selective"
+    if not (selective and head is not None) and (not branch or branch == integration):
+        return
+    if not selective:
+        found["deny"].append(f"a PR from `{branch}` targets `{integration}`, not `{release}`: "
+                             f"only `/quenching-git promote` carries `{integration}` to "
+                             f"`{release}`.")
+        return
+    head = branch if head is None else head.removeprefix("refs/heads/")
+    if not carries_only_release(directory, head, integration, release):
+        found["deny"].append(f"a PR from `{head}` into `{release}` carries commits only "
+                             f"`{integration}` has (or git could not tell): under the selective "
+                             f"promotion build the head with `cq git promotion-branch` from "
+                             f"`origin/{release}` (`/quenching-git promote`).")
+
+
+# The options of `gh pr create` that take a value: what follows one is text, never an option.
+GH_CREATE_VALUES = ("--assignee", "--base", "--body", "--body-file", "--head", "--label",
+                    "--milestone", "--project", "--recover", "--reviewer", "--template", "--title")
+GH_CREATE_LETTERS = "aBbFHlmprTt"
+
+
+def gh_head(args: list[str]) -> str | None:
+    """The head `gh pr create` declares: `--head x`, `--head=x`, `-H x`, `-Hx`, `-H=x` or the end of
+    a cluster (`-dH x`); the last one wins, None without one and `""` when its value is missing."""
+    head, index = None, 0
+    while index < len(args):
+        name, equals, value = args[index].partition("=")
+        if not name.startswith("--"):
+            found = re.match(rf"-[^{GH_CREATE_LETTERS}=]*([{GH_CREATE_LETTERS}])(=?)(.*)",
+                             args[index], re.S)
+            if not found:
+                index += 1
+                continue
+            name, value = "-" + found.group(1), found.group(3)
+            equals = found.group(2) or value
+        elif name not in GH_CREATE_VALUES:
+            index += 1
+            continue
+        if not equals:
+            index += 1
+            value = args[index] if index < len(args) else ""
+        if name in ("--head", "-H"):
+            head = value
+        index += 1
+    return head
+
+
+def az_head(args: list[str]) -> str | None:
+    """The head `az repos pr create` declares: `--source-branch x`, `--source-branch=x`, an
+    abbreviation argparse resolves to it (`--so` on), `-s x`, `-sx` or `-s=x`; the last one wins,
+    None without one and `""` when its value is missing."""
+    head = None
+    for index, arg in enumerate(args):
+        name, equals, value = arg.partition("=")
+        if len(name) >= 4 and "--source-branch".startswith(name):
+            pass
+        elif arg.startswith("-s"):
+            equals = value = arg[2:].removeprefix("=")
+        else:
+            continue
+        head = value if equals else args[index + 1] if index + 1 < len(args) else ""
+    return head
+
+
 def judge_gh(args: list[str], directory, found: dict) -> None:
     if args[:2] == ["pr", "merge"]:
         if any(arg == "--admin" or (arg.startswith("--admin=") and arg[8:] not in FALSE_FLAGS)
@@ -960,14 +1073,7 @@ def judge_gh(args: list[str], directory, found: dict) -> None:
         base = option_value(args[2:], "--base", "-B")
         if base is None:
             return
-        settings = git_settings(directory)
-        integration = settings.get("integrationBranch")
-        release = settings.get("releaseBranch") or "main"
-        branch = current_branch(directory)
-        if integration and base == release and branch and branch != integration:
-            found["deny"].append(f"a PR from `{branch}` targets `{integration}`, not `{release}`: "
-                                 f"only `/quenching-git promote` carries `{integration}` to "
-                                 f"`{release}`.")
+        judge_release_pr(base, gh_head(args[2:]), directory, found)
 
 
 AZ_FALSE = ("false", "f", "no", "n", "0")  # what az reads as a false boolean
@@ -1012,14 +1118,7 @@ def judge_az(args: list[str], directory, found: dict) -> None:
         target = option_value(rest, "--target-branch", "-t")
         if target is None:
             return
-        settings = git_settings(directory)
-        integration = settings.get("integrationBranch")
-        release = settings.get("releaseBranch") or "main"
-        branch = current_branch(directory)
-        if integration and target.removeprefix("refs/heads/") == release and branch and branch != integration:
-            found["deny"].append(f"a PR from `{branch}` targets `{integration}`, not `{release}`: "
-                                 f"only `/quenching-git promote` carries `{integration}` to "
-                                 f"`{release}`.")
+        judge_release_pr(target.removeprefix("refs/heads/"), az_head(rest), directory, found)
 
 
 def judge(command: str, directory) -> dict:

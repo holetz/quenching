@@ -365,6 +365,94 @@ class AzurePullRequests(Repository):
         self.assertSilent("az repos pr create --target-branch main")
 
 
+class SelectivePromotion(Repository):
+    """Under `promotion: selective` a PR into the release branch passes from a head that carries
+    nothing only the integration branch has; anything else, git silent included, is denied."""
+    settings = {**FLOW, "promotion": "selective"}
+
+    def setUp(self):
+        super().setUp()
+        (self.root / "a.txt").write_text("a\n", encoding="utf-8")
+        git(self.root, "add", "a.txt")
+        git(self.root, "commit", "-q", "-m", "init")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.root, "switch", "-q", "-c", "develop")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "plan/7-x: 1.1 work")
+        git(self.root, "update-ref", "refs/remotes/origin/develop", "HEAD")
+
+    def test_a_promotion_branch_cut_from_the_release_passes(self):
+        git(self.root, "switch", "-q", "-c", "promo/1", "origin/main")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "copy")
+        self.assertSilent("gh pr create --base main --title t")
+        self.assertSilent("az repos pr create --target-branch refs/heads/main --title t")
+
+    def test_a_head_carrying_integration_commits_is_denied(self):
+        git(self.root, "switch", "-q", "-c", "plan/8-y", "develop")
+        self.assertDenied("gh pr create --base main", "cq git promotion-branch")
+        self.assertDenied("az repos pr create -t main", "cq git promotion-branch")
+
+    def test_git_that_cannot_answer_denies(self):
+        git(self.root, "switch", "-q", "-c", "promo/2", "origin/main")
+        git(self.root, "update-ref", "-d", "refs/remotes/origin/develop")
+        self.assertDenied("gh pr create --base main", "could not tell")
+
+    def test_the_integration_branch_still_promotes(self):
+        self.assertSilent("gh pr create --base main")
+
+    def test_the_declared_head_is_judged_and_not_the_checkout(self):
+        git(self.root, "branch", "promo/3", "origin/main")
+        git(self.root, "switch", "-q", "-c", "promo/1", "origin/main")
+        for head in ("--head develop", "--head=develop", "-H develop", "-Hdevelop", "-H=develop",
+                     "-dH develop", "--head promo/3 --head develop",
+                     "--head develop --title -Hpromo/3"):
+            with self.subTest(head=head):
+                self.assertDenied(f"gh pr create --base main {head}", "a PR from `develop`")
+        for head in ("--source-branch develop", "--source-branch=develop", "-s develop",
+                     "-sdevelop", "--source develop", "--source-branch refs/heads/develop"):
+            with self.subTest(head=head):
+                self.assertDenied(f"az repos pr create {head} --target-branch main",
+                                  "a PR from `develop`")
+
+    def test_a_clean_declared_head_passes_from_any_checkout(self):
+        git(self.root, "branch", "promo/3", "origin/main")
+        for checkout in ("develop", "plan/8-y"):
+            git(self.root, "switch", "-q", *(["-c"] if checkout != "develop" else []), checkout)
+            with self.subTest(checkout=checkout):
+                self.assertSilent("gh pr create --base main --head promo/3 --title t")
+                self.assertSilent("az repos pr create -s promo/3 -t main")
+
+    def test_a_declared_head_is_judged_from_the_integration_and_a_detached_checkout(self):
+        git(self.root, "branch", "plan/8-y", "develop")
+        self.assertDenied("gh pr create --base main --head plan/8-y", "a PR from `plan/8-y`")
+        git(self.root, "switch", "-q", "--detach", "origin/main")
+        self.assertDenied("gh pr create --base main --head develop", "a PR from `develop`")
+
+    def test_a_declared_head_that_does_not_resolve_is_denied(self):
+        git(self.root, "switch", "-q", "-c", "promo/1", "origin/main")
+        for head in ("gone", "someone:promo/1", '"$HEAD_BRANCH"', '""', "1", "promo/1~0"):
+            with self.subTest(head=head):
+                self.assertDenied(f"gh pr create --base main --head {head}", "could not tell")
+                self.assertDenied(f"az repos pr create -t main -s {head}", "could not tell")
+
+    def test_the_remote_branch_of_the_head_is_judged_beside_the_local_one(self):
+        git(self.root, "branch", "promo/3", "origin/main")
+        git(self.root, "update-ref", "refs/remotes/origin/promo/3", "develop")
+        self.assertDenied("gh pr create --base main --head promo/3", "a PR from `promo/3`")
+        git(self.root, "update-ref", "refs/remotes/origin/promo/4", "refs/remotes/origin/main")
+        self.assertSilent("gh pr create --base main --head promo/4")
+
+    def test_every_merge_base_of_the_head_is_judged(self):
+        git(self.root, "switch", "-q", "-c", "hotfix", "origin/main")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "fix")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.root, "switch", "-q", "-c", "mixed")
+        git(self.root, "merge", "-q", "--no-edit", "develop")
+        git(self.root, "switch", "-q", "develop")
+        git(self.root, "merge", "-q", "--no-edit", "hotfix")
+        git(self.root, "update-ref", "refs/remotes/origin/develop", "HEAD")
+        self.assertDenied("gh pr create --base main --head mixed", "a PR from `mixed`")
+
+
 class BranchNames(Repository):
     settings = {**FLOW, "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$"}
 

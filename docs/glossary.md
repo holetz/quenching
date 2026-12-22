@@ -218,6 +218,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   merges into at conclude, under the light CI and `shared.ci.integrationEnforce`. A spec is `done`
   when it lands here; nothing is published until `/quenching-git promote` carries it to the
   **Publication branch**. Absent, the repository runs the trunk flow and has no such branch.
+- [**Inventory**](standards/git/branching.md) — what `cq git inventory` reads from git alone under
+  the integration flow: the specs whose commits the integration branch carries and the primary does
+  not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry
+  date and age, commits, paths and probable dependencies, plus the `unowned` commits no spec names.
 - [**Language declaration**](standards/agents/communication.md) — the single line on a repo's
 - [**Layer**](standards/architecture/proof-front.md) — a declared, disjoint slice of a test suite
   whose reach and wall-clock budget describe what kind of verification it provides.
@@ -308,6 +312,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   a backend may map a canonical field onto a native construct.
 - [**Promote**](standards/workflows/plan-lifecycle.md) — the gated `git mv` that moves a spec from
   `plans/` to `archive/` without renaming it, stamping `outcome: done | abandoned`.
+- [**Promotion branch**](standards/git/branching.md) — the branch `cq git promotion-branch` cuts from
+  the primary and fills, by `cherry-pick -x` in entry order, with the chosen specs' pending commits,
+  generated files regenerated in the same commit; the head of the PR a **Selective promotion**
+  opens into the primary.
 - [**Proof front**](standards/architecture/proof-front.md) — the target repository's verification
   surface: declared test layers, fixture library, measured source roots, ratchets, and the CI gate
   that runs them.
@@ -382,6 +390,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   markdown, `cq specs section <id> "A,B"` over a spec's fourteen canonical headings.
 - **Sediment** — text that outlived the mechanism it described, so it costs context and fires for
   nobody; the thing `tighten` removes.
+- [**Selective promotion**](standards/git/branching.md) — `shared.git.promotion: selective`: the
+  promote carries only the chosen specs to the primary through a **Promotion branch**, read off the
+  **Inventory**, instead of merging the whole integration branch; it needs
+  `shared.git.integrationBranch`.
 - [**Self-matching guard**](standards/quality/self-matching-guards.md) — a structural checker whose
   own finding text names the construct it forbids, so a substring scan reports the checker as the
   violation.

@@ -287,7 +287,8 @@ by [security-pillar.md](../architecture/security-pillar.md) §The identity allow
 
 ## The `shared.git` and `shared.ci` blocks
 
-`shared.git` declares the branch flow; both keys are project keys, read by `cq git base` and every
+`shared.git` declares the branch flow and, under the integration flow, how the primary is
+promoted; every key is a project key, read by `cq git base` and every
 caller of the base chain ([branching.md](../git/branching.md) §The two flows):
 
 ```json
@@ -301,6 +302,17 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
 - `shared.git.releaseBranch` — the primary, where a release lands; absent resolves
   `origin/HEAD → init.defaultBranch → main`. Equal to the integration branch refuses
   `git-flow-collision` (exit 2).
+- `shared.git.promotion` — `merge` (default) carries the whole integration branch to the primary;
+  `selective` makes `/quenching-git promote` copy only the chosen specs onto a promotion branch
+  cut from the primary (`cq git inventory`, `cq git promotion-branch`). `selective` without
+  `integrationBranch` refuses `git-promotion-needs-integration` (exit 2); `cq git base` reports it
+  as `promotion` ([branching.md](../git/branching.md) §The selective promotion).
+- `shared.git.generated` — globs of the files a command regenerates; a selective promotion keeps
+  the branch's version on a conflict there and regenerates them in the same commit. Absent:
+  nothing is regenerated.
+- `shared.git.regenerate` — the command that rewrites them, run without a shell at the repository
+  root with a timeout, only from the repository's own file (a project key: the local layer never
+  supplies it). Absent: nothing runs.
 - `shared.ci.enforce` — `required` (default), `when-present` or `off`: whether `cq git pr merge`
   demands green CI. A relaxed value needs the gate record `scripts/verify_repo.sh` wrote for the
   PR's head; a red, skipped or unreadable check refuses under every value.

@@ -198,6 +198,28 @@ _k("shared.git.releaseBranch", "string", None, "git", "project",
     "main. Must differ from the integration branch."),
    ("Branch primária", "Onde o release fica; ausente: origin/HEAD, depois init.defaultBranch, "
     "depois main. Deve diferir da branch de integração."))
+_k("shared.git.promotion", "enum", "merge", "git", "project",
+   "cq git base, cq git inventory, cq git promotion-branch, /quenching-git promote and the "
+   "guard-shell hook",
+   ("Promotion to the primary", "merge: /quenching-git promote merges the whole integration "
+    "branch into the primary; selective: it cherry-picks only the chosen specs onto a promotion "
+    "branch cut from the primary. selective needs shared.git.integrationBranch."),
+   ("Promoção para a primária", "merge: o /quenching-git promote leva a branch de integração "
+    "inteira à primária por merge; selective: aplica por cherry-pick só as specs escolhidas numa "
+    "branch de promoção cortada da primária. selective exige shared.git.integrationBranch."),
+   choices=["merge", "selective"])
+_k("shared.git.generated", "strings", None, "git", "project", "cq git promotion-branch",
+   ("Generated files", "Globs of files a command regenerates; a selective promotion keeps the "
+    "branch's version on a conflict there and regenerates them in the same commit. Unset: "
+    "nothing is regenerated."),
+   ("Arquivos gerados", "Globs de arquivos que um comando regenera; a promoção seletiva fica com "
+    "a versão da branch num conflito neles e os regenera no mesmo commit. Ausente: nada é "
+    "regenerado."))
+_k("shared.git.regenerate", "string", None, "git", "project", "cq git promotion-branch",
+   ("Regenerate command", "The command that rewrites shared.git.generated, run without a shell "
+    "at the repository root, with a timeout, by a selective promotion. Unset: nothing runs."),
+   ("Comando de regeneração", "O comando que reescreve shared.git.generated, rodado sem shell na "
+    "raiz do repositório, com timeout, pela promoção seletiva. Ausente: nada roda."))
 _k("shared.git.branchPattern", "string", None, "git", "project", "the guard-shell hook",
    ("Branch name pattern", "Regex a new branch name must match; the guard-shell hook warns on a "
     "branch created outside it. Unset: nothing is judged."),

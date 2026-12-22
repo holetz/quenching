@@ -24,7 +24,9 @@ from quenching.git.conventions import cmd_conventions
 from quenching.git.history import cmd_history
 from quenching.git.hooks import cmd_hooks
 from quenching.git.identity import cmd_identity
+from quenching.git.inventory import cmd_inventory
 from quenching.git.preflight import cmd_preflight
+from quenching.git.promotion import cmd_promotion_branch
 from quenching.git.prune import cmd_prune
 from quenching.git.pull import cmd_pr
 from quenching.git.push import cmd_push
@@ -42,11 +44,12 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "push": cmd_push, "prune": cmd_prune, "pr": cmd_pr,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
             "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
-            "release": cmd_release}
+            "release": cmd_release, "inventory": cmd_inventory,
+            "promotion-branch": cmd_promotion_branch}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
-              "identity")
+              "identity", "inventory")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -57,6 +60,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("base", help="the base branch a spec merges into, and whether it is "
                                       "the host's own default")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("inventory", help="the specs the integration branch carries and the "
+                                           "primary does not yet: entry date and age, commits, "
+                                           "paths, probable dependencies, unowned commits")
+    sp.add_argument("--remote", default="origin", metavar="REMOTE",
+                    help="default: origin")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("promotion-branch", help="cut a branch from <remote>/<release> and "
+                                                  "cherry-pick -x the chosen specs' pending "
+                                                  "commits in entry order (selective promotion); "
+                                                  "never fetches or pushes")
+    sp.add_argument("--specs", action="append", required=True, metavar="IDS",
+                    help="inventory spec ids")
+    sp.add_argument("--name", required=True, metavar="BRANCH", help="branch to cut")
+    sp.add_argument("--remote", default="origin", metavar="REMOTE",
+                    help="default: origin")
+    sp.add_argument("--resume", action="store_true",
+                    help="continue the branch")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("specs", help="read, add or remove native spec IDs in a branch's own "

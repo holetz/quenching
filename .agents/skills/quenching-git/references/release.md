@@ -25,7 +25,10 @@ git_read(verb="state")
 ```
 The release runs from a checkout standing on `releaseBranch`, clean. Under `flow: integration` with
 the integration branch ahead of the primary, run `/quenching-git promote` first: the release tags
-the primary only. Exit 2 (`git-flow-collision`, `git-flow-branch-missing`) stops with its `remedy`.
+the primary only. Under `promotion: selective` the integration branch is always ahead — it keeps
+the specs not chosen — so no promote is required before the release: it tags what the primary
+already carries. Exit 2 (`git-flow-collision`, `git-flow-branch-missing`,
+`git-promotion-needs-integration`) stops with its `remedy`.
 **Done when:** the checkout is on the primary, clean and up to date with `<remote>/<releaseBranch>`,
 or the run stopped naming which.
 

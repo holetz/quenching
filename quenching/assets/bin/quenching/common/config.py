@@ -303,6 +303,46 @@ def declared_flow(cfg: dict) -> tuple[str | None, str | None]:
     return pick("integrationBranch"), pick("releaseBranch")
 
 
+PROMOTIONS = ("merge", "selective")
+
+
+def _git_block(cfg: dict) -> dict:
+    shared = cfg.get("shared") if isinstance(cfg, dict) else None
+    block = shared.get("git") if isinstance(shared, dict) else None
+    return block if isinstance(block, dict) else {}
+
+
+def declared_promotion(cfg: dict) -> str:
+    """`shared.git.promotion`: `selective` only when declared so; anything else is `merge`."""
+    value = _git_block(cfg).get("promotion")
+    return "selective" if isinstance(value, str) and value.strip() == "selective" else "merge"
+
+
+def declared_generated(cfg: dict) -> tuple[list[str], str | None]:
+    """`(shared.git.generated globs, shared.git.regenerate command or None)`."""
+    block = _git_block(cfg)
+    globs = block.get("generated")
+    globs = [g.strip() for g in globs if isinstance(g, str) and g.strip()] \
+        if isinstance(globs, list) else []
+    command = block.get("regenerate")
+    return globs, (command.strip() if isinstance(command, str) and command.strip() else None)
+
+
+def resolve_promotion(cfg: dict, flow: dict) -> str:
+    """The promotion mode under the resolved `flow`; `selective` under trunk raises
+    `GitFlowRefusal` (`git-promotion-needs-integration`)."""
+    promotion = declared_promotion(cfg)
+    if promotion == "selective" and flow.get("flow") != "integration":
+        raise GitFlowRefusal({
+            "code": "git-promotion-needs-integration", "exit": 2,
+            "base": flow.get("base"), "releaseBranch": flow.get("releaseBranch"),
+            "message": "shared.git.promotion is `selective`, which needs the integration flow; "
+                       "shared.git.integrationBranch is not declared",
+            "remedy": "declare shared.git.integrationBranch, or drop shared.git.promotion "
+                      "(the trunk flow has nothing to promote)"})
+    return promotion
+
+
 def _branch_chain(origin_head: str | None, init_default: str | None) -> str:
     return origin_head or init_default or "main"
 
