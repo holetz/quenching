@@ -4,9 +4,11 @@
 actual cost) that `cq specs test-cost` runs before a release; `specs.release.testIndex` is the
 path, with `{id}`, of one spec's test index in the target's repository.
 `specs.release.maxAgeDays` and `cadence` feed the alert of `cq specs flow`, `context` and
-`doctor` (`load_release_calendar`). All are `project` keys, read from the repository document
-alone and never from the user or local layer: the commands run code of the target, and the
-calendar is the target's delivery process. Each reader judges its own keys only.
+`doctor` (`load_release_calendar`). `specs.release.window` (spec 2698) declares what the target does
+around the release window: the flow announces both commands and nothing here runs them. All are
+`project` keys, read from the repository document alone and never from the user or local layer: the
+commands run code of the target, and the calendar is the target's delivery process. Each reader
+judges its own keys only.
 
 Molded on `proof/config.py:_cost`: every value of the wrong shape and every unknown sub-key of
 `testCost` is a refusal (`sp-selective-config-invalid`, exit 2), so a typo never reads back as an
@@ -23,6 +25,7 @@ from quenching.specs.iterations import _day
 CODE_INVALID = "sp-selective-config-invalid"
 TEST_COST_KEYS = ("threshold", "currency", "estimate", "actual", "timeoutSeconds")
 CADENCE_KEYS = ("days", "anchor")
+WINDOW_KEYS = ("open", "close")
 DEFAULT_TIMEOUT_SECONDS = 600
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 
@@ -105,6 +108,23 @@ def resolve_cadence(raw: Any) -> tuple[dict | None, dict]:
     return {"days": raw["days"], "anchor": anchor}, {}
 
 
+def resolve_window(raw: Any) -> tuple[dict | None, dict]:
+    """`({open, close}, {})` with None for an undeclared command, `(None, {})` when the block is
+    undeclared, else a refusal."""
+    if raw is None:
+        return None, {}
+    if not isinstance(raw, dict):
+        return _refusal("`specs.release.window` must be an object when declared")
+    unknown = sorted(set(raw) - set(WINDOW_KEYS))
+    if unknown:
+        return _refusal(f"`specs.release.window.{unknown[0]}` is not a key of the window "
+                        f"({', '.join(WINDOW_KEYS)})")
+    for key, value in raw.items():
+        if not _command(value):
+            return _refusal(f"`specs.release.window.{key}` must be a non-empty command")
+    return {key: raw[key].strip() if key in raw else None for key in WINDOW_KEYS}, {}
+
+
 def _release_block(root: str) -> tuple[dict | None, dict]:
     document, _info, refusal = repository_document(root)
     if refusal:
@@ -116,6 +136,12 @@ def _release_block(root: str) -> tuple[dict | None, dict]:
     if not isinstance(block, dict):
         return _refusal("`specs.release` must be an object when declared")
     return block, {}
+
+
+def load_release_window(root: str) -> tuple[dict | None, dict]:
+    """The commands to announce, `{open, close}`, of the repository document, or a refusal."""
+    block, error = _release_block(root)
+    return (None, error) if block is None else resolve_window(block.get("window"))
 
 
 def load_release_test_config(root: str) -> tuple[dict | None, dict]:

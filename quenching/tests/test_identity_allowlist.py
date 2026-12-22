@@ -130,6 +130,15 @@ class Push(IdentityRepo):
         self.assertEqual([(f.label, f.excerpt) for f in found],
                          [("email-not-allowed", identity.LEASE_EMAIL)] * 2)
 
+    def test_the_release_window_ref_gets_no_exemption(self):
+        """Spec 2698: `cq git window` signs with the configured identity, so the synthetic one on
+        its ref is judged like any other address."""
+        self.commit("a.txt")
+        sha = self.lease()
+        found = identity.push_findings(
+            self.repo, f"{sha} {sha} refs/quenching/release-window {'0' * 40}\n", ALLOWED)
+        self.assertEqual([f.excerpt for f in found], [identity.LEASE_EMAIL] * 2)
+
     def test_the_same_lease_on_a_branch_line_is_still_judged(self):
         self.commit("a.txt")
         sha = self.lease()
