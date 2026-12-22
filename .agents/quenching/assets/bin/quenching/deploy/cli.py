@@ -9,10 +9,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from quenching.common import access
 from quenching.common.git import real_git_path
+from quenching.common.links import _linked_part
 from quenching.common.deploy import MANIFEST, dumps_hash_manifest, read_manifest
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
@@ -826,7 +828,11 @@ def plan(target: Path, built: dict, previous: dict | None,
     stale_bootstrap = []
     for rel, (data, _mode_) in sorted((built.get("bootstrap") or {}).items()):
         path = target / rel
-        if _contained(target, path) and path.is_file() and not _same(path, data):
+        link = _linked_part(str(target), rel)
+        if link:
+            conflicts.append({"path": rel, "why": f"{link} is a symlink; nothing is written "
+                                                  "through it"})
+        elif _contained(target, path) and path.is_file() and not _same(path, data):
             stale_bootstrap.append(f"{rel} is older than this deploy (a local, git-ignored copy); "
                                    "`cq deploy --write` refreshes it")
     seed_changes, warnings = _seed_plan(target, seeds, built["manifest"]["modules"])
@@ -979,18 +985,31 @@ def _write_mcp(target: Path, merge: dict | None) -> None:
             path.write_bytes(item["text"].encode("utf-8"))
 
 
-def _write_bootstrap(target: Path, built: dict) -> list[str]:
-    written = []
+def _write_bootstrap(target: Path, built: dict, written: list[str] | None = None) -> list[str]:
+    """Write each bootstrap file through a temporary file and `os.replace`, never through a link:
+    one at the file or above it raises. `written` receives each path as it lands, so a caller that
+    catches the error knows what was written."""
+    written = [] if written is None else written
     for rel, (data, mode) in sorted((built.get("bootstrap") or {}).items()):
         if not _safe_relative(rel):
             raise ValueError(f"unsafe deploy path: {rel}")
         path = target / rel
-        if not _contained(target, path):
-            raise ValueError(f"deploy path leaves the target through a symlink: {rel}")
+        link = _linked_part(str(target), rel)
+        if link:
+            raise ValueError(f"{rel} is not written: {link} is a symlink")
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.is_file() or not _same(path, data):
-            path.write_bytes(data)
-        os.chmod(path, mode)
+            handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+            try:
+                with os.fdopen(handle, "wb") as fh:
+                    fh.write(data)
+                os.chmod(temporary, mode)
+                os.replace(temporary, path)
+            finally:
+                if os.path.lexists(temporary):
+                    os.unlink(temporary)
+        else:
+            os.chmod(path, mode)
         written.append(rel)
     return written
 
@@ -1275,7 +1294,7 @@ def deploy_plan(target: Path, modules: list[str] | None = None) -> tuple[dict | 
     return None, _payload(target, state, False)
 
 
-def write_bootstrap(target: Path) -> list[str]:
+def write_bootstrap(target: Path, written: list[str] | None = None) -> list[str]:
     """Write the bootstrap files of `target`, and nothing else, from this `cq`'s own template.
 
     It does not evaluate a deploy, which probes the interpreter prefix `target` declares: from
@@ -1285,7 +1304,7 @@ def write_bootstrap(target: Path) -> list[str]:
     vscode = (workspace_settings.declared(str(target))[0]
               or "github" in _projections_option(target)[0])
     files = deploy_bootstrap.files(deploy_tree.source_root(), VERSION, harnesses, vscode)
-    return _write_bootstrap(target, {"bootstrap": files})
+    return _write_bootstrap(target, {"bootstrap": files}, written)
 
 
 def main(argv: list[str], before_write=None) -> int:

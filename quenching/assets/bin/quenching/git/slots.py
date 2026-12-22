@@ -28,6 +28,7 @@ from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
+from quenching.common.links import _linked_part
 from quenching.common.workref import is_own_subject
 from quenching.common.remote import without_credentials
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
@@ -747,7 +748,7 @@ def _clear_bootstrap(path: str) -> list[str]:
     cleared = []
     for rel in FILES:
         target = os.path.join(path, *rel.split("/"))
-        if os.path.isfile(target) and not _is_link(target):
+        if os.path.isfile(target) and not _linked_part(path, rel):
             os.remove(target)
             cleared.append(rel)
     folder = os.path.join(path, *DIR.split("/"))
@@ -764,10 +765,12 @@ def _regenerate_bootstrap(path: str) -> tuple[list[str], str | None]:
 
     from quenching.deploy.cli import write_bootstrap
 
+    written: list[str] = []
     try:
-        return write_bootstrap(Path(path)), None
+        write_bootstrap(Path(path), written)
     except Exception as exc:  # whatever the branch's files hold, the payload is still printed
-        return [], f"{type(exc).__name__}: {exc}"
+        return written, f"{type(exc).__name__}: {exc}"
+    return written, None
 
 
 def _move_handoffs(path: str, primary: str) -> list[dict]:
@@ -775,7 +778,7 @@ def _move_handoffs(path: str, primary: str) -> list[dict]:
     primary checkout. A name already taken there gets `-<slot>-<n>` before its extension: a
     handoff is never overwritten and never discarded."""
     source = os.path.join(path, ".quenching", "handoff")
-    if not os.path.isdir(source) or _is_link(source):
+    if not os.path.isdir(source) or _linked_part(path, ".quenching/handoff"):
         return []
     target_root = os.path.join(primary, ".quenching", "handoff")
     moved = []
