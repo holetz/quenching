@@ -31,6 +31,7 @@ COMMIT_COMMAND = GIT_FLOWS / "commit.md"
 COMMIT_INCREMENTAL_COMMAND = GIT_FLOWS / "commit-incremental.md"
 CLEANUP_COMMAND = GIT_FLOWS / "cleanup.md"
 SYNC_COMMAND = GIT_FLOWS / "sync.md"
+CONCLUDE = PLUGIN_ROOT / "skills" / "quenching-specs" / "references" / "specs-conclude"
 VERIFIER = PLUGIN_ROOT / "agents" / "spec-verifier.md"
 
 
@@ -238,6 +239,30 @@ class HotfixFlow(unittest.TestCase):
         text = (self.EXECUTE / "step-2-tree-isolation-state.md").read_text(encoding="utf-8")
         assert_tool_call(self, text, "git_read", verb="hotfix_checks")
         self.assertIn("`carriesIntegration: true`", text)
+
+    def test_pr_create_takes_the_primary_only_from_the_record(self):
+        step = workflow_steps(PR_CREATE)[1]["body"]
+        self.assertIn("`releaseBranch`", step)
+        self.assertIn("`branch.base`", step)
+
+    def test_the_conclude_reads_the_preflight_before_the_pr(self):
+        text = (CONCLUDE / "step-7-gate.md").read_text(encoding="utf-8")
+        call = assert_tool_call(self, text, "git_read", verb="hotfix_checks")
+        self.assertLess(text.index(call), text.index('Skill("quenching-git", "pr-create <id> autonomous")'))
+
+    def test_the_merged_hotfix_is_stamped_and_then_brought_back(self):
+        text = (CONCLUDE / "step-8-archive.md").read_text(encoding="utf-8")
+        stamp = assert_tool_call(self, text, "specs_write", verb="record", contains=('name="released"',))
+        back = assert_tool_call(self, text, "git_external", verb="back_merge")
+        self.assertLess(text.index(stamp), text.index(back))
+        assert_contract(self, text, "`back-merge-conflict`", reader="the conclude, from the verb's `reason`")
+
+    def test_the_promote_and_the_release_call_the_verb(self):
+        for flow in ("promote.md", "release.md"):
+            with self.subTest(flow=flow):
+                text = (GIT_FLOWS / flow).read_text(encoding="utf-8")
+                assert_tool_call(self, text, "git_external", verb="back_merge")
+                self.assertNotIn("merge-base --is-ancestor", text)
 
 
 class PullRequestPayload(unittest.TestCase):
