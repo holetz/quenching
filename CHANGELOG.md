@@ -15,6 +15,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- **Muda o nível das specs** (2756): Story é a spec, Feature é toda spec com item de spec, em qualquer número de ondas, e Épico é só o declarado com `level: epic` (`cq specs level <id> epic`, `cq specs new --level epic`). Os agrupamentos de duas ou mais ondas passam de `spec:epic` a `spec:feature` nos cartões, sem reescrita no store: quem filtra um quadro por `spec:epic` deixa de vê-los até declarar o épico. O portal lê o nível, não `workItemType`.
 - `cq knowledge validate` deixa de acusar `glossary-snippet-stale` num checkout CRLF e no snippet do esqueleto que o alvo nunca gerou, e reporta `unreadable` em vez de cair quando o glossário ou o snippet não é UTF-8 (2741).
 - `cq deploy`: no repositório-fonte, o espelho órfão de uma fonte renomeada ou removida, ainda não commitado e intocado, é apagado em vez de recusado como edição; um espelho trocado por symlink passa a ser mantido no caminho de remoção, em qualquer alvo (2713).
 - `cq knowledge validate` reporta `glossary-snippet-stale` quando o snippet de abreviações ficou atrás do glossário, com o comando que o regenera; um bundle sem snippet segue passando (2714).

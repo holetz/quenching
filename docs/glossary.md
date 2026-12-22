@@ -182,10 +182,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Entry point**](standards/architecture/ops-front.md) — an operation exposed by the ops router
   and named in its generated registry, whose implementation may live in a domain package rather than
   in the router itself.
-- [**Epic**](standards/workflows/spec-composition.md) — the derived level of a composite whose spec
-  items span two or more waves; each wave is a feature, and the level is never a work-item type.
-- [**Feature**](standards/workflows/spec-composition.md) — the derived level of a composite whose
-  spec items sit in one wave (or in no wave at all); the middle level between story and epic.
+- [**Epic**](standards/workflows/spec-composition.md) — a spec that declares `level: epic`: it
+  gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+- [**Feature**](standards/workflows/spec-composition.md) — a spec with at least one spec item in its
+  `## Tasks`, whatever the number of waves.
 - **Fixpoint** — the state an align reaches when one more pass changes nothing; the loop ends there.
 - [**Fixture library**](standards/architecture/proof-front.md) — the shared home for fixtures needed
   by more than one test module, keeping reusable setup from becoming duplicated module definitions.
@@ -420,6 +420,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Spec backend**](standards/architecture/spec-backend.md) — where a repository's specs actually
   live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by
   `backend` in [the plugin config](standards/workflows/plugin-configuration.md).
+- [**Story**](standards/workflows/spec-composition.md) — a spec with its tasks and no spec item; the only
+  mandatory level.
 - [**Test index**](standards/workflows/release-flow.md) — one file per spec in the target's
   repository listing the tests that prove it, one path per line, at `specs.release.testIndex`
   (with `{id}`); it travels with the code and quenching only reads it.
