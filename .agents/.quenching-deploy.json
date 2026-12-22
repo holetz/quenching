@@ -738,6 +738,8 @@
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/detail.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/tarefas/epic.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/tarefas/markdown.js": "source",
 
     ".agents/quenching/assets/portal/shell/vendor/htm-preact-standalone.module.js": "source",

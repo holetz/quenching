@@ -302,7 +302,7 @@ class Tarefas(Panel):
         mine = [w for w in waiting if w["spec"] in {s["id"] for s in specs}]
         found = [
             Metric("Specs", str(len(mine)), "decisão sua" if len(mine) == 1 else "decisões suas",
-                   f"{lanes['build']} em execução · {blocked} bloqueadas", f"{CQ} rank", "#/tarefas/board",
+                   f"{lanes['build']} em execução · {blocked} {'bloqueada' if blocked == 1 else 'bloqueadas'}", f"{CQ} rank", "#/tarefas/board",
                    waits=bool(mine)),
             Metric("Specs abertas", str(len(specs)), "",
                    f"{lanes['triage']} em triagem · {lanes['design']} em desenho · {lanes['review']} em revisão",
@@ -406,7 +406,7 @@ class Tarefas(Panel):
             specs = [s for s in specs if text in s["title"].lower() or text in (s["id"], f"#{s['id']}")]
         stages = list(STAGES) + sorted({s["stage"] or "unknown" for s in specs} - set(STAGES))
         ordered = sorted(specs, key=lambda s: (s["rank"] is None, s["rank"] or 0, s["id"]))
-        waits = {w["spec"] for w in self._waiting(ctx, everything) if w["kind"] == "approval"}
+        waits = {w["spec"] for w in self._waiting(ctx, everything)}
         cards = [self._card(s, waiting_on, epics, waits) for s in ordered]
         columns = [{"stage": stage, "cards": [c for c in cards if c["stage"] == stage]} for stage in stages]
         lanes = [{"lane": name, "title": title, "cards": [c["id"] for c in cards if c["lane"] == name]}
@@ -495,8 +495,8 @@ class Tarefas(Panel):
             "approved": bool(records.get("approved")),
             "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}
                          for h in dict.fromkeys(order) if h != "Discoveries"],
-            "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", ""))}
-                      for t in tasks],
+            "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", "")),
+                       **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
             "discoveries": [d for d in _bullets(found) if not d.startswith("decision:")],
             "decisions": [d.removeprefix("decision:").strip() for d in _bullets(found) if d.startswith("decision:")],
             "records": records,
