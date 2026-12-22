@@ -439,7 +439,7 @@ class Socket(unittest.TestCase):
 
         status, body = call({"Host": f"127.0.0.1:{port}", "X-Quenching-Token": TOKEN})
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)["panels"][0]["id"], "sobre")
+        self.assertEqual(json.loads(body)["panels"][0]["id"], "inicio")
         self.assertEqual(call({"Host": "evil:1", "X-Quenching-Token": TOKEN})[0], 403)
 
 
