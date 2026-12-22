@@ -32,7 +32,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 try:
-                    code = main(["--root", root, *argv, "--json"])
+                    # `--json` right after the verb, so an argv that ends in `-- <text>` stays text
+                    code = main(["--root", root, *argv[:1], "--json", *argv[1:]])
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:
