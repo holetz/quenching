@@ -56,11 +56,12 @@ may be a member of another composite, and one spec may belong to several composi
 member listed by two different programs is not an error, it is two edges. `workItemType: epic` is
 still a legal declared type, but nothing derives composition from it.
 
-## The levels: two read off the composition, one declared
+## The levels: three read off the document, one declared
 
 ```text
 Story    — a spec with tasks and no spec item. The only mandatory level.
 Feature  — a spec with at least one spec item in `## Tasks`.
+Release  — a composite titled `Release <YYYY-MM-DD> …`, as the release flow titles it.
 Epic     — a spec that declares `level: epic`.
 ```
 
@@ -68,6 +69,7 @@ Epic     — a spec that declares `level: epic`.
 | --- | --- |
 | no spec item, no `level:` | `story` |
 | one or more spec items, no `level:`, in any number of waves | `feature` |
+| the same, with a title matching `RELEASE_TITLE` (`parse/epics.py`) | `release` |
 | `level: epic`, with zero, one or many spec items | `epic` |
 
 `###` headings stay waves and take no part in the level, and neither does `workItemType`: a
