@@ -16,6 +16,7 @@ from quenching.components.commands.cli import main as components_main
 from quenching import git
 from quenching.git import pull
 from quenching.session.commands import cli as session_cli
+from quenching.specs.commands import cli as specs_cli
 
 
 def run(main, argv):
@@ -154,6 +155,74 @@ class GitTargets(Forms):
         here = "https://dev.azure.com/org/My%20P/_git/r/pullrequest/12"
         self.assertEqual(self.view(["https://org.visualstudio.com/My%20P/_git/r/pullrequest/12"],
                                    here)[0], 0)
+
+
+class Specs(Forms):
+    """The handlers only print what they were handed, so equal output is an equal call."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        patch = mock.patch.dict(specs_cli.DISPATCH, {
+            verb: lambda args, root, out: printing(args)
+            for verb in ("record", "section", "discover", "show", "status")})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def main(self, argv):
+        return specs_cli.main(["--root", self.root, *argv])
+
+
+class SpecsWrites(Specs):
+    def test_record_pairs(self):
+        base = ["record", "5", "refined"]
+        self.assert_same(self.main, [
+            ([*base, "--by", "me"], [*base, "--set", "by=me"]),
+            ([*base, "--by=me", "--json"], [*base, "--set", "by=me", "--json"]),
+            ([*base, "mode=compose", "date=2026-01-01"],
+             [*base, "--set", "mode=compose", "--set", "date=2026-01-01"]),
+            ([*base, "--field", "mode=compose", "--field=a=b=c"],
+             [*base, "--set", "mode=compose", "--set", "a=b=c"]),
+            ([*base, "--set", "mode=x", "mode=x"], [*base, "--set", "mode=x"]),
+            ([*base, "--set=mode=x", "--field", "mode=x"], [*base, "--set", "mode=x"]),
+            (["record", "--spec", "5", "refined", "mode=x"], [*base, "--set", "mode=x"]),
+            ([*base, "--supersede", "a=b", "work=w"],
+             [*base, "--supersede", "a=b", "--set", "work=w"]),
+        ])
+
+    def test_section_headings(self):
+        both = ["section", "5", "Problem,Proposal"]
+        self.assert_same(self.main, [
+            (["section", "5", "--heading", "Problem"], ["section", "5", "Problem"]),
+            (["section", "5", "--headings=Problem,Proposal"], both),
+            (["section", "5", "--heading", "Problem", "--heading", "Proposal"], both),
+            (["section", "5", "Problem", "Proposal"], both),
+            (["section", "5", "Problem", "Proposal", "--write"], [*both, "--write"]),
+            (["section", "5", "--json", "Problem", "Proposal"], [*both, "--json"]),
+            (["section", "--spec", "5", "Problem", "Proposal"], both),
+            (["section", "--spec", "5", "--heading", "Problem"], ["section", "5", "Problem"]),
+            (["section", "5", "Problem", "--heading", "Problem"], ["section", "5", "Problem"]),
+        ])
+
+    def test_discover_text(self):
+        plain = ["discover", "5", "a finding"]
+        self.assert_same(self.main, [
+            (["discover", "5", "--text", "a finding"], plain),
+            (["discover", "5", "--text=a finding", "--json"], [*plain, "--json"]),
+            (["discover", "--spec", "5", "--text", "a finding"], plain),
+            (["discover", "5", "a finding", "--text", "a finding"], plain),
+            (["discover", "5", "--text=-x"], ["discover", "5", "--", "-x"]),
+        ])
+
+    def test_two_values_refuse(self):
+        for argv in (["record", "5", "refined", "--by", "a", "--set", "by=b"],
+                     ["record", "5", "refined", "mode=a", "--field", "mode=b"],
+                     ["section", "5", "Problem", "--heading", "Proposal"],
+                     ["discover", "5", "one", "--text", "two"],
+                     ["section", "5", "--spec", "6", "Problem", "Proposal"]):
+            with self.subTest(argv=argv):
+                self.assert_usage(self.main, argv, "differ")
 
 
 if __name__ == "__main__":
