@@ -15,6 +15,8 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- `cq specs milestone-set` envia a config ao remoto na hora, em vez de deixá-la pendente, onde um `cq` 9.x no mesmo clone a apagava sem aviso; com o remoto inacessível, recusa, não guarda nada e diz para repetir (2773).
+- `cq specs milestone-set` entrega, edita e remove um marco já declarado cujo id tem espaço; a regra de id de uma palavra vale só na criação (2775).
 - `cq specs list` deixa de sair com `KeyError` sobre o cache enxuto compartilhado: uma linha sem algum campo que o código em execução monta (gravada, por exemplo, por um `cq mcp` ainda no código anterior) é derivada de novo (2782).
 - O `spec-runner` corta a worktree como corte autorizado; o gate de fechamento segue o escopo que o alvo declara para fechar spec; e o execute declara um caminho novo por uma task acrescentada, sem ampliar o `files:` (2742).
 - Erro de uso do `cq`: argumento desconhecido mostra o uso do verbo chamado, e não o do pilar; verbo inexistente é uma linha com o comando sugerido (inclusive a partir do nome do MCP, como `specs create` ou `git pr-view`) ou com a lista de verbos uma única vez (2747).
