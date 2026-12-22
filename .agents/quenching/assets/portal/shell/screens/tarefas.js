@@ -32,7 +32,7 @@ function Card({ card, index, count, writable, onMove, drag }) {
       onDragEnd=${() => drag.end()}
       onDragOver=${(e) => { if (drag.accepts(card)) e.preventDefault(); }}
       onDrop=${(e) => { e.preventDefault(); drag.drop(card); }}>
-    <span class="card-top"><code>${card.id}</code>${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
+    <span class="card-top"><code>${card.id}</code>${card.type ? html`<${Tag} data-test="type" title="tipo">${card.type}<//>` : null}${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
     <a class="card-title" href=${viewHref("spec:" + card.id)} onKeyDown=${keys} aria-keyshortcuts=${movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}>${card.title}</a>
     ${card.epic ? html`<span class="card-epic">Épico · ${card.epic.title}${card.epic.wave ? ` · onda ${card.epic.wave}` : ""}</span>`
       : html`<span class="card-epic loose">Avulsa</span>`}
@@ -92,7 +92,7 @@ const COUNTS = [
 ];
 
 function Board({ tick, project, capture }) {
-  const [filters, setFilters] = useState({ epic: "", tag: "", team: "", person: "" });
+  const [filters, setFilters] = useState({ epic: "", tag: "", type: "", team: "", person: "" });
   const [text, setText] = useState("");
   const [only, setOnly] = useState("");
   const [notice, setNotice] = useState(null);
@@ -149,6 +149,7 @@ function Board({ tick, project, capture }) {
       <div class="toolbar" data-test="filters">
         <${Select} label="Épico" value=${filters.epic} all="Todos" options=${d.epics.map((e) => [e.id, e.title])} onPick=${pick("epic")} test="filter-epic" />
         ${d.tags.length ? html`<${Select} label="Tag" value=${filters.tag} all="Todas" options=${d.tags.map((t) => [t, t])} onPick=${pick("tag")} test="filter-tag" />` : null}
+        ${d.types.length ? html`<${Select} label="Tipo" value=${filters.type} all="Todos" options=${d.types.map((t) => [t.id, t.name])} onPick=${pick("type")} test="filter-type" />` : null}
         ${d.teams.length ? html`<${Select} label="Time" value=${filters.team} all="Todos" options=${d.teams.map((t) => [t, t])} onPick=${pick("team")} test="filter-team" />` : null}
         ${d.people.length ? html`<${Select} label="Pessoa" value=${filters.person} all="Todas" options=${d.people.map((p) => [p, p])} onPick=${pick("person")} test="filter-person" />` : null}
         <${SearchField} label="Filtrar por título ou #id" value=${text} onInput=${setText} test="filter-text" />

@@ -231,6 +231,7 @@ export function SpecView({ id, tick }) {
           ${s.rank ? html`<${Pill}>Prioridade ${s.rank} de ${s.open}<//>` : null}</div>
         <h1 data-test="spec-title">${s.title}</h1>
         <div class="spec-facts">
+          ${s.type ? html`<span data-test="spec-type">Tipo <strong>${s.type}</strong></span>` : null}
           ${s.team ? html`<span>Time <strong>${s.team}</strong></span>` : null}
           <span>Responsável <strong>${s.assignee || "ninguém"}</strong></span>
           ${s.links.branch ? html`<span>Ramo <code data-test="branch">${s.links.branch}</code></span>` : null}

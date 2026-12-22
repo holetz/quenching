@@ -412,7 +412,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "worktreeSetup": None, "sharedPaths": [],
            "azureStates": None, "hooks": {}, "profiles": None,
            "azurePlacement": {}, "azureColumns": {}, "subjects": {}, "tagCatalog": {},
-           "workItemTypes": {}, "typeIssues": [], "people": [], "teams": [], "directoryIssues": [],
+           "workItemTypes": {}, "people": [], "teams": [], "directoryIssues": [],
            "areas": [], "areaIssues": [],
            "iterationsDeclared": False, "milestones": [], "planIssues": [],
            "classesOfService": read_policy({})[0], "serviceIssues": [],

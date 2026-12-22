@@ -267,9 +267,15 @@ class Tarefas(Panel):
                               else "bloqueada, espera uma decisão"})
         return found
 
-    def _subjects(self, ctx: PortalContext) -> tuple[list[dict[str, str]], str]:
+    def _types(self, config: Mapping[str, Any]) -> dict[str, str]:
+        """`{key: label}` of the types the store declares: the entry's `name`, else the key."""
+        return {key: str(value.get("name") or key)
+                for key, value in (config.get("workItemTypes") or {}).items()}
+
+    def _subjects(self, ctx: PortalContext,
+                  config: Mapping[str, Any] | None = None) -> tuple[list[dict[str, str]], str]:
         """The subjects the store declares, as `{id, name}`, and the one a capture takes by default."""
-        config = self._verb(ctx, "config")
+        config = config if config is not None else self._verb(ctx, "config")
         declared = config.get("subjects") or {}
         default = (config.get("azurePlacement") or {}).get("defaultSubject")
         return ([{"id": key, "name": str(value.get("name") or key)} for key, value in declared.items()],
@@ -328,7 +334,7 @@ class Tarefas(Panel):
                 return {}
             if status.get("phase") != "archive":
                 return status
-            self._closed[key] = status
+            self._closed[key] = {**status, "workItemType": self._verb(ctx, "type", spec_id).get("workItemType")}
         return self._closed[key]
 
     def today(self, ctx: PortalContext) -> list[Event]:
@@ -370,13 +376,14 @@ class Tarefas(Panel):
                 "decide": self.decide}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """The open specs as stage columns and as steps, in rank order, filtered by `epic`, `tag`, `team`, `person` and
-        `q`; the Concluída step holds what the store archived in the last `DONE_DAYS` days."""
+        """The open specs as stage columns and as steps, in rank order, filtered by `epic`, `tag`, `type`, `team`,
+        `person` and `q`; the Concluída step holds what the store archived in the last `DONE_DAYS` days."""
         everything = self._open(ctx)
         comps = compositions(partial(self._verb, ctx), everything)
         epics = membership(comps, everything)
         specs = [s for s in everything if not s["is_epic"]]
         epic, tag, text = query.get("epic", ""), query.get("tag", ""), query.get("q", "").strip().lower()
+        kind = query.get("type", "")
         waiting_on: dict[str, list[str]] = {}
         if epic:
             items = self._composition(ctx, _spec_ref(epic, "epic"))["items"]
@@ -384,6 +391,8 @@ class Tarefas(Panel):
             specs = [s for s in specs if s["id"] in waiting_on]
         if tag:
             specs = [s for s in specs if tag in _tags(s)]
+        if kind:
+            specs = [s for s in specs if s.get("workItemType") == kind]
         team, person = query.get("team", ""), query.get("person", "")
         teams = sorted({str(s["team"]) for s in specs if s.get("team")})
         people = sorted({p for s in specs if (p := person_of(s))})
@@ -395,18 +404,24 @@ class Tarefas(Panel):
             specs = [s for s in specs if text in s["title"].lower() or text in (s["id"], f"#{s['id']}")]
         stages = list(STAGES) + sorted({s["stage"] or "unknown" for s in specs} - set(STAGES))
         ordered = sorted(specs, key=lambda s: (s["rank"] is None, s["rank"] or 0, s["id"]))
+        config = self._verb(ctx, "config")
+        labels = self._types(config)
         waits = {w["spec"] for w in self._waiting(ctx, everything)}
-        cards = [self._card(s, waiting_on, epics, waits) for s in ordered]
+        cards = [self._card(s, waiting_on, epics, waits, labels) for s in ordered]
         columns = [{"stage": stage, "cards": [c for c in cards if c["stage"] == stage]} for stage in stages]
         lanes = [{"lane": name, "title": title, "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
-        filtered = bool(epic or tag or team or person or text)
+        filtered = bool(epic or tag or kind or team or person or text)
         closed = None if filtered else self._archived_since(ctx, DONE_DAYS)
-        done = [self._done_card(ctx, e, epics) for e in (closed or {}).get("events") or ()]
+        done = [self._done_card(ctx, e, epics, labels) for e in (closed or {}).get("events") or ()]
         if closed is not None:
             lanes.append({"lane": "done", "title": dict(LANES)["done"], "cards": [], "count": closed["count"],
                           "days": DONE_DAYS})
-        subjects, default_subject = self._subjects(ctx)
+        subjects, default_subject = self._subjects(ctx, config)
+        # The catalogue, plus whatever an open spec still carries that it no longer declares. A spec
+        # typed `epic` is no card, so the type is never offered.
+        used = {str(s["workItemType"]) for s in everything if not s["is_epic"] and s.get("workItemType")}
+        offered = (set(labels) - {"epic"}) | used
         return {
             "subjects": subjects, "default_subject": default_subject,
             "columns": columns, "lanes": lanes, "done": [d for d in done if d],
@@ -415,7 +430,9 @@ class Tarefas(Panel):
             "shown": len(specs),
             "epics": [{"id": s["id"], "title": s["title"]} for s in everything if s["is_epic"]],
             "tags": sorted({t for s in everything for t in _tags(s)}),
-            "filters": {"epic": epic, "tag": tag, "team": team, "person": person, "q": query.get("q", "")},
+            "types": sorted(({"id": k, "name": labels.get(k, k)} for k in offered), key=lambda t: t["name"].lower()),
+            "filters": {"epic": epic, "tag": tag, "type": kind, "team": team, "person": person,
+                        "q": query.get("q", "")},
             "version": _version(everything),
             "cli": f"{CQ} rank --json",
             **self._rights(ctx),
@@ -423,10 +440,12 @@ class Tarefas(Panel):
 
     @staticmethod
     def _card(spec: dict, waiting_on: Mapping[str, list[str]], epics: Mapping[str, dict],
-              waits: set[str]) -> dict[str, Any]:
+              waits: set[str], labels: Mapping[str, str]) -> dict[str, Any]:
         after = list(waiting_on.get(spec["id"], ()))
+        kind = spec.get("workItemType")
         return {
             "id": spec["id"], "title": spec["title"], "stage": spec["stage"] or "unknown", "rank": spec["rank"],
+            "type": labels.get(kind, kind) if kind else None,
             "complexity": _complexity(spec), "lane": spec["lane"],
             "epic": epics.get(spec["id"]), "tasks": progress(spec.get("tasks")),
             "team": spec.get("team") or None, "age_days": age_days(spec.get("date")),
@@ -437,14 +456,17 @@ class Tarefas(Panel):
             "approved": "approved" in spec["records"], "malformed": spec.get("malformed") or [],
         }
 
-    def _done_card(self, ctx: PortalContext, event: Mapping[str, Any], epics: Mapping[str, dict]) -> dict | None:
+    def _done_card(self, ctx: PortalContext, event: Mapping[str, Any], epics: Mapping[str, dict],
+                   labels: Mapping[str, str]) -> dict | None:
         """The card of a closed spec, or None when it was abandoned or cannot be read."""
         spec_id = str(event.get("spec") or "")
         status = self._archived(ctx, spec_id)
         outcome = (status.get("records") or {}).get("outcome")
         if status.get("phase") != "archive" or outcome not in (None, "done"):
             return None
+        kind = status.get("workItemType")
         return {"id": spec_id, "title": str(status.get("title") or ""), "lane": "done",
+                "type": labels.get(kind, kind) if kind else None,
                 "epic": epics.get(spec_id), "tasks": progress(status.get("tasks")), "tags": _tags(status),
                 "team": status.get("team") or None, "assignee": person_of(status),
                 "age_days": age_days(event.get("at"))}
@@ -464,6 +486,8 @@ class Tarefas(Panel):
         order += [h for h in [*states, *bodies] if h not in order]
         found = bodies.get("Discoveries", "")
         records = {k: v for k, v in (status.get("records") or {}).items() if v}
+        kind = self._verb(ctx, "type", spec_id).get("workItemType")
+        labels = self._types(self._verb(ctx, "config")) if kind else {}
         branch, pr = _record(records, "branch"), _record(records, "pr")
         ready = status.get("ready") or {}
         rows = self._open(ctx)
@@ -479,6 +503,7 @@ class Tarefas(Panel):
             "waiting": waiting, **self._links(ctx, str(status["id"]), rows),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
+            "type": labels.get(kind, kind) if kind else None,
             "assignee": person_of(status), "claimed": _claimed(status.get("claim")),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
