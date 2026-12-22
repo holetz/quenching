@@ -12,7 +12,9 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from test_git_inventory import CQ, SELECTIVE, Flow, git, ids
 
 
-class Reverts(unittest.TestCase):
+class History(unittest.TestCase):
+    """The history a test builds on develop, and how it reads the promotion."""
+
     def setUp(self):
         self.flow = Flow(self)
         self.repo = self.flow.repo
@@ -93,7 +95,10 @@ class Reverts(unittest.TestCase):
         self.flow.push()
 
     APP = {"app.txt": "one\ntwo\nthree\n"}
+    OK = {**APP, "ok.txt": "ok\n"}
 
+
+class Reverts(History):
     # --- a merge reverted, and brought back -----------------------------------------------------
     def test_a_reverted_merge_is_refused_with_the_way_back(self):
         _, merge = self.land("plan/20-x", self.put({"a.txt": "a\n"}))
@@ -167,8 +172,6 @@ class Reverts(unittest.TestCase):
         shas, _ = self.land("plan/21-y", self.put({"app.txt": "one\nBAD\nthree\n"}),
                             self.put({"ok.txt": "ok\n"}), *more)
         return shas[0]
-
-    OK = {**APP, "ok.txt": "ok\n"}
 
     def test_a_commit_reverted_on_the_integration_itself(self):
         """The second case reported."""
@@ -314,6 +317,55 @@ class Reverts(unittest.TestCase):
         self.assertEqual([r["spec"] for r in out["reverted"]], ["20"])
         self.assertEqual([(u["sha"], u["reason"]) for u in out["unowned"]],
                          [(undo, "revert-with-changes")])
+
+
+class DevelopOrder(History):
+    """Spec 2732: the copies follow develop's own order, and each commit is handled once."""
+
+    def main_reverts(self, sha: str) -> None:
+        git(self.repo, "checkout", "-q", "main")
+        self.revert(sha)
+        self.flow.push()
+
+    def test_a_revert_of_another_spec_s_promoted_commit_goes_with_the_spec_that_brings_it(self):
+        """The second case reported, by either spec, and undone by a third one."""
+        (c10,), _ = self.land("plan/10-w", self.put({"app.txt": "one\nTEN\nthree\n"}))
+        self.promoted("10")
+        self.merge_promotion()
+        (undo, _), _ = self.land("plan/20-x", self.undo(c10), self.put({"b.txt": "b\n"}))
+        self.assertEqual(self.promoted("20", name="promo/2"), {**self.APP, "b.txt": "b\n"})
+        self.land("plan/50-back", self.undo(undo), self.put({"e.txt": "e\n"}))
+        ten = {"app.txt": "one\nTEN\nthree\n"}
+        self.assertEqual(self.promoted("20", name="promo/3"), {**ten, "b.txt": "b\n"})
+        self.assertEqual(self.promoted("50", name="promo/4"), {**ten, "e.txt": "e\n"})
+
+    def test_a_revert_that_came_out_empty_is_never_copied_again_without_the_way_back(self):
+        """The primary had dropped a.txt by hand, so only the way back left a trailer there."""
+        _, merge = self.land("plan/20-x", self.put({"a.txt": "a\n"}))
+        self.promoted("20")
+        self.merge_promotion()
+        git(self.repo, "rm", "-q", "a.txt")
+        self.flow.commit("drop a.txt")
+        self.flow.push()
+        self.direct(self.direct(merge))
+        self.assertEqual(self.promoted("20", name="promo/2"), {**self.APP, "a.txt": "a\n"})
+        self.merge_promotion("promo/2")
+        self.assertEqual(self.promoted("20", name="promo/3"), {**self.APP, "a.txt": "a\n"})
+
+    def test_the_remedy_of_a_reverted_spec_sees_the_primary_follow_it(self):
+        """The fourth case reported, whether the primary reverts the copy or the promotion's merge."""
+        for target in ("main^2", "main"):
+            with self.subTest(reverted=target):
+                self.setUp()
+                (commit,), merge = self.land("plan/20-x", self.put({"a.txt": "a\n"}))
+                self.promoted("20")
+                self.merge_promotion()
+                self.direct(merge)
+                self.assertIn(f"still carries {commit}", self.inventory()["reverted"][0]["remedy"])
+                self.main_reverts(self.flow.head(target))
+                row = self.inventory()["reverted"][0]
+                self.assertEqual(row["promotedCommits"], [])
+                self.assertNotIn("still carries", row["remedy"])
 
 
 if __name__ == "__main__":
