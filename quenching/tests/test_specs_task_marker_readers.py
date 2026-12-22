@@ -181,9 +181,8 @@ class TheOtherVerbs(_Readers):
     def test_the_milestone_rows_count_the_line(self):
         self.spec(HALF, fm="milestone: r1\n")
         cfg = {"milestones": [{"id": "r1"}], "teams": [], "areas": []}
-        with patch.object(MODULES["plan"], "spec_plan", return_value={"milestone": "r1", "milestoneDue": None}), \
-                patch.object(MODULES["plan"], "spec_scope", return_value={"team": None}):
-            rows, _ = MODULES["plan"]._committed(self.root, "milestone", "r1", cfg, Emitter(), True)
+        view, _ = MODULES["plan"]._rows(self.root, "r1", cfg, Emitter(), True)
+        rows = view["specs"]
         self.assertEqual((rows[0]["tasks"]["total"], rows[0]["malformedTasks"][0]["text"]), (2, BAD))
 
     def test_the_estimate_is_not_complete_over_the_line(self):

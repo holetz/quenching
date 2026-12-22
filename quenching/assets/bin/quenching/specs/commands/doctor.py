@@ -23,6 +23,7 @@ from quenching.specs.config import (BACKENDS, CONFIG_FILE, CONFIG_KEYS,
                                     load_config)
 from quenching.specs.parse import derive_info
 from quenching.specs.selective import load_release_calendar
+from quenching.specs.milestone_scope import load_scope
 from quenching.specs.service import spec_service
 
 
@@ -46,6 +47,7 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
     try:
         specs = backend.list_specs("plans")
         batch = backend.read_specs([s["id"] for s in specs])
+        reach = load_scope(backend, cfg)
     except BackendRefusal as refusal:
         return [_finding(refusal.err["code"], "warn", refusal.err["message"],
                          remedy="the open front could not be read, so no due date or class "
@@ -56,7 +58,7 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
         info = batch.get(str(s["id"])) or derive_info(s, "")
         if (info.get("frontmatter") or {}).get("iteration") not in (None, ""):
             leftover.append(s["id"])
-        service = spec_service(info, cfg)
+        service = spec_service(info, cfg, scope=reach)
         sid, cls, due = s["id"], service["classOfService"], service["due"]
         origin = f" (via milestone {service['dueMilestone']})" \
             if service["dueVia"] == "milestone" else ""
