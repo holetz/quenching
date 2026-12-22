@@ -65,6 +65,9 @@ class Notes(pm.Panel):
     def inbox(self, ctx):
         return [pm.InboxItem(self.id, str(i), n) for i, n in enumerate(self.seen)]
 
+    def today(self, ctx):
+        return [pm.Event(f"2026-01-01T00:00:{n:02}Z", str(n)) for n in range(10)]
+
     def reads(self):
         return {"list": lambda ctx, q: {"notes": list(self.seen), "q": dict(q)},
                 "stale": self._stale}
@@ -140,7 +143,9 @@ class Shell(Case):
         self.assertEqual(shell["panels"][0]["screen"], "/screens/notes.js")
         self.assertEqual(shell["inbox"], [{"panel": "notes", "id": "0", "title": "um",
                                            "state": "attention", "href": "", "since": "",
-                                           "kind": "", "action": {}}])
+                                           "kind": "", "text": "", "action": {}}])
+        self.assertEqual((shell["brand"], shell["store"]), ({"name": "proj", "logo": ""}, "memory"))
+        self.assertEqual([e["title"] for e in shell["today"]], [str(n) for n in range(9, 9 - srv.MAX_TODAY, -1)])
         self.assertEqual((shell["project"], shell["read_only"]), ("proj", False))
 
     def test_a_failing_summary_is_that_panels_unknown_state_never_the_shells(self):

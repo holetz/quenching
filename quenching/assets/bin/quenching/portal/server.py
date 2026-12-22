@@ -52,6 +52,7 @@ TOKEN_HEADER = "X-Quenching-Token"
 COOKIE_NAME = "qtoken"
 MAX_BODY = 1_000_000
 REFRESH_SECONDS = 30
+MAX_TODAY = 7  # the newest events of the day the home screen lists
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _NAME = re.compile(r"^[a-z0-9-]+$")
@@ -269,22 +270,27 @@ class Portal:
 
     def shell(self) -> dict:
         ctx = self.context()
-        rows, inbox = [], []
+        found = brand.read(self.root)
+        rows, inbox, today = [], [], []
         with self.lock:
             for panel in self.panels:
                 summary = self._summary(panel, ctx)
                 rows.append({**panel.describe(), "summary": summary})
                 if summary["state"] != "unknown":
-                    try:
-                        inbox.extend(item.payload() for item in panel.inbox(ctx))
-                    except Exception:  # noqa: BLE001 — a failing inbox drops that panel's items only
-                        pass
+                    for kept, answer in ((inbox, panel.inbox), (today, panel.today)):
+                        try:
+                            kept.extend(item.payload() for item in answer(ctx))
+                        except Exception:  # noqa: BLE001 — a failing list drops that panel's items only
+                            pass
         rows.sort(key=lambda p: (SECTIONS.index(p["section"]), p["order"], p["id"]))
         # the single queue: heaviest state first, then oldest
         inbox.sort(key=lambda i: (-weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
+        today.sort(key=lambda e: e["at"], reverse=True)
         return {"project": ctx.project, "root": self.root, "sections": list(SECTIONS),
                 "refresh_seconds": REFRESH_SECONDS, "read_only": ctx.read_only,
-                "panels": rows, "inbox": inbox}
+                "brand": {"name": found.name, "logo": "/brand/logo" if found.logo else ""},
+                "store": getattr(self.store, "name", "") or "",
+                "panels": rows, "inbox": inbox, "today": today[:MAX_TODAY]}
 
     def _read(self, panel_id: str, name: str, query: dict, headers: dict):
         panel = self.panel(panel_id)
