@@ -74,7 +74,7 @@ class StateAuditAndHistory(PathCase):
             self.write(name)
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "odd")
-        for revs in (("diff", "HEAD~1", "HEAD"), ("log", "HEAD~1..HEAD")):
+        for revs in (("diff", "HEAD~1", "HEAD"), ("log", "HEAD~1..HEAD"), ("show", "HEAD")):
             got = self.cq("git", "history", *revs, "--name-only")
             self.assertEqual(got["paths"], sorted(ODD), revs)
             self.assertEqual(len(got["output"].splitlines()), len(ODD), revs)
