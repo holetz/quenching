@@ -12,6 +12,12 @@ the result entering that same commit. Those commits — the one that concludes a
 the amend of a regeneration — run with the repository's hooks on; a hook that refuses stops the run
 (`git-promotion-hook-refused`) with its output, the branch as it stands.
 
+A clean copy whose commit is being completed is marked inside the git directory until it is whole.
+`--resume` rewrites a commit only when that marker names HEAD, HEAD carries the copy's trailer and no
+remote-tracking ref contains it; an unfinished copy that fails this refuses
+(`git-promotion-regenerate-unfinished`), and without a marker nothing is rewritten. After a refused
+amend, `--resume` takes the fix staged in files of that commit.
+
 A conflict on a source file stops the run (`git-promotion-conflict`) with the files and the original
 commit's diff; the person promoting resolves it — the primary prevails, so a hotfix already there is
 kept — stages it and reruns with `--resume`, which skips what the branch's trailers show applied.
@@ -65,13 +71,33 @@ def _picking(repo: str) -> str | None:
     return _out(repo, "rev-parse", "CHERRY_PICK_HEAD").strip() or None
 
 
+def _paths(repo: str, *argv: str) -> list[str]:
+    """A git path list read with `-z`: git quotes and escapes a non-ASCII name otherwise."""
+    return [p for p in (chunk.lstrip("\n") for chunk in _out(repo, *argv).split("\0")) if p]
+
+
+def _status(repo: str, untracked: str) -> list[tuple[str, str]]:
+    """`(XY, path)` of every entry of `git status`."""
+    return [(entry[:2], entry[3:]) for entry in _paths(
+        repo, "status", "--porcelain", "-z", "--no-renames", f"--untracked-files={untracked}")]
+
+
 def _dirty(repo: str) -> list[str]:
-    out = _out(repo, "status", "--porcelain", "--untracked-files=no")
-    return [line[3:] for line in out.splitlines() if line.strip()]
+    return [path for _, path in _status(repo, "no")]
 
 
 def _unmerged(repo: str) -> list[str]:
-    return [p for p in _out(repo, "diff", "--name-only", "--diff-filter=U").splitlines() if p]
+    return _paths(repo, "diff", "--name-only", "-z", "--diff-filter=U")
+
+
+def _resumable(repo: str, source: str, globs: list[str]) -> bool:
+    """What a refused amend may leave for `--resume`: generated files, and changes to the files of
+    the commit in progress that are wholly staged."""
+    mine = set(_touched(repo, "HEAD")) | set(_touched(repo, source))
+    return (all(is_generated(path, globs) or (xy[1] == " " and path in mine)
+                for xy, path in _status(repo, "no"))
+            and not any(xy == "??" and path in mine and not is_generated(path, globs)
+                        for xy, path in _status(repo, "all")))
 
 
 def is_generated(path: str, globs: list[str]) -> bool:
@@ -84,18 +110,62 @@ def is_generated(path: str, globs: list[str]) -> bool:
 
 
 def _touched(repo: str, sha: str) -> list[str]:
-    out = _out(repo, "show", "--no-renames", "--name-only", "--format=", sha)
-    return [p for p in out.splitlines() if p.strip()]
+    return _paths(repo, "show", "--no-renames", "--name-only", "-z", "--format=", sha)
 
 
-def _applied_sources(repo: str, base: str) -> set[str]:
+def _applied_sources(repo: str, base: str, tip: str = "HEAD") -> set[str]:
     """The integration shas the promotion branch already carries, by trailer."""
-    return set(TRAILER_RE.findall(_out(repo, "log", "--format=%B", f"{base}..HEAD")))
+    return set(TRAILER_RE.findall(_out(repo, "log", "--format=%B", f"{base}..{tip}")))
 
 
-def _regenerate(repo: str, command: str | None, globs: list[str]) -> bool:
-    """Run the declared command and stage what it changed among the generated files; True when
-    the index differs from HEAD afterwards. A failure raises `git-promotion-regenerate-failed`."""
+def _marker(repo: str, branch: str) -> str:
+    """The file that says a clean copy on `branch` is not whole yet, shared by every worktree."""
+    common = _out(repo, "rev-parse", "--git-common-dir").strip()
+    return os.path.join(repo, common, "quenching-promotion", branch.replace("/", "%2F"))
+
+
+def _unmark(repo: str, branch: str) -> None:
+    if os.path.exists(_marker(repo, branch)):
+        os.remove(_marker(repo, branch))
+
+
+def _mark(repo: str, branch: str, source: str) -> None:
+    path = _marker(repo, branch)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(f"{_out(repo, 'rev-parse', 'HEAD').strip()} {source}\n")
+
+
+def _unfinished(repo: str, base: str, branch: str, globs: list[str]) -> str | None:
+    """The source of the copy on `branch` whose commit is not whole, None when there is none.
+    Raises when that copy may not be rewritten."""
+    try:
+        with open(_marker(repo, branch), encoding="utf-8") as fh:
+            sha, source = fh.read().split()
+    except (OSError, ValueError):
+        return None
+    tip = _out(repo, "rev-parse", f"refs/heads/{branch}").strip()
+    if source not in _applied_sources(repo, base, tip):
+        _unmark(repo, branch)   # the copy left the branch
+        return None
+    if tip == sha and source in TRAILER_RE.findall(_out(repo, "log", "-1", "--format=%B", tip)):
+        remote = _run(repo, "for-each-ref", "--contains", sha, "--format=%(refname)", "refs/remotes")
+        if remote.returncode == 0 and not remote.stdout.strip():
+            return source
+    later = _paths(repo, "log", "--no-renames", "--name-only", "-z", "--format=", f"{sha}..{tip}")
+    if any(is_generated(p, globs) for p in later):
+        _unmark(repo, branch)   # the person committed the generator's output on top
+        return None
+    raise _stop("git-promotion-regenerate-unfinished",
+                "a copy was never completed and its commit can no longer be rewritten (pushed, or "
+                "not HEAD)", source=source, commit=sha,
+                remedy="run the generator, commit the result on top, then rerun with --resume; if "
+                       f"it changes nothing, delete {_marker(repo, branch)}")
+
+
+def _regenerate(repo: str, command: str | None, globs: list[str]) -> None:
+    """Run the declared command and stage what it changed among the generated files.
+    A failure raises `git-promotion-regenerate-failed`."""
     if command:
         try:
             proc = subprocess.run(shlex.split(command), cwd=repo, capture_output=True, text=True,
@@ -109,12 +179,9 @@ def _regenerate(repo: str, command: str | None, globs: list[str]) -> bool:
                         f"shared.git.regenerate exited {proc.returncode}", command=command,
                         output=(proc.stdout + proc.stderr)[-DIFF_LIMIT:])
     if globs:
-        changed = _out(repo, "status", "--porcelain", "--untracked-files=all")
-        paths = [line[3:] for line in changed.splitlines() if line.strip()]
-        picked = [p for p in paths if is_generated(p, globs)]
+        picked = [p for _, p in _status(repo, "all") if is_generated(p, globs)]
         if picked:
             _run(repo, "add", "-A", "--", *picked)
-    return _run(repo, "diff", "--cached", "--quiet").returncode != 0
 
 
 def _message(repo: str, source: str) -> str:
@@ -143,24 +210,35 @@ def _commit(repo: str, argv: list[str], source: str, spec: str,
 
 
 def _finish(repo: str, source: str, spec: str, globs: list[str], command: str | None,
-            picking: bool) -> bool | None:
+            picking: bool, resuming: bool = False) -> bool | None:
     """Regenerate when the copy touches a generated file, then conclude the commit: the pick's
-    own when one is in progress, else an amend of the clean copy. True when the command ran;
-    None when the copy ended empty and was dropped (skipped, or the clean copy taken back)."""
+    own when one is in progress, else an amend of the clean copy. True when the command ran; None
+    when the copy ended empty and was dropped (skipped, or the clean copy just made taken back;
+    `resuming` never drops a commit)."""
     touches = any(is_generated(p, globs) for p in _touched(repo, source)) if globs else False
-    changed = _regenerate(repo, command, globs) if touches else False
+    branch = _out(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if touches:
+        if not picking:
+            _mark(repo, branch, source)
+        _regenerate(repo, command, globs)
     if picking:
         if _run(repo, "diff", "--cached", "--quiet").returncode == 0:
             _run(repo, "cherry-pick", "--skip")
             return None
         _commit(repo, ["--cleanup=verbatim", "-F", "-"], source, spec,
                 input_text=_message(repo, source))
-    elif changed:
+    elif _run(repo, "diff", "--cached", "--quiet").returncode != 0:
+        amend = ["--amend", "--no-edit"]
         if _run(repo, "diff", "--cached", "--quiet", "HEAD~1").returncode == 0:
-            # regenerated back to the branch's own content: the copy carries nothing, drop it
-            _run(repo, "reset", "-q", "--soft", "HEAD~1")
-            return None
-        _commit(repo, ["--amend", "--no-edit"], source, spec)
+            # regenerated back to the branch's own content: the copy carries nothing
+            if not resuming:
+                _run(repo, "reset", "-q", "--soft", "HEAD~1")
+                _unmark(repo, branch)
+                return None
+            amend.append("--allow-empty")
+        _commit(repo, amend, source, spec)
+    if not picking:
+        _unmark(repo, branch)
     return touches and command is not None
 
 
@@ -181,12 +259,13 @@ def _pick(repo: str, source: str, spec: str, globs: list[str], command: str | No
 
 def _settle(repo: str, source: str, spec: str, globs: list[str], command: str | None) -> dict:
     """A pick in progress: keep the branch's side of generated conflicts, stop on a source one,
-    skip a copy that turned out empty, else conclude it."""
+    else conclude it (`_finish` drops a copy that turned out empty)."""
     conflicts = _unmerged(repo)
     generated = [p for p in conflicts if is_generated(p, globs)]
     for path in generated:
         if _run(repo, "checkout", "--ours", "--", path).returncode != 0:
-            _run(repo, "rm", "-q", "--cached", "--", path)   # deleted on the branch: stays deleted
+            # deleted on the branch: leaves the tree too, or the regeneration's add brings it back
+            _run(repo, "rm", "-q", "-f", "--", path)
         else:
             _run(repo, "add", "--", path)
     source_conflicts = [p for p in conflicts if p not in generated]
@@ -197,16 +276,28 @@ def _settle(repo: str, source: str, spec: str, globs: list[str], command: str | 
                     "already on it, stage the result, then rerun with --resume",
                     spec=spec, source=source, files=source_conflicts, generatedKept=generated,
                     diff=diff[:DIFF_LIMIT], truncated=len(diff) > DIFF_LIMIT)
-    if _run(repo, "diff", "--cached", "--quiet").returncode == 0 and not generated:
-        _run(repo, "cherry-pick", "--skip")
-        return {"spec": spec, "source": source, "sha": None, "regenerated": False,
-                "skipped": "empty"}
     regenerated = _finish(repo, source, spec, globs, command, picking=True)
     if regenerated is None:
         return {"spec": spec, "source": source, "sha": None, "regenerated": False,
                 "skipped": "empty"}
     return {"spec": spec, "source": source, "sha": _out(repo, "rev-parse", "HEAD").strip(),
             "regenerated": regenerated}
+
+
+def _complete(repo: str, source: str, owner: dict, globs: list[str],
+              command: str | None) -> dict | None:
+    """HEAD is the unfinished copy of `source` (a regeneration that failed, a hook that refused the
+    amend): regenerate it again and amend only when something differs."""
+    spec = owner.get(source, "?")
+    unstaged = [path for xy, path in _status(repo, "no") if xy[1] != " "]
+    if unstaged:
+        _run(repo, "add", "-A", "--", *unstaged)
+    before = _out(repo, "rev-parse", "HEAD").strip()
+    regenerated = _finish(repo, source, spec, globs, command, picking=False, resuming=True)
+    after = _out(repo, "rev-parse", "HEAD").strip()
+    if after == before:
+        return None
+    return {"spec": spec, "source": source, "sha": after, "regenerated": bool(regenerated)}
 
 
 def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
@@ -229,10 +320,11 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
         raise _stop("git-promotion-branch-exists", f"branch `{name}` already exists",
                     branch=name, remedy="pass --resume to continue it, or choose another --name")
     globs, command = declared_generated(cfg)
+    base = f"{remote}/{flow['releaseBranch']}"
+    unfinished = _unfinished(repo, base, name, globs) if resume and exists and not picking else None
     dirty = _dirty(repo)
-    head_source = TRAILER_RE.findall(_out(repo, "log", "-1", "--format=%B", "HEAD"))
-    pending_amend = bool(resume and exists and current == name and dirty and not picking
-                         and head_source and all(is_generated(p, globs) for p in dirty))
+    pending_amend = bool(unfinished and current == name and dirty
+                         and _resumable(repo, unfinished, globs))
     if dirty and not picking and not pending_amend:
         raise _stop("git-promotion-dirty", "the working tree has uncommitted changes",
                     paths=dirty, remedy="commit or set them aside first")
@@ -250,8 +342,8 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
         raise _stop("git-promotion-unknown-spec",
                     "every --specs id must be listed by `cq git inventory`",
                     unknown=unknown, listed=list(listed), **({"remedy": "; ".join(held)} if held else {}))
-    base = f"{remote}/{flow['releaseBranch']}"
     if not exists:
+        _unmark(repo, name)
         proc = _run(repo, "switch", "--no-track", "-c", name, base)
         if proc.returncode != 0:
             raise _stop("git-promotion-cut-failed", f"could not cut `{name}` from `{base}`",
@@ -270,10 +362,10 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
                         source=picking, files=_unmerged(repo),
                         remedy="resolve and stage them, then rerun with --resume")
         applied.append(_settle(repo, picking, owner.get(picking, "?"), globs, command))
-    elif pending_amend:
-        source = head_source[-1]
-        _run(repo, "add", "-A", "--", *dirty)
-        _commit(repo, ["--amend", "--no-edit"], source, owner.get(source, "?"))
+    elif unfinished:
+        completed = _complete(repo, unfinished, owner, globs, command)
+        if completed:
+            applied.append(completed)
     done = _applied_sources(repo, base)
     for spec in order:
         for commit in listed[spec]["commits"]:
