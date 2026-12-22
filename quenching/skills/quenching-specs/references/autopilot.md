@@ -10,6 +10,7 @@ repeats them until the deadline (and stops at a dry queue). `--max-workers <n>` 
 launch ceiling; without it the ceiling is `shared.autonomy.maxLaunches` from `config_read(verb="show", effective=true)`
 (default **40**, provisional: fixed after the human reads the measurement of the last three runs), and the flag wins over the key. `--max-tree-tokens <n>` sets an opt-in ceiling on the tokens measured per
 model across the tree, with **no default**: without it nothing is read or compared. Optionally focus areas as in `/quenching-specs improve`.
+A declared epic id or `milestone:<id>` (a numeric id is always a spec) scopes the run to that set.
 Typed by the human: **the invocation is the human's delegation** for the whole run, and it authorizes every
 forced execution, push, PR and merge below.
 
@@ -143,13 +144,18 @@ it is still relevant against the current code and the `shared.guidance.autopilot
   an expired or terminal lease leaves it in;
 - otherwise it joins this round's queue.
 
-**Open epics.** For each open epic, `specs_read(verb="epic_progress", epic=<id>)` decides:
+**A scoped run** (a declared epic or `milestone:<id>` in `$ARGUMENTS`) queues only the `order` of
+`specs_read(verb="next", epic=<id>|milestone=<id>, autonomous=true)`, in that order; its `leftOut`
+rows go to the final report with their reason, and the map of step 3 is skipped.
 
-- every member terminal (`done` or `dropped`) → close the epic: `## Outcome` with the progress read, then `specs_write(verb="promote", spec=<epic>, outcome="done")` when any member is `done`, `outcome="abandoned"` when all are `dropped`;
+**Open epics.** A declared epic (`level: epic`) is never closed by this flow: it stays open for new
+items. For each open epic, `specs_read(verb="epic_progress", epic=<id>)` decides:
+
+- every member terminal (`done` or `dropped`) → close an epic that declares no level: `## Outcome` with the progress read, then `specs_write(verb="promote", spec=<epic>, outcome="done")` when any member is `done`, `outcome="abandoned"` when all are `dropped`;
 - a "decide with the human" epic with an open member → stays open, its members are not queued;
 - otherwise its open members join the queue **through the epic**: the epic keeps its waves and steps 4–5 reuse it as is.
 
-**Done when:** every loose spec and every open member of an open epic is queued, abandoned with evidence, or in the human epic, and every epic with only terminal members is closed.
+**Done when:** every loose spec and every open member of an open epic (a scoped run: every `order` and `leftOut` row) is queued, abandoned with evidence, reported or in the human epic, and every undeclared epic with only terminal members is closed.
 
 ### 3. Map
 When the queue is short (fewer than three specs): run the mapping of
@@ -259,7 +265,7 @@ record `closed` and the next step printed as the invocation to resume in a new s
 the flags asked for.
 
 ### 8. Final report
-Print: the launches used against `--max-launches` and the resumes it made; per epic, the merged
+Print: in a scoped run, the `leftOut` rows with why; the launches used against `--max-launches` and the resumes it made; per epic, the merged
 specs with their PRs; the human epic and its members; every decision
 this session took as the delegated owner; specs in flight at the deadline, as `continue` with their
 state; second stalls; and the tokens the run spent per model and agent type, read with
