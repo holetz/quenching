@@ -178,6 +178,24 @@ stays open, and every caller treats it as a **wait**. A window or a diff git can
 and, with an integration branch declared, a PR the provider reports with no base. No configuration
 file is no window.
 
+**What cannot be judged is held**, as `release-window-unreadable`, by `check` and `cq git pr merge`
+alike, and every exit 1 of `check` carries `held: true`:
+
+- a `shared` or `shared.git` that is not an object, an `integrationBranch` that is not a branch name
+  and, with one declared, such a `releaseBranch`; `null` is undeclared;
+- a `window.json` whose `spec` is not a text, or whose `members` or `files` (`dirs`) are not lists of
+  texts;
+- with no integration branch declared, a directory outside any git repository. With one declared,
+  that directory alone holds nothing: `cq git pr merge` asks no window for a PR into another base,
+  and `check` answers free for the release branch;
+- in `check` alone, a `--base` other than the integration and release branches that `origin` does not
+  carry while a window is open. A tracking ref of the checkout answers without the network.
+
+Two limits are accepted. An `integrationBranch` that names a branch that does not exist, or is
+written `origin/develop`, is a well-typed value: a PR into `develop` reads as another base and passes.
+And an unreadable `window.json` is not closed by `cq git window close`, not even with `--abandon`
+(`git-window-git`): delete the ref by hand, `git push origin :refs/quenching/release-window`.
+
 **The unit is the file.** Two specs that change different files of one folder do not wait for each other;
 measured on the first target, 50% of the spec pairs collided by directory and 4% by file. An artifact
 that is a whole folder is not covered as one: two files of it collide in the promotion's cherry-pick,
@@ -211,8 +229,9 @@ holds it, with a build that runs `cq git window check` and is required to pass:
 
 - the job needs the target's `cq`, read access to `origin` and enough history for the merge base of
   `--base` and `--head`; a clone too shallow answers `release-window-unreadable`;
-- `--head` is a commit or a ref of that checkout (`HEAD` in a PR build). `--base` and `--source` take
-  the branch name or the full `refs/heads/…` a CI variable carries;
+- `--head` is a commit or a ref of that checkout (`HEAD` in a PR build). `--source` takes the branch
+  name or the full `refs/heads/…` a CI variable carries; `--base` takes those and the tracking ref
+  too: `develop`, `refs/heads/develop`, `origin/develop` and `refs/remotes/origin/develop` are one branch;
 - without `--source` no head is exempt, so pass it, and `--fork` when the PR comes from one;
 - the build answers for the moment it ran. A held PR does not enter by itself when the window closes:
   someone runs the check again. A check that passed before the window opened does not hold either,

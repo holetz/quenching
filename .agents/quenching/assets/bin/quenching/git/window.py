@@ -67,6 +67,10 @@ def _remote_sha(repo: str) -> str | None:
     return _run(repo, "ls-remote", "--", REMOTE, REF).partition("\t")[0].strip() or None
 
 
+def _names(value) -> bool:
+    return isinstance(value, list) and all(isinstance(name, str) for name in value)
+
+
 def read(repo: str) -> tuple[str | None, dict | None]:
     """`(sha, window)` as the remote holds it now; `(None, None)` when none is open. Raises
     `WindowError` when git cannot answer or the document is not a window."""
@@ -80,8 +84,8 @@ def read(repo: str) -> tuple[str | None, dict | None]:
     except ValueError:
         window = None
     if not (isinstance(window, dict) and isinstance(window.get("spec"), str)
-            and isinstance(window.get("members"), list)
-            and isinstance(window.get("files", window.get("dirs")), list)):
+            and _names(window.get("members"))
+            and _names(window.get("files", window.get("dirs")))):
         raise WindowError(f"{REF} on {REMOTE} holds no readable {FILE}")
     return sha, window
 
@@ -143,17 +147,44 @@ def _unreadable(why) -> dict:
     return {"reason": UNREADABLE, "message": f"the release window could not be judged: {why}"}
 
 
+def _malformed_flow(cfg: dict) -> str | None:
+    """The key of the branch flow declared with a type `declared_flow` would read as undeclared, or
+    None. `null` is the schema's own "undeclared"."""
+    shared = cfg["data"].get("shared")
+    if shared is not None and not isinstance(shared, dict):
+        return "`shared` must be an object"
+    block = (shared or {}).get("git")
+    if block is not None and not isinstance(block, dict):
+        return "`shared.git` must be an object"
+    block = block or {}
+    if block.get("integrationBranch") is None:   # the trunk flow: no window, whatever the rest is
+        return None
+    for key in ("integrationBranch", "releaseBranch"):
+        value = block.get(key)
+        if value is not None and not (isinstance(value, str) and value.strip()):
+            return f"`shared.git.{key}` must be a branch name"
+    return None
+
+
 def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> dict | None:
     """`{reason, message, …}` when an open window holds this pull request, else None. Outside the
-    integration flow, or for a PR into another base, nothing is read. A configuration that does
-    not parse, or an integration flow with no PR base, cannot be judged and is held."""
+    integration flow, or for a PR into another base, no window is read. A configuration that does
+    not parse or declares the flow with a wrong type, an integration flow with no PR base, and, with
+    no integration branch declared, a directory outside any git repository cannot be judged and are
+    held. With one declared, another base reads no repository and is free."""
     cfg = load_config(cwd, detect_provider_info=False)
     integration, _ = declared_flow(cfg)
     if cfg["unparseable"]:
         return _unreadable(f"{cfg['path']} does not parse: {cfg['unparseable']}")
+    malformed = _malformed_flow(cfg)
+    if malformed:
+        return _unreadable(f"{cfg['path']}: {malformed}")
     if integration and not base:
         return _unreadable("the provider reported no base branch for this PR")
-    if not integration or base != integration:
+    if not integration:   # no configuration is free, no repository is not an answer
+        code, _out, err = _git_run(cwd, "rev-parse", "--git-dir")
+        return _unreadable(err.strip()) if code != 0 else None
+    if base != integration:
         return None
     if not head:   # `base...` would silently read the checkout's own HEAD
         return _unreadable("no head commit to compare")
@@ -306,16 +337,47 @@ def _branch(name: str) -> str:
     return name.strip().removeprefix("refs/heads/")
 
 
+def _base(name: str) -> str:
+    """`_branch` for `--base`, which a pipeline may also write as the remote's tracking ref. Never
+    for `--source`: there it would exempt, as a member's branch, a head that is held today."""
+    name = name.strip()
+    for prefix in ("refs/heads/", f"refs/remotes/{REMOTE}/", f"{REMOTE}/"):
+        if name.startswith(prefix):
+            return name[len(prefix):]
+    return name
+
+
+def _unknown_base(cwd: str, base: str) -> dict | None:
+    """The refusal for a base `origin` does not carry while a window is open: a misspelt integration
+    branch reads as some other base. The network is asked only when no tracking ref answers."""
+    integration, release = declared_flow(load_config(cwd, detect_provider_info=False))
+    if not integration or base in (integration, release):
+        return None
+    tracked, branch = f"refs/remotes/{REMOTE}/{base}", f"refs/heads/{base}"
+    try:
+        # Names are compared whole: both commands take patterns. A symref (`origin/HEAD`) is no branch.
+        if tracked in _run(cwd, "for-each-ref", "--format=%(refname)%(symref)",
+                           tracked).splitlines():
+            return None
+        listed = _run(cwd, "ls-remote", "--", REMOTE, REF, branch)
+    except WindowError as exc:
+        return _unreadable(exc)
+    refs = {line.partition("\t")[2] for line in listed.splitlines()}
+    if REF not in refs or branch in refs:
+        return None
+    return _unreadable(f"{REMOTE} has no branch `{base}` to be the base of this PR")
+
+
 def _check(args) -> int:
-    held = merge_refusal(os.getcwd(), _branch(args.base), _branch(args.source), args.head.strip(),
-                         args.fork)
+    cwd, base = os.getcwd(), _base(args.base)
+    held = (merge_refusal(cwd, base, _branch(args.source), args.head.strip(), args.fork)
+            or _unknown_base(cwd, base))
     if held is None:
         emit(args.json, {"ok": True, "held": False}, "no release window holds this PR")
         return OK
-    judged = held["reason"] == REASON
     message = held["message"] + ("; run this check again then, nothing re-runs it by itself"
-                                 if judged else "")
-    return _finding(args, held["reason"], message, held=judged,
+                                 if held["reason"] == REASON else "")
+    return _finding(args, held["reason"], message, held=True,
                     **{k: v for k, v in held.items() if k not in ("reason", "message")})
 
 

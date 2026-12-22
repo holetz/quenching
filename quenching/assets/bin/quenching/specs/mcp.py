@@ -251,8 +251,7 @@ SCOPE = {"team": {"type": "string", "description": "only the specs of this team 
                                                     "or @me)"},
          "assignee": {"type": "string", "description": "only the specs assigned to this person "
                                                        "(id, handle or @me)"}}
-PLAN = {"milestone": {"type": "string", "description": "only the specs that deliver this "
-                                                       "milestone id"}}
+PLAN = {"milestone": {"type": "string", "description": "only this milestone's scope"}}
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},
         "offset": {"type": "integer", "minimum": 0, "description": "rows to skip"}}

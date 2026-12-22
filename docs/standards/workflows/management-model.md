@@ -53,7 +53,7 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 `x-version` is the contract's semver (`1.0.0` at the start; `1.8.0` with the chat context;
 `1.9.0` with the activity feed's `omitted` and `hint`; `1.10.0` with the iterations marked
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
-cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`).
+cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -217,42 +217,65 @@ stays inside one, `?` is one character, and a glob ending in `/` owns everything
 
 ## Milestones
 
-Beside the directory and the areas, the store declares **which delivery date** work serves:
-`specs.milestones`, a list in the branch store's `quenching.json` (or `.agents/quenching.json`, the
-same layering). A milestone is a fixed delivery date (a release). Days are `YYYY-MM-DD`; nothing here
-counts hours — that is the forecast's (spec 754). Iterations left with spec 2613 (§Continuous flow
-is the model).
+A milestone is **an agreed date**, outside the story/feature/epic hierarchy, and it relates to specs
+many to many. It lives beside the directory and the areas, in `specs.milestones`: a list in the
+branch store's `quenching.json` (or `.agents/quenching.json`, the same layering). Days are
+`YYYY-MM-DD`; nothing here counts hours — that is the forecast's (spec 754). Iterations left with
+spec 2613 (§Continuous flow is the model). A milestone belongs to one repository; the same id may be
+repeated in another.
 
 ```json
 {"specs": {
-  "milestones": [{"id": "r1", "name": "Release 1", "due": "2026-12-15", "handles": {"github": 4}}]
+  "milestones": [{"id": "r1", "name": "Release 1", "due": "2026-12-15", "owner": "ana",
+                  "doneWhen": [{"text": "notes published", "done": false}],
+                  "handles": {"github": 4}}]
 }}
 ```
 
 - **Reading them.** `read_milestones` (`quenching.specs.iterations`) never refuses; `cq specs
   doctor` reports `sp-milestone-malformed` (no `id`, dropped), `sp-milestone-duplicate-id` (the
-  first kept), `sp-milestone-unknown-team` and `sp-milestone-bad-date`.
-- **State is derived, never stored.** On the UTC day of the read, a milestone is `open` (until
-  `due`, inclusive), `past` or `undated`.
-- **A spec's plan** is one optional frontmatter key, `milestone` (an id). `spec_plan` joins it with
-  the config: `milestone`, `milestoneDue` — an id naming nothing declared keeps its id and a null
-  due. `milestoneDue` is where a spec's `due` (spec 758) may come from.
-- **Writing it.** `cq specs milestone <id> [value] [--clear]` — no value reads the declared value
-  and the plan; a value is checked against the config (`sp-unknown-milestone`, exit 2). The MCP
-  publishes it as a `specs_write` verb; each write is a `field` event of the feed.
-- **Listing and showing.** `cq specs milestones [<id>] [--team]` (`--json`, `--contract
-  management/v1`): without an id the milestones with their `state` (kind `milestoneList`); with one,
-  the milestone and every spec — archived included — whose frontmatter names it (kind
-  `milestoneDetail`, rows `specRow`). The MCP serves it as `specs_read(verb="milestones")`.
-- **Filtering by it.** `--milestone` on `cq specs list` (lean and `--full`) and `rank`, and the
-  same argument on the MCP `specs_list`, combined with the scope filters and applied before paging
-  (`plan_matches`). Full and filtered rows carry `milestone`; `status` carries the plan and a
-  `plan:` line.
-- **The native mirror is an affirmation.** On every write the GitHub store sets the issue's
-  `milestone` to the spec's milestone's `handles.github`, a positive integer, in the same `PATCH`;
-  the Azure store sets `System.IterationPath` only to the static `azurePlacement.iterationPath`.
-  Nothing is read back and nothing is cleared: the key lives in the document on every backend and
-  the store is the source of truth.
+  first kept), `sp-milestone-unknown-team` and `sp-milestone-bad-date` (a `due` or `delivered` that
+  is no day). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
+  `[x] text` a done one.
+- **State is derived, never stored.** A milestone with a `delivered` day is `delivered`; else, on
+  the UTC day of the read, `open` (until `due`, inclusive), `past` or `undated`. Every milestone not
+  delivered keeps charging its due, a past one included. The system never delivers a milestone: a
+  person confirms the ready-when list and stamps `delivered`.
+- **Creating, moving and delivering.** `cq specs milestone-set <id> [--name] [--due] [--owner]
+  [--done-when TEXT]… [--delivered DAY] [--remove]` writes the store's config as a pending write,
+  published like a spec write; no flag reads. `--done-when` sets the whole list and keeps the `done`
+  of an unchanged text; an empty value clears a field; `--owner` is a person of the directory when
+  there is one. `--remove` is refused while an open spec cites the milestone
+  (`sp-milestone-in-use`). Its role is the prioritizing one (§Roles and the write policy). Only the
+  git store has a writable config; the other backends declare the list in the repository file
+  (`sp-milestone-unsupported`).
+- **A spec's list** is the frontmatter key `milestones: [a, b]`; the older `milestone:` key is read
+  too and joined without repeats. `cq specs milestone <id> [ids] [--add IDS] [--remove IDS]
+  [--clear]` writes `milestones` and drops the old key; a value sets the whole list, and an id the
+  config does not declare is `sp-unknown-milestone` (`--remove` is never validated).
+- **The scope is computed in one place** (`quenching.specs.milestone_scope`) and every verb uses it.
+  It starts from the specs that cite the milestone, goes down the composition of features and epics
+  to the stories (a member added later enters on the next read), and follows `dependsOn` and the
+  composites' `after:` transitively ([spec-dependencies.md](spec-dependencies.md) §The scope of a
+  milestone). Each row says why it is there: `via` `direct`, `feature`, `epic` or `dependency` in
+  that precedence, and `because`, the id that asks for it (empty when direct). Only stories are
+  counted; a feature or an epic is a reason. An abandoned spec is outside the scope, an id the store
+  does not hold is reported in `unresolved`, and a cycle never stops the read.
+- **A spec's plan.** `spec_plan` gives `milestones` (declared), and `milestone` and `milestoneDue`:
+  the one that defines the due, the earliest milestone not delivered among all the spec serves,
+  whether declared or reached through the scope; with none dated, the first declared and a null due.
+- **What is missing.** `cq specs milestones <id>` (kind `milestoneDetail`) answers with every spec
+  of the scope in `specs` (rows with `via`, `because`, `otherMilestones`, `done`), `totals` (total,
+  done, remaining, blocked, over stories) and `missing` (the stories not done, with stage, reason
+  and the other open milestones each serves). `done` is composition's reading of concluded. Without
+  an id it lists the milestones (kind `milestoneList`). MCP: `specs_read(verb="milestones")`.
+- **Filtering and forecasting use the scope.** `--milestone` on `list` and `rank` keeps the specs in
+  it, and `forecast --milestone` counts the missing stories of it.
+- **The native mirror is an affirmation.** A provider takes one milestone per item: on every write
+  the GitHub store sets the issue's `milestone` to the `handles.github` of the declared milestone
+  that defines the due (not delivered first, then the earliest); the Azure store sets
+  `System.IterationPath` only to the static `azurePlacement.iterationPath`. Nothing is read back or
+  cleared: the key lives in the document and the store is the source of truth.
 
 ## Classes of service, due dates and the cost of delay
 
@@ -272,8 +295,9 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   (`classVia: default`). `cq specs service <id> [class] [--clear]` writes it and refuses
   `sp-unknown-class`; a `fixed-date` with no effective due writes and warns (`dueMissing: true`).
 - **The effective due.** `due` is the committed date (`target` stays the schedule's planned date).
-  The effective due is the declared `due` (`dueVia: declared`), else the due of the spec's milestone
-  (`dueVia: milestone`, `dueMilestone`), else none. On the UTC day of the read it is `late` (past),
+  The effective due is the declared `due` (`dueVia: declared`), else the earliest due among the
+  milestones not delivered in whose scope the spec is (`dueVia: milestone`, `dueMilestone`, with
+  `dueReason` `direct`, `feature`, `epic` or `dependency`), else none. On the UTC day of the read it is `late` (past),
   `near` (within the fixed-date `leadDays`, inclusive) or `open`, with `daysToDue`. `cq specs due
   <id> [YYYY-MM-DD] [--clear]` writes it and refuses `sp-bad-due`.
 - **The cost of delay** is the `costOfDelay` record, written by `cq specs record <id> costOfDelay
@@ -335,7 +359,8 @@ estimate: the unit is the item (a spec) and the day (UTC), and nothing is in hou
   The premise — the recent daily throughput represents the near future — is the method's
   known limit: an erratic history widens the range, and the payload carries the window for the
   reader to judge.
-- **Against the due.** The due is `--due`, else the milestone's `due` (spec 753), else the
+- **Against the due.** The due is `--due`, else the milestone's `due` (spec 753; its items are the
+  stories missing in its scope), else the
   epic's effective due (spec 758). `probabilityByDue` is the share of runs done by it, and `risk`
   is `late` (already past), `on-track` (≥ 0.85), `at-risk` (≥ 0.5) or `off-track`. `--dues`
   forecasts every open spec with an effective due at its place in the `rank` queue, under the
@@ -374,7 +399,7 @@ stamping an approval.
 
 - **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
   maps each invocation to one: `capture` (`new`, the portal's capture and note), `prioritize` (the
-  `priority` and `costOfDelay` records, `service`, `due`, the portal's rank), `approve` (the
+  `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, the portal's rank), `approve` (the
   `approved` record, the portal's approve), `plan` (`milestone`), `scope` (`team`,
   `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
   `--infer` reads and is never guarded; the build's own writes (tasks, sections, the `refined`,
@@ -583,7 +608,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `area` | `{id, globs, team}` — path globs owned by a team; `areaList` | spec 752 (built) |
 | `specRow` fields | `team`, `teamVia`, `area`, `areaVia`, `owner`, `assignees` (also on `specStatus`, with `areaCandidates`) | spec 752 (built) |
 | `iteration` | `{id, name, team, start, end, state, handles}`; `iterationList`, `iterationDetail`; `specRow.iteration` — deprecated, no longer emitted | spec 753 (built), spec 2613 (deprecated) |
-| `milestone` | `{id, name, due, team?, state, handles}`; `milestoneList`, `milestoneDetail`; `specRow.milestone`; the plan on `specStatus` | spec 753 (built) |
+| `milestone` | `{id, name, due, team?, owner?, doneWhen?, delivered?, state, handles}`; `milestoneList`, `milestoneDetail`; `specRow.milestone`; the plan on `specStatus` | spec 753 (built) |
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, override?, data?}` — append-only feed; `activity`; `override` is `{role, reason}` (spec 756) | spec 755 (built) |
 | `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues}` — the role policy and what the current actor may do | spec 756 (built) |
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
