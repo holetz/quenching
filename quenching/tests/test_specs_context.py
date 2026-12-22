@@ -184,6 +184,39 @@ class TheVerb(Fixture):
                          (obj["activity"]["count"], obj["activity"]["byActor"]))
         self.assertEqual("propose-then-confirm", obj["tools"]["confirm"])
 
+    def test_the_release_calendar_adds_its_risks_and_only_when_declared(self):
+        self.assertEqual({"dues", "expedite", "aging"}, set(self.call()[1]["risks"]))
+        b = self.backend
+        for title, days, extra in (("first", 60, {"released": f"{{date: {TODAY}}}"}),
+                                   ("base", 70, {"released": "{date: 2026-09-01}"}),
+                                   *((f"late {n}", 50 - n, {"assignees": '["bob"]'})
+                                     for n in range(7))):
+            b.create_spec("archive", doc(title, outcome="done", team="core",
+                                         reviewed=f"{{date: {fc.add_days(TODAY, -days)}}}",
+                                         **extra))
+        path = os.path.join(self.root, ".agents", "quenching.json")
+        with open(path, encoding="utf-8") as fh:
+            document = json.load(fh)
+        document["specs"]["release"] = {"maxAgeDays": 40,
+                                        "cadence": {"days": 7, "anchor": "2026-11-02"}}
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(document, fh)
+        code, obj = self.call(contract="management/v1")
+        over = obj["risks"]["overAge"]
+        self.assertEqual((0, [], 7, 5, 40),
+                         (code, contract.validate(obj), over["count"], len(over["items"]),
+                          over["maxAgeDays"]))
+        self.assertEqual(("late 0", 50, None), tuple(over["items"][0][k] for k in
+                                                     ("title", "waitDays", "decision")))
+        self.assertEqual((False, "2026-11-30"),
+                         (obj["risks"]["releaseDue"], obj["risks"]["nextRelease"]))
+        self.assertEqual(7, self.call(person="bob")[1]["risks"]["overAge"]["count"])
+        self.assertEqual(0, self.call(person="ana")[1]["risks"]["overAge"]["count"])
+        self.assertIn("7 over age on integration", self.call(as_json=False)[1])
+        cut = ctx_mod.fit({"risks": {"overAge": over}}, 60)
+        self.assertEqual(("risks.overAge.items", 7), (cut["budget"]["truncated"][0]["section"],
+                                                      cut["risks"]["overAge"]["count"]))
+
     def test_the_demand_is_the_rank_order(self):
         from quenching.specs.commands import service as service_mod
         with mock.patch.object(service_mod, "open_backend", return_value=(self.backend, None)):

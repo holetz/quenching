@@ -52,7 +52,8 @@ The contract is the JSON Schema at `quenching/assets/specs/management/v1/schema.
 the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `management/v1` and its
 `x-version` is the contract's semver (`1.0.0` at the start; `1.8.0` with the chat context;
 `1.9.0` with the activity feed's `omitted` and `hint`; `1.10.0` with the iterations marked
-deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`).
+deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
+cadence keys of `flow` and `chatContext`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -351,7 +352,7 @@ estimate: the unit is the item (a spec) and the day (UTC), and nothing is in hou
   `near-sle` (older than the p50), `ok`, or `insufficient-history`, oldest first, with its class
   of service.
 - **The verbs.** `cq specs flow [--team] [--area]` (kind `flow`: `history`, `throughput`, `sle`,
-  `aging`); `cq specs forecast --items N | --epic E | --milestone M | --by D
+  `production`, `aging`); `cq specs forecast --items N | --epic E | --milestone M | --by D
   | --dues [--due D] [--team] [--area] [--seed] [--trials]` (kind `forecast`: `target`,
   `forecast`), one question per call, refused `sp-forecast-target` otherwise. Each takes `--json`
   and `--contract management/v1`; the MCP serves them as `specs_read(verb="flow"|"forecast")`.
@@ -432,7 +433,8 @@ tools every other client uses — no tool of its own, no file read, no derivatio
   actions it `may` and `mayNot` take, from `roles`), `teams`, the `demand` (the top of `rank`, each row with its tier, class, due, WSJF and
   reason), the `risks` — `dues` (the `forecast --dues` rows not on track), `expedite` (open
   expedite specs against `classesOfService.expedite.wipLimit`, `over` when above) and `aging` (the
-  WIP over or near the SLE) — the `activity` of the last seven days (counts by kind and by actor,
+  WIP over or near the SLE), plus `overAge`, `nextRelease` and `releaseDue` where the target
+  declares them ([release-flow.md](release-flow.md) §Age and cadence) — the `activity` of the last seven days (counts by kind and by actor,
   the newest events), and the `tools` a chat may call. The `iterations` and `capacity` blocks left
   with spec 2613. Below the minimum history a block says `insufficient-history` and carries no number.
 - **Scope.** `--team` and `--area` are the effective team and area (`spec_scope`); they narrow the
@@ -441,8 +443,8 @@ tools every other client uses — no tool of its own, no file read, no derivatio
   `sp-unknown-person` (exit 2).
 - **The budget.** `--budget` is a ceiling in tokens (default 2000, from 500 to 20000), measured
   as the compact JSON's characters over four, rounded up. Fixed caps come first (10 demand rows,
-  5 dues, 5 aging rows, 5 recent events); past the budget the lists lose items from their tail in
-  a fixed order — recent events, demand, aging, dues, teams — until the
+  5 dues, 5 aging rows, 5 over-age rows, 5 recent events); past the budget the lists lose items from their tail in
+  a fixed order — recent events, demand, aging, over age, dues, teams — until the
   payload fits. `budget` reports the ceiling, the tokens `used` and each cut in `truncated` as
   `{section, kept, dropped}`; `over: true` says even the empty lists did not fit. Every list sits
   beside `count`, its total before the cut, so a cut shows to a reader that skips `budget`.
@@ -508,7 +510,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   the whole table once; approved rows are written in order and the first refusal stops the
   sequence.
 - **What it may write** is the chat's write contract minus two: `create`, `service`, `due`,
-  `record` (`costOfDelay`), `team`, `area`, `owner`, `assignees`, `milestone`,
+  `record` (`costOfDelay`; `integrationDecision` in the cadence review), `team`, `area`, `owner`, `assignees`, `milestone`,
   `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
   (`priority`) stays `/quenching-specs triage`'s and the go of a spec (`approved`) stays
   `/quenching-specs develop`'s; the agent names those flows as next steps.
@@ -584,9 +586,9 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, override?, data?}` — append-only feed; `activity`; `override` is `{role, reason}` (spec 756) | spec 755 (built) |
 | `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues}` — the role policy and what the current actor may do | spec 756 (built) |
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
-| `flow`, `forecast`, `capacity` | the throughput window (`flowHistory`), the SLE, the aging WIP and the Monte Carlo percentiles (`percentiles`) against the due — never hours; `capacity`, the load of an iteration, deprecated and no longer emitted | spec 754 (built), spec 2613 (`capacity` deprecated) |
+| `flow`, `forecast`, `capacity` | the throughput window (`flowHistory`), the SLE, the aging WIP, `production` (with `overAge?`, `nextRelease?`, `releaseDue?`) and the Monte Carlo percentiles (`percentiles`) against the due — never hours; `capacity`, the load of an iteration, deprecated and no longer emitted | spec 754 (built), spec 2613 (`capacity` deprecated) |
 | `epic` | `{id, title, level?, progress?, members?}` — `status --epic --contract`, `specs_read(verb="epic_progress", contract=…)` | the forecast (754) and the MCP management tools (757, built) |
-| `chatContext` | `{day, scope?, actor, teams, demand, risks {dues, expedite, aging}, activity, tools, budget {tokens, used, truncated, over?}}` — the chat's bounded snapshot (`iterations` and `capacity` deprecated, spec 2613) | spec 757 (built) |
+| `chatContext` | `{day, scope?, actor, teams, demand, risks {dues, expedite, aging, overAge?, nextRelease?, releaseDue?}, activity, tools, budget {tokens, used, truncated, over?}}` — the chat's bounded snapshot (`iterations` and `capacity` deprecated, spec 2613) | spec 757 (built) |
 
 A person is resolved from the git identity against the directory (`resolve_actor`); a role is a guard against
 mistakes, not access control. The digital PO agent (759, built) reads only through this contract and

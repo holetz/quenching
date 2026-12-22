@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: af3d1910af39345160b276ad65184471b9a1a941f3872d701ab9d4746e8e48d1 -->
+<!-- source_sha256: 2945ca1166cf3317d8654ffe0e22de050b53b7660c49c71f92a35fdd6f758a15 -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -112,6 +112,8 @@
 *[Leak gate]: cq security leak, the check that refuses content (generic patterns, home and scratchpad paths, a private denylist) before it reaches a commit, a push or the specs store.
 *[leak gate]: cq security leak, the check that refuses content (generic patterns, home and scratchpad paths, a private denylist) before it reaches a commit, a push or the specs store.
 <!-- explicit glossary abbr fallback: Lease (standards/workflows/spec-claims.md) -->
+*[Max age]: the days a done spec may stay on the integration branch without released (specs.release.maxAgeDays) before cq specs flow, context and doctor alert and a human decides: include, revert or defer.
+*[max age]: the days a done spec may stay on the integration branch without released (specs.release.maxAgeDays) before cq specs flow, context and doctor alert and a human decides: include, revert or defer.
 *[Measured surface]: the declared set of source roots a verification gate actually measures, with an unmeasured shipped root reported as drift rather than hidden behind an honest percentage.
 *[measured surface]: the declared set of source roots a verification gate actually measures, with an unmeasured shipped root reported as drift rather than hidden behind an honest percentage.
 *[Merge record]: the merge: {strategy, subject, pr} frontmatter entry stamped by /quenching-git merge, write-once, after the merge is confirmed, in the spec store. It proves the merge only while the git does not contradict it.
@@ -172,6 +174,8 @@
 <!-- explicit glossary abbr fallback: Refine (quenching/references/specs-develop/questions.md) -->
 *[Refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
 *[refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
+*[Release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
+*[release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
 *[Remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
 *[remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
 *[Report mold]: the single section that owns the shape every command of a front prints its report in, cited by each body, which declares only its own delta.

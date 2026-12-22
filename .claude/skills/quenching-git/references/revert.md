@@ -6,6 +6,8 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Bash(git status:*), Bash(git branch -
 
 **Input**: `$ARGUMENTS` — `commit:<ref>` names a commit or tag; `spec:<id> task:<id>` resolves the
 recorded task subject to exactly one commit; append `mainline:<n>` when the target is a merge commit.
+`spec:<id>` with no task takes the whole spec out of the integration branch, by PR, under the
+integration flow (§The whole spec).
 No input, an ambiguous subject or a missing target refuses without touching the index or history.
 
 The commit contract in `.agents/quenching/references/git/commit.md` owns task subjects
@@ -97,11 +99,56 @@ only after its own merge; with nothing to redo, the open task is checked or desc
 `/quenching-git push` as a later human action. **Done when:** the compensating
 commit or the unchanged conflict state is fully reported.
 
+### The whole spec — `spec:<id>` under the integration flow
+
+Runs instead of steps 1 to 6, over the same rules on conflicts, hooks and history.
+
+**Resolve.** `git_read(verb="base")`: `flow: trunk` → stop, a trunk has no integration branch to
+leave; name `commit:<ref>`. Then fetch both long branches and read what the integration carries:
+```text
+git_write(verb="refresh", base=<base>)
+git_write(verb="refresh", base=<releaseBranch>)
+git_read(verb="inventory")   # specs[{spec, merges[{sha, pr}], promotedCommits, paths, probableDependencies}], reverted
+```
+The targets are every `merges[].sha` of the row whose `spec` is `<id>`, newest first. No such row →
+stop: it is in `reverted`, already on the primary, or never entered. `promotedCommits` not empty →
+stop too: part of it is on the primary, and a revert on the integration alone splits the two.
+
+**List the dependents.** Every other row whose `probableDependencies` names `<id>`, with the shared
+`paths`, and every listed spec whose `dependsOn` (`specs_read(verb="status", spec=<other>)`) does.
+
+**Ask once.** The decision sheet of step 4 (A confirm, B decline) shows the merges and their files, the dependents by id or
+"none", the branch and the PR base, and ends the turn; a sub-agent returns `STATE: blocked` with
+`NOTE: needs-human:` carrying it. Dependents are confirmed by name: the PR breaks them until they are
+reverted or adapted, and this flow never adds one on its own.
+
+**Revert on a branch of the integration.** The name follows `gitConventions.branchName`
+(`git_read(verb="conventions")`) with the handle `revert-<handle>`, else `revert/<id>`:
+```text
+git_write(verb="worktree_acquire", branch=<branch>, base=<base>, session=<session>)   # no spec=: its `branch` record is the delivery's
+```
+In the returned `path`, for each target, newest first: `git revert -m 1 <merge> --no-edit`. A
+conflict stops as in step 5.
+
+**Record, then publish.** Record the decision before the PR, with
+`specs_write(verb="record", spec=<id>, name="integrationDecision", fields={"decision": "revert", "by": "human", "date": "<today>"})`,
+so the age alert stops while the PR waits; then:
+```text
+git_external(verb="push", branch=<branch>)
+git_external(verb="pr_create", base=<base>, head=<branch>, title="Revert spec <id>: <title>", body="<merges reverted, dependents, reason>")
+```
+No `spec=` on the PR: it would replace the delivery's `pr` record. The PR merges as any PR into the
+integration branch, never from here. Report the merges, the branch, the URL and the dependents, and two follow-ups: a PR
+closed unmerged needs a new `integrationDecision`, and work that returns starts by reverting the
+revert commit, because git takes the old merge as already applied. **Done when:** the PR is open and
+the decision recorded, or the stop is reported with nothing published.
+
 ## Invariants
 
 - Create a new revert commit; never erase, amend, reset, rebase, force-push or alter the original.
 - Require a clean tree, attached current branch, unique target and explicit mainline for merges.
-- Never resolve a conflict, alter an unrelated spec, or change remote state in this command. For a
+- Never resolve a conflict, alter an unrelated spec, or change remote state in this command, except
+  the confirmed branch and PR of §The whole spec, which never touch a long branch directly. For a
   confirmed `spec:<id> task:<id>` selector, reopening that exact task with `specs_write(verb="task", action="uncheck",
   reason=…)`, and returning an archived spec to `plans/`, is the required post-revert bookkeeping, and
   happens only after the revert commit.

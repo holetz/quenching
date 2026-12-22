@@ -231,6 +231,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - **Lease** (`standards/workflows/spec-claims.md`) — the ref `refs/quenching/claims/<id>` a claim
   lives in, changed only by compare-and-swap and valid for `shared.autonomy.claimMinutes` after its
   last renewal, so a holder that dies frees the spec when it expires.
+- [**Max age**](standards/workflows/release-flow.md) — the days a `done` spec may stay on the
+  integration branch without `released` (`specs.release.maxAgeDays`) before `cq specs flow`, `context`
+  and `doctor` alert and a human decides: include, revert or defer.
 - [**Measured surface**](standards/architecture/proof-front.md) — the declared set of source roots a
   verification gate actually measures, with an unmeasured shipped root reported as drift rather than
   hidden behind an honest percentage.
@@ -337,6 +340,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Refinement record**](standards/workflows/plan-artifacts.md) — the `refined: {mode, date}` entry
   a spec's **frontmatter** gains once it has been interrogated, whose absence raises the non-gating
   `sp-unrefined` warning.
+- [**Release cadence**](standards/workflows/release-flow.md) — the dates a target expects a release
+  on, every `days` days from an `anchor` (`specs.release.cadence`); a reminder (`nextRelease`,
+  `releaseDue`), never an automatic release.
 - [**Remedy**](standards/quality/finding-remedy-applicability.md) — the `remedy` field every
   verifier finding carries, and the contract it takes on: naming an action the surface that emitted
   the finding actually offers. A remedy that describes the desired state, or an action the same CLI

@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Branch flow — trunk or integration, PR onto the base, deliberate release
-description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with no cadence, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
+description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with a declared cadence only as a reminder, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
 resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/skills/quenching-git/references/release.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-12-21
+timestamp: 2026-12-22
 audience: both
 authority: current
-source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); spec 2696 (selective promotion); lineage in ADR 0004
+source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); spec 2696 (selective promotion); spec 2700 (cadence as a reminder); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -121,8 +121,13 @@ PR through `cq`, which no hook sees.
 
 ## The trigger is demand, not cadence
 
-The release is a deliberate act of the maintainer. There is no cadence, no merge counter, no time
-window — the trigger is "I decided to publish", never "time has passed" or "something merged".
+The release is a deliberate act of the maintainer. No merge counter and no clock opens one — the
+trigger is "I decided to publish", never "time has passed" or "something merged".
+
+A target may declare a cadence (`specs.release.cadence`) and a maximum age on the integration branch
+(`specs.release.maxAgeDays`). Both only **remind**: they say a release is owed or a spec has waited
+too long, and the human decides ([release-flow.md](../workflows/release-flow.md) §Age and cadence).
+With neither declared — the default, and this repository's case — nothing reminds.
 
 **The mitigation against habit.** Nothing in the flow forces several specs to be grouped into one
 release: the maintainer is a single person, so the scenario where every spec becomes a release out
