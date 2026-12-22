@@ -113,7 +113,10 @@ delete path — an owned file leaving the tree, and `--remove` — a `"source"` 
 left to compare with, so the commit is the record: a file git reports as differing from `HEAD`
 (modified, staged or untracked) is `edited`, and one equal to `HEAD` is a `delete`. A git that
 cannot answer — absent, timed out, no repository, an unreadable `HEAD` — proves nothing, so the
-file is `edited` and kept: only a clean answer lets it go.
+file is `edited` and kept: only a clean answer lets it go. One exception: an uncommitted file the
+manifest lists, still holding the bytes the last write recorded in the git-ignored
+`.quenching/deploy-written.json`, is a `delete` — the orphan mirror of a renamed source. A symlink
+standing where a file was written is `edited` on the delete path, in every target.
 
 A folder the deploy **writes whole** — each generated skill's folder in every skill directory it
 publishes, and each payload subtree copied whole from the source (`references/`, `agents/`, `bin/`,

@@ -484,6 +484,70 @@ class Deploy(unittest.TestCase):
         owned = {c["change"] for c in payload["changes"] if c["path"].startswith(".agents/skills/")}
         self.assertEqual({"edited"}, owned)
 
+    ORPHAN = ".agents/quenching/assets/bin/quenching/specs/commands/old_name.py"
+
+    def orphan_mirror(self, listed: bool = True):
+        """A mirror the last deploy wrote, never committed, whose source was then renamed away."""
+        self.write("quenching/assets/modules.json", "{}\n")
+        self.write(".gitignore", ".quenching/\n")
+        argv = ("--harness", "opencode", "--modules", "core")
+        self.assertEqual(0, self.run_deploy(*argv, "--write")[0])
+        self.commit_all()
+        data = b"x = 1\n"
+        real = deploy_tree.build_tree
+
+        def with_source(*args, **kwargs):
+            built = real(*args, **kwargs)
+            built["tree"][self.ORPHAN] = (data, 0o644)
+            built["manifest"]["files"][self.ORPHAN] = deploy_tree.SOURCE_DERIVED
+            return built
+
+        with mock.patch.object(deploy_tree, "build_tree", with_source):
+            self.assertEqual(0, self.run_deploy(*argv, "--write")[0])
+        if not listed:
+            path = self.target / ".agents/.quenching-deploy.json"
+            manifest = json.loads(path.read_text())
+            del manifest["files"][self.ORPHAN]
+            path.write_text(json.dumps(manifest, indent=2) + "\n")
+        return argv, self.target / self.ORPHAN
+
+    def assert_orphan_refused(self, argv, mirror):
+        code, payload = self.run_deploy(*argv, "--write")
+        self.assertEqual((2, "ct-deploy-edited"), (code, payload["code"]))
+        self.assertEqual([self.ORPHAN], payload["paths"])
+        self.assertTrue(os.path.lexists(mirror))
+
+    def test_the_source_repository_deletes_the_untouched_orphan_of_a_renamed_source(self):
+        argv, mirror = self.orphan_mirror()
+        code, payload = self.run_deploy(*argv, "--write")
+        self.assertEqual(0, code, payload)
+        self.assertIn({"path": self.ORPHAN, "change": "delete"}, payload["changes"])
+        self.assertFalse(mirror.exists())
+
+    def test_the_source_repository_keeps_a_diverged_orphan(self):
+        argv, mirror = self.orphan_mirror()
+        mirror.write_text("mine now\n", encoding="utf-8")
+        self.assert_orphan_refused(argv, mirror)
+
+    def test_the_source_repository_keeps_an_orphan_no_manifest_lists(self):
+        self.assert_orphan_refused(*self.orphan_mirror(listed=False))
+
+    @unittest.skipIf(os.name == "nt", "a file symlink needs a privilege on Windows")
+    def test_the_source_repository_keeps_an_orphan_replaced_by_a_symlink(self):
+        argv, mirror = self.orphan_mirror()
+        kept = self.target / "kept.py"
+        mirror.rename(kept)
+        mirror.symlink_to(kept)
+        self.assert_orphan_refused(argv, mirror)
+        self.assertTrue(kept.is_file())
+
+    def test_remove_drops_the_local_record_of_written_hashes(self):
+        argv, _mirror = self.orphan_mirror()
+        record = self.target / deploy_cli.WRITTEN
+        self.assertTrue(record.is_file())
+        self.assertEqual(0, self.run_deploy("--harness", "opencode", "--remove", "--write")[0])
+        self.assertFalse(record.exists())
+
     def test_the_source_repository_keeps_the_file_when_git_is_absent(self):
         # A git that cannot answer is no proof the file equals HEAD, so deleting it is not safe.
         self.write("quenching/assets/modules.json", "{}\n")
