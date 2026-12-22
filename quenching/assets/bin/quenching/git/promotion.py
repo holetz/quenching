@@ -118,8 +118,15 @@ def _touched(repo: str, sha: str) -> list[str]:
 
 
 def _applied_sources(repo: str, base: str, tip: str = "HEAD") -> set[str]:
-    """The integration shas the promotion branch already carries, by trailer."""
-    return set(TRAILER_RE.findall(_out(repo, "log", "--format=%B", f"{base}..{tip}")))
+    """The integration shas the promotion branch already carries, by trailer. A trailer the source
+    itself already had in its message says where that one came from, not what was copied here."""
+    applied: set[str] = set()
+    for body in _out(repo, "log", "--format=%B%x1e", f"{base}..{tip}").split("\x1e"):
+        found = set(TRAILER_RE.findall(body))
+        inherited = {s for source in found if len(found) > 1
+                     for s in TRAILER_RE.findall(_out(repo, "log", "-1", "--format=%B", source))}
+        applied |= found - inherited
+    return applied
 
 
 def _record_path(repo: str, branch: str) -> str:
