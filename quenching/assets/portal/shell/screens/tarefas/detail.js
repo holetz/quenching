@@ -115,17 +115,17 @@ function Sections({ sections, empty }) {
 
 const taskWord = (task, running) => (task.checked ? ["Feito", "ok"] : task.blocked ? ["Bloqueada", "critical"] : running ? ["Em curso", "accent"] : ["A fazer", "neutral"]);
 
-function Tasks({ spec, limit, more }) {
-  const done = spec.tasks.filter((t) => t.checked).length;
-  const next = spec.lane === "build" ? spec.tasks.findIndex((t) => !t.checked && !t.blocked) : -1;
-  const shown = limit ? spec.tasks.slice(0, limit) : spec.tasks;
-  return html`<${Card} title=${spec.tasks.length ? `Tasks · ${done} de ${spec.tasks.length}` : "Tasks"} data-test="tasks-list">
-    ${spec.tasks.length ? html`<ul class="rows">${shown.map((t, i) => {
+function Tasks({ spec: s, limit, more }) {
+  const done = s.tasks.filter((t) => t.checked).length;
+  const next = s.lane === "build" ? s.tasks.findIndex((t) => !t.checked && !t.blocked) : -1;
+  const shown = limit ? s.tasks.slice(0, limit) : s.tasks;
+  return html`<${Card} title=${s.tasks.length ? `Tasks · ${done} de ${s.tasks.length}` : "Tasks"} data-test="tasks-list">
+    ${s.tasks.length ? html`<ul class="rows">${shown.map((t, i) => {
       const [word, tone] = taskWord(t, i === next);
       return html`<li><${Tag} tone=${tone}>${word}<//><span class="grow">${inline(t.text)}</span></li>`;
     })}</ul>` : html`<p class="muted">Nenhuma task ainda.</p>`}
-    ${shown.length < spec.tasks.length ? html`<p class="sub-head"><button type="button" class="link-btn" onClick=${more}>Ver as ${spec.tasks.length} tasks</button></p>` : null}
-    <${Malformed} lines=${spec.malformedTasks} /><//>`;
+    ${shown.length < s.tasks.length ? html`<p class="sub-head"><button type="button" class="link-btn" onClick=${more}>Ver as ${s.tasks.length} tasks</button></p>` : null}
+    <${Malformed} lines=${s.malformedTasks} /><//>`;
 }
 
 function Links({ title, items, none }) {
