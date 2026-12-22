@@ -105,8 +105,10 @@ def build_parser() -> argparse.ArgumentParser:
                                        "`quenching-specs:` marking")
     sp.add_argument("branch")
     change = sp.add_mutually_exclusive_group()
-    change.add_argument("--add", metavar="ID", help="merge one native spec ID into the marking")
-    change.add_argument("--remove", metavar="ID", help="remove one native spec ID from the marking")
+    change.add_argument("--add", metavar="ID",
+                        help="merge one native spec ID into the marking").spec_id = True
+    change.add_argument("--remove", metavar="ID",
+                        help="remove one native spec ID from the marking").spec_id = True
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("stale", help="branches merged or gone, and worktrees git still "
@@ -226,8 +228,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="limit to this path; repeat for each")
     sp.add_argument("--max-count", type=int, default=50, metavar="N", help="log: commits shown")
     sp.add_argument("--name-only", action="store_true",
-                    help="diff and log: list the changed paths (payload `paths`); a revision git "
-                         "refuses answers ok: false")
+                    help="list the changed paths (payload `paths`); a revision git refuses answers "
+                         "ok: false")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("push", help="push one local branch to one remote under its own name, "

@@ -4243,7 +4243,10 @@ class ReviewerHistory(RepoCase):
         bad = _cq(self.repo, "history", "diff", "no-such-ref", "--name-only")
         self.assertEqual(bad.returncode, 1)
         self.assertFalse(json.loads(bad.stdout)["ok"])
-        self.assertEqual(_cq(self.repo, "history", "show", "HEAD", "--name-only").returncode, 2)
+        _run(self.repo, "tag", "-a", "v1", "-m", "tagged")
+        for rev in ("HEAD", "v1"):
+            show = _cq_json(self.repo, "history", "show", rev, "--name-only")
+            self.assertEqual(show["paths"], ["d.txt"], rev)
 
     def test_output_option_writes_nothing(self):
         target = pathlib.Path(self.repo, "written.txt")
