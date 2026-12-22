@@ -453,6 +453,14 @@ describe("a promoção seletiva", () => {
     expect(judged(flow, "gh pr create --base main").text).toContain("only `/quenching-git promote`")
     expect(judged({ ...flow, promotion: "selective" }, "gh pr create --base develop").decision).toBe("allow")
   })
+
+  it("nomeia a head declarada no comando, não o checkout", () => {
+    for (const command of ["gh pr create --base main --head develop", "az repos pr create -t main --source-branch=refs/heads/develop"]) {
+      const out = judged({ ...flow, promotion: "selective" }, command)
+      expect(out.decision, command).toBe("deny")
+      expect(out.text).toContain("a PR from `develop`")
+    }
+  })
 })
 
 describe("cada parte que aperta falha sozinha", () => {

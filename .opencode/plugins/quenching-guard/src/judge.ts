@@ -364,23 +364,26 @@ function judgeGh(env: Env, args: string[], directory: string | null, found: Foun
   } else if (args[0] === "pr" && args[1] === "create") {
     const base = optionValue(args.slice(2), "--base", "-B")
     if (base === null) return
-    judgeReleasePr(env, base, directory, found)
+    judgeReleasePr(env, base, optionValue(args.slice(2), "--head", "-H"), directory, found)
   }
 }
 
 /**
  * Um PR para a primária no fluxo de integração: só o promote chega lá. Sob `promotion: selective`
  * o guard do OpenCode não roda git (sem executor de processo): nega pelo shell e aponta o `cq`, que
- * abre o PR sem passar pelo hook — o guard-shell, que roda git, deixa passar a head limpa.
+ * abre o PR sem passar pelo hook — o guard-shell, que roda git, deixa passar a head limpa. Uma head
+ * declarada no comando é negada também a partir da integração: a head é ela, não o checkout.
  */
-function judgeReleasePr(env: Env, base: string, directory: string | null, found: Found): void {
+function judgeReleasePr(env: Env, base: string, head: string | null, directory: string | null, found: Found): void {
   const settings = gitSettings(env, directory)
   const integration = text(settings.integrationBranch)
   const release = text(settings.releaseBranch) || "main"
   const branch = currentBranch(env, directory)
-  if (!(integration && base === release && branch && branch !== integration)) return
-  if (text(settings.promotion) === "selective") {
-    found.deny.push(`a PR from \`${branch}\` into \`${release}\` is opened by the selective promotion, not the shell: build the head with \`cq git promotion-branch\` and open it with \`cq git pr create\` (\`/quenching-git promote\`).`)
+  const selective = text(settings.promotion) === "selective"
+  if (!(integration && base === release)) return
+  if (!(selective && head !== null) && (!branch || branch === integration)) return
+  if (selective) {
+    found.deny.push(`a PR from \`${head?.replace(/^refs\/heads\//, "") ?? branch}\` into \`${release}\` is opened by the selective promotion, not the shell: build the head with \`cq git promotion-branch\` and open it with \`cq git pr create\` (\`/quenching-git promote\`).`)
   } else {
     found.deny.push(`a PR from \`${branch}\` targets \`${integration}\`, not \`${release}\`: only \`/quenching-git promote\` carries \`${integration}\` to \`${release}\`.`)
   }
@@ -421,7 +424,7 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
   } else {
     const target = optionValue(rest, "--target-branch", "-t")
     if (target === null) return
-    judgeReleasePr(env, target.replace(/^refs\/heads\//, ""), directory, found)
+    judgeReleasePr(env, target.replace(/^refs\/heads\//, ""), optionValue(rest, "--source-branch", "-s"), directory, found)
   }
 }
 

@@ -112,9 +112,10 @@ the branch, pushes it and opens its PR under `shared.ci.enforce` and a `full` re
 `released` only on the ids it promoted, and back-merges as above. The integration branch stays ahead
 of the primary by design, so the release no longer waits for a promote. Under `selective` the
 `guard-shell` hook lets a `gh pr create --base <release>` / `az repos pr create --target-branch
-<release>` through when `git merge-base HEAD origin/<integration>` is an ancestor of
+<release>` through when every merge base of the head with `origin/<integration>` is in
 `origin/<release>` — the head carries nothing only the integration has, a promotion or a hotfix
-branch — and denies when git does not answer. The OpenCode guard runs no git and keeps denying that
+branch. The head is the one the command declares (`--head`, `--source-branch`), never the checkout
+in its place; one that does not resolve, or git that does not answer, denies. The OpenCode guard runs no git and keeps denying that
 shell PR, pointing at `cq git pr create`; the two guards diverge on purpose, and the flow opens the
 PR through `cq`, which no hook sees.
 

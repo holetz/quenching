@@ -1015,6 +1015,174 @@
    }
   },
   {
+   "name": "shell: under the selective promotion gh --head is the head judged, not the checkout",
+   "body": "guard-shell",
+   "branch": "promo/1",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --head develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion gh --head= is the head judged, not the checkout",
+   "body": "guard-shell",
+   "branch": "promo/1",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base=main --head=develop --title t"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion gh -H is the head judged, not the checkout",
+   "body": "guard-shell",
+   "branch": "promo/1",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create -B main -H develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion a gh head declared from the integration branch is judged",
+   "body": "guard-shell",
+   "branch": "develop",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --head plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `plan/7-x`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion az --source-branch is the head judged, not the checkout",
+   "body": "guard-shell",
+   "branch": "promo/1",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az repos pr create --source-branch develop --target-branch main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion az --source-branch= is the head judged, not the checkout",
+   "body": "guard-shell",
+   "branch": "promo/1",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az repos pr create --source-branch=refs/heads/develop --target-branch=main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion az -s is the head judged, not the checkout",
+   "body": "guard-shell",
+   "branch": "promo/1",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az repos pr create -s develop -t main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion an az head declared from the integration branch is judged",
+   "body": "guard-shell",
+   "branch": "develop",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az repos pr create -s plan/7-x -t main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `plan/7-x`"
+   }
+  },
+  {
    "name": "shell: under the selective promotion a PR to the integration branch is allowed",
    "body": "guard-shell",
    "branch": "plan/7-x",
