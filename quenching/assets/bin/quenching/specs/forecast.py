@@ -474,10 +474,14 @@ def integration_alert(calendar: dict, archived: list[dict], store: dict, policy:
                       day: str) -> dict:
     """What `specs.release` adds to `production`: `overAge` over the `archived` in scope when
     `maxAgeDays` is declared, `nextRelease` and `releaseDue` over the whole store when `cadence`
-    is. Empty when neither is, so nothing changes for a target that declares none."""
+    is. Empty when neither is, so nothing changes for a target that declares none. The first
+    `released` that starts the count is the store's, never the scope's: a team or a person with
+    nothing released yet still has specs waiting."""
     out: dict = {}
     if calendar["maxAgeDays"] is not None:
-        waiting = production(archived, store["events"], policy, day)["awaiting"]["specs"]
+        scope = {str(i["id"]) for i in archived}
+        block = production(store["archived"], store["events"], policy, day)
+        waiting = [r for r in block["awaiting"]["specs"] if str(r["id"]) in scope]
         out["overAge"] = _over_age(waiting, archived, calendar["maxAgeDays"], day)
     if calendar["cadence"] is not None:
         out.update(_release_dates(calendar["cadence"], store["archived"], day))

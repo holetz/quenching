@@ -13,10 +13,14 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import
+from test_specs_git_backend import GitStoreFixture
 from quenching.specs import forecast as fc
 from quenching.specs import iterations
 from quenching.specs.activity import RECORD_KEYS
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import context as context_cmd
+from quenching.specs.commands import doctor as doctor_cmd
 from quenching.specs.commands import fields as fields_module
 from quenching.specs.commands import forecast as forecast_cmd
 from quenching.specs.commands.output import Emitter
@@ -190,6 +194,11 @@ class TheAlert(unittest.TestCase):
                          team="core")[1]["production"]
         self.assertEqual((False, 3), (prod["releaseDue"], prod["overAge"]["count"]))
 
+    def test_a_scope_with_nothing_released_still_alerts(self):
+        self.backend.create_spec("archive", shipped("docs old", 70, team="docs"))
+        prod = self.flow({"maxAgeDays": 45}, team="docs")[1]["production"]
+        self.assertEqual(["docs old"], [r["title"] for r in prod["overAge"]["specs"]])
+
     def test_the_text_says_what_is_missing(self):
         text = self.flow({"maxAgeDays": 45, "cadence": {"days": 14, "anchor": "2026-12-01"}},
                          as_json=False)[1]
@@ -201,6 +210,40 @@ class TheAlert(unittest.TestCase):
     def test_a_bad_shape_refuses(self):
         code, obj = self.flow({"maxAgeDays": "45"})
         self.assertEqual((2, CODE_INVALID), (code, obj["code"]))
+
+
+class OverAGitStore(GitStoreFixture):
+    def test_the_alert_reaches_flow_context_and_doctor(self):
+        """The three places of D2, off one real store: a bare remote and a clone."""
+        root = self.clone("a")
+        # Written before the config: once it names the store, a write opens the shared backend,
+        # whose tip is memoized for a second.
+        store = GitBackend(root)
+        for title, waited, extra in TheAlert.DOCS:
+            store.create_spec("archive", shipped(title, waited, **extra))
+        pathlib.Path(root, ".agents").mkdir()
+        pathlib.Path(root, ".agents", "quenching.json").write_text(json.dumps(
+            {"backend": "git", "specs": {"release": {
+                "maxAgeDays": 45, "cadence": {"days": 14, "anchor": "2026-12-01"}}}}),
+            encoding="utf-8")
+
+        def run(func, **flags) -> dict:
+            buf = io.StringIO()
+            args = argparse.Namespace(**{"json": True, "contract": None, "team": None,
+                                         "area": None, **flags})
+            with mock.patch.object(iterations, "today", return_value=TODAY), \
+                    contextlib.redirect_stdout(buf):
+                self.assertEqual(0, func(args, root, Emitter()), buf.getvalue())
+            return json.loads(buf.getvalue())
+
+        ids = [r["id"] for r in run(forecast_cmd.cmd_flow)["production"]["overAge"]["specs"]]
+        self.assertEqual(3, len(ids))
+        risks = run(context_cmd.cmd_context, person=None, budget=None, seed=1, trials=50)["risks"]
+        self.assertEqual((ids, True), ([r["id"] for r in risks["overAge"]["items"]],
+                                       risks["releaseDue"]))
+        found = [f for f in run(doctor_cmd.cmd_doctor)["findings"]
+                 if f["code"] == "sp-integration-over-age"]
+        self.assertEqual([str(i) for i in ids], [f["path"] for f in found])
 
 
 if __name__ == "__main__":
