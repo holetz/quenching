@@ -85,7 +85,12 @@ commit of one parent on the integration's own line (a squash merge, unsupported)
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha, else when `git cherry` finds an equivalent patch;
 the trailer comes first because a resolved conflict or a regeneration changes the patch. A trailer
-inherited from the message of the commit copied proves nothing about the sha it names. A
+inherited from the message of the commit copied proves nothing about the sha it names. Neither does one
+on the own commit of another spec, which took part of the commit it names with `cherry-pick -x`, nor
+on a copy of that commit with the same subject: the merge that brought it says whose it is (its branch,
+else every id in its `Related work items`), else its subject. The spec named stays on the list with
+what is missing, so the branch of a promotion, by the verb or by hand, carries the id of no other spec.
+An equivalent patch still counts. A
 back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
 remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,

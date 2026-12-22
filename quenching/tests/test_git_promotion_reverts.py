@@ -248,6 +248,41 @@ class Reverts(History):
         undo = self.main_reverts("main")   # undoing the copy of 20 undoes nothing of 10
         self.assertRefused({"20": [undo]}, on="main", listed=("10",))
 
+    def borrow(self, subject: str, branch: str, into: tuple) -> str:
+        """Spec 10 lands a commit and `branch` takes part of it with `cherry-pick -x`; the commit of 10."""
+        self.flow.hotfix({"h.txt": "h\n"})
+        (whole,), _ = self.land("plan/10-w", self.put({"part.txt": "m\n", "big.txt": "big\n"}))
+        self.merged(branch, f"{subject}\n\n(cherry picked from commit {whole})", into=into,
+                    files=("part.txt",))
+        return whole
+
+    def test_a_trailer_on_another_spec_s_own_commit_promotes_nothing(self):
+        """That commit reaches the primary by its merge, with or without develop having it."""
+        for into in (("main", "develop"), ("main",)):
+            for subject in ("tweak", "plan/10-w: 1.1 work"):
+                with self.subTest(into=into, subject=subject):
+                    self.setUp()
+                    self.borrow(subject, "hotfix/20-x", into)
+                    self.assertEqual(ids(self.inventory()), ["10"])
+                    self.assertEqual(self.promoted("10")["big.txt"], "big\n")
+
+    def test_the_spec_s_own_promotion_still_counts_beside_the_borrowed_trailer(self):
+        """The patch changed on the way, so only the trailer says it: a promotion PR that names no
+        spec, one that names several, and a copy made by hand."""
+        for said, subject in (("Merge pull request #9 from o/promote/2026-12-22", None),
+                              ("Merged PR 9: promotion\n\nRelated work items: #20, #10", None),
+                              ("Merge pull request #9 from o/by-hand", "by hand")):
+            with self.subTest(said=said):
+                self.setUp()
+                whole = self.borrow("plan/20-x: 1.1 part", "plan/20-x", ("main", "develop"))
+                git(self.repo, "checkout", "-q", "-b", "promo", "main")
+                self.write_as(f"{subject or 'plan/10-w: 1.1 work'}\n\n(cherry picked from commit {whole})",
+                              {"big.txt": "big, resolved\n"})
+                git(self.repo, "checkout", "-q", "main")
+                git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", said, "promo")
+                self.flow.push()
+                self.assertEqual(ids(self.inventory()), [])
+
     def test_a_copy_of_several_commits_counts_them_all_but_the_doubtful(self):
         shas, _ = self.land("plan/20-x", self.put({"a.txt": "a\n"}), self.put({"b.txt": "b\n"}))
         said = [f"(cherry picked from commit {sha})" for sha in shas]
