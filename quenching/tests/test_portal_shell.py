@@ -57,13 +57,31 @@ class Page(unittest.TestCase):
                     self.assertNotIn(banned, text)
                 self.assertIsNone(re.search(r"from \"(https?:)?//", text))
 
-    def test_the_kit_imports_the_pinned_vendor_and_the_screens_import_only_the_kit(self):
+    def test_the_kit_imports_the_pinned_vendor_and_the_screens_import_only_the_kit_and_their_own_folder(self):
         kit = (SHELL / "js" / "kit.js").read_text("utf-8")
         self.assertIn('from "/static/vendor/htm-preact-standalone.module.js"', kit)
-        for screen in (SHELL / "screens").glob("*.js"):
-            with self.subTest(screen=screen.name):
-                imports = re.findall(r'from "([^"]+)"', screen.read_text("utf-8"))
-                self.assertEqual(set(imports), {"/static/js/kit.js"})
+        for screen in (SHELL / "screens").rglob("*.js"):
+            owner = screen.relative_to(SHELL / "screens").parts[0].removesuffix(".js")
+            with self.subTest(screen=str(screen.relative_to(SHELL))):
+                imports = set(re.findall(r'from "([^"]+)"', screen.read_text("utf-8")))
+                self.assertIn("/static/js/kit.js", imports)
+                for path in imports - {"/static/js/kit.js"}:
+                    self.assertTrue(path.startswith(f"/static/screens/{owner}/"), path)
+
+    def test_the_tarefas_screen_routes_its_views_and_talks_only_to_its_panel(self):
+        text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "tarefas.js",
+                                                     *(SHELL / "screens" / "tarefas").glob("*.js")])
+        self.assertIn('const BASE = "/api/panels/tarefas"', text)
+        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"tarefas"})
+        for view in ('"spec"', '"epic"', '"epics"', '"decide"'):
+            self.assertIn(view, text)
+        for write in ('"rank"', '"capture"', '"note"', '"approve"'):
+            self.assertIn(f"write({write}", text)
+
+    def test_the_markdown_renderer_keeps_only_safe_links(self):
+        text = (SHELL / "screens" / "tarefas" / "markdown.js").read_text("utf-8")
+        self.assertIn("export function safeHref", text)
+        self.assertIn("same-origin.invalid", text)
 
     def test_every_shipped_panel_has_its_screen(self):
         portal = srv.Portal("/tmp", "t")
