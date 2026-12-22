@@ -207,6 +207,33 @@ class Reads(StoreCase):
         self.assertEqual(data["epics"], [{"id": self.epic, "title": "Programa"}])
         self.assertTrue(data["writable"])
 
+    def test_a_card_stands_on_its_step_with_its_epic_progress_and_age(self):
+        data = self.board()
+        cards = self.cards(data)
+        self.assertEqual([(step["title"], step["cards"]) for step in data["lanes"]],
+                         [("Triagem", [self.alfa]), ("Desenho", [self.beta]), ("Execução", [self.gama]),
+                          ("Revisão", [])])  # a blocked spec keeps its step
+        self.assertEqual(cards[self.gama]["epic"], {"id": self.epic, "title": "Programa", "wave": 2})
+        self.assertEqual(cards[self.gama]["tasks"], {"done": 1, "total": 2})
+        self.assertEqual([c for c in cards if cards[c]["waits"]], [self.beta, self.gama])
+        age = (datetime.date.today() - datetime.date(2026, 1, 1)).days
+        self.assertLessEqual(abs(cards[self.alfa]["age_days"] - age), 1)
+
+    def test_an_approved_spec_is_in_execution_and_one_with_a_review_in_review(self):
+        self.panel.approve(self.ctx, {"spec": self.beta})
+        self.assertEqual(self.cards(self.board())[self.beta]["lane"], "build")
+        store_loan.verb(self.root, ["record", self.beta, "reviewed", "--set=date=2026-01-03"])
+        self.assertEqual(self.cards(self.board())[self.beta]["lane"], "review")
+
+    def test_the_board_filters_by_team_and_person(self):
+        text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\nowner: ana\nteam: web")
+        self.backend.create_spec("plans", text)
+        delta = str(self.backend.list_specs("plans")[-1]["id"])
+        self.assertEqual((self.board()["teams"], self.board()["people"]), (["web"], ["ana"]))
+        self.assertEqual(set(self.cards(self.board(person="ana"))), {delta})
+        self.assertEqual(set(self.cards(self.board(team="web"))), {delta})
+        self.assertEqual(self.cards(self.board(person="rui")), {})
+
     def test_the_board_filters_by_epic_and_text(self):
         self.assertEqual(set(self.cards(self.board(q="beta"))), {self.beta})
         self.assertEqual(set(self.cards(self.board(q=f"#{self.alfa}"))), {self.alfa})
@@ -235,6 +262,50 @@ class Reads(StoreCase):
                                          for t in self.cli("show", self.beta)["tasks"]])
         self.assertEqual((data["discoveries"], data["decisions"]), (["achado solto"], ["escolhido A"]))
         self.assertEqual(data["cli"], f"cq specs show {self.beta} --json")
+
+    def test_the_spec_read_carries_its_steps_place_epic_and_dependencies(self):
+        self.cli("depends", "--spec", self.beta, "--add", self.alfa)
+        data = self.panel.spec(self.ctx, {"id": self.beta})
+        self.assertEqual([(s["title"], s["state"]) for s in data["trail"]],
+                         [("Captura", "done"), ("Triagem", "done"), ("Desenho", "current"), ("Execução", "todo"),
+                          ("Revisão", "todo"), ("Concluída", "todo")])
+        self.assertEqual((data["trail"][0]["note"], data["trail"][3]["note"]), ("2026-01-01", ""))
+        self.assertEqual((data["lane"], data["epic"]["id"], data["open"]), ("design", self.epic, 4))
+        self.assertEqual(data["waiting"]["kind"], "approval")
+        self.assertEqual(data["depends_on"], [{"id": self.alfa, "title": "Alfa", "lane": "triage"}])
+        self.assertEqual([d["id"] for d in self.panel.spec(self.ctx, {"id": self.alfa})["dependents"]], [self.beta])
+
+    def test_the_epic_read_carries_its_waves_members_and_what_waits(self):
+        data = self.panel.epic(self.ctx, {"id": self.epic})
+        self.assertEqual(data["groups"], [{"wave": 1, "title": "Primeira"}, {"wave": 2, "title": "Segunda"}])
+        self.assertEqual([(m["lane"], m["tasks"]) for m in data["members"]],
+                         [("triage", {"done": 0, "total": 0}), ("design", {"done": 0, "total": 1}),
+                          ("blocked", {"done": 1, "total": 2})])
+        self.assertEqual({w["spec"] for w in data["waiting"]}, {self.beta, self.gama})
+        self.assertEqual((data["position"], data["objective"]), (1, ""))
+
+    def test_the_home_numbers_come_from_the_summary_with_their_source(self):
+        metrics = self.panel.summary(self.ctx).metrics
+        self.assertEqual([(m.label, m.value, m.source) for m in metrics],
+                         [("Specs", "2", "cq specs rank"), ("Specs abertas", "3", "cq specs list")])
+        self.assertTrue(metrics[0].waits)
+
+    def test_the_events_of_today_are_named_once_per_spec_and_kind_newest_first(self):
+        def event(at, spec, kind, fields=()):
+            return {"at": f"2026-12-22T0{at}:00:00Z", "spec": int(spec), "kind": kind, "fields": list(fields)}
+        feed = {"count": 4, "omitted": 0, "events": [
+            event(1, self.alfa, "create"), event(2, self.beta, "record", ["approved"]),
+            event(3, self.beta, "record", ["approved"]), event(4, self.beta, "section", ["Handoff"])]}
+
+        class Feed:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                return (0, feed) if argv[0] == "activity" else store_loan.verb(root, argv, stdin)
+
+        events = tarefas.Tarefas(loan=Feed()).today(self.ctx)
+        self.assertEqual([(e.title, e.text) for e in events],
+                         [("Spec aprovada", f"#{self.beta} Beta"), ("Spec capturada", f"#{self.alfa} Alfa")])
+        self.assertEqual(self.panel.today(self.ctx), [])  # a store with no feed has no events
 
     def test_the_spec_read_marks_a_live_reservation_and_not_an_expired_one(self):
         with self._snapshot_with(self.alfa, "2026-12-23T00:00:00Z"):

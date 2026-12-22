@@ -12,11 +12,15 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from datetime import date, timedelta
+from functools import partial
 from typing import Any, Mapping
 
 from quenching.common.dates import today
 from quenching.common.lent import borrow
-from quenching.portal.panel import Action, InboxItem, Panel, PortalContext, Refused, Summary
+from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
+from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
+                                             progress, wave_title)
 
 STORE = "portal.store"
 #: The derived stages of an open spec, in board order; any other stage gets a column after these.
@@ -31,6 +35,14 @@ MAX_TITLE = 200
 MAX_TEXT = 20_000
 #: A refusal code naming a write that lost a race: the page reloads and asks again.
 CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed", "expected")
+#: How far back the Concluída step looks, and how many of its cards carry their detail.
+DONE_DAYS = 7
+MAX_DONE = 10
+MAX_TODAY = 7
+#: The events of the store the home screen names; any other kind of write stays in `cq specs activity`.
+_EVENTS = {"create": ("Spec capturada", "unknown"), "archive": ("Spec concluída", "ok"),
+           "approved": ("Spec aprovada", "ok"), "branch": ("Construção iniciada", "running"),
+           "pr": ("PR aberto", "running"), "merge": ("Mesclada", "ok"), "reviewed": ("Revisada", "running")}
 _SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,18})$")
 
 
@@ -88,17 +100,6 @@ def _malformed(lines: object) -> list[dict[str, Any]]:
     """`[{line, text}]` of the task lines the grammar does not read, as the verbs report them."""
     return [{"line": int(m.get("line") or 0), "text": str(m.get("text", ""))}
             for m in lines or () if isinstance(m, dict)]
-
-
-def _person(row: Mapping[str, Any]) -> str | None:
-    """The `owner`, else the first of `assignees` (a list or a comma-separated string)."""
-    if row.get("owner"):
-        return str(row["owner"])
-    people = row.get("assignees")
-    if isinstance(people, str):
-        people = people.split(",")
-    found = [str(p).strip() for p in people or () if str(p).strip()]
-    return found[0] if found else None
 
 
 def _tags(row: Mapping[str, Any]) -> list[str]:
@@ -194,7 +195,9 @@ class Tarefas(Panel):
     id = "tarefas"
     title = "Tarefas"
     section = "work"
-    order = 10
+    order = 20
+    icon = "board"
+    links = (Link("board", "Board", "board"),)
     screen = True
     source = "o store de specs deste projeto"
     cli = f"{CQ} rank --json"
@@ -202,6 +205,7 @@ class Tarefas(Panel):
     def __init__(self, loan=None) -> None:
         """Use `loan` (tests), or borrow `portal.store` on first use."""
         self._loan = loan
+        self._closed: dict[tuple[str, str], dict] = {}   # an archived spec no longer changes
 
     # ── plumbing ─────────────────────────────────────────────────────────────────────────
     def loan(self):
@@ -253,21 +257,23 @@ class Tarefas(Panel):
             ranked = ranks.get(str(row["id"]), {})
             malformed = _malformed(row.get("malformedTasks"))
             stuck = int((row.get("tasks") or {}).get("blocked") or 0) > 0 or bool(malformed)
-            stage = "blocked" if stuck else row.get("stage") or ranked.get("stage")
+            derived = row.get("stage") or ranked.get("stage")
+            stage = "blocked" if stuck else derived
+            records = marked(row.get("records"))
             rows.append({**row, "id": str(row["id"]), "stage": stage, "malformed": malformed,
                          "rank": ranked.get("rank"), "priority": ranked.get("priority"),
                          "is_epic": row.get("level") == "epic",
-                         "records": [str(r) for r in row.get("records") or ()]})
+                         "records": records, "lane": lane(derived, records)})
         return rows
 
     def _waiting(self, ctx: PortalContext, rows: list[dict] | None = None) -> list[dict]:
         found = []
         for s in self._open(ctx) if rows is None else rows:
-            if s["stage"] == "ready" and "spec:approved" not in s["records"] and not s["is_epic"]:
-                found.append({"spec": s["id"], "title": s["title"], "kind": "approval",
+            if s["stage"] == "ready" and "approved" not in s["records"] and not s["is_epic"]:
+                found.append({"spec": s["id"], "title": s["title"], "kind": "approval", "since": str(s.get("date") or ""),
                               "reason": "pronta e sem aprovação"})
             elif s["stage"] == "blocked":
-                found.append({"spec": s["id"], "title": s["title"], "kind": "decision",
+                found.append({"spec": s["id"], "title": s["title"], "kind": "decision", "since": str(s.get("date") or ""),
                               "reason": (f"linha {s['malformed'][0]['line']} não é lida como tarefa: "
                                          f"{s['malformed'][0]['text']}") if s["malformed"]
                               else "bloqueada, espera uma decisão"})
@@ -294,12 +300,84 @@ class Tarefas(Panel):
         waiting = self._waiting(ctx, rows)
         specs = [s for s in rows if not s["is_epic"]]
         return Summary("attention" if waiting else "ok", len(waiting),
-                       f"{len(specs)} abertas · {len(waiting)} esperando decisão", self.source)
+                       f"{len(specs)} abertas · {len(waiting)} esperando decisão", self.source,
+                       metrics=self._metrics(ctx, specs, waiting))
+
+    def _metrics(self, ctx: PortalContext, specs: list[dict], waiting: list[dict]) -> tuple[Metric, ...]:
+        """The home screen's numbers of this front."""
+        lanes = {name: sum(1 for s in specs if s["lane"] == name) for name, _ in LANES}
+        blocked = sum(1 for s in specs if s["stage"] == "blocked")
+        mine = [w for w in waiting if w["spec"] in {s["id"] for s in specs}]
+        found = [
+            Metric("Specs", str(len(mine)), "decisão sua" if len(mine) == 1 else "decisões suas",
+                   f"{lanes['build']} em execução · {blocked} {'bloqueada' if blocked == 1 else 'bloqueadas'}", f"{CQ} rank", "#/tarefas/board",
+                   waits=bool(mine)),
+            Metric("Specs abertas", str(len(specs)), "",
+                   f"{lanes['triage']} em triagem · {lanes['design']} em desenho · {lanes['review']} em revisão",
+                   f"{CQ} list", "#/tarefas/board",
+                   (("running", lanes["build"] + lanes["review"]), ("design", lanes["triage"] + lanes["design"]))),
+        ]
+        closed = self._archived_since(ctx, DONE_DAYS)
+        if closed is not None:
+            found.append(Metric("Concluídas", str(closed["count"]), "", f"nos últimos {DONE_DAYS} dias",
+                                f"{CQ} activity"))
+        return tuple(found)
+
+    def _archived_since(self, ctx: PortalContext, days: int) -> dict[str, Any] | None:
+        """`{count, events}` of the specs archived in the last `days`, newest first; None on a store that keeps no
+        activity feed."""
+        since = (date.fromisoformat(today()) - timedelta(days=days)).isoformat()
+        try:
+            feed = self._verb(ctx, "activity", "--kind", "archive", "--since", since, "--limit", str(MAX_DONE))
+        except Refused:
+            return None
+        return {"count": int(feed.get("count") or 0) + int(feed.get("omitted") or 0),
+                "events": list(reversed(feed.get("events") or ()))}
+
+    def _title(self, ctx: PortalContext, spec_id: str, rows: Mapping[str, dict]) -> str:
+        return str(rows[spec_id]["title"] if spec_id in rows else self._archived(ctx, spec_id).get("title") or "")
+
+    def _archived(self, ctx: PortalContext, spec_id: str) -> dict:
+        """The `status` of a closed spec, read once: the archive does not change."""
+        key = (ctx.root, spec_id)
+        if key not in self._closed:
+            try:
+                status = self._verb(ctx, "status", spec_id)
+            except Refused:
+                return {}
+            if status.get("phase") != "archive":
+                return status
+            self._closed[key] = status
+        return self._closed[key]
+
+    def today(self, ctx: PortalContext) -> list[Event]:
+        """What the store recorded today, one line per spec and kind, newest first."""
+        try:
+            feed = self._verb(ctx, "activity", "--since", today(), "--limit", "200")
+        except Refused:
+            return []
+        rows = {r["id"]: r for r in self._open(ctx)}
+        found, seen = [], set()
+        for event in reversed(feed.get("events") or ()):
+            kinds = [event.get("kind"), *(event.get("fields") or ())]
+            kind = next((k for k in kinds if k in _EVENTS), None)
+            spec_id = str(event.get("spec") or "")
+            if kind is None or not spec_id or (kind, spec_id) in seen:
+                continue
+            seen.add((kind, spec_id))
+            title, state = _EVENTS[kind]
+            actor = f" · {event['actor']}" if event.get("actor") else ""
+            found.append(Event(str(event.get("at") or ""), title,
+                               f"#{spec_id} {self._title(ctx, spec_id, rows)}{actor}", f"#/tarefas/spec:{spec_id}",
+                               state))
+            if len(found) == MAX_TODAY:
+                break
+        return found
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
         return [
-            InboxItem(self.id, f"{w['kind']}-{w['spec']}", f"#{w['spec']} {w['title']}: {w['reason']}".strip(),
-                      href=f"#/tarefas/spec:{w['spec']}", kind=w["kind"],
+            InboxItem(self.id, f"{w['kind']}-{w['spec']}", w["title"], text=f"#{w['spec']} · {w['reason']}",
+                      href=f"#/tarefas/spec:{w['spec']}", since=w["since"], kind=w["kind"],
                       action={"label": "Aprovar", "write": "approve", "body": {"spec": w["spec"]}}
                       if w["kind"] == "approval" else {})
             for w in self._waiting(ctx)
@@ -311,8 +389,11 @@ class Tarefas(Panel):
                 "decide": self.decide}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """The open specs as stage columns in rank order, filtered by `epic`, `tag` and `q`."""
+        """The open specs as stage columns and as steps, in rank order, filtered by `epic`, `tag`, `team`, `person` and
+        `q`; the Concluída step holds what the store archived in the last `DONE_DAYS` days."""
         everything = self._open(ctx)
+        comps = compositions(partial(self._verb, ctx), everything)
+        epics = membership(comps, everything)
         specs = [s for s in everything if not s["is_epic"]]
         epic, tag, text = query.get("epic", ""), query.get("tag", ""), query.get("q", "").strip().lower()
         waiting_on: dict[str, list[str]] = {}
@@ -326,39 +407,73 @@ class Tarefas(Panel):
             specs = [s for s in specs if s["id"] in inside]
         if tag:
             specs = [s for s in specs if tag in _tags(s)]
+        team, person = query.get("team", ""), query.get("person", "")
+        teams = sorted({str(s["team"]) for s in specs if s.get("team")})
+        people = sorted({p for s in specs if (p := person_of(s))})
+        if team:
+            specs = [s for s in specs if s.get("team") == team]
+        if person:
+            specs = [s for s in specs if person_of(s) == person]
         if text:
             specs = [s for s in specs if text in s["title"].lower() or text in (s["id"], f"#{s['id']}")]
         stages = list(STAGES) + sorted({s["stage"] or "unknown" for s in specs} - set(STAGES))
         ordered = sorted(specs, key=lambda s: (s["rank"] is None, s["rank"] or 0, s["id"]))
-        columns = [{"stage": stage, "cards": [self._card(s, waiting_on, composites) for s in ordered
-                                              if (s["stage"] or "unknown") == stage]}
-                   for stage in stages]
+        waits = {w["spec"] for w in self._waiting(ctx, everything)}
+        cards = [self._card(s, waiting_on, epics, waits, composites) for s in ordered]
+        columns = [{"stage": stage, "cards": [c for c in cards if c["stage"] == stage]} for stage in stages]
+        lanes = [{"lane": name, "title": title, "cards": [c["id"] for c in cards if c["lane"] == name]}
+                 for name, title in LANES if name != "done"]
+        filtered = bool(epic or tag or team or person or text)
+        closed = None if filtered else self._archived_since(ctx, DONE_DAYS)
+        done = [self._done_card(ctx, e, epics, composites) for e in (closed or {}).get("events") or ()]
+        if closed is not None:
+            lanes.append({"lane": "done", "title": dict(LANES)["done"], "cards": [], "count": closed["count"],
+                          "days": DONE_DAYS})
         subjects, default_subject = self._subjects(ctx)
         return {
             "subjects": subjects, "default_subject": default_subject,
-            "columns": columns,
+            "columns": columns, "lanes": lanes, "done": [d for d in done if d],
+            "teams": teams, "people": people,
             "total": len([s for s in everything if not s["is_epic"]]),
             "shown": len(specs),
             "epics": [{"id": s["id"], "title": s["title"]} for s in everything if s["is_epic"]],
             "tags": sorted({t for s in everything for t in _tags(s)}),
-            "filters": {"epic": epic, "tag": tag, "q": query.get("q", "")},
+            "filters": {"epic": epic, "tag": tag, "team": team, "person": person, "q": query.get("q", "")},
             "version": _version(everything),
             "cli": f"{CQ} rank --json",
             **self._rights(ctx),
         }
 
     @staticmethod
-    def _card(spec: dict, waiting_on: Mapping[str, list[str]],
-              composites: Mapping[str, list[dict]] | None) -> dict[str, Any]:
+    def _card(spec: dict, waiting_on: Mapping[str, list[str]], epics: Mapping[str, dict],
+              waits: set[str], composites: Mapping[str, list[dict]] | None) -> dict[str, Any]:
         after = list(waiting_on.get(spec["id"], ()))
         return {
             "id": spec["id"], "title": spec["title"], "stage": spec["stage"] or "unknown", "rank": spec["rank"],
-            "complexity": _complexity(spec), **_place(spec["id"], spec.get("level"), composites),
-            "assignee": _person(spec), "tags": _tags(spec),
+            "complexity": _complexity(spec), "lane": spec["lane"],
+            **_place(spec["id"], spec.get("level"), composites),
+            "epic": epics.get(spec["id"]), "tasks": progress(spec.get("tasks")),
+            "team": spec.get("team") or None, "age_days": age_days(spec.get("date")),
+            "waits": spec["id"] in waits, "due": spec.get("due") or None,
+            "assignee": person_of(spec), "tags": _tags(spec),
             "claimed": _claimed(spec.get("claim")),
             "blocked": spec["stage"] == "blocked" or bool(after), "waiting_on": after,
-            "approved": "spec:approved" in spec["records"], "malformed": spec.get("malformed") or [],
+            "approved": "approved" in spec["records"], "malformed": spec.get("malformed") or [],
         }
+
+    def _done_card(self, ctx: PortalContext, event: Mapping[str, Any], epics: Mapping[str, dict],
+                   composites: Mapping[str, list[dict]] | None) -> dict | None:
+        """The card of a closed spec, or None when it was abandoned or cannot be read."""
+        spec_id = str(event.get("spec") or "")
+        status = self._archived(ctx, spec_id)
+        outcome = (status.get("records") or {}).get("outcome")
+        if status.get("phase") != "archive" or outcome not in (None, "done"):
+            return None
+        return {"id": spec_id, "title": str(status.get("title") or ""), "lane": "done",
+                **_place(spec_id, status.get("level"), composites),
+                "epic": epics.get(spec_id), "tasks": progress(status.get("tasks")), "tags": _tags(status),
+                "team": status.get("team") or None, "assignee": person_of(status),
+                "age_days": age_days(event.get("at"))}
 
     def spec(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """One spec: sections with their markdown, tasks, discoveries, decisions, records and links."""
@@ -377,17 +492,27 @@ class Tarefas(Panel):
         records = {k: v for k, v in (status.get("records") or {}).items() if v}
         branch, pr = _record(records, "branch"), _record(records, "pr")
         ready = status.get("ready") or {}
+        rows = self._open(ctx)
+        ranks = [r["id"] for r in sorted(rows, key=lambda r: (r["rank"] is None, r["rank"] or 0))]
+        epics = membership(compositions(partial(self._verb, ctx), rows), rows)
+        waiting = next((w for w in self._waiting(ctx, rows) if w["spec"] == str(status["id"])), None)
         return {
+            "lane": lane(status.get("stage"), marked(records)), "trail": self._trail(status, records),
+            "epic": epics.get(str(status["id"])), "created": str(status.get("date") or ""),
+            "age_days": age_days(status.get("date")), "team": status.get("team") or None,
+            "due": (status.get("service") or {}).get("due") or None,
+            "rank": ranks.index(str(status["id"])) + 1 if str(status["id"]) in ranks else None, "open": len(ranks),
+            "waiting": waiting, **self._links(ctx, str(status["id"]), rows),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
-            "assignee": _person(status), "claimed": _claimed(status.get("claim")),
+            "assignee": person_of(status), "claimed": _claimed(status.get("claim")),
             **_place(str(status["id"]), status.get("level"), self._composites(ctx)),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
             "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}
                          for h in dict.fromkeys(order) if h != "Discoveries"],
-            "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", ""))}
-                      for t in tasks],
+            "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", "")),
+                       **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
             "discoveries": [d for d in _bullets(found) if not d.startswith("decision:")],
             "decisions": [d.removeprefix("decision:").strip() for d in _bullets(found) if d.startswith("decision:")],
             "records": records,
@@ -398,6 +523,43 @@ class Tarefas(Panel):
                else {}),
             **self._rights(ctx),
         }
+
+    @staticmethod
+    def _trail(status: Mapping[str, Any], records: Mapping[str, Any]) -> list[dict[str, str]]:
+        """The steps of one spec, each `done`, `current` or `todo`, with the date its record carries or, on the build,
+        the tasks done; an empty note is a date the store does not hold."""
+        at = lane(status.get("stage"), marked(records))
+        order = [name for name, _ in LANES]
+        tasks = progress(status.get("tasks"))
+
+        def day(*names: str) -> str:
+            return next((str(d) for n in names if (d := _record(records, n).get("date"))), "")
+
+        notes = {"triage": day("priority"), "design": day("approved", "refined"),
+                 "build": f"{tasks['done']} de {tasks['total']} tasks" if tasks["total"] else "",
+                 "review": day("reviewed", "pr"), "done": day("run", "swept") if at == "done" else ""}
+        found = [{"step": "capture", "title": "Captura", "state": "done", "note": str(status.get("date") or "")}]
+        for name, title in LANES:
+            here = order.index(name) - order.index(at)
+            state = "done" if here < 0 or at == "done" else "current" if here == 0 else "todo"
+            found.append({"step": name, "title": title, "state": state, "note": notes[name] if here <= 0 else ""})
+        return found
+
+    def _links(self, ctx: PortalContext, spec_id: str, rows: list[dict]) -> dict[str, list[dict]]:
+        """What `spec_id` depends on and what waits for it, from the schedule's own edges."""
+        try:
+            nodes = {str(n["id"]): n for n in self._verb(ctx, "schedule", "--all").get("nodes") or ()}
+        except Refused:
+            return {"depends_on": [], "dependents": []}
+        steps = {r["id"]: "blocked" if r["stage"] == "blocked" else r["lane"] for r in rows}
+
+        def row(other: str) -> dict[str, str]:
+            node = nodes.get(other) or {}
+            return {"id": other, "title": str(node.get("title") or ""),
+                    "lane": steps.get(other) or ("done" if node.get("phase") == "archive" else "")}
+
+        return {"depends_on": [row(str(d)) for d in (nodes.get(spec_id) or {}).get("dependsOn") or ()],
+                "dependents": [row(i) for i, n in nodes.items() if spec_id in map(str, n.get("dependsOn") or ())]}
 
     def epics(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """The open declared epics."""
@@ -427,16 +589,45 @@ class Tarefas(Panel):
              "blocked": i.get("stage") == "blocked" or bool(i.get("waitingOn")), "done": i.get("status") == "done"}
             for i in comp.get("items") or ()
         ]
-        progress = comp.get("progress") or {}
+        rows = {r["id"]: r for r in self._open(ctx)}
+        waits = [w for w in self._waiting(ctx, list(rows.values())) if w["spec"] in {m["spec"] for m in members}]
+        for m in members:
+            row = rows.get(m["spec"]) or {}
+            m.update(lane="done" if m["done"] else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
+                     tasks=progress(row["tasks"]) if row.get("tasks") else None, team=row.get("team") or None,
+                     assignee=person_of(row), age_days=age_days(row["date"]) if row.get("date") else None,
+                     due=row.get("due") or None)
+        epic_id = str(status["id"])
+        ranked = sorted((r for r in rows.values() if r["is_epic"]), key=lambda r: (r["rank"] is None, r["rank"] or 0))
+        order = [r["id"] for r in ranked]
+        texts = self._texts(ctx, status)
+        counts = comp.get("progress") or {}
         return {
-            "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
-            "level": comp.get("level"), "waves": [str(g.get("title", "")) for g in comp.get("groups") or ()], "members": members,
+            "position": order.index(epic_id) + 1 if epic_id in order else None,
+            "created": str(status.get("date") or ""), "tags": _tags(status), "team": status.get("team") or None,
+            "assignee": person_of(status), "due": (status.get("service") or {}).get("due") or None,
+            "objective": texts.get("Proposal") or texts.get("Problem") or "", "done_when": texts.get("Validation", ""),
+            "waiting": waits,
+            "groups": [{"wave": int(g.get("group") or 0), "title": wave_title(g.get("title"), int(g.get("group") or 0))}
+                       for g in comp.get("groups") or ()],
+            "id": epic_id, "title": status.get("title", ""), "stage": status.get("stage"),
+            "level": comp.get("level"),
+            "waves": [str(g.get("title", "")) for g in comp.get("groups") or ()], "members": members,
             "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
-            "progress": {k: int(progress.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
+            "progress": {k: int(counts.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
             "critical_path": [str(c) for c in comp.get("criticalPath") or ()],
             "malformedTasks": _malformed(comp.get("malformedTasks")),
             "cli": f"{CQ} status {status['id']} --json",
         }
+
+    def _texts(self, ctx: PortalContext, status: Mapping[str, Any]) -> dict[str, str]:
+        """The epic's own words the screen quotes: the sections it filled among the three it reads."""
+        filled = [s["heading"] for s in status.get("sections") or ()
+                  if s["state"] == "filled" and s["heading"] in ("Problem", "Proposal", "Validation")]
+        if not filled:
+            return {}
+        shown = self._verb(ctx, "section", str(status["id"]), ",".join(filled))
+        return {s["heading"]: str(s.get("body") or "").strip() for s in shown.get("sections") or ()}
 
     def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """What waits for a person, each with the actions it allows."""

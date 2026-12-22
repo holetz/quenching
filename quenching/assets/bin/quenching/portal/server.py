@@ -6,7 +6,8 @@ read in-process through the module `cq` lends as `portal.store` (`quenching.spec
 this pillar never imports `specs`.
 
 Routes: `GET /` (the shell page), `GET /static/<file>` (the shell's assets), `GET /screens/<id>.js`
-(a panel's screen), `GET /api/shell` (the project, the sections, every panel with its summary, and
+(a panel's screen), `GET /brand/logo` and `GET /brand/brand.css` (what `shared.portal.brand` declares,
+`quenching/common/brand.py`), `GET /api/shell` (the project, the sections, every panel with its summary, and
 the inbox), `GET /api/panels/<id>/<read>` and `POST /api/panels/<id>/<write>`.
 
 SECURITY (`docs/standards/architecture/specs-portal.md` §Security guarantees, the same codes as
@@ -15,7 +16,8 @@ SECURITY (`docs/standards/architecture/specs-portal.md` §Security guarantees, t
 * A random per-run token is required on every `/api/` call and for the page, carried by the
   `qtoken` cookie (`HttpOnly; SameSite=Strict; Path=/`) or the `X-Quenching-Token` header; never
   in a URL. The printed URL holds a one-use nonce that `GET /?nonce=` trades for the cookie.
-  Static assets and screens carry no project data and need nothing.
+  Static assets and screens carry no project data and need nothing; the brand routes need the token.
+* The logo route serves the one declared file, never a path of the request.
 * `Host` must name the bound loopback address; `Origin`, when sent, must be this server, and every
   POST must send it.
 * Writes need `application/json`, at most `MAX_BODY` bytes, and are refused server-side under
@@ -38,6 +40,7 @@ from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from quenching.common import brand
 from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.common.output import OK, emit, refuse
@@ -49,6 +52,7 @@ TOKEN_HEADER = "X-Quenching-Token"
 COOKIE_NAME = "qtoken"
 MAX_BODY = 1_000_000
 REFRESH_SECONDS = 30
+MAX_TODAY = 7  # the newest events of the day the home screen lists
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _NAME = re.compile(r"^[a-z0-9-]+$")
@@ -187,12 +191,26 @@ class Portal:
             return _error(401, "sp-portal-token", "open the URL `cq portal serve` printed")
         if path.startswith("/static/"):
             return self._file(unquote(path[len("/static/"):]))
+        if path in ("/brand/logo", "/brand/brand.css"):
+            return self._brand(path, headers)
         match = re.fullmatch(r"/screens/([a-z0-9-]+)\.js", path)
         if match:
             found = self.panel(match.group(1))
             if found is not None and found.screen:
                 return self._file(f"screens/{found.id}.js")
         return _error(404, "sp-portal-not-found", f"no such asset: {path}")
+
+    def _brand(self, path: str, headers: dict) -> tuple[int, dict, bytes]:
+        if not self.check_token(headers):
+            return _error(401, "sp-portal-token", "a valid token is required for the brand")
+        found = brand.read(self.root)
+        if path == "/brand/brand.css":
+            return 200, {"Content-Type": "text/css; charset=utf-8", "Content-Security-Policy": CSP,
+                         **_HEADERS}, brand.css(found.accent).encode("utf-8")
+        if not found.logo:
+            return _error(404, "sp-portal-no-logo", "this project declares no logo the portal can show")
+        return 200, {"Content-Type": found.logo_type, "Content-Security-Policy": f"{CSP}; sandbox",
+                     **_HEADERS}, found.logo
 
     def _file(self, name: str) -> tuple[int, dict, bytes]:
         if self.assets is None:
@@ -252,22 +270,27 @@ class Portal:
 
     def shell(self) -> dict:
         ctx = self.context()
-        rows, inbox = [], []
+        found = brand.read(self.root)
+        rows, inbox, today = [], [], []
         with self.lock:
             for panel in self.panels:
                 summary = self._summary(panel, ctx)
                 rows.append({**panel.describe(), "summary": summary})
                 if summary["state"] != "unknown":
-                    try:
-                        inbox.extend(item.payload() for item in panel.inbox(ctx))
-                    except Exception:  # noqa: BLE001 — a failing inbox drops that panel's items only
-                        pass
+                    for kept, answer in ((inbox, panel.inbox), (today, panel.today)):
+                        try:
+                            kept.extend(item.payload() for item in answer(ctx))
+                        except Exception:  # noqa: BLE001 — a failing list drops that panel's items only
+                            pass
         rows.sort(key=lambda p: (SECTIONS.index(p["section"]), p["order"], p["id"]))
         # the single queue: heaviest state first, then oldest
         inbox.sort(key=lambda i: (-weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
+        today.sort(key=lambda e: e["at"], reverse=True)
         return {"project": ctx.project, "root": self.root, "sections": list(SECTIONS),
                 "refresh_seconds": REFRESH_SECONDS, "read_only": ctx.read_only,
-                "panels": rows, "inbox": inbox}
+                "brand": {"name": found.name, "logo": "/brand/logo" if found.logo else ""},
+                "store": getattr(self.store, "name", "") or "",
+                "panels": rows, "inbox": inbox, "today": today[:MAX_TODAY]}
 
     def _read(self, panel_id: str, name: str, query: dict, headers: dict):
         panel = self.panel(panel_id)

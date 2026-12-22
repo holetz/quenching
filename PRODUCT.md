@@ -20,7 +20,7 @@ A cockpit that reads one store and invents nothing: every number comes from the 
 
 ## Operating Context
 
-Runs locally on loopback, opened beside a terminal and used for long sessions. The contract is `docs/standards/architecture/specs-portal.md`; the visual system is the shell's `portal.css`, ported from the bricksmith project portal with its tokens and light and dark themes.
+Runs locally on loopback, opened beside a terminal and used for long sessions. The contract is `docs/standards/architecture/specs-portal.md`; the visual system is the shell's `portal.css`, aligned to the owner's design reference of December 2026, which stays out of this repository because it carries an organization's brand and data.
 
 ## Capabilities and Constraints
 
@@ -31,7 +31,7 @@ Runs locally on loopback, opened beside a terminal and used for long sessions. T
 
 ## Brand Commitments
 
-- Name: Quenching.
+- Name: Quenching. A project shows its own logo, name and accent through `shared.portal.brand`; none ships here.
 - Voice: plain and factual, sentence case, no exclamation marks and no emoji. Controls name their action with a verb, and errors name the problem and the remedy.
 
 ## Evidence on Hand

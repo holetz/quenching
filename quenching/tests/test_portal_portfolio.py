@@ -17,7 +17,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
-from quenching.portal.panels import all_panels, portfolio
+from quenching.portal.panels import all_panels, portfolio, reading
 from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
@@ -107,7 +107,7 @@ class Portfolio(StoreCase):
         comp = self.cli("status", self.epic)["composition"]
         row = rows[self.epic]
         self.assertEqual(row["progress"], {k: comp["progress"][k] for k in ("done", "total", "blocked", "ready")})
-        self.assertEqual([w["title"] for w in row["waves"]], [g["title"] for g in comp["groups"]])
+        self.assertEqual([w["title"] for w in row["waves"]], ["Primeira", "Segunda"])  # no heading number
         self.assertEqual([w["total"] for w in row["waves"]], [2, 1])
         self.assertEqual(sum(row["mix"].values()), 3)
         self.assertEqual(row["dates"], {"start": "2026-01-05", "end": "2026-03-01"})
@@ -117,6 +117,41 @@ class Portfolio(StoreCase):
         reasons = {m["spec"]: m["reason"] for m in row["at_risk"]}
         self.assertEqual(reasons[self.gama], "bloqueado por S2")
         self.assertIn(self.beta, reasons)
+
+    def test_a_row_carries_its_segments_health_goal_and_next_step(self):
+        row = next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == self.epic)
+        self.assertEqual(row["segments"], {"done": 0, "build": 0, "design": 2, "blocked": 1})
+        self.assertEqual(sum(sum(w["segments"].values()) for w in row["waves"]), 3)
+        self.assertEqual((row["health"], row["due"], row["due_is"]), ("late", "2026-01-20", "member"))
+        self.assertEqual(row["next"], {"text": "Definir Um", "spec": self.alfa})
+
+    def test_the_specs_outside_every_epic_are_listed_apart(self):
+        data = self.panel.portfolio(self.ctx, {})
+        self.assertEqual([(s["id"], s["lane"], s["tasks"]) for s in data["loose"]],
+                         [(self.loose, "triage", {"done": 0, "total": 0})])
+
+    def test_a_wave_is_named_without_the_number_of_its_heading(self):
+        for heading, name in (("2. Onda 2 — Telas", "Telas"), ("2. Telas", "Telas"), ("Onda 2 - Telas", "Telas"),
+                              ("2. Onda 2 — telas", "Telas"), ("2. 3", "Onda 2"), ("2. Onda 2", "Onda 2"), ("", "Onda 2"), (None, "Onda 2")):
+            with self.subTest(heading=heading):
+                self.assertEqual(reading.wave_title(heading, 2), name)
+
+    def test_an_indicator_without_history_is_left_out(self):
+        self.assertEqual([i["label"] for i in self.panel.portfolio(self.ctx, {})["indicators"]], ["Espera por decisão"])
+
+    def test_the_history_is_read_once_for_many_pages(self):
+        calls = []
+
+        class Counting:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                calls.append(argv[0])
+                return store_loan.verb(root, argv, stdin)
+
+        panel = portfolio.Portfolio(loan=Counting())
+        panel.portfolio(self.ctx, {})
+        panel.portfolio(self.ctx, {})
+        self.assertEqual(calls.count("flow"), 1)
 
     def test_a_declared_epic_with_no_member_is_a_row_with_nothing_in_it(self):
         row = next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == self.empty)
@@ -163,6 +198,14 @@ class Gantt(StoreCase):
         self.assertEqual(data["zoom"], "week")
         self.assertEqual(data["today"], datetime.now(timezone.utc).date().isoformat())
         self.assertIsNone(data["reason"])
+
+    def test_the_bars_are_grouped_by_epic_with_the_state_of_each(self):
+        data = self.panel.gantt(self.ctx, {})
+        self.assertEqual([(g["id"], g["start"], g["end"], g["progress"]["total"]) for g in data["groups"]],
+                         [(self.epic, "2026-01-05", "2026-03-01", 3)])
+        self.assertEqual({b["id"]: (b["epic"], b["state"]) for b in data["bars"]},
+                         {self.alfa: (self.epic, "design"), self.beta: (self.epic, "design"),
+                          self.gama: (self.epic, "blocked")})
 
     def test_the_specs_without_a_date_are_listed_apart_never_placed(self):
         data = self.panel.gantt(self.ctx, {})

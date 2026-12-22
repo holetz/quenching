@@ -1,7 +1,7 @@
 // A tela "Deploy": escolha dos módulos, plano do `cq deploy` e confirmação. Lê `modules` e `plan?modules=…` e só
 // escreve por `apply` com o `planId` do plano mostrado: o servidor recusa um plano que mudou
 // (sp-deploy-plan-changed) e um segundo deploy em curso (sp-deploy-busy).
-import { html, api, useState, useResource, ResourceView } from "/static/js/kit.js";
+import { html, api, useState, useResource, ResourceView, Page } from "/static/js/kit.js";
 
 const CHANGES = { create: "criar", update: "atualizar", delete: "remover", edited: "editado no alvo",
   adopt: "adotar", mode: "modo", settings: "settings", mcp: "mcp", manifest: "manifesto", seed: "semente" };
@@ -22,7 +22,7 @@ function Plan({ plan }) {
   for (const c of changes) counts[c.change] = (counts[c.change] || 0) + 1;
   const summary = Object.entries(counts).map(([k, n]) => `${n} ${CHANGES[k] || k}`).join(" · ");
   const jump = plan.versionJump;
-  return html`<div class="dep-plan" data-test="plan">
+  return html`<div class="card dep-plan" data-test="plan">
     ${jump && jump.from !== jump.to ? html`<p class=${jump.major ? "dep-bad" : ""}>Versão: ${jump.from || "sem deploy"} → ${jump.to}${jump.major ? " (salto de versão maior)" : ""}</p>` : null}
     <p class="meta" role="status">${changes.length ? `${changes.length} mudança(s): ${summary}` : "Nada a mudar: o projeto está em dia com o app."}</p>
     ${changes.length ? html`<ul class="dep-changes">${changes.map((c) => html`<li key=${c.path}><span class="chip">${CHANGES[c.change] || c.change}</span> <code>${c.path}</code></li>`)}</ul>` : null}
@@ -72,11 +72,11 @@ function Deploy({ panel, mods, readOnly, onApplied }) {
   };
   const pending = plan && (plan.changes || []).some((c) => c.change !== "unchanged");
   const blocked = readOnly || busy || !pending || (plan.conflicts || []).length > 0;
-  return html`<div>
+  return html`<div class="dep">
     <${Versions} mods=${mods} />
     <p class="meta">Marque os módulos, veja o plano do <code>cq deploy</code> e confirme. Um deploy por vez; o portal não faz commit do que o deploy escrever.</p>
-    ${readOnly ? html`<p class="state-view error" role="alert">Somente leitura: o portal foi aberto sem escritas.</p>` : null}
-    <ul class="dep-list">${mods.modules.map((m) => html`<li class="dep-row" key=${m.name}>
+    ${readOnly ? html`<p class="notice" role="status">Somente leitura: o portal foi aberto sem escritas.</p>` : null}
+    <ul class="card card-flush dep-list">${mods.modules.map((m) => html`<li class="dep-row" key=${m.name}>
       <label><input type="checkbox" checked=${chosen.has(m.name)} disabled=${m.name === ALWAYS}
         onChange=${(e) => toggle(m.name, e.target.checked)} /> <code>${m.name}</code></label>
       ${m.installed ? html` <span class="chip dep-ok">instalado</span>` : null}
@@ -95,8 +95,10 @@ function Deploy({ panel, mods, readOnly, onApplied }) {
 export default function DeployScreen({ panel, tick }) {
   const mods = useResource(`/api/panels/${encodeURIComponent(panel.id)}/modules`, tick);
   const shell = useResource("/api/shell", tick);
-  return html`<section class="dep" data-test="deploy">
+  return html`<${Page} crumbs=${[{ text: "Suporte" }, { text: "Deploy" }]} title="Deploy"
+      lead="Os módulos do quenching neste projeto, o plano do que muda e a confirmação.">
+    <section class="dep" data-test="deploy">
     <${ResourceView} resource=${mods}>${(data) => html`<${Deploy} panel=${panel} mods=${data}
       readOnly=${Boolean(shell.data && shell.data.read_only)} onApplied=${mods.reload} />`}<//>
-  </section>`;
+  </section><//>`;
 }

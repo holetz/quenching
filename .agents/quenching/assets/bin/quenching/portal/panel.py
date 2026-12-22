@@ -49,14 +49,54 @@ def weight(state: str) -> int:
 
 
 @dataclass(frozen=True)
+class Metric:
+    """One number of the home screen: its label, the number as the panel read it, the words beside and under it, and
+    where it came from. `bar` is `(state, count)` pairs drawn as one segmented bar; `waits` says a person is awaited."""
+
+    label: str
+    value: str
+    unit: str = ""
+    text: str = ""
+    source: str = ""
+    href: str = ""
+    bar: tuple[tuple[str, int], ...] = ()
+    waits: bool = False
+
+
+@dataclass(frozen=True)
+class Event:
+    """One thing that happened in the store: when (ISO, UTC), what, on which item and the state it left."""
+
+    at: str
+    title: str
+    text: str = ""
+    href: str = ""
+    state: str = "unknown"
+
+    def payload(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Link:
+    """One entry of the side navigation: the panel's view it opens ("" is the first), its title and its icon."""
+
+    view: str
+    title: str
+    icon: str
+
+
+@dataclass(frozen=True)
 class Summary:
-    """One panel's state: the word, how many items wait for a person, one line of text and where it came from."""
+    """One panel's state: the word, how many items wait for a person, one line of text, where it came from and the
+    numbers the home screen shows for it."""
 
     state: str
     waiting: int = 0
     text: str = ""
     source: str = ""
     reason: str = ""
+    metrics: tuple[Metric, ...] = ()
 
     def __post_init__(self) -> None:
         if self.state not in STATES:
@@ -70,7 +110,8 @@ class Summary:
 
 @dataclass(frozen=True)
 class InboxItem:
-    """One thing waiting for a person: its panel, a stable id, a title, the state and where the shell opens it.
+    """One thing waiting for a person: its panel, a stable id, a title, a line of `text`, the state and where the
+    shell opens it.
 
     `action` is the primary action the home screen offers, `{"label", "write", "body"}` naming one of the
     panel's writes; the write itself still passes the role policy.
@@ -83,6 +124,7 @@ class InboxItem:
     href: str = ""
     since: str = ""
     kind: str = ""
+    text: str = ""
     action: Mapping[str, Any] = field(default_factory=dict)
 
     def payload(self) -> dict[str, Any]:
@@ -128,6 +170,10 @@ class Panel:
     source: str = ""
     #: The CLI command equivalent to the screen, shown on every screen.
     cli: str = ""
+    #: The name of the panel's icon in the shell's set (`js/kit.js` `ICONS`).
+    icon: str = "panel"
+    #: The entries of the side navigation; empty is one entry with the panel's own title and icon.
+    links: tuple[Link, ...] = ()
 
     def available(self, ctx: PortalContext) -> str | None:  # noqa: ARG002 — the context a subclass reads
         """Why the panel cannot work in this project, or None when it can."""
@@ -137,6 +183,10 @@ class Panel:
         return Summary("ok", source=self.source)
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:  # noqa: ARG002
+        return []
+
+    def today(self, ctx: PortalContext) -> list[Event]:  # noqa: ARG002
+        """What happened in the panel's front today, for the home screen."""
         return []
 
     def reads(self) -> Mapping[str, Read]:
@@ -156,6 +206,7 @@ class Panel:
             "order": self.order,
             "source": self.source,
             "cli": self.cli,
+            "links": [asdict(link) for link in self.links or (Link("", self.title, self.icon),)],
             "reads": sorted(self.reads()),
             "writes": sorted(self.writes()),
             "screen": f"/screens/{self.id}.js" if self.screen else "",
@@ -176,6 +227,6 @@ def check(panel: object) -> str | None:
 
 
 __all__ = [
-    "ACTIONS", "SECTIONS", "STATES", "Action", "InboxItem", "Panel", "PortalContext", "Read", "Refused", "Run",
-    "Summary", "check", "heaviest", "weight",
+    "ACTIONS", "SECTIONS", "STATES", "Action", "Event", "InboxItem", "Link", "Metric", "Panel", "PortalContext",
+    "Read", "Refused", "Run", "Summary", "check", "heaviest", "weight",
 ]

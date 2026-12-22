@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Callable
 
 from quenching.common import access as client_access
+from quenching.common import brand as portal_brand
 from quenching.common import workspace as workspace_settings
 from quenching.common.cache import cache_root
 from quenching.common.git import COMMAND_TIMEOUT_S, _git, real_git_path
@@ -585,6 +586,10 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
         report = {**report, "workspace": workspace_report, "tasks": tasks_report}
         human += f"\n  {_workspace_line(workspace_report)}"
         human += f"\n  {_tasks_line(tasks_report)}"
+    brand = portal_brand.read(find_repo_root(resolved_root))
+    if brand.declared:
+        report = {**report, "portalBrand": {"ok": not brand.problems, "problems": brand.problems}}
+        human += f"\n  {portal_brand.line(brand)}"
     git_cache = untracked_cache_report(resolved_root)
     if git_cache is not None:
         report = {**report, "gitCache": git_cache}
