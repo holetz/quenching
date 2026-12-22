@@ -60,7 +60,8 @@ function Filters({ data, filters, setFilters }) {
   </form>`;
 }
 
-function CaptureDialog({ onClose, onDone }) {
+function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
+  const [subject, setSubject] = useState(defaultSubject);
   const [title, setTitle] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -69,7 +70,7 @@ function CaptureDialog({ onClose, onDone }) {
     event.preventDefault();
     setBusy(true);
     try {
-      const done = await write("capture", { title, problem });
+      const done = await write("capture", { title, problem, subject });
       onDone({ kind: "ok", text: `Criada a #${done.spec}.`, href: viewHref("spec:" + done.spec) });
       onClose();
     } catch (e) {
@@ -81,11 +82,14 @@ function CaptureDialog({ onClose, onDone }) {
     <form onSubmit=${save} class="capture-form">
       <label>Título<input value=${title} maxlength="200" required data-test="capture-title"
         onInput=${(e) => setTitle(e.target.value)} /></label>
+      ${subjects.length ? html`<label>Assunto<select value=${subject} required data-test="capture-subject"
+        onChange=${(e) => setSubject(e.target.value)}><option value="">Escolha</option>
+        ${subjects.map((s) => html`<option value=${s.id}>${s.name}</option>`)}</select></label>` : null}
       <label>Problema<textarea rows="5" value=${problem} required data-test="capture-problem"
         onInput=${(e) => setProblem(e.target.value)}></textarea></label>
       ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
       <div class="dialog-actions">
-        <button type="submit" class="btn primary" disabled=${busy || !title.trim() || !problem.trim()} data-test="capture-save">Criar</button>
+        <button type="submit" class="btn primary" disabled=${busy || !title.trim() || !problem.trim() || (subjects.length > 0 && !subject)} data-test="capture-save">Criar</button>
         <button type="button" class="btn" onClick=${onClose}>Cancelar</button></div>
     </form><//>`;
 }
@@ -151,7 +155,7 @@ function Board({ tick }) {
       <${Command} cli=${d.cli} />`}<//>
     ${asking ? html`<${Confirm} action="Mover" onClose=${() => setAsking(null)} onConfirm=${confirmMove}
       text=${`Mover a #${asking.card.id} para ${PLACE[asking.place]} #${asking.target.id}? Isso muda só o rank; o estágio segue ${STAGE_WORD[asking.card.stage] || asking.card.stage}.`} />` : null}
-    ${capturing ? html`<${CaptureDialog} onClose=${() => setCapturing(false)} onDone=${(n) => { setNotice(n); board.reload(); }} />` : null}
+    ${capturing && data ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} onClose=${() => setCapturing(false)} onDone=${(n) => { setNotice(n); board.reload(); }} />` : null}
   </section>`;
 }
 

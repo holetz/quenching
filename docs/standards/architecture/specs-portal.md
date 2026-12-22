@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-21
+timestamp: 2026-12-22
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613 and 2691–2695; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2753; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -36,6 +36,29 @@ outside the store is not a portal change until a human decides it.
 `quenching.common.lent.lend`, only when the module carrying the `specs` package is enabled; the
 server calls `borrow(STORE)`, which imports the lender only then, and refuses (`portal-no-store`,
 exit 2) when nothing is lent. A new cross-pillar capability takes the same route, never a direct import.
+
+## The network stays off the read path
+
+No page waits on the network (spec 2753). `cq portal serve` turns three things on through the loan's
+`serve_in_background`; the CLI and the MCP server keep asking inline.
+
+- **Fetch.** A daemon thread fetches the store branch and the reservations every 30 s (`keep_fresh`);
+  the git backend's `fetch_on_read` is off and `claims.keep` answers the snapshot held, however old.
+  The new snapshot is taken first and only then replaces the old one, a failed fetch keeps what is
+  held, and a claim write of this process still invalidates at once. The first page reads the last
+  local mirror; only a clone with no local copy of the store fetches before serving. A page may be
+  30 s behind, and a write still carries its version check (409).
+- **PR states of epic members.** A `merge:` record naming the member's PR answers `MERGED` with no
+  lookup. The rest are asked on background threads (`defer_lookups`) and answered from memory:
+  `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
+  the member is unverified, and the Portfólio says how many PRs are still being asked.
+- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`list`, `rank`, `schedule`,
+  `section`, `show`, `status`, never with `--write` or stdin) while the store's refs, the day, the
+  live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand. A
+  backend without `index_signature` is never cached, and no write ever comes from memory.
+
+Measured on a throwaway git store of 250 open specs, 10 epics and 80 archived members, with a
+provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s.
 
 The portal is the interface of configuration and board: the Configuração panel edits every key of
 the registry through `cq config set|unset` in process, with a preview and a confirmation, and
@@ -143,8 +166,13 @@ line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (rea
 `approved`, and blocked ones, the reason naming an unread line when there is one). `spec` carries
 `malformedTasks` only when the spec has such a line, and the screen lists them. Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
 `rank` (`prioritize`; `spec`, one of `before`/`after`, and the board `version`, a stale one being
-`409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only where the level
-changes), `capture` (`capture`; `new` then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
+`409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only for the moved spec
+and the neighbours that need a new level for it to stay there, leaving 10 between new levels, and a
+level under 1 when that keeps a move to the top at one write; a spec with no level sorts after every
+level, so a move below unlevelled specs levels them. A move the class of service or the WSJF would
+undo is `422 sp-portal-rank-group` and writes nothing), `capture` (`capture`; `new`, with `--subject`
+when the store declares subjects, the board answering `subjects` and `default_subject` and an
+undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
 holds, then `record <id> approved` with `by: human`). A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views

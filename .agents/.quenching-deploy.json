@@ -258,6 +258,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/slots.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/slugs.py": "source",
@@ -924,6 +926,18 @@
 
     ".agents/skills/quenching-git/references/push.md": "source",
 
+    ".agents/skills/quenching-git/references/release-stages/step-1-resolve.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-2-select.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-3-test.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-4-promote.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-5-publish.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-6-return.md": "source",
+
     ".agents/skills/quenching-git/references/release.md": "source",
 
     ".agents/skills/quenching-git/references/revert.md": "source",
@@ -1117,6 +1131,18 @@
     ".claude/skills/quenching-git/references/promote.md": "source",
 
     ".claude/skills/quenching-git/references/push.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-1-resolve.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-2-select.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-3-test.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-4-promote.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-5-publish.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-6-return.md": "source",
 
     ".claude/skills/quenching-git/references/release.md": "source",
 
