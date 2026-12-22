@@ -84,27 +84,53 @@ subjects. `shared.git.branchPattern` never identifies a spec. A merge none of th
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha, else when `git cherry` finds an equivalent patch;
-the trailer comes first because a resolved conflict or a regeneration changes the patch, and a
-back-merge then brings the copies, which the range no longer lists. A spec whose merge a commit of
-the range reverts leaves the list for `reverted`. The payload is `{promotion, flow, remote,
-integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is `{spec,
-identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha, subject}],
-promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order. A probable
-dependency is an earlier spec still listed whose paths cross this one's: whoever selects decides, and
-the store (`dependsOn`, decisions) is joined by the consumer, never by the inventory.
+the trailer comes first because a resolved conflict or a regeneration changes the patch. A copy the
+primary reverted since no longer counts, until a back-merge takes that revert to the integration. A
+back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
+remote, integrationBranch, releaseBranch, range, specs, unowned, reverted, blocked}`; each spec is
+`{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
+at, subject, reverts}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
+the commit's place in the integration's own order. A probable dependency is another listed spec that
+touched a path before this one's last commit there, so two specs may depend on each other: whoever
+selects decides, and the store (`dependsOn`, decisions) is joined by the consumer, never by the inventory.
+
+**Reverts.** A promotion carries the spec's net effect on the integration branch; what cannot be
+copied for one spec is listed and refused with a remedy.
+
+- **A revert goes with the spec whose commit or merge it undoes**, wherever it entered (on the
+  integration itself, in the spec's branch, in another spec's merge). When the primary already has
+  that commit, it goes with the spec that brought the revert too, and with it all that later undid or
+  redid the same commit. So a spec reverted and brought back by reverting the revert is promoted with the original
+  content and the fix, and a commit reverted alone never reaches the primary without its revert. git's
+  own line, `This reverts commit <sha>`, is what names the target; a direct revert without it is `unowned`.
+- **A spec with no live commit of its own is `reverted`**, with `promotedCommits` and a `remedy` that
+  says what the primary still carries of it, less the copies reverted there. What its revert added beyond the exact inverse goes to
+  `unowned` as `revert-with-changes`.
+- **A commit that a spec carries only in part blocks it**: one that undoes another spec's commit too,
+  or a revert from outside the spec's own branches (another spec's merge, the integration itself)
+  that is not the exact inverse of what it undoes; a conflict resolved by hand counts, since it
+  cannot be told apart from added content. They go to `blocked[{spec, reason, reverts, commits,
+  remedy}]`, and the promotion branch refuses them; the net change is copied by hand, with one trailer
+  line per listed commit.
+- **From a spec's first revert on, only the trailer proves a copy**: a commit brought back has the
+  original's patch. With one step missing, the later reverts of the same commit are copied again.
 
 **The promotion branch** (`cq git promotion-branch`, `git_write(verb="promotion_branch")`) is cut
 from `<remote>/<release>` under the name the caller composes (`gitConventions.branchName`), and
-receives, by `cherry-pick -x`, the pending commits of the chosen specs in their entry order. It
-never fetches and never pushes. Generated files — `shared.git.generated` globs, rewritten by the
+receives, by `cherry-pick -x`, the pending commits of the chosen specs in the integration's own order,
+interleaved between specs. It never fetches and never pushes. Generated files — `shared.git.generated` globs, rewritten by the
 `shared.git.regenerate` command, run without a shell at the root with a timeout — keep the
 branch's version on a conflict that touches only them, and every copy touching one is regenerated,
 the result entering that same commit. The commit that concludes a picked conflict and the amend of
 a regeneration run with the hooks on; a refusal stops with `git-promotion-hook-refused` and the
 branch as it stands. A conflict on a source file stops with `git-promotion-conflict`, the files and
 the original diff: **the primary prevails**, so a hotfix already there is kept, and the person
-promoting resolves, stages and reruns with `--resume`, which skips what the branch's trailers show
-applied. The shipped `commit-msg` lets a message carrying the trailer keep its own spec's `plan/`
+promoting resolves, stages and reruns with `--resume`. Each commit is handled once: the branch's
+trailers say what was copied, and a record in the git directory (`quenching-promotion/<branch>`) which
+copies came out empty. With something left to copy and no record (another clone), specs that do not
+match what the branch carries, or a missing commit the integration has before one already copied,
+`--resume` changes nothing and refuses `git-promotion-state-unknown`: the promotion is built again
+under another name. The shipped `commit-msg` lets a message carrying the trailer keep its own spec's `plan/`
 subject on another branch.
 
 **The PR into the primary.** `/quenching-git promote` under `selective` takes the chosen ids, builds
@@ -140,11 +166,14 @@ same under any spec backend. There is one window at a time and it never expires.
 | `cq git window show` (`git_read(verb="window_show")`) | the open window, and the commands the target declares ([release-flow.md](../workflows/release-flow.md) §The window commands) |
 
 **The merge.** `cq git pr merge`, on GitHub and on Azure DevOps, asks for the window when the PR's base is the
-integration branch, before it reads any check. The directories of the PR come from `git diff
+integration branch, before it reads any check and again right before it merges, since a release may
+open it during the CI wait; the second read is judged on the base, source and head of the PR as re-read. The directories of the PR come from `git diff
 --name-only --no-renames base...head` on the head the merge pins. One in common → `reason:
 release-window` (exit 1) with the release, who opened it and since when; nothing is merged, the PR
 stays open, and every caller treats it as a **wait**. A window or a diff git cannot read is
-`release-window-unreadable` and never merges. The unit is the directory (a table usually lives in
+`release-window-unreadable` and never merges; so is a configuration file that exists and does not parse,
+and, with an integration branch declared, a PR the provider reports with no base. No configuration
+file is no window. The unit is the directory (a table usually lives in
 one folder), so an innocent PR in a shared folder waits too.
 
 **Two heads pass**: the primary itself, the back-merge that ends the release; and the work branch of a

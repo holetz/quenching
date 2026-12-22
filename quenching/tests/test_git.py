@@ -3705,7 +3705,8 @@ class PullRequestVerbs(RepoCase):
                         ("green", [{"name": "gate", "bucket": "pass"}], "")])
         with mock.patch.object(pull, "_checks", side_effect=lambda url: next(answers)), \
                 mock.patch.object(pull, "_gh", return_value=(0, "", "")) as gh, \
-                mock.patch.object(pull, "_view", return_value=("abc", "CLEAN")), \
+                mock.patch.object(pull, "_view",
+                                  return_value=("abc", "CLEAN", "main", "plan/x", False)), \
                 contextlib.redirect_stderr(io.StringIO()) as err, \
                 mock.patch.object(pull.time, "sleep") as sleep, \
                 contextlib.redirect_stdout(io.StringIO()):

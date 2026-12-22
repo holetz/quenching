@@ -7,7 +7,9 @@ import io
 import json
 import os
 import pathlib
+import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -171,9 +173,10 @@ class TheMerge(WindowRepo):
 
     URL = "https://github.com/o/r/pull/7"
 
-    def github(self, branch: str, head: str, base: str = "develop", fork: bool = False):
-        view = {"headRefOid": head, "mergeStateStatus": "CLEAN", "baseRefName": base,
-                "headRefName": branch, "isCrossRepository": fork}
+    def github(self, branch: str, head: str, base: str | list = "develop", fork: bool = False,
+               argv: tuple = (), pending=lambda: False):
+        """A `base` list is read at each view, so a test may retarget the PR midway."""
+        bases = base if isinstance(base, list) else [base]
         self.calls = []
 
         def gh(*argv, **_kwargs):
@@ -181,14 +184,17 @@ class TheMerge(WindowRepo):
             if argv[:2] == ("pr", "merge"):
                 return 0, "", ""
             if argv[:2] == ("pr", "checks"):
-                return 0, json.dumps([{"name": "gate", "bucket": "pass"}]), ""
+                bucket = "pending" if pending() else "pass"
+                return 0, json.dumps([{"name": "gate", "bucket": bucket}]), ""
+            view = {"headRefOid": head, "mergeStateStatus": "CLEAN", "baseRefName": bases[0],
+                    "headRefName": branch, "isCrossRepository": fork}
             return 0, json.dumps({"state": "OPEN"} if "state" in argv else view), ""
 
         with mock.patch.object(pull, "_gh", side_effect=gh), \
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}):
-            return self.cq("pr", "merge", "--url", self.URL)
+            return self.cq("pr", "merge", "--url", self.URL, *argv)
 
-    def azure(self, branch: str, head: str, **extra):
+    def azure(self, branch: str, head: str, argv: tuple = (), pending=lambda: False, **extra):
         pr = {**AZURE_PR, "sourceRefName": f"refs/heads/{branch}",
               "targetRefName": "refs/heads/develop",
               "lastMergeSourceCommit": {"commitId": head}, **extra}
@@ -198,12 +204,71 @@ class TheMerge(WindowRepo):
         def az(*argv):
             self.calls.append(argv)
             if argv[:4] == ("repos", "pr", "policy", "list"):
-                return 0, json.dumps([BUILD]), ""
+                build = {**BUILD, "status": "running"} if pending() else BUILD
+                return 0, json.dumps([build]), ""
             return 0, "{}" if argv[0] == "rest" else json.dumps(next(reads)), ""
 
         with mock.patch.object(azure_pull, "_az", side_effect=az), \
                 mock.patch.object(azure_pull, "sync_store", return_value={"ok": True}):
-            return self.cq("pr", "merge", "--url", AZURE_URL)
+            return self.cq("pr", "merge", "--url", AZURE_URL, *argv)
+
+    def during_the_wait(self, provider: str, branch: str, head: str, happen):
+        """Merge with a CI that is still running; `happen` runs while the verb waits for it."""
+        checks = []
+
+        def wait(_seconds):
+            happen()
+
+        def first_time():
+            checks.append(1)
+            return len(checks) == 1
+
+        # Only the verbs' own clock: `subprocess` also sleeps while a slow git finishes.
+        clock = SimpleNamespace(monotonic=time.monotonic, sleep=wait)
+        with mock.patch.object(pull, "time", clock), mock.patch.object(azure_pull, "time", clock), \
+                contextlib.redirect_stderr(io.StringIO()):
+            return provider(branch, head, argv=("--wait", "60"), pending=first_time)
+
+    def merge_calls(self) -> list:
+        return [c for c in self.calls if c[:2] == ("pr", "merge") or c[0] == "rest"]
+
+    def test_a_window_opened_during_the_ci_wait_holds_the_merge_on_both_providers(self):
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        for merge in (self.github, self.azure):
+            with self.subTest(provider=merge.__name__):
+                self.cq("window", "close", "--spec", "90")
+                code, result = self.during_the_wait(merge, "plan/20-x", head, self.open)
+                self.assertEqual((1, False, "release-window", ["tables/a"]),
+                                 (code, result["ok"], result.get("reason"), result.get("dirs")))
+                self.assertEqual([], self.merge_calls())
+
+    def test_a_window_unreadable_after_the_ci_wait_never_merges(self):
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        for merge in (self.github, self.azure):
+            with mock.patch.object(window, "_remote_sha",
+                                   side_effect=[None, window.WindowError("offline")]):
+                code, result = self.during_the_wait(merge, "plan/20-x", head, lambda: None)
+            self.assertEqual((1, "release-window-unreadable"), (code, result.get("reason")))
+            self.assertEqual([], self.merge_calls())
+
+    def test_a_pr_retargeted_to_the_integration_during_the_wait_is_judged_by_its_new_base(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        base = ["main"]
+        code, result = self.during_the_wait(
+            lambda *a, **k: self.github(*a, base=base, **k), "plan/20-x", head,
+            lambda: base.__setitem__(0, "develop"))
+        self.assertEqual((1, "release-window"), (code, result.get("reason")))
+        self.assertEqual([], self.merge_calls())
+
+    def test_the_window_is_read_twice_and_never_without_an_integration_branch(self):
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        for document, reads in ((DOC, 2), ({"backend": "git"}, 0)):
+            self.declare(document)
+            for merge in (self.github, self.azure):
+                with mock.patch.object(window, "_remote_sha", return_value=None) as remote:
+                    self.assertEqual(0, merge("plan/20-x", head)[0])
+                self.assertEqual(reads, remote.call_count)
 
     def test_a_pr_touching_a_held_directory_waits_on_both_providers(self):
         self.open()
@@ -260,6 +325,50 @@ class TheMerge(WindowRepo):
         self.assertEqual(0, self.github("plan/20-x", head)[0])
         self.assertEqual([("pr", "view"), ("pr", "view"), ("pr", "checks"), ("pr", "view"),
                           ("pr", "merge")], [c[:2] for c in self.calls])
+
+    def truncate_config(self) -> None:
+        pathlib.Path(self.repo, ".agents", "quenching.json").write_text('{"backend": ',
+                                                                        encoding="utf-8")
+
+    def assert_unreadable(self, result: tuple[int, dict], says: str) -> None:
+        code, payload = result
+        self.assertEqual((1, "release-window-unreadable"), (code, payload.get("reason")))
+        self.assertIn(says, payload["message"])
+        self.assertEqual([], self.merge_calls())
+
+    def test_a_config_that_does_not_parse_never_merges_on_either_read(self):
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        for merge in (self.github, self.azure):
+            with self.subTest(provider=merge.__name__, read="second"):
+                self.declare(DOC)
+                self.assert_unreadable(
+                    self.during_the_wait(merge, "plan/20-x", head, self.truncate_config),
+                    "quenching.json does not parse")
+            with self.subTest(provider=merge.__name__, read="first"):
+                self.assert_unreadable(merge("plan/20-x", head), "quenching.json does not parse")
+
+    def test_an_empty_base_under_an_integration_branch_never_merges(self):
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        for base in ("", None):
+            with self.subTest(provider="github", base=base):
+                self.assert_unreadable(self.github("plan/20-x", head, base=base), "no base branch")
+        with self.subTest(provider="azure"):
+            self.assert_unreadable(self.azure("plan/20-x", head, targetRefName="refs/heads/"),
+                                   "no base branch")
+        with self.subTest(provider="github", read="second"):
+            bases = ["develop"]
+            self.assert_unreadable(self.during_the_wait(
+                lambda *a, **k: self.github(*a, base=bases, **k), "plan/20-x", head,
+                lambda: bases.__setitem__(0, "")), "no base branch")
+
+    def test_without_a_config_file_there_is_no_window(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        pathlib.Path(self.repo, ".agents", "quenching.json").unlink()
+        for merge in (self.github, self.azure):
+            with mock.patch.object(window, "_remote_sha") as remote:
+                self.assertEqual(0, merge("plan/20-x", head)[0])
+            remote.assert_not_called()
 
     def test_a_window_git_cannot_read_never_merges(self):
         self.open()
