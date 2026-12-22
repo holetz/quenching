@@ -23,12 +23,12 @@ from test_git_inventory import Flow, git
 DOC = {"backend": "git",
        "shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main",
                           "generated": ["gen/**"]}},
-       "specs": {"release": {"window": {"open": "make shadow", "ignore": ["docs/**", "reg.yml"]}}}}
+       "specs": {"release": {"window": {"open": "make shadow", "ignore": ["shared/**", "reg.yml"]}}}}
 
 
 class WindowRepo(unittest.TestCase):
     """Specs 11 (`tables/a`) and 12 (`tables/b`) wait on `develop`; release 90 tests them. Both
-    change the shared `reg.yml` and 11 a generated and a documentation file, never compared."""
+    change the shared `reg.yml` and 11 a generated and a shared file, never compared."""
 
     def setUp(self):
         self.flow = Flow(self)
@@ -39,7 +39,7 @@ class WindowRepo(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.declare(DOC)
         self.flow.spec("plan/11-a", {"tables/a/model.sql": "1\n", "tables/a/é.sql": "1\n",
-                                     "gen/a/out.json": "1\n", "docs/a.md": "1\n",
+                                     "gen/a/out.json": "1\n", "shared/a.txt": "1\n",
                                      "reg.yml": "a\n"})
         self.flow.spec("plan/12-b", {"tables/b/model.sql": "1\n", "reg.yml": "a\nb\n"})
 
@@ -93,11 +93,11 @@ class TheRef(WindowRepo):
         code, shown = self.cq("window", "show")
         self.assertEqual((0, True, opened), (code, shown["open"], shown["window"]))
         self.assertEqual({"open": "make shadow", "close": None}, shown["commands"])
-        self.assertEqual({"generated": ["gen/**"], "ignore": ["docs/**", "reg.yml"]},
+        self.assertEqual({"generated": ["gen/**"], "ignore": ["shared/**", "reg.yml"]},
                          shown["notCompared"])
 
     def test_a_malformed_ignore_opens_no_window(self):
-        self.declare({**DOC, "specs": {"release": {"window": {"ignore": "docs/**"}}}})
+        self.declare({**DOC, "specs": {"release": {"window": {"ignore": "shared/**"}}}})
         code, result = self.open()
         self.assertEqual(2, code)
         self.assertIn("specs.release.window.ignore", result["message"])
@@ -327,13 +327,13 @@ class TheMerge(WindowRepo):
     def test_a_malformed_ignore_never_merges(self):
         self.open()
         head = self.branch("plan/20-x", {"tables/b/other.sql": "2\n"})
-        self.declare({**DOC, "specs": {"release": {"window": {"ignore": "docs/**"}}}})
+        self.declare({**DOC, "specs": {"release": {"window": {"ignore": "shared/**"}}}})
         for merge in (self.github, self.azure):
             self.assert_unreadable(merge("plan/20-x", head), "specs.release.window.ignore")
 
     def test_a_pr_of_only_generated_or_ignored_files_merges(self):
         self.open()
-        head = self.branch("plan/20-x", {"gen/a/out.json": "2\n", "docs/a.md": "2\n",
+        head = self.branch("plan/20-x", {"gen/a/out.json": "2\n", "shared/a.txt": "2\n",
                                          "reg.yml": "c\n"})
         for merge in (self.github, self.azure):
             self.assertEqual(0, merge("plan/20-x", head)[0])
@@ -341,7 +341,7 @@ class TheMerge(WindowRepo):
     def test_a_window_with_directories_is_judged_by_directory_until_it_closes(self):
         self.open_legacy()
         inside = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
-        outside = self.branch("plan/21-y", {"tables/b/other.sql": "2\n", "docs/a.md": "2\n"})
+        outside = self.branch("plan/21-y", {"tables/b/other.sql": "2\n", "shared/a.txt": "2\n"})
         for merge in (self.github, self.azure):
             code, result = merge("plan/20-x", inside)
             self.assertEqual((1, "release-window", ["tables/a"]),
