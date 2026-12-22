@@ -23,6 +23,7 @@ from quenching.specs.commands import create as create_mod
 from quenching.specs.commands import doctor as doctor_mod
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import default_type_key, load_config, resolve_type_key
+from quenching.specs.service import class_of, rank_key, spec_service
 
 # Names a project might pick: nothing in the code may care what they are called.
 TYPES = {
@@ -103,6 +104,26 @@ class TheCapture(Repo):
     def test_epic_is_refused(self):
         code, payload = self.new("epic")
         self.assertEqual((2, "sp-type-reserved"), (code, payload["code"]))
+
+class TheEffectiveClass(Repo):
+    def service(self, **fm) -> dict:
+        info = {"id": 1, "date": "2026-11-01", "frontmatter": fm}
+        return spec_service(info, load_config(self.root), "2026-11-29")
+
+    def test_the_type_gives_the_class_of_a_spec_that_declares_none(self):
+        got = self.service(workItemType="urgencia")
+        self.assertEqual(("expedite", "type"), (got["classOfService"], got["classVia"]))
+        policy = load_config(self.root)["classesOfService"]
+        self.assertEqual(0, rank_key(got, policy, None, "2026-11-01", 1)[0])
+
+    def test_the_declared_class_wins(self):
+        got = self.service(workItemType="urgencia", classOfService="intangible")
+        self.assertEqual(("intangible", "declared"), (got["classOfService"], got["classVia"]))
+
+    def test_a_type_with_no_class_or_out_of_the_catalogue_reads_standard(self):
+        for kind in ("melhoria", "hotfix", None):
+            self.assertEqual(("standard", "default"), class_of(
+                {"workItemType": kind}, load_config(self.root)), kind)
 
 
 if __name__ == "__main__":
