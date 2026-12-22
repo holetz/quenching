@@ -43,9 +43,9 @@ OVERRIDE_VERBS = ("new", "record", *SETTER_ACTIONS)
 COVERS = {"capture": ["new", "type", "portal capture", "portal note"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
                          "milestone-set",
-                         "portal reorder", "portal rank"],
+                         "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone", "level"],
+          "plan": ["milestone", "level", "portal milestone-link", "portal epic-link"],
           "scope": ["team", "area", "owner"],
           "assign": ["assignees"]}
 MAX_REASON = 200
