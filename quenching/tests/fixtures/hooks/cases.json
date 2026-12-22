@@ -1203,6 +1203,226 @@
    }
   },
   {
+   "name": "shell: under the selective promotion a heredoc marker inside quotes hides no substitution",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "clean",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --title \"<<'EOF'\n$(git switch develop)\nEOF\n\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `hotfix/9-z` into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion a heredoc marker inside quotes hides no substitution from az",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "clean",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az repos pr create --target-branch main --title \"<<'EOF'\n$(git switch develop)\nEOF\n\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `hotfix/9-z` into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion a brace expansion may be a head",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "clean",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --{title,head}=develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `hotfix/9-z` into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion a brace expansion may be an az head",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "clean",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az repos pr create --target-branch main {--source-branch,develop}"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `hotfix/9-z` into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion a -R that is the value of --title does not hide the head",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "clean",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --title -R --head develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion a switch to the integration branch before the PR denies",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "clean",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch develop && gh pr create --base main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `hotfix/9-z` into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion a switch to the integration branch before an az PR denies",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "clean",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch develop && az repos pr create --target-branch main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `hotfix/9-z` into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion the integration branch is denied as the head with stale refs",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "promoted",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --head develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop` into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion the integration branch is denied as the az head with stale refs",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "promoted",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az repos pr create --target-branch main --source-branch develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop` into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion a head cut from an integration branch ahead of its stale remote ref is denied",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "history": "unfetched",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `hotfix/9-z` into `main`"
+   }
+  },
+  {
    "name": "shell: under the selective promotion a PR to the integration branch is allowed",
    "body": "guard-shell",
    "branch": "plan/7-x",

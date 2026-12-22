@@ -475,13 +475,24 @@ class SelectivePromotion(Repository):
         self.assertDenied("gh pr create --base main", "a PR from `hotfix/9-z`")
         self.assertDenied("az repos pr create -t main", "a PR from `hotfix/9-z`")
 
-    def test_the_promoted_integration_passes_from_its_own_and_a_detached_checkout(self):
+    def test_the_declared_integration_is_denied_from_every_checkout_whatever_the_refs_say(self):
         git(self.root, "update-ref", "refs/remotes/origin/main", "develop")
         for checkout in (("develop",), ("--detach", "origin/main")):
             git(self.root, "switch", "-q", *checkout)
             with self.subTest(checkout=checkout):
-                self.assertSilent("gh pr create --base main --head develop")
-                self.assertSilent("az repos pr create -t main -s develop")
+                self.assertDenied("gh pr create --base main --head develop", "a PR from `develop`")
+                self.assertDenied("az repos pr create -t main -s develop", "a PR from `develop`")
+
+    def test_a_stale_integration_ref_does_not_hide_its_commits(self):
+        # origin/develop never fetched past the release: the local develop holds the new commit
+        git(self.root, "update-ref", "refs/remotes/origin/develop", "origin/main")
+        git(self.root, "switch", "-q", "-c", "hotfix/9-z", "develop")
+        self.assertDenied("gh pr create --base main", "a PR from `hotfix/9-z`")
+        # and the other way round: the local develop is the stale one
+        git(self.root, "update-ref", "refs/remotes/origin/develop", "develop")
+        git(self.root, "update-ref", "refs/heads/develop", "origin/main")
+        self.assertDenied("gh pr create --base main", "a PR from `hotfix/9-z`")
+        self.assertDenied("gh pr create --base main --head develop", "a PR from `develop`")
 
     CREATES = ("gh pr create --base main", "az repos pr create --target-branch main",
                "gh pr create --base main --head hotfix/9-z",
@@ -527,20 +538,59 @@ class SelectivePromotion(Repository):
             for command in (f"git push && {create}", f"git push -u origin hotfix/9-z 2>&1; {create}",
                             f"git push --force-with-lease origin HEAD\n{create}",
                             f"{create} --title t 2>&1 | tail -1",
-                            f"{create} --body 'uses `cq` and $(x)'",
-                            f'{create} --body "$(cat body.md)"',
-                            f"{create} --body \"$(cat <<'EOF'\ndon't run `cq`; $(x)\nEOF\n)\"",
-                            f"{create} --body-file - <<'EOF'\nit's `cq`\nEOF"):
+                            f"{create} --body 'uses `cq`, $(x), {{a,b}} and <<EOF'",
+                            f'{create} --title "a {{b,c}} * \\$(d) # e" --body-file body.md',
+                            f"{create} --title t # it's $(x) {{a,b}}"):
                 with self.subTest(command=command):
                     self.assertSilent(command)
 
-    def test_a_chain_from_the_integration_or_a_detached_checkout_keeps_passing(self):
+    def test_a_text_that_bash_rewrites_denies(self):
+        self.clean()
+        quoted = "\"<<'EOF'\n$(git switch develop)\nEOF\n\""
+        for create in self.CREATES[:2]:
+            for command in (f"{create} --title {quoted}",
+                            f"git switch develop && {create} --title {quoted}",
+                            f"{create} --body \"$(cat <<'EOF'\nx\nEOF\n)\"",
+                            f"{create} --body-file - <<'EOF'\nx\nEOF",
+                            f"{create} --title \\ # $(git switch develop)",
+                            f"{create} $OPTIONS", f'{create} "$OPTION"', f"{create} --hea*",
+                            f"{create} --title 'open", f"{create} --title a\r"):
+                with self.subTest(command=command):
+                    self.assertDenied(command, "a PR from `hotfix/9-z`")
+
+    def test_a_brace_expansion_denies_wherever_it_hides_an_option(self):
+        self.clean()
+        for command in ("gh pr create --base main --{title,head}=develop",
+                        "gh pr create --base main {--head,develop}",
+                        "gh pr create --{title,base}=main", "gh pr create --base ma{in,}",
+                        "gh pr {create,--base=main,--head=develop}",
+                        "{gh,pr,create,--base,main,--head,develop}",
+                        "az repos pr create -t main {--source-branch,develop}",
+                        "az repos pr create {-t,main} {-s,develop}"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "in a command of its own")
+        self.assertSilent("gh pr create --base develop --title 'fix {a,b}'")
+        self.assertSilent("git add src/{a,b}.py")
+
+    def test_a_short_repo_option_taken_as_a_value_hides_nothing(self):
+        self.clean()
+        for command in ("gh pr create --base main --title -R --head develop",
+                        "gh pr create --title -R --base main --head develop",
+                        "gh pr create --base main --title --repo --head develop",
+                        "gh pr create --base main --head develop --body --base=develop",
+                        "az repos pr create --target main --source develop"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "a PR from `develop`")
+        self.assertSilent("gh pr create -R o/r --base main --head hotfix/9-z")
+        self.assertSilent("gh -R o/r pr create --base main --title -R")
+
+    def test_a_chain_denies_from_the_integration_and_a_detached_checkout_too(self):
         for checkout in (("develop",), ("--detach", "origin/main")):
             git(self.root, "switch", "-q", *checkout)
             for create in self.CREATES[:2]:
                 with self.subTest(checkout=checkout, create=create):
-                    self.assertSilent(f"git fetch origin && {create}")
-                    self.assertSilent(f'{create} --title "$(git log -1 --format=%s)"')
+                    self.assertDenied(f"git switch develop && {create}", "in a command of its own")
+                    self.assertSilent(f"git push && {create}")
 
 
 class HotfixUnderMerge(Repository):
