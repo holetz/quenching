@@ -104,9 +104,11 @@ copied for one spec is listed and refused with a remedy.
   says when the primary still carries part of it. What its revert added beyond the exact inverse goes to
   `unowned` as `revert-with-changes`.
 - **A revert that carries the effect of more than one spec blocks them**: one commit undoing two
-  specs, or another spec's commit that undoes this one and adds content. They go to `blocked[{spec,
-  reason, reverts, commits, remedy}]`, and the promotion branch refuses them; the net change is copied
-  by hand, with one trailer line per listed commit.
+  specs, or a commit from outside the spec's own branches (another spec's merge, the integration itself)
+  that is not the exact inverse of what it undoes; a conflict resolved by hand counts, since it
+  cannot be told apart from added content. They go to `blocked[{spec, reason, reverts, commits,
+  remedy}]`, and the promotion branch refuses them; the net change is copied by hand, with one trailer
+  line per listed commit.
 - **From a spec's first revert on, only the trailer proves a copy**: a commit brought back has the
   original's patch. From the first one missing, every later commit is copied again.
 

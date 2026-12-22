@@ -244,6 +244,34 @@ class Reverts(unittest.TestCase):
         out = self.inventory()
         self.assertEqual((ids(out), out["blocked"], out["reverted"]), ([], [], []))
 
+    def test_a_direct_revert_with_content_of_its_own_blocks(self):
+        for form, extra in (("another spec's file", {"b.txt": "b changed\n"}),
+                            ("a new file", {"new.txt": "n\n"})):
+            with self.subTest(form=form):
+                self.setUp()
+                self.land("plan/93-b", self.put({"b.txt": "b\n"}))
+                self.promoted("93")
+                self.merge_promotion()
+                (a, _), _ = self.land("plan/94-a", self.put({"a.txt": "a\n"}),
+                                      self.put({"k.txt": "k\n"}))
+                undo = self.direct(a, extra)
+                out = self.assertBlocked("94")
+                self.assertEqual((out["blocked"][0]["reason"], out["blocked"][0]["reverts"]),
+                                 ("mixed-revert", [undo]))
+                self.assertEqual((out["unowned"], out["reverted"]), ([], []))
+
+    def test_a_direct_revert_resolved_by_hand_blocks(self):
+        """A resolution cannot be told apart from added content."""
+        bad = self.bad_and_ok()
+        self.land("plan/22-w", self.put({"app.txt": "one\nBAD, edited\nthree\n"}))
+        proc = subprocess.run(["git", "revert", "--no-edit", bad], cwd=self.repo,
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.flow.write("app.txt", "one\ntwo, edited\nthree\n")
+        git(self.repo, "-c", "core.editor=true", "revert", "--continue")
+        self.flow.push()
+        self.assertEqual(ids(self.assertBlocked("21")), ["22"])
+
     def test_one_commit_reverting_two_specs_blocks_both(self):
         bad = self.bad_and_ok()
         (c, _), _ = self.land("plan/22-w", self.put({"c.txt": "c\n"}), self.put({"d.txt": "d\n"}))

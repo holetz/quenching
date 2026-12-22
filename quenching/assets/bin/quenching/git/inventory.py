@@ -14,8 +14,9 @@ with its sha (the trailer first: a resolved conflict or a regeneration changes t
 
 A spec's pending commits, copied in order, give its net effect on the integration branch (spec 2729):
 a `This reverts commit <sha>` belongs to the spec whose commit or merge it undoes, wherever it
-entered. A spec with no live commit of its own goes to `reverted`. A revert that carries the effect of
-more than one spec cannot be copied for one of them: those specs go to `blocked`, each with a remedy.
+entered. A spec with no live commit of its own goes to `reverted`. A revert that carries more than one
+spec's effect, or came from outside the spec and is not an exact inverse, cannot be copied for it
+alone: the specs it touches go to `blocked`, each with a remedy.
 
 The store is never read: `dependsOn` and the recorded decisions are joined by whoever consumes the
 payload. Nothing is fetched: the caller fetches `<remote>` first.
@@ -160,7 +161,7 @@ def _attribute(repo: str, entries: list[dict]) -> set[str]:
             reached = {spec for t in c["targets"] for spec in carried[t]}
             if not reached - {None, own}:
                 reached = {own}
-            elif own and not _exact_inverse(repo, c["sha"], c["targets"]):
+            elif not _exact_inverse(repo, c["sha"], c["targets"]):
                 reached.add(own)
             c["specs"] = carried[c["sha"]] = reached
         for merge in entry["inner"]:
