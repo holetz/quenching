@@ -200,6 +200,7 @@ class TheVerb(Fixture):
                 {"status": "open", "release": "90", "members": ["11", "12"], "ageDays": 3,
                  "openedBy": "abc:-", "openedAt": "2026-11-26T10:00:00Z"},
                 self.call()[1]["risks"]["window"])
+            self.assertEqual([], contract.validate(self.call(contract="management/v1")[1]))
             self.assertIn("release window: 90 open for 3 day(s)", self.call(as_json=False)[1])
             read.side_effect = window.WindowError("offline")
             self.assertEqual({"status": "unreadable", "message": "offline"},

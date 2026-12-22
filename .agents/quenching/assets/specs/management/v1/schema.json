@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.11.0",
+  "x-version": "1.12.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -533,7 +533,8 @@
           "properties": {
             "dues": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
             "expedite": {"type": "object", "properties": {"count": {"type": "integer"}, "limit": {"type": "integer"}, "over": {"type": "boolean"}, "items": {"type": "array", "items": {"$ref": "#/$defs/id"}}}, "additionalProperties": true},
-            "aging": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true}
+            "aging": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
+            "window": {"type": ["object", "null"], "description": "the open release window (`cq git window`), null when none is open; `status` is `open`, or `unreadable` with a `message`", "properties": {"status": {"type": "string"}, "release": {"type": "string"}, "members": {"type": "array", "items": {"type": "string"}}, "openedBy": {"type": ["string", "null"]}, "openedAt": {"type": ["string", "null"]}, "ageDays": {"type": ["integer", "null"]}, "message": {"type": "string"}}, "additionalProperties": true}
           },
           "additionalProperties": true
         },
