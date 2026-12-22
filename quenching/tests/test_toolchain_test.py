@@ -12,6 +12,7 @@ import importlib.util
 import io
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -166,7 +167,8 @@ class Forwarding(unittest.TestCase):
         with mock.patch.dict("os.environ", {runner.BASE_ENV: "HEAD"}), \
                 mock.patch.object(runner.affected, "select", return_value=selection) as select, \
                 mock.patch.object(runner.subprocess, "call", return_value=0), \
-                mock.patch.object(runner, "count_integration", return_value=0):
+                mock.patch.object(runner, "count_integration", return_value=0), \
+                mock.patch.object(runner, "check_citations", return_value=0):
             runner.main(["--affected"])
         self.assertEqual("HEAD", select.call_args.args[1])
 
@@ -198,9 +200,48 @@ class TheResolvedBase(unittest.TestCase):
                 mock.patch.object(runner, "default_base", return_value="origin/develop"), \
                 mock.patch.object(runner.affected, "select", return_value=selection) as select, \
                 mock.patch.object(runner.subprocess, "call", return_value=0), \
-                mock.patch.object(runner, "count_integration", return_value=0):
+                mock.patch.object(runner, "count_integration", return_value=0), \
+                mock.patch.object(runner, "check_citations", return_value=0):
             runner.main(["--affected"])
         self.assertEqual("origin/develop", select.call_args.args[1])
+
+
+class Citations(unittest.TestCase):
+    """`--affected` refuses a made-up path in a changed file before the close does."""
+
+    def run_affected(self, text: str) -> tuple[int, str, bool]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for relative in (("assets", "checks", "citation-check.sh"), ("assets", "modules.json")):
+                copy = root.joinpath("quenching", *relative)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REPO_ROOT.joinpath("quenching", *relative), copy)
+            for argv in (["init", "-q"], ["config", "user.email", "test@example.com"],
+                         ["config", "user.name", "Test"], ["add", "."], ["commit", "-qm", "fixture"]):
+                subprocess.run(["git", *argv], cwd=root, check=True)
+            # Untracked: a task's new test is not in the index when its `verify:` runs.
+            (root / "fixture.py").write_text(text, encoding="utf-8")
+            with mock.patch.object(runner.affected, "import_root", return_value=root), \
+                    mock.patch.dict("os.environ", {"QUENCHING_TEST_SLOTS_HELD": "1"}), \
+                    mock.patch.object(runner, "take_gate_lock", return_value=None), \
+                    mock.patch.object(runner, "count_integration", return_value=0), \
+                    mock.patch.object(runner.subprocess, "call", return_value=0) as call, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                code = runner.main(["--affected", "--base", "HEAD"])
+        return code, err.getvalue(), call.called
+
+    def test_a_made_up_path_stops_the_run_before_pytest(self):
+        # Joined, so this file never cites the path itself.
+        missing = "/".join(("docs", "a.md"))
+        code, output, ran = self.run_affected(f'PATH = "{missing}"\n')
+        self.assertEqual(1, code, output)
+        self.assertIn(missing, output)
+        self.assertFalse(ran)
+
+    def test_a_diff_that_cites_nothing_runs_the_tests(self):
+        code, output, ran = self.run_affected("VALUE = 1\n")
+        self.assertEqual(0, code, output)
+        self.assertTrue(ran)
 
 
 @unittest.skipUnless(HAS_PYTEST, "the end-to-end case runs pytest")

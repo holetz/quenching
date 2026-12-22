@@ -8,6 +8,9 @@ remove. Three tiers, one script:
 * the spec's close runs the whole gate with the suite in affected scope (``verify_repo.sh``);
 * CI and ``/release`` run everything, and the heavy layer runs there.
 
+``--affected`` also checks the paths the changed files cite, before any test: the gate's citation
+check would otherwise refuse a made-up path only at the close.
+
 ``--affected`` falls back to the whole suite whenever :mod:`scripts.toolchain.affected` cannot
 answer, and says which reason it hit. The heavy (`integration`) layer is filtered unless
 ``--with-integration`` is given; the number deferred is printed, never silently dropped. Explicit
@@ -29,12 +32,14 @@ import argparse
 import importlib.util
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
 from scripts.toolchain import affected, gate_lock
 
 TESTS = "quenching/tests"
+CITATION_CHECK = "quenching/assets/checks/citation-check.sh"
 FALLBACK_BASE = "origin/main"
 BASE_ENV = "QUENCHING_TEST_BASE"
 WORKERS_ENV = "QUENCHING_TEST_WORKERS"
@@ -119,6 +124,33 @@ def plan(root: pathlib.Path, base: str | None, use_affected: bool,
     return list(selection.tests), None
 
 
+def bash() -> str:
+    """On Windows a bare `bash` may be WSL's launcher: Git Bash, beside `git`, is taken instead."""
+    git = shutil.which("git") if os.name == "nt" else None
+    if git:
+        here = pathlib.Path(git).resolve().parent
+        for home in (here.parent, here.parent.parent):
+            candidate = home / "bin" / "bash.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return "bash"
+
+
+def check_citations(root: pathlib.Path, base: str | None) -> int:
+    """The citation check over the diff's files; over the whole tree when the diff is unreadable."""
+    try:
+        changed = affected.changed_paths(root, base)
+        argv, stdin = ["--paths-stdin"], "".join(path + "\0" for path in changed)
+    except ValueError:
+        argv, stdin = ["--half", "2"], ""
+    proc = subprocess.run([bash(), str(root / CITATION_CHECK), *argv], cwd=root,
+                          input=stdin.encode("utf-8"), capture_output=True)
+    if proc.returncode:
+        sys.stderr.write((proc.stdout + proc.stderr).decode("utf-8", "replace"))
+        print(f"[test] citations: exit {proc.returncode}, no test ran", file=sys.stderr)
+    return proc.returncode
+
+
 def take_gate_lock(root: pathlib.Path, targets: list[str]) -> str | None:
     """An entry in the gate semaphore for a whole-suite run; a scoped run or a nested one takes none."""
     if targets != [TESTS] or os.environ.get(gate_lock.HELD_ENV):
@@ -155,6 +187,10 @@ def main(argv: list[str] | None = None) -> int:
         print(os.environ.get(BASE_ENV) or default_base(root))
         return 0
     base = args.base or os.environ.get(BASE_ENV) or default_base(root)
+    if args.affected and not args.targets:
+        refused = check_citations(root, base)
+        if refused:
+            return refused
     targets, fallback = plan(root, base, args.affected, args.targets)
     if fallback:
         print(f"[test] whole suite: {fallback}", file=sys.stderr)
