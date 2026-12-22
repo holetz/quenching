@@ -67,6 +67,15 @@ being `done` (dropped) stays in `nodes` but is left out of the critical path. Th
 follows, from the latest known `earliestFinish`, the dependency that fixed each `earliestStart`.
 Durations are calendar days.
 
+## The scope of a milestone
+
+A milestone's scope follows the dependencies on its own: every spec in it brings its `dependsOn`
+and, inside a composite, the members its item waits `after:`, transitively. A spec that enters only
+this way is marked `via: dependency` with the spec that asks for it, carries the milestone's due, is
+missing work until it is concluded, and counts in the forecast, even without citing the milestone
+([management-model.md](management-model.md) §Milestones). A dependency nobody declared is missing
+from that answer, so declare it at design time.
+
 ## The findings
 
 `cq specs validate` checks the whole graph:

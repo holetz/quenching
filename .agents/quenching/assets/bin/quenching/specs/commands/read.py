@@ -16,7 +16,8 @@ from quenching.specs.backends import open_backend
 from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
-from quenching.specs.iterations import plan_matches, spec_plan
+from quenching.specs.iterations import spec_plan
+from quenching.specs.milestone_scope import load_scope
 from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
@@ -94,25 +95,27 @@ PLAN_FILTERS = ("milestone",)
 
 
 def plan_filters(args, cfg: dict) -> dict:
-    """The `--milestone` the caller gave, as `plan_matches` keywords; empty when none narrows.
+    """The `--milestone` the caller gave, keyed as `ScopeIndex` reads it,; empty when none narrows.
     `cfg` is kept for the callers' signature."""
     given = {k: getattr(args, k, None) for k in PLAN_FILTERS}
     return {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
 
 
-def _matches(info: dict, cfg: dict, flt: dict, pflt: dict) -> bool:
-    return scope_matches(spec_scope(info, cfg), **flt) and plan_matches(spec_plan(info, cfg),
-                                                                        **pflt)
+def _matches(info: dict, cfg: dict, flt: dict, pflt: dict, scope=None) -> bool:
+    """`--milestone` keeps the specs in the milestone's scope, not only the ones citing it."""
+    wanted = pflt.get("milestone")
+    if wanted is not None and not (scope and scope.holds(wanted, info["id"])):
+        return False
+    return scope_matches(spec_scope(info, cfg), **flt)
 
 
-def plan_row(info: dict) -> dict:
-    fm = info.get("frontmatter") or {}
-    return {k: (str(fm[k]).strip() or None) if fm.get(k) else None for k in PLAN_FILTERS}
+def plan_row(info: dict, cfg: dict, scope=None) -> dict:
+    return {k: v for k, v in spec_plan(info, cfg, scope=scope).items() if k != "milestoneDue"}
 
 
-def service_row(info: dict, cfg: dict) -> dict:
+def service_row(info: dict, cfg: dict, scope=None) -> dict:
     """The class of service and the effective due a listing row carries (spec 758)."""
-    service = spec_service(info, cfg)
+    service = spec_service(info, cfg, scope=scope)
     return {k: service[k] for k in ("classOfService", "due", "dueVia")}
 
 
@@ -131,6 +134,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     cfg = load_specs_config(root)
     flt = scope_filters(args, root, cfg)
     pflt = plan_filters(args, cfg)
+    reach = None
     # `--json` is lean unless `--full` asks for the document-derived shape: the full front is
     # megabytes, and the MCP's `specs_list` is already lean.
     if getattr(args, "lean", False) or (args.json and not getattr(args, "full", False)):
@@ -141,7 +145,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             batch = backend.read_specs([s["id"] for s in listed])
             for s in listed:
                 infos[s["id"]] = batch.get(str(s["id"])) or derive_info(s, "")
-            listed = [s for s in listed if _matches(infos[s["id"]], cfg, flt, pflt)]
+            reach = load_scope(backend, cfg, pflt.get("milestone"))
+            listed = [s for s in listed if _matches(infos[s["id"]], cfg, flt, pflt, reach)]
         total = len(listed)
         listed, page = _window(listed, args)
         snap = claims.snapshot(root) if listed and not no_fetch else None
@@ -153,8 +158,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **epic_meta(s["id"], {"epic": s.get("epic"), "workItemType": s.get("workItemType")}),
             # `null` where the backend's lean index carries no document to read it from.
             "level": s.get("level"),
-            **({**scope_row(spec_scope(infos[s["id"]], cfg)), **plan_row(infos[s["id"]]),
-                **service_row(infos[s["id"]], cfg)}
+            **({**scope_row(spec_scope(infos[s["id"]], cfg)), **plan_row(infos[s["id"]], cfg, reach),
+                **service_row(infos[s["id"]], cfg, reach)}
                if infos else {}),
         } for s in listed]
         unavailable = ["date", "stage", "outcome", "verification",
@@ -175,8 +180,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     if flt or pflt:
         # Filtered before the page is cut, so `count` and `nextOffset` describe the scope.
         batch = backend.read_specs([s["id"] for s in specs])
+        reach = load_scope(backend, cfg, pflt.get("milestone"))
         specs = [s for s in specs if _matches(batch.get(str(s["id"])) or derive_info(s, ""),
-                                              cfg, flt, pflt)]
+                                              cfg, flt, pflt, reach)]
     total = len(specs)
     specs, page = _window(specs, args)
     from quenching.specs.cards import spec_tags   # deferred: cards imports the trackers
@@ -186,6 +192,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     # ONE batched read for the whole front: `read_spec` per spec re-lists the store each time.
     if not (flt or pflt):
         batch = backend.read_specs([s["id"] for s in specs])
+        reach = load_scope(backend, cfg)
     for s in specs:
         # ASKED OF THE BACKEND, never of the path. This was the last command reading
         # `read_text(s["path"])` directly, which worked only because the files backend's
@@ -223,8 +230,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **epic_meta(s["id"], info["frontmatter"]),
             "level": None if unreadable else presentation_level(info),
             **scope_row(spec_scope(info, cfg)),
-            **plan_row(info),
-            **service_row(info, cfg),
+            **plan_row(info, cfg, reach),
+            **service_row(info, cfg, reach),
         })
     if args.json:
         obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
@@ -395,8 +402,9 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     records = spec_records(info["frontmatter"])
     specs_cfg = load_specs_config(root)
     scope = spec_scope(info, specs_cfg)
-    plan = spec_plan(info, specs_cfg)
-    service = spec_service(info, specs_cfg)
+    reach = load_scope(backend, specs_cfg)
+    plan = spec_plan(info, specs_cfg, scope=reach)
+    service = spec_service(info, specs_cfg, scope=reach)
     obj = {
         "ok": True, "id": info["id"], "title": info["frontmatter"].get("title", ""),
         # The one line that answers "what is this spec" without opening it.

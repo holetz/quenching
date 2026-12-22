@@ -142,7 +142,7 @@ def _add_read(sub) -> None:
     sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
                     help="rows to skip")
     _add_scope_filters(sp)
-    sp.add_argument("--milestone", help="only the specs that deliver this milestone id")
+    sp.add_argument("--milestone", help="only its scope")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present and skip the claims "
                          "fetch (`claim` is null); git store only — other backends refuse")
@@ -260,14 +260,26 @@ def _add_section_and_fields(sub) -> None:
 
     # The plan of a spec (spec 753): checked against `specs.milestones` (no iterations, 2613).
     for field, value_help in (
-        ("milestone", "omit to read; a milestone id of `specs.milestones` to set"),
+        ("milestone", "omit to read; milestone ids of `specs.milestones` to SET the list"),
     ):
         sp = add_json(sub.add_parser(field, help=f"read or set ONE spec's `{field}` — checked "
                                                  f"against the store's {field}s"))
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
-        sp.add_argument("--clear", action="store_true", help=f"remove `{field}:` from the spec")
+        sp.add_argument("--add", action="append", metavar="IDS", help="ids to add")
+        sp.add_argument("--remove", action="append", metavar="IDS", help="ids to take off")
+        sp.add_argument("--clear", action="store_true", help=f"remove `{field}s:`")
         sp.set_defaults(field=field)
+
+    sp = add_json(sub.add_parser("milestone-set", help="create, edit, deliver or remove one "
+                                                        "milestone of the store's config"))
+    sp.add_argument("milestone")
+    sp.add_argument("--name")
+    sp.add_argument("--due", help="YYYY-MM-DD")
+    sp.add_argument("--owner", help="a person id")
+    sp.add_argument("--done-when", action="append", metavar="TEXT", help="`[x] `: done")
+    sp.add_argument("--delivered", metavar="DAY", help="YYYY-MM-DD")
+    sp.add_argument("--remove", action="store_true")
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
     # `costOfDelay` record.
@@ -499,8 +511,7 @@ def _add_inspection(sub) -> None:
     _add_contract(sp)
     sp = add_json(sub.add_parser("milestones", help="the store's milestones (`specs.milestones`) "
                                                      "with their state, or one and its specs"))
-    sp.add_argument("milestone", nargs="?", help="a milestone id: show it and the specs that "
-                                                 "deliver it")
+    sp.add_argument("milestone", nargs="?", help="id: its scope and what is missing")
     sp.add_argument("--team", help="only the milestones of this team id")
     _add_contract(sp)
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
@@ -509,7 +520,7 @@ def _add_inspection(sub) -> None:
                             ("--area", "only the specs of this area id"),
                             ("--owner", "only the specs this person owns (id, handle or @me)"),
                             ("--assignee", "only the specs assigned to this person"),
-                            ("--milestone", "only the specs that deliver this milestone id"),
+                            ("--milestone", "only its scope"),
                             ("--service", "only the specs of this class of service")):
         sp.add_argument(flag, help=flag_help)
     sp.add_argument("--limit", type=int, metavar="N", help="keep the top N ranked rows")
@@ -526,12 +537,11 @@ def _add_inspection(sub) -> None:
                                                   "how many by a date, or the dues at risk"))
     sp.add_argument("--items", type=int, help="when will N items be done")
     sp.add_argument("--epic", help="when will this epic's open members be done")
-    sp.add_argument("--milestone", help="when will this milestone's open specs be done")
+    sp.add_argument("--milestone", help="its missing stories")
     sp.add_argument("--by", help="how many items by this YYYY-MM-DD day")
     sp.add_argument("--dues", action="store_true",
                     help="each open spec with a due, forecast at its place in the rank queue")
-    sp.add_argument("--due", help="compare against this YYYY-MM-DD due (else the milestone's "
-                                  "or the epic's effective due)")
+    sp.add_argument("--due", help="compare against this YYYY-MM-DD due")
     sp.add_argument("--team", help="only the history and items of this effective team id")
     sp.add_argument("--area", help="only the history and items of this effective area id")
     sp.add_argument("--seed", type=int, help="a fixed seed: the same draw on every run")
@@ -756,6 +766,7 @@ DISPATCH: dict = _LazyDispatch({
     "roles": "quenching.specs.commands.roles:cmd_roles",
     "areas": "quenching.specs.commands.scope:cmd_areas",
     "milestones": "quenching.specs.commands.plan:cmd_milestones",
+    "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "flow": "quenching.specs.commands.forecast:cmd_flow",

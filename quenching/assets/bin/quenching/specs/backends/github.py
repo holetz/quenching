@@ -665,7 +665,7 @@ class GitHubBackend(SpecBackend):
                  milestones: dict[str, int] | None = None) -> None:
         self.repo = repo
         # `{milestone id: milestone number}` of `specs.milestones[].handles.github` (spec 753):
-        # a spec's `milestone:` that maps here rides every write's PATCH. Affirmation only — an
+        # a spec's declared milestone that maps here rides every write's PATCH. Affirmation only — an
         # unmapped or absent key sends nothing, so a milestone set on the issue by hand stays.
         self.milestones = milestones or {}
         self.cwd = cwd
