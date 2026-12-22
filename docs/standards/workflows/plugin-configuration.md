@@ -313,6 +313,12 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
 - `shared.git.regenerate` — the command that rewrites them, run without a shell at the repository
   root with a timeout, only from the repository's own file (a project key: the local layer never
   supplies it). Absent: nothing runs.
+- `shared.git.hotfix` — `{"preflight": [{"paths": ["jobs/**"], "run": "make preflight"}]}`: when a
+  hotfix's diff against the primary touches a `paths` glob (`*` stays inside a path segment, `**`
+  crosses them), `cq git hotfix-checks` lists its `run` and the conclude announces it to the agent
+  before the PR. `cq` never executes it. An entry without `paths` or `run` is named in `malformed`
+  and matches nothing. Absent: nothing is announced ([branching.md](../git/branching.md) §Hotfix and
+  the return to the integration branch).
 - `shared.ci.enforce` — `required` (default), `when-present` or `off`: whether `cq git pr merge`
   demands green CI. A relaxed value needs the gate record `scripts/verify_repo.sh` wrote for the
   PR's head; a red, skipped or unreadable check refuses under every value.

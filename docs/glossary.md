@@ -74,6 +74,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   readable); an absent `by:` reads as `human`.
 - [**Authority**](standards/index.md) — the frontmatter field saying how binding a doc is: `current`
   (proven) or `background` (agreed but unproven).
+- [**Back-merge**](standards/git/branching.md) — the PR primary → integration that follows every merge
+  into the primary, opened, merged and proven by `cq git back-merge`; a conflict leaves it open with
+  the files and the recipe.
 - [**Batching contract**](standards/automation/context-discipline.md) — a named block in a command
   body naming which of its consecutive tool calls are ONE call, so the batching rule is checkable
   against the body instead of re-judged every run.
@@ -211,6 +214,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - **Harness** — the whole environment around the model, mapped on quenching's fronts in
   [the harness map](documentation/harness-map.md); and the *harness file*, its instructions subsystem: `AGENTS.md`
   (legacy `CLAUDE.md`), pointing into `/docs/`. The term is not renamed.
+- [**Hotfix**](standards/git/branching.md) — a spec built on a `hotfix/<id>-…` branch cut from the
+  primary and merged into it under the full gate, stamped `released` at the merge and brought to the
+  integration branch by the **Back-merge**.
 - [**Impeccable**](standards/architecture/design-front.md) — optional screen-craft consumer that
   reads generated `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json` artifacts.
 - [**Integration branch**](standards/git/branching.md) — the branch `shared.git.integrationBranch`
