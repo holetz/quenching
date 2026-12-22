@@ -36,7 +36,7 @@ import subprocess
 
 from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.output import OK, REFUSAL, emit, emit_err
-from quenching.git.inventory import TRAILER_RE, InventoryRefusal, build_inventory
+from quenching.git.inventory import TRAILER_RE, InventoryRefusal, build_inventory, copied_from
 
 REGENERATE_TIMEOUT_S = 900
 DIFF_LIMIT = 20000
@@ -118,15 +118,9 @@ def _touched(repo: str, sha: str) -> list[str]:
 
 
 def _applied_sources(repo: str, base: str, tip: str = "HEAD") -> set[str]:
-    """The integration shas the promotion branch already carries, by trailer. A trailer the source
-    itself already had in its message says where that one came from, not what was copied here."""
-    applied: set[str] = set()
-    for body in _out(repo, "log", "--format=%B%x1e", f"{base}..{tip}").split("\x1e"):
-        found = set(TRAILER_RE.findall(body))
-        inherited = {s for source in found if len(found) > 1
-                     for s in TRAILER_RE.findall(_out(repo, "log", "-1", "--format=%B", source))}
-        applied |= found - inherited
-    return applied
+    """The integration shas the promotion branch already carries, by trailer."""
+    return set().union(*(copied_from(repo, body) for body in _out(
+        repo, "log", "--format=%B%x1e", f"{base}..{tip}").split("\x1e")))
 
 
 def _record_path(repo: str, branch: str) -> str:

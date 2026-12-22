@@ -17,7 +17,7 @@ with each revert, what is still to promote and the way to do it by hand. `This r
 in the range or on the primary, reaches the spec that brought the revert and the specs of what it
 undoes (`_reverts`), known by the commits' subjects, by their sources or by the merges that brought
 them to either branch (`_bringers`). There only the trailer of a copy still standing proves a commit
-promoted.
+promoted. A trailer inherited from the message of what was copied proves nothing (`copied_from`).
 
 The store is never read: `dependsOn` and the recorded decisions are joined by whoever consumes the
 payload. Nothing is fetched: the caller fetches `<remote>` first.
@@ -129,6 +129,18 @@ def _messages(repo: str, *revs: str) -> list[tuple[str, str]]:
     return [(sha, body) for sha, _, body in (r.partition("\x1f") for r in out.split("\x1e")[1:])]
 
 
+def copied_from(repo: str, body: str) -> set[str]:
+    """The shas the message `body` says its commit copies, by trailer. A trailer already in the
+    message of another of those sources says where *that* one came from; under a source this clone
+    lacks nobody can tell, so the trailers above it are not counted either."""
+    found = TRAILER_RE.findall(body)
+    own = set(found)
+    for at, source in enumerate(found if len(found) > 1 else []):
+        code, text, _ = _git_run(repo, "log", "-1", "--format=%B", source, "--")
+        own -= set(TRAILER_RE.findall(text) if code == 0 else found[:at])
+    return own
+
+
 def _patches(repo: str, *revs: str) -> list[list[str]]:
     """`[patch id, sha]` of each commit of `revs`."""
     diffs = _git(repo, "log", "-p", "--no-merges", "--no-ext-diff", *revs, "--")
@@ -152,12 +164,12 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[
             undone = [m for name in names for m in _messages(repo, name, f"^{name}^1")]
             hits = {s for s, _ in undone}
             if on == release and sha not in copies and not sources.intersection(mine):
-                standing.update(mine)
+                standing |= copied_from(repo, body)
                 copies |= hits
                 sources |= set() if mine else hits
             if not names:
                 continue
-            hits = hits.union(*(TRAILER_RE.findall(text) for _, text in undone))
+            hits = hits.union(*(copied_from(repo, text) for _, text in undone))
             if on == release and not all(TRAILER_RE.search(text) for _, text in undone):
                 ahead = _patches(repo, span) if ahead is None else ahead
                 same = {patch for name in names for patch, _ in _patches(repo, name, f"^{name}^1")}

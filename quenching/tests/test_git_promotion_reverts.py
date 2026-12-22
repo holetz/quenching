@@ -10,6 +10,7 @@ import sys
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.git.inventory import copied_from
 from test_git_inventory import CQ, SELECTIVE, Flow, git, ids
 
 
@@ -193,11 +194,12 @@ class Reverts(History):
         self.assertEqual(self.promoted("30", name="promo/2"), {**self.APP, "z.txt": "z\n"})
 
     # --- what reached the primary by a merge, not by a copy (spec 2755) --------------------------
-    def merged(self, branch: str, *subjects: str) -> list[str]:
-        """`branch`, cut from the primary with one commit per subject, merged into both branches."""
+    def merged(self, branch: str, *subjects: str, into: tuple = ("main", "develop"),
+               files: tuple = ("m0.txt", "m1.txt")) -> list[str]:
+        """`branch`, cut from the primary with one commit per subject, merged into each of `into`."""
         git(self.repo, "checkout", "-q", "-b", branch, "main")
-        shas = [self.write_as(subject, {f"m{at}.txt": "m\n"}) for at, subject in enumerate(subjects)]
-        for target in ("main", "develop"):
+        shas = [self.write_as(subject, {path: "m\n"}) for subject, path in zip(subjects, files)]
+        for target in into:
             git(self.repo, "checkout", "-q", target)
             git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
                 f"Merge pull request #1 from owner/{branch}", branch)
@@ -228,6 +230,30 @@ class Reverts(History):
         self.land("plan/20-x2", self.put({"b.txt": "b\n"}))
         self.land("plan/30-z2", self.put({"z2.txt": "z\n"}))
         self.assertRefused({"20": [undo]}, on="main", listed=("30",))
+
+    # --- a trailer that came with the source's message (spec 2755) -------------------------------
+    def test_an_inherited_trailer_promotes_nothing_of_the_other_spec(self):
+        """Spec 20 takes part of a commit of spec 10 by `cherry-pick -x` and is promoted."""
+        self.flow.hotfix({"h.txt": "h\n"})
+        (whole,), _ = self.land("plan/10-w", self.put({"part.txt": "m\n", "big.txt": "big\n"}))
+        self.merged("plan/20-x", f"plan/20-x: 1.1 part\n\n(cherry picked from commit {whole})",
+                    into=("develop",), files=("part.txt",))
+        self.promoted("20")
+        self.merge_promotion()
+        self.assertEqual(ids(self.inventory()), ["10"])
+        self.land("plan/10-w2", self.put({"new.txt": "n\n"}))
+        everything = {**self.APP, "h.txt": "h\n", "part.txt": "m\n", "big.txt": "big\n", "new.txt": "n\n"}
+        self.assertEqual(self.promoted("10", name="promo/2"), everything)
+        undo = self.main_reverts("main")   # undoing the copy of 20 undoes nothing of 10
+        self.assertRefused({"20": [undo]}, on="main", listed=("10",))
+
+    def test_a_copy_of_several_commits_counts_them_all_but_the_doubtful(self):
+        shas, _ = self.land("plan/20-x", self.put({"a.txt": "a\n"}), self.put({"b.txt": "b\n"}))
+        said = [f"(cherry picked from commit {sha})" for sha in shas]
+        self.flow.hotfix({"a.txt": "a\n", "b.txt": "b\n"}, "both\n\n" + "\n".join(said))
+        self.assertEqual(ids(self.inventory()), [])
+        body = "\n".join([*said, f"(cherry picked from commit {'0123456789' * 4})"])
+        self.assertEqual(copied_from(self.repo, body), {"0123456789" * 4})
 
     # --- on the integration ---------------------------------------------------------------------
     def test_a_reverted_merge_is_refused(self):
