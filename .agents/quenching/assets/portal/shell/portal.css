@@ -188,3 +188,29 @@ kbd { border: 1px solid var(--border); border-radius: var(--radius-sm); padding:
 .btn:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
 summary:focus-visible, pre:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .palette input:focus-visible { outline-offset: -2px; }
+
+/* ---- Configuração (spec 2694) ---- */
+.chip { display: inline-block; padding: 0 var(--space-sm); border-radius: var(--radius-full); background: var(--surface-2); font-size: var(--text-sm); }
+.cfg input[type="search"], .cfg-edit input[type="text"], .cfg-edit select {
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-xs) var(--space-sm);
+}
+.cfg input[type="search"] { width: 100%; max-width: 480px; margin: var(--space-sm) 0; }
+.cfg-cat { margin-top: var(--space-md); }
+.cfg-cat > summary { cursor: pointer; font-weight: 700; }
+.cfg-list { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-sm); }
+.cfg-row { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-md); }
+.cfg-head { display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap; }
+.cfg-title { margin: var(--space-xs) 0; font-weight: 600; }
+.cfg-edit { display: flex; gap: var(--space-sm); flex-wrap: wrap; align-items: center; margin-top: var(--space-sm); }
+.cfg-preview { flex-basis: 100%; margin: 0; }
+.meta { color: var(--muted); font-size: var(--text-sm); margin: var(--space-xs) 0; }
+
+/* ---- Deploy (spec 2694) ---- */
+.dep-list { list-style: none; margin: var(--space-md) 0; padding: 0; display: grid; gap: var(--space-sm); }
+.dep-row { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-sm) var(--space-md); }
+.dep-actions { display: flex; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.dep-plan { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-md); }
+.dep-changes { margin: var(--space-sm) 0; padding-left: var(--space-lg); }
+.dep-ok { background: var(--ok-bg); color: var(--ok-fg); }
+.dep-warn { background: var(--attention-bg); color: var(--attention-fg); }
+.dep-bad { background: var(--critical-bg); color: var(--critical-fg); }
