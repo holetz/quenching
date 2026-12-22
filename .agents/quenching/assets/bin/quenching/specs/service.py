@@ -67,11 +67,16 @@ def read_policy(values: dict) -> tuple[dict, list[dict]]:
     return policy, issues
 
 
-def class_of(fm: dict) -> tuple[str, str]:
-    """`(class, classVia)`: the declared class when it is one of `CLASSES`, else `standard`."""
+def class_of(fm: dict, cfg: dict | None = None) -> tuple[str, str]:
+    """`(class, classVia)`: the declared class when it is one of `CLASSES` (`declared`), else the
+    `classOfService` of the spec's `workItemType` entry in `cfg` (`type`), else `standard`."""
     declared = _text(fm.get("classOfService"))
     if declared in CLASSES:
         return declared, "declared"
+    kind = _text(fm.get("workItemType"))
+    entry = ((cfg or {}).get("workItemTypes") or {}).get(kind) or {}
+    if entry.get("classOfService") in CLASSES:
+        return entry["classOfService"], "type"
     return DEFAULT_CLASS, "default"
 
 
@@ -145,7 +150,7 @@ def spec_service(info: dict, cfg: dict, day: str | None = None, scope=None) -> d
     day = day or _iterations.today()
     fm = info.get("frontmatter") or {}
     policy = cfg.get("classesOfService") or POLICY
-    cls, via = class_of(fm)
+    cls, via = class_of(fm, cfg)
     due = effective_due(info, cfg, day, scope)
     state, left = due_state(due["due"], day, policy["fixed-date"]["leadDays"])
     cod = cost_of_delay(fm.get("costOfDelay"))

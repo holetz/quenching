@@ -134,7 +134,7 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
         throughput["weekPercentiles"] = {str(p): fc.percentile(weeks, 100 - p)
                                          for p in fc.PERCENTILES}
     sle = fc.sle(hist, policy)
-    aged = fc.aging(ctx["open"], ctx["store"]["events"], sle, policy, ctx["day"])
+    aged = fc.aging(ctx["open"], ctx["store"]["events"], sle, policy, ctx["day"], ctx["cfg"])
     prod = {**fc.production(ctx["archived"], ctx["store"]["events"], policy, ctx["day"]),
             **fc.integration_alert(calendar, ctx["archived"], ctx["store"], policy, ctx["day"])}
     obj = {**_head(ctx), "throughput": throughput, "sle": sle, "production": prod,

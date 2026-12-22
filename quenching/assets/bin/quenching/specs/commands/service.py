@@ -13,7 +13,8 @@ from quenching.specs.areas import spec_scope
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.fields import parse_field_date
 from quenching.specs.commands.output import Emitter, display_locator, read_one
-from quenching.specs.commands.read import _matches, plan_filters, plan_row, scope_filters
+from quenching.specs.commands.read import (_matches, epic_meta, plan_filters, plan_row,
+                                          scope_filters)
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs import iterations
@@ -117,6 +118,7 @@ def _rank_row(position: int, s: dict, info: dict, service: dict, policy: dict, c
             "path": display_locator(s["path"], root),
             "priority": fm.get("priority") or None,
             "team": spec_scope(info, cfg)["team"], **plan,
+            "workItemType": epic_meta(s["id"], fm)["workItemType"],
             "classOfService": service["classOfService"], "due": service["due"],
             "dueVia": service["dueVia"], "service": service}
 
@@ -181,6 +183,7 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
     print(f"specs ranked by class of service — {len(ranked)} open, {day} (UTC)"
           + (f", top {len(rows)}" if len(rows) < len(ranked) else ""))
     for r in rows:
-        print(f"  {r['rank']:>3}. {str(r['id']):<8} [{TIERS[r['tier']]}] {r['title'][:48]}\n"
+        kind = f" · {r['workItemType']}" if r["workItemType"] else ""
+        print(f"  {r['rank']:>3}. {str(r['id']):<8} [{TIERS[r['tier']]}] {r['title'][:48]}{kind}\n"
               f"       {r['reason']}")
     return 0

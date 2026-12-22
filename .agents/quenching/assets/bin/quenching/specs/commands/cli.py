@@ -143,6 +143,7 @@ def _add_read(sub) -> None:
                     help="rows to skip")
     _add_scope_filters(sp)
     sp.add_argument("--milestone", help="only its scope")
+    sp.add_argument("--type", help="only this type")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present and skip the claims "
                          "fetch (`claim` is null); git store only — other backends refuse")
@@ -294,6 +295,12 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("value", nargs="?", help=value_help)
         sp.add_argument("--clear", action="store_true", help=f"remove `{key}:` from the spec")
         sp.set_defaults(field=verb)
+
+    sp = add_json(sub.add_parser("type", help="read or set ONE spec's `workItemType` — a key of "
+                                              "`workItemTypes`"))
+    sp.add_argument("spec")
+    sp.add_argument("value", nargs="?", help="omit to read; a declared type to set")
+    sp.add_argument("--clear", action="store_true", help="remove the type")
 
 
 def _add_record_promote_task(sub) -> None:
@@ -521,6 +528,7 @@ def _add_inspection(sub) -> None:
                             ("--owner", "only the specs this person owns (id, handle or @me)"),
                             ("--assignee", "only the specs assigned to this person"),
                             ("--milestone", "only its scope"),
+                            ("--type", "only this type"),
                             ("--service", "only the specs of this class of service")):
         sp.add_argument(flag, help=flag_help)
     sp.add_argument("--limit", type=int, metavar="N", help="keep the top N ranked rows")
@@ -684,7 +692,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
             "--as-role", dest="as_role", metavar="ROLE",
             help=f"role to act as ({', '.join(ROLES)}); needs --reason")
         sub.choices[verb].add_argument(
-            "--reason", help="with --as-role: why, one line")
+            "--reason", help="why, one line")
     for verb in ("status", "show", "section"):
         sub.choices[verb].add_argument(
             "--root", metavar="PATH", default=argparse.SUPPRESS,
@@ -741,6 +749,7 @@ DISPATCH: dict = _LazyDispatch({
     "milestone": "quenching.specs.commands.plan:cmd_plan_field",
     "service": "quenching.specs.commands.service:cmd_service_field",
     "due": "quenching.specs.commands.service:cmd_service_field",
+    "type": "quenching.specs.commands.fields:cmd_type",
     "start": "quenching.specs.commands.fields:cmd_field",
     "target": "quenching.specs.commands.fields:cmd_field",
     "end": "quenching.specs.commands.fields:cmd_field",
