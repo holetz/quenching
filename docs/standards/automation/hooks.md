@@ -460,9 +460,23 @@ abbreviation, unless the value is one `az` reads as false: `false`, `f`, `no`, `
 from any branch but the integration one — in either `shared.git.promotion` mode the head judged is the one the command
 declares (`--head`/`-H`, `--source-branch`/`-s`, their `=` forms), whatever the checkout, else the checked-out branch: the
 hook lets it through when every `git merge-base --all` of it (the local branch and its `origin` copy) with
-`origin/<integration>` is in `origin/<release>` (three git calls of 5 s, only for such a PR; a head that does not resolve,
+`origin/<integration>` is in `origin/<release>` (git calls of 5 s, only for such a PR; a head that does not resolve,
 as a fork's `owner:branch` or a variable, and git that does not answer deny), while the OpenCode guard, which runs no git, keeps denying and points at `cq git pr create`
-([branching.md](../git/branching.md) §The selective promotion §Hotfix and the return to the integration branch); under `merge` the integration branch declared as the head passes from its own checkout or a detached one. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
+([branching.md](../git/branching.md) §The selective promotion §Hotfix and the return to the integration branch); under `merge` the integration branch declared as the head passes from its own checkout or a detached one. From any other
+named branch, in both modes, the hook only tightens: the integration branch as the declared head, or as the upstream of a
+checked-out branch when no head is declared, is denied even when the local `origin/<integration>` is already in
+`origin/<release>` (the local refs may be stale); and, since the head is judged before the command runs, a clean head passes only when
+nothing before the PR in the same command can change `HEAD`, the directory or the repository. That is a closed list: only
+a plain `git push` may precede it (`-u`, `-q`, `-v`, `--progress`, `--force-with-lease`, `--no-verify`, a remote and one name; no
+`src:dst` refspec, prefix or global option), and any other segment, `cd` included, denies, as do a loop around the
+PR, a `GIT_*`, `GH_REPO` or `GH_HOST` assignment before it, a PR opened inside `"$(…)"`, and any substitution in the command but
+`$(cat <files>)` and `$(cat <<'EOF' …)`. From the integration checkout or a detached one a chain passes as before.
+**What this rule does not see**: a stale `origin/<head>`, `origin/<integration>` or `origin/<release>`, since it never fetches; a chain
+that starts on the integration checkout or a detached one and moves elsewhere before the PR; a `cd` to a directory the text does
+not fix, whose configuration cannot be read; the repository named by `-R`/`--repo` or `--repository`, whose head is
+judged by the local refs; a `git push` whose configuration (`remote.<x>.push`) or `pre-push` hook does more than send the branch;
+what runs after or beside the PR in the same command; an alias, a script or `gh api` that opens the PR; and a PR opened
+clean whose branch receives integration commits later. The server's branch policy is the block for those. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside
 `shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
 `git merge-base` process, only when the text matches), a `git commit -m` subject matching none of

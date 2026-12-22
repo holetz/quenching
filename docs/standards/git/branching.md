@@ -117,7 +117,9 @@ in either promotion mode, the `guard-shell` hook lets a `gh pr create --base <re
 branch. The head is the one the command declares (`--head`, `--source-branch`), never the checkout
 in its place; one that does not resolve, or git that does not answer, denies. Under `merge` the
 integration branch itself also passes from its own checkout or a detached one: that PR is the
-promote. The OpenCode guard runs no git and keeps denying that
+promote. From any other named branch the integration branch is never the head, whatever the local refs
+say, and only a plain `git push` may come before the PR in the same command
+([hooks.md](../automation/hooks.md) states the list and what the rule does not see). The OpenCode guard runs no git and keeps denying that
 shell PR, pointing at `cq git pr create`; the two guards diverge on purpose, and the flow opens the
 PR through `cq`, which no hook sees.
 
