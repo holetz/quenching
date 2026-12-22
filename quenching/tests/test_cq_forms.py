@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import _paths  # must precede the `quenching` import; see its docstring
+import _paths  # noqa: F401 — must precede the `quenching` import; see its docstring
 from quenching.components.commands import cli as components_cli
 from quenching.components.commands.cli import main as components_main
 from quenching import git

@@ -34,8 +34,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.parse import unquote
 from types import SimpleNamespace
+from urllib.parse import unquote
 
 from quenching.common.config import (alias_remedy, azure_detect, azure_repository,
                                      config_name_for, declared_backend)

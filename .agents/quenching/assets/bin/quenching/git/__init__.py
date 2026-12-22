@@ -15,7 +15,8 @@ import os
 import sys
 
 from quenching.common.config import GitFlowRefusal
-from quenching.common.output import REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option, fold_positional
+from quenching.common.output import (REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option,
+                                     fold_positional)
 from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
 from quenching.git.backmerge import cmd_back_merge
