@@ -1,0 +1,316 @@
+"""The `tarefas` panel of the project portal (spec 2692), ported from bricksmith's
+`tests/unit/portal/test_portal_tasks.py` and `work/test_cli_{reads,writes}.py`.
+
+Every read and write runs the real `cq specs` verb in process (`quenching.specs.store_loan`) over a
+memory store, so each panel read is checked for parity with the verb it stands for."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common.config import find_repo_root
+from quenching.portal import panel as pm
+from quenching.portal import server as srv
+from quenching.portal.panels import all_panels, tarefas
+from quenching.specs import backends as backends_mod
+from quenching.specs import roles, store_loan
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.cli import main
+from quenching.specs.schema import canonical_headings
+
+TOKEN, PORT = "t0ken", 4321
+AUTH = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN}
+JSON = {**AUTH, "Origin": f"http://127.0.0.1:{PORT}", "Content-Type": "application/json"}
+
+CAPTURED = """---
+title: {title}
+date: 2026-01-01
+---
+
+## Problem
+
+Something is wrong.
+"""
+READY_BODY = "".join(f"## {h}\n\n{'- [ ] 1.1 build it' if h == 'Tasks' else h + ' text.'}\n\n"
+                     for h in canonical_headings())
+READY = "---\ntitle: {title}\ndate: 2026-01-01\n---\n\n" + READY_BODY
+BLOCKED = CAPTURED + "\n## Tasks\n\n- [x] 1. first\n- [!] 2. second — blocked: needs a call\n"
+EPIC = """---
+title: Programa
+date: 2026-01-01
+workItemType: epic
+---
+
+## Tasks
+
+### 1. Primeira
+
+- [ ] S1 Um — spec: #{a}
+- [ ] S2 Dois — spec: #{b} — after: S1
+
+### 2. Segunda
+
+- [ ] S3 Três — spec: #{c} — after: S2
+"""
+
+
+class StoreCase(unittest.TestCase):
+    """A memory store with a captured spec, a ready one, a blocked one and an epic over them."""
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-tarefas-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        self.root = find_repo_root(os.path.realpath(tmp))
+        self.backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.root] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        for text in (CAPTURED.format(title="Alfa"), READY.format(title="Beta"), BLOCKED.format(title="Gama")):
+            self.backend.create_spec("plans", text)
+        self.alfa, self.beta, self.gama = (str(s["id"]) for s in self.backend.list_specs("plans"))
+        self.backend.create_spec("plans", EPIC.format(a=self.alfa, b=self.beta, c=self.gama))
+        self.epic = str(self.backend.list_specs("plans")[-1]["id"])
+        self.panel = tarefas.Tarefas(loan=store_loan)
+        self.ctx = pm.PortalContext(self.root, "p")
+
+    def cli(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            main(["--root", self.root, *argv, "--json"])
+        return json.loads(out.getvalue())
+
+    def board(self, **query):
+        return self.panel.board(self.ctx, query)
+
+    def cards(self, data):
+        return {c["id"]: c for col in data["columns"] for c in col["cards"]}
+
+
+class Contract(StoreCase):
+    def test_the_panel_keeps_the_contract_and_is_mounted_in_trabalho(self):
+        self.assertIsNone(pm.check(self.panel))
+        self.assertEqual((self.panel.id, self.panel.section, self.panel.screen), ("tarefas", "work", True))
+        self.assertIn("tarefas", [p.id for p in all_panels()])
+
+    def test_each_write_names_the_role_action_the_policy_gives_its_route(self):
+        for name, action in self.panel.writes().items():
+            with self.subTest(write=name):
+                self.assertEqual(action.action, roles.PORTAL_ACTIONS[name])
+
+    def test_without_the_store_loan_the_panel_is_unavailable(self):
+        self.assertTrue(tarefas.Tarefas(loan=object()).available(self.ctx))
+        self.assertIsNone(self.panel.available(self.ctx))
+
+
+class Reads(StoreCase):
+    def test_the_board_groups_open_specs_by_stage_in_the_ranks_order(self):
+        data = self.board()
+        ranks = {str(r["id"]): r["rank"] for r in self.cli("rank")["specs"]}
+        rows = {str(r["id"]): r for r in self.cli("list", "--full")["specs"]}
+        cards = self.cards(data)
+        self.assertNotIn(self.epic, cards)  # an epic is not a card
+        for spec_id, card in cards.items():
+            row = rows[spec_id]
+            self.assertEqual(card["stage"], "blocked" if row["tasks"]["blocked"] else row["stage"])
+            self.assertEqual(card["rank"], ranks[spec_id])
+        for column in data["columns"]:
+            ranks = [c["rank"] for c in column["cards"]]
+            self.assertEqual(ranks, sorted(ranks))
+        self.assertEqual(data["columns"][0]["stage"], "captured")
+        self.assertEqual(cards[self.gama]["stage"], "blocked")
+        self.assertTrue(cards[self.gama]["blocked"])
+        self.assertEqual((data["total"], data["shown"]), (3, 3))
+        self.assertEqual(data["epics"], [{"id": self.epic, "title": "Programa"}])
+        self.assertTrue(data["writable"])
+
+    def test_the_board_filters_by_epic_and_text(self):
+        self.assertEqual(set(self.cards(self.board(q="beta"))), {self.beta})
+        self.assertEqual(set(self.cards(self.board(q=f"#{self.alfa}"))), {self.alfa})
+        by_epic = self.cards(self.board(epic=self.epic))
+        self.assertEqual(set(by_epic), {self.alfa, self.beta, self.gama})
+        self.assertEqual(by_epic[self.beta]["waiting_on"], ["S1"])
+
+    def test_read_only_hides_the_writes(self):
+        ctx = pm.PortalContext(self.root, "p", read_only=True)
+        data = self.panel.board(ctx, {})
+        self.assertEqual((data["writable"], data["can_approve"]), (False, False))
+
+    def test_the_spec_read_carries_the_verbs_sections_tasks_and_records(self):
+        self.cli("discover", self.beta, "achado solto")
+        self.cli("discover", self.beta, "decision: escolhido A")
+        data = self.panel.spec(self.ctx, {"id": self.beta})
+        status = self.cli("status", self.beta)
+        self.assertEqual((data["id"], data["title"], data["stage"]), (self.beta, "Beta", status["stage"]))
+        self.assertTrue(data["ready"])
+        heads = [s["heading"] for s in data["sections"]]
+        self.assertEqual(heads[:2], ["Problem", "Proposal"])
+        self.assertNotIn("Discoveries", heads)
+        problem = next(s for s in data["sections"] if s["heading"] == "Problem")
+        self.assertEqual(problem["body"], self.cli("section", self.beta, "Problem")["sections"][0]["body"].strip())
+        self.assertEqual(data["tasks"], [{"checked": False, "text": t["text"]}
+                                         for t in self.cli("show", self.beta)["tasks"]])
+        self.assertEqual((data["discoveries"], data["decisions"]), (["achado solto"], ["escolhido A"]))
+        self.assertEqual(data["cli"], f"cq specs show {self.beta} --json")
+
+    def test_an_unknown_spec_is_404_with_the_verbs_code(self):
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.spec(self.ctx, {"id": "999999"})
+        self.assertEqual(caught.exception.status, 404)
+        self.assertTrue(caught.exception.code.startswith("sp-"))
+
+    def test_the_epic_reads_match_the_composition_of_status(self):
+        self.assertEqual([e["id"] for e in self.panel.epics(self.ctx, {})["epics"]], [self.epic])
+        data = self.panel.epic(self.ctx, {"id": self.epic})
+        comp = self.cli("status", self.epic)["composition"]
+        self.assertEqual([m["label"] for m in data["members"]], [i["label"] for i in comp["items"]])
+        self.assertEqual(data["waves"], [g["title"] for g in comp["groups"]])
+        self.assertEqual(data["critical_path"], comp["criticalPath"])
+        self.assertEqual(data["progress"], {k: comp["progress"][k] for k in ("done", "total", "blocked", "ready")})
+        self.assertEqual(data["edges"], [{"from": "S1", "to": "S2"}, {"from": "S2", "to": "S3"}])
+        self.assertEqual([m["spec"] for m in data["members"]], [self.alfa, self.beta, self.gama])
+
+    def test_the_epic_of_a_plain_spec_refuses(self):
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.epic(self.ctx, {"id": self.alfa})
+        self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-not-epic"))
+
+    def test_decide_summary_and_inbox_list_what_waits_for_a_person(self):
+        items = {i["spec"]: i for i in self.panel.decide(self.ctx, {})["items"]}
+        self.assertEqual(set(items), {self.beta, self.gama})
+        self.assertEqual((items[self.beta]["kind"], items[self.beta]["actions"]), ("approval", ["approve", "note"]))
+        self.assertEqual((items[self.gama]["kind"], items[self.gama]["actions"]), ("decision", ["note"]))
+        summary = self.panel.summary(self.ctx)
+        self.assertEqual((summary.state, summary.waiting), ("attention", 2))
+        inbox = {i.id: i for i in self.panel.inbox(self.ctx)}
+        self.assertEqual(inbox[f"approval-{self.beta}"].action["write"], "approve")
+        self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
+        self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
+
+
+class Writes(StoreCase):
+    def order(self):
+        return [str(r["id"]) for r in sorted(self.cli("rank")["specs"], key=lambda r: r["rank"])]
+
+    def test_rank_moves_the_spec_and_writes_only_priority_levels(self):
+        before = self.order()
+        moved, anchor = before[-1], before[0]
+        done = self.panel.rank(self.ctx, {"spec": moved, "before": anchor, "version": self.board()["version"]})
+        self.assertEqual(self.order()[0], moved)
+        self.assertEqual(done["order"], self.order())
+        self.assertEqual(self.cli("status", moved)["records"]["priority"]["level"], "1")
+        again = self.panel.rank(self.ctx, {"spec": moved, "before": self.order()[1],
+                                           "version": self.board()["version"]})
+        self.assertEqual(again["changed"], [])  # the order already stored writes nothing
+
+    def test_rank_with_a_stale_version_is_409_and_writes_nothing(self):
+        before = self.order()
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.rank(self.ctx, {"spec": before[-1], "before": before[0], "version": "old"})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-board-changed"))
+        self.assertEqual(self.order(), before)
+
+    def test_rank_validates_its_input(self):
+        version = self.board()["version"]
+        for body in ({"spec": self.alfa, "version": version},
+                     {"spec": self.alfa, "before": self.beta, "after": self.gama, "version": version},
+                     {"spec": self.alfa, "before": self.alfa, "version": version}):
+            with self.subTest(body=body), self.assertRaises(pm.Refused) as caught:
+                self.panel.rank(self.ctx, body)
+            self.assertEqual(caught.exception.status, 422)
+
+    def test_capture_creates_a_spec_holding_its_problem(self):
+        done = self.panel.capture(self.ctx, {"title": "  Nova   ideia ", "problem": "Falta algo."})
+        status = self.cli("status", done["spec"])
+        self.assertEqual((status["title"], status["stage"]), ("Nova ideia", "captured"))
+        self.assertIn("Falta algo.", self.cli("section", done["spec"], "Problem")["sections"][0]["body"])
+        with self.assertRaises(pm.Refused):
+            self.panel.capture(self.ctx, {"title": "x", "problem": " "})
+
+    def test_note_appends_one_discovery_even_when_it_starts_with_a_dash(self):
+        self.panel.note(self.ctx, {"spec": self.alfa, "text": "--json\n não é opção"})
+        data = self.panel.spec(self.ctx, {"id": self.alfa})
+        self.assertEqual(data["discoveries"], ["--json não é opção"])
+
+    def test_approve_refuses_a_spec_that_is_not_ready_and_stamps_a_ready_one(self):
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.approve(self.ctx, {"spec": self.alfa})
+        self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-not-ready"))
+        self.assertIsNone(self.cli("status", self.alfa)["records"]["approved"])
+        self.panel.approve(self.ctx, {"spec": self.beta})
+        self.assertEqual(self.cli("status", self.beta)["records"]["approved"]["by"], "human")
+
+    def test_read_only_refuses_every_write(self):
+        ctx = pm.PortalContext(self.root, "p", read_only=True)
+        for name, action in self.panel.writes().items():
+            with self.subTest(write=name), self.assertRaises(pm.Refused) as caught:
+                action.run(ctx, {"spec": self.alfa, "title": "t", "problem": "p", "text": "t"})
+            self.assertEqual((caught.exception.status, caught.exception.code), (403, "sp-read-only"))
+
+    def test_a_crafted_spec_id_is_refused_before_it_reaches_the_store(self):
+        for bad in ("--root=/", "-1", "1;2", "../1", "", True, None):
+            with self.subTest(id=bad), self.assertRaises(pm.Refused) as caught:
+                self.panel.note(self.ctx, {"spec": bad, "text": "x"})
+            self.assertEqual(caught.exception.status, 422)
+
+    def test_plain_and_cross_repository_spec_ids_pass_the_check(self):
+        self.assertEqual(tarefas._spec_ref("#12"), "12")
+        self.assertEqual(tarefas._spec_ref(12), "12")
+        self.assertEqual(tarefas._spec_ref("holetz/forge#9"), "holetz/forge#9")
+
+
+class Routes(StoreCase):
+    """The panel behind the server: its reads and writes, each write after its role action."""
+
+    def setUp(self):
+        super().setUp()
+        self.guarded = []
+        lender = self
+
+        class Lender:
+            @staticmethod
+            def writes_blocked():
+                return ""
+
+            @staticmethod
+            def guard(action, root):
+                lender.guarded.append(action)
+                return None, lender.refusal
+
+        self.refusal = None
+        self.portal = srv.Portal(self.root, TOKEN, lender=Lender(), port=PORT, panels=[self.panel])
+
+    def call(self, method, target, body=None):
+        raw = json.dumps(body).encode() if body is not None else b""
+        status, _, payload = self.portal.handle(method, target, JSON if body is not None else AUTH, raw)
+        return status, json.loads(payload)
+
+    def test_the_reads_answer_through_the_server_with_the_panels_payload(self):
+        status, data = self.call("GET", "/api/panels/tarefas/board?q=beta")
+        self.assertEqual(status, 200)
+        self.assertEqual(data, json.loads(json.dumps(self.board(q="beta"))))
+        status, data = self.call("GET", "/api/panels/tarefas/spec?id=999999")
+        self.assertEqual(status, 404)
+        shell = self.call("GET", "/api/shell")[1]
+        self.assertEqual(shell["panels"][0]["summary"]["waiting"], 2)
+        self.assertIn(f"approval-{self.beta}", [i["id"] for i in shell["inbox"]])
+
+    def test_each_write_passes_its_role_action_and_a_refusal_writes_nothing(self):
+        self.call("POST", "/api/panels/tarefas/note", {"spec": self.alfa, "text": "uma nota"})
+        self.call("POST", "/api/panels/tarefas/approve", {"spec": self.beta})
+        self.assertEqual(self.guarded, ["capture", "approve"])
+        self.refusal = {"code": "sp-role-forbidden", "message": "não é seu papel", "exit": 2}
+        status, data = self.call("POST", "/api/panels/tarefas/rank",
+                                 {"spec": self.alfa, "before": self.beta, "version": self.board()["version"]})
+        self.assertEqual((status, data["code"]), (403, "sp-role-forbidden"))
+        self.assertEqual(self.guarded[-1], "prioritize")
+        self.assertIsNone(self.cli("status", self.alfa)["records"]["priority"])
+
+
+if __name__ == "__main__":
+    unittest.main()
