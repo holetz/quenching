@@ -91,7 +91,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    `ancestry` is the only proof of no rewrite. An empty `reflog` list marks that half `n/a`; a `false`
    ancestry is FAIL.
 8. Conclusion: `specs_read(verb="status", spec=<id>)` shows `## Outcome` filled, and its body
-   (`verb="section"`) is about this spec. Before the
+   (`verb="show", full=true`) is about this spec. Before the
    merge the spec stays in `plans/` (the archive waits for the merge), and that is PASS. A spec
    without a filled `## Outcome` is FAIL: the worker's `conclude` did not run, whatever its report
    says; so is an Outcome about another spec's work. Counts: the `Outcome` entry of the payload's `sections` (`state: filled`). Does not count
