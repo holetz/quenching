@@ -260,12 +260,24 @@ class UnknownLeaves(unittest.TestCase):
         self.assertEqual(("object", "project"), (REGISTRY["specs.release.window"]["type"],
                                                  REGISTRY["specs.release.window"]["scope"]))
         self.assertEqual((None, {}), resolve_window(None))
-        self.assertEqual(({"open": "make shadow", "close": None}, {}),
+        self.assertEqual(({"open": "make shadow", "close": None, "ignore": []}, {}),
                          resolve_window({"open": " make shadow "}))
         for raw in ("make shadow", {"opens": "x"}, {"open": ""}, {"close": ["x"]}):
             value, error = resolve_window(raw)
             self.assertIsNone(value)
             self.assertEqual(("sp-selective-config-invalid", 2), (error["code"], error["exit"]))
+
+    def test_the_release_window_ignore_is_a_list_of_globs(self):
+        """Spec 2739: `ignore` sits beside the commands and is judged apart from them."""
+        self.assertEqual([], unknown_leaves({"specs": {"release": {
+            "window": {"ignore": ["docs/**"]}}}}))
+        self.assertEqual(({"open": None, "close": None, "ignore": ["docs/**", "a.yml"]}, {}),
+                         resolve_window({"ignore": [" docs/** ", "a.yml"]}))
+        for ignore in ("docs/**", {"a": 1}, None, [1], [""], ["ok", ["x"]]):
+            value, error = resolve_window({"ignore": ignore})
+            self.assertIsNone(value)
+            self.assertEqual("sp-selective-config-invalid", error["code"])
+            self.assertIn("specs.release.window.ignore", error["message"])
 
     def test_the_release_calendar_is_read(self):
         """Spec 2700: `maxAgeDays` and `cadence` are project keys the registry knows."""

@@ -88,8 +88,11 @@ it, such as copying production data over what a spec outside the release changed
 | `open` | a command, optional | once the window is open, before the tests run |
 | `close` | a command, optional | when the release closes the window |
 
+A third key, `ignore`, is no command: it lists the globs the window does not compare
+([branching.md](../git/branching.md) §The release window).
+
 It is a project key, read from the repository file only; a wrong shape, a blank command or an unknown
-sub-key refuses `sp-selective-config-invalid` (exit 2). Both are **announced, never executed by
+sub-key refuses `sp-selective-config-invalid` (exit 2). Both commands are **announced, never executed by
 `cq`** ([extension-points.md](../automation/extension-points.md)): `cq git window show` returns them as
 `commands`, the flow prints the one that applies, and the agent conducting the release runs it. Unlike
 `testCost`, no verb needs their output to decide.

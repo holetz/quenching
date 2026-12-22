@@ -96,6 +96,7 @@ CATALOG: dict[str, Row] = {
     # The release window (spec 2698) is a ref of the `origin`: opening and closing it are pushes.
     **_rows("git", "external", "window open", "window close"),
     "git_window_show": Row("git", ("window", "show"), "read", open_world=True),
+    "git_window_check": Row("git", ("window", "check"), "read", open_world=True),
     **_rows("config", "read", "show", "check", "host"),
     **_rows("config", "write", "init"),
     **_rows("ops", "read", "doctor", "status"),

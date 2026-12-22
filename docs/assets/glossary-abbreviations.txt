@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: e4faad9d013775fd8ffcaf111310887ffd0acfded567b6e36f0c73958f291591 -->
+<!-- source_sha256: 3a777f579a35b4da97ea0227c9457cecc6c75afdc100d8fcb27a94bebfb95a30 -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -180,8 +180,8 @@
 *[refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
 *[Release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
 *[release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
-*[Release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a directory the release touches. Only cq git window close ends it.
-*[release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a directory the release touches. Only cq git window close ends it.
+*[Release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a file the release touches. Only cq git window close ends it.
+*[release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a file the release touches. Only cq git window close ends it.
 *[Remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
 *[remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
 *[Report mold]: the single section that owns the shape every command of a front prints its report in, cited by each body, which declares only its own delta.
