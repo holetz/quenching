@@ -77,13 +77,13 @@ Anywhere else, the human already answered the question at checkout.
 
 Two things the loop needs, whatever brought it there:
 
-- **A spec whose `plan/<id>-<handle>` ref is alive but checked out somewhere else is already being built
+- **A spec whose `<prefix>/<id>-…` ref is alive but checked out somewhere else is already being built
   there.** A second run forks the work: say where it is and stop.
 - **The loop commits on the work ref.** A failed worktree cut stops the run before the first
   task, and the report says the run did not start.
 
-**Check before cutting.** A spec that is **already isolated** (its `plan/<id>-<handle>` ref
-alive, or the `branch` record already stamped) has nothing left to take. Checking is `git branch --list "plan/<id>-<handle>"` plus the `branch`
+**Check before cutting.** A spec that is **already isolated** (its `<prefix>/<id>-…` ref
+alive, or the `branch` record already stamped) has nothing left to take. Checking is `git branch --list "*/<id>-*"` plus the `branch`
 record already inside the `status --json` the loop reads anyway.
 
 ## The verification policy

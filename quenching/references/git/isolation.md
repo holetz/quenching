@@ -46,8 +46,8 @@ silent branch would leave the build in the main checkout.
 
 **Isolated means "this checkout is on the work ref", never "the ref exists".** With the base checked
 out and `plan/<id>-<handle>` alive one branch over, the loop cuts a worktree over it instead of
-building on the base. The work ref is the `branch` record's `work` when stamped, else
-`plan/<id>-<handle>`; a live ref held by another worktree is a **stop**, because two checkouts
+building on the base. The work ref is the `branch` record's `work` when stamped, else the live
+`<prefix>/<id>-…`; a live ref held by another worktree is a **stop**, because two checkouts
 building one spec fork it.
 
 `/quenching-specs create` and `/quenching-specs develop` take no branch: they write into `plans/` and
@@ -81,7 +81,9 @@ command resolves can only be judged against the new worktree's path, which `cq s
 plan/<id>-<handle>
 ```
 
-The **default** when the isolation cuts the worktree. The **ID leads and
+The **default** when the isolation cuts the worktree; under `shared.git.branchNaming: semantic` it is
+`<type>/<id>-<handle>` ([conventions.md](.agents/quenching/references/git/conventions.md) §The
+declared-directive layer). The **ID leads and
 is the whole identity** — `plan/974` resolves the spec on its own; the `<handle>`, kebab-case from
 the title, rides along so `git branch` reads as names rather than as numbers and is never parsed
 back. `specs_read(verb="next")` ranks on whether `plan/<id>-<handle>`, or a semantic
