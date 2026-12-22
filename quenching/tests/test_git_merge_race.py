@@ -35,7 +35,7 @@ def run_github(*, view, merge_code=0, merged_after):
     return code, json.loads(out.getvalue())
 
 
-CLEAN = {"headRefOid": "abc", "mergeStateStatus": "CLEAN"}
+CLEAN = {"headRefOid": "abc", "mergeStateStatus": "CLEAN", "baseRefName": "main"}
 
 
 

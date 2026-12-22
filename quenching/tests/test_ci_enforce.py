@@ -220,7 +220,9 @@ class ThePrBase(Repo):
 
     def merge_into(self, base, state, scope="full"):
         self.record("abc", 0, scope=scope)
-        with mock.patch.object(pull, "_base_ref", return_value=base):
+        # The release window (spec 2726) holds a PR with no base; these judge the CI exigence.
+        with mock.patch.object(pull, "_base_ref", return_value=base), \
+                mock.patch("quenching.git.window.merge_refusal", return_value=None):
             return self.merge(state)
 
     def test_integration_enforce_applies_only_into_the_integration_branch(self):
