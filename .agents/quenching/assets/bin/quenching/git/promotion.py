@@ -65,13 +65,23 @@ def _picking(repo: str) -> str | None:
     return _out(repo, "rev-parse", "CHERRY_PICK_HEAD").strip() or None
 
 
+def _paths(repo: str, *argv: str) -> list[str]:
+    """A git path list read with `-z`: git quotes and escapes a non-ASCII name otherwise."""
+    return [p for p in (chunk.lstrip("\n") for chunk in _out(repo, *argv).split("\0")) if p]
+
+
+def _status(repo: str, untracked: str) -> list[tuple[str, str]]:
+    """`(XY, path)` of every entry of `git status`."""
+    return [(entry[:2], entry[3:]) for entry in _paths(
+        repo, "status", "--porcelain", "-z", "--no-renames", f"--untracked-files={untracked}")]
+
+
 def _dirty(repo: str) -> list[str]:
-    out = _out(repo, "status", "--porcelain", "--untracked-files=no")
-    return [line[3:] for line in out.splitlines() if line.strip()]
+    return [path for _, path in _status(repo, "no")]
 
 
 def _unmerged(repo: str) -> list[str]:
-    return [p for p in _out(repo, "diff", "--name-only", "--diff-filter=U").splitlines() if p]
+    return _paths(repo, "diff", "--name-only", "-z", "--diff-filter=U")
 
 
 def is_generated(path: str, globs: list[str]) -> bool:
@@ -84,8 +94,7 @@ def is_generated(path: str, globs: list[str]) -> bool:
 
 
 def _touched(repo: str, sha: str) -> list[str]:
-    out = _out(repo, "show", "--no-renames", "--name-only", "--format=", sha)
-    return [p for p in out.splitlines() if p.strip()]
+    return _paths(repo, "show", "--no-renames", "--name-only", "-z", "--format=", sha)
 
 
 def _applied_sources(repo: str, base: str) -> set[str]:
@@ -109,9 +118,7 @@ def _regenerate(repo: str, command: str | None, globs: list[str]) -> bool:
                         f"shared.git.regenerate exited {proc.returncode}", command=command,
                         output=(proc.stdout + proc.stderr)[-DIFF_LIMIT:])
     if globs:
-        changed = _out(repo, "status", "--porcelain", "--untracked-files=all")
-        paths = [line[3:] for line in changed.splitlines() if line.strip()]
-        picked = [p for p in paths if is_generated(p, globs)]
+        picked = [p for _, p in _status(repo, "all") if is_generated(p, globs)]
         if picked:
             _run(repo, "add", "-A", "--", *picked)
     return _run(repo, "diff", "--cached", "--quiet").returncode != 0

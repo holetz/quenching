@@ -125,6 +125,21 @@ class PromotionBranch(unittest.TestCase):
         self.assertIn("gen/all.txt", git(self.repo, "show", "--name-only", "--format=", "HEAD"))
         self.assertEqual(trailers(self.repo, "origin/main..HEAD"), [b["commit"]])
 
+    def test_a_non_ascii_generated_conflict_is_resolved(self):
+        self._generator()
+        self.flow.write("gen/saída.txt", "base\n")
+        git(self.repo, "checkout", "-q", "main")
+        self.flow.commit("add a non-ASCII generated file")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--ff-only", "main")
+        self.flow.push()
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n", "gen/saída.txt": "feature\n"})
+        self.flow.hotfix({"gen/saída.txt": "hotfix\n"})
+        out = self.promote(["101"], GEN)
+        self.assertEqual([x["source"] for x in out["applied"]], [a["commit"]])
+        self.assertEqual(pathlib.Path(self.repo, "gen/saída.txt").read_text(encoding="utf-8"),
+                         "hotfix\n")
+
     def test_a_generated_only_copy_that_regenerates_to_nothing_is_skipped(self):
         self._generator()
         a = self.flow.spec("plan/101-a", {"gen/all.txt": "hand edit\n"})
