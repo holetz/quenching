@@ -3,6 +3,7 @@ argument, every logical verb still reachable with the same dispatch."""
 
 import json
 import pathlib
+import re
 import sys
 import unittest
 from unittest import mock
@@ -102,6 +103,22 @@ class ThePublishedList(unittest.TestCase):
     def test_the_list_is_far_smaller_than_one_tool_per_verb(self):
         per_verb = len(json.dumps(self.surface.inner.list_tools()))
         self.assertLess(len(json.dumps(self.tools)), per_verb // 3)
+        self.assertLessEqual(len(json.dumps(self.tools)), 32_000)
+
+    def test_each_verbs_signature_names_the_arguments_of_the_schema_that_validates_it(self):
+        described = {tool["name"]: tool for tool in self.surface.inner.list_tools()}
+        by_group = {tool["name"]: tool["inputSchema"]["properties"]["verb"]["description"]
+                    for tool in self.tools}
+        for group, names in self.surface.groups().items():
+            found = dict(re.findall(r"(\w+)\(([^)]*)\)", by_group[group]))
+            self.assertEqual({grouped.split(name)[1] for name in names}, set(found), group)
+            for name in names:
+                schema = described[name]["inputSchema"]
+                required = set(schema.get("required", ()))
+                expected = [arg if arg in required else f"{arg}?" for arg in schema["properties"]
+                            if arg in required or arg not in grouped.PLUMBING]
+                self.assertEqual(expected, [a for a in found[grouped.split(name)[1]].split(", ") if a],
+                                 name)
 
 
 class TheCall(unittest.TestCase):

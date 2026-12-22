@@ -8,9 +8,10 @@ them and publishes only `<pillar>_<class>` (`git_read`, `specs_write`, `git_exte
     git_state(root=X)            ->  git_read(verb="state", root=X)
     specs_section_write(...)     ->  specs_write(verb="section_write", ...)
 
-* List: the tool's schema names `verb` (the enum of its class) and `root`; each verb's own schema is
-  validated by the wrapped table on every call, and returned with a refused argument or on
-  `verb="help"`, so the list stays small while every call is still checked.
+* List: the tool's schema names `verb` (the enum of its class, described by each verb's compact
+  signature) and `root`; each verb's own schema is validated by the wrapped table on every call, and
+  returned with a refused argument or on `verb="help"`, so the list stays small while every call is
+  still checked.
 * Annotations hold for the whole tool: read-only and idempotent only when every verb is, destructive
   and open-world when any verb is.
 * Dispatch: the call goes to the wrapped surface under the logical name, so validation, the
@@ -23,6 +24,9 @@ from quenching.mcp import catalog, server
 CLASSES = catalog.CLASSES
 HELP = "help"
 SUMMARY_CHARS = 60
+# Arguments a signature leaves to `verb="help"`, unless the verb requires one.
+PLUMBING = frozenset({"root", "contract", "as_role", "reason", "opencode_db", "copilot_home",
+                      "usd", "remote", "allow_no_checks", "gate_exit"})
 
 
 def logical_class(name: str) -> str | None:
@@ -70,6 +74,14 @@ def _summary(tool: dict) -> str:
     return text if len(text) <= SUMMARY_CHARS else text[:SUMMARY_CHARS - 1].rstrip() + "…"
 
 
+def signature(verb: str, schema: dict) -> str:
+    """`verb(required, optional?)`, read off the schema that validates the call."""
+    required = set(schema.get("required", ()))
+    args = [name if name in required else f"{name}?" for name in schema.get("properties", {})
+            if name in required or name not in PLUMBING]
+    return f"{verb}({', '.join(args)})"
+
+
 def _annotations(tools: list[dict]) -> dict:
     hints = [tool.get("annotations") or {} for tool in tools]
     return {"readOnlyHint": all(h.get("readOnlyHint", False) for h in hints),
@@ -90,7 +102,8 @@ def describe(group: str, verbs: list[tuple[str, dict]]) -> dict:
             "type": "object",
             "properties": {
                 "verb": {"type": "string", "enum": [verb for verb, _ in verbs] + [HELP],
-                         "description": "the verb to run"},
+                         "description": "; ".join(signature(verb, tool["inputSchema"])
+                                                  for verb, tool in verbs)},
                 "of": {"type": "string", "description": "help only: the one verb to describe"},
                 "root": server.ROOT},
             "required": ["verb"],

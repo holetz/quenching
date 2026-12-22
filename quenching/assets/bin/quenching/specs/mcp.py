@@ -1054,9 +1054,16 @@ def _reject_unknown(schema: dict, args: dict) -> None:
             "source declares it, the loaded server is older: reload the MCP server")
 
 
+# The specs tools' synonyms, as `catalog.SYNONYMS` for the catalog's rows.
+SYNONYMS = {"specs_task": {"sha": "commit"}}
+
+
 def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict, bool]:
     _, schema, build, stdin, gate, pre = WRITES[name]
     try:
+        if name in SYNONYMS and isinstance(args, dict):
+            from quenching.mcp import catalog   # lazy: the catalog imports this module
+            args = catalog.canonical(SYNONYMS[name], args)
         _reject_unknown(schema, args)
         root = server.call_root(args, root)
         argv = build(args)
@@ -1082,6 +1089,19 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
     return _guard(payload), code > 1 or payload.get("ok") is False
 
 
+# `show` reads no section: these names get the `section` call instead of the unknown-argument list.
+SECTION_NAMES = ("section", "sections", "heading", "headings")
+
+
+def _section_call(args: dict) -> str:
+    """The `specs_read` call that answers a `show` asking for sections."""
+    wanted = next(args[key] for key in SECTION_NAMES if key in args)
+    headings = wanted if isinstance(wanted, list) else [wanted]
+    spec = args.get("spec", "<id>")
+    return (f'specs_read(verb="section", spec={json.dumps(spec, ensure_ascii=False)}, '
+            f"headings={json.dumps(headings, ensure_ascii=False)})")
+
+
 def call_tool(name: str, args: dict, root: str,
               session: Session | None = None) -> tuple[dict, bool]:
     """`(payload, is_error)` for one tool call. Raises KeyError for an unknown tool."""
@@ -1089,6 +1109,8 @@ def call_tool(name: str, args: dict, root: str,
         return call_write(name, args, root, session or Session())
     _, schema, build, page_key = TOOLS[name]
     try:
+        if name == "specs_show" and isinstance(args, dict) and set(args) & set(SECTION_NAMES):
+            raise ToolArgs(f"`show` reads no section; call {_section_call(args)}")
         _reject_unknown(schema, args)
         root = server.call_root(args, root)
         argv = build(args)
