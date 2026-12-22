@@ -14,7 +14,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 
 from test_specs_create_collapse import _Workspace
-from quenching.git import pull
+from quenching.git import pull, worktree
 from quenching.specs.commands import fields as fields_module
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.commands.output import Emitter
@@ -75,6 +75,24 @@ class TheBranchSupersede(_Workspace):
         code, obj = self.record("branch", f"supersedes={self.old}", f"work={self.new}")
         self.assertEqual((code, obj["code"]), (2, "sp-record-write-once"))
         self.assertEqual(self.branch()["work"], self.old)
+
+    def test_restamping_the_recorded_value_succeeds_without_writing(self):
+        self.stamp_branch()
+        with mock.patch.object(self.backend, "write_spec") as write:
+            code, obj = self.record("branch", "base=main", f"work={self.old}")
+        self.assertEqual((code, obj["ok"], obj["value"]),
+                         (0, True, {"base": "main", "work": self.old}), obj)
+        write.assert_not_called()
+
+    def test_the_worktree_stamp_of_a_resumed_branch_succeeds(self):
+        for _ in range(2):
+            stamp = worktree._stamp_branch(str(self.spec), "main", self.old)
+            self.assertEqual(stamp, {"ok": True, "value": {"base": "main", "work": self.old}})
+
+    def test_a_restamp_differing_in_one_field_is_still_write_once(self):
+        self.stamp_branch()
+        code, obj = self.record("branch", "base=develop", f"work={self.old}")
+        self.assertEqual((code, obj["code"]), (2, "sp-record-write-once"))
 
     def test_supersedes_and_reason_are_never_set_by_hand(self):
         for pair in (f"supersedes={self.old}", "reason=why"):

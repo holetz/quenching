@@ -317,6 +317,14 @@ def _supersede_refusal(args, current, reason: str) -> dict | None:
     return None
 
 
+def _restates(current, pairs: list[str]) -> bool:
+    """Whether every `field=value` pair is what the record already holds: a resumed run stamping
+    the same fact again, which is done already, not a disagreement."""
+    return isinstance(current, dict) and all(
+        sep and str(current.get(k.strip())) == v.strip()
+        for k, sep, v in (pair.partition("=") for pair in pairs))
+
+
 def cmd_record(args, root: str, out: Emitter) -> int:
     """Read or merge ONE frontmatter record, through the backend.
 
@@ -395,6 +403,10 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                  f"refused: `{args.name}:` is not written through this command")
         return 2
     if rspec.get("writeOnce") and current and supersede is None:
+        if _restates(current, args.set):
+            out.emit(args.json, {"ok": True, "id": info["id"], "record": args.name, "value": current},
+                     f"{info['id']} — {args.name}: {current}  (unchanged)")
+            return 0
         out.emit(args.json,
                  {"ok": False, "code": "sp-record-write-once", "record": args.name,
                   "current": current,
