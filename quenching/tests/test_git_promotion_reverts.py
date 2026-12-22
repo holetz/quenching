@@ -4,6 +4,7 @@ a refusal with a remedy. Real repositories, on the `Flow` of `test_git_inventory
 from __future__ import annotations
 
 import json
+import pathlib
 import subprocess
 import sys
 import unittest
@@ -327,6 +328,45 @@ class DevelopOrder(History):
         self.revert(sha)
         self.flow.push()
 
+    def resume(self, *specs: str, name: str = "promo/1") -> tuple[int, dict]:
+        """`--resume` from wherever the checkout stands: a conflict may be in progress."""
+        proc = subprocess.run([sys.executable, CQ, "git", "promotion-branch", "--specs", ",".join(specs),
+                               "--name", name, "--resume", "--json"], cwd=self.repo,
+                              capture_output=True, text=True, encoding="utf-8")
+        return proc.returncode, json.loads(proc.stdout)
+
+    def assertUnchanged(self, *specs: str) -> None:
+        before = self.flow.head()
+        code, out = self.resume(*specs)
+        self.assertEqual((code, out.get("applied"), self.flow.head()), (0, [], before), out)
+
+    def test_resume_never_redoes_a_copy_that_came_out_empty(self):
+        """The first case reported: the empty copy of the revert, redone, would take a.txt out."""
+        _, merge = self.land("plan/20-x", self.put({"a.txt": "a\n"}))
+        self.promoted("20")
+        self.merge_promotion()
+        undo = self.direct(merge)
+        self.main_reverts(self.flow.head("main^2"))
+        self.flow.hotfix({"app.txt": "one\nhot\nthree\n"})
+        self.land("plan/20-x2", self.undo(undo), self.put({"app.txt": "one\nfix\nthree\n"}))
+        code, err = self.cq("promotion-branch", "--specs", "20", "--name", "promo/2")
+        self.assertEqual((code, err["code"]), (2, "git-promotion-conflict"))
+        self.flow.write("app.txt", "one\nhot, fix\nthree\n")
+        code, out = self.resume("20", name="promo/2")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.tree(), {"a.txt": "a\n", "app.txt": "one\nhot, fix\nthree\n"})
+        head = self.flow.head()
+        self.assertEqual(self.resume("20", name="promo/2")[1]["applied"], [])
+        self.assertEqual(self.flow.head(), head)
+
+    def test_resume_never_brings_back_what_the_revert_took(self):
+        """The reverse: the commit came out empty and its revert did not."""
+        self.flow.hotfix({"a.txt": "a\n", "h.txt": "h\n"})
+        (a, _), _ = self.land("plan/21-y", self.put({"a.txt": "a\n"}), self.put({"ok.txt": "ok\n"}))
+        self.direct(a)
+        self.assertEqual(self.promoted("21"), {**self.OK, "h.txt": "h\n"})
+        self.assertUnchanged("21")
+
     def test_a_revert_of_another_spec_s_promoted_commit_goes_with_the_spec_that_brings_it(self):
         """The second case reported, by either spec, and undone by a third one."""
         (c10,), _ = self.land("plan/10-w", self.put({"app.txt": "one\nTEN\nthree\n"}))
@@ -338,6 +378,18 @@ class DevelopOrder(History):
         ten = {"app.txt": "one\nTEN\nthree\n"}
         self.assertEqual(self.promoted("20", name="promo/3"), {**ten, "b.txt": "b\n"})
         self.assertEqual(self.promoted("50", name="promo/4"), {**ten, "e.txt": "e\n"})
+
+    def test_a_spec_that_came_back_is_copied_where_develop_has_it(self):
+        """The third case reported: 20, its revert, 30, and 20 again over the line of 30."""
+        _, merge = self.land("plan/20-x", self.put({"app.txt": "one\n20\nthree\n"}))
+        undo = self.direct(merge)
+        self.land("plan/30-z", self.put({"app.txt": "one\n30\nthree\n"}))
+        self.land("plan/20-x2", self.put({"app.txt": "one\n30 and 20\nthree\n"}))
+        deps = {r["spec"]: [d["spec"] for d in r["probableDependencies"]]
+                for r in self.inventory()["specs"]}
+        self.assertEqual(deps, {"20": ["30"], "30": ["20"]})
+        self.assertEqual(self.promoted("20", "30"), {"app.txt": "one\n30 and 20\nthree\n"})
+        self.assertIn(undo, git(self.repo, "log", "--format=%B", "origin/main..HEAD"))
 
     def test_a_revert_that_came_out_empty_is_never_copied_again_without_the_way_back(self):
         """The primary had dropped a.txt by hand, so only the way back left a trailer there."""
@@ -366,6 +418,33 @@ class DevelopOrder(History):
                 row = self.inventory()["reverted"][0]
                 self.assertEqual(row["promotedCommits"], [])
                 self.assertNotIn("still carries", row["remedy"])
+
+    # --- a state nobody recorded ----------------------------------------------------------------
+    def assertRefused(self, *specs: str) -> None:
+        before = self.flow.head(), git(self.repo, "status", "--porcelain")
+        code, err = self.resume(*specs)
+        self.assertEqual((code, err["code"]), (2, "git-promotion-state-unknown"), err)
+        self.assertIn("--name", err["remedy"])
+        self.assertEqual((self.flow.head(), git(self.repo, "status", "--porcelain")), before)
+
+    def test_without_the_record_resume_copies_nothing_more(self):
+        self.flow.hotfix({"a.txt": "a\n", "h.txt": "h\n"})
+        (a, _), _ = self.land("plan/21-y", self.put({"a.txt": "a\n"}), self.put({"ok.txt": "ok\n"}))
+        self.direct(a)
+        self.promoted("21")
+        pathlib.Path(self.repo, ".git", "quenching-promotion", "promo%2F1").unlink()
+        self.assertRefused("21")
+
+    def test_resume_refuses_specs_that_do_not_continue_the_branch(self):
+        self.land("plan/20-x", self.put({"a.txt": "a\n"}))
+        self.land("plan/30-z", self.put({"z.txt": "z\n"}))
+        self.promoted("30")
+        self.assertRefused("20", "30")   # develop has 20 before what was copied
+        self.assertRefused("20")         # the branch carries 30
+        self.land("plan/40-w", self.put({"w.txt": "w\n"}))
+        git(self.repo, "checkout", "-q", "promo/1")
+        self.assertEqual(self.resume("30", "40")[0], 0)
+        self.assertEqual(self.tree(), {**self.APP, "z.txt": "z\n", "w.txt": "w\n"})
 
 
 if __name__ == "__main__":
