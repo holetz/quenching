@@ -45,11 +45,14 @@ _SYNC_STUBS = [mock.patch(target, return_value={"ok": True, "skipped": "test"})
                for target in ("quenching.git.pull.sync_store",
                               "quenching.git.azure_pull.sync_store",
                               "quenching.specs.commands.push.sync_store")]
+# A PR into `develop` would read the release window from this checkout's real `origin`.
+_SYNC_STUBS.append(mock.patch("quenching.git.window.read", return_value=(None, None)))
 
 
 def setUpModule():
     """The code-side sync points would send this checkout's own pending store writes; every
-    test here stubs them (`test_specs_push.py` proves the sync itself on a fixture remote)."""
+    test here stubs them (`test_specs_push.py` proves the sync itself on a fixture remote).
+    The window read is stubbed too (`test_git_window.py` proves it on a fixture remote)."""
     for patcher in _SYNC_STUBS:
         patcher.start()
 
