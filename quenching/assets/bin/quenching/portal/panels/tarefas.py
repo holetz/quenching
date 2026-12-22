@@ -261,9 +261,15 @@ class Tarefas(Panel):
                               else "bloqueada, espera uma decisão"})
         return found
 
-    def _subjects(self, ctx: PortalContext) -> tuple[list[dict[str, str]], str]:
+    def _types(self, config: Mapping[str, Any]) -> dict[str, str]:
+        """`{key: label}` of the types the store declares: the entry's `name`, else the key."""
+        return {key: str(value.get("name") or key)
+                for key, value in (config.get("workItemTypes") or {}).items()}
+
+    def _subjects(self, ctx: PortalContext,
+                  config: Mapping[str, Any] | None = None) -> tuple[list[dict[str, str]], str]:
         """The subjects the store declares, as `{id, name}`, and the one a capture takes by default."""
-        config = self._verb(ctx, "config")
+        config = config if config is not None else self._verb(ctx, "config")
         declared = config.get("subjects") or {}
         default = (config.get("azurePlacement") or {}).get("defaultSubject")
         return ([{"id": key, "name": str(value.get("name") or key)} for key, value in declared.items()],
@@ -292,10 +298,11 @@ class Tarefas(Panel):
                 "decide": self.decide}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """The open specs as stage columns in rank order, filtered by `epic`, `tag` and `q`."""
+        """The open specs as stage columns in rank order, filtered by `epic`, `tag`, `type` and `q`."""
         everything = self._open(ctx)
         specs = [s for s in everything if not s["is_epic"]]
         epic, tag, text = query.get("epic", ""), query.get("tag", ""), query.get("q", "").strip().lower()
+        kind = query.get("type", "")
         waiting_on: dict[str, list[str]] = {}
         if epic:
             items = self._composition(ctx, _spec_ref(epic, "epic"))["items"]
@@ -303,14 +310,22 @@ class Tarefas(Panel):
             specs = [s for s in specs if s["id"] in waiting_on]
         if tag:
             specs = [s for s in specs if tag in _tags(s)]
+        if kind:
+            specs = [s for s in specs if s.get("workItemType") == kind]
         if text:
             specs = [s for s in specs if text in s["title"].lower() or text in (s["id"], f"#{s['id']}")]
         stages = list(STAGES) + sorted({s["stage"] or "unknown" for s in specs} - set(STAGES))
         ordered = sorted(specs, key=lambda s: (s["rank"] is None, s["rank"] or 0, s["id"]))
-        columns = [{"stage": stage, "cards": [self._card(s, waiting_on) for s in ordered
+        config = self._verb(ctx, "config")
+        labels = self._types(config)
+        columns = [{"stage": stage, "cards": [self._card(s, waiting_on, labels) for s in ordered
                                               if (s["stage"] or "unknown") == stage]}
                    for stage in stages]
-        subjects, default_subject = self._subjects(ctx)
+        subjects, default_subject = self._subjects(ctx, config)
+        # The catalogue, plus whatever an open spec still carries that it no longer declares. A spec
+        # typed `epic` is no card, so the type is never offered.
+        used = {str(s["workItemType"]) for s in everything if not s["is_epic"] and s.get("workItemType")}
+        offered = (set(labels) - {"epic"}) | used
         return {
             "subjects": subjects, "default_subject": default_subject,
             "columns": columns,
@@ -318,17 +333,20 @@ class Tarefas(Panel):
             "shown": len(specs),
             "epics": [{"id": s["id"], "title": s["title"]} for s in everything if s["is_epic"]],
             "tags": sorted({t for s in everything for t in _tags(s)}),
-            "filters": {"epic": epic, "tag": tag, "q": query.get("q", "")},
+            "types": sorted(({"id": k, "name": labels.get(k, k)} for k in offered), key=lambda t: t["name"].lower()),
+            "filters": {"epic": epic, "tag": tag, "type": kind, "q": query.get("q", "")},
             "version": _version(everything),
             "cli": f"{CQ} rank --json",
             **self._rights(ctx),
         }
 
     @staticmethod
-    def _card(spec: dict, waiting_on: Mapping[str, list[str]]) -> dict[str, Any]:
+    def _card(spec: dict, waiting_on: Mapping[str, list[str]], labels: Mapping[str, str]) -> dict[str, Any]:
         after = list(waiting_on.get(spec["id"], ()))
+        kind = spec.get("workItemType")
         return {
             "id": spec["id"], "title": spec["title"], "stage": spec["stage"] or "unknown", "rank": spec["rank"],
+            "type": labels.get(kind, kind) if kind else None,
             "complexity": _complexity(spec), "epic": None if spec.get("epic") is None else str(spec["epic"]),
             "assignee": _person(spec), "tags": _tags(spec),
             "claimed": _claimed(spec.get("claim")),
@@ -351,11 +369,14 @@ class Tarefas(Panel):
         order += [h for h in [*states, *bodies] if h not in order]
         found = bodies.get("Discoveries", "")
         records = {k: v for k, v in (status.get("records") or {}).items() if v}
+        kind = self._verb(ctx, "type", spec_id).get("workItemType")
+        labels = self._types(self._verb(ctx, "config")) if kind else {}
         branch, pr = _record(records, "branch"), _record(records, "pr")
         ready = status.get("ready") or {}
         return {
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
+            "type": labels.get(kind, kind) if kind else None,
             "assignee": _person(status), "claimed": _claimed(status.get("claim")),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),

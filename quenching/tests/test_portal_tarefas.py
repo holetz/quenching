@@ -165,6 +165,21 @@ class Reads(StoreCase):
         self.assertEqual(data["tags"], ["infra", "ux"])
         self.assertEqual([c["id"] for col in self.board(tag="ux")["columns"] for c in col["cards"]], [delta])
 
+    def test_the_board_shows_and_filters_the_type_under_its_label(self):
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"workItemTypes": {"urgencia": {"description": "Down.", "name": "Hotfix"},
+                                                   "epic": {"description": "Old."}}}}, handle)
+        text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\nworkItemType: urgencia")
+        self.backend.create_spec("plans", text)
+        delta = str(self.backend.list_specs("plans")[-1]["id"])
+        data = self.board()
+        self.assertEqual(data["types"], [{"id": "urgencia", "name": "Hotfix"}])
+        self.assertEqual((self.cards(data)[delta]["type"], self.cards(data)[self.alfa]["type"]), ("Hotfix", None))
+        self.assertEqual(list(self.cards(self.board(type="urgencia"))), [delta])
+        self.assertEqual(self.panel.spec(self.ctx, {"id": delta})["type"], "Hotfix")
+        self.assertIsNone(self.panel.spec(self.ctx, {"id": self.alfa})["type"])
+
     def test_the_board_groups_open_specs_by_stage_in_the_ranks_order(self):
         data = self.board()
         ranks = {str(r["id"]): r["rank"] for r in self.cli("rank")["specs"]}

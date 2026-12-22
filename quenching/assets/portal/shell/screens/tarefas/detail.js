@@ -117,6 +117,7 @@ export function SpecView({ id, tick }) {
         ${s.approved ? html`<span class="chip">✓ aprovada</span>` : null}
       </header>
       <dl class="facts">
+        ${s.type ? html`<dt>Tipo</dt><dd data-test="spec-type">${s.type}</dd>` : null}
         <dt>Complexidade</dt><dd>${s.complexity || "não definida"}</dd>
         <dt>Responsável</dt><dd>${s.assignee || "ninguém"}</dd>
         ${s.claimed ? html`<dt>Reservada</dt><dd data-test="claimed">◆ reservada por ${s.claimed}</dd>` : null}

@@ -25,6 +25,7 @@ function Card({ card, index, count, writable, onMove, drag }) {
       onDrop=${(e) => { e.preventDefault(); drag.drop(card); }}>
     <a class="card-title" href=${viewHref("spec:" + card.id)}><span class="muted">#${card.id}</span> ${card.title}</a>
     <div class="card-meta">
+      ${card.type ? html`<span class="chip" title="tipo" data-test="type">${card.type}</span>` : null}
       ${card.complexity ? html`<span class="chip" title="complexidade">${card.complexity}</span>` : null}
       ${card.epic ? html`<span class="chip" title="épico">épico #${card.epic}</span>` : null}
       ${card.assignee ? html`<span class="chip" title="responsável">@${card.assignee}</span>` : null}
@@ -53,6 +54,9 @@ function Filters({ data, filters, setFilters }) {
     ${data.tags.length ? html`<label>Tag <select value=${filters.tag} data-test="filter-tag"
         onChange=${(e) => setFilters({ ...filters, tag: e.target.value })}>
       <option value="">Todas</option>${data.tags.map((t) => html`<option value=${t}>${t}</option>`)}</select></label>` : null}
+    ${data.types.length ? html`<label>Tipo <select value=${filters.type} data-test="filter-type"
+        onChange=${(e) => setFilters({ ...filters, type: e.target.value })}>
+      <option value="">Todos</option>${data.types.map((t) => html`<option value=${t.id}>${t.name}</option>`)}</select></label>` : null}
     <label>Texto <input type="search" value=${text} placeholder="título ou #id" data-test="filter-text"
       onInput=${(e) => setText(e.target.value)} /></label>
     <button type="submit" class="btn">Filtrar</button>
@@ -97,7 +101,7 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
 const PLACE = { before: "antes da", after: "depois da" };
 
 function Board({ tick }) {
-  const [filters, setFilters] = useState({ epic: "", tag: "", q: "" });
+  const [filters, setFilters] = useState({ epic: "", tag: "", type: "", q: "" });
   const [notice, setNotice] = useState(null);
   const [asking, setAsking] = useState(null);
   const [capturing, setCapturing] = useState(false);
