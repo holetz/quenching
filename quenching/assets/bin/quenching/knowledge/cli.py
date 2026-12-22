@@ -44,6 +44,7 @@ from quenching.knowledge.config import ConfigError, _load_config, _project_dir
 from quenching.knowledge.render import _render_activity, _render_text, _split
 from quenching.knowledge.projection import (
     DEFAULT_SNIPPET,
+    SKELETON_SNIPPET,
     projection_findings,
     write_projection,
 )
@@ -268,15 +269,21 @@ def _run_status(argv: list[str]) -> int:
 
 
 def _snippet_stale(target: str, bundle: str) -> list[tuple[str, str, str, str]]:
-    """The one `project --check` finding `validate` shares: a snippet left behind by its glossary.
+    """The `project --check` findings `validate` shares: a snippet left behind by its glossary,
+    and an unreadable snippet. An unreadable glossary is already `validate_tree`'s finding.
 
-    A missing snippet stays `project --check`'s alone, and so does a snippet with nothing to
-    abbreviate on either side (the shipped skeleton's): a bundle that never generated one does
-    not start failing here."""
+    A missing snippet stays `project --check`'s alone, and so does the shipped skeleton's: a
+    bundle that never generated one does not start failing here. A snippet with nothing to
+    abbreviate on either side is not reported either."""
     payload, findings = projection_findings(Path(target))
+    if any(item["code"] == "unreadable" and item["path"] == payload["snippet"] for item in findings):
+        return [("ERROR", DEFAULT_SNIPPET, "unreadable", "cannot read file")]
     stale = [item for item in findings if item["code"] == "glossary-snippet-stale"]
-    if not stale or (not payload["terms"]
-                     and "\n*[" not in Path(stale[0]["path"]).read_text(encoding="utf-8")):
+    if not stale:
+        return []
+    snippet = Path(stale[0]["path"]).read_text(encoding="utf-8")
+    if snippet == SKELETON_SNIPPET.read_text(encoding="utf-8") or (
+            not payload["terms"] and "\n*[" not in snippet):
         return []
     return [("ERROR", DEFAULT_SNIPPET, stale[0]["code"],
              f"{stale[0]['message']}; run `cq knowledge project {bundle} --write`")]
