@@ -63,6 +63,21 @@ class Generated(unittest.TestCase):
         self.assertIn(b"\r\n", (self.target / bootstrap.CMD).read_bytes())
         self.assertTrue(any("bootstrap.sh --check" in line for line in payload["suggestions"]))
 
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_a_link_at_a_bootstrap_file_is_a_conflict_and_nothing_is_written_through_it(self):
+        outside = pathlib.Path(tempfile.mkdtemp(), "outside")
+        self.addCleanup(outside.parent.rmdir)
+        self.addCleanup(outside.unlink, missing_ok=True)
+        outside.write_text("keep\n", encoding="utf-8")
+        outside.chmod(0o600)
+        (self.target / DIR).mkdir(parents=True)
+        (self.target / bootstrap.SH).symlink_to(outside)
+        code, payload = self.deploy("--write", "--harness", "claude")
+        self.assertEqual((2, "ct-deploy-unowned"), (code, payload["code"]), payload)
+        self.assertEqual([bootstrap.SH], [c["path"] for c in payload["conflicts"]])
+        self.assertEqual("keep\n", outside.read_text(encoding="utf-8"))
+        self.assertEqual(0o600, outside.stat().st_mode & 0o777)
+
     def test_the_manifest_lists_them_outside_files(self):
         self.deploy("--write", "--harness", "claude")
         manifest = self.manifest()

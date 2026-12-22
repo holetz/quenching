@@ -42,6 +42,14 @@ MOUNTS = {"core": ("specs", "git", "components")}
 SERVER_OWNED = {"root", "json", "help", "version"}
 # Destinations that carry a spec id: published as string|integer, an integer coerced to its string.
 SPEC_ID_DESTS = {"spec", "spec_id", "claim_id"}
+# A name other verbs use, read as this verb's own (`name -> {synonym: canonical}`). Applied before
+# validation and left out of the published schema, so the list and the prose teach one name.
+SYNONYMS = {
+    **{f"specs_claim_{v}": {"spec": "claim_id"} for v in ("acquire", "renew", "release")},
+    **{f"git_history_{v}": {"range": "revs"} for v in ("log", "show", "diff")},
+}
+# What a call that omits an argument means, where the CLI's parser requires it (`name -> {dest: value}`).
+DEFAULTS = {"git_history_log": {"revs": ["HEAD"]}}
 # A pillar whose `--root` names something narrower than the workspace (`components`: the surface
 # root holding commands/) gets no `--root`; the workspace reaches it as the cwd, from which its own
 # default discovery (nearest `.claude/` upward) runs.
@@ -176,6 +184,29 @@ CATALOG: dict[str, Row] = {
 }
 
 
+def canonical(synonyms: dict[str, str], args: dict) -> dict:
+    """`args` with each synonym renamed to the verb's own argument; the two with different values
+    are refused. A single revision given as `range` becomes the array `revs` takes."""
+    for other, own in synonyms.items():
+        if other not in args:
+            continue
+        args = dict(args)
+        value = args.pop(other)
+        if value is None:
+            continue
+        if own == "revs" and isinstance(value, str):
+            value = [value]
+        mine = args.get(own)
+        if mine is not None and mine != value and str(mine) != str(value):
+            raise ToolArgs(f"`{other}` is another name for `{own}` and they differ: give `{own}`")
+        args[own] = value
+    return args
+
+
+def _logical(row: Row) -> str:
+    return "_".join((row.pillar, *row.path)).replace("-", "_")
+
+
 def verb_names(prefix: tuple[str, ...] = ()) -> list[str]:
     """The logical tools (`<pillar>_<verb>`) a `cq <prefix…>` citation covers: every catalog row and
     hand-written specs tool whose verb path starts with `prefix` (empty: all of them), sorted. The
@@ -285,6 +316,12 @@ def _arguments(verb: Verb) -> list[argparse.Action]:
             and a.dest not in verb.hidden and a.dest not in alias and _serves(a, verb.fixed)]
 
 
+def _is_id(action: argparse.Action) -> bool:
+    """A spec id by its destination, or by the parser's own `spec_id` mark where the name (`add`,
+    `remove`) means other things on other verbs."""
+    return action.dest in SPEC_ID_DESTS or getattr(action, "spec_id", False)
+
+
 def _scalar(action: argparse.Action) -> dict:
     if action.type is int:
         return {"type": "integer"}
@@ -315,7 +352,7 @@ def _property(action: argparse.Action, fixed: dict[str, str] | None = None) -> d
         item = _scalar(action)
         if action.choices:
             item = {**item, "enum": list(action.choices)}
-        elif action.dest in SPEC_ID_DESTS and item["type"] == "string":
+        elif _is_id(action) and item["type"] == "string":
             item = {"type": ["string", "integer"]}
         prop = {"type": "array", "items": item} if _many(action) else item
     if action.help and action.help is not argparse.SUPPRESS and not isinstance(action.help, CliHelp):
@@ -430,10 +467,14 @@ def available(present=None, only=None) -> dict[str, Row]:
 def describe(name: str, row: Row, parser: argparse.ArgumentParser | None = None) -> dict:
     verb = resolve(row, parser)
     head = f"`cq {row.pillar} {' '.join(row.path)}`"
+    accepts = schema(verb)
+    required = [d for d in accepts.pop("required", []) if d not in DEFAULTS.get(name, {})]
+    if required:
+        accepts["required"] = required
     return {"name": name,
             "description": f"{head} — {verb.help} [class: {row.cls}]" if verb.help
             else f"{head} [class: {row.cls}]",
-            "inputSchema": schema(verb), "annotations": annotations(row)}
+            "inputSchema": accepts, "annotations": annotations(row)}
 
 
 def _check(action: argparse.Action, value):
@@ -505,6 +546,11 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
         raise ToolArgs("`arguments` must be an object")
     verb = resolve(row)
     actions = {a.dest: a for a in _arguments(verb)}
+    name = _logical(row)
+    args = canonical(SYNONYMS.get(name, {}), args)
+    for dest, value in DEFAULTS.get(name, {}).items():
+        if args.get(dest) is None:
+            args = {**args, dest: value}
     unknown = sorted(set(args) - set(actions))
     if unknown:
         hint = ""
@@ -535,7 +581,7 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
             continue
         value = _coerce(action, args[dest])
         _check(action, value)
-        if action.dest in SPEC_ID_DESTS and isinstance(value, int):
+        if _is_id(action) and isinstance(value, int):
             value = str(value)
         if not action.option_strings:
             if skipped:
