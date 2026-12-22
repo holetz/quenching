@@ -1,0 +1,206 @@
+"""The `portfolio` panel of the project portal (spec 2693), ported from bricksmith's
+`tests/unit/portal/test_portal_portfolio.py`.
+
+Every read runs the real `cq specs` verbs in process (`quenching.specs.store_loan`) over a memory store, so the
+portfolio and the Gantt are checked for parity with `status <epic>` and `schedule`."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from datetime import datetime, timezone
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common.config import find_repo_root
+from quenching.portal import panel as pm
+from quenching.portal import server as srv
+from quenching.portal.panels import all_panels, portfolio
+from quenching.specs import backends as backends_mod
+from quenching.specs import store_loan
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.cli import main
+
+CAPTURED = "---\ntitle: {title}\ndate: 2026-01-01\n---\n\n## Problem\n\nSomething is wrong.\n"
+BLOCKED = CAPTURED + "\n## Tasks\n\n- [x] 1. first\n- [!] 2. second — blocked: needs a call\n"
+EPIC = """---
+title: Programa
+date: 2026-01-01
+workItemType: epic
+---
+
+## Tasks
+
+### 1. Primeira
+
+- [ ] S1 Um — spec: #{a}
+- [ ] S2 Dois — spec: #{b} — after: S1
+
+### 2. Segunda
+
+- [ ] S3 Três — spec: #{c} — after: S2
+"""
+BROKEN_EPIC = "---\ntitle: Vazio\ndate: 2026-01-01\nworkItemType: epic\n---\n\n## Problem\n\nSem membros.\n"
+TOKEN, PORT = "t0ken", 4321
+AUTH = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN}
+
+
+class StoreCase(unittest.TestCase):
+    """Three specs with dates (one blocked) under an epic, a second epic with no members, and one undated spec."""
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-portfolio-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        self.root = find_repo_root(os.path.realpath(tmp))
+        self.backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.root] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        for text in (CAPTURED.format(title="Alfa"), CAPTURED.format(title="Beta"),
+                     BLOCKED.format(title="Gama")):
+            self.backend.create_spec("plans", text)
+        self.alfa, self.beta, self.gama = (str(s["id"]) for s in self.backend.list_specs("plans"))
+        self.backend.create_spec("plans", EPIC.format(a=self.alfa, b=self.beta, c=self.gama))
+        self.backend.create_spec("plans", BROKEN_EPIC)
+        self.backend.create_spec("plans", CAPTURED.format(title="Solta"))
+        self.epic, self.empty, self.loose = (str(s["id"]) for s in self.backend.list_specs("plans")[-3:])
+        self.cli("start", self.alfa, "2026-01-05")
+        self.cli("end", self.alfa, "2026-01-20")
+        self.cli("start", self.beta, "2026-01-10")
+        self.cli("target", self.beta, "2026-02-01")
+        self.cli("target", self.gama, "2026-03-01")
+        self.cli("depends", "--spec", self.beta, "--add", self.alfa)
+        self.panel = portfolio.Portfolio(loan=store_loan)
+        self.ctx = pm.PortalContext(self.root, "p")
+
+    def cli(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            main(["--root", self.root, *argv, "--json"])
+        return json.loads(out.getvalue())
+
+
+class Contract(StoreCase):
+    def test_the_panel_keeps_the_contract_and_is_mounted_in_trabalho_after_tarefas(self):
+        self.assertIsNone(pm.check(self.panel))
+        self.assertEqual((self.panel.id, self.panel.section, self.panel.screen), ("portfolio", "work", True))
+        ids = [p.id for p in all_panels()]
+        self.assertLess(ids.index("tarefas"), ids.index("portfolio"))
+
+    def test_the_panel_is_read_only(self):
+        self.assertEqual(self.panel.writes(), {})
+        self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt"})
+
+    def test_without_the_store_loan_the_panel_is_unavailable(self):
+        self.assertTrue(portfolio.Portfolio(loan=object()).available(self.ctx))
+        self.assertIsNone(self.panel.available(self.ctx))
+
+
+class Portfolio(StoreCase):
+    def test_every_open_epic_is_a_row_with_the_progress_of_its_status(self):
+        data = self.panel.portfolio(self.ctx, {})
+        rows = {r["id"]: r for r in data["rows"]}
+        self.assertEqual(set(rows), {self.epic, self.empty})
+        comp = self.cli("status", self.epic)["composition"]
+        row = rows[self.epic]
+        self.assertEqual(row["progress"], {k: comp["progress"][k] for k in ("done", "total", "blocked", "ready")})
+        self.assertEqual([w["title"] for w in row["waves"]], [g["title"] for g in comp["groups"]])
+        self.assertEqual([w["total"] for w in row["waves"]], [2, 1])
+        self.assertEqual(sum(row["mix"].values()), 3)
+        self.assertEqual(row["dates"], {"start": "2026-01-05", "end": "2026-03-01"})
+
+    def test_a_member_blocked_by_its_stage_or_by_a_wait_is_at_risk_with_the_reason_in_words(self):
+        row = next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == self.epic)
+        reasons = {m["spec"]: m["reason"] for m in row["at_risk"]}
+        self.assertEqual(reasons[self.gama], "bloqueado por S2")
+        self.assertIn(self.beta, reasons)
+
+    def test_an_epic_that_lists_no_member_is_its_own_row_with_the_error(self):
+        row = next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == self.empty)
+        self.assertEqual((row["waves"], row["dates"], row["progress"]), ([], None, None))
+        self.assertIn(self.empty, row["error"])
+
+    def test_the_summary_counts_the_epics_and_the_members_at_risk_in_pt_br(self):
+        summary = self.panel.summary(self.ctx)
+        risk = sum(len(r["at_risk"]) for r in self.panel.portfolio(self.ctx, {})["rows"])
+        self.assertEqual((summary.state, summary.waiting), ("attention", risk))
+        self.assertIn("2 épicos", summary.text)
+
+
+class Gantt(StoreCase):
+    def test_the_bars_edges_and_critical_path_are_the_schedules(self):
+        data = self.panel.gantt(self.ctx, {})
+        schedule = self.cli("schedule", "--all")
+        bars = {b["id"]: b for b in data["bars"]}
+        self.assertEqual(set(bars), {self.alfa, self.beta, self.gama})
+        self.assertEqual((bars[self.alfa]["start"], bars[self.alfa]["end"], bars[self.alfa]["milestone"]),
+                         ("2026-01-05", "2026-01-20", False))
+        self.assertEqual((bars[self.beta]["start"], bars[self.beta]["end"]), ("2026-01-10", "2026-02-01"))
+        self.assertEqual((bars[self.gama]["start"], bars[self.gama]["end"], bars[self.gama]["milestone"]),
+                         ("2026-03-01", "2026-03-01", True))
+        self.assertEqual(data["critical_path"], schedule["criticalPath"])
+        for bar in data["bars"]:
+            self.assertEqual(bar["critical"], bar["id"] in schedule["criticalPath"])
+        self.assertIn({"from": self.alfa, "to": self.beta}, data["edges"])
+        self.assertEqual(data["zoom"], "week")
+        self.assertEqual(data["today"], datetime.now(timezone.utc).date().isoformat())
+        self.assertIsNone(data["reason"])
+
+    def test_the_specs_without_a_date_are_listed_apart_never_placed(self):
+        data = self.panel.gantt(self.ctx, {})
+        undated = {u["id"] for u in data["undated"]}
+        self.assertIn(self.loose, undated)
+        self.assertTrue(undated.isdisjoint(b["id"] for b in data["bars"]))
+
+    def test_the_gantt_narrows_by_epic_and_validates_the_zoom(self):
+        by_epic = self.panel.gantt(self.ctx, {"epic": f"#{self.epic}"})
+        self.assertEqual({b["id"] for b in by_epic["bars"]}, {self.alfa, self.beta, self.gama})
+        self.assertEqual({u["id"] for u in by_epic["undated"]}, set())
+        self.assertEqual(self.panel.gantt(self.ctx, {"zoom": "month"})["zoom"], "month")
+        with self.assertRaises(pm.Refused) as bad:
+            self.panel.gantt(self.ctx, {"zoom": "year"})
+        self.assertEqual(bad.exception.status, 422)
+        with self.assertRaises(pm.Refused) as plain:
+            self.panel.gantt(self.ctx, {"epic": self.alfa})
+        self.assertEqual(plain.exception.code, "sp-portal-not-epic")
+
+
+class Undated(StoreCase):
+    def setUp(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-portfolio-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        self.root = find_repo_root(os.path.realpath(tmp))
+        self.backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.root] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        self.backend.create_spec("plans", CAPTURED.format(title="Solta"))
+        self.panel = portfolio.Portfolio(loan=store_loan)
+        self.ctx = pm.PortalContext(self.root, "p")
+
+    def test_a_view_without_a_dated_spec_says_why_and_lists_everything_apart(self):
+        data = self.panel.gantt(self.ctx, {})
+        self.assertEqual(data["bars"], [])
+        self.assertEqual([u["title"] for u in data["undated"]], ["Solta"])
+        self.assertIn("data de início", data["reason"])
+        self.assertEqual(self.panel.portfolio(self.ctx, {})["rows"], [])
+
+
+class Served(StoreCase):
+    def test_the_reads_are_mounted_behind_the_portals_token(self):
+        portal = srv.Portal(self.root, TOKEN, port=PORT, panels=[self.panel])
+        status, _, body = portal.handle("GET", "/api/panels/portfolio/portfolio", AUTH)
+        self.assertEqual(status, 200)
+        self.assertEqual({r["id"] for r in json.loads(body)["rows"]}, {self.epic, self.empty})
+        status, _, _ = portal.handle("GET", "/api/panels/portfolio/portfolio", {"Host": AUTH["Host"]})
+        self.assertEqual(status, 401)
+        status, _, body = portal.handle("GET", "/api/panels/portfolio/gantt?zoom=year", AUTH)
+        self.assertEqual(status, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

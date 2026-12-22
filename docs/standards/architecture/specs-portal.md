@@ -176,6 +176,23 @@ its markdown renderer builds nodes and keeps only http(s), `#` and relative link
 panels only, so there is no search read: the board's `q` filter finds a spec, and the activity feed
 stays `cq specs activity`.
 
+**Início e Portfólio.** The panel `inicio` (`portal/panels/inicio.py`, section `overview`, order 0, spec 2693,
+ported from bricksmith's `panels/home.py`) has no read of its own: its screen reads `/api/shell` for one card per
+panel and for the single queue, the shell's `inbox` merged from every available panel and sorted by state, heaviest
+first, then oldest (`Portal.shell`). An item's primary action is a POST to a write of the panel that owns it, so it
+passes the same token, Origin, `--read-only` and role policy as any write. There is no role filter and no failure
+list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`portal/panels/portfolio.py`, section
+`work`, order 20, ported from `panels/portfolio.py`) is read-only and reads through `store_loan.verb`: `portfolio`
+(one row per open epic from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
+done, blocked and total, the stage mix, the open members that are blocked or slipping with the reason, the dates of
+its dated members and the progress; an epic that cannot be read is its own row with the error) and `gantt?epic=&zoom=`
+(the bars, the edges, the critical path and the open specs without a date, from `cq specs schedule --all`, because
+the default selection keeps only specs with an edge of their own). A date is the schedule's own `start`, `target` or
+`end`, never derived: a spec with only a target is a milestone, one with no date is listed apart, and the critical
+path and the slip are the schedule's. `zoom` is `week` or `month` (else `422 sp-portal-bad-input`). There is no tag
+filter, because neither `list` nor `status` carries a spec's tags. The Gantt is SVG drawn by `screens/portfolio/gantt.js`
+(no echarts), the critical path is outlined and marked in words, and the same bars are repeated as a table.
+
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
 `vendor/manifest.json`; `test_portal_shell.py` recomputes every hash and refuses a file the manifest

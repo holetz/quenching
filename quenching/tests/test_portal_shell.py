@@ -78,6 +78,20 @@ class Page(unittest.TestCase):
         for write in ('"rank"', '"capture"', '"note"', '"approve"'):
             self.assertIn(f"write({write}", text)
 
+    def test_the_portfolio_screen_reads_only_its_panel_and_never_writes(self):
+        text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "portfolio.js",
+                                                     *(SHELL / "screens" / "portfolio").glob("*.js")])
+        self.assertIn('const BASE = "/api/panels/portfolio"', text)
+        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
+        self.assertNotIn('method: "POST"', text)
+        for view in ('"portfolio"', '"gantt"'):
+            self.assertIn(view, text)
+
+    def test_the_gantt_sets_widths_through_style_objects_never_a_style_string(self):
+        text = (SHELL / "screens" / "portfolio.js").read_text("utf-8")
+        self.assertNotIn("style=${`", text)
+        self.assertIn("style=${{ width:", text)
+
     def test_the_markdown_renderer_keeps_only_safe_links(self):
         text = (SHELL / "screens" / "tarefas" / "markdown.js").read_text("utf-8")
         self.assertIn("export function safeHref", text)
