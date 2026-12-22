@@ -15,7 +15,7 @@ from typing import Any, Mapping
 
 from quenching.common.lent import borrow
 from quenching.portal.panel import Link, Metric, Panel, PortalContext, Refused, Summary
-from quenching.portal.panels.reading import lane, marked, membership, progress, wave_title
+from quenching.portal.panels.reading import lane, marked, membership, person_of, progress, wave_title
 
 STORE = "portal.store"
 CQ = "cq specs"
@@ -209,7 +209,7 @@ class Portfolio(Panel):
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
         tags = summary.get("tags") or []
         base = {"id": epic_id, "title": title, "position": position, "tags": [tags] if isinstance(tags, str) else tags,
-                "team": summary.get("team") or None, "person": summary.get("owner") or None}
+                "team": summary.get("team") or None, "person": person_of(summary)}
         try:
             epic = self._epic(ctx, epic_id)
         except Refused as error:  # one unreadable epic is its own row, never the page's failure
@@ -272,7 +272,7 @@ class Portfolio(Panel):
         loose = [{"id": s["id"], "title": str(s.get("title") or ""),
                   "lane": "blocked" if (s.get("tasks") or {}).get("blocked")
                   else lane(s.get("stage"), marked(s.get("records"))),
-                  "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": s.get("owner") or None,
+                  "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
                   "due": _day(s.get("due"))}
                  for s in specs.values() if s.get("workItemType") != "epic" and s["id"] not in inside]
         return {"rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs), "checking": self._checking(), "cli": f"{CQ} status <épico> --json"}
@@ -356,7 +356,7 @@ class Portfolio(Panel):
                 "phase": str(node.get("phase") or "plans"), "epic": (inside.get(node_id) or {}).get("id"),
                 "state": self._bar_state(node, states, specs),
                 "tasks": progress((specs.get(node_id) or {}).get("tasks")),
-                "person": (specs.get(node_id) or {}).get("owner") or None,
+                "person": person_of(specs.get(node_id) or {}),
                 "depends_on": [str(d) for d in node.get("dependsOn") or () if str(d) in shown],
             })
         bar_ids = {b["id"] for b in bars}

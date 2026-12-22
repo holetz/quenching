@@ -119,10 +119,10 @@ class Accent(Case):
         self.assertNotIn("{", brand.css("#123456}"))
 
     def test_a_valid_accent_replaces_the_tokens_as_css(self):
-        self.declare(accent="#9C894A")
+        self.declare(accent="#1A7F5C")
         status, headers, body = self.get("/brand/brand.css")
         self.assertEqual((status, headers["Content-Type"]), (200, "text/css; charset=utf-8"))
-        self.assertIn(b"--primary: #9c894a", body)
+        self.assertIn(b"--primary: #1a7f5c", body)
 
     def test_the_text_over_any_accent_reads_at_four_and_a_half_to_one(self):
         steps = ("00", "33", "66", "80", "99", "cc", "ff")

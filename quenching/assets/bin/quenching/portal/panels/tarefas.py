@@ -19,8 +19,8 @@ from typing import Any, Mapping
 from quenching.common.dates import today
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
-from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, progress,
-                                             wave_title)
+from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
+                                             progress, wave_title)
 
 STORE = "portal.store"
 #: The derived stages of an open spec, in board order; any other stage gets a column after these.
@@ -100,17 +100,6 @@ def _malformed(lines: object) -> list[dict[str, Any]]:
     """`[{line, text}]` of the task lines the grammar does not read, as the verbs report them."""
     return [{"line": int(m.get("line") or 0), "text": str(m.get("text", ""))}
             for m in lines or () if isinstance(m, dict)]
-
-
-def _person(row: Mapping[str, Any]) -> str | None:
-    """The `owner`, else the first of `assignees` (a list or a comma-separated string)."""
-    if row.get("owner"):
-        return str(row["owner"])
-    people = row.get("assignees")
-    if isinstance(people, str):
-        people = people.split(",")
-    found = [str(p).strip() for p in people or () if str(p).strip()]
-    return found[0] if found else None
 
 
 def _tags(row: Mapping[str, Any]) -> list[str]:
@@ -397,11 +386,11 @@ class Tarefas(Panel):
             specs = [s for s in specs if tag in _tags(s)]
         team, person = query.get("team", ""), query.get("person", "")
         teams = sorted({str(s["team"]) for s in specs if s.get("team")})
-        people = sorted({p for s in specs if (p := _person(s))})
+        people = sorted({p for s in specs if (p := person_of(s))})
         if team:
             specs = [s for s in specs if s.get("team") == team]
         if person:
-            specs = [s for s in specs if _person(s) == person]
+            specs = [s for s in specs if person_of(s) == person]
         if text:
             specs = [s for s in specs if text in s["title"].lower() or text in (s["id"], f"#{s['id']}")]
         stages = list(STAGES) + sorted({s["stage"] or "unknown" for s in specs} - set(STAGES))
@@ -442,7 +431,7 @@ class Tarefas(Panel):
             "epic": epics.get(spec["id"]), "tasks": progress(spec.get("tasks")),
             "team": spec.get("team") or None, "age_days": age_days(spec.get("date")),
             "waits": spec["id"] in waits, "due": spec.get("due") or None,
-            "assignee": _person(spec), "tags": _tags(spec),
+            "assignee": person_of(spec), "tags": _tags(spec),
             "claimed": _claimed(spec.get("claim")),
             "blocked": spec["stage"] == "blocked" or bool(after), "waiting_on": after,
             "approved": "approved" in spec["records"], "malformed": spec.get("malformed") or [],
@@ -457,7 +446,7 @@ class Tarefas(Panel):
             return None
         return {"id": spec_id, "title": str(status.get("title") or ""), "lane": "done",
                 "epic": epics.get(spec_id), "tasks": progress(status.get("tasks")), "tags": _tags(status),
-                "team": status.get("team") or None, "assignee": _person(status),
+                "team": status.get("team") or None, "assignee": person_of(status),
                 "age_days": age_days(event.get("at"))}
 
     def spec(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
@@ -490,7 +479,7 @@ class Tarefas(Panel):
             "waiting": waiting, **self._links(ctx, str(status["id"]), rows),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
-            "assignee": _person(status), "claimed": _claimed(status.get("claim")),
+            "assignee": person_of(status), "claimed": _claimed(status.get("claim")),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
             "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}
@@ -579,7 +568,7 @@ class Tarefas(Panel):
             row = rows.get(m["spec"]) or {}
             m.update(lane="done" if m["done"] else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                      tasks=progress(row["tasks"]) if row.get("tasks") else None, team=row.get("team") or None,
-                     assignee=_person(row), age_days=age_days(row["date"]) if row.get("date") else None,
+                     assignee=person_of(row), age_days=age_days(row["date"]) if row.get("date") else None,
                      due=row.get("due") or None)
         epic_id = str(status["id"])
         ranked = sorted((r for r in rows.values() if r["is_epic"]), key=lambda r: (r["rank"] is None, r["rank"] or 0))
@@ -589,7 +578,7 @@ class Tarefas(Panel):
         return {
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status), "team": status.get("team") or None,
-            "assignee": _person(status), "due": (status.get("service") or {}).get("due") or None,
+            "assignee": person_of(status), "due": (status.get("service") or {}).get("due") or None,
             "objective": texts.get("Proposal") or texts.get("Problem") or "", "done_when": texts.get("Validation", ""),
             "waiting": waits,
             "groups": [{"wave": int(g.get("group") or 0), "title": wave_title(g.get("title"), int(g.get("group") or 0))}

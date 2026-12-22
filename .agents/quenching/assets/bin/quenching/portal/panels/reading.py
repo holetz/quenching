@@ -50,6 +50,17 @@ def wave_title(title: object, number: int) -> str:
     return name[0].upper() + name[1:]
 
 
+def person_of(row: Mapping[str, Any]) -> str | None:
+    """The `owner`, else the first of `assignees` (a list or a comma-separated string)."""
+    if row.get("owner"):
+        return str(row["owner"])
+    people = row.get("assignees")
+    if isinstance(people, str):
+        people = people.split(",")
+    found = [str(p).strip() for p in people or () if str(p).strip()]
+    return found[0] if found else None
+
+
 def progress(tasks: object) -> dict[str, int]:
     counts = tasks if isinstance(tasks, Mapping) else {}
     return {"done": int(counts.get("checked") or 0), "total": int(counts.get("total") or 0)}

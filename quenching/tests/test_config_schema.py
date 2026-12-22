@@ -118,8 +118,8 @@ class Validation(unittest.TestCase):
 
     def test_the_portal_accent_is_a_six_digit_hex_color(self):
         key = "shared.portal.brand.accent"
-        self.assertEqual(validate(key, "#9C894a"), ("#9C894a", None))
-        for bad in ("9c894a", "#fff", "#9c894a;}", "red", "url(x)", "#9c894a\n", ""):
+        self.assertEqual(validate(key, "#1A7f5c"), ("#1A7f5c", None))
+        for bad in ("1a7f5c", "#fff", "#1a7f5c;}", "red", "url(x)", "#1a7f5c\n", ""):
             with self.subTest(value=bad):
                 self.assertIsNotNone(validate(key, bad)[1])
 
