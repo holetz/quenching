@@ -83,8 +83,8 @@ is never presented over a red bench. Its fixed cost and the cycle times go in th
 
 **Draft the changelog entry from what accumulated.** With `CHANGELOG.md` holding no `## <version>`
 yet, `python3 quenching/assets/bin/cq git release draft <version> --since <last-tag> --to origin/<base> --json`
-prints the entry: the `## Unreleased` body, when there is one, and one line per merged PR with its
-spec id. Write it into the primary checkout's `CHANGELOG.md` as the human corrected it — the theme
+prints the entry: the `## Unreleased` body, when there is one, the `changelog.d/` fragments new since
+that tag, and one line per merged PR with its spec id. Write it into the primary checkout's `CHANGELOG.md` as the human corrected it — the theme
 paragraphs of the earlier entries are the model, the PR list the evidence — after step 3b, because
 `cq specs release` accepts a tree dirty with `CHANGELOG.md` alone. The entry is the release's one
 source of notes: the annotated tag and the GitHub Release both read it.
