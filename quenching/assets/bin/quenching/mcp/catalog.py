@@ -88,6 +88,8 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "external", "release publish"),
     # The selective promotion (spec 2696): the inventory reads the fetched refs, nothing remote.
     **_rows("git", "read", "inventory"),
+    # Cuts and fills the promotion branch in the checkout; the push stays `git_external`'s.
+    **_rows("git", "write", "promotion-branch"),
     **_rows("config", "read", "show", "check", "host"),
     **_rows("config", "write", "init"),
     **_rows("ops", "read", "doctor", "status"),
