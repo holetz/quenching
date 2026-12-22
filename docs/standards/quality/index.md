@@ -21,9 +21,9 @@ the checks that hold it honest. The *modeling* that defines data lives in
   target checkout where our standards do not exist — the three scope rules read from the script's
   own header (the instrument does not measure itself, .specs/ is out of scope, golden/eval
   fixtures are frozen data), the spelling rule half 3 rests on (a markdown link promises a
-  destination, a bare inline-code path names a doc the target may not have), that it runs manually
-  and is documented rather than gated automatically (Open Decision 2, with a second real use case
-  as the trigger to revisit), and why the "every red is a harness defect" precedent stays scoped
+  destination, a bare inline-code path names a doc the target may not have), that the gate and the
+  task lane run it while no shipped flow does, and why the "every red is a harness defect"
+  precedent stays scoped
   to functional-checks.sh alone until citation-check.sh earns its own evidence (Open Decision 3,
   opportunistic)
 * [empty-response-honesty.md](empty-response-honesty.md) — An empty response from a third-party
