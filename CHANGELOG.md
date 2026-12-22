@@ -21,6 +21,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 - `cq git inventory` (promoção seletiva): a promoção leva o efeito líquido da spec. O revert viaja com a spec que ele desfaz, a spec revertida que voltou é promovível, e o revert que não dá para copiar por uma spec só sai em `blocked`, com o remédio (2729).
 - Promoção seletiva: os commits são copiados na ordem de develop, intercalados entre specs; o revert de um commit que a primária já tem vai também com a spec que o trouxe; `--resume` não refaz a cópia que saiu vazia e recusa (`git-promotion-state-unknown`) quando não sabe o que foi tratado; o remédio de `reverted` reconhece a cópia já revertida na primária, e a cópia que só a primária reverteu volta a contar como pendente (2732).
 - A recusa de argumento desconhecido do servidor MCP sugere o nome certo (`did you mean`) quando o verbo tem um único argumento livre; a referência traz a chamada completa de `title`, `tags`, `verification` e `discover` (2710).
+- Hotfix a partir da primária: uma branch `hotfix/<id>-…` é cortada da primária, fecha sob o gate completo, recebe `released` e volta à integração por `cq git back-merge`, que também atende o promote e o release; `cq git hotfix-checks` lista os comandos de `shared.git.hotfix.preflight` que casam o diff. O PR do hotfix abre por `cq git pr create`. Sob `promotion: selective`, o `guard-shell` nega o PR para a primária com a integração como head declarada, com outro comando antes dele ou com texto que o bash reescreve (2699).
 
 ## 9.0.0
 
