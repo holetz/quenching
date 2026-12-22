@@ -91,7 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
                                             "recipe")
     sp.add_argument("--remote", default="origin", metavar="REMOTE", help="default: origin")
     sp.add_argument("--wait", type=int, default=0, metavar="SECONDS",
-                    help="wait for the PR's checks (max 540)")
+                    help="wait for the checks (max 540)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("hotfix-checks", help="the `shared.git.hotfix.preflight` commands whose "

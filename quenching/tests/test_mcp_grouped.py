@@ -76,11 +76,15 @@ class ThePublishedList(unittest.TestCase):
         verbs = by_name["git_read"]["inputSchema"]["properties"]["verb"]["enum"]
         self.assertIn("state", verbs)
         self.assertIn("inventory", verbs)
+        self.assertIn("hotfix_checks", verbs)
+        self.assertNotIn("back_merge", verbs)
         self.assertIn("help", verbs)
         self.assertNotIn("commit", verbs)
         self.assertNotIn("promotion_branch", verbs)
         write_verbs = by_name["git_write"]["inputSchema"]["properties"]["verb"]["enum"]
         self.assertIn("promotion_branch", write_verbs)
+        external = by_name["git_external"]["inputSchema"]["properties"]["verb"]["enum"]
+        self.assertIn("back_merge", external)
         self.assertEqual(["verb"], by_name["git_read"]["inputSchema"]["required"])
 
     def test_annotations_hold_for_the_whole_tool(self):
