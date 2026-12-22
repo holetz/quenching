@@ -28,10 +28,9 @@ to merge and `branch.base` the target (falling back to `git_read(verb="base")`'s
 branch name → merge it into `git_read(verb="base")`'s answer. No checkout in the worktree list holds the base
 → **stop without merging**, naming the base and the fix (provide a checkout or add a worktree of it
 outside this command).
-Base = the integration branch (`flow: integration`) → `git_read(verb="window_show")`. `open: true` is the wait
-`git_external(verb="pr_merge")` reports as `reason: release-window`: a release under test holds the directories in
-`window.dirs`. A branch that touches one **waits**: stop, naming the release and `openedAt`. The primary
-and the branch of a spec in `window.members` pass.
+Base = the integration branch (`flow: integration`) → `git_read(verb="window_check", base=<base>, head=<branch>,
+source=<branch>)`, the same answer `git_external(verb="pr_merge")` gives. Exit 1 → stop: `release-window` is a
+**wait**, named with `window.spec` and `window.openedAt`; `release-window-unreadable` is reported with its message.
 **Done when:** the branch, the base, and the checkout that holds it are all resolved and no window holds
 the branch, or the run has stopped on one of them.
 

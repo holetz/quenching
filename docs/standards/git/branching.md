@@ -7,7 +7,7 @@ tags: [git, branching, release, workflow, main, develop]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); specs 2696, 2698, 2699, 2700 and 2701 (the staged release of epic 2702); lineage in ADR 0004
+source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); spec 2696 (selective promotion); spec 2700 (cadence as a reminder); specs 2698, 2739 (release window); spec 2699 (hotfix, back-merge); spec 2701 (the release conductor); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -146,27 +146,42 @@ PR through `cq`, which no hook sees.
 In a staged release the chosen specs are tested on the integration's own
 environment, and a merge there that touches the same artifacts overwrites what is under test. The
 **release window** makes that merge wait. It is the ref `refs/quenching/release-window` on `origin`:
-a parentless commit holding one `window.json` (`{spec, members, dirs, openedAt, openedBy}`), moved by
+a parentless commit holding one `window.json` (`{spec, members, files, openedAt, openedBy}`), moved by
 `push --force-with-lease` so the server compares and swaps, visible to every machine at once and the
 same under any spec backend. There is one window at a time and it never expires.
 
 | Verb | What it does |
 | --- | --- |
-| `cq git window open --spec <release> --specs <ids>` (`git_external(verb="window_open")`) | writes the window; `dirs` is the parent directory of every file the members' pending commits (`cq git inventory`) change, a rename's old directory included. One already open is `reason: already-open` (exit 1), a lost swap `lost`; an id the inventory does not list refuses `git-window-not-in-inventory`, the trunk flow `git-window-trunk` (exit 2) |
+| `cq git window open --spec <release> --specs <ids>` (`git_external(verb="window_open")`) | writes the window; `files` is every compared file the members' pending commits (`cq git inventory`) change, a rename's old path included. One already open is `reason: already-open` (exit 1), a lost swap `lost`; an id the inventory does not list refuses `git-window-not-in-inventory`, the trunk flow `git-window-trunk` (exit 2) |
 | `cq git window close --spec <release>` (`window_close`) | closes the window that release opened; another release's is `not-owner` (exit 1), none open is `closed: false` (exit 0) |
 | `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Discoveries` of the release spec, which puts it in the activity feed |
-| `cq git window show` (`git_read(verb="window_show")`) | the open window, and the commands the target declares ([release-flow.md](../workflows/release-flow.md) §The window commands) |
+| `cq git window show` (`git_read(verb="window_show")`) | the open window, the commands the target declares ([release-flow.md](../workflows/release-flow.md) §The window commands) and the globs in force (`notCompared`: `generated`, `ignore`) |
+| `cq git window check --base <branch> --head <ref> [--source <branch>] [--fork]` (`git_read(verb="window_check")`) | the answer `cq git pr merge` would give, for a branch policy or a CI step: exit 0 free, exit 1 held (`release-window`) or not judgeable (`release-window-unreadable`) |
 
 **The merge.** `cq git pr merge`, on GitHub and on Azure DevOps, asks for the window when the PR's base is the
 integration branch, before it reads any check and again right before it merges, since a release may
-open it during the CI wait; the second read is judged on the base, source and head of the PR as re-read. The directories of the PR come from `git diff
+open it during the CI wait; the second read is judged on the base, source and head of the PR as re-read. The files of the PR come from `git diff
 --name-only --no-renames base...head` on the head the merge pins. One in common → `reason:
 release-window` (exit 1) with the release, who opened it and since when; nothing is merged, the PR
 stays open, and every caller treats it as a **wait**. A window or a diff git cannot read is
 `release-window-unreadable` and never merges; so is a configuration file that exists and does not parse,
 and, with an integration branch declared, a PR the provider reports with no base. No configuration
-file is no window. The unit is the directory (a table usually lives in
-one folder), so an innocent PR in a shared folder waits too.
+file is no window.
+
+**The unit is the file.** Two specs that change different files of one folder do not wait for each other;
+measured on the first target, 50% of the spec pairs collided by directory and 4% by file. An artifact
+that is a whole folder is not covered as one: two files of it collide in the promotion's cherry-pick,
+not here. Neither side of the comparison counts:
+
+- the generated files, `shared.git.generated`, which a promotion regenerates;
+- the globs of `specs.release.window.ignore`: the **shared** files almost every change touches without
+  touching the same artifact, such as registries, manifests and docs. Never list the artifact under
+  test there: a PR that overwrites it would pass. `cq git window show` prints what is in force.
+
+Both lists match like the promotion's (`fnmatch` on the whole path, `*` crossing `/`, and a trailing
+`/**` covering the folder) and come from the configuration of the checkout that runs the verb, when it
+runs. A malformed `ignore` opens no window and holds every PR that an open one judges. A window opened
+before the unit changed carries `dirs` and is judged by directory, and answers `dirs`, until it closes.
 
 **Two heads pass**: the primary itself, the back-merge that ends the release; and the work branch of a
 member, because the fix of a failed test goes to the member spec by PR during the window. A fork's
@@ -180,8 +195,18 @@ the test. A forgotten window shows its age in `cq specs context` (`risks.window`
 allowlist judges it like any other commit: the exemption of the build lease
 ([security-pillar.md](../architecture/security-pillar.md) §The identity allowlist) does not cover this ref.
 
-**What it does not stop**: a merge made on the provider's own page, which is the provider's branch policy to
-hold.
+**What it does not stop by itself**: a merge the provider completes, from its own page or by
+**auto-complete**, never runs `cq git pr merge`. There the branch policy of the integration branch
+holds it, with a build that runs `cq git window check` and is required to pass:
+
+- the job needs the target's `cq`, read access to `origin` and enough history for the merge base of
+  `--base` and `--head`; a clone too shallow answers `release-window-unreadable`;
+- `--head` is a commit or a ref of that checkout (`HEAD` in a PR build). `--base` and `--source` take
+  the branch name or the full `refs/heads/…` a CI variable carries;
+- without `--source` no head is exempt, so pass it, and `--fork` when the PR comes from one;
+- the build answers for the moment it ran. A held PR does not enter by itself when the window closes:
+  someone runs the check again. A check that passed before the window opened does not hold either,
+  unless the policy expires old results.
 
 ## Hotfix and the return to the integration branch
 
@@ -246,7 +271,7 @@ habit: one question only, at the single moment where it fits.
 | The flow | `shared.git.integrationBranch`, `shared.git.releaseBranch` ([plugin-configuration.md](../workflows/plugin-configuration.md)) | `cq git base` and every caller of the chain |
 | The promotion mode | `shared.git.promotion`, `shared.git.generated`, `shared.git.regenerate` | `cq git base`, `cq git inventory`, `cq git promotion-branch`, `/quenching-git promote`, the `guard-shell` hook |
 | The hotfix preflight | `shared.git.hotfix.preflight` | `cq git hotfix-checks`, read by the conclude of a hotfix |
-| The commands around the window | `specs.release.window` | `cq git window show`, announced by `/quenching-git release` |
+| The commands around the window, and the files it ignores | `specs.release.window` | `cq git window show`, announced by `/quenching-git release`; `ignore` by `window open`, `window check` and `cq git pr merge` |
 | The CI exigence per base | `shared.ci.enforce`, `shared.ci.integrationEnforce` | `cq git pr merge`, which reads the PR's base from the provider |
 | The policy in prose | this document | `/quenching-specs execute` and `/quenching-specs conclude`, as read-if-present |
 | The version bump | [versioning-release.md](../ci-cd/versioning-release.md) | the release verb |

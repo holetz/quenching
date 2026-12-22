@@ -15,6 +15,10 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- `guard-shell` e o guard do OpenCode leem mais formas de levar um PR à primária no fluxo de integração: `gh pr new`,
+  opções curtas agrupadas (`-dB main`), a opção antes do subcomando (`gh pr -B main create`) e
+  `az repos pr create --target`; `gh pr edit --base <primária>` é negado de qualquer branch. Sob `promotion: selective`, o
+  PR sem head declarada a partir da integração ou de um checkout destacado também é negado (2718).
 - `cq knowledge validate` deixa de acusar `glossary-snippet-stale` num checkout CRLF e no snippet do esqueleto que o alvo nunca gerou, e reporta `unreadable` em vez de cair quando o glossário ou o snippet não é UTF-8 (2741).
 - `cq deploy`: no repositório-fonte, o espelho órfão de uma fonte renomeada ou removida, ainda não commitado e intocado, é apagado em vez de recusado como edição; um espelho trocado por symlink passa a ser mantido no caminho de remoção, em qualquer alvo (2713).
 - `cq knowledge validate` reporta `glossary-snippet-stale` quando o snippet de abreviações ficou atrás do glossário, com o comando que o regenera; um bundle sem snippet segue passando (2714).
@@ -24,6 +28,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 - A recusa de argumento desconhecido do servidor MCP sugere o nome certo (`did you mean`) quando o verbo tem um único argumento livre; a referência traz a chamada completa de `title`, `tags`, `verification` e `discover` (2710).
 - Hotfix a partir da primária: uma branch `hotfix/<id>-…` é cortada da primária, fecha sob o gate completo, recebe `released` e volta à integração por `cq git back-merge`, que também atende o promote e o release; `cq git hotfix-checks` lista os comandos de `shared.git.hotfix.preflight` que casam o diff. O PR do hotfix abre por `cq git pr create`. Sob `promotion: selective`, o `guard-shell` nega o PR para a primária com a integração como head declarada, com outro comando antes dele ou com texto que o bash reescreve (2699).
 - `/quenching-git release` conduz o release inteiro por estágios que a configuração liga: selecionar, testar (com trava de custo e janela), promover, publicar e voltar. `cq git release status` diz quais estão ligados, quais estão feitos e qual é o próximo, e qualquer sessão retoma dali. Várias specs vão numa spec de release; o merge na primária pede declaração própria. Chaves novas: `specs.release.executorRoot`, `run`, `publish` e `workItemType` (2701).
+- Janela do release por arquivo: um merge na integração só espera quando muda um arquivo que o release também muda. Os gerados (`shared.git.generated`) e os globs de `specs.release.window.ignore` ficam fora da comparação, e uma janela já aberta por diretório continua valendo até fechar. `cq git window check` dá a mesma resposta a uma política de branch ou a um passo de CI, para o provedor que completa o merge sozinho (2739).
 
 ## 9.0.0
 

@@ -189,7 +189,7 @@ class TheVerb(Fixture):
         not asked where no integration branch is declared."""
         from quenching.git import window
         self.assertNotIn("window", self.call()[1]["risks"])
-        opened = {"spec": "90", "members": ["11", "12"], "dirs": ["tables/a"],
+        opened = {"spec": "90", "members": ["11", "12"], "files": ["tables/a.sql"],
                   "openedAt": "2026-11-26T10:00:00Z", "openedBy": "abc:-"}
         at = window.claims._parse("2026-11-29T12:00:00Z")
         with mock.patch.object(window, "declared_flow", return_value=("develop", "main")), \

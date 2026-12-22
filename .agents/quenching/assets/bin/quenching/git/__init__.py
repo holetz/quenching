@@ -190,8 +190,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire: the lock's session (default $OPENCODE_SESSION_ID or "
                          "$CLAUDE_CODE_SESSION_ID; MCP: pass it)")
     sp.add_argument("--no-setup", action="store_true",
-                    help="acquire/adopt/add: do not run the declared `worktreeSetup` (by default "
-                         "it runs once, after the link)")
+                    help="acquire/adopt/add: skip the declared `worktreeSetup` (default: it runs "
+                         "once, after the link)")
     sp.add_argument("--discard-ignored", action="store_true",
                     help="retire: remove the worktree despite ignored files that are not "
                          "symlinks")
@@ -209,7 +209,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--subject", required=True, metavar="SUBJECT",
                     help="the commit subject, resolved by the caller")
     sp.add_argument("--body-file", metavar="PATH",
-                    help="a file whose text becomes the commit body, after a blank line "
+                    help="a file holding the commit body, put after a blank line "
                          "(provenance, co-authors); the subject check stays")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
@@ -294,7 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp = pr.add_parser("checks", help="read-only: a PR's checks as green|red|skipped|pending|none"
                                       "|error, their names and, for none, why")
     pp.add_argument("--url", metavar="URL",
-                    help="the PR's URL, a GitHub pull URL or the Azure web URL `pr create` prints")
+                    help="a GitHub pull URL or the Azure web URL `pr create` prints")
     pp.add_argument("--number", type=int, metavar="N",
                     help="the PR's id on the configured provider, instead of the URL")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
@@ -310,7 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
                                        "`shared.ci.enforce` relaxes it (then the local gate proves)")
     pp.add_argument("--url", required=True, metavar="URL", help="the PR's URL")
     pp.add_argument("--wait", type=int, default=0, metavar="SECONDS",
-                    help="re-read pending checks every 20s for up to this long (max 540); "
+                    help="re-read pending checks every 20s up to this long (max 540); "
                          "progress goes to stderr — keep it under the caller's Bash timeout")
     pp.add_argument("--spec", metavar="ID",
                     help="stamp this spec's `merge` record once the PR is merged")
@@ -318,8 +318,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="deprecated, no effect: declare `shared.ci.enforce` in the project "
                          "layer (required | when-present | off)")
     pp.add_argument("--gate-exit", type=int, metavar="N",
-                    help="deprecated, no effect: a relaxed `shared.ci.enforce` reads the record "
-                         "verify_repo.sh wrote for the PR's head "
+                    help="deprecated, no effect: a relaxed `shared.ci.enforce` reads the gate "
+                         "record of the PR's head "
                          "(.quenching/gate/record.json), never a declared exit")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
 
@@ -339,6 +339,13 @@ def build_parser() -> argparse.ArgumentParser:
     wp.add_argument("--reason", metavar="TEXT", help="why it is abandoned")
     wp.add_argument("--json", action="store_true", help="machine-readable output")
     wp = window.add_parser("show", help="the open window and the commands the target declares")
+    wp.add_argument("--json", action="store_true", help="machine-readable output")
+    wp = window.add_parser("check", help="would the open window hold this PR? for a CI step or a "
+                                         "branch policy: exit 0 free, 1 held or not judgeable")
+    wp.add_argument("--base", required=True, metavar="BRANCH", help="the PR's target")
+    wp.add_argument("--head", required=True, metavar="REF", help="the PR's commit")
+    wp.add_argument("--source", default="", metavar="BRANCH", help="the PR's branch")
+    wp.add_argument("--fork", action="store_true", help="the PR is a fork's")
     wp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("refresh", help="fast-forward the local base branch to <remote>/<base> — "

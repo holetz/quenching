@@ -24,9 +24,10 @@ which are on, which are done and what comes next, so any session resumes one fro
 The target's own version artifacts (a `package.json`, a `pyproject.toml`) move by its standards;
 this flow versions the changelog and the tag only.
 
-**`Bash` and `Write`.** Step 3 writes the executor of the tests, and steps 3 and 6 run the commands
-the target declares (`specs.release.run`, `specs.release.window`), which no pattern can enumerate.
-No other step uses either beyond the calls it shows.
+**`Bash`, `Write` and `Edit`.** Steps 3 and 6 run the commands the target declares
+(`specs.release.run`, `specs.release.window`), which no pattern can enumerate; step 3 writes the
+executor of the tests; step 5 edits `CHANGELOG.md` when the human corrects the entry. No other step
+uses them beyond the calls it shows.
 
 ## Workflow
 

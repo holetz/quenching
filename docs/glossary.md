@@ -357,7 +357,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   `cq git release status` reads which are done from what each one leaves.
 - [**Release window**](standards/git/branching.md) — the ref `refs/quenching/release-window`, open
   while a release is under test: `cq git pr merge` answers `release-window`, a wait, for a PR into the
-  integration branch that touches a directory the release touches. Only `cq git window close` ends it.
+  integration branch that touches a file the release touches. Only `cq git window close` ends it.
 - [**Remedy**](standards/quality/finding-remedy-applicability.md) — the `remedy` field every
   verifier finding carries, and the contract it takes on: naming an action the surface that emitted
   the finding actually offers. A remedy that describes the desired state, or an action the same CLI

@@ -23,7 +23,7 @@ Declined → nothing is written.
 
 **c. Write, tag, push and publish.**
 ```text
-git_write(verb="release_draft", release_version="<X.Y.Z>", write=true)   # a corrected body: edit CHANGELOG.md instead
+git_write(verb="release_draft", release_version="<X.Y.Z>", write=true)   # a corrected body: `Edit` CHANGELOG.md instead
 git_write(verb="release_tag", release_version="<X.Y.Z>")
 ```
 ```bash
