@@ -319,7 +319,8 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("spec")
     sp.add_argument("--to", choices=list(PHASES), help="force the destination phase")
     sp.add_argument("--outcome", choices=list(OUTCOMES),
-                    help="archive hop only (default: done)")
+                    help="the archive hop (default: done), or alone on an archived "
+                         "spec that has none")
     sp.add_argument("--force", action="store_true",
                     help="archive as done despite open tasks, or despite a merge record or "
                          "a merged PR the git does not back")
