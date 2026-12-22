@@ -171,15 +171,16 @@ tag, and re-run this same command once the cause is fixed.
 
 ### 5. Back-merge, self-check and report
 Under the integration flow the bump lives only on the primary, and the next promote would conflict
-on the version artifacts without it: run [promote.md](/quenching/skills/quenching-git/references/promote.md)
-step 4 (the back-merge PR `<releaseBranch>` → `<base>`, merged under `integrationEnforce`), then
-prove it after a fresh fetch:
+on the version artifacts without it. The verb `git_external(verb="back_merge")` serves, run here from
+the local source like every other call:
 ```bash
-git -C <primary checkout from step 1> fetch origin <base> <releaseBranch>
-git -C <primary checkout from step 1> merge-base --is-ancestor origin/<releaseBranch> origin/<base>
+( cd <primary checkout from step 1> && python3 quenching/assets/bin/cq git back-merge --wait <seconds> --json )
 ```
-Exit 0 is the only pass; anything else is reported as **back-merge pending** with the PR's URL —
-the release itself stands, and the next run of `/quenching-git promote` repeats step 4.
+It opens the PR `<releaseBranch>` → `<base>`, merges it under `integrationEnforce` and proves the
+ancestry after a fresh fetch. Exit 0 (`action: none` or `merged`) is the only pass; anything else is
+reported as **back-merge pending** with the payload's `url` and `reason` (on `back-merge-conflict`,
+the `files` and the `recipe`). The release itself stands, and running the same command again retries
+it.
 ```bash
 git -C <primary checkout from step 1> merge-base --is-ancestor <version>^{commit} <primary-branch>
 git -C <primary checkout from step 1> log -1 --format=%s <primary-branch>

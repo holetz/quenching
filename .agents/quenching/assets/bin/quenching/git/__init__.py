@@ -18,11 +18,13 @@ from quenching.common.config import GitFlowRefusal
 from quenching.common.output import REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option
 from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
+from quenching.git.backmerge import cmd_back_merge
 from quenching.git.base import cmd_base
 from quenching.git.commit import cmd_commit
 from quenching.git.conventions import cmd_conventions
 from quenching.git.history import cmd_history
 from quenching.git.hooks import cmd_hooks
+from quenching.git.hotfix import cmd_hotfix_checks
 from quenching.git.identity import cmd_identity
 from quenching.git.inventory import cmd_inventory
 from quenching.git.preflight import cmd_preflight
@@ -46,11 +48,12 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
             "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
             "release": cmd_release, "inventory": cmd_inventory,
-            "promotion-branch": cmd_promotion_branch, "window": cmd_window}
+            "promotion-branch": cmd_promotion_branch, "window": cmd_window,
+            "hotfix-checks": cmd_hotfix_checks, "back-merge": cmd_back_merge}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
-              "identity", "inventory")
+              "identity", "inventory", "hotfix-checks")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -81,6 +84,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="default: origin")
     sp.add_argument("--resume", action="store_true",
                     help="continue the branch")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("back-merge", help="bring the primary back into the integration branch by "
+                                            "PR: nothing to do when it already holds it; a "
+                                            "conflict leaves the PR open with the files and the "
+                                            "recipe")
+    sp.add_argument("--remote", default="origin", metavar="REMOTE", help="default: origin")
+    sp.add_argument("--wait", type=int, default=0, metavar="SECONDS",
+                    help="wait for the checks (max 540)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("hotfix-checks", help="the `shared.git.hotfix.preflight` commands whose "
+                                               "globs match this checkout's diff against the "
+                                               "primary, listed and never run")
+    sp.add_argument("--base", metavar="REF", help="default: origin/<releaseBranch>")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("specs", help="read, add or remove native spec IDs in a branch's own "

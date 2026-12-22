@@ -220,6 +220,13 @@ _k("shared.git.regenerate", "string", None, "git", "project", "cq git promotion-
     "at the repository root, with a timeout, by a selective promotion. Unset: nothing runs."),
    ("Comando de regeneração", "O comando que reescreve shared.git.generated, rodado sem shell na "
     "raiz do repositório, com timeout, pela promoção seletiva. Ausente: nada roda."))
+_k("shared.git.hotfix", "object", None, "git", "project", "cq git hotfix-checks",
+   ("Hotfix preflight", "Object with `preflight`, a list of `{paths, run}`: when a hotfix touches "
+    "a `paths` glob, its `run` command is announced to the agent before the PR to the primary; "
+    "`cq` never executes it. Unset: nothing is announced."),
+   ("Preflight do hotfix", "Objeto com `preflight`, uma lista de `{paths, run}`: quando um hotfix "
+    "toca um glob de `paths`, o comando `run` é anunciado ao agente antes do PR para a primária; o "
+    "`cq` nunca o executa. Ausente: nada é anunciado."))
 _k("shared.git.branchPattern", "string", None, "git", "project", "the guard-shell hook",
    ("Branch name pattern", "Regex a new branch name must match; the guard-shell hook warns on a "
     "branch created outside it. Unset: nothing is judged."),

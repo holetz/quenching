@@ -78,8 +78,13 @@ specs_write(verb="record", spec=<id>, name="released", fields={"date": "<its dat
 that refused.
 
 ### 5. Back-merge and report
-Under the integration flow, run `/quenching-git promote` step 4: the release commit lives only on the
-primary. Report the version, the tag, the release's `kind` (`release` or `tag`) and `url`, the
+Under the integration flow the release commit lives only on the primary: bring it back, under step 3's
+confirmation.
+```text
+git_external(verb="back_merge", remote="<remote>", wait=<seconds>)
+```
+Exit 1 is reported as **back-merge pending** with the PR's `url`, the `reason` and, on
+`back-merge-conflict`, the `files` and the `recipe`; the release stands. Report the version, the tag, the release's `kind` (`release` or `tag`) and `url`, the
 specs stamped, and the back-merge's PR.
 **Done when:** every fact steps 2–4 produced is named.
 

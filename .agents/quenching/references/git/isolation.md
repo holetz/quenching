@@ -29,6 +29,12 @@ session is standing on the repository's base branch:
 receives the promote, and `record branch` refuses it as `work`
 (`sp-record-branch-release`).
 
+**A `hotfix/<id>-…` branch has the primary as its base** under that flow: it is cut from
+`<remote>/<releaseBranch>`, and `branch.base` records the primary whether the branch is cut or
+adopted. The record then carries the base through the gate, the PR, the merge and the reconcile. A
+`hotfix/` branch that holds commits only the integration branch has was cut from the wrong base and
+is refused, never adopted: cut it again from the primary.
+
 **The build runs in a worktree, the default.** On the base the answer is fixed: a worktree cut from
 the remote base, with no question in front of it. Anywhere but the base, the human already answered
 at checkout.
