@@ -410,7 +410,11 @@ class Command(unittest.TestCase):
         lent._LENT["portal.store"] = "quenching.specs.store_loan"
         self.addCleanup(lent._LENT.pop, "portal.store", None)
         opened = []
-        with mock.patch.object(store_loan, "open_store", return_value=(MemoryBackend(), {})), \
+        backend = MemoryBackend()
+        # The real one turns on process-wide state (deferred lookups, kept claims, a refresh thread)
+        # that only a process ending with the server may hold.
+        with mock.patch.object(store_loan, "open_store", return_value=(backend, {})), \
+                mock.patch.object(store_loan, "serve_in_background") as background, \
                 mock.patch("webbrowser.open", side_effect=opened.append), \
                 mock.patch("http.server.ThreadingHTTPServer.serve_forever",
                            side_effect=KeyboardInterrupt):
@@ -419,6 +423,7 @@ class Command(unittest.TestCase):
         self.assertEqual(opened, [body["url"]])
         self.assertIn("?nonce=", body["url"])
         self.assertTrue(body["writable"])
+        background.assert_called_once_with(mock.ANY, backend)
 
 
 class Socket(unittest.TestCase):

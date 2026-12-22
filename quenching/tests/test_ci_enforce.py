@@ -11,6 +11,7 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -44,6 +45,7 @@ class Repo(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.repo = pathlib.Path(tmp.name, "repo")
         (self.repo / ".agents").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)  # outside one, no merge (2762)
         self.user = pathlib.Path(tmp.name, "user.json")
         patch = mock.patch.dict(os.environ, {USER_CONFIG_ENV: str(self.user)})
         patch.start()
