@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-21
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613 and 2691; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613 and 2691–2692; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -119,10 +119,33 @@ and `no-store`.
 module `js/shell.js`: side navigation grouped by section with each panel's state and waiting count,
 the top bar (project, freshness, Atualizar, Ir para… `Ctrl K`, theme), the palette (`Ctrl+K` or `/`,
 arrows and Enter, focus trapped), hash routes `#/<panel>/<view>`, light and dark themes persisted in
-`localStorage` (`portal-theme`), and each panel's screen imported from its `screen` URL. Screens import
-only `/static/js/kit.js`, which re-exports Preact and htm and carries the API client, `useResource`
-and the states library. Data is rendered as text by Preact; no module of the shell uses `innerHTML`,
+`localStorage` (`portal-theme`), and each panel's screen imported from its `screen` URL. A screen
+imports `/static/js/kit.js`, which re-exports Preact and htm and carries the API client, `useResource`
+and the states library, and nothing else but the modules of its own folder, by absolute path
+(`/static/screens/<id>/…`). Data is rendered as text by Preact; no module of the shell uses `innerHTML`,
 `outerHTML`, `insertAdjacentHTML`, `dangerouslySetInnerHTML`, `eval` or `new Function`.
+
+**Tarefas.** The panel `tarefas` (`portal/panels/tarefas.py`, section `work`, spec 2692, ported from
+bricksmith's `panels/tasks.py`) reads and writes through `store_loan.verb(root, argv, stdin)`, which
+runs `cq specs <verb> --json` in this process under one lock on the process's stdio, as the MCP server
+does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
+404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
+`cq specs list --full` in the order of `cq specs rank`, as stage columns, filtered by `epic`, `tag` and
+`q`; a spec with a blocked task stands in the `blocked` column; `version` hashes the `(id, rank)`
+pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
+`decision:` lines, records, branch and PR), `epics`, `epic?id=` (the `composition` of `cq specs status`:
+waves, members, `after` edges, progress, critical path) and `decide` (ready specs without `approved`,
+and blocked ones). Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
+`rank` (`prioritize`; `spec`, one of `before`/`after`, and the board `version`, a stale one being
+`409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only where the level
+changes), `capture` (`capture`; `new` then `section Problem --write`), `note` (`capture`;
+`discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
+holds, then `record <id> approved` with `by: human`). A spec id must be digits or `owner/repo#digits`
+before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
+Board, Épicos (an SVG graph of the waves, the critical path drawn thicker) and Decidir, plus one spec;
+its markdown renderer builds nodes and keeps only http(s), `#` and relative links. The palette searches
+panels only, so there is no search read: the board's `q` filter finds a spec, and the activity feed
+stays `cq specs activity`.
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
