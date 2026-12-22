@@ -119,7 +119,7 @@ def _called(parser: argparse.ArgumentParser, namespace) -> argparse.ArgumentPars
 
 
 # The names tried that no tool carries.
-_NOT_TOOL_NAMES = {("specs", "read"): "specs show", ("specs", "check"): "specs task --check",
+_NOT_TOOL_NAMES = {("specs", "check"): "specs task --check",
                    ("git", "branch"): "git worktree acquire"}
 
 
