@@ -35,8 +35,9 @@ import shlex
 import subprocess
 
 from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
-from quenching.common.output import OK, REFUSAL, emit, emit_err
-from quenching.git.inventory import TRAILER_RE, InventoryRefusal, build_inventory, copied_from
+from quenching.common.output import OK, REFUSAL, emit, emit_err, refuse
+from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, copied_from,
+                                     reverted_text)
 
 REGENERATE_TIMEOUT_S = 900
 DIFF_LIMIT = 20000
@@ -370,9 +371,7 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     wanted = [str(s).strip().lstrip("#") for s in specs if str(s).strip()]
     unknown = [s for s in wanted if s not in listed]
     if unknown or not wanted:
-        held = [f"spec {row['spec']} was reverted by "
-                + ", ".join(f"{r['sha'][:9]} on {r['on']}" for r in row["reverts"]) + f": {row['remedy']}"
-                for row in inventory["reverted"] if row["spec"] in unknown]
+        held = [reverted_text(row) for row in inventory["reverted"] if row["spec"] in unknown]
         raise _stop("git-promotion-unknown-spec",
                     "every --specs id must be listed by `cq git inventory`",
                     unknown=unknown, listed=list(listed), **({"remedy": "; ".join(held)} if held else {}))
@@ -424,7 +423,9 @@ def cmd_promotion_branch(args) -> int:
     try:
         flow = branch_flow(top, cfg, remote=args.remote)
         payload = promote(top, cfg, flow, specs, args.name, args.remote, args.resume)
-    except (GitFlowRefusal, InventoryRefusal, PromotionStop) as exc:
+    except PromotionStop as exc:
+        return refuse({k: v for k, v in exc.err.items() if k != "exit"}, args.json, [])   # with the remedy
+    except (GitFlowRefusal, InventoryRefusal) as exc:
         return emit_err(args.json, exc.err)
     lines = [f"branch: {payload['branch']} (from {payload['base']})"]
     lines += [f"applied {a['source'][:7]} -> {a['sha'][:7]} spec {a['spec']}"

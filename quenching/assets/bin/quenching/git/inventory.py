@@ -302,7 +302,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
         row["paths"] = sorted({p for c in pending for p in c["paths"]})
         waiting.append((row, pending))
         if spec in why:
-            row["reverts"] = [{k: r[k] for k in ("sha", "subject", "on", "undoes")} for r in why[spec]]
+            row["reverts"] = [{**{k: r[k] for k in ("sha", "subject", "on", "undoes")},
+                               "undoesSpec": spec in r["undone"]} for r in why[spec]]
             row["remedy"] = _REVERTED_REMEDY
             payload["reverted"].append(row)
         else:
@@ -317,6 +318,16 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     return payload
 
 
+def reverted_text(row: dict) -> str:
+    """Why a row of `reverted` is refused and how to promote it, with the shas its copy must name."""
+    said = [f"{verb} " + ", ".join(f"{r['sha'][:9]} on {r['on']}" for r in row["reverts"]
+                                   if r["undoesSpec"] is undone)
+            for undone, verb in ((True, "was reverted by"), (False, "brought the revert"))
+            if any(r["undoesSpec"] is undone for r in row["reverts"])]
+    return (f"spec {row['spec']} {' and '.join(said)}: {row['remedy']}; `commits` of spec {row['spec']}: "
+            + " ".join(c["sha"] for c in row["commits"]))
+
+
 def _human(payload: dict) -> str:
     lines = [f"promotion: {payload['promotion']}", f"range: {payload['range'] or '-'}"]
     for row in payload["specs"]:
@@ -324,8 +335,7 @@ def _human(payload: dict) -> str:
         lines.append(f"spec {row['spec']}  entered {row['entered'][:10]}  age {row['ageDays']}d  "
                      f"commits {len(row['commits'])}  depends-on? {deps}")
     for row in payload["reverted"]:
-        by = ", ".join(f"{r['sha'][:7]} on {r['on']}" for r in row["reverts"])
-        lines.append(f"reverted: spec {row['spec']} ({by}): {row['remedy']}")
+        lines.append(f"reverted: {reverted_text(row)}")
     for row in payload["unowned"]:
         lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})")
     if not payload["specs"] and not payload["unowned"] and not payload["reverted"]:

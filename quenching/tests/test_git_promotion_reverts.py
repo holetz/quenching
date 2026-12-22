@@ -10,7 +10,7 @@ import sys
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from quenching.git.inventory import copied_from
+from quenching.git import inventory
 from test_git_inventory import CQ, SELECTIVE, Flow, git, ids
 
 
@@ -119,7 +119,8 @@ class Reverts(History):
                                 "--name", "promo/no")
             self.assertEqual((code, err["code"], err["unknown"]),
                              (2, "git-promotion-unknown-spec", [spec]))
-            for text in (f"spec {spec} was reverted by", "by hand", *(s[:9] for s in shas)):
+            row = next(r for r in out["reverted"] if r["spec"] == spec)
+            for text in (f"spec {spec} ", "by hand", *(s[:9] for s in shas), *(c["sha"] for c in row["commits"])):
                 self.assertIn(text, err["remedy"])
         self.assertEqual(git(self.repo, "branch", "--list", "promo/no"), "")
         return out
@@ -253,7 +254,7 @@ class Reverts(History):
         self.flow.hotfix({"a.txt": "a\n", "b.txt": "b\n"}, "both\n\n" + "\n".join(said))
         self.assertEqual(ids(self.inventory()), [])
         body = "\n".join([*said, f"(cherry picked from commit {'0123456789' * 4})"])
-        self.assertEqual(copied_from(self.repo, body), {"0123456789" * 4})
+        self.assertEqual(inventory.copied_from(self.repo, body), {"0123456789" * 4})
 
     # --- on the integration ---------------------------------------------------------------------
     def test_a_reverted_merge_is_refused(self):
@@ -316,7 +317,17 @@ class Reverts(History):
     def test_a_revert_brought_by_another_spec_refuses_both(self):
         bad = self.bad_and_ok()
         (undo, _), _ = self.land("plan/30-z", self.undo(bad), self.put({"z.txt": "z\n"}))
-        self.assertRefused({"21": [undo], "30": [undo]})
+        out = self.assertRefused({"21": [undo], "30": [undo]})
+        self.assertEqual({r["spec"]: r["reverts"][0]["undoesSpec"] for r in out["reverted"]},
+                         {"21": True, "30": False})
+        texts = [subprocess.run([sys.executable, CQ, "git", *argv], cwd=self.repo, capture_output=True,
+                                text=True, encoding="utf-8") for argv in (
+            ("inventory",), ("promotion-branch", "--specs", "21,30", "--name", "promo/no"))]
+        for text in (texts[0].stdout, texts[1].stderr):   # what a person reads without --json
+            self.assertIn(f"spec 21 was reverted by {undo[:9]}", text)
+            self.assertIn(f"spec 30 brought the revert {undo[:9]}", text)
+            for row in out["reverted"]:
+                self.assertIn(" ".join(c["sha"] for c in row["commits"]), text)
         self.by_hand({"ok.txt": "ok\n", "z.txt": "z\n"})
 
     def test_one_commit_reverting_two_specs_refuses_both(self):
