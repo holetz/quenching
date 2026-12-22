@@ -55,6 +55,14 @@ class Read(Case):
         self.assertEqual((row["summary"]["state"], row["reads"], row["writes"]), ("ok", ["schema"], ["set"]))
         self.assertRegex(row["summary"]["text"], r"^\d+ chaves$")
 
+    def test_the_brand_in_force_shows_its_value_and_its_layer(self):
+        self.assertEqual(self.set(key="shared.portal.brand.accent", value="#9c5a00", confirm=True)[0], 200)
+        values = self.get("/api/panels/configuracao/schema?key=shared.portal")[1]["values"]
+        self.assertEqual((values["shared.portal.brand.accent"]["value"], values["shared.portal.brand.accent"]["source"]),
+                         ("#9c5a00", "repository"))
+        self.assertIsNone(values["shared.portal.brand.logo"]["value"])
+        self.assertEqual(self.set(key="shared.portal.brand.accent", value="red")[0], 400)
+
     def test_the_read_is_the_function_the_terminal_prints(self):
         want, _ = schema_payload(self.tmp, None, None, values=True)
         status, body = self.get("/api/panels/configuracao/schema")
