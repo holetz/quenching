@@ -16,6 +16,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 ## Unreleased
 
 - Tipo da spec: `cq specs type <id>` lê e altera o tipo depois de criada, `list` e `rank` filtram por `--type`, o board do portal mostra e filtra o tipo, uma entrada de `workItemTypes` pode declarar `name` e `classOfService` (a classe padrão da spec daquele tipo), `new` sem `--type` grava o `default` do catálogo e `epic` deixa de ser aceito em spec nova (2757).
+- Convenção semântica de branch: `shared.git.branchNaming: semantic` (padrão `plan`, nada muda sem a chave) faz `cq git conventions` responder branch `<tipo>/<id>-<handle>`, commit e título de PR `<tipo>(<escopo>): …` e merge `<branch>: merge (<estratégia>)`, e nomear em `namingRefusedBy` o padrão de hook que os recusaria. O inventário e o rascunho do changelog leem a spec de um merge pela mesma função, com o tipo que a branch tiver, e o `commit-msg` recusa numa branch tipada o prefixo da branch de outra spec (2708).
 
 ## 10.0.0
 
