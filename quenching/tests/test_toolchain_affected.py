@@ -8,6 +8,7 @@ must never be confused for each other.
 
 from __future__ import annotations
 
+import ast
 import atexit
 import json
 import pathlib
@@ -86,6 +87,22 @@ class Selection(unittest.TestCase):
         got = self.selected("mystery/thing.txt")
         self.assertTrue(got.complete)
         self.assertIn("no rule covers", got.reasons[0])
+
+    def test_a_changelog_only_diff_selects_every_test_that_reads_the_real_file(self):
+        def reads_the_real_changelog(test: pathlib.Path) -> bool:
+            for node in ast.walk(ast.parse(test.read_text(encoding="utf-8"))):
+                if (isinstance(node, ast.BinOp) and isinstance(node.right, ast.Constant)
+                        and node.right.value == "CHANGELOG.md"
+                        and ast.unparse(node.left) in ("ROOT", "REPO_ROOT", "REPO", "REPOSITORY")):
+                    return True
+            return False
+
+        readers = {f"{TESTS}/{test.name}" for test in (REPO_ROOT / TESTS).glob("test_*.py")
+                   if reads_the_real_changelog(test)}
+        got = self.selected("CHANGELOG.md")
+        self.assertFalse(got.complete)
+        self.assertTrue(readers)
+        self.assertLessEqual(readers, set(got.tests))
 
     def test_the_harness_config_files_the_deploy_writes_select_the_deploy_tests(self):
         for path in ("opencode.json", ".mcp.json", ".claude/settings.json"):
