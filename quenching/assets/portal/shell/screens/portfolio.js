@@ -59,6 +59,7 @@ function PortfolioView({ tick }) {
   const res = useResource(query("portfolio", {}), tick);
   return html`<section data-test="portfolio-view"><${Source} />
     <${ResourceView} resource=${res} isEmpty=${(d) => !d.rows.length} empty="Nenhum épico corresponde.">${(d) => html`
+      ${d.checking ? html`<p class="notice" role="status" data-test="checking">Consultando ${d.checking} PRs no provedor: os membros sem resposta aparecem como não verificados e o número em risco ainda pode cair.</p>` : null}
       <ul class="pf-rows">${d.rows.map((row) => html`<${EpicRow} row=${row} />`)}</ul>
       <${Command} cli=${d.cli} />`}<//></section>`;
 }
