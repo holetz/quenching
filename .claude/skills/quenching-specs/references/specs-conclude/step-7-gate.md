@@ -17,7 +17,7 @@ itself; for `abandoned` there is no handoff to make.
 After step 5 no authored content is committed: step 6 writes only the spec store, and this step's own writes are the base merge, a `[fix-preexistente]` commit and the PR.
 
 **First the gate: re-run whatever the repo's `## Validation` names — on the WORK BRANCH, before
-merging.** Run it from the checkout that carries the work. **One full gate per spec:** under `autonomous` the branch takes the base (the merge below) before this run, so the gate runs once over the merged tree, and again only after a `[fix-preexistente]` commit. Execute does not run the full gate, so this is the spec's only full run; the reviewer and the verifier read its `GATE_EXIT` and the CI run.
+merging.** Run it from the checkout that carries the work. **One closing gate per spec:** under `autonomous` the branch takes the base (the merge below) before this run, so the gate runs once over the merged tree, and again only after a `[fix-preexistente]` commit. Execute does not run it, so this is the only run; the reviewer and the verifier read its `GATE_EXIT` and the CI run.
 
 **A failing check stops the handoff.** Report which check failed and what it printed, leave the branch unmerged, and let the human fix it on the branch; then this command is re-run.
 
@@ -97,7 +97,7 @@ other than `false` stops too: the PR would take the integration branch's commits
 **An inconclusive result is not a green one.** A check that cannot tell "failed" from "could not be measured" has returned no verdict: say which it was and ask (`autonomous`: `needs-human`). Where the repo keeps `/docs/standards/quality/surface-verification.md`, its §The five
 preconditions a check must satisfy is where that distinction is defined for the command surface.
 
-**Run the scope the diff justifies.** A check with a `--only`-style selector gets the subset this branch can break, because a harness that spawns agent sessions bills for each. Follow the scope `## Validation` names; when it names none, run what it says and report the cost as a finding worth a selector.
+**Run the scope the diff justifies.** A check with a `--only`-style selector gets the subset this branch can break, because a harness that spawns agent sessions bills for each. Follow the scope the target's harness declares for closing a spec, else `## Validation`'s; when neither names one, run what it says and report the cost as a finding worth a selector.
 
 The gate passed — the branch is reviewed, distilled, its `## Outcome` written, and proven. For a `done` outcome,
 read the complexity from the status payload in hand. **Under `autonomous` the run opens the PR itself, whatever the complexity**: the same verb the `low` path chains, with `autonomous` as the human's pre-answer to its confirmation.
