@@ -107,6 +107,14 @@ def _tags(row: Mapping[str, Any]) -> list[str]:
     return [str(t).strip() for t in tags or () if str(t).strip()]
 
 
+def _claimed(claim: object) -> str | None:
+    """Who holds the spec's live reservation (`claims.reading`): the lease's label or holder. An
+    expired or terminal lease is still read, with `live` false, and marks nothing."""
+    if not isinstance(claim, Mapping) or not claim.get("live"):
+        return None
+    return str(claim.get("label") or claim.get("holder") or "") or None
+
+
 def _level(priority: object) -> str:
     return str(priority.get("level") or "") if isinstance(priority, dict) else ""
 
@@ -256,7 +264,7 @@ class Tarefas(Panel):
             "id": spec["id"], "title": spec["title"], "stage": spec["stage"] or "unknown", "rank": spec["rank"],
             "complexity": _complexity(spec), "epic": None if spec.get("epic") is None else str(spec["epic"]),
             "assignee": _person(spec), "tags": _tags(spec),
-            "claimed": None if spec.get("claim") is None else str(spec["claim"]),
+            "claimed": _claimed(spec.get("claim")),
             "blocked": spec["stage"] == "blocked" or bool(after), "waiting_on": after,
             "approved": "spec:approved" in spec["records"], "malformed": spec.get("malformed") or [],
         }

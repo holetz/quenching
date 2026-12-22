@@ -31,6 +31,8 @@ SKEW = datetime.timedelta(minutes=2)
 # How long a snapshot is reused: one command reads several times in milliseconds, while a
 # long-lived process (the MCP server) must not freeze the leases and their `at` for its lifetime.
 SNAPSHOT_TTL = 5.0
+# What a listing that only marks reservations accepts: the portal polls `list --full` every 30 s.
+LIST_TTL = 120.0
 # The lease travels to the remote: its commit never carries the user's identity. The allowlist
 # exempts this one address on the claims namespace (`common/identity.py`).
 IDENTITY = {"GIT_AUTHOR_NAME": "quenching", "GIT_AUTHOR_EMAIL": LEASE_EMAIL,
@@ -241,8 +243,9 @@ def existing_machine(root: str) -> str:
     return out.strip() if code == 0 else ""
 
 
-def snapshot(root: str, remote: str = "origin") -> dict:
-    """Every lease, read once per `SNAPSHOT_TTL`: `{available, scope, me, at, leases}`.
+def snapshot(root: str, remote: str = "origin", max_age: float = SNAPSHOT_TTL) -> dict:
+    """Every lease, read once per `max_age` seconds: `{available, scope, me, at, leases}`. Past
+    `SNAPSHOT_TTL` a cached read carries the present `at`, so its leases still expire on time.
 
     One fetch (`--prune`) mirrors `refs/quenching/claims/*` into `refs/quenching/remote-claims/*`
     and the rest is local. A repository that git cannot read answers `available: False` with no
@@ -253,8 +256,12 @@ def snapshot(root: str, remote: str = "origin") -> dict:
     (`cq git stale`) asks this list instead."""
     key = (os.path.abspath(root), remote)
     taken = _TAKEN.get(key)
-    if key in _SNAPSHOTS and taken is not None and time.monotonic() - taken < SNAPSHOT_TTL:
-        return _SNAPSHOTS[key]
+    if key in _SNAPSHOTS and taken is not None:
+        age = time.monotonic() - taken
+        if age < SNAPSHOT_TTL:
+            return _SNAPSHOTS[key]
+        if age < max_age:
+            return {**_SNAPSHOTS[key], "at": now()}
     me = existing_machine(root)
     snap = {"available": False, "scope": None, "me": me, "at": now(), "leases": {},
             "unreadable": []}
