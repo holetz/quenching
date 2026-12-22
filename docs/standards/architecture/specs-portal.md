@@ -156,8 +156,8 @@ bricksmith's `panels/tasks.py`) reads and writes through `store_loan.verb(root, 
 runs `cq specs <verb> --json` in this process under one lock on the process's stdio, as the MCP server
 does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
-`cq specs list --full` in the order of `cq specs rank`, as stage columns, filtered by `epic`, `tag` and
-`q`; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
+`cq specs list --full` in the order of `cq specs rank`, as stage columns, filtered by `epic`, `tag`, `type` (the spec's `workItemType`, shown under its catalogue
+`name`) and `q`; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
 stands in the `blocked` column and its card carries the lines in `malformed`; `version` hashes the `(id, rank)`
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
 `decision:` lines, records, branch and PR), `epics`, `epic?id=` (the `composition` of `cq specs status`:
