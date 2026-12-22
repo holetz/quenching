@@ -13,6 +13,10 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## Unreleased
+
+- `cq git promotion-branch` (promoção seletiva): `--resume` refaz a regeneração que falhou e aceita o que foi posto em stage depois de uma recusa por hook; caminhos não ASCII são lidos corretamente; um gerado apagado na primária continua apagado (2730).
+
 ## 9.0.0
 
 Release maior: saem superfícies que um repositório instalado podia usar.
