@@ -1,0 +1,241 @@
+"""The set a run executes for a declared epic or a milestone (spec 2759).
+
+`next --epic <declared epic>` and `next --milestone <id>` share it: the stories the composition
+(and, for a milestone, `dependsOn` and `after:`) reaches, in execution order — a dependency before
+what asks for it, the `rank` order among free ones, a feature's stories in its own item order —
+split into `ready` (startable now) and `leftOut`, each with why: `needs-design`, `needs-approval`,
+`blocked` or `waiting`. Only an approved (or already executing) story runs, unless the caller
+declares autonomy. Nothing here writes: an epic is never closed and a milestone never delivered."""
+from __future__ import annotations
+
+import json
+
+from quenching.specs import iterations
+from quenching.specs.commands.epic import pr_states
+from quenching.specs.commands.output import Emitter
+from quenching.specs.config import load_config
+from quenching.specs.members import read_members
+from quenching.specs.milestone_scope import ScopeIndex, read_infos
+from quenching.specs.parse.epics import member_state, parse_items, presentation_level
+from quenching.specs.parse.refs import is_remote
+from quenching.specs.parse.sections import ready_report
+from quenching.specs.service import rank_key, spec_service
+
+
+def _descend(index: ScopeIndex, root: str) -> list[str]:
+    """Every local spec below `root` in the composition, `root` excluded."""
+    seen, queue = [], [root]
+    while queue:
+        for member in index.members.get(queue.pop(0), []):
+            if member != root and member not in seen:
+                seen.append(member)
+                queue.append(member)
+    return seen
+
+
+def _ancestors(index: ScopeIndex, within: set[str]) -> dict[str, set[str]]:
+    """Spec -> the composites of `within` that hold it, at any depth."""
+    out: dict[str, set[str]] = {}
+    for composite in within:
+        if composite in index.members:
+            for member in _descend(index, composite):
+                out.setdefault(member, set()).add(composite)
+    return out
+
+
+def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[str, str],
+              autonomous: bool, within: set[str], remote_open: list[str] = ()) -> dict:
+    """`{order, ready, leftOut, remaining, cycle}` over the stories of `scope`
+    (`{id: {via, because}}`). `within` names the specs whose composites order and hold the stories.
+    Pure: `prs` carries the PR states the caller read."""
+    day = iterations.today()
+    policy = cfg["classesOfService"]
+    reach = index if cfg.get("milestones") else None
+
+    def state(key: str) -> str:
+        return member_state(index.infos.get(key), prs.get(key), looked_up=True)
+
+    stories = [k for k in scope
+               if index.is_story(k) and state(k) not in ("done", "dropped", "missing")]
+    above = _ancestors(index, within)
+    keys = {}
+    for k in stories:
+        info = index.infos[k]
+        service = spec_service(info, cfg, day, reach)
+        keys[k] = rank_key(service, policy, info["frontmatter"].get("priority"), info["date"], k)
+    # A feature's stories take, in item order, the ranking slots its stories earned.
+    for composite, members in index.members.items():
+        if composite not in within or presentation_level(index.infos[composite]) != "feature":
+            continue
+        held = [m for m in dict.fromkeys(members) if m in keys]
+        for member, key in zip(held, sorted(keys[m] for m in held)):
+            keys[member] = key
+
+    def deps(key: str) -> list[str]:
+        found: list[str] = []
+        for holder in (key, *sorted(above.get(key, ()))):
+            found += index.edges.get(holder, [])
+        return [d for d in dict.fromkeys(found) if d != key and d not in above.get(key, ())]
+
+    def units(dep: str) -> list[str] | None:
+        """What `dep` still asks for, as stories; `[]` when satisfied, None when nothing in
+        this run can satisfy it."""
+        if dep not in index.infos:
+            return None
+        got = state(dep)
+        if got == "done":
+            return []
+        if dep not in index.members:
+            return [dep]
+        if got != "open" or any(not t["checked"] for t in index.infos[dep]["tasks"]):
+            return None
+        return [m for m in _descend(index, dep)
+                if m not in index.members and state(m) != "done"]
+
+    left: dict[str, tuple[str, list[str]]] = {}
+    candidates = []
+    for k in stories:
+        info, got = index.infos[k], state(k)
+        approved = bool(info["frontmatter"].get("approved"))
+        if got == "unmerged" or (got == "unverified" and info["phase"] == "archive"):
+            left[k] = ("waiting", [])
+        elif got in ("blocked", "unverified"):
+            left[k] = ("blocked", [])
+        elif not (approved or info["stage"] == "executing" or autonomous):
+            left[k] = ("needs-approval" if ready_report(info)["ok"] else "needs-design", [])
+        else:
+            candidates.append(k)
+
+    order: list[str] = []
+    placed: set[str] = set()
+    pending = sorted(candidates, key=lambda k: (index.infos[k]["stage"] != "executing", keys[k]))
+    while True:
+        free = next((k for k in pending
+                     if all((u := units(d)) is not None and all(x in placed for x in u)
+                            for d in deps(k))), None)
+        if free is None:
+            break
+        pending.remove(free)
+        order.append(free)
+        placed.add(free)
+    for k in pending:
+        left[k] = ("waiting", [d for d in deps(k)
+                               if units(d) is None or any(x not in placed for x in units(d))])
+    stuck = {k: [d for d in v[1] if d in pending] for k, v in left.items() if k in pending}
+    cycle = _cycle(stuck)
+
+    def row(k: str) -> dict:
+        info = index.infos[k]
+        executing = info["stage"] == "executing"
+        approved = bool(info["frontmatter"].get("approved"))
+        return {"spec": k, "title": str(info["frontmatter"].get("title") or ""),
+                "stage": info["stage"], "executing": executing, "approved": approved,
+                "needsDevelop": not (approved or executing or ready_report(info)["ok"]),
+                "priority": info["frontmatter"].get("priority") or None,
+                "after": [u for d in deps(k) for u in units(d) or [] if u in placed],
+                **scope[k]}
+
+    rows = [row(k) for k in order]
+    out = [{"spec": k, "title": str(index.infos[k]["frontmatter"].get("title") or ""),
+            "reason": reason, "waitingOn": waiting, **scope[k]}
+           for k, (reason, waiting) in sorted(left.items(), key=lambda kv: keys[kv[0]])]
+    out += [{"spec": ref, "title": "", "reason": "waiting", "waitingOn": [],
+             "via": "epic", "because": ""} for ref in remote_open]
+    return {"order": order, "ready": [r for r in rows if not r["after"]], "rows": rows,
+            "leftOut": out, "remaining": len(stories) + len(remote_open), "cycle": cycle}
+
+
+def _cycle(edges: dict[str, list[str]]) -> list[str] | None:
+    from quenching.specs.parse.deps import find_cycle
+    return find_cycle(edges) if edges else None
+
+
+def _prs(index: ScopeIndex, scope: dict[str, dict], root: str) -> dict[str, str]:
+    wanted = set(scope)
+    for key in scope:
+        wanted.update(index.edges.get(key, []))
+    return pr_states({k: index.infos[k] for k in wanted if k in index.infos}, root)
+
+
+def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> dict:
+    """`build_set` over everything a declared epic reaches, members of other repositories named
+    as waiting."""
+    index = ScopeIndex(read_infos(backend), cfg)
+    below = _descend(index, epic_id)
+    scope = {k: {"via": "epic", "because": epic_id} for k in below if k in index.infos}
+    remote = [str(i["spec"]) for k in (epic_id, *below) if k in index.infos
+              for i in parse_items(index.infos[k]) if i["spec"] and is_remote(str(i["spec"]))]
+    if remote:
+        members, unreadable = read_members(backend, list(dict.fromkeys(remote)), root)
+        states = pr_states(members, root)
+        remote = [r for r in dict.fromkeys(remote)
+                  if r in unreadable or member_state(members.get(r), states.get(r),
+                                                     looked_up=True) != "done"]
+    return build_set(index, scope, cfg, _prs(index, scope, root), autonomous,
+                     {epic_id, *scope}, remote)
+
+
+def milestone_set(backend, milestone: str, cfg: dict, root: str,
+                  autonomous: bool) -> tuple[dict, bool]:
+    """`(set, scoped)`: `scoped` is False when the milestone reaches no spec."""
+    index = ScopeIndex(read_infos(backend), cfg)
+    scope = index.of(milestone)
+    built = build_set(index, scope, cfg, _prs(index, scope, root), autonomous, set(scope))
+    # A spec the scope cites and the store does not hold is work nothing here can run.
+    missing = sorted(index.unresolved.get(milestone, ()))
+    built["leftOut"] += [{"spec": m, "title": "", "reason": "blocked", "waitingOn": [],
+                          "via": "dependency", "because": ""} for m in missing]
+    built["remaining"] += len(missing)
+    return built, bool(scope or missing)
+
+
+def payload(built: dict, limit: int | None, offset: int | None) -> dict:
+    """The `next --epic` shape over a built set: `ready` is paged, `order` and `leftOut` whole."""
+    ready = built["ready"]
+    start = offset or 0
+    end = len(ready) if limit is None else start + limit
+    shown = ready[start:end]
+    return {"count": len(shown), "readyTotal": len(ready), "offset": start,
+            "nextOffset": end if end < len(ready) else None,
+            "remaining": built["remaining"], "finished": False,
+            "cycle": built["cycle"], "order": built["order"], "ready": shown,
+            "rows": built["rows"], "leftOut": built["leftOut"]}
+
+
+def emit(args, out: Emitter, head: dict, built: dict, scoped: bool) -> int:
+    obj = {"ok": True, **head, **payload(built, getattr(args, "limit", None),
+                                          getattr(args, "offset", None))}
+    obj["finished"] = not built["remaining"] and scoped
+    if args.json:
+        print(json.dumps(obj, indent=2, ensure_ascii=False))
+        return 0
+    name = next(f"{k} {v}" for k, v in head.items() if k in ("spec", "milestone"))
+    print(f"{name}: {len(built['order'])} to run, {len(built['ready'])} ready now, "
+          f"{len(built['leftOut'])} left out")
+    for row in built["rows"]:
+        print(f"  spec {row['spec']:<8} {row['title']}"
+              + (f"  (after {', '.join(row['after'])})" if row["after"] else ""))
+    for row in built["leftOut"]:
+        print(f"  left out spec {row['spec']}: {row['reason']}"
+              + (f" on {', '.join(row['waitingOn'])}" if row["waitingOn"] else ""))
+    return 0
+
+
+def cmd_next_milestone(args, root: str, out: Emitter) -> int:
+    """`next --milestone <id>` — what is left for that date, dependencies first."""
+    from quenching.specs.backends import open_backend
+    from quenching.specs.commands.read import _window
+    cfg = load_config(root)
+    if not any(m["id"] == args.milestone for m in cfg.get("milestones") or []):
+        return out.emit_err(args.json, {
+            "code": "sp-unknown-milestone", "exit": 2, "given": args.milestone,
+            "message": f"`{args.milestone}` is no milestone of `specs.milestones`"})
+    if (getattr(args, "limit", None) or 1) < 1:
+        return out.emit_err(args.json, {"code": "sp-bad-limit", "exit": 2,
+                                        "message": "--limit takes a positive number"})
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    built, scoped = milestone_set(backend, args.milestone, cfg, root,
+                                  getattr(args, "autonomous", False))
+    return emit(args, out, {"milestone": args.milestone}, built, scoped)
