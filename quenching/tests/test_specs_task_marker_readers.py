@@ -8,6 +8,9 @@ import importlib
 import io
 import json
 import os
+import pathlib
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -16,6 +19,8 @@ from unittest.mock import patch
 import _paths  # noqa: F401  — must precede the `quenching` import
 from quenching.common.config import find_repo_root
 from quenching.git import pull
+from quenching.portal import panel as pm
+from quenching.portal.panels import tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import cards, store_loan
 from quenching.specs.backends.memory import MemoryBackend
@@ -28,6 +33,8 @@ MODULES = {name: importlib.import_module(f"quenching.specs.commands.{name}")
 BAD = "* [ ] 1.2 b"
 HALF = f"- [x] 1.1 a\n{BAD}\n"
 DONE = "- [x] 1.1 a\n"
+NODE = shutil.which("node")
+SCREENS = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell" / "screens"
 
 
 class _Readers(unittest.TestCase):
@@ -244,6 +251,69 @@ class ThePortal(_Readers):
         clean = self.spec(DONE)
         self.assertNotIn("malformedTasks", self.row(clean))
         self.assertEqual(self.get("status", str(clean))["promote"]["malformedTasks"], [])
+
+class TheProjectPortal(ThePortal):
+    """The Tarefas panel shows the line as the old portal did (spec 2563): the card stands in the
+    `blocked` column, Decidir gives the line as the reason, the detail and the epic list it."""
+
+    def setUp(self):
+        super().setUp()
+        self.panel = tarefas.Tarefas(loan=store_loan)
+        self.ctx = pm.PortalContext(self.store_root, "p")
+
+    def card(self, sid):
+        board = self.panel.board(self.ctx, {})
+        return next(c for col in board["columns"] for c in col["cards"] if c["id"] == str(sid))
+
+    def test_the_board_the_detail_and_the_human_queue_show_the_line(self):
+        sid = self.spec(HALF)
+        card = self.card(sid)
+        self.assertEqual((card["stage"], card["blocked"], card["malformed"][0]["text"]), ("blocked", True, BAD))
+        self.assertEqual(self.panel.spec(self.ctx, {"id": str(sid)})["malformedTasks"][0]["text"], BAD)
+        (item,) = self.panel.decide(self.ctx, {})["items"]
+        self.assertEqual((item["spec"], item["kind"]), (str(sid), "decision"))
+        self.assertIn(BAD, item["reason"])
+
+    def test_the_epic_shows_the_line_even_when_no_member_was_read(self):
+        done = self.spec(DONE, "archive", "outcome: done\n")
+        line = "* [ ] S2 Two — spec: #9"
+        epic = self.panel.epic(self.ctx, {"id": str(self.spec(f"- [ ] S1 One — spec: #{done}\n{line}\n"))})
+        self.assertEqual((epic["progress"]["done"], epic["progress"]["total"]), (1, 2))
+        self.assertEqual(epic["malformedTasks"][0]["text"], line)
+        with self.assertRaises(pm.Refused) as refused:
+            self.panel.epic(self.ctx, {"id": str(self.spec(f"{line}\n"))})
+        self.assertEqual((refused.exception.status, refused.exception.extra["malformedTasks"][0]["text"]),
+                         (422, line))
+        self.assertIn(line, refused.exception.message)
+
+    def test_a_leaf_line_that_only_mentions_spec_is_no_epic(self):
+        for line in ("* [ ] 1.2 ajustar spec: x", "* [ ] 1.2 ajustar - spec: #9"):
+            with self.subTest(line):
+                leaf = str(self.spec(f"{DONE}{line}\n"))
+                self.assertNotIn(leaf, [e["id"] for e in self.panel.epics(self.ctx, {})["epics"]])
+                self.assertEqual(self.panel.spec(self.ctx, {"id": leaf})["malformedTasks"][0]["text"], line)
+
+    def test_a_clean_or_archived_spec_gains_no_field(self):
+        clean, old = self.spec(DONE), self.spec(HALF, "archive", "outcome: done\n")
+        for sid in (clean, old):
+            self.assertNotIn("malformedTasks", self.panel.spec(self.ctx, {"id": str(sid)}))
+        self.assertEqual(self.card(clean)["malformed"], [])
+        self.assertEqual(self.panel.decide(self.ctx, {})["items"], [])
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_page_draws_each_line_and_nothing_without_one(self):
+        js = (SCREENS / "tarefas" / "detail.js").read_text(encoding="utf-8")
+        fn = re.search(r"export function Malformed\(\{ lines \}\) \{.*?\n\}\n", js, re.S).group(0)
+        script = ("const html=(s,...v)=>s.reduce((a,p,i)=>a+p+(i<v.length?[v[i]].flat().join(''):''),'');"
+                  + fn.replace("export ", "") + "console.log(JSON.stringify(["
+                  "Malformed({lines:undefined}),Malformed({lines:[]}),Malformed({lines:[{line:7,text:'* [ ] x'}]})]));")
+        out = json.loads(subprocess.run([NODE, "-e", script], capture_output=True, text=True,
+                                        check=True, timeout=30).stdout)
+        self.assertEqual(out[:2], [None, None])
+        self.assertIn("linha 7: * [ ] x", out[2])
+        self.assertIn("<${Malformed} lines=${s.malformedTasks} />", js)
+        self.assertIn("<${Malformed} lines=${e.malformedTasks} />", js)
+        self.assertIn("card.malformed", (SCREENS / "tarefas.js").read_text(encoding="utf-8"))
 
 class WhatLeavesTheMachine(_Readers):
     def body(self, sid):

@@ -93,6 +93,13 @@ function NoteForm({ spec, onDone }) {
 
 const approveText = (spec, title) => `Aprovar a #${spec} "${title}"? O store registra a sua aprovação.`;
 
+// Uma linha de `## Tasks` que a gramática não lê (spec 2563) não conta como tarefa: a tela a mostra, nunca a esconde.
+export function Malformed({ lines }) {
+  if (!lines || !lines.length) return null;
+  return html`<div class="notice notice-error" data-test="malformed"><p>Linhas que não são lidas como tarefa:</p>
+    <ul>${lines.map((m) => html`<li><code>linha ${m.line}: ${m.text}</code></li>`)}</ul></div>`;
+}
+
 // ---- uma spec --------------------------------------------------------------------------------------------------
 
 export function SpecView({ id, tick }) {
@@ -133,7 +140,8 @@ export function SpecView({ id, tick }) {
       <section class="spec-section" data-test="tasks-list"><h3>Tarefas (${s.tasks.filter((t) => t.checked).length}/${s.tasks.length})</h3>
         ${s.tasks.length ? html`<ul class="checks">${s.tasks.map((t) => html`<li>
           <input type="checkbox" checked=${t.checked} disabled aria-label=${t.checked ? "feita" : "aberta"} /> ${t.text}</li>`)}</ul>`
-          : html`<p class="muted">Nenhuma tarefa ainda.</p>`}</section>
+          : html`<p class="muted">Nenhuma tarefa ainda.</p>`}
+        <${Malformed} lines=${s.malformedTasks} /></section>
       <section class="spec-section" data-test="discoveries"><h3>Descobertas</h3>
         ${s.discoveries.length ? html`<ul>${s.discoveries.map((d) => html`<li>${d}</li>`)}</ul>` : html`<p class="muted">Nenhuma.</p>`}</section>
       <section class="spec-section" data-test="decisions"><h3>Decisões</h3>
@@ -211,6 +219,7 @@ export function EpicView({ id, tick }) {
       <p data-test="progress">${e.progress.done}/${e.progress.total} feitos · ${e.progress.blocked} bloqueados · ${e.progress.ready} prontos
         ${e.critical_path.length ? html` · caminho crítico ${e.critical_path.join(" → ")}` : null}</p>
       <div class="graph-scroll"><${EpicGraph} epic=${e} /></div>
+      <${Malformed} lines=${e.malformedTasks} />
       <table class="members" data-test="members"><thead><tr><th>Membro</th><th>Spec</th><th>Onda</th><th>Estágio</th><th>Depois de</th><th>Estado</th></tr></thead>
         <tbody>${e.members.map((m) => html`<tr data-member=${m.label} class=${m.blocked ? "blocked" : ""}>
           <td>${m.label} ${m.title}</td>

@@ -83,6 +83,12 @@ def _complexity(row: Mapping[str, Any]) -> str | None:
     return None if value is None else str(value)
 
 
+def _malformed(lines: object) -> list[dict[str, Any]]:
+    """`[{line, text}]` of the task lines the grammar does not read, as the verbs report them."""
+    return [{"line": int(m.get("line") or 0), "text": str(m.get("text", ""))}
+            for m in lines or () if isinstance(m, dict)]
+
+
 def _person(row: Mapping[str, Any]) -> str | None:
     """The `owner`, else the first of `assignees` (a list or a comma-separated string)."""
     if row.get("owner"):
@@ -160,16 +166,18 @@ class Tarefas(Panel):
 
     def _open(self, ctx: PortalContext) -> list[dict]:
         """Every open spec: the full list's row, with the ranking's rank and priority. A spec with a
-        blocked task (`- [!]`) stands in the `blocked` column, as the verbs derive no such stage."""
+        blocked task (`- [!]`) or a task line the grammar does not read (`malformedTasks`, spec 2563)
+        stands in the `blocked` column, as the verbs derive no such stage."""
         ranks = {str(r["id"]): r for r in self._ranked(ctx)}
         rows = []
         for row in self._verb(ctx, "list", "--full")["specs"]:
             if row.get("phase", "plans") != "plans":
                 continue
             ranked = ranks.get(str(row["id"]), {})
-            stuck = int((row.get("tasks") or {}).get("blocked") or 0) > 0
+            malformed = _malformed(row.get("malformedTasks"))
+            stuck = int((row.get("tasks") or {}).get("blocked") or 0) > 0 or bool(malformed)
             stage = "blocked" if stuck else row.get("stage") or ranked.get("stage")
-            rows.append({**row, "id": str(row["id"]), "stage": stage,
+            rows.append({**row, "id": str(row["id"]), "stage": stage, "malformed": malformed,
                          "rank": ranked.get("rank"), "priority": ranked.get("priority"),
                          "is_epic": row.get("workItemType") == "epic",
                          "records": [str(r) for r in row.get("records") or ()]})
@@ -183,7 +191,9 @@ class Tarefas(Panel):
                               "reason": "pronta e sem aprovação"})
             elif s["stage"] == "blocked":
                 found.append({"spec": s["id"], "title": s["title"], "kind": "decision",
-                              "reason": "bloqueada, espera uma decisão"})
+                              "reason": (f"linha {s['malformed'][0]['line']} não é lida como tarefa: "
+                                         f"{s['malformed'][0]['text']}") if s["malformed"]
+                              else "bloqueada, espera uma decisão"})
         return found
 
     # ── summary and inbox ────────────────────────────────────────────────────────────────
@@ -248,7 +258,7 @@ class Tarefas(Panel):
             "assignee": _person(spec), "tags": _tags(spec),
             "claimed": None if spec.get("claim") is None else str(spec["claim"]),
             "blocked": spec["stage"] == "blocked" or bool(after), "waiting_on": after,
-            "approved": "spec:approved" in spec["records"],
+            "approved": "spec:approved" in spec["records"], "malformed": spec.get("malformed") or [],
         }
 
     def spec(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
@@ -284,6 +294,8 @@ class Tarefas(Panel):
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
                       "pr": _http(pr.get("url")), "pr_number": str(pr.get("number") or "")},
             "cli": f"{CQ} show {status['id']} --json",
+            **({"malformedTasks": lines} if (lines := _malformed((status.get("promote") or {}).get("malformedTasks")))
+               else {}),
             **self._rights(ctx),
         }
 
@@ -297,7 +309,10 @@ class Tarefas(Panel):
         status = self._verb(ctx, "status", epic_id)
         comp = status.get("composition")
         if not comp:
-            raise Refused(422, "sp-portal-not-epic", f"a spec {epic_id} não lista membros")
+            lines = _malformed((status.get("promote") or {}).get("malformedTasks"))
+            raise Refused(422, "sp-portal-not-epic", f"a spec {epic_id} não lista membros"
+                          + (f"; linha {lines[0]['line']} não é lida como tarefa: {lines[0]['text']}" if lines else ""),
+                          {"malformedTasks": lines} if lines else None)
         return {**comp, "status": status}
 
     def epic(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
@@ -319,6 +334,7 @@ class Tarefas(Panel):
             "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
             "progress": {k: int(progress.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
             "critical_path": [str(c) for c in comp.get("criticalPath") or ()],
+            "malformedTasks": _malformed(comp.get("malformedTasks")),
             "cli": f"{CQ} status {status['id']} --json",
         }
 
