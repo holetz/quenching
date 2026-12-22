@@ -136,16 +136,15 @@ subject on another branch.
 **The PR into the primary.** `/quenching-git promote` under `selective` takes the chosen ids, builds
 the branch, pushes it and opens its PR under `shared.ci.enforce` and a `full` record, stamps
 `released` only on the ids it promoted, and back-merges as above. The integration branch stays ahead
-of the primary by design, so the release no longer waits for a promote. Under the integration flow,
-in either promotion mode, the `guard-shell` hook lets a `gh pr create --base <release>` / `az repos pr create --target-branch
+of the primary by design, so the release no longer waits for a promote. Under `selective` the
+`guard-shell` hook lets a `gh pr create --base <release>` / `az repos pr create --target-branch
 <release>` through when every merge base of the head with `origin/<integration>` is in
 `origin/<release>` — the head carries nothing only the integration has, a promotion or a hotfix
 branch. The head is the one the command declares (`--head`, `--source-branch`), never the checkout
-in its place; one that does not resolve, or git that does not answer, denies. Under `merge` the
-integration branch itself also passes from its own checkout or a detached one: that PR is the
-promote. From any other named branch the integration branch is never the head, whatever the local refs
-say, and only a plain `git push` may come before the PR in the same command
-([hooks.md](../automation/hooks.md) states the list and what the rule does not see). The OpenCode guard runs no git and keeps denying that
+in its place; one that does not resolve, or git that does not answer, denies. The integration branch
+is never the declared head, whatever the local refs say, only a plain `git push` may come before the
+PR in the same command, and the command is written literally
+([hooks.md](../automation/hooks.md) states what it denies and what it does not see). The OpenCode guard runs no git and keeps denying that
 shell PR, pointing at `cq git pr create`; the two guards diverge on purpose, and the flow opens the
 PR through `cq`, which no hook sees.
 
@@ -214,7 +213,10 @@ refuses and the branch is cut again from the primary.
 3. once merged, the spec is stamped `released` with the merge day together with `done`: for a hotfix
    the two are the same event.
 
-`/quenching-git pr-create` opens a PR into the primary only when `branch.base` names it.
+`/quenching-git pr-create` opens a PR into the primary only when `branch.base` names it. It opens it
+through `cq git pr create`: under `promotion: merge` the `guard-shell` hook and the OpenCode guard
+deny a `gh pr create` or `az repos pr create` into the primary from every branch but the integration
+one, a hotfix included.
 
 **The back-merge** (`cq git back-merge`, `git_external(verb="back_merge")`) follows every merge into
 the primary — a promote, a release, a hotfix — under the authorization of that merge, because it is
