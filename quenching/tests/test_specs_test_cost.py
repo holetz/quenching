@@ -226,6 +226,42 @@ class TheVerb(unittest.TestCase):
         self.assertEqual((1, "unknown", None), (code, payload["verdict"], payload["total"]))
         self.assertIn("`cost`", payload["reason"])
 
+    def test_a_sum_that_cannot_be_converted_is_unknown(self):
+        tests = ["tests/a.py", "tests/b.py", "tests/c.py"]
+        listed = os.path.join(self.root, "three.txt")
+        with open(listed, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(tests) + "\n")
+        for field in ("minutes", "cost"):
+            with self.subTest(field=field):
+                answer = {"version": 1, "tests": [
+                    {"test": t, "minutes": 1, "cost": 1, field: value}
+                    for t, value in zip(tests, (10**308, 10**308, 1.5))]}
+                with open(self.script, "w", encoding="utf-8") as fh:
+                    fh.write(f"print({json.dumps(answer)!r})")
+                rows, why = run_contract(self._command(), {"tests": tests}, self.root, 60)
+                self.assertIsNone(rows)
+                self.assertIn(f"`{field}`", why)
+                self._gate(threshold=1000)
+                code, payload = self._run("7", "--estimate", "--tests", listed)
+                self.assertEqual((1, "unknown", None, None), (
+                    code, payload["verdict"], payload["total"], payload["totalMinutes"]))
+                self.assertIn(f"`{field}`", payload["reason"])
+
+    def test_an_impact_that_is_not_finite_is_dropped(self):
+        with open(self.script, "w", encoding="utf-8") as fh:
+            fh.write("print('{\"version\": 1, \"tests\": [{\"test\": \"tests/a.py\", "
+                     "\"minutes\": 1, \"cost\": 1, \"impact\": NaN}]}')")
+        rows, why = run_contract(self._command(), {"tests": ["tests/a.py"]}, self.root, 60)
+        self.assertEqual("", why)
+        self.assertIsNone(rows[0]["impact"])
+
+    def test_an_integer_too_long_to_parse_is_unknown(self):
+        with open(self.script, "w", encoding="utf-8") as fh:
+            fh.write("print('1' * 5000)")
+        rows, why = run_contract(self._command(), {"tests": []}, self.root, 60)
+        self.assertIsNone(rows)
+        self.assertIn("not JSON", why)
+
     def test_the_timeout_ends_the_children_of_the_command_too(self):
         # The child holds a socket to this test: it reads EOF when the child dies, with no PID or
         # sleep-and-look. Closing our end releases a survivor, so nothing outlives the test.

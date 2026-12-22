@@ -74,6 +74,13 @@ def _amount(value) -> bool:
         return False
 
 
+def _total(values) -> float:
+    try:
+        return sum(values)
+    except OverflowError:  # huge integers added to a float
+        return math.inf
+
+
 def _kill_tree(proc: subprocess.Popen) -> None:
     if os.name == "nt":
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
@@ -120,7 +127,7 @@ def run_contract(command: str, request: dict, root: str, timeout: int) -> tuple[
         return None, f"exited {code}{suffix}"
     try:
         answer = json.loads(stdout)
-    except json.JSONDecodeError:
+    except ValueError:  # JSONDecodeError, or an integer past the digit limit
         return None, f"stdout is not JSON{suffix}"
     if not isinstance(answer, dict) or answer.get("version") != CONTRACT_VERSION \
             or not isinstance(answer.get("tests"), list):
@@ -137,10 +144,14 @@ def run_contract(command: str, request: dict, root: str, timeout: int) -> tuple[
     if missing:
         return None, f"no answer for {len(missing)} test(s): {', '.join(missing[:5])}"
     for field in NUMBERS:
-        if not _amount(sum(by_test[test][field] for test in request["tests"])):
+        if not _amount(_total(by_test[test][field] for test in request["tests"])):
             return None, f"the total of `{field}` over the tests is not finite"
-    return [{"test": test, "minutes": by_test[test]["minutes"], "cost": by_test[test]["cost"],
-             "impact": by_test[test].get("impact")} for test in request["tests"]], ""
+    rows = [{"test": test, "minutes": by_test[test]["minutes"], "cost": by_test[test]["cost"],
+             "impact": by_test[test].get("impact")} for test in request["tests"]]
+    for row in rows:  # NaN or Infinity would make the `--json` payload invalid
+        if isinstance(row["impact"], float) and not math.isfinite(row["impact"]):
+            row["impact"] = None
+    return rows, ""
 
 
 def _gate(args, root: str, out: Emitter, test_cost: dict, pattern: str | None) -> int:
