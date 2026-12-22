@@ -12,9 +12,11 @@ import json
 from quenching.common.config import GitFlowRefusal
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
+from quenching.specs.config import load_config, resolve_type_key
 from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
                                           set_frontmatter_key,
-                                          set_frontmatter_record, set_frontmatter_title)
+                                          set_frontmatter_record, set_frontmatter_title,
+                                          strip_frontmatter_keys)
 from quenching.specs.parse.records import record_keys, unreadable_reason
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
                                     VERIFICATION_POLICIES, load_schema)
@@ -101,6 +103,42 @@ def cmd_title(args, root: str, out: Emitter) -> int:
     out.emit(args.json,
              {"ok": True, "id": info["id"], "title": title, "previous": current or None},
              f"{info['id']} — title: {title}")
+    return 0
+
+
+def cmd_type(args, root: str, out: Emitter) -> int:
+    """Read ONE spec's `workItemType`, set it to a key of `workItemTypes`, or `--clear` it —
+    through the backend. The value passes the same check as `new --type`; the item's type in a
+    tracker is left as it is."""
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    info, err = read_one(backend, args.spec, out)
+    if err:
+        return out.emit_err(args.json, err)
+    current = str(info["frontmatter"].get("workItemType") or "") or None
+    clear = getattr(args, "clear", False)
+    if args.value is not None and clear:
+        message = "give a value or --clear — one of them"
+        out.emit(args.json, {"ok": False, "code": "sp-scope-conflict", "id": info["id"],
+                             "message": message}, f"error: {message}")
+        return 2
+    if args.value is None and not clear:
+        out.emit(args.json, {"ok": True, "id": info["id"], "workItemType": current},
+                 f"{info['id']} — type: {current or '(none)'}")
+        return 0
+    value = None
+    if not clear:
+        value, refusal = resolve_type_key(load_config(root), args.value.strip())
+        if refusal:
+            return out.emit_err(args.json, refusal)
+    if value != current:
+        text = strip_frontmatter_keys(info["text"], ("workItemType",)) if value is None \
+            else set_frontmatter_key(info["text"], "workItemType", value)
+        backend.write_spec(info, text)
+    obj = {"ok": True, "id": info["id"], "workItemType": value, "previous": current}
+    out.emit(args.json, obj, f"{info['id']} — type: {value or 'cleared'}"
+             + (f"  (was {current})" if current and current != value else ""))
     return 0
 
 

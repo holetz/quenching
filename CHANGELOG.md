@@ -15,6 +15,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- Tipo da spec: `cq specs type <id>` lê e altera o tipo depois de criada, `list` e `rank` filtram por `--type`, o board do portal mostra e filtra o tipo, uma entrada de `workItemTypes` pode declarar `name` e `classOfService` (a classe padrão da spec daquele tipo), `new` sem `--type` grava o `default` do catálogo e `epic` deixa de ser aceito em spec nova (2757).
 - O portal não espera a rede: a consulta de PR dos membros de épico e a busca do store e das reservas vão para segundo plano, leituras repetidas saem da memória, mover um cartão grava só as specs que precisam de nível e a criação pede o assunto quando o store os declara (2753).
 - `guard-shell` e o guard do OpenCode leem mais formas de levar um PR à primária no fluxo de integração: `gh pr new`,
   opções curtas agrupadas (`-dB main`), a opção antes do subcomando (`gh pr -B main create`) e
