@@ -166,6 +166,20 @@ def _second_positional(argv: list[str], parser) -> list[str]:
     return argv
 
 
+def _read_aliases(argv: list[str], parser) -> list[str]:
+    """The names a read goes by elsewhere, as the canonical verb, before the parse: `read` is
+    `show`, and `epic progress` (or `epic-progress`) is `status`. No write verb has a second name:
+    grants and guards match the command text."""
+    for at in _positional_at(argv, parser)[:1]:
+        if argv[at] == "read":
+            return [*argv[:at], "show", *argv[at + 1:]]
+        if argv[at] == "epic-progress":
+            return [*argv[:at], "status", *argv[at + 1:]]
+        if argv[at:at + 2] == ["epic", "progress"]:
+            return [*argv[:at], "status", *argv[at + 2:]]
+    return argv
+
+
 def _add_new(sub) -> None:
     sp = add_json(sub.add_parser("new", help="capture a spec into plans/"))
     sp.add_argument("name")
@@ -898,6 +912,7 @@ def _force_utf8_output() -> None:
 def main(argv: list[str]) -> int:
     _force_utf8_output()
     parser, sub = build_parser()
+    argv = _read_aliases(argv, parser)
     argv = _second_positional(_record_pairs(argv, parser), parser)
     args = parser.parse_args(fold_option(argv, parser, _id_first(sub), "--spec", r"\d+"))
     if args.version:

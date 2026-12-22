@@ -225,5 +225,20 @@ class SpecsWrites(Specs):
                 self.assert_usage(self.main, argv, "differ")
 
 
+class SpecsReadAliases(Specs):
+    def test_read_and_epic_progress(self):
+        self.assert_same(self.main, [
+            (["read", "5"], ["show", "5"]),
+            (["read", "--spec", "5", "--full", "--json"], ["show", "--spec", "5", "--full", "--json"]),
+            (["epic", "progress", "5"], ["status", "5"]),
+            (["epic-progress", "5", "--json"], ["status", "5", "--json"]),
+        ])
+
+    def test_no_write_verb_has_a_second_name(self):
+        for verb in ("create", "section-write", "pr-create"):
+            with self.subTest(verb=verb):
+                self.assertNotEqual(run(self.main, [verb, "5"])[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
