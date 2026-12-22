@@ -28,7 +28,7 @@ function scale(bars, today, zoom) {
     if (t === from || day.getUTCDate() === 1) months.push(t);
     if (day.getUTCDay() === 1) weeks.push(t);
   }
-  if (months.length > 1 && months[1] - months[0] < 9 * DAY) months.shift();
+  if (months.length > 1 && ((months[1] - months[0]) / DAY) * perDay < 60) months.shift(); // o nome não cabe
   return { x: (ms) => ((ms - from) / DAY) * perDay, width: ((to - from) / DAY) * perDay, months, weeks };
 }
 

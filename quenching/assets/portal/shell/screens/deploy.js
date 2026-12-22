@@ -75,7 +75,7 @@ function Deploy({ panel, mods, readOnly, onApplied }) {
   return html`<div class="dep">
     <${Versions} mods=${mods} />
     <p class="meta">Marque os módulos, veja o plano do <code>cq deploy</code> e confirme. Um deploy por vez; o portal não faz commit do que o deploy escrever.</p>
-    ${readOnly ? html`<p class="state-view error" role="alert">Somente leitura: o portal foi aberto sem escritas.</p>` : null}
+    ${readOnly ? html`<p class="notice" role="status">Somente leitura: o portal foi aberto sem escritas.</p>` : null}
     <ul class="card card-flush dep-list">${mods.modules.map((m) => html`<li class="dep-row" key=${m.name}>
       <label><input type="checkbox" checked=${chosen.has(m.name)} disabled=${m.name === ALWAYS}
         onChange=${(e) => toggle(m.name, e.target.checked)} /> <code>${m.name}</code></label>

@@ -109,7 +109,7 @@ export default function Configuracao({ panel, tick }) {
       lead="As chaves do cq config e o valor em vigor de cada uma. Toda gravação mostra a prévia antes, e o portal não faz commit do arquivo.">
     <section class="cfg" data-test="configuracao">
     <${ResourceView} resource=${schema}>${(data) => html`
-      ${canWrite ? null : html`<p class="state-view error" role="alert">Somente leitura: o portal foi aberto sem escritas.</p>`}
+      ${canWrite ? null : html`<p class="notice" role="status">Somente leitura: o portal foi aberto sem escritas.</p>`}
       <div class="toolbar"><${SearchField} label="Buscar por chave ou título" value=${query} onInput=${setQuery} test="cfg-search" />
         <span class="note end">${plural(data.keys.length, "chave", "chaves")}</span></div>
       <p class=${notice ? "notice notice-ok" : "sr-only"} role="status" data-test="notice">${notice}</p>
