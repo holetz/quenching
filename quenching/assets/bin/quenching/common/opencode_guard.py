@@ -76,6 +76,18 @@ def _shipped(root: str, value: str) -> bool:
     return os.path.realpath(path) == os.path.realpath(os.path.join(root, GITHOOKS))
 
 
+def _unique(paths: list[str]) -> list[str]:
+    """`paths` without a repeat of the same real file or directory, first occurrence kept: an
+    `OPENCODE_CONFIG` or `OPENCODE_CONFIG_DIR` that names the default location is one source."""
+    seen, kept = set(), []
+    for path in paths:
+        real = os.path.realpath(path)
+        if real not in seen:
+            seen.add(real)
+            kept.append(path)
+    return kept
+
+
 def _plugin_dirs(root: str, env: dict) -> list[str]:
     """The directories OpenCode loads plugin files from: the project's `.opencode/plugins/`, the
     global `$XDG_CONFIG_HOME/opencode/plugins/` (default `~/.config/opencode/plugins/`) and
@@ -166,6 +178,7 @@ def guard_report(root: str, env: dict | None = None, *,
     env = os.environ if env is None else env
     paths = [os.path.join(root, rel) for rel in PROJECT_FILES]
     paths += global_config_paths(env)
+    paths = _unique(paths)
     checked, unreadable, sources = [], [], []
     for path in paths:
         if not os.path.isfile(path):
@@ -181,7 +194,7 @@ def guard_report(root: str, env: dict | None = None, *,
         entry = next((e for e in _entries(document) if _configured(e, config_dir)), None)
         if entry is not None:
             sources.append({"path": path, "entry": entry})
-    for plugin_dir in _plugin_dirs(root, env):
+    for plugin_dir in _unique(_plugin_dirs(root, env)):
         try:
             names = sorted(os.listdir(plugin_dir))
         except OSError:
