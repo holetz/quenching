@@ -175,6 +175,27 @@ class PromotionBranch(unittest.TestCase):
                          "alpha\nbase\n")
         self.assertEqual(trailers(self.repo, "origin/main..HEAD"), [a["commit"]])
 
+    def test_resume_redoes_a_regeneration_that_failed(self):
+        self._generator()
+        a = self.flow.spec("plan/101-a", {"src/a.txt": "alpha\n", "gen/all.txt": "stale\n"})
+        broken = {"shared": {"git": {**GEN["shared"]["git"],
+                                     "regenerate": f"{sys.executable} -c exit(3)"}}}
+        for resume in (False, True):
+            with self.subTest(resume=resume), self.assertRaises(PromotionStop) as ctx:
+                if resume:
+                    promote(self.repo, broken, FLOW, ["101"], "promo/1", resume=True)
+                else:
+                    self.promote(["101"], broken)
+            self.assertEqual(ctx.exception.err["code"], "git-promotion-regenerate-failed")
+        out = promote(self.repo, GEN, FLOW, ["101"], "promo/1", resume=True)
+        self.assertEqual([(x["source"], x["regenerated"]) for x in out["applied"]],
+                         [(a["commit"], True)])
+        self.assertEqual(git(self.repo, "show", "HEAD:gen/all.txt"), "alpha\nbase\n")
+        self.assertEqual(git(self.repo, "rev-list", "--count", "origin/main..HEAD").strip(), "1")
+        head = self.flow.head()
+        again = promote(self.repo, GEN, FLOW, ["101"], "promo/1", resume=True)
+        self.assertEqual((again["applied"], self.flow.head()), ([], head))
+
     def test_a_target_hook_refusing_the_regenerated_content_stops(self):
         self._generator()
         hook = pathlib.Path(self.repo, ".git", "hooks", "pre-commit")
