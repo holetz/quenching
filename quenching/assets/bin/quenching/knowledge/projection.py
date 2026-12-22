@@ -28,6 +28,8 @@ GLOSSARY_REL = "glossary.md"
 # `assets/` is pruned from the OKF walk, and `.txt` keeps the generator from rendering the
 # 14k-word term list as a page of its own.
 DEFAULT_SNIPPET = "assets/glossary-abbreviations.txt"
+# The snippet the payload's skeleton ships: a target holding it never generated its own.
+SKELETON_SNIPPET = Path(__file__).resolve().parents[3] / "knowledge" / DEFAULT_SNIPPET
 BULLET_SPLIT = re.compile(r"^(?P<label>\[[^\]]*\]\([^)]*\)|\*\*.+?\*\*|.+?) — (?P<definition>.*)$")
 LINK_LABEL = re.compile(r"^\[(?P<label>.*)\]\((?P<link>[^)]+)\)$")
 # An abbr definition is plain text: a link inside one would be rendered as literal syntax

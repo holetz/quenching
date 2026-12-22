@@ -198,6 +198,26 @@ class ValidateSeesTheSnippet(unittest.TestCase):
                 path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
             self.assertNotIn("glossary-snippet-stale", self._validate(Path(tmp)))
 
+    def test_the_skeleton_snippet_counts_as_never_generated(self):
+        skeleton = knowledge_cli.SKELETON_SNIPPET.read_bytes()
+        for payload in (skeleton, skeleton.replace(b"\n", b"\r\n")):
+            with tempfile.TemporaryDirectory() as tmp:
+                source = self._bundle(tmp)
+                snippet = source.parent / "assets" / "glossary-abbreviations.txt"
+                snippet.parent.mkdir()
+                snippet.write_bytes(payload)
+                self.assertNotIn("glossary-snippet-stale", self._validate(Path(tmp)))
+                _, findings = projection_findings(source.parent)
+                self.assertEqual([f["code"] for f in findings], ["glossary-snippet-stale"])
+
+    def test_a_snippet_generated_over_no_terms_and_left_behind_is_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = self._bundle(tmp)
+            source.write_text("## Terms\n", encoding="utf-8")
+            write_projection(source.parent)
+            source.write_text("## Terms\n\n- **ASRC** — added later\n", encoding="utf-8")
+            self.assertIn("glossary-snippet-stale", self._validate(Path(tmp)))
+
     def test_only_the_digest_differing_over_no_terms_is_not_a_finding(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = self._bundle(tmp)
