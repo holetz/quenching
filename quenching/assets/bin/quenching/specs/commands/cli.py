@@ -584,21 +584,13 @@ def _add_migrate_export_serve(sub) -> None:
     sv.add_argument("--port", type=int, default=0, help="port (default: a free one)")
     sv.add_argument("--host", default="127.0.0.1", help="loopback address only")
 
-    sp = add_json(sub.add_parser("serve", help="the local spec portal — a browser board over "
-                                                "the same backend, loopback only"))
+    sp = add_json(sub.add_parser("serve", help="an alias of `cq portal serve`: the project portal "
+                                                "over the same backend, loopback only"))
     sp.add_argument("--port", type=int, default=0, help="port (default: a free one)")
     sp.add_argument("--host", default="127.0.0.1", help="loopback address only")
     sp.add_argument("--read-only", action="store_true", dest="read_only",
                     help="disable every write route on the server")
     sp.add_argument("--open", action="store_true", help="open the URL in the browser")
-    sp.add_argument("--sessions", action="store_true",
-                    help="serve GET /api/sessions: the live Claude Code sessions of this "
-                         "repository's worktrees, fixed fields only (off by default)")
-    sp.add_argument("--chat", action="store_true",
-                    help="serve POST /api/chat: questions answered by a read-only `claude -p` "
-                         "(sonnet, Read/Grep/Glob only) in a worktree, polled (off by default)")
-    sp.add_argument("--chat-budget-usd", type=float, default=None, dest="chat_budget_usd",
-                    help="the dollar ceiling of one chat question (default: 0.50)")
 
 
 def _claim_parser(sub, add_json) -> None:
@@ -741,7 +733,7 @@ DISPATCH: dict = _LazyDispatch({
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
     "export": "quenching.specs.commands.read:cmd_export",
-    "serve": "quenching.specs.portal:cmd_serve",
+    "serve": "quenching.specs.commands.serve:cmd_serve",
     "mcp": "quenching.specs.mcp:cmd_mcp",
     "sync": "quenching.specs.commands.sync:cmd_sync",
     "claim": "quenching.specs.commands.claim:cmd_claim",

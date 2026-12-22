@@ -103,7 +103,7 @@ Where a local value lands depends on the key's **scope**, declared once in the k
   `setupIdempotent`), `shared.workHost`, `shared.contextBudgets`, `shared.cache.ttlMinutes`, `shared.cache.autoCompactMinutes`, `shared.quota.intervalSeconds`. The
   local value wins over every file.
 - `either` — a preference the team may fix: `shared.autonomy`,
-  the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`, `specs.chat`. The repository wins; the local value fills a leaf the
+  the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`. The repository wins; the local value fills a leaf the
   repository leaves out, and beats the user layer.
 
 The local layer merges **leaf by leaf** at the registry's granularity — a local
@@ -146,7 +146,7 @@ silences `cq specs doctor`'s `sp-config-setup-idempotence`. See
 `cq config init [--write]` creates the configuration file (`.agents/quenching.json` unless the legacy file is the one read) with every adjustable default spelled
 out: `shared.autonomy`, `shared.contextBudgets`,
 `shared.okfValidate`, `shared.workHost` (its leaves with a non-null default; `target`,
-`dockerContext` and `runner` stay absent because the loader warns on a null), `specs.chat`,
+`dockerContext` and `runner` stay absent because the loader warns on a null),
 `specs.estimate.writeOnly` (empty), the
 detected `shared.profiles.installed`, and `backend: git`. Without `--write` it prints the document
 and writes nothing. The document is built from the owning modules' own default constants
@@ -247,7 +247,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 | --- | --- | --- |
 | root | `backend` | legacy/provider metadata; provider selection comes from `origin`, and from this value only when its host is an SSH alias |
 | `shared` | `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
-| `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `chat`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
+| `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
 | `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost |
@@ -476,7 +476,6 @@ explicit flag wins over the key.
 | `shared.dispatch` | `{timeout: integer ≥ 6, bodies: [{path, event: PreToolUse \| PostToolUse \| SessionStart \| Stop \| SubagentStop, matcher, timeout?, if?}]}` — `if`, on `PreToolUse` and `PostToolUse` only | absent; `PreToolUse` waits 30 s with the dispatcher's deadline 5 s under it, and no repository body | `cq deploy`; read from the repository document only; a `path` outside the repository refuses `ct-deploy-dispatch` — see [hooks.md](../automation/hooks.md) |
 | `shared.projections` | a list of client families; `github` today | `[]` — no client projection is written | `cq deploy`; read from the repository document only, `github` writes `.github/agents/` from the same agent source |
 | `shared.workspace.vscode` | boolean | `false` | `cq deploy` seeds `.vscode/settings.json` (`files.exclude` for the four generated trees, `chat.agent.maxRequests: 100`) and `.vscode/tasks.json` (the zero-token tasks of `common/workspace.py`) when true, and `cq doctor` reports both; read from the repository document only |
-| `specs.chat` | `{model: string, budgetUsd: number > 0, timeoutSeconds: number > 0}` | `sonnet`, `0.50`, `300` | the portal's `--chat`; `--chat-budget-usd` wins over `budgetUsd` |
 | `specs.estimate.writeOnly` | a list of repo-relative paths, exact or `fnmatch` globs | `[]` | `cq specs estimate`: a task file it matches is listed with `writeOnly: "declared by repo"`, keeps its size and adds no bytes; an Impact standard is always counted; `--task` ignores it |
 
 The internal timeouts of `git` and `gh` stay in code; only the `git` one yields to

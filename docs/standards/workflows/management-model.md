@@ -2,7 +2,7 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/specs/portal.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-12-18
 audience: both
@@ -58,12 +58,11 @@ deprecated).
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
   the reader already emits, untouched — the contract describes the existing output, it never
   replaces it with a second shape.
-- **Kinds.** `specList` (`cq specs list`, the MCP `specs_list`, the portal's `/api/specs`),
+- **Kinds.** `specList` (`cq specs list`, the MCP `specs_list`),
   `specStatus` (`cq specs status`, the MCP `specs_status`), `personList` (`cq specs people`),
   `teamList` (`cq specs teams`) and `actor` (`cq specs whoami`). A reader that joins the contract
   adds its own `kind` and `$defs` entry within v1.
-- **Entities** (`$defs`): `specRow` (requires `id`, `title`, `phase`; the portal's rows carry no
-  `path`), `specStatus`, `taskCount`, `epic`, `person`, `team`, `area`, `iteration` (deprecated, spec
+- **Entities** (`$defs`): `specRow` (requires `id`, `title`, `phase`), `specStatus`, `taskCount`, `epic`, `person`, `team`, `area`, `iteration` (deprecated, spec
   2613), `milestone` and `event`. The entities a later member populates are declared minimal now (below).
 - **Open entities.** Every object entity is `additionalProperties: true`: a consumer must tolerate
   a key it does not know, which is what lets a member add a field inside v1.
@@ -77,7 +76,6 @@ payload:
 | --- | --- | --- |
 | CLI | `cq specs list --json --contract management/v1`, `cq specs status --spec <id> --json --contract management/v1`; the same flag on `people`, `teams` and `whoami` | argparse `choices` (exit 2) |
 | MCP | `specs_read(verb="list", contract="management/v1")`, `specs_read(verb="status", spec=<id>, contract="management/v1")`; `people`, `teams`, `whoami` take the same `contract` | `mcp-bad-arguments` |
-| Portal | `GET /api/specs?contract=management/v1` | HTTP 400 `sp-portal-unknown-contract` |
 
 Without the flag every payload is byte for byte what it was. The accepted values are
 `quenching.specs.contract.CONTRACTS`; a `management/v2` joins that tuple beside v1, never in its
@@ -374,8 +372,8 @@ the honest slip — a developer reordering another team's backlog, someone outsi
 stamping an approval.
 
 - **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
-  maps each invocation to one: `capture` (`new`, the portal's capture), `prioritize` (the
-  `priority` and `costOfDelay` records, `service`, `due`, the portal's reorder), `approve` (the
+  maps each invocation to one: `capture` (`new`, the portal's capture and note), `prioritize` (the
+  `priority` and `costOfDelay` records, `service`, `due`, the portal's rank), `approve` (the
   `approved` record, the portal's approve), `plan` (`milestone`), `scope` (`team`,
   `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
   `--infer` reads and is never guarded; the build's own writes (tasks, sections, the `refined`,
@@ -390,8 +388,8 @@ stamping an approval.
   line.
 - **One check, one place.** `cq specs`'s `main` asks `roles.guard` before it dispatches a verb,
   and the MCP runs that same `main`, so the CLI and every MCP write pass the same check; the
-  portal, which calls the verbs in-process, asks it in its write route for `capture`, `approve`
-  and `reorder`, always as a person (never an agent run) and without an override. A read pays
+  project portal, which calls the verbs in-process, asks it before each panel write for that
+  write's action (`capture`, `prioritize`, `approve`), always as a person (never an agent run) and without an override. A read pays
   nothing: the config and the actor are loaded only for a guarded write.
 - **The decision degrades to allow.** In order: `mode: off` checks nothing; with no person in
   `specs.people` the write passes untouched — a repository without a directory sees no change;
@@ -560,10 +558,9 @@ in the same commit, so no command logs anything and no new verb can forget to.
   second, and `--limit <count + omitted>`. Paging by `--until` misses nothing while each second holds
   fewer events than the limit; when one second fills the page, `--until` returns the same page again,
   so raise `--limit`. The default is the parser's, so the
-  CLI and the MCP share it; the portal and `cq specs context` read the whole period. `--team T` matches the
+  CLI and the MCP share it; `cq specs context` reads the whole period. `--team T` matches the
   event's `team` or an actor who is a member of `T` in the directory. The MCP serves it as
-  `specs_read(verb="activity")` and the portal as `GET /api/activity` (the same filters as query
-  parameters). The filter is `--kind`, not `--verb`: the grouped MCP tools reserve the `verb` argument. Each reads `quenching.specs.activity.activity_payload`; the contract kind is
+  `specs_read(verb="activity")`; the project portal has no activity read (spec 2692). The filter is `--kind`, not `--verb`: the grouped MCP tools reserve the `verb` argument. Each reads `quenching.specs.activity.activity_payload`; the contract kind is
   `activity`, whose rows validate as `event`. A line that is not an event is skipped and counted
   in `skipped`, never fatal. A store other than git refuses with `sp-activity-unsupported`.
 - **Retention and size.** Nothing is pruned: the feed is the trail. A line is about 200 bytes, so

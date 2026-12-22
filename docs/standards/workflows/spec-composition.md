@@ -2,7 +2,7 @@
 type: standard
 title: Spec composition contract
 description: Any spec may list other specs as members of its `## Tasks` — one item grammar for a task and a member, composition derived from the document and never declared, the three levels derived from the waves (story, feature, epic), the member's state read from its own document and never ticked, the `link add` and `link remove` verbs with their `epic add` alias, cross-repository members read-only, the tracker card that keeps one work-item type and links members as predecessors, and the `sp-link-*` findings validate raises
-resource: quenching/assets/bin/quenching/specs/parse/epics.py, quenching/assets/bin/quenching/specs/parse/tasks.py, quenching/assets/bin/quenching/specs/parse/derive.py, quenching/assets/bin/quenching/specs/members.py, quenching/assets/bin/quenching/specs/commands/epic.py, quenching/assets/bin/quenching/specs/cards.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/portal.py, quenching/assets/bin/quenching/specs/commands/validate.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/specs/schema.json
+resource: quenching/assets/bin/quenching/specs/parse/epics.py, quenching/assets/bin/quenching/specs/parse/tasks.py, quenching/assets/bin/quenching/specs/parse/derive.py, quenching/assets/bin/quenching/specs/members.py, quenching/assets/bin/quenching/specs/commands/epic.py, quenching/assets/bin/quenching/specs/cards.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/portal/panels/tarefas.py, quenching/assets/bin/quenching/specs/commands/validate.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/specs/schema.json
 tags: [workflows, specs, composition, orchestration]
 timestamp: 2026-12-16
 audience: both
@@ -156,8 +156,8 @@ id, so a member is never listed under two spellings.
   foreign store and writes nothing there; an unreadable store refuses it
   (`sp-link-member-unreadable`).
 
-`status --epic`, `next --epic`, `validate`, the archive gate and the portal's composition views all
-resolve foreign members the same way.
+`status --epic`, `next --epic`, `validate`, the archive gate and the project portal's epic views
+(the Tarefas and Portfólio panels, which read `cq specs status`) all resolve foreign members the same way.
 
 ## Reading a composite
 

@@ -1,7 +1,6 @@
-"""The data behind the portal's Deploy panel (and, until spec 2695, `GET /api/modules`, `GET /api/deploy-plan` and
-`POST /api/deploy` of `cq specs serve`).
+"""The data behind the portal's Deploy panel.
 
-Moved from `specs/portal_modules.py` (spec 2694); that module re-exports it.
+Moved from `specs/portal_modules.py` (spec 2694), which spec 2695 removed with the old portal.
 
 The page shows which modules the source offers and the target installs, the installed version
 against the source's, and what `cq deploy` would change. The plan is `deploy.cli.deploy_plan`, the

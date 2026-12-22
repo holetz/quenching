@@ -45,13 +45,13 @@ class Selection(unittest.TestCase):
         self.assertIn("quenching/tests/test_git.py", got.tests)
         self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
 
-    def test_the_portal_static_ui_selects_the_tests_that_read_it_without_failing_open(self):
-        for path in ("quenching/assets/portal/ui/ui.css", "quenching/assets/portal/ui/ui.js"):
+    def test_the_portal_screens_select_the_tests_that_read_them_without_failing_open(self):
+        for path in ("quenching/assets/portal/shell/portal.css",
+                     "quenching/assets/portal/shell/screens/tarefas.js"):
             with self.subTest(path=path):
                 got = self.selected(path)
                 self.assertFalse(got.complete)
-                self.assertIn("quenching/tests/test_portal_ui_next.py", got.tests)
-                self.assertIn("quenching/tests/test_specs_portal.py", got.tests)
+                self.assertIn("quenching/tests/test_portal_tarefas.py", got.tests)
                 self.assertIn("quenching/tests/test_specs_task_marker_readers.py", got.tests)
                 self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
 

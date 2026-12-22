@@ -140,7 +140,7 @@ PILLARS: dict[str, Pillar] = {
 # What a pillar borrows from another, keyed by borrower: (capability, lender package, module).
 # `cq` lends only what an enabled module carries, so the borrower never imports the lender.
 LOANS: dict[str, tuple[tuple[str, str, str], ...]] = {
-    "specs": (("specs.portal.sessions", "session", "quenching.session.portal"),),
+    "specs": (("portal.store", "specs", "quenching.specs.store_loan"),),   # `specs serve` is `portal serve`
     "portal": (("portal.store", "specs", "quenching.specs.store_loan"),),
 }
 

@@ -76,7 +76,7 @@ into `--root`; there is no generic argv passthrough. `components` never receives
 because its `--root` names the surface root holding `commands/`; it runs with the workspace as cwd
 and finds the nearest `.claude/` from there. A new parser option on a catalogued verb is exposed without
 editing the catalog; a new verb requires a new row. Interactive or long-running entry points,
-including `specs serve`, `specs mcp` and `portal serve`, are not catalogued.
+including `specs serve` (an alias of `portal serve`), `specs mcp` and `portal serve`, are not catalogued.
 
 **Catalog coverage.** Every `cq <pillar> <verb>` that a body under `quenching/skills/**` or
 `quenching/agents/**` cites has a tool: a catalog row, a hand-written specs tool (whose verb path

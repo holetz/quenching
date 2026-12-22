@@ -1,6 +1,6 @@
-"""The data behind the portal's Configuração panel (and, until spec 2695, `GET|POST /api/settings` of `cq specs serve`).
+"""The data behind the portal's Configuração panel.
 
-Moved from `specs/portal_settings.py` (spec 2694); that module re-exports it.
+Moved from `specs/portal_settings.py` (spec 2694), which spec 2695 removed with the old portal.
 
 The read shows the SAME carrier `cq config schema --values` prints (`config.schema_payload`), so
 the terminal, the OpenCode page and the portal never drift; it writes nothing.
