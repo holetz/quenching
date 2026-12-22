@@ -212,7 +212,7 @@ motion, shadows, breakpoints, and snippets remain in the source and sidecar.
 | `/quenching-git sync` | Rebases a work branch onto the latest base, with `--update-refs` so a stacked branch is not orphaned. |
 | `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk — nothing pruned the human did not pick from that report. |
 | `/quenching-git release` | Publishes what the primary accumulated: drafts the `## X.Y.Z` entry of `CHANGELOG.md` from `## Unreleased` and the merged PRs (`cq git release draft`), commits it with the annotated tag whose message is the entry (`cq git release tag`), pushes, and publishes the provider's release (`cq git release publish`): a GitHub Release with the entry as notes, or on Azure DevOps the annotated tag and its link. Runs only when named. |
-| `/quenching-git promote` | Under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; refuses under the trunk flow. |
+| `/quenching-git promote` | Under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; under `shared.git.promotion: selective`, carries only the chosen specs, cherry-picked onto a promotion branch cut from the primary (`cq git inventory`, `cq git promotion-branch`); refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |
 
 **The co-authorship guard.** `quenching-specs` declares a `PreToolUse` hook in
