@@ -24,8 +24,10 @@ GREEN = json.dumps([{"name": "gate", "bucket": "pass"}])
 class Provider:
     """`gh` over the fixture's `origin`: one PR main → develop, its checks and its merge."""
 
-    def __init__(self, flow: Flow, *, checks=(GREEN,), listed=(), merges=True) -> None:
+    def __init__(self, flow: Flow, *, checks=(GREEN,), listed=(), merges=True,
+                 merge_state="CLEAN") -> None:
         self.flow, self.checks, self.listed, self.merges = flow, list(checks), list(listed), merges
+        self.merge_state = merge_state
         self.calls: list[tuple] = []
         self.state = "OPEN"
 
@@ -53,7 +55,7 @@ class Provider:
             self.state = "MERGED"
             return 0, "", ""
         return 0, json.dumps({"state": self.state, "headRefOid": "abc", "baseRefName": "develop",
-                              "mergeStateStatus": "CLEAN"}), ""
+                              "mergeStateStatus": self.merge_state}), ""
 
 
 class BackMerge(unittest.TestCase):
@@ -120,6 +122,13 @@ class BackMerge(unittest.TestCase):
         self.assertEqual(["create"], gh.verbs())
         self.assertTrue(any("origin/main" in step for step in out["recipe"]))
         self.assertTrue(any("--base develop" in step for step in out["recipe"]))
+
+    def test_a_git_that_cannot_foresee_the_conflict_takes_it_from_the_provider(self):
+        self.hotfix({"fix.txt": "fix\n"})
+        with mock.patch.object(backmerge, "conflicts", return_value=None):
+            code, out = self.run_verb(Provider(self.flow, merge_state="DIRTY"))
+        self.assertEqual((1, "back-merge-conflict", []), (code, out["reason"], out["files"]))
+        self.assertTrue(out["recipe"])
 
     def test_an_open_pr_is_adopted_and_a_forks_is_not(self):
         self.hotfix({"fix.txt": "fix\n"})

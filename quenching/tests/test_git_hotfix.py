@@ -41,7 +41,7 @@ class HotfixChecks(unittest.TestCase):
         return proc.returncode, json.loads(proc.stdout)
 
     def test_only_the_commands_whose_globs_match_the_diff_are_listed(self):
-        self.cut("hotfix/12-x", "origin/main", {"jobs/daily/run.py": "x\n", "docs/a.md": "x\n"})
+        self.cut("hotfix/12-x", "origin/main", {"jobs/daily/run.py": "x\n", "notes.txt": "x\n"})
         code, out = self.run_verb()
         self.assertEqual(0, code, out)
         self.assertEqual([("make preflight-jobs", ["jobs/daily/run.py"])],
