@@ -15,6 +15,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- `cq specs next`, `orchestrate` e `autopilot` aceitam feature, épico e marco (`--milestone <id>`; nos fluxos, `milestone:<id>`). Épico e marco entram só com o que está aprovado, dependências primeiro e depois a ordem do ranking; o que ficou de fora sai com o motivo, e o épico não é encerrado. Numa feature, os prontos passam a sair na ordem dos itens, e não mais por `priority` (2759).
 - O portal segue a referência visual do dono: moldura grafite nos dois temas, menu com ícones e grupos que recolhem, busca de telas e specs, avisos, board por etapa com contagens que filtram, Portfólio em tabela, spec com trilha de etapas e abas, e Gantt por épico. Logo, nome e cor de destaque vêm de `shared.portal.brand`, e o `cq doctor` diz por que um valor foi recusado (2744).
 - O portal não espera a rede: a consulta de PR dos membros de épico e a busca do store e das reservas vão para segundo plano, leituras repetidas saem da memória, mover um cartão grava só as specs que precisam de nível e a criação pede o assunto quando o store os declara (2753).
 - `guard-shell` e o guard do OpenCode leem mais formas de levar um PR à primária no fluxo de integração: `gh pr new`,

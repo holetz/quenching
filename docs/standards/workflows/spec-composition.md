@@ -184,8 +184,9 @@ id, so a member is never listed under two spellings.
   approved and executed. `cq specs status --epic <id>` returns that same block as the whole payload,
   for a caller that only wants the composition. Any spec id is accepted: a spec with no member
   derives an empty composition, never an error (`sp-unknown-id` is the only refusal).
-- `cq specs next --epic <id> [--limit N] [--offset N]` — the ready set an orchestrator runs: in-flight
-  members first, then the `priority` record, then wave order. A paged answer carries `nextOffset` (null on
+- `cq specs next --epic <id> [--limit N] [--offset N]` — the ready set an orchestrator runs: for a
+  feature, in-flight members first, then item order (wave, position), with `leftOut`; for a declared
+  epic, the run set of [spec-delegation.md](spec-delegation.md) §What a run executes. A paged answer carries `nextOffset` (null on
   the last page) and `readyTotal` counts every page. It is the only entry an orchestrator needs.
 
 Members are read in one `read_specs` call per store, a single snapshot on each git store.
