@@ -166,6 +166,9 @@ def build_parser() -> argparse.ArgumentParser:
                                         "never stages, amends or skips hooks")
     sp.add_argument("--subject", required=True, metavar="SUBJECT",
                     help="the commit subject, resolved by the caller")
+    sp.add_argument("--body-file", metavar="PATH",
+                    help="a file whose text becomes the commit body, after a blank line "
+                         "(provenance, co-authors); the subject check stays")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("state", help="the checkout's branch, porcelain status, staged paths, stash "
