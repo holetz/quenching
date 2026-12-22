@@ -85,6 +85,17 @@ class Declared(Case):
                 self.assertIn(why, found.problems[0])
                 self.assertEqual(self.get("/brand/logo")[0], 404)
 
+    def test_a_value_that_cannot_be_opened_or_encoded_is_refused_with_printable_words(self):
+        cases = [("logo", "a\0.svg"), ("logo", "a\ud800.svg"), ("logo", "a.\0"), ("name", "Time \ud800")]
+        for key, value in cases:
+            with self.subTest(key=key, value=value):
+                self.declare(**{key: value})
+                found = brand.read(self.root)
+                self.assertEqual((found.name, found.logo), ("proj", b""))
+                self.assertIn(f"{brand.KEY}.{key} takes", found.problems[0])
+                brand.line(found).encode("utf-8")
+                self.assertEqual(self.get("/brand/logo")[0], 404)
+
     def test_the_route_ignores_what_the_request_asks_for(self):
         self.put("logo.svg", SVG)
         self.put("secret.svg", b"<svg>secret</svg>")
