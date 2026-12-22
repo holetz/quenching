@@ -280,6 +280,65 @@ class Property(unittest.TestCase):
                 accepted += self.play(seed)
         self.assertGreater(accepted, len(STORIES))   # a property of refusals proves nothing
 
+    def arrive(self, story: Story, how: str, subject: str, undo: str) -> None:
+        """Spec 10 lands a commit and spec 20 part of it; the part reaches the primary as `how`, has
+        `undo` done to it there, and 20 lands more work."""
+        base, seeded = story.main, story.render({})
+        part = {**seeded, "part.txt": "p"}
+        ten = story.commit({**part, "big.txt": "b"}, [base], "plan/10-w: 1.1 work")
+        develop = story.commit({**part, "big.txt": "b"}, [base, ten], "Merge pull request #1 from o/plan/10-w")
+        borrowed = f"\n\n(cherry picked from commit {ten})" if how == "copy -x" else ""
+        twenty = story.commit(part, [base], subject + borrowed)
+        develop = merge = story.commit({**part, "big.txt": "b"}, [develop, twenty],
+                                       "Merge pull request #2 from o/plan/20-x")
+        seed = story.commit({**seeded, "seed.txt": "s"}, [base], "fix: seed")
+        there = {**part, "seed.txt": "s"}
+        if how == "whole":
+            there["big.txt"] = "b"
+            story.main = story.commit(there, [seed, develop], "Merge branch 'develop'")
+        elif how.startswith("copy"):
+            trailer = f"{borrowed}\n(cherry picked from commit {twenty})" if how == "copy -x" else ""
+            story.main = story.commit(there, [seed], subject + trailer)
+        else:
+            story.main = story.commit(there, [seed, twenty], f"Merge pull request #3 from o/{how}")
+        if undo != "nothing":
+            target = {"what arrived": story.main, "the commit": twenty, "the merge": merge}[undo]
+            gone = {"part.txt", "big.txt"} if undo == "what arrived" else {"part.txt"}
+            left = {p: v for p, v in there.items() if p not in gone}
+            story.main = story.commit(left, [story.main], f"Revert\n\nThis reverts commit {target}.")
+        more = {**part, "big.txt": "b", "more.txt": "m"}
+        last = story.commit(more, [develop], "more")
+        story.develop = story.commit(more, [develop, last], "Merge pull request #4 from o/plan/20-y")
+        story.publish()
+
+    def test_what_a_spec_has_on_develop_arrives_or_is_refused(self):
+        """Whichever way part of spec 20 had reached the primary (spec 2755)."""
+        files = {"10": {"part.txt", "big.txt"}, "20": {"part.txt", "more.txt"}}
+        accepted = at = 0
+        for how in ("plan/20-x", "hotfix/20-x", "release/1", "whole", "copy", "copy -x"):
+            for subject in ("tweak", "plan/20-x: 1.1 work"):
+                for undo in ("nothing", "what arrived", "the commit", "the merge"):
+                    at += 1
+                    with self.subTest(how=how, subject=subject, undo=undo):
+                        story = Story(self.repo, f"a{at}", random.Random(at))
+                        self.arrive(story, how, subject, undo)
+                        out = build_inventory(self.repo, SELECTIVE, FLOW, story.name)
+                        listed, held = ({r["spec"] for r in out[k]} for k in ("specs", "reverted"))
+                        self.assertEqual("20" in held, undo != "nothing")
+                        for spec, has in files.items():
+                            if spec in held or (spec == "10" and how == "whole" and undo != "nothing"):
+                                # `reverted`, or no merge of 10 left in the range
+                                with self.assertRaises(PromotionStop):
+                                    promote(self.repo, SELECTIVE, FLOW, [spec], "no", story.name)
+                                continue
+                            ref = f"{story.name}/main"
+                            if spec in listed:
+                                promote(self.repo, SELECTIVE, FLOW, [spec], f"q{at}-{spec}", story.name)
+                                ref, accepted = "HEAD", accepted + 1
+                            tree = git(self.repo, "ls-tree", "-r", "--name-only", ref).split()
+                            self.assertLessEqual(has, set(tree))
+        self.assertGreater(accepted, at // 2)
+
 
 if __name__ == "__main__":
     unittest.main()
