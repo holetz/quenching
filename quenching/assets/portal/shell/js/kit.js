@@ -209,7 +209,7 @@ export function TypeTag({ id, name }) {
   return html`<span class=${"tag type-" + tone} data-test="type" title="tipo">${name}</span>`;
 }
 
-export const LEVEL_WORD = { story: "Story", feature: "Feature", epic: "Épico" };
+export const LEVEL_WORD = { story: "Story", feature: "Feature", release: "Release", epic: "Épico" };
 export function LevelTag({ level }) {
   if (!LEVEL_WORD[level]) return null;
   return html`<span class=${"tag level-" + level} data-test="level">${LEVEL_WORD[level]}</span>`;

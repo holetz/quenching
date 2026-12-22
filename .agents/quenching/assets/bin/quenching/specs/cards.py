@@ -131,7 +131,7 @@ def render_card_body(state: dict, link: str | None, link_text: str, fmt: str = "
     if state["summary"]:
         lines += ["", state["summary"]]
     lines += ["", f"{progress} · phase {state['phase']} · stage {state['stage']}"]
-    if level in ("feature", "epic"):
+    if level in ("feature", "release", "epic"):
         lines += ["", f"Level: {level.title()}"]
         lines += [f"- {m.get('label') or ''} spec {m.get('id')} — {m.get('status')}: "
                   f"{m.get('title') or ''}".rstrip() for m in members]
