@@ -150,10 +150,13 @@ def _cycle(edges: dict[str, list[str]]) -> list[str] | None:
     return find_cycle(edges) if edges else None
 
 
-def _prs(index: ScopeIndex, scope: dict[str, dict], root: str) -> dict[str, str]:
-    wanted = set(scope)
-    for key in scope:
-        wanted.update(index.edges.get(key, []))
+def _prs(index: ScopeIndex, within: set[str], root: str) -> dict[str, str]:
+    """The PR states of every spec a delivery is judged on: the set, what it depends on, and the
+    members of a composite it depends on. A spec left out of the lookup would read `unverified`."""
+    wanted = set(within)
+    for key in within:
+        for dep in index.edges.get(key, []):
+            wanted.update((dep, *_descend(index, dep)))
     return pr_states({k: index.infos[k] for k in wanted if k in index.infos}, root)
 
 
@@ -171,8 +174,8 @@ def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> d
         remote = [r for r in dict.fromkeys(remote)
                   if r in unreadable or member_state(members.get(r), states.get(r),
                                                      looked_up=True) != "done"]
-    return build_set(index, scope, cfg, _prs(index, scope, root), autonomous,
-                     {epic_id, *scope}, remote)
+    within = {epic_id, *scope}
+    return build_set(index, scope, cfg, _prs(index, within, root), autonomous, within, remote)
 
 
 def milestone_set(backend, milestone: str, cfg: dict, root: str,
@@ -180,7 +183,7 @@ def milestone_set(backend, milestone: str, cfg: dict, root: str,
     """`(set, scoped)`: `scoped` is False when the milestone reaches no spec."""
     index = ScopeIndex(read_infos(backend), cfg)
     scope = index.of(milestone)
-    built = build_set(index, scope, cfg, _prs(index, scope, root), autonomous, set(scope))
+    built = build_set(index, scope, cfg, _prs(index, set(scope), root), autonomous, set(scope))
     # A spec the scope cites and the store does not hold is work nothing here can run.
     missing = sorted(index.unresolved.get(milestone, ()))
     built["leftOut"] += [{"spec": m, "title": "", "reason": "blocked", "waitingOn": [],

@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.14.0",
+  "x-version": "1.15.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -251,7 +251,7 @@
       "description": "A spec's class of service, its effective due and the WSJF drafted from its relative cost of delay, every component shown (spec 758). States are open text.",
       "properties": {
         "classOfService": {"type": "string", "description": "expedite, fixed-date, standard or intangible; standard when none is declared"},
-        "classVia": {"type": "string", "description": "declared or default"},
+        "classVia": {"type": "string", "description": "declared, type (the class of the spec's workItemType entry) or default"},
         "due": {"$ref": "#/$defs/date"},
         "dueVia": {"type": ["string", "null"], "description": "declared or milestone"},
         "dueMilestone": {"type": ["string", "null"], "description": "the milestone id the due comes from"},

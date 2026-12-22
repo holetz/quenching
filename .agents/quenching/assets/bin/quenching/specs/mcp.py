@@ -253,7 +253,8 @@ SCOPE = {"team": {"type": "string", "description": "only the specs of this team 
                                                     "or @me)"},
          "assignee": {"type": "string", "description": "only the specs assigned to this person "
                                                        "(id, handle or @me)"}}
-PLAN = {"milestone": {"type": "string", "description": "only this milestone's scope"}}
+PLAN = {"milestone": {"type": "string", "description": "only this milestone's scope"},
+        "type": {"type": "string", "description": "only this type"}}
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},
         "offset": {"type": "integer", "minimum": 0, "description": "rows to skip"}}
@@ -282,7 +283,7 @@ TOOLS: dict[str, tuple] = {
     "specs_list": (
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
         "`team`, `area`, `owner`, `assignee` narrow it to a scope, `milestone` to a "
-        "plan, and add both to each row.",
+        "plan, and add both to each row; `type` to one `workItemType`.",
         _schema({"phase": {"type": "string", "enum": [*PHASES, "all"]}, **PAGE, **SCOPE, **PLAN,
                  **CONTRACT}),
         _list,
