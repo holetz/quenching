@@ -28,6 +28,7 @@ from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
+from quenching.common.links import _linked_part
 from quenching.common.workref import is_own_subject
 from quenching.common.remote import without_credentials
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
@@ -368,7 +369,7 @@ def _merged_holder(cwd: str, slot: dict, base_sha: str | None) -> bool:
     return _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0
 
 
-BOOTSTRAP_WARNING = ("the reused slot lost `.quenching/bootstrap/*` and nothing regenerates it: "
+BOOTSTRAP_WARNING = ("the reused slot lost `.quenching/bootstrap/*` and it could not be regenerated: "
                      "run `cq deploy --write` in the slot before anything that needs the bootstrap")
 
 
@@ -609,6 +610,7 @@ def acquire(args) -> int:
         return refuse({"code": "git-worktree-switch-failed", "path": path,
                        "message": f"git switch failed in {path}: {err.strip()}"}, args.json)
     results, link_refusal = _link(path)
+    regenerated, bootstrap_error = _regenerate_bootstrap(path) if slot.get("bootstrap") else ([], None)
     stamp = _stamp_branch(args.spec, args.base, args.branch) if args.spec else None
     setup = None if link_refusal or args.no_setup else _setup(path)
     drift = eol_drift(path)
@@ -620,11 +622,12 @@ def acquire(args) -> int:
                "lock": reason, "freed": freed,
                "handoff": slot.get("handoff", []),
                "bootstrapCleared": slot.get("bootstrap", []),
+               "bootstrapRegenerated": regenerated,
                "paths": results or [],
                "linkRefusal": link_refusal, "setup": setup, "eolDrift": drift,
                "markerRefusal": marker_refusal}
-    if slot.get("bootstrap"):
-        payload["bootstrapWarning"] = BOOTSTRAP_WARNING
+    if bootstrap_error:
+        payload["bootstrapWarning"] = f"{BOOTSTRAP_WARNING} ({bootstrap_error})"
     if stamp:
         payload["branchRecord"] = stamp
     if (parse_reason(reason) or {}).get("session") == NONE:
@@ -636,9 +639,9 @@ def acquire(args) -> int:
              f"branch: {args.branch} from {start} ({base_sha[:12]})"]
     human += [f"freed: {f['path']} (merged {f['branch']})" for f in freed]
     human += [f"handoff moved: {h['from']} -> {h['to']}" for h in slot.get("handoff", [])]
-    human += [f"bootstrap cleared: {rel}" for rel in slot.get("bootstrap", [])]
-    if slot.get("bootstrap"):
-        human.append(f"warning: {BOOTSTRAP_WARNING}")
+    human += [f"bootstrap regenerated: {rel}" for rel in regenerated]
+    if bootstrap_error:
+        human.append(f"warning: {payload['bootstrapWarning']}")
     human += _link_lines(results or [])
     if marker_refusal:
         human.append(f"primary marker not written: {marker_refusal}")
@@ -745,7 +748,7 @@ def _clear_bootstrap(path: str) -> list[str]:
     cleared = []
     for rel in FILES:
         target = os.path.join(path, *rel.split("/"))
-        if os.path.isfile(target) and not _is_link(target):
+        if os.path.isfile(target) and not _linked_part(path, rel):
             os.remove(target)
             cleared.append(rel)
     folder = os.path.join(path, *DIR.split("/"))
@@ -754,12 +757,28 @@ def _clear_bootstrap(path: str) -> list[str]:
     return cleared
 
 
+def _regenerate_bootstrap(path: str) -> tuple[list[str], str | None]:
+    """`(written, error)`: a fresh bootstrap for the branch now checked out in the slot, in place
+    of the one `_clear_bootstrap` removed. Runs nothing the branch declares, and any failure is
+    returned, never raised: the slot is already locked and switched."""
+    from pathlib import Path
+
+    from quenching.deploy.cli import write_bootstrap
+
+    written: list[str] = []
+    try:
+        write_bootstrap(Path(path), written)
+    except Exception as exc:  # whatever the branch's files hold, the payload is still printed
+        return written, f"{type(exc).__name__}: {exc}"
+    return written, None
+
+
 def _move_handoffs(path: str, primary: str) -> list[dict]:
     """Move every file under the slot's `.quenching/handoff/` to the same relative place in the
     primary checkout. A name already taken there gets `-<slot>-<n>` before its extension: a
     handoff is never overwritten and never discarded."""
     source = os.path.join(path, ".quenching", "handoff")
-    if not os.path.isdir(source) or _is_link(source):
+    if not os.path.isdir(source) or _linked_part(path, ".quenching/handoff"):
         return []
     target_root = os.path.join(primary, ".quenching", "handoff")
     moved = []
