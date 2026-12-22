@@ -105,8 +105,10 @@ def build_parser() -> argparse.ArgumentParser:
                                        "`quenching-specs:` marking")
     sp.add_argument("branch")
     change = sp.add_mutually_exclusive_group()
-    change.add_argument("--add", metavar="ID", help="merge one native spec ID into the marking")
-    change.add_argument("--remove", metavar="ID", help="remove one native spec ID from the marking")
+    change.add_argument("--add", metavar="ID",
+                        help="merge one native spec ID into the marking").spec_id = True
+    change.add_argument("--remove", metavar="ID",
+                        help="remove one native spec ID from the marking").spec_id = True
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("stale", help="branches merged or gone, and worktrees git still "

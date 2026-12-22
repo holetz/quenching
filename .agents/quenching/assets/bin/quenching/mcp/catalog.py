@@ -41,7 +41,7 @@ ROUTER_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 MOUNTS = {"core": ("specs", "git", "components")}
 SERVER_OWNED = {"root", "json", "help", "version"}
 # Destinations that carry a spec id: published as string|integer, an integer coerced to its string.
-SPEC_ID_DESTS = {"spec", "spec_id", "claim_id", "add", "remove"}
+SPEC_ID_DESTS = {"spec", "spec_id", "claim_id"}
 # A name other verbs use, read as this verb's own (`name -> {synonym: canonical}`). Applied before
 # validation and left out of the published schema, so the list and the prose teach one name.
 SYNONYMS = {
@@ -316,6 +316,12 @@ def _arguments(verb: Verb) -> list[argparse.Action]:
             and a.dest not in verb.hidden and a.dest not in alias and _serves(a, verb.fixed)]
 
 
+def _is_id(action: argparse.Action) -> bool:
+    """A spec id by its destination, or by the parser's own `spec_id` mark where the name (`add`,
+    `remove`) means other things on other verbs."""
+    return action.dest in SPEC_ID_DESTS or getattr(action, "spec_id", False)
+
+
 def _scalar(action: argparse.Action) -> dict:
     if action.type is int:
         return {"type": "integer"}
@@ -346,7 +352,7 @@ def _property(action: argparse.Action, fixed: dict[str, str] | None = None) -> d
         item = _scalar(action)
         if action.choices:
             item = {**item, "enum": list(action.choices)}
-        elif action.dest in SPEC_ID_DESTS and item["type"] == "string":
+        elif _is_id(action) and item["type"] == "string":
             item = {"type": ["string", "integer"]}
         prop = {"type": "array", "items": item} if _many(action) else item
     if action.help and action.help is not argparse.SUPPRESS and not isinstance(action.help, CliHelp):
@@ -575,7 +581,7 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
             continue
         value = _coerce(action, args[dest])
         _check(action, value)
-        if action.dest in SPEC_ID_DESTS and isinstance(value, int):
+        if _is_id(action) and isinstance(value, int):
             value = str(value)
         if not action.option_strings:
             if skipped:
