@@ -3,10 +3,11 @@
 
 The range is `<remote>/<release>..<remote>/<integration>` on the integration's first parent. Each
 merge there is one spec's entry, identified in a chain: the branch its subject names
-(`Merge pull request [#]N from [owner/]<branch>[ into <target>]`, `Merge branch '<branch>'`), read by
-`workref.branch_spec`; then `Related work items: #<id>` in its body (Azure DevOps); then the anchor
-of its commits' subjects (`workref.is_own_subject`). A merge none of them names, and a commit of one
-parent on the integration's own line, go to `unowned` — never dropped, never applied.
+(`Merge pull request [#]N from [owner/]<branch>[ into <target>]`, `Merge branch '<branch>'`,
+`<branch>: merge (<strategy>)`), read by `workref.branch_spec`; then `Related work items: #<id>` in
+its body (Azure DevOps); then the anchor of its commits' subjects (`workref.is_own_subject`). A merge
+none of them names, and a commit of one parent on the integration's own line, go to `unowned` — never
+dropped, never applied.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha (the trailer first: a resolved conflict or a regeneration changes the patch), else when
@@ -68,17 +69,19 @@ def _read(repo: str, *argv: str, stdin: str | None = None) -> str:
     return out
 
 
-def _branch_of(subject: str) -> str | None:
+def _branch_of(subject: str) -> str:
+    """The branch a merge's subject names; the text before `: ` for any other, which
+    `workref.branch_spec` reads as a spec's only when it is a work branch."""
     found = _PR_FROM_RE.match(subject)
     if found:
         return found[2]
     found = _MERGE_BRANCH_RE.match(subject)
-    return found[1] if found else None
+    return found[1] if found else subject.partition(": ")[0]
 
 
-def _spec_of_branch(branch: str | None) -> str | None:
-    if not branch:
-        return None
+def merged_spec(subject: str) -> str | None:
+    """The spec whose branch a merge's subject names; the changelog draft reads it here too."""
+    branch = _branch_of(subject)
     # GitHub writes `owner/branch`; a branch name may itself hold a slash.
     return branch_spec(branch) or branch_spec(branch.partition("/")[2])
 
@@ -93,7 +96,7 @@ def _spec_of_subjects(commits: list[dict]) -> str | None:
 
 def identify(subject: str, body: str, commits: list[dict]) -> tuple[str | None, str | None]:
     """`(spec id, how)` of one merge, `how` in `branch`, `workItem`, `subject`; `(None, None)`."""
-    spec = _spec_of_branch(_branch_of(subject))
+    spec = merged_spec(subject)
     if spec:
         return spec, "branch"
     found = _WORK_ITEMS_RE.search(body or "")

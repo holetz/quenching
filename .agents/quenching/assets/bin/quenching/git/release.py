@@ -27,6 +27,8 @@ from quenching.common.git import _git, _git_run, origin_head_branch, status_reco
 from quenching.common.io import read_text, write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.common.remote import azure_target
+from quenching.common.workref import branch_spec
+from quenching.git.inventory import merged_spec
 
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 CHANGELOG = "CHANGELOG.md"
@@ -50,9 +52,10 @@ def _version_ok(args) -> str | None:
 
 def merge_line(subject: str, body: str) -> dict:
     """One merge commit as `{pr, spec, title}`: the PR number the provider wrote into the subject,
-    the spec id its `plan/<id>-` branch carries, and the title (GitHub keeps it in the body)."""
+    the spec id its work branch carries, and the title (GitHub keeps it in the body)."""
     pr = next((int(m.group(1)) for r in _PR_RES for m in [r.search(subject)] if m), None)
-    spec = next((m.group(1) for m in [_SPEC_RE.search(subject) or _SPEC_RE.search(body)] if m), None)
+    spec = merged_spec(subject) or next(
+        (m.group(1) for m in [_SPEC_RE.search(subject) or _SPEC_RE.search(body)] if m), None)
     title = subject
     if subject.startswith("Merge pull request #"):
         title = next((ln.strip() for ln in body.splitlines() if ln.strip()), subject)
@@ -60,6 +63,8 @@ def merge_line(subject: str, body: str) -> dict:
         title = re.sub(r"^Merged PR \d+:\s*", "", subject)
         title = re.sub(r"\s*\(#\d+\)\s*$", "", title)
     title = re.sub(r"^plan/\d+(?:-[\w.-]+)?:\s*", "", title)
+    prefix, _, rest = title.partition(": ")
+    title = rest if branch_spec(prefix) else title
     return {"pr": pr, "spec": spec, "title": title}
 
 
