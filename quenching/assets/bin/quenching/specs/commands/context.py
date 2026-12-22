@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from quenching.specs import context as cx
 from quenching.specs.commands.output import Emitter
+from quenching.specs.selective import load_release_calendar
 
 
 def _refuse(args, out: Emitter, code: str, message: str, **extra) -> int:
@@ -97,6 +98,9 @@ def cmd_context(args, root: str, out: Emitter) -> int:
     if trials is not None and not 1 <= trials <= fc.MAX_TRIALS:
         return _refuse(args, out, "sp-forecast-bad-trials",
                        f"--trials takes 1..{fc.MAX_TRIALS}", given=trials)
+    calendar, err = load_release_calendar(root)
+    if calendar is None:
+        return out.emit_err(args.json, err)
     ctx, code = fcmd._read(args, root, out)
     if ctx is None:
         return code
@@ -107,10 +111,10 @@ def cmd_context(args, root: str, out: Emitter) -> int:
     person, refusal = _person(args, cfg, report["actor"])
     if refusal:
         return _refuse(args, out, "sp-unknown-person", refusal, given=args.person)
-    infos = ctx["open"]
+    infos, archived = ctx["open"], ctx["archived"]
     if person:
-        infos = [i for i in infos if person == (s := spec_scope(i, cfg))["owner"]
-                 or person in s["assignees"]]
+        infos, archived = ([i for i in group if person == (s := spec_scope(i, cfg))["owner"]
+                            or person in s["assignees"]] for group in (infos, archived))
     seed, trials = getattr(args, "seed", None), trials or policy["trials"]
     ranked = _ranked(infos, cfg, day)
     queue = [{"id": i["id"], "title": (i.get("frontmatter") or {}).get("title", ""),
@@ -132,7 +136,9 @@ def cmd_context(args, root: str, out: Emitter) -> int:
                      "expedite": cx.expedite_wip([(i["id"], s) for i, s in ranked],
                                                  cfg["classesOfService"]["expedite"]
                                                  ["wipLimit"]),
-                     "aging": cx.aging_alerts(aged, sle["status"])},
+                     "aging": cx.aging_alerts(aged, sle["status"]),
+                     **cx.integration_risks(fc.integration_alert(
+                         calendar, archived, ctx["store"], policy, day))},
            "activity": _activity(root, scope, person, day),
            "tools": cx.CHAT_TOOLS}
     obj = cx.fit(obj, budget)
@@ -154,7 +160,11 @@ def _text(obj: dict) -> str:
               for r in obj["demand"]["items"]]
     lines.append(f"  risks: {risks['dues']['count']} due(s) at risk · expedite "
                  f"{risks['expedite']['count']}/{risks['expedite']['limit']} · "
-                 f"{risks['aging']['count']} aging")
+                 f"{risks['aging']['count']} aging"
+                 + (f" · {risks['overAge']['count']} over age on integration"
+                    if "overAge" in risks else "")
+                 + (f" · release due (next {risks['nextRelease']})"
+                    if risks.get("releaseDue") else ""))
     lines.append(f"  activity since {obj['activity']['since'] or '—'}: "
                  f"{obj['activity']['count']} event(s)")
     b = obj["budget"]
