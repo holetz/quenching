@@ -10,6 +10,7 @@ carries the board `version` it was made on, and a board that moved since answers
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from typing import Any, Mapping
 
@@ -115,8 +116,64 @@ def _claimed(claim: object) -> str | None:
     return str(claim.get("label") or claim.get("holder") or "") or None
 
 
-def _level(priority: object) -> str:
-    return str(priority.get("level") or "") if isinstance(priority, dict) else ""
+#: The room left between two new levels, so the next move finds a free number.
+GAP = 10
+
+
+def _level(priority: object) -> float:
+    """The `priority.level` the ranking sorts by; a spec with none sorts after every level."""
+    try:
+        return float(str(priority.get("level", "")).strip()) if isinstance(priority, dict) else math.inf
+    except ValueError:
+        return math.inf
+
+
+def _group(row: Mapping[str, Any]) -> tuple:
+    """What the ranking orders before `priority.level` (`specs/service.py` `rank_key`): a move only
+    holds among specs that share it."""
+    tier = row.get("tier", 2)
+    wsjf = (row.get("service") or {}).get("wsjf")
+    return (tier, (row.get("due") or "9999-12-31") if tier in (0, 1) else "",
+            0 if wsjf is not None else 1, -(wsjf or 0))
+
+
+def _numbers(low: tuple | None, high: tuple | None, count: int) -> list[int] | None:
+    """`count` rising whole levels strictly between the keys `low` and `high` (None at an end of the
+    group), or None when there is no room for them."""
+    floor = None if low is None else low[0]
+    ceiling = math.inf if high is None else high[0]
+    if floor == math.inf:
+        return None   # nothing sorts after a spec with no level, unless that one gets a level too
+    if ceiling == math.inf:
+        start = math.floor(floor) if floor is not None else 0
+        return [start + GAP * n for n in range(1, count + 1)]
+    top = math.ceil(ceiling)
+    if floor is None:
+        return [top - GAP * n for n in range(count, 0, -1)]
+    start = math.floor(floor)
+    if top - start - 1 < count:
+        return None
+    step = min(GAP, (top - start) // (count + 1))
+    return [start + step * n for n in range(1, count + 1)]
+
+
+def _relevel(keys: list[tuple], moved: int) -> dict[int, int]:
+    """`{position: new level}` for the fewest neighbours of `moved` that must be written so the
+    `(level, date, id)` keys, given in the wanted order, rise; empty when they already do."""
+    if all(a < b for a, b in zip(keys, keys[1:])):
+        return {}
+    total = len(keys)
+    # A level goes under zero only to put a spec above the whole group: that writes one spec.
+    bottom = None if moved == 0 else (0,)
+    for size in range(1, total + 1):
+        for first in range(min(moved, total - size), max(0, moved - size + 1) - 1, -1):
+            end = first + size
+            if not all(a < b for part in (keys[:first], keys[end:]) for a, b in zip(part, part[1:])):
+                continue
+            levels = _numbers(keys[first - 1] if first else bottom, keys[end] if end < total else None, size)
+            if levels is not None:
+                return {first + n: level for n, level in enumerate(levels) if keys[first + n][0] != level}
+    return {}
 
 
 class Tarefas(Panel):
@@ -384,12 +441,18 @@ class Tarefas(Panel):
             raise Refused(422, "sp-portal-bad-input", "uma spec não se ordena contra ela mesma")
         order.remove(spec_id)
         order.insert(order.index(anchor) + (0 if before is not None else 1), spec_id)
-        levels = {str(r["id"]): _level(r.get("priority")) for r in ranked}
+        rows = {str(r["id"]): r for r in ranked}
+        groups = [_group(rows[i]) for i in order]
+        if any(a > b for a, b in zip(groups, groups[1:])):
+            raise Refused(422, "sp-portal-rank-group",
+                          f"a #{spec_id} não pode ir para lá: a classe de serviço ou o WSJF ordenam antes do rank")
+        dates = {s["id"]: str(s.get("date") or "") for s in self._open(ctx)}
+        mates = [i for i, group in zip(order, groups) if group == _group(rows[spec_id])]
+        keys = [(_level(rows[i].get("priority")), dates.get(i, ""), i) for i in mates]
         changed = []
-        for level, other in enumerate(order, 1):
-            if levels.get(other) != str(level):
-                self._verb(ctx, "record", other, "priority", f"--set=level={level}")
-                changed.append(other)
+        for position, level in _relevel(keys, mates.index(spec_id)).items():
+            self._verb(ctx, "record", mates[position], "priority", f"--set=level={level}")
+            changed.append(mates[position])
         return {"spec": spec_id, "order": order, "changed": changed}
 
     def capture(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
