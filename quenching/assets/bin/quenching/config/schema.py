@@ -318,6 +318,15 @@ _k("specs.artifactLanguage", "string", None, "specs", "project", "cq specs",
 _k("specs.estimate.writeOnly", "paths", [], "specs", "project", "cq specs estimate",
    ("Write-only paths", "Generated or tool-edited paths the estimate lists but never counts."),
    ("Caminhos só de escrita", "Caminhos gerados ou editados por ferramenta que a estimativa lista e não conta."))
+_k("specs.release.testCost", "object", None, "specs", "project", "cq specs test-cost",
+   ("Test-cost gate", "The estimator, the optional actual-cost reader, the total threshold and "
+                      "its currency, run before a release; edit in the file."),
+   ("Trava de custo dos testes", "O estimador, o leitor opcional do custo real, o limite total "
+                                 "e a moeda, rodados antes de um release; edite no arquivo."))
+_k("specs.release.testIndex", "string", None, "specs", "project", "cq specs test-cost",
+   ("Test index", "Repo-relative path, with {id}, of the file listing one spec's tests."),
+   ("Índice de testes", "Caminho no repositório, com {id}, do arquivo que lista os testes de "
+                        "uma spec."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),
