@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401  — must precede the `quenching` import
@@ -178,6 +179,14 @@ class Tools(unittest.TestCase):
     def call(self, name, args=None):
         payload, failed = mcp.call_tool(name, args or {}, self.tmp)
         return payload, failed
+
+    def test_a_read_is_an_error_only_above_findings(self):
+        for code, expected in ((1, False), (2, True)):
+            answer = (code, {"ok": False, "findings": []}, "")
+            with self.subTest(code), mock.patch.object(mcp, "run_core", return_value=answer):
+                payload, failed = self.call("specs_status", {"spec": 1})
+                self.assertIs(failed, expected)
+                self.assertFalse(payload["ok"])
 
     def test_list_pages_with_a_next_offset(self):
         payload, failed = self.call("specs_list", {"limit": 3})
