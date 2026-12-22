@@ -15,7 +15,9 @@ with its sha (the trailer first: a resolved conflict or a regeneration changes t
 A spec with a revert in its history is never promoted by the verb (spec 2734): it goes to `reverted`,
 with each revert, what is still to promote and the way to do it by hand. `This reverts commit <sha>`,
 in the range or on the primary, reaches the spec that brought the revert and the specs of what it
-undoes (`_reverts`). There only the trailer of a copy still standing proves a commit promoted.
+undoes (`_reverts`), known by the commits' subjects, by their sources or by the merges that brought
+them to either branch (`_bringers`). There only the trailer of a copy still standing proves a commit
+promoted.
 
 The store is never read: `dependsOn` and the recorded decisions are joined by whoever consumes the
 payload. Nothing is fetched: the caller fetches `<remote>` first.
@@ -167,6 +169,34 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[
     return standing, reverts
 
 
+def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, set[str]]:
+    """Of each of `shas`, the specs named by the merges that brought it to either tip: on each line of
+    history the first one that names a spec, read as `identify` reads the integration's own merges; by
+    its commits' subjects only when they agree."""
+    bit = {sha: 1 << at for at, sha in enumerate(sorted(shas))}
+    holds: dict[str, tuple[int, int]] = {}   # which of `shas` a commit reaches, and which no merge named yet
+    found: dict[str, set[str]] = {sha: set() for sha in shas}
+    for line in _git(repo, "rev-list", "--topo-order", "--reverse", "--parents", *tips, "--").splitlines():
+        sha, *parents = line.split()
+        reached = unnamed = bit.get(sha, 0)
+        for parent in parents:
+            reached |= holds[parent][0]
+            unnamed |= holds[parent][1]
+        brought = unnamed & ~holds[parents[0]][0] if len(parents) > 1 else 0
+        if brought:
+            subject, _, body = _git(repo, "log", "-1", "--format=%s%x1f%b", sha, "--").partition("\x1f")
+            commits, _ = _commits(repo, sha, f"^{parents[0]}")
+            agree = len({_spec_of_subjects([c]) for c in commits} - {None}) == 1
+            spec, _ = identify(subject, body, commits if agree else [])
+            if spec:
+                unnamed &= ~brought
+                for hit in shas:
+                    if bit[hit] & brought:
+                        found[hit].add(spec)
+        holds[sha] = reached, unnamed
+    return found
+
+
 def _age_days(iso: str, now: datetime) -> int | None:
     try:
         when = datetime.fromisoformat(iso)
@@ -213,9 +243,12 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
              for sha in (*(c["sha"] for c in e["commits"]), *e["inner"], e["merge"])}
     in_range = set(owner.values()) - {None}
     why: dict[str, list[dict]] = {}   # the reverts of each spec's history
+    hit = {sha for revert in reverts for sha in revert["hits"]}
+    named = _bringers(repo, (release, integration), hit) if hit else {}
     for revert in reverts:
-        revert["specs"] = in_range & (revert["specs"] | {
-            owner.get(sha) for sha in (revert["sha"], *revert["hits"])})
+        revert["undone"] = in_range & revert["specs"].union(
+            (owner.get(sha) for sha in revert["hits"]), *(named[sha] for sha in revert["hits"]))
+        revert["specs"] = revert["undone"] | in_range & {owner.get(revert["sha"])}
         for spec in revert["specs"]:
             why.setdefault(spec, []).append(revert)
     reached = {revert["sha"]: revert["specs"] for revert in reverts}
