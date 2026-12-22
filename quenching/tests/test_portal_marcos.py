@@ -141,6 +141,7 @@ class Seals(MarcosCase):
         data = self.tasks.spec(self.ctx, {"id": self.story})
         self.assertEqual((data["due"], data["due_via"]), ("2099-01-10", "milestone"))
         self.assertEqual([(m["id"], m["why"]) for m in data["milestones"]], [("primeiro", "Pela feature")])
+        self.assertEqual(data["epic"]["id"], self.epic)  # through the feature
 
     def test_a_story_with_no_feature_and_no_epic_is_on_every_listing(self):
         board = {c["id"] for col in self.tasks.board(self.ctx, {})["columns"] for c in col["cards"]}

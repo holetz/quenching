@@ -270,6 +270,7 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 /* ---- cards, numbers, tables ---- */
 .card { min-width: 0; padding: 18px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .card-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.card-head.start { justify-content: flex-start; }
 .card-flush { padding: 0; overflow: hidden; }
 .card-flush > .card-head { margin: 0; padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .card-flush > .card-head.start { justify-content: flex-start; }
@@ -594,6 +595,8 @@ h3 + .rows { margin-top: 6px; }
 .bar-done { background: var(--fill-ok); color: #10240a; }
 .bar-build { background: var(--primary); color: var(--on-primary); }
 .bar-design { background: var(--accent-soft); color: var(--on-accent-soft); box-shadow: inset 0 0 0 1px var(--accent-pale); }
+.bar-design i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px 0 0 4px; background: var(--accent-pale); }
+.bar-design span { position: relative; }
 .bar-blocked { background: #c00000; color: #ffffff; }
 .bar-critical { outline: 2px solid var(--text); outline-offset: 1px; }
 .gantt-epic { position: absolute; top: 15px; height: 14px; border-radius: 3px; background: var(--pressed); overflow: hidden; }
@@ -613,6 +616,10 @@ details.card[open] > summary { margin-bottom: 10px; }
 .card-marcos { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .lanes-group { grid-auto-columns: minmax(220px, 260px); }
 .handle { padding: 2px 4px; border: 0; background: transparent; color: var(--muted); font-size: 14px; cursor: grab; }
+.ready-when { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.ready-when li { display: flex; gap: 8px; }
+.wave-pick .sub strong { display: inline; font-size: 11px; }
+.pf-group .mark { display: inline-block; margin: 0 8px; }
 .criteria { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
 .criteria li { display: flex; gap: 8px; align-items: flex-start; }
 .epic-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }

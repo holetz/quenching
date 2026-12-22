@@ -37,8 +37,24 @@ def team_names(config: Mapping[str, Any]) -> dict[str, str]:
     return {str(t["id"]): str(t.get("name") or t["id"]) for t in config.get("teams") or ()}
 
 
+#: The words of the types a store usually declares without a `name`.
+_TYPE_WORDS = {"defect": "Bug", "bug": "Bug", "chore": "Manutenção", "spike": "Investigação", "hotfix": "Hotfix",
+               "epic": "Épico", "spec": "Spec"}
+
+
+def type_word(kind: str) -> str:
+    """A readable word for a type key the store declares no `name` for."""
+    return _TYPE_WORDS.get(kind) or kind.replace("-", " ").capitalize()
+
+
+def type_label(labels: Mapping[str, str], kind: object) -> str | None:
+    return (labels.get(str(kind)) or type_word(str(kind))) if kind else None
+
+
 def type_names(config: Mapping[str, Any]) -> dict[str, str]:
-    return {key: str(value.get("name") or key) for key, value in (config.get("workItemTypes") or {}).items()}
+    """`{key: label}` of the types the store declares: the entry's `name`, else a readable word for the key."""
+    return {key: str(value.get("name") or type_word(key))
+            for key, value in (config.get("workItemTypes") or {}).items()}
 
 
 def forecast(verb: Verb, ctx: PortalContext, ident: str) -> dict[str, Any] | None:

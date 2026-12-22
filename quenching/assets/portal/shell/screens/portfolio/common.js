@@ -28,6 +28,7 @@ export function FormDialog({ title, fields, action, onClose, onSubmit, note }) {
       ${fields.map((f) => html`<label key=${f.name}>${f.label}${f.options
         ? html`<select value=${values[f.name]} onChange=${set(f.name)} required><option value="">Escolha…</option>
             ${f.options.map(([id, text]) => html`<option value=${id}>${text}</option>`)}</select>`
+        : f.type === "textarea" ? html`<textarea rows="4" value=${values[f.name]} onInput=${set(f.name)} required></textarea>`
         : html`<input type=${f.type || "text"} value=${values[f.name]} onInput=${set(f.name)} required />`}</label>`)}
       ${note ? html`<p class="note">${note}</p>` : null}
       ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}

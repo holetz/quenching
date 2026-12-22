@@ -274,11 +274,6 @@ class Tarefas(Panel):
                               else "bloqueada, espera uma decisão"})
         return found
 
-    def _types(self, config: Mapping[str, Any]) -> dict[str, str]:
-        """`{key: label}` of the types the store declares: the entry's `name`, else the key."""
-        return {key: str(value.get("name") or key)
-                for key, value in (config.get("workItemTypes") or {}).items()}
-
     def _composites(self, ctx: PortalContext) -> dict[str, list[dict]] | None:
         """Member id -> the composites that list it, each with its level (`schedule --all`). `None`
         when the store answers no index: no card then claims to be without a feature or an epic.
@@ -427,7 +422,7 @@ class Tarefas(Panel):
             specs = [s for s in specs if text in s["title"].lower() or text in (s["id"], f"#{s['id']}")]
         stages = list(STAGES) + sorted({s["stage"] or "unknown" for s in specs} - set(STAGES))
         ordered = sorted(specs, key=lambda s: (s["rank"] is None, s["rank"] or 0, s["id"]))
-        labels = self._types(config)
+        labels = marcos.type_names(config)
         people, team_of = marcos.people_names(config), marcos.team_names(config)
         titles = {s["id"]: str(s.get("title") or "") for s in everything}
         waits = {w["spec"] for w in self._waiting(ctx, everything)}
@@ -460,7 +455,7 @@ class Tarefas(Panel):
             "shown": len(specs),
             "epics": [{"id": s["id"], "title": s["title"]} for s in everything if s["is_epic"]],
             "tags": sorted({t for s in everything for t in _tags(s)}),
-            "types": sorted(({"id": k, "name": labels.get(k, k)} for k in offered), key=lambda t: t["name"].lower()),
+            "types": sorted(({"id": k, "name": marcos.type_label(labels, k)} for k in offered), key=lambda t: t["name"].lower()),
             "filters": {"epic": epic, "tag": tag, "type": kind, "milestone": wanted, "team": team, "person": person,
                         "q": query.get("q", "")},
             "version": _version(everything),
@@ -485,7 +480,7 @@ class Tarefas(Panel):
         kind = spec.get("workItemType")
         return {
             "id": spec["id"], "title": spec["title"], "stage": spec["stage"] or "unknown", "rank": spec["rank"],
-            "type": labels.get(kind, kind) if kind else None, "type_id": kind,
+            "type": marcos.type_label(labels, kind), "type_id": kind,
             "complexity": _complexity(spec), "lane": spec["lane"],
             **_place(spec["id"], spec.get("level"), composites),
             "epic": epics.get(spec["id"]), "tasks": progress(spec.get("tasks")),
@@ -508,7 +503,7 @@ class Tarefas(Panel):
             return None
         kind = status.get("workItemType")
         return {"id": spec_id, "title": str(status.get("title") or ""), "lane": "done",
-                "type": labels.get(kind, kind) if kind else None, "type_id": kind,
+                "type": marcos.type_label(labels, kind), "type_id": kind,
                 **_place(spec_id, status.get("level"), composites),
                 "epic": epics.get(spec_id), "tasks": progress(status.get("tasks")), "tags": _tags(status),
                 "team": status.get("team") or None, "assignee": person_of(status),
@@ -530,7 +525,7 @@ class Tarefas(Panel):
         found = bodies.get("Discoveries", "")
         records = {k: v for k, v in (status.get("records") or {}).items() if v}
         kind = self._verb(ctx, "type", spec_id).get("workItemType")
-        labels = self._types(self._verb(ctx, "config")) if kind else {}
+        labels = marcos.type_names(self._verb(ctx, "config")) if kind else {}
         branch, pr = _record(records, "branch"), _record(records, "pr")
         ready = status.get("ready") or {}
         rows = self._open(ctx)
@@ -547,13 +542,22 @@ class Tarefas(Panel):
             row = m["rows"][str(status["id"])]
             serves.append({**milestones.chip(ident), "why": marcos.why(row), "situation": m["situation"],
                            "forecast": m["forecast"]})
+        node = self._schedule_nodes(ctx).get(str(status["id"])) or {}
+        planned = node.get("end") or node.get("target")
         service = status.get("service") or {}
         people, team_of = marcos.people_names(config), marcos.team_names(config)
         who, team = person_of(status), status.get("team")
+        epic = epics.get(str(status["id"]))
+        if epic is None:   # a story of a feature belongs to the epic that lists the feature
+            above = [str(c["epic"]) for f in (composites or {}).get(str(status["id"])) or () if f["level"] == "feature"
+                     for c in composites.get(str(f["epic"])) or () if c["level"] == "epic"]
+            if above:
+                epic = {"id": above[0], "title": titles.get(above[0], f"#{above[0]}"), "wave": 0}
         return {
             "lane": lane(status.get("stage"), marked(records)), "trail": self._trail(status, records),
-            "epic": epics.get(str(status["id"])), "created": str(status.get("date") or ""),
+            "epic": epic, "created": str(status.get("date") or ""),
             "age_days": age_days(status.get("date")), "team": team_of.get(team, team) if team else None,
+            "planned": str(planned)[:10] if planned else None,
             "due": service.get("due") or None, "due_via": service.get("dueVia"),
             "milestones": serves, "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "feature_titles": [{"id": str(c["epic"]), "title": titles.get(str(c["epic"]), f"#{c['epic']}")}
@@ -562,7 +566,7 @@ class Tarefas(Panel):
             "waiting": waiting, **self._links(ctx, str(status["id"]), rows),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
-            "type": labels.get(kind, kind) if kind else None, "type_id": kind,
+            "type": marcos.type_label(labels, kind), "type_id": kind,
             "assignee": people.get(who, who) if who else None, "claimed": _claimed(status.get("claim")),
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
@@ -663,6 +667,7 @@ class Tarefas(Panel):
         order = [r["id"] for r in ranked]
         texts = self._texts(ctx, status)
         counts = comp.get("progress") or {}
+        ready_rows = [_CHECK.match(line) for line in texts.get("Validation", "").splitlines()]
         config = self._verb(ctx, "config")
         who, team = person_of(status), status.get("team")
         return {
@@ -671,6 +676,7 @@ class Tarefas(Panel):
             "team": marcos.team_names(config).get(team, team) if team else None,
             "assignee": marcos.people_names(config).get(who, who) if who else None, "due": (status.get("service") or {}).get("due") or None,
             "objective": texts.get("Proposal") or texts.get("Problem") or "", "done_when": texts.get("Validation", ""),
+            "criteria": [{"done": (m.group(1) or "").lower() == "x", "text": m.group(2)} for m in ready_rows if m],
             "waiting": waits, "features": features, "loose_stories": loose_stories,
             "teams": self._epic_teams(ctx, team, features, loose_stories, rows, nodes),
             "subjects": self._subjects(ctx, config)[0], "default_subject": self._subjects(ctx, config)[1],
@@ -704,7 +710,7 @@ class Tarefas(Panel):
             spec = member["spec"]
             row = rows.get(spec) or archived.get(spec) or {}
             kind, who, team = row.get("workItemType"), person_of(row), row.get("team")
-            return {**member, "type": labels.get(kind, kind) if kind else None, "type_id": kind,
+            return {**member, "type": marcos.type_label(labels, kind), "type_id": kind,
                     "milestones": milestones.of(spec), "team": teams.get(team, team) if team else None,
                     "assignee": people.get(who, who) if who else None,
                     "tasks": member.get("tasks") or (progress(row.get("tasks")) if row.get("tasks") else None)}

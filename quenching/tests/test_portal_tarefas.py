@@ -335,7 +335,7 @@ class Reads(StoreCase):
                 return (0, feed) if argv[0] == "activity" else store_loan.verb(root, argv, stdin)
 
         panel = tarefas.Tarefas(loan=Feed())
-        self.assertEqual([(c["id"], c["type"]) for c in panel.board(self.ctx, {})["done"]], [(delta, "bug")])
+        self.assertEqual([(c["id"], c["type"]) for c in panel.board(self.ctx, {})["done"]], [(delta, "Bug")])
         self.assertEqual(panel.board(self.ctx, {"type": "bug"})["done"], [])
 
     def test_the_spec_read_marks_a_live_reservation_and_not_an_expired_one(self):

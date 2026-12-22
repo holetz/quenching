@@ -33,12 +33,12 @@ function Card({ card, index, count, writable, onMove, drag, step }) {
       onDragEnd=${() => drag.end()}
       onDragOver=${(e) => { if (drag.accepts(card)) e.preventDefault(); }}
       onDrop=${(e) => { e.preventDefault(); drag.drop(card); }}>
-    <span class="card-top"><code>${card.id}</code><${LevelTag} level=${card.level} /><${TypeTag} id=${card.type_id} name=${card.type} />${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
+    <span class="card-top"><code>${card.id}</code><${LevelTag} level=${card.level === "story" ? "" : card.level} /><${TypeTag} id=${card.type_id} name=${card.type} />${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
     <a class="card-title" href=${viewHref("spec:" + card.id)} onKeyDown=${keys} aria-keyshortcuts=${movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}>${card.title}</a>
     ${(card.feature_titles || []).map((f) => html`<span class="card-epic" data-test="feature">Feature · ${f.title}</span>`)}
+    ${card.loose ? html`<span class="card-epic loose" data-test="loose">${card.loose}</span>` : null}
     ${card.epic ? html`<span class="card-epic">Épico · ${card.epic.title}${card.epic.wave ? ` · onda ${card.epic.wave}` : ""}</span>`
       : card.loose ? null : (card.epics || []).map((id) => html`<span class="card-epic">Épico · #${id}</span>`)}
-    ${card.loose ? html`<span class="card-epic loose" data-test="loose">${card.loose}</span>` : null}
     ${card.malformed && card.malformed.length ? html`<${Tag} tone="critical" data-test="malformed"
       title=${card.malformed.map((m) => `linha ${m.line}: ${m.text}`).join("\n")}>${plural(card.malformed.length, "linha", "linhas")} fora da gramática<//>` : null}
     ${step || (card.milestones || []).length ? html`<span class="card-marcos">${step ? html`<${Pill}>${STEP_WORD[card.lane] || "Sem etapa"}<//>` : null}${(card.milestones || []).map((m) => html`<${MilestoneChip} milestone=${m} />`)}</span>` : null}
@@ -91,7 +91,7 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
 const COUNTS = [
   ["waits", (n) => (n === 1 ? "1 decisão espera por você" : `${n} decisões esperam por você`), (c) => c.waits, "specs que esperam a sua decisão"],
   ["claimed", (n) => plural(n, "reserva de agente ativa", "reservas de agente ativas"), (c) => Boolean(c.claimed), "specs com um agente trabalhando agora"],
-  ["blocked", (n) => plural(n, "spec bloqueada", "specs bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
+  ["blocked", (n) => plural(n, "story bloqueada", "stories bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
   ["build", (n) => `${n} em execução`, (c) => c.lane === "build", "specs em execução"],
 ];
 
@@ -109,7 +109,8 @@ function grouped(group, cards, data) {
       serves.forEach((m) => put(m.id, milestoneText(m), c));
     } else if (group === "feature") {
       const features = c.feature_titles || [];
-      if (!features.length) put("-", c.loose || "Sem feature", c);
+      if (c.level === "feature") return; // a feature é o cabeçalho da coluna, não um cartão dela
+      if (!features.length) put("-", "Sem feature", c);
       features.forEach((f) => put(f.id, f.title, c));
     } else put(c.team || "-", c.team_name || "Sem time", c);
   });
@@ -174,9 +175,9 @@ function Board({ tick, project, capture }) {
     <${ResourceView} resource=${{ ...board, data }}>${(d) => html`
       <div class="toolbar" data-test="filters">
         <${Segmented} label="Agrupar por" options=${GROUPS} value=${group} onPick=${setGroup} test="board-group" />
+        ${d.types.length ? html`<${Select} label="Tipo" value=${filters.type} all="Todos" options=${d.types.map((t) => [t.id, t.name])} onPick=${pick("type")} test="filter-type" />` : null}
         <${Select} label="Épico" value=${filters.epic} all="Todos" options=${d.epics.map((e) => [e.id, e.title])} onPick=${pick("epic")} test="filter-epic" />
         ${d.tags.length ? html`<${Select} label="Tag" value=${filters.tag} all="Todas" options=${d.tags.map((t) => [t, t])} onPick=${pick("tag")} test="filter-tag" />` : null}
-        ${d.types.length ? html`<${Select} label="Tipo" value=${filters.type} all="Todos" options=${d.types.map((t) => [t.id, t.name])} onPick=${pick("type")} test="filter-type" />` : null}
         ${d.milestones.length ? html`<${Select} label="Marco" value=${filters.milestone} all="Todos" options=${d.milestones.map((m) => [m.id, m.name])} onPick=${pick("milestone")} test="filter-milestone" />` : null}
         ${d.teams.length ? html`<${Select} label="Time" value=${filters.team} all="Todos" options=${d.teams.map((t) => [t, d.team_names[t] || t])} onPick=${pick("team")} test="filter-team" />` : null}
         ${d.people.length ? html`<${Select} label="Pessoa" value=${filters.person} all="Todas" options=${d.people.map((p) => [p, d.person_names[p] || p])} onPick=${pick("person")} test="filter-person" />` : null}

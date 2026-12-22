@@ -60,10 +60,14 @@ function Member({ m, plain }) {
       ${(m.milestones || []).length ? html`<span class="card-marcos">${m.milestones.map((x) => html`<${MilestoneChip} milestone=${x} />`)}</span>` : null}</span>
     <span data-test="member-state"><${StepPill} step=${m.lane} /></span>
     <span class="note">${m.team ? html`<strong>${m.team}</strong><br />` : null}${m.assignee || (m.done ? "" : "Sem responsável")}</span>
-    <span>${m.tasks ? html`<${Progress} ...${m.tasks} tone=${m.lane === "blocked" ? "blocked" : "build"} unit="tasks" />` : m.done ? html`<${SegBar} parts=${[["done", 1]]} thin label="concluída" />` : null}</span>
+    <span>${m.tasks ? html`<${Progress} ...${m.tasks} tone=${m.lane === "blocked" ? "blocked" : m.done ? "done" : "build"} unit="tasks" />` : m.done ? html`<${SegBar} parts=${[["done", 1]]} thin label="concluída" />` : null}</span>
     <span class="age">${ago(m.age_days)}</span></div>`;
 }
 
+const daysLeft = (iso) => {
+  const n = Math.round((Date.parse(iso) - Date.parse(new Date().toISOString().slice(0, 10))) / 86_400_000);
+  return n > 0 ? ` · faltam ${plural(n, "dia", "dias")}` : "";
+};
 const range = (a, b) => (a ? (a === b ? dayMonth(a) : `${dayMonth(a)} a ${dayMonth(b)}`) : "");
 
 // Uma feature (ou o grupo das stories sem feature) que abre as suas stories.
@@ -92,7 +96,7 @@ function FeatureDetail({ feature, number }) {
     ${feature.depends_on.length ? html`<div><h3>Depende de</h3><p>${feature.depends_on.map((d, i) => html`${i ? " · " : ""}<a href=${viewHref("spec:" + d.id)}>${d.title}</a>`)}</p></div>` : null}
     ${feature.waiting.map((w) => html`<div class="decision"><div class="decision-text"><strong>Decidir: ${w.title}</strong><p>#${w.spec} · ${w.reason}</p></div>
       <a class="btn btn-small btn-accent" href=${viewHref("spec:" + w.spec)}>Abrir a story para decidir</a></div>`)}
-    <p class="note"><a href=${viewHref("spec:" + feature.spec)}>Abrir a feature</a> · <a href="#/portfolio/gantt">Ver no Gantt</a></p></div><//>`;
+    <p class="note"><a href=${viewHref("spec:" + feature.spec)}>Abrir a feature</a> · <a href=${viewHref("board")}>Ver stories no board</a> · <a href="#/portfolio/gantt">Ver no Gantt</a></p></div><//>`;
 }
 
 // Stories por time e quem está nelas; quem passa do limite de épicos nesta semana é nomeado.
@@ -176,17 +180,20 @@ export function EpicView({ id, tick }) {
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <div class="kpis" data-test="progress">
       <${Kpi} label="Stories concluídas" value=${`${stories.filter((s) => s.done).length} de ${stories.length}`} bar=${parts(stories)} />
-      ${e.features.length ? html`<${Kpi} label="Features" value=${`${doneFeatures} de ${e.features.length}`} text=${doneFeatures === e.features.length ? "todas concluídas" : `${e.features.length - doneFeatures} em aberto`} />` : null}
-      ${byDue ? html`<${Kpi} label="Próximo marco" value=${dayMonth(byDue.due)} text=${byDue.name} href="#/portfolio/marcos" />` : null}
+      ${e.features.length ? html`<${Kpi} label="Features" value=${`${doneFeatures} de ${e.features.length}`} text=${doneFeatures === e.features.length ? "todas concluídas" : ["build", "review", "design", "triage", "blocked"].map((step) => [step, e.features.filter((f) => !f.done && f.lane === step).length])
+        .filter(([, n]) => n).map(([step, n]) => `${n} em ${STEP_WORD[step].toLowerCase()}`).join(" · ")} />` : null}
+      ${byDue ? html`<${Kpi} label="Próximo marco" value=${dayMonth(byDue.due)} text=${`${byDue.name}${daysLeft(byDue.due)}`} href="#/portfolio/marcos" />` : null}
       <div class=${"kpi" + (e.waiting.length ? " kpi-marked" : "")}><span class="kpi-label">Esperando você</span>
         <span class="kpi-value">${plural(e.waiting.length, "decisão", "decisões")}</span>
-        <span class="kpi-text">${e.waiting.length ? e.waiting.slice(0, 3).map((w) => "#" + w.spec).join(", ") : "nada espera por você"}</span></div>
+        <span class="kpi-text">${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.kind === "approval" ? "para aprovar" : "bloqueada"}`).join(", ") : "nada espera por você"}</span></div>
     </div>
     <div class="columns-2">
       <div class="wide stack">
         ${e.objective || e.done_when ? html`<${Card}><div class="split">
           ${e.objective ? html`<div><h2>Objetivo</h2><${Markdown} text=${e.objective} /></div>` : null}
-          ${e.done_when ? html`<div><h2>Pronto quando</h2><${Markdown} text=${e.done_when} /></div>` : null}</div><//>` : null}
+          ${e.done_when ? html`<div><h2>Pronto quando</h2>${e.criteria.length
+            ? html`<ul class="ready-when">${e.criteria.map((c) => html`<li><span aria-label=${c.done ? "feito" : "em aberto"}>${c.done ? "✓" : "○"}</span>${inline(c.text)}</li>`)}</ul>`
+            : html`<${Markdown} text=${e.done_when} />`}</div>` : null}</div><//>` : null}
         <${Teams} teams=${e.teams} />
         <${Malformed} lines=${e.malformedTasks} />
         <section class="card card-flush" aria-label="Features e stories" data-test="members">

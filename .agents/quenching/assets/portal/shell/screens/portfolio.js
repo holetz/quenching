@@ -44,7 +44,7 @@ function EpicRow({ row, open, onToggle, team, person, pick, drag }) {
   }
   return html`<tr class="pf-row" data-epic=${row.id} ...${over}>${select}
       <td><button type="button" class="fold" aria-expanded=${open} aria-label=${`${open ? "Recolher" : "Abrir"} as ondas de ${row.title}`} onClick=${onToggle}>${open ? "▾" : "▸"}</button></td>
-      <td class="num"><strong>${String(row.position).padStart(2, "0")}</strong></td>
+      <td class="num"><strong>${String(row.shown || row.position).padStart(2, "0")}</strong></td>
       <td>${name}</td>
       ${team ? html`<td><strong>${row.team || "—"}</strong></td>` : null}
       ${person ? html`<td>${row.person || "—"}</td>` : null}
@@ -59,6 +59,7 @@ function EpicRow({ row, open, onToggle, team, person, pick, drag }) {
 function Epics({ rows, milestones, writable, allTeams, version, onDone }) {
   const [picked, setPicked] = useState([]);
   const [dragged, setDragged] = useState("");
+  const [shutGroups, setShut] = useState([]);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
   const [health, setHealth] = useState("");
@@ -120,7 +121,12 @@ function Epics({ rows, milestones, writable, allTeams, version, onDone }) {
     ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
     <div class="scroll-x"><table class="table pf-table"><thead><tr>${writable ? html`<th><span class="sr-only">Selecionar</span></th><th><span class="sr-only">Mover</span></th>` : null}<th><span class="sr-only">Ondas</span></th><th>#</th><th>Épico</th>${teams.length ? html`<th>Time</th>` : null}${people ? html`<th>Responsável</th>` : null}
         <th>Progresso</th><th>Próximo marco</th><th>Saúde</th><th>Próximo passo</th></tr></thead>
-      <tbody>${sections.filter((s) => s.list.length).map((s) => html`${s.title ? html`<tr class="pf-group" key=${"g" + s.key}><td colspan=${columns}><strong>${s.title}</strong> <span class="muted">${s.note || ""}</span></td></tr>` : null}${s.list.map(line)}`)}
+      <tbody>${sections.filter((s) => s.list.length).map((s) => {
+        const shut = shutGroups.includes(s.key);
+        return html`${s.title ? html`<tr class="pf-group" key=${"g" + s.key}><td colspan=${columns}><button type="button" class="fold" aria-expanded=${!shut} aria-label=${`${shut ? "Abrir" : "Recolher"} ${s.title}`}
+            onClick=${() => setShut(shut ? shutGroups.filter((k) => k !== s.key) : [...shutGroups, s.key])}>${shut ? "▸" : "▾"}</button>
+          <span class="mark mark-review" aria-hidden="true"></span><strong>${s.title}</strong> <span class="muted">${s.note || ""}</span></td></tr>` : null}${shut ? null : s.list.map((r, i) => line(s.title ? { ...r, shown: i + 1 } : r))}`;
+      })}
         ${shown.length ? null : html`<tr><td colspan=${columns} class="muted">${rows.length ? "Nenhum épico com os filtros atuais." : "Nenhum épico aberto neste store."}</td></tr>`}</tbody></table></div>
     <div class="legend"><span><span class="swatch seg-done"></span>Specs concluídas</span><span><span class="swatch seg-build"></span>Execução e revisão</span>
       <span><span class="swatch seg-design"></span>Desenho e triagem</span><span><span class="swatch seg-blocked"></span>Bloqueada</span>
@@ -158,7 +164,7 @@ function PortfolioView({ tick }) {
         ${res.data && res.data.writable ? html`<button type="button" class="btn primary" onClick=${() => setCreating(true)}>Novo épico</button>` : null}`}>
     ${creating && res.data ? html`<${FormDialog} title="Novo épico" action="Criar" onClose=${() => setCreating(false)}
       onSubmit=${async (v) => { await write("epic-new", v); res.reload(); }}
-      fields=${[{ name: "title", label: "Nome" }, { name: "problem", label: "Problema" },
+      fields=${[{ name: "title", label: "Nome" }, { name: "problem", label: "Problema", type: "textarea" },
         ...(res.data.subjects.length ? [{ name: "subject", label: "Assunto", value: res.data.default_subject, options: res.data.subjects.map((s) => [s.id, s.name]) }] : [])]} />` : null}
     <${ResourceView} resource=${res}>${(d) => html`
       <div class="kpis" data-test="indicators">${d.indicators.map((i) => html`<${Kpi} key=${i.label} ...${i} />`)}</div>

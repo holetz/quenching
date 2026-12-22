@@ -2,7 +2,7 @@
 // de confirmação, a linha de aviso e o auxiliar de escrita.
 import {
   html, useState, api, useResource, ResourceView, Page, Card, Pill, Tag, TypeTag, LevelTag, StepPill, Dialog, LEVEL_WORD, ago,
-  plural, shortDate, dayMonth, daysSince,
+  plural, shortDate, dayMonth, longDate, daysSince,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
 
@@ -219,8 +219,10 @@ export function SpecView({ id, tick }) {
   const spec = useResource(read("spec", { id }), tick);
   const done = (n) => { setNotice(n); setAsking(""); spec.reload(); };
   const s = spec.data;
-  const crumbs = [{ text: "Specs" }, { text: "Board", href: viewHref("board") },
-    ...(s && s.epic ? [{ text: s.epic.title, href: viewHref("epic:" + s.epic.id) }] : []), { text: `Spec ${id}` }];
+  const crumbs = [{ text: "Specs" }, s && s.epic ? { text: "Portfólio", href: "#/portfolio" } : { text: "Board", href: viewHref("board") },
+    ...(s && s.epic ? [{ text: s.epic.title, href: viewHref("epic:" + s.epic.id) }] : []),
+    ...((s && s.feature_titles) || []).slice(0, 1).map((f) => ({ text: f.title, href: viewHref("spec:" + f.id) })),
+    { text: `${(s && LEVEL_WORD[s.level]) || "Spec"} ${id}` }];
   const approve = async () => {
     try { await write("approve", { spec: id }); done({ kind: "ok", text: `#${id} aprovada.` }); } catch (e) { done(toNotice(e)); }
   };
@@ -245,7 +247,8 @@ export function SpecView({ id, tick }) {
           ${s.links.branch ? html`<span>Ramo <code data-test="branch">${s.links.branch}</code></span>` : null}
           ${s.links.pr ? html`<span>PR <a href=${safeHref(s.links.pr)} target="_blank" rel="noopener noreferrer" data-test="pr-link">#${s.links.pr_number || "aberto"}</a></span>` : null}
           <span>Criada ${ago(s.age_days)}</span>
-          ${s.due ? html`<span data-test="due">Prazo que vale <strong>${shortDate(s.due)}</strong>${s.due_via === "milestone" ? ", do marco mais próximo" : ""}</span>` : null}
+          ${s.planned ? html`<span data-test="planned">Previsão <strong>${longDate(new Date(s.planned + "T12:00:00"))}</strong></span>` : null}
+          ${s.due ? html`<span data-test="due">Prazo que vale <strong>${longDate(new Date(s.due + "T12:00:00"))}</strong>${s.due_via === "milestone" ? ", do marco mais próximo" : ""}</span>` : null}
           ${!s.ready && s.missing.length ? html`<span>Faltam ${s.missing.map((m) => HEADING[m] || m).join(", ")}</span>` : null}
         </div>
         <${Trail} steps=${s.trail} /><//>

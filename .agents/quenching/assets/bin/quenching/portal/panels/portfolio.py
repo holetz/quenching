@@ -299,9 +299,19 @@ class Portfolio(Panel):
             own = [m["spec"] for m in row["members"] if m["spec"]]
             below = [s for f in own for s in stories_of.get(f, ())]
             kinds = [specs[s].get("workItemType") for s in {*own, *below} if s in specs]
+            # Progress counts what the size counts: stories, a feature standing for the ones it lists.
+            states: dict[str, str] = {}
+            for m in row["members"]:
+                under = stories_of.get(m["spec"] or "", ())
+                if not under:
+                    states[m["spec"] or m["title"]] = m["state"]
+                for s in under:
+                    states[s] = "done" if s not in specs else _state(
+                        {"status": None, "stage": specs[s].get("stage"), "spec": s}, specs)
+            row["segments"] = _count(list(states.values()))
             row["size"] = {"features": sum(1 for s in own if (specs.get(s) or {}).get("level") == "feature"),
                            "stories": len({*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")})}
-            row["types"] = [{"id": k, "name": labels.get(k, k), "count": kinds.count(k)}
+            row["types"] = [{"id": k, "name": marcos.type_label(labels, k), "count": kinds.count(k)}
                             for k in sorted({k for k in kinds if k})]
             row["next_milestone"] = milestones.next_of([row["id"], *own, *below])
             row["milestones"] = sorted({i for s in [row["id"], *own, *below] for i in milestones.by_spec.get(s, ())})
@@ -316,7 +326,7 @@ class Portfolio(Panel):
             below = stories_of.get(s["id"], ())
             loose.append({
                 "id": s["id"], "title": str(s.get("title") or ""), "level": s.get("level") or "story",
-                "type": labels.get(kind, kind) if kind else None, "type_id": kind,
+                "type": marcos.type_label(labels, kind), "type_id": kind,
                 "lane": "blocked" if (s.get("tasks") or {}).get("blocked")
                 else lane(s.get("stage"), marked(s.get("records"))),
                 "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
@@ -333,7 +343,7 @@ class Portfolio(Panel):
                 "default_subject": default_subject,
                 "teams": [{"id": k, "name": v} for k, v in teams.items()],
                 "rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs),
-                "checking": self._checking(), "milestones": [milestones.chip(m["id"]) for m in milestones.list],
+                "checking": self._checking(), "milestones": [milestones.chip(m["id"]) for m in milestones.list if not m["delivered"]],
                 "epics": [{"id": r["id"], "title": r["title"]} for r in rows],
                 "writable": not ctx.read_only, "cli": f"{CQ} status <épico> --json"}
 
@@ -375,7 +385,7 @@ class Portfolio(Panel):
             if own:
                 place.append(titles.get(own[0], "#" + own[0]))
             rows.append({
-                "id": spec, "title": str(row.get("title") or ""), "type": labels.get(kind, kind) if kind else None,
+                "id": spec, "title": str(row.get("title") or ""), "type": marcos.type_label(labels, kind),
                 "type_id": kind, "place": " · ".join(place), "step": step, "waits": waits,
                 "tasks": {"done": row["tasks"]["checked"], "total": row["tasks"]["total"]},
                 "who": people.get(who, who) if who else None, "why": marcos.why(row), "done": bool(row.get("done")),
@@ -548,7 +558,7 @@ class Portfolio(Panel):
                             "done": m["delivered"]} for m in milestones.list],
             "teams": [{"id": k, "name": team_of.get(k, k)}
                       for k in sorted({str(s["team"]) for s in specs.values() if s.get("team")})],
-            "types": [{"id": k, "name": labels.get(k, k)} for k in sorted((set(labels) | used) - {"epic"})],
+            "types": [{"id": k, "name": marcos.type_label(labels, k)} for k in sorted((set(labels) | used) - {"epic"})],
             "bars": bars,
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
@@ -566,6 +576,9 @@ class Portfolio(Panel):
         composites = self._schedule(ctx).get("composites") or {}
         rows = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
         dated = {str(n["id"]): (n, span) for n in nodes if (span := _span(n)) is not None}
+        # A person's load is drawn once, under their own team in the directory.
+        home = {str(p["id"]): teams.get(str(p["teams"][0]), p["teams"][0])
+                for p in config.get("people") or () if p.get("teams")}
         found = {}
         for node in nodes:
             spec = str(node["id"])
@@ -575,9 +588,10 @@ class Portfolio(Panel):
             span = dated.get(spec, (None, None))[1]
             found[spec] = {
                 "id": spec, "title": str(row.get("title") or node.get("title") or ""),
-                "level": row.get("level") or "story", "type": labels.get(kind, kind) if kind else None,
+                "level": row.get("level") or "story", "type": marcos.type_label(labels, kind),
                 "type_id": kind, "team": teams.get(str(row.get("team")), row.get("team")) if row.get("team") else None,
                 "team_id": row.get("team") or None, "person": people.get(who, who) if who else None,
+                "person_team": home.get(str(who)),
                 "state": self._bar_state(node, states, specs), "tasks": progress(row.get("tasks")),
                 "features": [str(c["epic"]) for c in listed if c["level"] == "feature"],
                 "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
