@@ -327,7 +327,10 @@ class Property(unittest.TestCase):
                         self.assertEqual("20" in held, undo != "nothing")
                         for spec, has in files.items():
                             if spec in held or (spec == "10" and how == "whole" and undo != "nothing"):
-                                continue   # refused: `reverted`, or no merge of 10 left in the range
+                                # `reverted`, or no merge of 10 left in the range
+                                with self.assertRaises(PromotionStop):
+                                    promote(self.repo, SELECTIVE, FLOW, [spec], "no", story.name)
+                                continue
                             ref = f"{story.name}/main"
                             if spec in listed:
                                 promote(self.repo, SELECTIVE, FLOW, [spec], f"q{at}-{spec}", story.name)
