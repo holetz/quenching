@@ -104,6 +104,7 @@ def reverse_index(infos: dict) -> dict[str, list[dict]]:
                 continue
             index.setdefault(member, []).append({
                 "epic": str(key),
+                "level": presentation_level(infos[key]),
                 "label": str(item.get("label") or ""),
                 "group": int(item.get("group") or 0),
             })
@@ -449,6 +450,49 @@ def composition_findings(info: dict, members: dict[str, dict | None],
 
 # The old name stays callable for the portal and any third-party caller.
 epic_findings = composition_findings
+
+
+def level_findings(info: dict) -> list[dict]:
+    """The declared level: a `level:` value nothing reads, and a declared epic that carries a
+    task of its own. An archived spec is never rewritten, so it is not reported."""
+    value = declared_level(info)
+    if not value or info.get("phase") == "archive":
+        return []
+    sid = str(info["id"])
+    if value not in DECLARED_LEVELS:
+        return [{"code": "sp-bad-level", "severity": "error", "spec": sid,
+                 "message": f"spec {sid} declares `level: {value}` — the only value is `epic`; "
+                            f"a feature and a story are read off the composition",
+                 "remedy": "remove the key, or write `level: epic`"}]
+    if not info.get("tasks"):
+        return []
+    return [{"code": "sp-epic-has-tasks", "severity": "warn", "spec": sid,
+             "message": f"spec {sid} is a declared epic and carries a task of its own — an epic "
+                        f"is not built, so `next` never hands it over",
+             "remedy": "move the task to a member spec"}]
+
+
+def shared_feature_findings(infos: dict[str, dict | None],
+                            self_repo: str | None = None) -> list[dict]:
+    """`sp-feature-shared`: one story listed by two or more open features. An epic is never a
+    second feature, and only the documents read are judged."""
+    features: dict[str, list[str]] = {}
+    for key in sorted(infos, key=str):
+        info = infos[key]
+        if info is None or info.get("phase") != "plans" or presentation_level(info) != "feature":
+            continue
+        for item in parse_items(info):
+            member = local_key(str(item["spec"]), self_repo) if item["spec"] else ""
+            held = infos.get(member)
+            if not member or (held is not None and presentation_level(held) != "story"):
+                continue
+            if str(key) not in features.setdefault(member, []):
+                features[member].append(str(key))
+    return [{"code": "sp-feature-shared", "severity": "warn", "spec": member,
+             "features": listed,
+             "message": f"spec {member} is listed by {len(listed)} features "
+                        f"({', '.join(listed)}) — nothing is blocked"}
+            for member, listed in features.items() if len(listed) > 1]
 
 
 def deprecation_findings(info: dict) -> list[dict]:

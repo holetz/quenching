@@ -12,6 +12,7 @@ import json
 from quenching.common.config import GitFlowRefusal
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
+from quenching.specs.parse.epics import is_declared_epic
 from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
                                           set_frontmatter_key,
                                           set_frontmatter_record, set_frontmatter_title)
@@ -271,6 +272,12 @@ def cmd_record(args, root: str, out: Emitter) -> int:
     guard = getattr(args, "guard", None)
     if guard and (refusal := guard(info)):
         out.emit(args.json, {"ok": False, **refusal}, f"refused: {refusal['message']}")
+        return 2
+    if args.name == "approved" and fields and is_declared_epic(info):
+        message = (f"spec {info['id']} is a declared epic — it has no design approval; approve "
+                   "its members")
+        out.emit(args.json, {"ok": False, "code": "sp-epic-level-no-approval", "id": info["id"],
+                             "record": args.name, "message": message}, f"refused: {message}")
         return 2
     unreadable = unreadable_reason(info, args.name) if fields else None
     if unreadable:

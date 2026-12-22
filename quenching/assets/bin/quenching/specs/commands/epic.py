@@ -23,7 +23,8 @@ from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.epics import (composition_edges, derive_epic, group_titles, is_remote,
                                          local_key, member_key, next_label, parse_items,
-                                         presentation_level, pr_number, render_item, split_ref)
+                                         is_declared_epic, presentation_level, pr_number,
+                                         render_item, split_ref)
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.sections import parse_sections
@@ -575,7 +576,8 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
         return code
     order = {i["label"]: n for n, i in enumerate(d["items"])}
     # Under declared autonomy a member the worker will develop first is eligible too.
-    develop = [i for i in d["items"] if i["status"] == "not-ready"] \
+    develop = [i for i in d["items"]
+               if i["status"] == "not-ready" and not is_declared_epic(i["member"])] \
         if getattr(args, "autonomous", False) else []
     ready = sorted(d["ready"] + develop, key=lambda i: (
         i["status"] != "in-progress", _priority_rank(i["member"]["frontmatter"].get("priority"))[0],
