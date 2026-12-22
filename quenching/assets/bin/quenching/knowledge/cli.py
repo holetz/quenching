@@ -267,6 +267,21 @@ def _run_status(argv: list[str]) -> int:
     return 0 if payload["ok"] else FINDINGS
 
 
+def _snippet_stale(target: str, bundle: str) -> list[tuple[str, str, str, str]]:
+    """The one `project --check` finding `validate` shares: a snippet left behind by its glossary.
+
+    A missing snippet stays `project --check`'s alone, and so does a snippet with nothing to
+    abbreviate on either side (the shipped skeleton's): a bundle that never generated one does
+    not start failing here."""
+    payload, findings = projection_findings(Path(target))
+    stale = [item for item in findings if item["code"] == "glossary-snippet-stale"]
+    if not stale or (not payload["terms"]
+                     and "\n*[" not in Path(stale[0]["path"]).read_text(encoding="utf-8")):
+        return []
+    return [("ERROR", DEFAULT_SNIPPET, stale[0]["code"],
+             f"{stale[0]['message']}; run `cq knowledge project {bundle} --write`")]
+
+
 def run_cli(argv: list[str]) -> int:
     parser = NoAbbrevParser(
         prog="cq knowledge validate",
@@ -300,6 +315,7 @@ def run_cli(argv: list[str]) -> int:
         return OK
     # no deadline in CLI mode — always a full scan
     findings = validate_tree(target, ignore_globs=ignore_globs)
+    findings += _snippet_stale(target, args.bundle)
     if as_json:
         print(json.dumps([
             {"severity": s, "path": r, "code": c, "message": m} for s, r, c, m in findings
