@@ -257,8 +257,29 @@ class HotfixFlow(unittest.TestCase):
         self.assertLess(text.index(stamp), text.index(back))
         assert_contract(self, text, "`back-merge-conflict`", reader="the conclude, from the verb's `reason`")
 
+    def test_under_merge_the_executor_enters_by_its_own_pr(self):
+        # Structure: the integration branch only moves by a PR, so the `merge` route of the test stage
+        # opens and merges one, and no push in the step is left without the route it belongs to.
+        text = (GIT_FLOWS / "release-stages" / "step-3-test.md").read_text(encoding="utf-8")
+        routes = {name: body for name, body in
+                  re.findall(r"^- `(selective|merge)` → (.*?)(?=^- |^\S|\Z)", text, re.M | re.S)}
+        self.assertEqual({"selective", "merge"}, set(routes))
+        assert_tool_call(self, routes["merge"], "git_external", verb="pr_create", contains=("base=<base>",))
+        assert_tool_call(self, routes["merge"], "git_external", verb="pr_merge")
+        self.assertNotIn('verb="pr_create"', routes["selective"])
+        self.assertEqual(text.count('verb="push"'),
+                         sum(body.count('verb="push"') for body in routes.values()))
+
+    def test_every_file_tool_the_release_grants_is_used_by_a_stage(self):
+        granted = re.search(r"^allowed-tools: (.*)$",
+                            (GIT_FLOWS / "release.md").read_text(encoding="utf-8"), re.M).group(1)
+        stages = "".join(p.read_text(encoding="utf-8")
+                         for p in sorted((GIT_FLOWS / "release-stages").glob("*.md")))
+        for tool in {"Edit", "Write"} & set(re.split(r",\s*", granted)):
+            self.assertIn(f"`{tool}`", stages, tool)
+
     def test_the_promote_and_the_release_call_the_verb(self):
-        for flow in ("promote.md", "release.md"):
+        for flow in ("promote.md", "release-stages/step-6-return.md"):
             with self.subTest(flow=flow):
                 text = (GIT_FLOWS / flow).read_text(encoding="utf-8")
                 assert_tool_call(self, text, "git_external", verb="back_merge")

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.git.inventory import InventoryRefusal, build_inventory, identify
@@ -28,6 +29,19 @@ def git(cwd: str, *argv: str, check: bool = True, env: dict | None = None) -> st
     if check and proc.returncode != 0:
         raise AssertionError(f"git {' '.join(argv)}: {proc.stderr}")
     return proc.stdout
+
+
+def failing_git(*needles: str):
+    """Every `git` call whose arguments hold all of `needles` exits 128, whichever helper runs it."""
+    real = subprocess.run
+
+    def run(argv, *args, **kwargs):
+        if argv[0] == "git" and all(any(n in word for word in argv[1:]) for n in needles):
+            text = kwargs.get("text")
+            return subprocess.CompletedProcess(argv, 128, "" if text else b"",
+                                               "fatal: boom" if text else b"fatal: boom")
+        return real(argv, *args, **kwargs)
+    return mock.patch("subprocess.run", run)
 
 
 class Flow:
@@ -276,6 +290,20 @@ class Command(unittest.TestCase):
     def test_the_trunk_has_nothing_to_list(self):
         code, out = self.run_cq()
         self.assertEqual((code, out["flow"], out["specs"], out["range"]), (0, "trunk", [], None))
+
+
+class AGitThatFails(unittest.TestCase):
+    def test_a_failed_read_refuses_instead_of_listing_nothing(self):
+        """Spec 2701: an empty list says "already on the primary", and a release would stamp it."""
+        flow = Flow(self)
+        flow.spec("plan/11-a", {"a.txt": "1\n"})
+        flow.copy(flow.spec("plan/12-b", {"b.txt": "1\n"})["commit"])
+        for needles in (("log", "--first-parent"), ("log", "--name-only"), ("cherry",)):
+            with self.subTest(git=needles), failing_git(*needles), \
+                    self.assertRaises(InventoryRefusal) as caught:
+                build_inventory(flow.repo, SELECTIVE, FLOW)
+            self.assertEqual(("git-inventory-git-failed", 2),
+                             (caught.exception.err["code"], caught.exception.err["exit"]))
 
 
 if __name__ == "__main__":

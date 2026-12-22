@@ -14,8 +14,9 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ROUTER = REPO / "quenching/skills/quenching-git/SKILL.md"
 FLOWS = ('branch', 'commit', 'merge', 'sync', 'pr-create', 'pr-review', 'pr-status',
-         'cleanup', 'commit-incremental', 'push', 'revert', 'conflict-resolve', 'promote')
-EXPLICIT_MENTION = ('push', 'revert', 'cleanup', 'promote')
+         'cleanup', 'commit-incremental', 'push', 'revert', 'conflict-resolve', 'promote', 'release')
+EXPLICIT_MENTION = ('push', 'revert', 'cleanup', 'promote', 'release')
+STAGES = ("select", "test", "promote", "publish", "return")
 
 
 def covered(tool, granted):
@@ -65,6 +66,18 @@ class GitRouter(unittest.TestCase):
                 with self.subTest(flow=flow, tool=tool):
                     cmd = tool.strip()
                     self.assertTrue(covered(cmd, granted), cmd)
+
+    def test_the_release_conductor_routes_every_stage_the_status_names(self):
+        # Structure: `cq git release status` answers `next` with a stage name; each one has a row in
+        # the conductor's table, and the step it points at has a file the conductor links.
+        body = (ROUTER.parent / "references" / "release.md").read_text(encoding="utf-8")
+        for stage in STAGES:
+            with self.subTest(stage=stage):
+                step = re.search(rf"^\| {stage} \|.*\| (\d) \|$", body, re.M)
+                self.assertIsNotNone(step)
+                self.assertRegex(body, rf"release-stages/step-{step.group(1)}-{stage}\.md\)")
+        for name in re.findall(r"references/(release-stages/[\w.-]+)\)", body):
+            self.assertTrue((ROUTER.parent / "references" / name).is_file(), name)
 
     def test_commit_hook_block_does_not_travel(self):
         self.assertNotIn("hooks:", self.text.split("---")[1])
