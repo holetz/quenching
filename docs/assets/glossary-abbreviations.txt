@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 5a663bd55c6df85b9207e9027553a61930196cf98313f257585f25fceae35095 -->
+<!-- source_sha256: 66e40cee76518958321b4f5badb33872451bfe70c1ec8bb4cf0eb4dd4055674f -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -77,8 +77,8 @@
 *[entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
 *[Epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
 *[epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
-*[Feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves.
-*[feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves.
+*[Feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves; a release spec is not one.
+*[feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves; a release spec is not one.
 *[Fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.
 *[fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.
 *[Fixture library]: the shared home for fixtures needed by more than one test module, keeping reusable setup from becoming duplicated module definitions.
