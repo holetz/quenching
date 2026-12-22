@@ -193,7 +193,7 @@ class Reads(StoreCase):
                           ("Revisão", [])])  # a blocked spec keeps its step
         self.assertEqual(cards[self.gama]["epic"], {"id": self.epic, "title": "Programa", "wave": 2})
         self.assertEqual(cards[self.gama]["tasks"], {"done": 1, "total": 2})
-        self.assertEqual([c for c in cards if cards[c]["waits"]], [self.beta])
+        self.assertEqual([c for c in cards if cards[c]["waits"]], [self.beta, self.gama])
         age = (datetime.date.today() - datetime.date(2026, 1, 1)).days
         self.assertLessEqual(abs(cards[self.alfa]["age_days"] - age), 1)
 

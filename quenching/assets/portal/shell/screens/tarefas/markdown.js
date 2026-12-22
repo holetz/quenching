@@ -24,7 +24,7 @@ export function safeHref(url) {
   return target;
 }
 
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\([^)\s]+\))|(\*[^*\s][^*]*\*)|(_[^_\s][^_]*_)/g;
+const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\([^)\s]+\))|(\*[^*\s][^*]*\*)|((?<!\w)_[^_\s][^_]*_(?!\w))/g;
 
 // Texto em linha: code spans, negrito, itálico e links; o resto fica string (escapada pelo Preact).
 export function inline(text, depth = 0) {
@@ -59,6 +59,17 @@ function listItem(text) {
   const word = done ? "feita" : task[1] === "!" ? "bloqueada" : task[1] === "~" ? "fora do escopo" : "aberta";
   return html`<li class="md-task"><input type="checkbox" checked=${done} disabled aria-label=${word} />
     ${" "}${inline(task[2])}</li>`;
+}
+
+const cells = (row) => row.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|"));
+
+// Uma tabela com cabeçalho; ela rola sozinha quando é larga, e a página não.
+function Table({ rows }) {
+  const ruled = rows.length > 1 && /^[\s|:-]+$/.test(rows[1]);
+  const body = ruled ? rows.slice(2) : rows;
+  return html`<div class="md-table scroll-x"><table class="table">
+    ${ruled ? html`<thead><tr>${cells(rows[0]).map((c) => html`<th>${inline(c)}</th>`)}</tr></thead>` : null}
+    <tbody>${body.map((row) => html`<tr>${cells(row).map((c) => html`<td>${inline(c)}</td>`)}</tr>`)}</tbody></table></div>`;
 }
 
 // Estrutura de blocos: código cercado, títulos (aninhados sob o título da seção), listas, citações, tabelas e parágrafos.
@@ -105,7 +116,7 @@ export function Markdown({ text, level = 3 }) {
     if (line.trimStart().startsWith("|")) {
       const rows = [];
       while (i < lines.length && lines[i].trimStart().startsWith("|")) rows.push(lines[i++]);
-      blocks.push(html`<pre class="md-table">${rows.join("\n")}</pre>`);
+      blocks.push(html`<${Table} rows=${rows} />`);
       continue;
     }
     const para = [];
