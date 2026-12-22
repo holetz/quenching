@@ -4,7 +4,7 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-21
+timestamp: 2026-12-22
 audience: both
 authority: current
 source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613 and 2691–2695; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
@@ -137,7 +137,7 @@ does; so each read answers what the verb answers and a refusal keeps the verb's 
 `q`; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
 stands in the `blocked` column and its card carries the lines in `malformed`; `version` hashes the `(id, rank)`
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
-`decision:` lines, records, branch and PR), `epics`, `epic?id=` (the `composition` of `cq specs status`:
+`decision:` lines, records, branch and PR), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (ready specs without
 `approved`, and blocked ones, the reason naming an unread line when there is one). `spec` carries
@@ -149,7 +149,12 @@ changes), `capture` (`capture`; `new` then `section Problem --write`, the proble
 holds, then `record <id> approved` with `by: human`). A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
 Board, Épicos (an SVG graph of the waves, the critical path drawn thicker) and Decidir, plus one spec;
-its markdown renderer builds nodes and keeps only http(s), `#` and relative links. The palette searches
+The panels read the level, never `workItemType`: a
+spec with `level: epic` is an epic and is no card on the board; every other spec is a card that says
+`Story` or `Feature`, with the features and epics that list it (the `composites` of
+`cq specs schedule --all`, each with its level). A story with no feature reads `Sem feature` when an
+epic lists it and `Avulsa` when nothing does. Filtering the board by an epic keeps its members and
+the stories of the features among them. Its markdown renderer builds nodes and keeps only http(s), `#` and relative links. The palette searches
 panels only, so there is no search read: the board's `q` filter finds a spec, and the activity feed
 stays `cq specs activity`.
 
@@ -160,7 +165,7 @@ first, then oldest (`Portal.shell`). An item's primary action is a POST to a wri
 passes the same token, Origin, `--read-only` and role policy as any write. There is no role filter and no failure
 list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`portal/panels/portfolio.py`, section
 `work`, order 20, ported from `panels/portfolio.py`) is read-only and reads through `store_loan.verb`: `portfolio`
-(one row per open epic from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
+(one row per open declared epic (`level: epic`) from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
 done, blocked and total, the stage mix, the open members that are blocked or slipping with the reason, the dates of
 its dated members and the progress; an epic that cannot be read is its own row with the error) and `gantt?epic=&zoom=`
 (the bars, the edges, the critical path and the open specs without a date, from `cq specs schedule --all`, because
