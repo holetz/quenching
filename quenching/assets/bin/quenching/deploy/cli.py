@@ -978,6 +978,22 @@ def _write_mcp(target: Path, merge: dict | None) -> None:
             path.write_bytes(item["text"].encode("utf-8"))
 
 
+def _write_bootstrap(target: Path, built: dict) -> list[str]:
+    written = []
+    for rel, (data, mode) in sorted((built.get("bootstrap") or {}).items()):
+        if not _safe_relative(rel):
+            raise ValueError(f"unsafe deploy path: {rel}")
+        path = target / rel
+        if not _contained(target, path):
+            raise ValueError(f"deploy path leaves the target through a symlink: {rel}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.is_file() or not _same(path, data):
+            path.write_bytes(data)
+        os.chmod(path, mode)
+        written.append(rel)
+    return written
+
+
 def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
     tree, seeds = built["tree"], built["seeds"]
     previous = read_manifest(str(target)) or {}
@@ -997,16 +1013,7 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
         if not path.is_file() or not _same(path, data):
             path.write_bytes(data)
         os.chmod(path, mode)
-    for rel, (data, mode) in sorted((built.get("bootstrap") or {}).items()):
-        if not _safe_relative(rel):
-            raise ValueError(f"unsafe deploy path: {rel}")
-        path = target / rel
-        if not _contained(target, path):
-            raise ValueError(f"deploy path leaves the target through a symlink: {rel}")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.is_file() or not _same(path, data):
-            path.write_bytes(data)
-        os.chmod(path, mode)
+    _write_bootstrap(target, built)
     legacy_config = (target / ".claude/quenching.json").exists()
     for rel, text in seeds.items():
         if rel == ".agents/quenching.json" and legacy_config:
@@ -1265,6 +1272,16 @@ def deploy_plan(target: Path, modules: list[str] | None = None) -> tuple[dict | 
     if refusal:
         return refusal, None
     return None, _payload(target, state, False)
+
+
+def write_bootstrap(target: Path) -> list[str]:
+    """Write the bootstrap files `cq deploy --write` would generate for `target`, and nothing
+    else. Raises `ValueError` when the deploy itself would refuse."""
+    args = _parser().parse_args(["--target", str(target), "--check"])
+    refusal, state = _evaluate(args, target, read_manifest(str(target)))
+    if refusal:
+        raise ValueError(refusal["message"])
+    return _write_bootstrap(target, state["built"])
 
 
 def main(argv: list[str], before_write=None) -> int:

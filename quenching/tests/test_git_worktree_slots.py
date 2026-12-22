@@ -457,7 +457,14 @@ class TheCeiling(SlotRepo):
         self.assertEqual(out["bootstrapCleared"], [])
         self.assertNotIn("bootstrapWarning", out)
 
-    def test_a_reused_free_slot_drops_the_stale_generated_bootstrap(self):
+    def assertRegenerated(self, folder, out):
+        self.assertEqual(sorted(out["bootstrapRegenerated"]),
+                         sorted(out["bootstrapCleared"]))
+        for name in ("bootstrap.py", "bootstrap.sh", "bootstrap.cmd"):
+            self.assertNotEqual((folder / name).read_text(encoding="utf-8"), "stale\n")
+        self.assertNotIn("bootstrapWarning", out)
+
+    def test_a_reused_free_slot_replaces_the_stale_generated_bootstrap(self):
         _code, got = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
         folder = self._leave_bootstrap(got["path"])
@@ -467,20 +474,29 @@ class TheCeiling(SlotRepo):
         self.assertEqual(sorted(out["bootstrapCleared"]),
                          [".quenching/bootstrap/bootstrap.cmd", ".quenching/bootstrap/bootstrap.py",
                           ".quenching/bootstrap/bootstrap.sh"])
+        self.assertRegenerated(folder, out)
+
+    def test_a_bootstrap_that_cannot_be_regenerated_is_cleared_and_warned(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        folder = self._leave_bootstrap(got["path"])
+        with mock.patch("quenching.deploy.cli.write_bootstrap", side_effect=ValueError("boom")):
+            code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual(code, 0, out)
         self.assertFalse(folder.exists())
         self.assertIn("cq deploy --write", out["bootstrapWarning"])
 
-    def test_only_the_generated_bootstrap_files_are_dropped(self):
+    def test_only_the_generated_bootstrap_files_are_replaced(self):
         _code, got = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
         folder = self._leave_bootstrap(got["path"])
         (folder / "notes.txt").write_text("mine\n", encoding="utf-8")
         code, out = self.run_verb("acquire", branch="plan/2-y")
         self.assertEqual(code, 0, out)
-        self.assertEqual(len(out["bootstrapCleared"]), 3)
-        self.assertEqual([p.name for p in folder.iterdir()], ["notes.txt"])
+        self.assertRegenerated(folder, out)
+        self.assertEqual((folder / "notes.txt").read_text(encoding="utf-8"), "mine\n")
 
-    def test_a_reused_merged_holder_drops_the_stale_generated_bootstrap(self):
+    def test_a_reused_merged_holder_replaces_the_stale_generated_bootstrap(self):
         for n in range(1, 4):
             _code, got = self.run_verb("acquire", branch=f"plan/{n}-x")
             if n == 1:
@@ -492,7 +508,7 @@ class TheCeiling(SlotRepo):
         self.assertEqual(code, 0, out)
         self.assertEqual(out["path"], first)
         self.assertEqual(len(out["bootstrapCleared"]), 3)
-        self.assertFalse(folder.exists())
+        self.assertRegenerated(folder, out)
 
     def _fill_with_merged_first(self):
         for n in range(1, 4):

@@ -368,7 +368,7 @@ def _merged_holder(cwd: str, slot: dict, base_sha: str | None) -> bool:
     return _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0
 
 
-BOOTSTRAP_WARNING = ("the reused slot lost `.quenching/bootstrap/*` and nothing regenerates it: "
+BOOTSTRAP_WARNING = ("the reused slot lost `.quenching/bootstrap/*` and it could not be regenerated: "
                      "run `cq deploy --write` in the slot before anything that needs the bootstrap")
 
 
@@ -609,6 +609,7 @@ def acquire(args) -> int:
         return refuse({"code": "git-worktree-switch-failed", "path": path,
                        "message": f"git switch failed in {path}: {err.strip()}"}, args.json)
     results, link_refusal = _link(path)
+    regenerated, bootstrap_error = _regenerate_bootstrap(path) if slot.get("bootstrap") else ([], None)
     stamp = _stamp_branch(args.spec, args.base, args.branch) if args.spec else None
     setup = None if link_refusal or args.no_setup else _setup(path)
     drift = eol_drift(path)
@@ -620,11 +621,12 @@ def acquire(args) -> int:
                "lock": reason, "freed": freed,
                "handoff": slot.get("handoff", []),
                "bootstrapCleared": slot.get("bootstrap", []),
+               "bootstrapRegenerated": regenerated,
                "paths": results or [],
                "linkRefusal": link_refusal, "setup": setup, "eolDrift": drift,
                "markerRefusal": marker_refusal}
-    if slot.get("bootstrap"):
-        payload["bootstrapWarning"] = BOOTSTRAP_WARNING
+    if bootstrap_error:
+        payload["bootstrapWarning"] = f"{BOOTSTRAP_WARNING} ({bootstrap_error})"
     if stamp:
         payload["branchRecord"] = stamp
     if (parse_reason(reason) or {}).get("session") == NONE:
@@ -636,9 +638,9 @@ def acquire(args) -> int:
              f"branch: {args.branch} from {start} ({base_sha[:12]})"]
     human += [f"freed: {f['path']} (merged {f['branch']})" for f in freed]
     human += [f"handoff moved: {h['from']} -> {h['to']}" for h in slot.get("handoff", [])]
-    human += [f"bootstrap cleared: {rel}" for rel in slot.get("bootstrap", [])]
-    if slot.get("bootstrap"):
-        human.append(f"warning: {BOOTSTRAP_WARNING}")
+    human += [f"bootstrap regenerated: {rel}" for rel in regenerated]
+    if bootstrap_error:
+        human.append(f"warning: {payload['bootstrapWarning']}")
     human += _link_lines(results or [])
     if marker_refusal:
         human.append(f"primary marker not written: {marker_refusal}")
@@ -752,6 +754,19 @@ def _clear_bootstrap(path: str) -> list[str]:
     if cleared and os.path.isdir(folder) and not _is_link(folder) and not os.listdir(folder):
         os.rmdir(folder)
     return cleared
+
+
+def _regenerate_bootstrap(path: str) -> tuple[list[str], str | None]:
+    """`(written, error)`: the bootstrap of the branch now checked out in the slot, in place of
+    the one `_clear_bootstrap` removed. A failure never fails the acquire."""
+    from pathlib import Path
+
+    from quenching.deploy.cli import write_bootstrap
+
+    try:
+        return write_bootstrap(Path(path)), None
+    except (OSError, ValueError) as exc:
+        return [], str(exc)
 
 
 def _move_handoffs(path: str, primary: str) -> list[dict]:
