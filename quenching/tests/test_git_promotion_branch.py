@@ -210,6 +210,41 @@ class PromotionBranch(unittest.TestCase):
         self.assertEqual(err["code"], "git-promotion-hook-refused")
         self.assertIn("alpha is not allowed", err["output"])
 
+    def test_resume_takes_the_staged_fix_after_a_hook_refusal_and_nothing_else(self):
+        self._generator()
+        hook = pathlib.Path(self.repo, ".git", "hooks", "pre-commit")
+        hook.write_text("#!/bin/sh\n! git grep --cached -q BAD -- src\n", encoding="utf-8")
+        hook.chmod(hook.stat().st_mode | stat.S_IXUSR)
+        a = self.flow.spec("plan/101-a", {"src/a.txt": "BAD\n", "gen/all.txt": "stale\n"})
+        with self.assertRaises(PromotionStop):
+            self.promote(["101"], GEN)
+
+        def refused(code="git-promotion-dirty"):
+            with self.assertRaises(PromotionStop) as ctx:
+                promote(self.repo, GEN, FLOW, ["101"], "promo/1", resume=True)
+            self.assertEqual(ctx.exception.err["code"], code)
+
+        source = pathlib.Path(self.repo, "src/a.txt")
+        source.write_text("good\n", encoding="utf-8")
+        refused()  # unstaged
+        git(self.repo, "add", "src/a.txt")
+        self.flow.write("README.md", "unrelated\n")
+        refused()  # unrelated, staged
+        git(self.repo, "restore", "--staged", "--worktree", "README.md")
+        git(self.repo, "rm", "-q", "--cached", "src/a.txt")
+        refused()  # a file of the commit left untracked
+        source.write_text("BAD again\n", encoding="utf-8")
+        git(self.repo, "add", "src/a.txt")
+        refused("git-promotion-hook-refused")  # the hook still runs
+        source.write_text("good\n", encoding="utf-8")
+        git(self.repo, "add", "src/a.txt")
+        out = promote(self.repo, GEN, FLOW, ["101"], "promo/1", resume=True)
+        self.assertEqual([x["source"] for x in out["applied"]], [a["commit"]])
+        self.assertEqual(git(self.repo, "show", "HEAD:src/a.txt"), "good\n")
+        self.assertEqual(git(self.repo, "show", "HEAD:gen/all.txt"), "base\ngood\n")
+        self.assertEqual(git(self.repo, "rev-list", "--count", "origin/main..HEAD").strip(), "1")
+        self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "")
+
 
 class Command(unittest.TestCase):
     def test_the_cli_builds_the_branch_and_refuses_with_exit_2(self):

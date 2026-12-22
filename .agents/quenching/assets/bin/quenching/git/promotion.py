@@ -12,6 +12,8 @@ the result entering that same commit. Those commits — the one that concludes a
 the amend of a regeneration — run with the repository's hooks on; a hook that refuses stops the run
 (`git-promotion-hook-refused`) with its output, the branch as it stands.
 
+After a refused amend, `--resume` takes the fix staged in files of that commit.
+
 A conflict on a source file stops the run (`git-promotion-conflict`) with the files and the original
 commit's diff; the person promoting resolves it — the primary prevails, so a hotfix already there is
 kept — stages it and reruns with `--resume`, which skips what the branch's trailers show applied.
@@ -82,6 +84,16 @@ def _dirty(repo: str) -> list[str]:
 
 def _unmerged(repo: str) -> list[str]:
     return _paths(repo, "diff", "--name-only", "-z", "--diff-filter=U")
+
+
+def _resumable(repo: str, source: str, globs: list[str]) -> bool:
+    """What a refused amend may leave for `--resume`: generated files, and changes to the files of
+    the commit in progress that are wholly staged."""
+    mine = set(_touched(repo, "HEAD")) | set(_touched(repo, source))
+    return (all(is_generated(path, globs) or (xy[1] == " " and path in mine)
+                for xy, path in _status(repo, "no"))
+            and not any(xy == "??" and path in mine and not is_generated(path, globs)
+                        for xy, path in _status(repo, "all")))
 
 
 def is_generated(path: str, globs: list[str]) -> bool:
@@ -256,7 +268,7 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     dirty = _dirty(repo)
     head_source = TRAILER_RE.findall(_out(repo, "log", "-1", "--format=%B", "HEAD"))
     pending_amend = bool(resume and exists and current == name and dirty and not picking
-                         and head_source and all(is_generated(p, globs) for p in dirty))
+                         and head_source and _resumable(repo, head_source[-1], globs))
     if dirty and not picking and not pending_amend:
         raise _stop("git-promotion-dirty", "the working tree has uncommitted changes",
                     paths=dirty, remedy="commit or set them aside first")
