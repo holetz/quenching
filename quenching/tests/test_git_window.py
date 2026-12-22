@@ -21,12 +21,14 @@ from test_git_azure_merge import BUILD, PR as AZURE_PR, URL as AZURE_URL
 from test_git_inventory import Flow, git
 
 DOC = {"backend": "git",
-       "shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"}},
-       "specs": {"release": {"window": {"open": "make shadow"}}}}
+       "shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main",
+                          "generated": ["gen/**"]}},
+       "specs": {"release": {"window": {"open": "make shadow", "ignore": ["docs/**", "reg.yml"]}}}}
 
 
 class WindowRepo(unittest.TestCase):
-    """Specs 11 (`tables/a`) and 12 (`tables/b`) wait on `develop`; release 90 tests them."""
+    """Specs 11 (`tables/a`) and 12 (`tables/b`) wait on `develop`; release 90 tests them. Both
+    change the shared `reg.yml` and 11 a generated and a documentation file, never compared."""
 
     def setUp(self):
         self.flow = Flow(self)
@@ -36,8 +38,10 @@ class WindowRepo(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.declare(DOC)
-        self.flow.spec("plan/11-a", {"tables/a/model.sql": "1\n", "tables/a/é.sql": "1\n"})
-        self.flow.spec("plan/12-b", {"tables/b/model.sql": "1\n"})
+        self.flow.spec("plan/11-a", {"tables/a/model.sql": "1\n", "tables/a/é.sql": "1\n",
+                                     "gen/a/out.json": "1\n", "docs/a.md": "1\n",
+                                     "reg.yml": "a\n"})
+        self.flow.spec("plan/12-b", {"tables/b/model.sql": "1\n", "reg.yml": "a\nb\n"})
 
     def declare(self, document: dict) -> None:
         path = pathlib.Path(self.repo, ".agents", "quenching.json")
@@ -57,6 +61,12 @@ class WindowRepo(unittest.TestCase):
     def open(self, release: str = "90", specs: str = "11") -> tuple[int, dict]:
         return self.cq("window", "open", "--spec", release, "--specs", specs)
 
+    def open_legacy(self) -> None:
+        """A window as `open` wrote it before spec 2739: directories, no `files`."""
+        document = {"spec": "90", "members": ["11"], "dirs": ["tables/a"],
+                    "openedAt": "2026-12-22T00:00:00Z", "openedBy": "m:-"}
+        self.assertTrue(window._swap(self.repo, window._make(self.repo, document), None))
+
     def remote_ref(self) -> str:
         return git(self.repo, "ls-remote", "origin", window.REF).strip()
 
@@ -71,18 +81,29 @@ class WindowRepo(unittest.TestCase):
 
 
 class TheRef(WindowRepo):
-    def test_open_writes_the_ref_on_the_remote_with_the_members_directories(self):
+    def test_open_writes_the_ref_on_the_remote_with_the_members_files(self):
         code, result = self.open(specs="11,12")
         self.assertEqual(0, code, result)
         self.assertTrue(self.remote_ref())
         opened = result["window"]
-        self.assertEqual(("90", ["11", "12"], ["tables/a", "tables/b"]),
-                         (opened["spec"], opened["members"], opened["dirs"]))
+        self.assertEqual(
+            ("90", ["11", "12"], ["tables/a/model.sql", "tables/a/é.sql", "tables/b/model.sql"]),
+            (opened["spec"], opened["members"], opened["files"]))
+        self.assertNotIn("dirs", opened)
         code, shown = self.cq("window", "show")
         self.assertEqual((0, True, opened), (code, shown["open"], shown["window"]))
         self.assertEqual({"open": "make shadow", "close": None}, shown["commands"])
+        self.assertEqual({"generated": ["gen/**"], "ignore": ["docs/**", "reg.yml"]},
+                         shown["notCompared"])
 
-    def test_a_directory_a_member_left_by_a_rename_is_in_the_window(self):
+    def test_a_malformed_ignore_opens_no_window(self):
+        self.declare({**DOC, "specs": {"release": {"window": {"ignore": "docs/**"}}}})
+        code, result = self.open()
+        self.assertEqual(2, code)
+        self.assertIn("specs.release.window.ignore", result["message"])
+        self.assertEqual("", self.remote_ref())
+
+    def test_both_names_of_a_file_a_member_renamed_are_in_the_window(self):
         git(self.repo, "checkout", "-q", "-b", "plan/13-c", "develop")
         pathlib.Path(self.repo, "tables/c").mkdir()
         git(self.repo, "mv", "tables/b/model.sql", "tables/c/model.sql")
@@ -91,7 +112,8 @@ class TheRef(WindowRepo):
         git(self.repo, "merge", "-q", "--no-ff", "-m",
             "Merge pull request #3 from owner/plan/13-c", "plan/13-c")
         self.flow.push()
-        self.assertEqual(["tables/b", "tables/c"], self.open(specs="13")[1]["window"]["dirs"])
+        self.assertEqual(["tables/b/model.sql", "tables/c/model.sql"],
+                         self.open(specs="13")[1]["window"]["files"])
 
     def test_a_second_open_is_refused_while_one_is_open(self):
         self.open()
@@ -233,17 +255,17 @@ class TheMerge(WindowRepo):
         return [c for c in self.calls if c[:2] == ("pr", "merge") or c[0] == "rest"]
 
     def test_a_window_opened_during_the_ci_wait_holds_the_merge_on_both_providers(self):
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         for merge in (self.github, self.azure):
             with self.subTest(provider=merge.__name__):
                 self.cq("window", "close", "--spec", "90")
                 code, result = self.during_the_wait(merge, "plan/20-x", head, self.open)
-                self.assertEqual((1, False, "release-window", ["tables/a"]),
-                                 (code, result["ok"], result.get("reason"), result.get("dirs")))
+                self.assertEqual((1, False, "release-window", ["tables/a/model.sql"]),
+                                 (code, result["ok"], result.get("reason"), result.get("files")))
                 self.assertEqual([], self.merge_calls())
 
     def test_a_window_unreadable_after_the_ci_wait_never_merges(self):
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         for merge in (self.github, self.azure):
             with mock.patch.object(window, "_remote_sha",
                                    side_effect=[None, window.WindowError("offline")]):
@@ -253,7 +275,7 @@ class TheMerge(WindowRepo):
 
     def test_a_pr_retargeted_to_the_integration_during_the_wait_is_judged_by_its_new_base(self):
         self.open()
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         base = ["main"]
         code, result = self.during_the_wait(
             lambda *a, **k: self.github(*a, base=base, **k), "plan/20-x", head,
@@ -262,7 +284,7 @@ class TheMerge(WindowRepo):
         self.assertEqual([], self.merge_calls())
 
     def test_the_window_is_read_twice_and_never_without_an_integration_branch(self):
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         for document, reads in ((DOC, 2), ({"backend": "git"}, 0)):
             self.declare(document)
             for merge in (self.github, self.azure):
@@ -270,50 +292,77 @@ class TheMerge(WindowRepo):
                     self.assertEqual(0, merge("plan/20-x", head)[0])
                 self.assertEqual(reads, remote.call_count)
 
-    def test_a_pr_touching_a_held_directory_waits_on_both_providers(self):
+    def test_a_pr_touching_a_held_file_waits_on_both_providers(self):
         self.open()
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n", "notes/x.txt": "x\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n", "notes/x.txt": "x\n"})
         for merge in (self.github, self.azure):
             code, result = merge("plan/20-x", head)
-            self.assertEqual((1, False, "release-window", ["tables/a"], "90"),
-                             (code, result["ok"], result["reason"], result["dirs"],
+            self.assertEqual((1, False, "release-window", ["tables/a/model.sql"], "90"),
+                             (code, result["ok"], result["reason"], result["files"],
                               result["window"]["spec"]))
             self.assertIn("opened by", result["message"])
             self.assertFalse([c for c in self.calls if "checks" in c or "policy" in c
                               or c[:2] == ("pr", "merge") or c[0] == "rest"], self.calls)
 
-    def test_a_file_moved_out_of_a_held_directory_is_held(self):
+    def test_a_held_file_moved_elsewhere_is_held(self):
         self.open()
         git(self.repo, "checkout", "-q", "-b", "plan/20-x", "develop")
         pathlib.Path(self.repo, "elsewhere").mkdir()
         git(self.repo, "mv", "tables/a/model.sql", "elsewhere/model.sql")
         head = self.flow.commit("work")
         git(self.repo, "push", "-q", "origin", "plan/20-x")
-        self.assertEqual(["tables/a"], self.github("plan/20-x", head)[1]["dirs"])
+        self.assertEqual(["tables/a/model.sql"], self.github("plan/20-x", head)[1]["files"])
 
     def test_the_head_is_fetched_when_this_clone_lacks_it(self):
         other = os.path.join(self.flow.root, "other")
         git(self.flow.root, "clone", "-q", self.flow.bare, other)
         self.open()
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         os.makedirs(os.path.join(other, ".agents"))
         pathlib.Path(other, ".agents", "quenching.json").write_text(json.dumps(DOC),
                                                                     encoding="utf-8")
         self.repo = other
         self.assertEqual("release-window", self.github("plan/20-x", head)[1]["reason"])
 
-    def test_a_pr_outside_the_directories_and_one_into_the_primary_merge(self):
+    def test_a_malformed_ignore_never_merges(self):
         self.open()
-        outside = self.branch("plan/20-x", {"tables/b/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/b/other.sql": "2\n"})
+        self.declare({**DOC, "specs": {"release": {"window": {"ignore": "docs/**"}}}})
+        for merge in (self.github, self.azure):
+            self.assert_unreadable(merge("plan/20-x", head), "specs.release.window.ignore")
+
+    def test_a_pr_of_only_generated_or_ignored_files_merges(self):
+        self.open()
+        head = self.branch("plan/20-x", {"gen/a/out.json": "2\n", "docs/a.md": "2\n",
+                                         "reg.yml": "c\n"})
+        for merge in (self.github, self.azure):
+            self.assertEqual(0, merge("plan/20-x", head)[0])
+
+    def test_a_window_with_directories_is_judged_by_directory_until_it_closes(self):
+        self.open_legacy()
+        inside = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        outside = self.branch("plan/21-y", {"tables/b/other.sql": "2\n", "docs/a.md": "2\n"})
+        for merge in (self.github, self.azure):
+            code, result = merge("plan/20-x", inside)
+            self.assertEqual((1, "release-window", ["tables/a"]),
+                             (code, result["reason"], result["dirs"]))
+            self.assertNotIn("files", result)
+            self.assertEqual(0, merge("plan/21-y", outside)[0])
+        self.assertEqual(["tables/a"], self.cq("window", "show")[1]["window"]["dirs"])
+        self.assertTrue(self.cq("window", "close", "--spec", "90")[1]["closed"])
+
+    def test_a_pr_with_other_files_of_the_directory_and_one_into_the_primary_merge(self):
+        self.open()
+        outside = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
         self.assertEqual(0, self.github("plan/20-x", outside)[0])
         self.assertEqual(0, self.azure("plan/20-x", outside)[0])
-        inside = self.branch("plan/21-y", {"tables/a/other.sql": "2\n"})
+        inside = self.branch("plan/21-y", {"tables/a/model.sql": "2\n"})
         self.assertEqual(0, self.github("plan/21-y", inside, base="main")[0])
 
     def test_the_back_merge_and_a_member_pass_and_a_fork_never_does(self):
         self.open()
         for branch in ("main", "plan/11-a", "fix/11-again"):
-            head = self.branch(f"tmp-{branch.replace('/', '-')}", {"tables/a/other.sql": "2\n"})
+            head = self.branch(f"tmp-{branch.replace('/', '-')}", {"tables/a/model.sql": "2\n"})
             self.assertEqual(0, self.github(branch, head)[0], branch)
             self.assertEqual(0, self.azure(branch, head)[0], branch)
             self.assertEqual("release-window", self.github(branch, head, fork=True)[1]["reason"])
@@ -321,7 +370,7 @@ class TheMerge(WindowRepo):
                              self.azure(branch, head, forkSource={"name": "f"})[1]["reason"])
 
     def test_without_a_window_the_merge_makes_the_calls_it_made_before(self):
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         self.assertEqual(0, self.github("plan/20-x", head)[0])
         self.assertEqual([("pr", "view"), ("pr", "view"), ("pr", "checks"), ("pr", "view"),
                           ("pr", "merge")], [c[:2] for c in self.calls])
@@ -337,7 +386,7 @@ class TheMerge(WindowRepo):
         self.assertEqual([], self.merge_calls())
 
     def test_a_config_that_does_not_parse_never_merges_on_either_read(self):
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         for merge in (self.github, self.azure):
             with self.subTest(provider=merge.__name__, read="second"):
                 self.declare(DOC)
@@ -348,7 +397,7 @@ class TheMerge(WindowRepo):
                 self.assert_unreadable(merge("plan/20-x", head), "quenching.json does not parse")
 
     def test_an_empty_base_under_an_integration_branch_never_merges(self):
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         for base in ("", None):
             with self.subTest(provider="github", base=base):
                 self.assert_unreadable(self.github("plan/20-x", head, base=base), "no base branch")
@@ -363,7 +412,7 @@ class TheMerge(WindowRepo):
 
     def test_without_a_config_file_there_is_no_window(self):
         self.open()
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         pathlib.Path(self.repo, ".agents", "quenching.json").unlink()
         for merge in (self.github, self.azure):
             with mock.patch.object(window, "_remote_sha") as remote:

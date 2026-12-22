@@ -1,14 +1,17 @@
-"""`cq git window open|close|show` — the release window: while a release is under test, a merge into
-the integration branch that touches what the release touches waits (spec 2698).
+"""`cq git window open|close|show` — the release window: while a release is under test, a
+merge into the integration branch that touches what the release touches waits (spec 2698).
 
 The window is the ref `refs/quenching/release-window` on `origin`: a parentless commit whose tree
-holds one `window.json` (`spec`, `members`, `dirs`, `openedAt`, `openedBy`). Opening and closing it
+holds one `window.json` (`spec`, `members`, `files`, `openedAt`, `openedBy`). Opening and closing it
 are pushes with `--force-with-lease`, so the server compares and swaps and two `open` never both
 win. One window at a time, and it never expires: only `close` ends it. The commit carries the
 configured git identity, which the pre-push allowlist judges like any other commit.
 
-The unit is the directory: the parent of each file the members' pending commits change, against the
-parent of each file the pull request changes (`git diff base...head`). `merge_refusal` is what
+The unit is the file: each path the members' pending commits change, against each path the pull
+request changes (`git diff base...head`). Neither side counts the generated files
+(`shared.git.generated`) nor the globs of `specs.release.window.ignore`, read when each side is
+taken. A window opened before spec 2739 holds `dirs`, the parent directories, and is judged by
+directory until it closes. `merge_refusal` is what
 `cq git pr merge` asks on both providers. Two heads pass: the primary itself (the back-merge that
 ends the release) and the work branch of a member (the fix of what the test found); a fork's
 branch never does, whatever its name.
@@ -21,13 +24,16 @@ import os
 import posixpath
 from types import SimpleNamespace
 
-from quenching.common.config import GitFlowRefusal, declared_flow, find_repo_root, load_config
+from quenching.common.config import (GitFlowRefusal, declared_flow, declared_generated,
+                                     find_repo_root, load_config)
 from quenching.common.git import _git_run, path_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.common.workref import branch_spec
 from quenching.git.base import branch_flow
 from quenching.git.inventory import InventoryRefusal, build_inventory
+from quenching.git.promotion import is_generated
 from quenching.specs import claims
+from quenching.specs.selective import WINDOW_COMMANDS, load_release_window
 
 REF = "refs/quenching/release-window"
 FILE = "window.json"
@@ -72,7 +78,8 @@ def read(repo: str) -> tuple[str | None, dict | None]:
     except ValueError:
         window = None
     if not (isinstance(window, dict) and isinstance(window.get("spec"), str)
-            and all(isinstance(window.get(k), list) for k in ("members", "dirs"))):
+            and isinstance(window.get("members"), list)
+            and isinstance(window.get("files", window.get("dirs")), list)):
         raise WindowError(f"{REF} on {REMOTE} holds no readable {FILE}")
     return sha, window
 
@@ -96,20 +103,29 @@ def _swap(repo: str, new: str | None, expected: str | None) -> bool:
     raise WindowError(f"git could not move {REF}: {(err or out).strip()}")
 
 
-def _dirs(raw: str) -> set[str]:
-    """The parent directory of each path of a `-z` name list; a file at the root is in `.`."""
-    names = (name.lstrip("\n") for name in raw.split("\0"))
-    return {posixpath.dirname(path_text(name)) or "." for name in names if name}
+def _globs(repo: str, cfg: dict) -> dict:
+    """The globs no side of the comparison counts, by where each is declared."""
+    declared, error = load_release_window(repo)
+    if error:
+        raise WindowError(error["message"])
+    return {"generated": declared_generated(cfg)[0], "ignore": (declared or {}).get("ignore", [])}
 
 
-def _member_dirs(repo: str, rows: list[dict]) -> list[str]:
+def _files(raw: str, globs: dict) -> set[str]:
+    """The compared paths of a `-z` name list."""
+    skipped = [*globs["generated"], *globs["ignore"]]
+    names = (path_text(name.lstrip("\n")) for name in raw.split("\0"))
+    return {name for name in names if name and not is_generated(name, skipped)}
+
+
+def _member_files(repo: str, rows: list[dict], globs: dict) -> list[str]:
     shas = [c["sha"] for row in rows for c in row["commits"]]
-    return sorted(_dirs(_run(repo, "show", "--no-renames", "--name-only", "-z", "--format=",
-                             *shas, "--", raw=True)))
+    return sorted(_files(_run(repo, "show", "--no-renames", "--name-only", "-z", "--format=",
+                              *shas, "--", raw=True), globs))
 
 
-def _pr_dirs(repo: str, base: str, source: str, head: str) -> set[str]:
-    """The directories the pull request changes, on the head the merge pins."""
+def _pr_files(repo: str, base: str, source: str, head: str, globs: dict) -> set[str]:
+    """The compared files the pull request changes, on the head the merge pins."""
     tracked = f"refs/remotes/{REMOTE}/{base}"
     _run(repo, "fetch", "--quiet", "--no-tags", "--", REMOTE, f"+refs/heads/{base}:{tracked}")
     # A host that refuses a fetch by sha still serves the branch that carries it.
@@ -117,8 +133,8 @@ def _pr_dirs(repo: str, base: str, source: str, head: str) -> set[str]:
         if _has(repo, head):
             break
         _git_run(repo, "fetch", "--quiet", "--no-tags", "--", REMOTE, want)
-    return _dirs(_run(repo, "diff", "--name-only", "-z", "--no-renames", f"{tracked}...{head}",
-                      "--", raw=True))
+    return _files(_run(repo, "diff", "--name-only", "-z", "--no-renames", f"{tracked}...{head}",
+                       "--", raw=True), globs)
 
 
 def _unreadable(why) -> dict:
@@ -137,6 +153,8 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> di
         return _unreadable("the provider reported no base branch for this PR")
     if not integration or base != integration:
         return None
+    if not head:   # `base...` would silently read the checkout's own HEAD
+        return _unreadable("no head commit to compare")
     try:
         repo = find_repo_root(cwd)
         _sha, window = read(repo)
@@ -145,16 +163,21 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> di
         if not fork and (source == branch_flow(repo, cfg)["releaseBranch"]
                          or branch_spec(source) in window["members"]):
             return None
-        held = sorted(_pr_dirs(repo, base, source, head) & set(window["dirs"]))
+        unit = "files" if "files" in window else "dirs"
+        touched = _pr_files(repo, base, source, head, _globs(repo, cfg))
+        if unit == "dirs":
+            touched = {posixpath.dirname(name) or "." for name in touched}
+        held = sorted(touched & set(window[unit]))
     except (WindowError, GitFlowRefusal) as exc:
         return _unreadable(exc)
     if not held:
         return None
-    return {"reason": REASON, "dirs": held,
+    return {"reason": REASON, unit: held,
             "window": {k: window.get(k) for k in ("spec", "members", "openedAt", "openedBy")},
             "message": f"release {window['spec']} is under test since {window.get('openedAt')} "
                        f"(opened by {window.get('openedBy')}) and this PR touches {len(held)} of "
-                       "its directories; the PR stays open until the window closes"}
+                       f"its {'files' if unit == 'files' else 'directories'}; the PR stays open "
+                       "until the window closes"}
 
 
 def risk(root: str, at=None) -> dict | None:
@@ -207,14 +230,14 @@ def _open(args, repo: str) -> int:
                        f"branch: {', '.join(missing)}", specs=missing,
                        remedy="cq git inventory lists the specs a release may carry")
     window = {"spec": release, "members": ids,
-              "dirs": _member_dirs(repo, [listed[i] for i in ids]),
+              "files": _member_files(repo, [listed[i] for i in ids], _globs(repo, cfg)),
               "openedAt": claims._stamp(claims.now()),
               "openedBy": claims.holder_of(claims.machine_id(repo), claims.session_id())}
     if not _swap(repo, _make(repo, window), None):
         return _finding(args, "lost", "another release opened the window first",
                         window=read(repo)[1])
     emit(args.json, {"ok": True, "opened": True, "window": window},
-         f"release window open for {release}: {len(window['dirs'])} directories")
+         f"release window open for {release}: {len(window['files'])} files")
     return OK
 
 
@@ -261,17 +284,18 @@ def _close(args, repo: str) -> int:
 
 
 def _show(args, repo: str) -> int:
-    from quenching.specs.selective import load_release_window
-
-    commands, error = load_release_window(repo)
+    declared, error = load_release_window(repo)
     if error:
         return emit_err(args.json, error)
     window = read(repo)[1]
+    globs = _globs(repo, load_config(repo, detect_provider_info=False))
+    human = ("no release window open" if window is None else
+             f"release {window['spec']} · members {', '.join(window['members'])} · since "
+             f"{window.get('openedAt')} · {window.get('openedBy')}")
     emit(args.json, {"ok": True, "open": window is not None, "window": window,
-                     "commands": commands},
-         "no release window open" if window is None else
-         f"release {window['spec']} · members {', '.join(window['members'])} · since "
-         f"{window.get('openedAt')} · {window.get('openedBy')}")
+                     "commands": declared and {k: declared[k] for k in WINDOW_COMMANDS},
+                     "notCompared": globs},
+         f"{human}\nnot compared: {', '.join(globs['generated'] + globs['ignore']) or 'none'}")
     return OK
 
 
