@@ -4,10 +4,10 @@ title: The quenching MCP server
 description: A closed parser-derived tool catalog over the cq core, three tool classes, bounded reference resources and a stdio launcher packaged with the plugin layout intact
 resource: quenching/assets/bin/quenching/mcp/**, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/components/mcp_citations.py, quenching/pyproject.toml
 tags: [architecture, mcp, distribution, tooling]
-timestamp: 2026-12-16
+timestamp: 2026-12-22
 audience: both
 authority: current
-source: specs 2110, 1020213, 309, 417, 429 and 2366; protocol, catalog, resources and installed-launcher tests
+source: specs 2110, 1020213, 309, 417, 429 and 2366 and 2749; protocol, catalog, resources and installed-launcher tests
 maintainer: quenching
 ---
 
@@ -63,7 +63,25 @@ to 8 tools and 11,276 bytes. The published schema carries `verb` (an enum of the
 its own `inputSchema` and validation in the inner tables. `verb="help"` answers the group's verbs
 and their schemas (`of=<verb>` narrows it to one), a bad argument is refused with that verb's
 `inputSchema`, and an unknown verb with `mcp-unknown-verb` and the group's verbs. The description
-names every verb with its summary cut to 60 characters (`SUMMARY_CHARS`). A group's annotations
+names every verb with its summary cut to 60 characters (`SUMMARY_CHARS`).
+
+**The list says the arguments.** The description of the `verb` property carries each verb's compact
+signature, `history_diff(revs, path?, name_only?)`, `?` marking the optional ones. `grouped.signature`
+reads it off the schema that validates the call and nothing is written by hand; types and
+descriptions stay with `verb="help"`. The plumbing in `grouped.PLUMBING` (`root`, `contract`,
+`as_role`, `reason`, `opencode_db`, `copilot_home`, `usd`, `remote`, `allow_no_checks`,
+`gate_exit`) appears only where the verb requires it. The whole `tools/list` stays at or below
+32,000 characters and below a third of the one-tool-per-verb list.
+
+**A name that varies is a synonym, never a second published name.** A small table per verb
+(`catalog.SYNONYMS`, and `specs/mcp.py`'s `SYNONYMS`) reads `spec` as `claim_id` on the claim verbs,
+`range` as `revs` on the history verbs and `sha` as `commit` on `task`, before validation. The
+published schema does not carry them, so the list and the prose teach one name; both names with
+different values are refused. `add` and `remove` accept an integer id, `history_log` without `revs`
+reads `HEAD` (`catalog.DEFAULTS`), and `specs_show` asked for a section refuses with the
+`specs_read(verb="section", …)` call ready.
+
+A group's annotations
 aggregate its verbs: `readOnlyHint` and `idempotentHint` only when every verb has them,
 `destructiveHint` and `openWorldHint` when any verb has them. `catalog.tool_names(prefix)` answers
 the published names a `cq <prefix…>` grant reaches, `catalog.verb_names(prefix)` the logical ones.
