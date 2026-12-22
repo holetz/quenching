@@ -4,6 +4,9 @@ import argparse
 import contextlib
 import io
 import json
+import pathlib
+import re
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -16,9 +19,11 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs import backends
 from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.memory import MemoryBackend
-from quenching.specs.commands import epic, promote as promote_module
+from quenching.specs.commands import cli, epic, promote as promote_module
 from quenching.specs.commands.output import Emitter
+from quenching.specs.backends.git import GitBackend
 from test_specs_backends import GithubRemoteFixture
+from test_specs_git_backend import GitStoreFixture
 
 DELIVERY = ("branch:\n  base: main\n  work: plan/1-gone\npr:\n  number: 42\n"
             "merge:\n  strategy: squash\n  subject: Deliver (#42)\n")
@@ -151,6 +156,33 @@ class AzureCompletesTheOutcome(AzureCase):
         self.assertEqual(("archive", "done", "squash"),
                          (payload["phase"], payload["records"]["outcome"],
                           payload["records"]["merge"]["strategy"]))
+
+
+class TheNoOutcomeRemedyRunsOnTheGitStore(GitStoreFixture):
+    """The finding's own command, run as printed on a disposable `git` store."""
+
+    def specs(self, *argv, stdin=""):
+        out = io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--root", self.repo, *argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def test_the_named_command_exits_zero_on_the_spec_it_accuses(self):
+        self.repo = self.clone("a")
+        backend = GitBackend(self.repo)
+        backends._BACKEND_CACHE[self.repo] = backend
+        sid = pathlib.PurePosixPath(backend.create_spec("archive", _document())).stem
+        _, report = self.specs("validate", "--spec", sid)
+        self.assertIn("findings", report, report)
+        found = [f for f in report["findings"] if f["code"] == "sp-no-outcome"]
+        self.assertEqual(1, len(found), report)
+        command = shlex.split(re.search(r"`cq specs ([^`]+)`", found[0]["remedy"]).group(1))
+        code, payload = self.specs(*command)
+        self.assertEqual(0, code, payload)
+        info = backend.read_spec(payload["id"])[0]
+        self.assertEqual(("archive", "abandoned"),
+                         (info["phase"], info["frontmatter"]["outcome"]))
 
 
 if __name__ == "__main__":
