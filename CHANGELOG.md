@@ -15,6 +15,10 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- `guard-shell` e o guard do OpenCode leem mais formas de levar um PR à primária no fluxo de integração: `gh pr new`,
+  opções curtas agrupadas (`-dB main`), a opção antes do subcomando (`gh pr -B main create`) e
+  `az repos pr create --target`; `gh pr edit --base <primária>` é negado de qualquer branch. Sob `promotion: selective`, o
+  PR sem head declarada a partir da integração ou de um checkout destacado também é negado (2718).
 - `cq knowledge validate` deixa de acusar `glossary-snippet-stale` num checkout CRLF e no snippet do esqueleto que o alvo nunca gerou, e reporta `unreadable` em vez de cair quando o glossário ou o snippet não é UTF-8 (2741).
 - `cq deploy`: no repositório-fonte, o espelho órfão de uma fonte renomeada ou removida, ainda não commitado e intocado, é apagado em vez de recusado como edição; um espelho trocado por symlink passa a ser mantido no caminho de remoção, em qualquer alvo (2713).
 - `cq knowledge validate` reporta `glossary-snippet-stale` quando o snippet de abreviações ficou atrás do glossário, com o comando que o regenera; um bundle sem snippet segue passando (2714).
