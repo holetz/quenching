@@ -143,6 +143,21 @@ class Argv(unittest.TestCase):
             with self.assertRaises(server.ToolArgs, msg=repr(bad)):
                 catalog.argv(row, {**base, "max_count": bad}, "/repo")
 
+    def test_an_unknown_argument_suggests_the_only_free_one_and_never_applies_it(self):
+        def refusal(name, args):
+            with self.assertRaises(server.ToolArgs) as raised:
+                catalog.argv(catalog.CATALOG[name], args, "/repo")
+            return str(raised.exception)
+
+        for name, free in (("specs_title", "title"), ("specs_verification", "policy"),
+                           ("specs_tags", "value")):
+            self.assertEqual(refusal(name, {"spec": 1, "wrong": "x"}),
+                             f"unknown argument(s): wrong; did you mean `{free}`?")
+        for name, args in (("specs_title", {"spec": 1, "value": "x", "other": "y"}),
+                           ("specs_title", {"spec": 1, "title": "t", "value": "x"}),
+                           ("specs_milestone", {"spec": 1, "wrong": "x"})):
+            self.assertNotIn("did you mean", refusal(name, args), (name, args))
+
     def test_options_go_as_flag_equals_value_and_the_server_adds_json(self):
         cmd, as_json = catalog.argv(catalog.CATALOG["components_read"],
                                     {"path": "x.md", "sections": ["A", "B"], "rules_only": True},
