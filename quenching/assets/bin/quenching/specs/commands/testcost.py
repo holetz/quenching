@@ -19,8 +19,10 @@ stamps the `testCost` record and the artifact after the human's answer; this ver
 from __future__ import annotations
 
 import json
+import math
 import os
 import shlex
+import signal
 import subprocess
 
 from quenching.common.config import config_name_for
@@ -30,6 +32,8 @@ from quenching.specs.selective import load_release_test_config
 CONTRACT_VERSION = 1
 ARTIFACT = "test-cost.json"
 STDERR_LIMIT = 4000
+KILL_WAIT_SECONDS = 10
+NUMBERS = ("minutes", "cost")
 
 
 def _err(code: str, message: str, **extra) -> dict:
@@ -60,22 +64,62 @@ def _index(root: str, pattern: str | None, spec_id: str,
     return read_list(path), {}
 
 
+def _amount(value) -> bool:
+    """A finite number ≥ 0: what a `minutes`, a `cost` or a total of them may be."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value) and value >= 0
+    except OverflowError:  # an integer past the float range
+        return False
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+                       check=False)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:  # the group is already gone
+            pass
+    proc.kill()
+
+
+def _run_tree(argv: list[str], stdin: str, cwd: str, timeout: int) -> tuple[int, str, str]:
+    """`subprocess.run` in a process group of its own, so that the timeout (or an interrupt) ends
+    the command's children too."""
+    group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+             else {"start_new_session": True})
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                          cwd=cwd, **group) as proc:
+        try:
+            stdout, stderr = proc.communicate(stdin, timeout=timeout)
+        except BaseException:
+            _kill_tree(proc)
+            try:  # bounded: a child that left the group may still hold the pipes
+                proc.communicate(timeout=KILL_WAIT_SECONDS)
+            except subprocess.TimeoutExpired:
+                pass
+            raise
+    return proc.returncode, stdout, stderr
+
+
 def run_contract(command: str, request: dict, root: str, timeout: int) -> tuple[list | None, str]:
     """The command's per-test rows in the input's order, or `(None, why)` for an unknown answer."""
     try:
-        done = subprocess.run(shlex.split(command), input=json.dumps(request), text=True,
-                              encoding="utf-8", errors="replace", capture_output=True, cwd=root,
-                              timeout=timeout, check=False)
+        code, stdout, stderr = _run_tree(shlex.split(command), json.dumps(request), root, timeout)
     except subprocess.TimeoutExpired:
         return None, f"timed out after {timeout}s"
     except (OSError, ValueError) as exc:
         return None, f"could not run: {exc}"
-    stderr = (done.stderr or "").strip()[-STDERR_LIMIT:]
+    stderr = (stderr or "").strip()[-STDERR_LIMIT:]
     suffix = f": {stderr}" if stderr else ""
-    if done.returncode != 0:
-        return None, f"exited {done.returncode}{suffix}"
+    if code != 0:
+        return None, f"exited {code}{suffix}"
     try:
-        answer = json.loads(done.stdout)
+        answer = json.loads(stdout)
     except json.JSONDecodeError:
         return None, f"stdout is not JSON{suffix}"
     if not isinstance(answer, dict) or answer.get("version") != CONTRACT_VERSION \
@@ -85,13 +129,16 @@ def run_contract(command: str, request: dict, root: str, timeout: int) -> tuple[
     for row in answer["tests"]:
         if not isinstance(row, dict) or not isinstance(row.get("test"), str):
             return None, "a row carries no `test` path"
-        if not all(isinstance(row.get(k), (int, float)) and not isinstance(row.get(k), bool)
-                   for k in ("minutes", "cost")):
-            return None, f"`{row['test']}` lacks a numeric `minutes` or `cost`"
+        for field in NUMBERS:
+            if not _amount(row.get(field)):
+                return None, f"`{row['test']}`: `{field}` is not a finite number ≥ 0"
         by_test.setdefault(row["test"], row)
     missing = [test for test in request["tests"] if test not in by_test]
     if missing:
         return None, f"no answer for {len(missing)} test(s): {', '.join(missing[:5])}"
+    for field in NUMBERS:
+        if not _amount(sum(by_test[test][field] for test in request["tests"])):
+            return None, f"the total of `{field}` over the tests is not finite"
     return [{"test": test, "minutes": by_test[test]["minutes"], "cost": by_test[test]["cost"],
              "impact": by_test[test].get("impact")} for test in request["tests"]], ""
 

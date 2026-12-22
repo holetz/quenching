@@ -10,6 +10,7 @@ import json
 import os
 import shlex
 import shutil
+import socket
 import sys
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ from unittest.mock import patch
 import _paths  # noqa: F401  — must precede the `quenching` import
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main as specs_main
-from quenching.specs.commands.testcost import coverage
+from quenching.specs.commands.testcost import coverage, run_contract
 from quenching.specs.selective import (CODE_INVALID, DEFAULT_TIMEOUT_SECONDS,
                                        load_release_test_config, resolve_test_cost,
                                        resolve_test_index)
@@ -201,6 +202,57 @@ class TheVerb(unittest.TestCase):
         self._gate("fail", threshold=1000)
         _code, payload = self._run("7", "--estimate")
         self.assertIn("cluster unreachable", payload["reason"])
+
+    def test_a_number_that_is_not_finite_and_non_negative_is_unknown(self):
+        row = '{"version": 1, "tests": [{"test": "tests/a.py", "minutes": %s, "cost": %s}]}'
+        for bad in ("-500", "-0.5", "Infinity", "-Infinity", "NaN", "1" + "0" * 400):
+            for field in ("minutes", "cost"):
+                with self.subTest(field=field, bad=bad[:12]):
+                    with open(self.script, "w", encoding="utf-8") as fh:
+                        fh.write(f"print({row % ((bad, 1) if field == 'minutes' else (1, bad))!r})")
+                    rows, why = run_contract(self._command(), {"tests": ["tests/a.py"]},
+                                             self.root, 60)
+                    self.assertIsNone(rows)
+                    self.assertIn("tests/a.py", why)
+                    self.assertIn(f"`{field}`", why)
+
+    def test_a_total_that_overflows_is_unknown(self):
+        answer = {"version": 1, "tests": [{"test": t, "minutes": 1, "cost": 1e308}
+                                          for t in ("tests/a.py", "tests/b.py")]}
+        with open(self.script, "w", encoding="utf-8") as fh:
+            fh.write(f"print({json.dumps(answer)!r})")
+        self._gate(threshold=1000)
+        code, payload = self._run("7", "--estimate")
+        self.assertEqual((1, "unknown", None), (code, payload["verdict"], payload["total"]))
+        self.assertIn("`cost`", payload["reason"])
+
+    def test_the_timeout_ends_the_children_of_the_command_too(self):
+        # The child holds a socket to this test: it reads EOF when the child dies, with no PID or
+        # sleep-and-look. Closing our end releases a survivor, so nothing outlives the test.
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        server.settimeout(30)
+        child = ("import socket, sys\n"
+                 "s = socket.create_connection(('127.0.0.1', int(sys.argv[1])))\n"
+                 "s.settimeout(120)\n"
+                 "s.recv(1)\n")
+        with open(self.script, "w", encoding="utf-8") as fh:
+            fh.write("import subprocess, sys, time\n"
+                     f"subprocess.Popen([sys.executable, '-c', {child!r}, sys.argv[1]])\n"
+                     "time.sleep(120)\n")
+        rows, why = run_contract(self._command(str(server.getsockname()[1])), {"tests": []},
+                                 self.root, 5)
+        self.assertIsNone(rows)
+        self.assertIn("timed out", why)
+        connection, _address = server.accept()
+        self.addCleanup(connection.close)
+        connection.settimeout(30)
+        try:
+            self.assertEqual(b"", connection.recv(1))
+        except ConnectionError:
+            pass  # a killed peer may reset instead of closing
+        except socket.timeout:
+            self.fail("the child of the command survived the timeout")
 
     def test_an_undeclared_gate_refuses(self):
         self._config(None)
