@@ -7,7 +7,7 @@ tags: [git, branching, release, workflow, main, develop]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); spec 2696 (selective promotion); spec 2700 (cadence as a reminder); specs 2698, 2739 (release window); spec 2699 (hotfix, back-merge); spec 2701 (the release conductor); lineage in ADR 0004
+source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); specs 2696, 2698, 2699, 2700, 2701 and 2739 (the staged release of epic 2702); lineage in ADR 0004
 maintainer: quenching
 ---
 

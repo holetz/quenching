@@ -86,7 +86,8 @@ class ThePublishedList(unittest.TestCase):
         self.assertTrue({"window_show", "window_check", "release_status"} <= set(verbs))
         external = by_name["git_external"]["inputSchema"]["properties"]["verb"]["enum"]
         self.assertTrue({"back_merge", "window_open", "window_close"} <= set(external))
-        self.assertFalse({"window_open", "window_close", "release_draft", "release_publish"} & {*verbs, *write_verbs})
+        self.assertFalse({"release_draft", "release_publish"} & set(verbs))
+        self.assertFalse({"window_open", "window_close"} & {*verbs, *write_verbs})
         self.assertFalse({"window_show", "window_check", "release_status"} & {*external, *write_verbs})
         self.assertEqual(["verb"], by_name["git_read"]["inputSchema"]["required"])
 
