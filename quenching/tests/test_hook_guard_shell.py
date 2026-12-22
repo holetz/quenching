@@ -452,6 +452,177 @@ class SelectivePromotion(Repository):
         git(self.root, "update-ref", "refs/remotes/origin/develop", "HEAD")
         self.assertDenied("gh pr create --base main --head mixed", "a PR from `mixed`")
 
+    def promoted(self, branch):
+        """A clean `branch` checked out, with the local `origin/develop` already in `origin/main`."""
+        git(self.root, "update-ref", "refs/remotes/origin/main", "develop")
+        git(self.root, "switch", "-q", "-c", branch, "origin/main")
+
+    def test_the_integration_is_never_the_head_from_another_branch(self):
+        self.promoted("hotfix/9-z")
+        for command in ("gh pr create --base main --head develop",
+                        "gh pr create --base main -H refs/heads/develop",
+                        "az repos pr create --target-branch main --source-branch develop",
+                        "az repos pr create -t refs/heads/main -s refs/heads/develop"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "a PR from `develop`")
+        self.assertSilent("gh pr create --base main --head hotfix/9-z")
+        self.assertSilent("az repos pr create -t main -s hotfix/9-z")
+
+    def test_a_branch_that_tracks_the_integration_is_not_a_clean_head(self):
+        self.promoted("hotfix/9-z")
+        git(self.root, "config", "branch.hotfix/9-z.remote", "origin")
+        git(self.root, "config", "branch.hotfix/9-z.merge", "refs/heads/develop")
+        self.assertDenied("gh pr create --base main", "a PR from `hotfix/9-z`")
+        self.assertDenied("az repos pr create -t main", "a PR from `hotfix/9-z`")
+
+    def test_the_declared_integration_is_denied_from_every_checkout_whatever_the_refs_say(self):
+        git(self.root, "update-ref", "refs/remotes/origin/main", "develop")
+        for checkout in (("develop",), ("--detach", "origin/main")):
+            git(self.root, "switch", "-q", *checkout)
+            with self.subTest(checkout=checkout):
+                self.assertDenied("gh pr create --base main --head develop", "a PR from `develop`")
+                self.assertDenied("az repos pr create -t main -s develop", "a PR from `develop`")
+
+    def test_a_stale_integration_ref_does_not_hide_its_commits(self):
+        # origin/develop never fetched past the release: the local develop holds the new commit
+        git(self.root, "update-ref", "refs/remotes/origin/develop", "origin/main")
+        git(self.root, "switch", "-q", "-c", "hotfix/9-z", "develop")
+        self.assertDenied("gh pr create --base main", "a PR from `hotfix/9-z`")
+        # and the other way round: the local develop is the stale one
+        git(self.root, "update-ref", "refs/remotes/origin/develop", "develop")
+        git(self.root, "update-ref", "refs/heads/develop", "origin/main")
+        self.assertDenied("gh pr create --base main", "a PR from `hotfix/9-z`")
+        self.assertDenied("gh pr create --base main --head develop", "a PR from `develop`")
+
+    CREATES = ("gh pr create --base main", "az repos pr create --target-branch main",
+               "gh pr create --base main --head hotfix/9-z",
+               "az repos pr create -t main -s hotfix/9-z")
+
+    def clean(self):
+        git(self.root, "switch", "-q", "-c", "hotfix/9-z", "origin/main")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "fix")
+
+    def test_what_runs_before_the_pr_in_the_same_command_denies(self):
+        self.clean()
+        for before in ("git switch develop &&", "git checkout develop;", "git switch develop\n",
+                       "git merge origin/develop && git push &&", "git reset --hard develop &&",
+                       "git push && git merge origin/develop &&", "gh pr checkout 5 &&",
+                       "git push origin develop:hotfix/9-z &&", "git push origin +develop &&",
+                       "git push --all &&", "git -C ../other push &&", "GIT_DIR=../o/.git git push &&",
+                       "cd . &&", "pushd ../other &&", "export GIT_DIR=../other/.git;",
+                       "./script.sh |", "git push > >(./script.sh);", 'git push origin "$(./x)" &&',
+                       "GH_REPO=a/b", "GIT_DIR=../other/.git", "while"):
+            for create in self.CREATES[:2]:
+                with self.subTest(before=before, create=create):
+                    self.assertDenied(f"{before} {create}", "in a command of its own")
+        for create in self.CREATES[2:]:
+            with self.subTest(create=create):
+                self.assertDenied(f"git switch develop && {create}", "in a command of its own")
+
+    def test_a_substitution_in_the_pr_command_denies(self):
+        self.clean()
+        for create in self.CREATES[:2]:
+            for command in (f'{create} --title "$(git switch develop)"',
+                            f"{create} --title $(git switch develop)",
+                            f"{create} --title `git switch develop`",
+                            f"{create} --title $'it\\'s' --body \"$(git switch develop)\"",
+                            f"{create} --body-file <(git switch develop)",
+                            f"{create} --body-file - <<EOF\ndon't $(git switch develop)\nEOF",
+                            f'git switch develop && url="$({create})"'):
+                with self.subTest(command=command):
+                    self.assertDenied(command, "in a command of its own")
+
+    def test_a_plain_push_and_a_literal_text_keep_the_clean_head(self):
+        self.clean()
+        for create in self.CREATES:
+            for command in (f"git push && {create}", f"git push -u origin hotfix/9-z 2>&1; {create}",
+                            f"git push --force-with-lease origin HEAD\n{create}",
+                            f"{create} --title t 2>&1 | tail -1",
+                            f"{create} --body 'uses `cq`, $(x), {{a,b}} and <<EOF'",
+                            f'{create} --title "a {{b,c}} * \\$(d) # e" --body-file body.md',
+                            f"{create} --title t # it's $(x) {{a,b}}"):
+                with self.subTest(command=command):
+                    self.assertSilent(command)
+
+    def test_a_text_that_bash_rewrites_denies(self):
+        self.clean()
+        quoted = "\"<<'EOF'\n$(git switch develop)\nEOF\n\""
+        for create in self.CREATES[:2]:
+            for command in (f"{create} --title {quoted}",
+                            f"git switch develop && {create} --title {quoted}",
+                            f"{create} --body \"$(cat <<'EOF'\nx\nEOF\n)\"",
+                            f"{create} --body-file - <<'EOF'\nx\nEOF",
+                            f"{create} --title \\ # $(git switch develop)",
+                            f"{create} $OPTIONS", f'{create} "$OPTION"', f"{create} --hea*",
+                            f"{create} --title 'open", f"{create} --title a\r"):
+                with self.subTest(command=command):
+                    self.assertDenied(command, "a PR from `hotfix/9-z`")
+
+    def test_a_brace_expansion_denies_wherever_it_hides_an_option(self):
+        self.clean()
+        for command in ("gh pr create --base main --{title,head}=develop",
+                        "gh pr create --base main {--head,develop}",
+                        "gh pr create --{title,base}=main", "gh pr create --base ma{in,}",
+                        "gh pr {create,--base=main,--head=develop}",
+                        "{gh,pr,create,--base,main,--head,develop}",
+                        "az repos pr create -t main {--source-branch,develop}",
+                        "az repos pr create {-t,main} {-s,develop}"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "in a command of its own")
+        self.assertSilent("gh pr create --base develop --title 'fix {a,b}'")
+        self.assertSilent("git add src/{a,b}.py")
+
+    def test_a_short_repo_option_taken_as_a_value_hides_nothing(self):
+        self.clean()
+        for command in ("gh pr create --base main --title -R --head develop",
+                        "gh pr create --title -R --base main --head develop",
+                        "gh pr create --base main --title --repo --head develop",
+                        "gh pr create --base main --head develop --body --base=develop",
+                        "az repos pr create --target main --source develop"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "a PR from `develop`")
+        self.assertSilent("gh pr create -R o/r --base main --head hotfix/9-z")
+        self.assertSilent("gh -R o/r pr create --base main --title -R")
+
+    def test_a_chain_denies_from_the_integration_and_a_detached_checkout_too(self):
+        for checkout in (("develop",), ("--detach", "origin/main")):
+            git(self.root, "switch", "-q", *checkout)
+            for create in self.CREATES[:2]:
+                with self.subTest(checkout=checkout, create=create):
+                    self.assertDenied(f"git switch develop && {create}", "in a command of its own")
+                    self.assertSilent(f"git push && {create}")
+
+
+class HotfixUnderMerge(Repository):
+    """Without `promotion: selective` the hook never judges the head: a named branch that is not the
+    integration one is denied, a hotfix cut from the release included, and it opens its PR with
+    `cq git pr create`."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "init")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.root, "switch", "-q", "-c", "develop")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "work")
+        git(self.root, "update-ref", "refs/remotes/origin/develop", "HEAD")
+
+    def test_a_clean_hotfix_branch_is_denied(self):
+        git(self.root, "switch", "-q", "-c", "hotfix/9-z", "origin/main")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "fix")
+        for command in ("gh pr create --base main", "gh pr create --base main --head hotfix/9-z",
+                        "gh pr create --base main --head develop",
+                        "az repos pr create -t main", "az repos pr create -t main -s hotfix/9-z"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "a PR from `hotfix/9-z` targets `develop`, not `main`")
+
+    def test_the_integration_and_a_detached_checkout_are_not_judged(self):
+        for checkout in (("develop",), ("--detach", "origin/main")):
+            git(self.root, "switch", "-q", *checkout)
+            for command in ("gh pr create --base main", "gh pr create --base main --head develop",
+                            "az repos pr create -s refs/heads/develop -t main"):
+                with self.subTest(checkout=checkout, command=command):
+                    self.assertSilent(command)
+
 
 class BranchNames(Repository):
     settings = {**FLOW, "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$"}

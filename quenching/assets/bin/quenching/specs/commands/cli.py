@@ -463,7 +463,7 @@ def _add_inspection(sub) -> None:
                          "every phase with --spec; `all` adds the archive)")
     sp.add_argument("--by-code", action="store_true", dest="by_code",
                     help="one line per (code, severity) with the count and the specs, "
-                         "instead of one line per finding")
+                         "not one per finding")
     sp.add_argument("--full", action="store_true", dest="full",
                     help="every finding of the whole store (default without --spec: "
                          "the summary by code)")
@@ -647,8 +647,8 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
     add_spec(sp, False)
     sp.add_argument("--all", action="store_true",
                     help="schedule every spec in the store, archived and edge-less included "
-                         "(the default selects the open specs that declare an edge plus their "
-                         "transitive dependencies); refuses with --spec")
+                         "(default: the open specs with an edge and their transitive "
+                         "dependencies); refuses with --spec")
 
     _add_new(sub)
     _add_read(sub)

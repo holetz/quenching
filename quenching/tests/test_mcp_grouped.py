@@ -76,6 +76,8 @@ class ThePublishedList(unittest.TestCase):
         verbs = by_name["git_read"]["inputSchema"]["properties"]["verb"]["enum"]
         self.assertIn("state", verbs)
         self.assertIn("inventory", verbs)
+        self.assertIn("hotfix_checks", verbs)
+        self.assertNotIn("back_merge", verbs)
         self.assertIn("help", verbs)
         self.assertNotIn("commit", verbs)
         self.assertNotIn("promotion_branch", verbs)
@@ -83,7 +85,7 @@ class ThePublishedList(unittest.TestCase):
         self.assertIn("promotion_branch", write_verbs)
         self.assertIn("window_show", verbs)
         external = by_name["git_external"]["inputSchema"]["properties"]["verb"]["enum"]
-        self.assertTrue({"window_open", "window_close"} <= set(external))
+        self.assertTrue({"back_merge", "window_open", "window_close"} <= set(external))
         self.assertFalse({"window_open", "window_close"} & {*verbs, *write_verbs})
         self.assertEqual(["verb"], by_name["git_read"]["inputSchema"]["required"])
 

@@ -16,7 +16,7 @@ _NOT_DATE = r"(?!\d{4}-\d{2}-\d{2})"
 
 # A whole branch name a spec's work may live on, as `rules.json` publishes it to the hooks.
 BRANCH = rf"{_PREFIX}/{_NOT_DATE}\d+-.+"
-_BRANCH_ID = re.compile(rf"{_PREFIX}/{_NOT_DATE}(\d+)-.+")
+_BRANCH_ID = re.compile(rf"({_PREFIX})/{_NOT_DATE}(\d+)-.+")
 # `<type>(<scope>): `, the scope and the breaking mark optional.
 SEMANTIC = rf"(?:{_TYPES})(?:\([^)]*\))?!?: "
 _SEMANTIC_OWN = re.compile(SEMANTIC + r"(?:\d+(?:\.\d+)+ |conclude |record |merge \()")
@@ -24,6 +24,13 @@ _SEMANTIC_OWN = re.compile(SEMANTIC + r"(?:\d+(?:\.\d+)+ |conclude |record |merg
 
 def branch_spec(branch: str | None) -> str | None:
     """The spec id a work branch carries, or None for any other name."""
+    found = _BRANCH_ID.fullmatch(branch or "")
+    return found[2] if found else None
+
+
+def branch_type(branch: str | None) -> str | None:
+    """The type a spec's work branch is named with (`plan`, `hotfix`, `feat`, …), or None for a
+    branch that is no spec's. `hotfix` is the one cut from the primary under the integration flow."""
     found = _BRANCH_ID.fullmatch(branch or "")
     return found[1] if found else None
 

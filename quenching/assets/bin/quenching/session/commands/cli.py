@@ -100,7 +100,7 @@ def add_subcommands(sub: argparse._SubParsersAction) -> argparse._SubParsersActi
                        help="count only agents that have a parentAgentId (launched by a subagent)")
     scope.add_argument("--latest-orchestrator", action="store_true",
                        help="count only the descendants of the most recently started orchestrator "
-                            "(they run one at a time): the window is resolved here, no clock needed")
+                            "(they run one at a time); the window is resolved here, no clock needed")
     scope.add_argument("--self", dest="self_marker", metavar="MARKER",
                        help="count only the descendants of the calling orchestrator: the subagent "
                             "transcript whose latest `session cost` call carries MARKER")

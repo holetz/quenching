@@ -26,6 +26,14 @@ class BranchSpec(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNone(workref.branch_spec(name))
 
+    def test_the_type_is_the_prefix_of_a_spec_branch_alone(self):
+        for kind in ("plan", *workref.TYPES):
+            with self.subTest(kind=kind):
+                self.assertEqual(kind, workref.branch_type(f"{kind}/12-x"))
+        for name in ("hotfix/2026-12-17-nota", "hotfix/sem-id", "main", "", None):
+            with self.subTest(name=name):
+                self.assertIsNone(workref.branch_type(name))
+
     def test_the_pointer_hook_repeats_the_same_types(self):
         body = (HOOKS / "spec-pointer.py").read_text(encoding="utf-8")
         listed = re.search(r"\(\?:plan\|([a-z|]+)\)/", body)

@@ -15,12 +15,14 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- `cq knowledge validate` deixa de acusar `glossary-snippet-stale` num checkout CRLF e no snippet do esqueleto que o alvo nunca gerou, e reporta `unreadable` em vez de cair quando o glossário ou o snippet não é UTF-8 (2741).
 - `cq deploy`: no repositório-fonte, o espelho órfão de uma fonte renomeada ou removida, ainda não commitado e intocado, é apagado em vez de recusado como edição; um espelho trocado por symlink passa a ser mantido no caminho de remoção, em qualquer alvo (2713).
 - `cq knowledge validate` reporta `glossary-snippet-stale` quando o snippet de abreviações ficou atrás do glossário, com o comando que o regenera; um bundle sem snippet segue passando (2714).
 - `cq git promotion-branch` (promoção seletiva): `--resume` refaz a regeneração que falhou e aceita o que foi posto em stage depois de uma recusa por hook; caminhos não ASCII são lidos corretamente; um gerado apagado na primária continua apagado (2730).
 - `cq git inventory` (promoção seletiva): a promoção leva o efeito líquido da spec. O revert viaja com a spec que ele desfaz, a spec revertida que voltou é promovível, e o revert que não dá para copiar por uma spec só sai em `blocked`, com o remédio (2729).
 - Promoção seletiva: os commits são copiados na ordem de develop, intercalados entre specs; o revert de um commit que a primária já tem vai também com a spec que o trouxe; `--resume` não refaz a cópia que saiu vazia e recusa (`git-promotion-state-unknown`) quando não sabe o que foi tratado; o remédio de `reverted` reconhece a cópia já revertida na primária, e a cópia que só a primária reverteu volta a contar como pendente (2732).
 - A recusa de argumento desconhecido do servidor MCP sugere o nome certo (`did you mean`) quando o verbo tem um único argumento livre; a referência traz a chamada completa de `title`, `tags`, `verification` e `discover` (2710).
+- Hotfix a partir da primária: uma branch `hotfix/<id>-…` é cortada da primária, fecha sob o gate completo, recebe `released` e volta à integração por `cq git back-merge`, que também atende o promote e o release; `cq git hotfix-checks` lista os comandos de `shared.git.hotfix.preflight` que casam o diff. O PR do hotfix abre por `cq git pr create`. Sob `promotion: selective`, o `guard-shell` nega o PR para a primária com a integração como head declarada, com outro comando antes dele ou com texto que o bash reescreve (2699).
 
 ## 9.0.0
 
