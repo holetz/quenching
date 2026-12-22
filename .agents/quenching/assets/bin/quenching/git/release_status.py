@@ -30,7 +30,6 @@ Exit 0 ok Â· 1 the configuration asks for a stage that cannot run (`findings`) Â
 from __future__ import annotations
 
 import os
-import re
 
 from quenching.common.config import GitFlowRefusal, load_config, resolve_promotion
 from quenching.common.git import _git, _git_run
@@ -43,11 +42,9 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.commands.testcost import ARTIFACT
 from quenching.specs.members import read_members
-from quenching.specs.parse.epics import parse_items
+from quenching.specs.parse.epics import RELEASE_TITLE, parse_items
 from quenching.specs.parse.records import record_of
 from quenching.specs.selective import load_release_stages
-
-RELEASE_TITLE = re.compile(r"Release \d{4}-\d{2}-\d{2}\b")
 
 
 class StatusRefusal(Exception):

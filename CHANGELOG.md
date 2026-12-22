@@ -22,6 +22,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 - Tipo da spec: `cq specs type <id>` lê e altera o tipo depois de criada, `list` e `rank` filtram por `--type`, o board do portal mostra e filtra o tipo, uma entrada de `workItemTypes` pode declarar `name` e `classOfService` (a classe padrão da spec daquele tipo), `new` sem `--type` grava o `default` do catálogo e `epic` deixa de ser aceito em spec nova (2757).
 - Retomada e reuso de slot: regravar um registro write-once com o mesmo valor é sucesso, e `worktree acquire --spec` de uma branch já registrada sai 0; o slot reusado sai com o bootstrap regenerado em vez de apagado, e `bootstrapWarning` só aparece quando a geração falha; e nada é escrito ou apagado através de um link que a branch commitou — bootstrap, handoff e caminho compartilhado (2768, 2770).
 - MCP: a descrição de `verb` de cada tool traz a assinatura compacta dos verbos; `spec`, `range` e `sha` valem como `claim_id`, `revs` e `commit`; `git specs` aceita `add`/`remove` inteiros, `history_log` sem `revs` lê `HEAD`, `specs show` com seção responde com a chamada de `section` e `git history show` aceita `--name-only` (2749).
+- Teto de descrições do MCP: a soma global das descrições de opções dá lugar a um limite de 900 caracteres por verbo, e a lista agrupada publicada em `tools/list` pode ter até 37.000 caracteres (2771).
 
 ## 10.0.0
 
