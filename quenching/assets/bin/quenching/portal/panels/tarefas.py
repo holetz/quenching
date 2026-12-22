@@ -718,7 +718,9 @@ class Tarefas(Panel):
         features, loose = [], []
         for member in members:
             spec = member["spec"]
-            if not spec:
+            if not spec:   # a member with no spec yet still counts as the epic's own
+                loose.append({**member, "type": None, "type_id": None, "milestones": [], "team": None,
+                              "assignee": None, "tasks": None})
                 continue
             if (rows.get(spec) or archived.get(spec) or {}).get("level") != "feature":
                 loose.append(story(member))

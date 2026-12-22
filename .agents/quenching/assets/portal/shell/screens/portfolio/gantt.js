@@ -175,6 +175,15 @@ const Keys = ({ group }) => html`<span><span class="swatch-epic"></span>${group}
   <span><span class="swatch seg-build"></span>Execução e revisão</span><span><span class="swatch seg-design"></span>Desenho e triagem</span>
   <span><span class="swatch seg-blocked"></span>Bloqueada</span><span><span class="swatch-goal"></span>Marco</span>`;
 
+// As barras em tabela: o que a linha do tempo diz por posição e cor, por escrito, com dependências, caminho crítico e atraso.
+function BarTable({ bars }) {
+  if (!bars.length) return null;
+  return html`<details class="card" data-test="gantt-table"><summary>As mesmas barras em tabela</summary><div class="scroll-x"><table class="table">
+    <thead><tr><th>Spec</th><th>Início</th><th>Fim</th><th>Situação</th><th>Depois de</th><th>Caminho</th><th>Atraso</th></tr></thead>
+    <tbody>${bars.map((b) => html`<tr data-bar-row=${b.id}><td>#${b.id} ${b.title}</td><td class="num">${b.milestone ? "só a meta" : shortDate(b.start)}</td><td class="num">${shortDate(b.end)}</td>
+      <td>${STATE[b.state]}</td><td>${b.depends_on.map((d) => "#" + d).join(", ")}</td><td>${b.critical ? "crítico" : "fora do crítico"}</td><td>${b.slip_days ? plural(b.slip_days, "dia", "dias") : "nenhum"}</td></tr>`)}</tbody></table></div></details>`;
+}
+
 // ---- quadro -----------------------------------------------------------------------------------------------------
 
 function Frame({ data, axis, head, sub, children }) {
@@ -268,6 +277,7 @@ export function GanttView({ tick }) {
             ${shut.includes(g.key) ? null : g.rows.map((r) => html`<${SpecRow} key=${g.key + "/" + r.item.id} row=${r} axis=${axis} zoom=${zoom} />`)}`)}<//>
           <div class="legend"><${Keys} group=${active === "marcos" ? "Marco" : active === "epicos" ? "Épico" : "Time"} /></div></section>`
         : html`<${Card}><p data-test="gantt-empty">Nada para desenhar com estes filtros${d.reason ? `: ${d.reason}` : ""}.</p><//>`}
-      <${Summary} data=${d} />`;
+      <${Summary} data=${d} />
+      <${BarTable} bars=${d.bars} />`;
     }}<//><//>`;
 }
