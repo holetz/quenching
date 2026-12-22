@@ -291,8 +291,10 @@ class NotOver(ReleaseOfTwo):
         git(self.repo, "revert", "--no-edit", self.commits[11])
         self.flow.push()
         self.flow.copy(self.commits[12])
-        self.assertEqual(("promote", ["11"], ["11"], ["11", "12"]),
-                         self.promoted(self.status("90"), "waiting", "reverted", "unreleased"))
+        payload = self.status("90")
+        self.assertEqual(("promote", ["11"], ["11", "12"]),
+                         self.promoted(payload, "waiting", "unreleased"))
+        self.assertEqual(["11"], self.signal(payload, "promote")["reverted"])
         for n in (11, 12):
             self.member(n, released="{date: 2026-12-22}")
         self.assertEqual("promote", self.status("90")["next"])
