@@ -90,6 +90,9 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "read", "inventory"),
     # Cuts and fills the promotion branch in the checkout; the push stays `git_external`'s.
     **_rows("git", "write", "promotion-branch"),
+    # The release window (spec 2698) is a ref of the `origin`: opening and closing it are pushes.
+    **_rows("git", "external", "window open", "window close"),
+    "git_window_show": Row("git", ("window", "show"), "read", open_world=True),
     **_rows("config", "read", "show", "check", "host"),
     **_rows("config", "write", "init"),
     **_rows("ops", "read", "doctor", "status"),

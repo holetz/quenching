@@ -97,7 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="remote whose fetched branches are reported (default: origin)")
     sp.add_argument("--full", action="store_true",
                     help="also print the assessed worktrees, held slots, manifest and groups "
-                         "(the default JSON carries the result and their counts)")
+                         "(the default JSON: the result and their counts)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("conventions", help="read-if-present: whether the target declares "
@@ -164,7 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire: why the open dependency is taken")
     sp.add_argument("--wait", action="store_true",
                     help="acquire: at the limit, retry every shared.worktreeSlots.pollSeconds "
-                         "until a slot frees or the wait times out (then needs-human)")
+                         "until a slot frees or it times out (then needs-human)")
     sp.add_argument("--timeout-minutes", type=int, dest="timeout_minutes", metavar="N",
                     help="acquire --wait: give up after N minutes (default "
                          "shared.worktreeSlots.waitMinutes, 30)")
@@ -172,11 +172,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire: the lock's session (default $OPENCODE_SESSION_ID or "
                          "$CLAUDE_CODE_SESSION_ID; MCP: pass it)")
     sp.add_argument("--no-setup", action="store_true",
-                    help="acquire/adopt/add: do not run the declared `worktreeSetup` in the "
-                         "worktree (it runs by default, once, after the link)")
+                    help="acquire/adopt/add: do not run the declared `worktreeSetup` (by default "
+                         "it runs once, after the link)")
     sp.add_argument("--discard-ignored", action="store_true",
-                    help="retire: remove the worktree even though it holds ignored files "
-                         "that are not symlinks")
+                    help="retire: remove the worktree despite ignored files that are not "
+                         "symlinks")
     sp.add_argument("--write", action="store_true",
                     help="workspace: write the `.code-workspace` file (default: print it)")
     sp.add_argument("--all", action="store_true",
@@ -298,11 +298,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="stamp this spec's `merge` record once the PR is merged")
     pp.add_argument("--allow-no-checks", action="store_true",
                     help="deprecated, no effect: declare `shared.ci.enforce` in the project "
-                         "layer instead (required | when-present | off)")
+                         "layer (required | when-present | off)")
     pp.add_argument("--gate-exit", type=int, metavar="N",
-                    help="deprecated, no effect: with `shared.ci.enforce` other than `required` "
-                         "the merge reads the record scripts/verify_repo.sh wrote for the PR's "
-                         "head (.quenching/gate/record.json), never a declared exit")
+                    help="deprecated, no effect: a relaxed `shared.ci.enforce` reads the record "
+                         "verify_repo.sh wrote for the PR's head "
+                         "(.quenching/gate/record.json), never a declared exit")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
 
     add_release_parser(sub)
