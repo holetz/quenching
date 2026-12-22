@@ -18,7 +18,7 @@ in the range or on the primary, reaches the spec that brought the revert and the
 undoes (`_reverts`), known by the commits' subjects, by their sources or by the merges that brought
 them to either branch (`_bringers`). There only the trailer of a copy still standing proves a commit
 promoted. A trailer inherited from the message of what was copied proves nothing (`copied_from`), nor
-does one on another spec's own commit, or on a copy of that commit (`_borrowed`).
+does one on a commit that brought only part of the source (`_whole`).
 
 The store is never read: `dependsOn` and the recorded decisions are joined by whoever consumes the
 payload. Nothing is fetched: the caller fetches `<remote>` first.
@@ -28,9 +28,10 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
 from datetime import datetime, timezone
 
-from quenching.common.config import GitFlowRefusal, load_config, resolve_promotion
+from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.git import _git, _git_run
 from quenching.common.output import OK, REFUSAL, emit, emit_err
 from quenching.common.workref import branch_spec, is_own_subject
@@ -41,7 +42,6 @@ _PR_FROM_RE = re.compile(r"^Merge pull request #?(\d+) from (\S+?)(?: into \S+)?
 _MERGE_BRANCH_RE = re.compile(r"^Merge (?:remote-tracking )?branch '([^']+)'")
 _AZURE_PR_RE = re.compile(r"^Merged PR (\d+):")
 _WORK_ITEMS_RE = re.compile(r"Related work items:\s*#(\d+)")
-_WORK_ITEM_LIST_RE = re.compile(r"Related work items:((?:[\s,]*#\d+)+)")
 _SQUASH_REMEDY = ("merge the spec's PR into the integration branch with a merge commit; "
                   "a commit of one parent is never promoted")
 _UNKNOWN_REMEDY = ("name the spec in the merged branch (`plan/<id>-…`), in `Related work items: "
@@ -166,9 +166,9 @@ def _patches(repo: str, *revs: str) -> list[list[str]]:
     return [line.split() for line in _read(repo, "patch-id", "--stable", stdin=diffs).splitlines()]
 
 
-def _reverts(repo: str, release: str, integration: str) -> tuple[dict[str, list], list[dict]]:
+def _reverts(repo: str, release: str, integration: str) -> tuple[dict[str, list[str]], list[dict]]:
     """`(standing, reverts)`: the shas whose copy, by trailer, the primary still has, each with the
-    `(sha, subject)` of the commits that say so, and every revert on either branch, each with the shas
+    commits that say so, and every revert on either branch, each with the shas
     and the specs it `hits`.
 
     What a revert undoes is the commit it names, or all that a merge brought, plus the sources of
@@ -187,7 +187,7 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[dict[str, list]
             hits = {s for s, _ in undone}
             if on == release and sha not in copies and not sources.intersection(mine):
                 for name in copied_from(repo, body):
-                    standing.setdefault(name, []).append((sha, body.partition("\n")[0]))
+                    standing.setdefault(name, []).append(sha)
                 copies |= hits
                 sources |= set() if mine else hits
             if not names:
@@ -204,15 +204,13 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[dict[str, list]
     return standing, reverts
 
 
-def _bringers(repo: str, tips: tuple[str, str], shas: set[str],
-              subjects: bool = True) -> dict[str, dict[str, frozenset[str]]]:
-    """Of each of `shas`, the merges that brought it to either tip, each with the specs it names: on each line of
+def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, set[str]]:
+    """Of each of `shas`, the specs named by the merges that brought it to either tip: on each line of
     history the first one that names a spec, read as `identify` reads the integration's own merges; by
-    its commits' subjects only when they agree. Without `subjects` the merge speaks alone, and one with
-    several work items names them all, as the PR of a promotion does."""
+    its commits' subjects only when they agree."""
     bit = {sha: 1 << at for at, sha in enumerate(sorted(shas))}
     holds: dict[str, tuple[int, int]] = {}   # which of `shas` a commit reaches, and which no merge named yet
-    found: dict[str, dict[str, frozenset[str]]] = {sha: {} for sha in shas}
+    found: dict[str, set[str]] = {sha: set() for sha in shas}
     for line in _read(repo, "rev-list", "--topo-order", "--reverse", "--parents", *tips, "--").splitlines():
         sha, *parents = line.split()
         reached = unnamed = bit.get(sha, 0)
@@ -222,53 +220,70 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str],
         brought = unnamed & ~holds[parents[0]][0] if len(parents) > 1 else 0
         if brought:
             subject, _, body = _read(repo, "log", "-1", "--format=%s%x1f%b", sha, "--").partition("\x1f")
-            commits = _commits(repo, sha, f"^{parents[0]}")[0] if subjects else []
+            commits, _ = _commits(repo, sha, f"^{parents[0]}")
             agree = len({_spec_of_subjects([c]) for c in commits} - {None}) == 1
-            spec, how = identify(subject, body, commits if agree else [])
+            spec, _ = identify(subject, body, commits if agree else [])
             if spec:
-                items = _WORK_ITEM_LIST_RE.search(body) if how == "workItem" and not subjects else None
-                specs = frozenset(re.findall(r"\d+", items[1]) if items else (spec,))
                 unnamed &= ~brought
                 for hit in shas:
                     if bit[hit] & brought:
-                        found[hit][sha] = specs
+                        found[hit].add(spec)
         holds[sha] = reached, unnamed
     return found
 
 
-def _borrowed(repo: str, tips: tuple[str, str], standing: dict[str, list],
-              owner: dict[str, str | None]) -> set[str]:
-    """The shas of `standing` that only another spec's work names: it took part of the commit with
-    `cherry-pick -x`, and that commit of its own, or a copy with the same subject, is what the primary
-    has. Whose a commit is, the merges that brought it say, else its subject; a promotion of several
-    specs may carry the name of one of them (`promotion`)."""
-    said = [(name, *copy) for name in standing if name in owner for copy in standing[name]]
-    if not said:
+def _tree(repo: str, rev: str) -> dict[str, str]:
+    """`{path: "<mode> <type> <sha>"}` of a commit."""
+    rows = (row.partition("\t") for row in _read(repo, "ls-tree", "-r", "-z", rev).split("\0") if row)
+    return {path: entry for entry, _, path in rows}
+
+
+def _applied(repo: str, base: str, ours: str, theirs: str) -> str | None:
+    """The tree entry that taking `base` to `theirs` leaves over `ours`, "" for no file; None when it
+    conflicts."""
+    if theirs in (base, ours):
+        return ours
+    if ours == base:
+        return theirs
+    if not (base and ours and theirs) or any(" blob " not in e for e in (base, ours, theirs)):
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        files = [os.path.join(tmp, side) for side in ("ours", "base", "theirs")]
+        for path, entry in zip(files, (ours, base, theirs)):
+            code, text, err = _git_run(repo, "cat-file", "blob", entry.split()[2], raw=True)
+            if code != 0:
+                raise _refusal("git-inventory-git-failed", f"git cat-file failed: {err.strip()}")
+            with open(path, "wb") as fh:
+                fh.write(text.encode("utf-8", "surrogateescape"))
+        code, _, err = _git_run(repo, "merge-file", "-q", *files)
+        if code == 124 and err:
+            raise _refusal("git-inventory-git-failed", f"git merge-file failed: {err.strip()}")
+        if code != 0:   # the number of conflicts; 255 on a binary file
+            return None
+        return ours[:ours.rindex(" ") + 1] + _read(repo, "hash-object", "--no-filters", files[0]).strip()
+
+
+def _whole(repo: str, copy: str, sources: list[str], tip: dict[str, str], globs: list[str]) -> set[str]:
+    """Which of `sources`, the commits `copy` names in the integration's order, it brought whole.
+
+    A path of the source was left out when taking its change again over `copy` still applies cleanly
+    and changes something. One that conflicts was settled there, by a person or a generator; one a later
+    source of the same copy touches is judged with that source; one held as in `tip`, the integration's
+    tree, or a generated one is not judged."""
+    from quenching.git.promotion import is_generated
+    if not all(_in_clone(repo, sha) for sha in (copy, *sources)):
         return set()
-    names = {name for name, *_ in said}
-    ahead = [(name, sha, body.partition("\n")[0])
-             for sha, body in _messages(repo, "--grep=cherry picked from commit", "{}..{}".format(*tips))
-             for name in names & copied_from(repo, body)]
-    brought = _bringers(repo, tips, {sha for _, sha, _ in said + ahead}, subjects=False)
-
-    def promotion(name: str, sha: str, merge: str) -> bool:
-        """`merge` also brings a copy of the spec it names, and `sha` copies the whole of `name`."""
-        if not any(owner[other] in brought[copy][merge] for other, copy, _ in said if merge in brought[copy]):
-            return False
-        source, copied = (_commits(repo, "--no-walk", which)[0] for which in (name, sha))
-        return bool(source and copied and source[0]["subject"] == copied[0]["subject"]
-                    and set(source[0]["paths"]) <= set(copied[0]["paths"]))
-
-    def foreign(name: str, sha: str, subject: str) -> bool:
-        own = _spec_of_subjects([{"subject": subject}])
-        if not brought[sha]:
-            return own not in (None, owner[name])
-        return any(owner[name] not in specs and not promotion(name, sha, merge)
-                   for merge, specs in brought[sha].items())
-
-    lent = {(name, subject) for name, sha, subject in ahead if foreign(name, sha, subject)}
-    return names - {name for name, sha, subject in said
-                    if (name, subject) not in lent and not foreign(name, sha, subject)}
+    held, whole, later = _tree(repo, copy), set(), set()
+    for source in reversed(sources):
+        before, after = _tree(repo, f"{source}^1"), _tree(repo, source)
+        touched = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+        sides = ((held.get(p, ""), before.get(p, ""), after.get(p, ""))
+                 for p in sorted(touched - later)
+                 if held.get(p) != tip.get(p) and not is_generated(p, globs))
+        if all(_applied(repo, base, ours, theirs) in (None, ours) for ours, base, theirs in sides):
+            whole.add(source)
+        later |= touched
+    return whole
 
 
 def _age_days(iso: str, now: datetime) -> int | None:
@@ -316,18 +331,25 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     owner = {sha: e["spec"] for e in entries
              for sha in (*(c["sha"] for c in e["commits"]), *e["inner"], e["merge"])}
     in_range = set(owner.values()) - {None}
-    standing = set(copies) - _borrowed(repo, (release, integration), copies, owner)
-    promoted = standing | equal
     why: dict[str, list[dict]] = {}   # the reverts of each spec's history
     hit = {sha for revert in reverts for sha in revert["hits"]}
     named = _bringers(repo, (release, integration), hit) if hit else {}
     for revert in reverts:
         revert["undone"] = in_range & revert["specs"].union(
             (owner.get(sha) for sha in revert["hits"]),
-            *(specs for sha in revert["hits"] for specs in named[sha].values()))
+            *(named[sha] for sha in revert["hits"]))
         revert["specs"] = revert["undone"] | in_range & {owner.get(revert["sha"])}
         for spec in revert["specs"]:
             why.setdefault(spec, []).append(revert)
+    by_copy: dict[str, list[str]] = {}
+    for sha in owner:
+        for copy in copies.get(sha, []):
+            by_copy.setdefault(copy, []).append(sha)
+    tip, (globs, _) = _tree(repo, integration) if by_copy else {}, declared_generated(cfg)
+    # an equal patch needs no look, unless a revert may have undone it
+    standing = set().union(*(_whole(repo, copy, shas, tip, globs) for copy, shas in by_copy.items()
+                             if any(sha not in equal or owner[sha] in why for sha in shas)))
+    promoted = standing | equal
     reached = {revert["sha"]: revert["specs"] for revert in reverts}
     specs: dict[str, dict] = {}
     carries: dict[str, list[dict]] = {}

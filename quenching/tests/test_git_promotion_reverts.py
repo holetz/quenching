@@ -266,41 +266,64 @@ class Reverts(History):
                     self.assertEqual(ids(self.inventory()), ["10"])
                     self.assertEqual(self.promoted("10")["big.txt"], "big\n")
 
-    def test_the_spec_s_own_promotion_still_counts_beside_the_borrowed_trailer(self):
-        """The patch changed on the way, so only the trailer says it: a promotion PR that names no
-        spec, one that names several, and a copy made by hand."""
-        for said, subject in (("Merge pull request #9 from o/promote/2026-12-22", None),
-                              ("Merged PR 9: promotion\n\nRelated work items: #20, #10", None),
-                              ("Merge pull request #9 from o/by-hand", "by hand")):
-            with self.subTest(said=said):
+    def test_part_of_a_commit_promotes_nothing_whoever_brought_it(self):
+        """A squash of the hotfix PR, and a branch that names no spec; once the rest arrives under the
+        same trailer, spec 10 leaves the list."""
+        for branch, squash in (("hotfix/20-x", True), ("hotfix-login", False), ("plan/10-part", False)):
+            with self.subTest(branch=branch, squash=squash):
                 self.setUp()
-                whole = self.borrow("plan/20-x: 1.1 part", "plan/20-x", ("main", "develop"))
-                git(self.repo, "checkout", "-q", "-b", "promo", "main")
-                self.write_as(f"{subject or 'plan/10-w: 1.1 work'}\n\n(cherry picked from commit {whole})",
-                              {"big.txt": "big, resolved\n"})
-                git(self.repo, "checkout", "-q", "main")
-                git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", said, "promo")
-                self.flow.push()
+                whole = self.borrow("fix: login", branch, () if squash else ("main",))
+                if squash:
+                    self.flow.hotfix({"part.txt": "m\n"},
+                                     f"fix: login (#3)\n\n(cherry picked from commit {whole})")
+                self.assertEqual(ids(self.inventory()), ["10"])
+                self.assertEqual(self.promoted("10")["big.txt"], "big\n")
+                self.flow.hotfix({"big.txt": "big\n"}, f"the rest\n\n(cherry picked from commit {whole})")
                 self.assertEqual(ids(self.inventory()), [])
 
-    def test_a_promotion_of_several_specs_may_carry_the_name_of_one(self):
-        """`gitConventions.branchName` composes `plan/<id>-…` for it; the patch of 20 changed on the
-        way. The same branch with only part of the commit of 20 promotes nothing of 20."""
-        for paths, left in ((("b.txt", "c.txt"), []), (("b.txt",), ["20"])):
-            with self.subTest(paths=paths):
+    def test_part_of_the_lines_of_a_file_promotes_nothing(self):
+        text = [f"line {n}\n" for n in range(12)]
+        self.flow.hotfix({"f.txt": "".join(text)})
+        self.flow.back_merge()
+        first, both = ["1st\n", *text[1:]], ["1st\n", *text[1:-1], "last\n"]
+        (whole,), _ = self.land("plan/10-w", self.put({"f.txt": "".join(both)}))
+        self.flow.hotfix({"f.txt": "".join(first)}, f"part\n\n(cherry picked from commit {whole})")
+        self.assertEqual(ids(self.inventory()), ["10"])
+
+    def test_a_promotion_counts_whatever_spec_its_branch_names(self):
+        """`plan/300-release-…` of the release spec, which owns no commit here, or `plan/10-promo`: a
+        file regenerated, declared or not, and a conflict settled either way; and after the back-merge."""
+        branches = ("plan/300-release-2026-12-22", "plan/10-promo")
+        for branch, how in ((b, h) for b in branches for h in ("generated", "undeclared", "ours", "both")):
+            with self.subTest(branch=branch, how=how):
                 self.setUp()
-                self.flow.hotfix({"h.txt": "h\n"})
-                (ten,), _ = self.land("plan/10-w", self.put({"a.txt": "a\n"}))
-                (twenty,), _ = self.land("plan/20-x", self.put({"b.txt": "b\n", "c.txt": "c\n"}))
-                git(self.repo, "checkout", "-q", "-b", "plan/10-promo", "main")
+                self.flow.hotfix({"gen.txt": "gen: app\n"})
+                self.flow.back_merge()
+                self.flow.hotfix({"app.txt": "one\nhot\nthree\n"})
+                line = "one\n20\nthree\n" if how in ("ours", "both") else "one\ntwo\nthree\n"
+                (ten,), _ = self.land("plan/10-w", self.put({"a.txt": "a\n", "n.txt": "n\n"}))
+                (twenty,), _ = self.land("plan/20-x", self.put(
+                    {"b.txt": "b\n", "app.txt": line, "gen.txt": "gen: a b\n"}))
+                if how == "generated":
+                    cfg = {"shared": {"git": {**SELECTIVE["shared"]["git"], "generated": ["gen.txt"]}}}
+                    git(self.repo, "checkout", "-q", "develop")
+                    self.flow.declare(cfg)
+                git(self.repo, "checkout", "-q", "-b", branch, "main")
                 git(self.repo, "cherry-pick", "-x", ten)
-                self.write_as(f"plan/20-x: 1.1 work\n\n(cherry picked from commit {twenty})",
-                              dict.fromkeys(paths, "resolved\n"))
+                self.write_as(f"plan/20-x: 1.1 work\n\n(cherry picked from commit {twenty})", {
+                    "b.txt": "b\n",
+                    **({"gen.txt": "gen: b\n"} if how != "generated" else {}),   # else as it was
+                    **({"app.txt": "one\nhot, 20\nthree\n"} if how == "both" else {})})
                 git(self.repo, "checkout", "-q", "main")
                 git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
-                    "Merge pull request #9 from owner/plan/10-promo", "plan/10-promo")
+                    f"Merge pull request #9 from owner/{branch}", branch)
                 self.flow.push()
-                self.assertEqual(ids(self.inventory()), left)
+                self.assertEqual(ids(self.inventory()), [])
+                self.land("plan/30-z", self.put({"z.txt": "z\n"}))
+                git(self.repo, "checkout", "-q", "develop")
+                git(self.repo, "merge", "-q", "-s", "ours", "--no-verify", "-m", "Merge branch 'main'", "main")
+                self.flow.push()
+                self.assertEqual(ids(self.inventory()), ["30"])
 
     def test_a_copy_of_several_commits_counts_them_all_but_the_doubtful(self):
         shas, _ = self.land("plan/20-x", self.put({"a.txt": "a\n"}), self.put({"b.txt": "b\n"}))
@@ -334,7 +357,7 @@ class Reverts(History):
                     (back,), _ = self.land("plan/20-x2", self.undo(undo, {"fix.txt": "fix\n"}
                                                                   if form == "with the fix" else None))
                     self.assertRefused({"20": [back, undo]})
-                self.by_hand({"a.txt": "a\n"})
+                self.by_hand({"a.txt": "a\n", **({"fix.txt": "fix\n"} if form == "with the fix" else {})})
 
     def test_brought_back_by_reverting_the_merge_of_the_revert_pr(self):
         _, merge = self.land("plan/20-x", self.put({"a.txt": "a\n"}))

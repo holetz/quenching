@@ -297,6 +297,8 @@ class Property(unittest.TestCase):
         if how == "whole":
             there["big.txt"] = "b"
             story.main = story.commit(there, [seed, develop], "Merge branch 'develop'")
+        elif how == "squash":
+            story.main = story.commit(there, [seed], f"any title (#3){borrowed}")
         elif how.startswith("copy"):
             own = f"(cherry picked from commit {twenty})" if how == "copy -x" else ""
             story.main = story.commit(there, [seed], f"{subject}{borrowed or chr(10)}\n{own}".strip())
@@ -316,7 +318,7 @@ class Property(unittest.TestCase):
         """Whichever way part of spec 20 had reached the primary (spec 2755)."""
         files = {"10": {"part.txt", "big.txt"}, "20": {"part.txt", "more.txt"}}
         accepted = at = 0
-        for how in ("plan/20-x", "hotfix/20-x", "release/1", "whole", "copy", "copy -x"):
+        for how in ("plan/20-x", "hotfix/20-x", "release/1", "fix-login", "squash", "whole", "copy", "copy -x"):
             for subject, says in (("tweak", False), ("plan/20-x: 1.1 work", False), ("tweak", True),
                                   ("plan/20-x: 1.1 work", True), ("plan/10-w: 1.1 work", True)):
                 for undo in ("nothing", "what arrived", "the commit", "the merge"):

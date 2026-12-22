@@ -85,15 +85,16 @@ commit of one parent on the integration's own line (a squash merge, unsupported)
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha, else when `git cherry` finds an equivalent patch;
 the trailer comes first because a resolved conflict or a regeneration changes the patch. A trailer
-inherited from the message of the commit copied proves nothing about the sha it names. Neither does one
-on the own commit of another spec, which took part of the commit it names with `cherry-pick -x`, nor
-on a copy of that commit with the same subject: the merge that brought it says whose it is (its branch,
-else every id in its `Related work items`), else its subject. A promotion of several specs may carry
-the id of one: beside a copy of that spec, a copy with the source's subject and all its paths counts.
-In doubt the spec stays on the list, so a branch that promotes by hand carries the id of no other spec.
-An equivalent patch still counts. A
-back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
-remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is
+inherited from the message of the commit copied proves nothing about the sha it names. A copy
+proves only the content it brought, whoever's branch or merge carries it: the source is not promoted
+while taking its change again over the copy still applies cleanly and changes some path. A path that
+conflicts there was settled by a person or a generator and counts; a generated one
+(`shared.git.generated`) and one the copy holds as the integration does now are not judged; of several
+sources in one copy, the last to touch a path answers for it. So a commit that took part of another
+spec's with `cherry-pick -x` leaves that spec on the list. **Not seen**: a partial copy inside lines the
+source changed together, or inside a file it created, looks like a settled conflict and counts. An
+equivalent patch always counts. A back-merge brings the copies, which the range no longer lists. The
+payload is `{promotion, flow, remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
 at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
 the commit's place in the integration's own order. A probable dependency is another listed spec that
