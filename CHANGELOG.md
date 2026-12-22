@@ -15,7 +15,6 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
-- **Muda o nível das specs** (2756): Story é a spec, Feature é toda spec com item de spec, em qualquer número de ondas, e Épico é só o declarado com `level: epic` (`cq specs level <id> epic`, `cq specs new --level epic`). Os agrupamentos de duas ou mais ondas passam de `spec:epic` a `spec:feature` nos cartões, sem reescrita no store: quem filtra um quadro por `spec:epic` deixa de vê-los até declarar o épico. O portal lê o nível, não `workItemType`.
 - `cq knowledge validate` deixa de acusar `glossary-snippet-stale` num checkout CRLF e no snippet do esqueleto que o alvo nunca gerou, e reporta `unreadable` em vez de cair quando o glossário ou o snippet não é UTF-8 (2741).
 - `cq deploy`: no repositório-fonte, o espelho órfão de uma fonte renomeada ou removida, ainda não commitado e intocado, é apagado em vez de recusado como edição; um espelho trocado por symlink passa a ser mantido no caminho de remoção, em qualquer alvo (2713).
 - `cq knowledge validate` reporta `glossary-snippet-stale` quando o snippet de abreviações ficou atrás do glossário, com o comando que o regenera; um bundle sem snippet segue passando (2714).
@@ -25,6 +24,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 - A recusa de argumento desconhecido do servidor MCP sugere o nome certo (`did you mean`) quando o verbo tem um único argumento livre; a referência traz a chamada completa de `title`, `tags`, `verification` e `discover` (2710).
 - Hotfix a partir da primária: uma branch `hotfix/<id>-…` é cortada da primária, fecha sob o gate completo, recebe `released` e volta à integração por `cq git back-merge`, que também atende o promote e o release; `cq git hotfix-checks` lista os comandos de `shared.git.hotfix.preflight` que casam o diff. O PR do hotfix abre por `cq git pr create`. Sob `promotion: selective`, o `guard-shell` nega o PR para a primária com a integração como head declarada, com outro comando antes dele ou com texto que o bash reescreve (2699).
 - Janela do release por arquivo: um merge na integração só espera quando muda um arquivo que o release também muda. Os gerados (`shared.git.generated`) e os globs de `specs.release.window.ignore` ficam fora da comparação, e uma janela já aberta por diretório continua valendo até fechar. `cq git window check` dá a mesma resposta a uma política de branch ou a um passo de CI, para o provedor que completa o merge sozinho (2739).
+- **Muda o nível das specs** (2756): Story é a spec, Feature é toda spec com item de spec, em qualquer número de ondas, e Épico é só o declarado com `level: epic` (`cq specs level <id> epic`, `cq specs new --level epic`). Os agrupamentos de duas ou mais ondas passam de `spec:epic` a `spec:feature` nos cartões, sem reescrita no store: quem filtra um quadro por `spec:epic` deixa de vê-los até declarar o épico. O portal lê o nível, não `workItemType`.
 
 ## 9.0.0
 
