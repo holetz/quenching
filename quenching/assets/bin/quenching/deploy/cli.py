@@ -22,6 +22,7 @@ from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit,
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge as bridge_cmd
 from quenching.components.commands import migrate as migrate_cmd
+from quenching.deploy import bootstrap as deploy_bootstrap
 from quenching.deploy import mcpfiles
 from quenching.deploy import settings as claude_settings
 from quenching.deploy import tree as deploy_tree
@@ -1275,13 +1276,16 @@ def deploy_plan(target: Path, modules: list[str] | None = None) -> tuple[dict | 
 
 
 def write_bootstrap(target: Path) -> list[str]:
-    """Write the bootstrap files `cq deploy --write` would generate for `target`, and nothing
-    else. Raises `ValueError` when the deploy itself would refuse."""
-    args = _parser().parse_args(["--target", str(target), "--check"])
-    refusal, state = _evaluate(args, target, read_manifest(str(target)))
-    if refusal:
-        raise ValueError(refusal["message"])
-    return _write_bootstrap(target, state["built"])
+    """Write the bootstrap files of `target`, and nothing else, from this `cq`'s own template.
+
+    It does not evaluate a deploy, which probes the interpreter prefix `target` declares: from
+    `target` it only reads which known harnesses and whether VS Code it declares."""
+    previous = read_manifest(str(target))
+    harnesses = [h for h in recorded(previous, "harnesses") or HARNESSES if h in HARNESSES]
+    vscode = (workspace_settings.declared(str(target))[0]
+              or "github" in _projections_option(target)[0])
+    files = deploy_bootstrap.files(deploy_tree.source_root(), VERSION, harnesses, vscode)
+    return _write_bootstrap(target, {"bootstrap": files})
 
 
 def main(argv: list[str], before_write=None) -> int:

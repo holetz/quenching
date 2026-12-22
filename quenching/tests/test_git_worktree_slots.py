@@ -476,6 +476,53 @@ class TheCeiling(SlotRepo):
                           ".quenching/bootstrap/bootstrap.sh"])
         self.assertRegenerated(folder, out)
 
+    def _branch_carrying(self, branch, rel, document):
+        """A released slot with a stale bootstrap, and `branch` committing `document` at `rel`."""
+        _code, got = self.run_verb("acquire", branch=branch)
+        target = pathlib.Path(got["path"], rel)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(document), encoding="utf-8")
+        _git(got["path"], "add", rel)
+        _git(got["path"], "commit", "-q", "-m", "declare")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        return self._leave_bootstrap(got["path"])
+
+    def test_the_regeneration_executes_nothing_the_branch_declares(self):
+        marker = pathlib.Path(self.base, "executed")
+        command = [sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"]
+        for n, (rel, document) in enumerate((
+                (".agents/quenching.json", {"shared": {"mcp": {"command": command}}}),
+                (".agents/.quenching-deploy.json", {"mcp": {"command": command}}))):
+            for no_setup in (True, False):
+                with self.subTest(rel=rel, no_setup=no_setup):
+                    branch = f"plan/{n}{int(no_setup)}-x"
+                    folder = self._branch_carrying(branch, rel, document)
+                    marker.unlink(missing_ok=True)
+                    code, out = self.run_verb("acquire", branch=branch, no_setup=no_setup)
+                    self.assertEqual(code, 0, out)
+                    self.assertFalse(marker.exists())
+                    self.assertRegenerated(folder, out)
+                    self.assertEqual(self.run_verb("release", path=out["path"])[0], 0)
+
+    def test_a_branch_manifest_of_the_wrong_shape_leaves_the_slot_usable(self):
+        folder = self._branch_carrying("plan/1-x", ".agents/.quenching-deploy.json",
+                                       {"mcp": {"command": 5}, "harnesses": 5})
+        code, out = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(code, 0, out)
+        self.assertRegenerated(folder, out)
+
+    def test_any_failure_of_the_regeneration_is_a_warning_on_a_held_slot(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        self._leave_bootstrap(got["path"])
+        with mock.patch("quenching.deploy.bootstrap.files", side_effect=TypeError("boom")):
+            code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual(code, 0, out)
+        self.assertIn("boom", out["bootstrapWarning"])
+        self.assertEqual(_git(got["path"], "branch", "--show-current").strip(), "plan/2-y")
+        slot = slots.survey(self.main)["slots"][0]
+        self.assertEqual((slot["state"], slot["holder"]["spec"]), ("held", "plan/2-y"))
+
     def test_a_bootstrap_that_cannot_be_regenerated_is_cleared_and_warned(self):
         _code, got = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)

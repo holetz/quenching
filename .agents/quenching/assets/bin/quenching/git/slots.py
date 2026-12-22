@@ -757,16 +757,17 @@ def _clear_bootstrap(path: str) -> list[str]:
 
 
 def _regenerate_bootstrap(path: str) -> tuple[list[str], str | None]:
-    """`(written, error)`: the bootstrap of the branch now checked out in the slot, in place of
-    the one `_clear_bootstrap` removed. A failure never fails the acquire."""
+    """`(written, error)`: a fresh bootstrap for the branch now checked out in the slot, in place
+    of the one `_clear_bootstrap` removed. Runs nothing the branch declares, and any failure is
+    returned, never raised: the slot is already locked and switched."""
     from pathlib import Path
 
     from quenching.deploy.cli import write_bootstrap
 
     try:
         return write_bootstrap(Path(path)), None
-    except (OSError, ValueError) as exc:
-        return [], str(exc)
+    except Exception as exc:  # whatever the branch's files hold, the payload is still printed
+        return [], f"{type(exc).__name__}: {exc}"
 
 
 def _move_handoffs(path: str, primary: str) -> list[dict]:
