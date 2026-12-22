@@ -72,8 +72,15 @@ human.
 | --- | --- | --- |
 | [discoveries](#discoveries) | grouped | every line is independent and takes the same three resolutions |
 | [compose](#compose) | sequential to shape, grouped to close | what is wrong decides which shapes are worth tabling; after that the headings do not move one another |
-| [refine](#refine) | sequential | a criticism once answered rewrites the next one |
+| [refine](#refine) | grouped, unless dependent | independent criticisms (and premortem stories) share one sheet; only one whose answer rewrites the next waits for the following sheet |
 | [end of a spec](#the-residual-sheet) | grouped | what a run leaves behind is a set of independent items, each with its own next command |
+
+**The independence criterion (refine).** Two criticisms are independent when no possible answer to
+one changes the other's text, remedy or existence. Every independent criticism open at that moment
+goes on one sheet, one `D<n>` each, the remedy as option A. A criticism whose answer rewrites the
+next (a switch of approach from the alternatives lens rewrites the scope critique) is dependent: it
+waits for the next sheet and is named as pending. Before the sheet, narrate which criticisms were
+grouped, which waits, and why.
 
 > **Weak** — "What should the failure budget be?"
 > **Strong** — "### D1 — Failure budget. **A (recommended):** five attempts before a task is
