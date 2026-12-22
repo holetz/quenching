@@ -149,9 +149,10 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> di
                        "its directories; the PR stays open until the window closes"}
 
 
-def risk(root: str, cfg: dict, at=None) -> dict | None:
-    """The open window as `cq specs context` shows it, None when none is open."""
-    if not declared_flow(cfg)[0] or not _has_remote(root):
+def risk(root: str, at=None) -> dict | None:
+    """The open window as `cq specs context` shows it, None when none is open. Without a declared
+    integration branch or an `origin` no window can exist, and the remote is not read."""
+    if not declared_flow(load_config(root, detect_provider_info=False))[0] or not _has_remote(root):
         return None
     try:
         _sha, window = read(root)

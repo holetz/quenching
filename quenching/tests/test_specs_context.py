@@ -184,6 +184,28 @@ class TheVerb(Fixture):
                          (obj["activity"]["count"], obj["activity"]["byActor"]))
         self.assertEqual("propose-then-confirm", obj["tools"]["confirm"])
 
+    def test_the_open_release_window_is_a_risk_with_its_age(self):
+        """Spec 2698: the release, its members, who opened it and for how many days; the remote is
+        not asked where no integration branch is declared."""
+        from quenching.git import window
+        self.assertIsNone(self.call()[1]["risks"]["window"])
+        opened = {"spec": "90", "members": ["11", "12"], "dirs": ["tables/a"],
+                  "openedAt": "2026-11-26T10:00:00Z", "openedBy": "abc:-"}
+        at = window.claims._parse("2026-11-29T12:00:00Z")
+        with mock.patch.object(window, "declared_flow", return_value=("develop", "main")), \
+                mock.patch.object(window, "_has_remote", return_value=True), \
+                mock.patch.object(window.claims, "now", return_value=at), \
+                mock.patch.object(window, "read", return_value=("sha", opened)) as read:
+            self.assertEqual(
+                {"status": "open", "release": "90", "members": ["11", "12"], "ageDays": 3,
+                 "openedBy": "abc:-", "openedAt": "2026-11-26T10:00:00Z"},
+                self.call()[1]["risks"]["window"])
+            self.assertIn("release window: 90 open for 3 day(s)", self.call(as_json=False)[1])
+            read.side_effect = window.WindowError("offline")
+            self.assertEqual({"status": "unreadable", "message": "offline"},
+                             self.call()[1]["risks"]["window"])
+            self.assertIn("unreadable — offline", self.call(as_json=False)[1])
+
     def test_the_demand_is_the_rank_order(self):
         from quenching.specs.commands import service as service_mod
         with mock.patch.object(service_mod, "open_backend", return_value=(self.backend, None)):
