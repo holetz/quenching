@@ -15,8 +15,8 @@ standard` + a derived `resource:`; add each to [../index.md](../index.md).
   under a light CI and only /quenching-git promote reaching the primary under the full CI) — this
   repository in the integration flow with develop as the host default, the release as a deliberate
   local act on the primary after the promote and before the back-merge, the trigger on demand with
-  no cadence, the question that pushes toward grouping when one spec integrated since the last tag,
-  and installing from @main or a tag
+  a declared cadence only as a reminder, the question that pushes toward grouping when one spec
+  integrated since the last tag, and installing from @main or a tag
 
 ## Candidate sub-standards
 

@@ -496,13 +496,16 @@ The internal timeouts of `git` and `gh` stay in code; only the `git` one yields 
 ## The release block
 
 `specs.release` holds the keys of the staged release `/quenching-git release` conducts. Unlike the
-limits above, its test-cost keys are **project** keys read from the repository file only, and a
-wrong shape **refuses** rather than falling back: they name commands that run.
+limits above, its keys are **project** keys read from the repository file only, and a
+wrong shape **refuses** rather than falling back: they name commands that run, or dates a typo would
+silently move.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
 | `specs.release.testCost` | `{threshold: number ≥ 0, currency: 3-letter code, estimate: command, actual?: command, timeoutSeconds?: integer ≥ 1}` — an unknown sub-key or a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — no gate (`sp-test-cost-undeclared`); `timeoutSeconds` `600` | `cq specs test-cost`; see [release-flow.md](release-flow.md) |
 | `specs.release.testIndex` | a repo-relative path carrying `{id}` (`tests/specs/{id}/tests.txt`) | absent — `--tests <file>` is required (`sp-test-index-missing`) | `cq specs test-cost` |
+| `specs.release.maxAgeDays` | an integer ≥ 1 | absent — no age alert | `cq specs flow`, `context`, `doctor` (`sp-integration-over-age`); see [release-flow.md](release-flow.md) §Age and cadence |
+| `specs.release.cadence` | `{days: integer ≥ 1, anchor: "YYYY-MM-DD"}`, no other key | absent — no reminder | `cq specs flow` and `context` (`nextRelease`, `releaseDue`) |
 
 ## Provider-derived selection
 
