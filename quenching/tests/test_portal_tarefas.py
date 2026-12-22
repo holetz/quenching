@@ -514,9 +514,9 @@ class Writes(StoreCase):
             self.assertEqual(caught.exception.status, 422)
 
     def test_plain_and_cross_repository_spec_ids_pass_the_check(self):
-        self.assertEqual(tarefas._spec_ref("#12"), "12")
-        self.assertEqual(tarefas._spec_ref(12), "12")
-        self.assertEqual(tarefas._spec_ref("holetz/forge#9"), "holetz/forge#9")
+        self.assertEqual(tarefas.spec_ref("#12"), "12")
+        self.assertEqual(tarefas.spec_ref(12), "12")
+        self.assertEqual(tarefas.spec_ref("holetz/forge#9"), "holetz/forge#9")
 
 
 class Routes(StoreCase):
