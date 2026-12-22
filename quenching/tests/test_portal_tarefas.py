@@ -340,6 +340,29 @@ class Writes(StoreCase):
         with self.assertRaises(pm.Refused):
             self.panel.capture(self.ctx, {"title": "x", "problem": " "})
 
+    def declare_subjects(self):
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"subjects": {"web": {"name": "Web", "description": "Site.", "tags": ["front:web"]}}}},
+                      handle)
+
+    def test_capture_asks_for_a_declared_subject(self):
+        self.assertEqual(self.board()["subjects"], [])
+        self.declare_subjects()
+        self.assertEqual(self.board()["subjects"], [{"id": "web", "name": "Web"}])
+        done = self.panel.capture(self.ctx, {"title": "Com assunto", "problem": "Falta.", "subject": "web"})
+        self.assertIn("front:web", self.cli("status", done["spec"])["tags"])
+
+    def test_capture_refuses_an_undeclared_subject_with_422_and_creates_nothing(self):
+        for declare in (False, True):
+            if declare:
+                self.declare_subjects()
+            before = len(self.backend.list_specs("plans"))
+            with self.subTest(declared=declare), self.assertRaises(pm.Refused) as caught:
+                self.panel.capture(self.ctx, {"title": "T", "problem": "P.", "subject": "outro"})
+            self.assertEqual(caught.exception.status, 422)
+            self.assertEqual(len(self.backend.list_specs("plans")), before)
+
     def test_note_appends_one_discovery_even_when_it_starts_with_a_dash(self):
         self.panel.note(self.ctx, {"spec": self.alfa, "text": "--json\n não é opção"})
         data = self.panel.spec(self.ctx, {"id": self.alfa})
