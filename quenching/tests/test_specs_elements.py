@@ -3,6 +3,8 @@ and merge of them, offline against a temporary bare remote."""
 
 import contextlib
 import io
+import json
+import os
 import pathlib
 import sys
 import unittest
@@ -14,10 +16,13 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 import test_specs_git_backend as store
+from quenching.config.effective import effective
 from quenching.specs import elements
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.migrate import migrate, migrate_to_github
+from quenching.specs.config import load_config
 
 PATH = "specs/artifacts/_milestones/r1.json"
 
@@ -153,6 +158,51 @@ class Store(store.GitStoreFixture):
                 _set(a, due="2027-02-02")
         self.assertIn("nothing was saved", caught.exception.err["message"])
         self.assertIsNone(a.pending_state())
+
+
+class Reads(store.GitStoreFixture):
+    def _repo(self, name: str, specs: dict | None = None) -> str:
+        path = self.clone(name)
+        os.makedirs(os.path.join(path, ".agents"), exist_ok=True)
+        with open(os.path.join(path, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
+            json.dump({"backend": "git", "specs": specs or {}}, fh)
+        return path
+
+    def test_the_config_reads_both_and_the_element_wins(self):
+        path = self._repo("a", {"milestones": [{"id": "r1", "due": "2027-01-01"}, {"id": "r2"}]})
+        _set(GitBackend(self.clone("b")), due="2027-05-05", motive="why it matters")
+        cfg = load_config(path)
+        self.assertEqual([("r1", "2027-05-05"), ("r2", None)],
+                         [(m["id"], m["due"]) for m in cfg["milestones"]])
+        self.assertEqual("why it matters", cfg["milestones"][0]["motive"])
+        self.assertEqual(["sp-milestone-both"], [i["code"] for i in cfg["planIssues"]])
+        rows = {row["key"]: row for row in effective(path)["values"]}
+        self.assertEqual(("branch", "2027-05-05"), (rows["specs.milestones"]["source"],
+                                                    rows["specs.milestones"]["value"][0]["due"]))
+
+    def test_an_unreadable_element_is_reported_and_not_read(self):
+        path = self._repo("a")
+        GitBackend(path).write_artifact(None, "x", "seed")
+        GitBackend(path)._store(lambda view: ({PATH: "not json"}, None), "hand edit")
+        cfg = load_config(path)
+        self.assertEqual(([], ["sp-element-unreadable"]),
+                         (cfg["milestones"], [i["code"] for i in cfg["planIssues"]]))
+
+    def test_the_move_to_a_tracker_carries_the_milestones_into_the_configuration(self):
+        backend = GitBackend(self.clone("a"))
+        _set(backend, due="2027-05-05")
+
+        class Empty(MemoryBackend):
+            pass
+        report = migrate_to_github(backend, Empty(), write=False)
+        self.assertEqual(["r1"], [m["id"] for m in report["configChange"]["specs"]["milestones"]])
+
+    def test_the_move_to_git_does_not_copy_back_a_milestone_held_as_an_element(self):
+        target = GitBackend(self.clone("a"))
+        _set(target, due="2027-05-05")
+        report = migrate(MemoryBackend(), target,
+                         {"milestones": [{"id": "r1"}, {"id": "r2"}]}, write=False)
+        self.assertEqual([{"id": "r2"}], report["branchConfig"]["milestones"])
 
 
 if __name__ == "__main__":

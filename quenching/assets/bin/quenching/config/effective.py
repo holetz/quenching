@@ -44,11 +44,16 @@ def _branch_layer(root: str, repository: dict) -> tuple[dict, dict]:
             "unparseable": None, "applies": repository.get("backend") == "git"}
     if not info["applies"]:
         return {}, info
-    from quenching.specs.backends.git import branch_config   # deferred: git imports parse
+    from quenching.specs.backends.git import branch_config, branch_elements  # deferred: git imports parse
     from quenching.specs.config import BRANCH_CONFIG_KEYS
+    from quenching.specs.elements import unite
     values = branch_config(root)
     kept = {key: values[key] for key in BRANCH_CONFIG_KEYS if key in values}
-    info["present"] = bool(values)
+    held = branch_elements(root, "milestone")[0]
+    if held:                        # the milestone elements are part of the branch's list
+        declared = (repository.get("specs") or {}).get("milestones")
+        kept["milestones"] = unite(kept.get("milestones", declared), held)
+    info["present"] = bool(values) or bool(held)
     return kept, info
 
 
