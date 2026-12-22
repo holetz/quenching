@@ -364,13 +364,25 @@ function judgeGh(env: Env, args: string[], directory: string | null, found: Foun
   } else if (args[0] === "pr" && args[1] === "create") {
     const base = optionValue(args.slice(2), "--base", "-B")
     if (base === null) return
-    const settings = gitSettings(env, directory)
-    const integration = text(settings.integrationBranch)
-    const release = text(settings.releaseBranch) || "main"
-    const branch = currentBranch(env, directory)
-    if (integration && base === release && branch && branch !== integration) {
-      found.deny.push(`a PR from \`${branch}\` targets \`${integration}\`, not \`${release}\`: only \`/quenching-git promote\` carries \`${integration}\` to \`${release}\`.`)
-    }
+    judgeReleasePr(env, base, directory, found)
+  }
+}
+
+/**
+ * Um PR para a primária no fluxo de integração: só o promote chega lá. Sob `promotion: selective`
+ * o guard do OpenCode não roda git (sem executor de processo): nega pelo shell e aponta o `cq`, que
+ * abre o PR sem passar pelo hook — o guard-shell, que roda git, deixa passar a head limpa.
+ */
+function judgeReleasePr(env: Env, base: string, directory: string | null, found: Found): void {
+  const settings = gitSettings(env, directory)
+  const integration = text(settings.integrationBranch)
+  const release = text(settings.releaseBranch) || "main"
+  const branch = currentBranch(env, directory)
+  if (!(integration && base === release && branch && branch !== integration)) return
+  if (text(settings.promotion) === "selective") {
+    found.deny.push(`a PR from \`${branch}\` into \`${release}\` is opened by the selective promotion, not the shell: build the head with \`cq git promotion-branch\` and open it with \`cq git pr create\` (\`/quenching-git promote\`).`)
+  } else {
+    found.deny.push(`a PR from \`${branch}\` targets \`${integration}\`, not \`${release}\`: only \`/quenching-git promote\` carries \`${integration}\` to \`${release}\`.`)
   }
 }
 
@@ -409,13 +421,7 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
   } else {
     const target = optionValue(rest, "--target-branch", "-t")
     if (target === null) return
-    const settings = gitSettings(env, directory)
-    const integration = text(settings.integrationBranch)
-    const release = text(settings.releaseBranch) || "main"
-    const branch = currentBranch(env, directory)
-    if (integration && target.replace(/^refs\/heads\//, "") === release && branch && branch !== integration) {
-      found.deny.push(`a PR from \`${branch}\` targets \`${integration}\`, not \`${release}\`: only \`/quenching-git promote\` carries \`${integration}\` to \`${release}\`.`)
-    }
+    judgeReleasePr(env, target.replace(/^refs\/heads\//, ""), directory, found)
   }
 }
 
