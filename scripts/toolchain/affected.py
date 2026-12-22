@@ -172,7 +172,8 @@ class Selection:
 
 def _run(root: pathlib.Path, *argv: str) -> tuple[int, str, str]:
     try:
-        proc = subprocess.run(["git", *argv], cwd=root, capture_output=True, text=True)
+        proc = subprocess.run(["git", *argv], cwd=root, capture_output=True, text=True,
+                              encoding="utf-8", errors="surrogateescape")
     except OSError as exc:
         return 127, "", str(exc)
     return proc.returncode, proc.stdout, proc.stderr
@@ -203,16 +204,16 @@ def changed_paths(root: pathlib.Path, base: str | None = None) -> tuple[str, ...
     reference = merge_base(root, base) if base else None
     paths: set[str] = set()
     if reference:
-        code, out, err = _run(root, "diff", "--name-only", "--no-renames", reference)
+        code, out, err = _run(root, "diff", "--name-only", "--no-renames", "-z", reference)
         if code != 0:
             raise ValueError(f"git diff failed: {err.strip()}")
-        paths.update(line for line in out.splitlines() if line)
-    for argv in (("diff", "--name-only", "--no-renames", "HEAD"),
-                 ("ls-files", "--others", "--exclude-standard")):
+        paths.update(out.split("\0"))
+    for argv in (("diff", "--name-only", "--no-renames", "-z", "HEAD"),
+                 ("ls-files", "--others", "--exclude-standard", "-z")):
         code, out, err = _run(root, *argv)
         if code != 0:
             raise ValueError(f"git {argv[0]} failed: {err.strip()}")
-        paths.update(line for line in out.splitlines() if line)
+        paths.update(out.split("\0"))
     return tuple(sorted(path.replace("\\", "/") for path in paths if path))
 
 
@@ -568,6 +569,11 @@ def select(root: pathlib.Path, base: str | None = None,
     changed = tuple(path.replace("\\", "/") for path in changed if path)
     if not changed:
         return Selection(base, (), (), ("nothing changed",), False)
+    # A name git would quote never matched a rule, so it ran the whole suite; `-z` keeps that.
+    odd = None if files is not None else next(
+        (path for path in changed if not (path.isascii() and path.isprintable()) or '"' in path), None)
+    if odd:
+        return Selection(base, changed, (), (f"fail-open: {odd!a} is a name git quotes",), True)
 
     deleted_tests = [path for path in changed
                      if path.startswith(TESTS_DIR + "/") and not (root / path).exists()]

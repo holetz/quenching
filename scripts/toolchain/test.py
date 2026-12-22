@@ -140,11 +140,12 @@ def check_citations(root: pathlib.Path, base: str | None) -> int:
     """The citation check over the diff's files; over the whole tree when the diff is unreadable."""
     try:
         changed = affected.changed_paths(root, base)
-        argv, stdin = ["--paths-stdin"], "".join(path + "\0" for path in changed)
+        # An untracked nested repository is listed as a directory: only regular files hold text.
+        argv, stdin = ["--paths-stdin"], "".join(path + "\0" for path in changed if (root / path).is_file())
     except ValueError:
         argv, stdin = ["--half", "2"], ""
     proc = subprocess.run([bash(), str(root / CITATION_CHECK), *argv], cwd=root,
-                          input=stdin.encode("utf-8"), capture_output=True)
+                          input=stdin.encode("utf-8", "surrogateescape"), capture_output=True)
     if proc.returncode:
         sys.stderr.write((proc.stdout + proc.stderr).decode("utf-8", "replace"))
         print(f"[test] citations: exit {proc.returncode}, no test ran", file=sys.stderr)

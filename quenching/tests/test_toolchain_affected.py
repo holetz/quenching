@@ -460,6 +460,13 @@ class GitSide(unittest.TestCase):
         self.git("commit", "-q", "-m", "task")
         self.assertEqual(("committed.txt",), affected.changed_paths(self.root, "main"))
 
+    def test_a_non_ascii_name_is_read_as_is_and_still_runs_the_whole_suite(self):
+        name = "docs/a\u00e7\u00e3o.md"
+        (self.root / "docs").mkdir()
+        (self.root / name).write_text("x\n", encoding="utf-8")
+        self.assertEqual((name,), affected.changed_paths(self.root))
+        self.assertTrue(affected.select(self.root).complete)
+
     def test_an_unresolvable_base_fails_open(self):
         got = affected.select(self.root, base="no-such-ref")
         self.assertTrue(got.complete)

@@ -209,7 +209,8 @@ class TheResolvedBase(unittest.TestCase):
 class Citations(unittest.TestCase):
     """`--affected` refuses a made-up path in a changed file before the close does."""
 
-    def run_affected(self, text: str) -> tuple[int, str, bool]:
+    def run_affected(self, text: str, name: str = "fixture.py",
+                     nested: str | None = None) -> tuple[int, str, bool]:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             for relative in (("assets", "checks", "citation-check.sh"), ("assets", "modules.json")):
@@ -220,7 +221,10 @@ class Citations(unittest.TestCase):
                          ["config", "user.name", "Test"], ["add", "."], ["commit", "-qm", "fixture"]):
                 subprocess.run(["git", *argv], cwd=root, check=True)
             # Untracked: a task's new test is not in the index when its `verify:` runs.
-            (root / "fixture.py").write_text(text, encoding="utf-8")
+            (root / name).write_text(text, encoding="utf-8")
+            if nested:
+                subprocess.run(["git", "init", "-q", nested], cwd=root, check=True)
+                (root / nested / "file.txt").write_text("x\n", encoding="utf-8")
             with mock.patch.object(runner.affected, "import_root", return_value=root), \
                     mock.patch.dict("os.environ", {"QUENCHING_TEST_SLOTS_HELD": "1"}), \
                     mock.patch.object(runner, "take_gate_lock", return_value=None), \
@@ -237,6 +241,18 @@ class Citations(unittest.TestCase):
         self.assertEqual(1, code, output)
         self.assertIn(missing, output)
         self.assertFalse(ran)
+
+    def test_a_non_ascii_name_is_checked(self):
+        missing = "/".join(("docs", "nope.md"))
+        code, output, ran = self.run_affected(f'PATH = "{missing}"\n', name="a\u00e7\u00e3o.py")
+        self.assertEqual(1, code, output)
+        self.assertIn(missing, output)
+        self.assertFalse(ran)
+
+    def test_an_untracked_nested_repository_is_skipped(self):
+        code, output, ran = self.run_affected("VALUE = 1\n", nested="sub")
+        self.assertEqual(0, code, output)
+        self.assertTrue(ran)
 
     def test_a_diff_that_cites_nothing_runs_the_tests(self):
         code, output, ran = self.run_affected("VALUE = 1\n")
