@@ -17,6 +17,7 @@ class Configuracao(Panel):
     title = "Configuração"
     section = "settings"
     order = 10
+    icon = "settings"
     screen = True
     source = "as camadas do `cq config` (projeto, local, usuário e padrão)"
     cli = "cq config schema --values"

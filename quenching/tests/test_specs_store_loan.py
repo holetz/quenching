@@ -57,6 +57,9 @@ class StoreCase(unittest.TestCase):
 
 
 class Verb(StoreCase):
+    def test_the_history_and_the_activity_of_the_store_are_reads_whose_answer_may_be_kept(self):
+        self.assertLessEqual({"activity", "flow"}, store_loan._READS)
+
     def test_a_read_answers_the_payload_the_cli_prints(self):
         code, payload = store_loan.verb(self.root, ["rank"])
         self.assertEqual(code, 0)

@@ -1,7 +1,7 @@
 // A tela "Configuração": cada chave do `cq config`, o valor em vigor e a edição nas camadas projeto e local. Lê
 // `schema` e só escreve por `set`: primeiro a prévia (sem `confirm`, nada é gravado), depois a gravação com
 // `confirm: true`, que o servidor passa pelo próprio `cq config set|unset`.
-import { html, api, useState, useResource, ResourceView } from "/static/js/kit.js";
+import { html, api, useState, useResource, ResourceView, Page, SearchField, Tag, plural } from "/static/js/kit.js";
 
 const SOURCES = { default: "padrão", user: "usuário", repository: "projeto", local: "local", branch: "branch" };
 const LAYERS = { project: "projeto (.agents/quenching.json)", local: "local (este checkout)" };
@@ -15,6 +15,16 @@ function typed(row, text, flag) {
 }
 
 const refusal = (e) => "Recusado: " + (e.message || e.code) + (e.body && e.body.remedy ? " — " + e.body.remedy : "");
+
+const LOGO = "shared.portal.brand.logo";
+
+// A logo em vigor sobre o grafite do topo, onde ela precisa ser legível; sem uma que o portal possa servir, diz isso.
+function LogoPreview({ stamp }) {
+  const [broken, setBroken] = useState(null);
+  return html`<div class="logo-preview" data-test="logo-preview">${broken === stamp
+    ? html`<span>Nenhuma logo em vigor: o portal mostra o nome. Se há uma declarada, o cq doctor diz por que foi recusada.</span>`
+    : html`<img src=${"/brand/logo?v=" + encodeURIComponent(stamp)} loading="lazy" alt="A logo em vigor sobre o fundo do topo" onError=${() => setBroken(stamp)} />`}</div>`;
+}
 
 function Editor({ panel, row, got, onWritten }) {
   const layers = row.scope === "project" ? ["project"] : ["project", "local"];
@@ -65,6 +75,7 @@ function Editor({ panel, row, got, onWritten }) {
     <button type="button" class="btn" onClick=${() => preview("unset")}>Remover da camada</button>
     <button type="button" class="btn primary" disabled=${!pending} onClick=${confirm}>Confirmar e gravar</button>
     <p class="meta cfg-preview" role="status" data-test="preview">${message}</p>
+    ${row.key === LOGO ? html`<${LogoPreview} stamp=${message} />` : null}
   </div>`;
 }
 
@@ -72,7 +83,7 @@ function KeyRow({ panel, row, got, canWrite, onWritten }) {
   const copy = (row.copy && (row.copy["pt-BR"] || row.copy.en)) || { title: "", summary: "" };
   const source = got ? got.source : "default";
   return html`<li class="cfg-row" data-key=${row.key}>
-    <div class="cfg-head"><code>${row.key}</code><span class="chip">${row.type}</span><span class="chip">escopo: ${row.scope}</span></div>
+    <div class="cfg-head"><code>${row.key}</code><${Tag} tone="outline">${row.type}<//><${Tag}>escopo: ${row.scope}<//></div>
     <p class="cfg-title">${copy.title}</p>
     <p class="meta">${copy.summary}</p>
     <p class="meta">Em vigor: ${fmt(got ? got.value : row.default)} · origem: ${SOURCES[source] || source} · padrão: ${fmt(row.default)}</p>
@@ -94,21 +105,22 @@ export default function Configuracao({ panel, tick }) {
     return !q || [row.key, copy.title, copy.summary].join(" ").toLowerCase().includes(q);
   };
   const written = (text) => { setNotice(text); schema.reload(); };
-  return html`<section class="cfg" data-test="configuracao">
+  return html`<${Page} crumbs=${[{ text: "Suporte" }, { text: "Configuração" }]} title="Configuração"
+      lead="As chaves do cq config e o valor em vigor de cada uma. Toda gravação mostra a prévia antes, e o portal não faz commit do arquivo.">
+    <section class="cfg" data-test="configuracao">
     <${ResourceView} resource=${schema}>${(data) => html`
-      <p class="meta">${data.keys.length} chaves. Edite as camadas projeto e local do <code>cq config</code>. Toda gravação mostra a prévia antes; nada é escrito sem confirmação, e o portal não faz commit do arquivo.</p>
-      ${canWrite ? null : html`<p class="state-view error" role="alert">Somente leitura: o portal foi aberto sem escritas.</p>`}
-      <input type="search" aria-label="Buscar chave" placeholder="Buscar por chave ou título…" autocomplete="off"
-        value=${query} onInput=${(e) => setQuery(e.target.value)} />
-      <p class="meta" role="status" data-test="notice">${notice}</p>
+      ${canWrite ? null : html`<p class="notice" role="status">Somente leitura: o portal foi aberto sem escritas.</p>`}
+      <div class="toolbar"><${SearchField} label="Buscar por chave ou título" value=${query} onInput=${setQuery} test="cfg-search" />
+        <span class="note end">${plural(data.keys.length, "chave", "chaves")}</span></div>
+      <p class=${notice ? "notice notice-ok" : "sr-only"} role="status" data-test="notice">${notice}</p>
       ${data.categories.map((cat) => {
         const rows = data.keys.filter((k) => k.category === cat.id && matches(k));
         if (!rows.length) return null;
-        return html`<details class="cfg-cat" open=${Boolean(q)} key=${cat.id}>
-          <summary>${(cat.title && (cat.title["pt-BR"] || cat.title.en)) || cat.id} <span class="meta">${rows.length}</span></summary>
+        return html`<details class="card cfg-cat" open=${Boolean(q)} key=${cat.id}>
+          <summary>${(cat.title && (cat.title["pt-BR"] || cat.title.en)) || cat.id} <span class="note">${rows.length}</span></summary>
           <ul class="cfg-list">${rows.map((r) => html`<${KeyRow} key=${r.key} panel=${panel} row=${r}
             got=${(data.values || {})[r.key]} canWrite=${canWrite} onWritten=${written} />`)}</ul>
         </details>`;
       })}`}<//>
-  </section>`;
+  </section><//>`;
 }
