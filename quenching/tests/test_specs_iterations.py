@@ -30,7 +30,7 @@ from quenching.specs.commands.doctor import cmd_config, cmd_doctor
 from quenching.specs.commands.output import Emitter
 from quenching.specs import contract
 from quenching.specs.config import load_config
-from quenching.specs.iterations import (github_milestone_numbers, milestone_state,
+from quenching.specs.iterations import (declared_milestones, github_milestone_numbers, milestone_state,
                                         native_milestone, plan_matches, read_milestones,
                                         spec_plan)
 
@@ -111,17 +111,41 @@ class TheState(unittest.TestCase):
                           milestone_state(R1, "2026-12-15")])
 
 
+class TheAgreedDate(unittest.TestCase):
+    def test_the_new_fields_are_read_and_a_delivered_one_is_delivered(self):
+        [ms], issues = read_milestones({"milestones": [{
+            "id": "m", "due": "2026-01-01", "owner": "ana", "delivered": "2026-01-02",
+            "doneWhen": ["a", "[x] b", {"text": "c", "done": True}]}]}, [])
+        self.assertEqual([], issues)
+        self.assertEqual(("ana", "delivered", [("a", False), ("b", True), ("c", True)]),
+                         (ms["owner"], milestone_state(ms, TODAY),
+                          [(r["text"], r["done"]) for r in ms["doneWhen"]]))
+
+    def test_the_old_key_is_still_read_and_joined_without_repeats(self):
+        self.assertEqual(["r1"], declared_milestones({"milestone": "r1"}))
+        self.assertEqual(["r0", "r1"],
+                         declared_milestones({"milestones": ["r0", "r1"], "milestone": "r1"}))
+
+    def test_the_nearest_open_date_defines_the_plan(self):
+        cfg = {"milestones": [{**R1, "delivered": None}, {**R0, "delivered": None}]}
+        info = {"id": 1, "frontmatter": {"milestones": ["r1", "r0"]}}
+        self.assertEqual(("r0", "2026-11-01"), (spec_plan(info, cfg)["milestone"],
+                                                spec_plan(info, cfg)["milestoneDue"]))
+        cfg["milestones"][1]["delivered"] = "2026-10-30"
+        self.assertEqual("r1", spec_plan(info, cfg)["milestone"])
+
+
 class ThePlan(unittest.TestCase):
     CFG = {"milestones": [R1]}
 
     def test_the_plan_joins_what_the_config_knows(self):
         plan = spec_plan({"frontmatter": {"iteration": "s1", "milestone": "r1"}}, self.CFG, TODAY)
-        self.assertEqual({"milestone": "r1", "milestoneDue": "2026-12-15"}, plan)
+        self.assertEqual({"milestones": ["r1"], "milestone": "r1", "milestoneDue": "2026-12-15"}, plan)
 
     def test_an_unknown_or_absent_key_keeps_the_id_and_nothing_else(self):
         plan = spec_plan({"frontmatter": {"milestone": "ghost"}}, self.CFG, TODAY)
         self.assertEqual(("ghost", None), (plan["milestone"], plan["milestoneDue"]))
-        self.assertEqual((None, None), tuple(spec_plan({}, self.CFG).values()))
+        self.assertEqual(([], None, None), tuple(spec_plan({}, self.CFG).values()))
 
     def test_the_filter_rule(self):
         plan = spec_plan({"frontmatter": {"milestone": "r1"}}, self.CFG, TODAY)
