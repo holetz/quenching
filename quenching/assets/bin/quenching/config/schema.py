@@ -349,6 +349,16 @@ _k("specs.release.testIndex", "string", None, "specs", "project", "cq specs test
    ("Test index", "Repo-relative path, with {id}, of the file listing one spec's tests."),
    ("Índice de testes", "Caminho no repositório, com {id}, do arquivo que lista os testes de "
                         "uma spec."))
+_k("specs.release.maxAgeDays", "integer", None, "specs", "project", "cq specs flow, context, doctor",
+   ("Max age on integration", "Days a done spec may wait on the integration branch before the "
+                              "alert; absent, no alert."),
+   ("Idade máxima na integração", "Dias que uma spec pronta pode esperar na integração antes do "
+                                  "alerta; ausente, sem alerta."), minimum=1)
+_k("specs.release.cadence", "object", None, "specs", "project", "cq specs flow, context",
+   ("Release cadence", "`{days, anchor}`: a release is due every `days` days from the `anchor` "
+                       "date; a reminder, never a release. Edit in the file."),
+   ("Cadência do release", "`{days, anchor}`: um release é esperado a cada `days` dias desde a "
+                           "data `anchor`; lembrete, nunca um release. Edite no arquivo."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),
