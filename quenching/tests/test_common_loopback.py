@@ -22,9 +22,9 @@ class Loopback(unittest.TestCase):
         self.assertIn("--port", refusal["message"])
 
     def test_the_servers_read_the_same_rules(self):
-        from quenching.specs import portal
+        from quenching.portal import server
         from quenching.specs.commands import sync
-        for module in (portal, sync):
+        for module in (server, sync):
             with self.subTest(module=module.__name__):
                 self.assertIs(module.is_loopback, is_loopback)
                 self.assertIs(module.bind_refusal, bind_refusal)

@@ -284,7 +284,7 @@ class TheFeed(GitStoreFixture):
 
 class TheChokePoint(GitStoreFixture):
     """Every guarded write passes `cli.main`'s one check: the CLI, the MCP that runs it, and
-    the portal's own routes."""
+    the project portal's writes."""
 
     def setUp(self):
         super().setUp()
@@ -393,16 +393,18 @@ class TheChokePoint(GitStoreFixture):
         self.assertTrue({"as_role", "reason"} <= set(props["inputSchema"]["properties"]))
 
     def test_the_portal_refuses_a_reorder_out_of_role(self):
-        from quenching.specs import portal as portal_mod
-        portal = portal_mod.Portal(self.path, "t0ken", False, "127.0.0.1", 4321)
+        from quenching.portal import server as srv
+        from quenching.portal.panels import tarefas
+        from quenching.specs import store_loan
+        portal = srv.Portal(self.path, "t0ken", lender=store_loan, port=4321,
+                            panels=[tarefas.Tarefas(loan=store_loan)])
         headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken",
                    "Origin": "http://127.0.0.1:4321", "Content-Type": "application/json"}
         with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):   # the portal is a person
-            status, _, body = portal.handle("POST", "/api/reorder", headers,
-                                            json.dumps({"order": [1]}).encode())
+            status, _, body = portal.handle("POST", "/api/panels/tarefas/rank", headers,
+                                            json.dumps({"spec": 1, "before": 1, "version": ""}).encode())
         self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]))
         self.assertIsNone(self.priority())
-
 
 class TheReadVerb(unittest.TestCase):
     """`cq specs roles`: the policy and what the current actor may do, in the contract."""

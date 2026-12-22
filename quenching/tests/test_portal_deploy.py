@@ -160,10 +160,10 @@ class Apply(Case):
                 self.assertEqual((status, body["code"]), (400, code))
         self.assertEqual(os.listdir(self.tmp), [])
 
-    def test_the_old_portals_module_is_the_same_code_and_the_same_lock(self):
-        from quenching.specs import portal_modules
-        self.assertIs(portal_modules._DEPLOY_LOCK, deploy_data._DEPLOY_LOCK)
-        self.assertIs(portal_modules.deploy_payload, deploy_data.deploy_payload)
+    def test_the_old_portals_module_left_and_the_panel_runs_the_one_deploy(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec("quenching.specs.portal_modules"))   # spec 2695
+        self.assertIs(deploy.deploy_payload, deploy_data.deploy_payload)
 
 
 class ReadOnly(Case):

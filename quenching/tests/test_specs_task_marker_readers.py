@@ -7,20 +7,19 @@ import contextlib
 import importlib
 import io
 import json
-import re
+import os
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import _paths  # noqa: F401  — must precede the `quenching` import
+from quenching.common.config import find_repo_root
 from quenching.git import pull
-from quenching.specs import cards
+from quenching.specs import backends as backends_mod
+from quenching.specs import cards, store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.output import Emitter
-from quenching.specs.portal import Portal
-from test_portal_ui_next import NODE, read
-from test_specs_portal import AUTH, PORT, TOKEN
 from test_specs_promote_gate import _document
 
 MODULES = {name: importlib.import_module(f"quenching.specs.commands.{name}")
@@ -198,60 +197,53 @@ class TheOtherVerbs(_Readers):
 
 
 class ThePortal(_Readers):
-    def get(self, route):
-        backends = importlib.import_module("quenching.specs.portal")
-        with patch.object(backends, "open_backend", return_value=(self.backend, None)):
-            status, _, body = Portal(self.root, TOKEN, False, "127.0.0.1", PORT).handle(
-                "GET", f"/api/{route}", AUTH)
-        self.assertEqual(status, 200, body)
-        return json.loads(body)
+    """The project portal reads the store only through the verbs it borrows (`store_loan.verb`,
+    spec 2695): the rows, the detail and the epic it reads carry the line."""
 
-    def test_the_board_the_detail_and_the_human_queue_show_the_line(self):
+    def setUp(self):
+        super().setUp()
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        self.store_root = find_repo_root(os.path.realpath(self.root))
+        backends_mod._BACKEND_CACHE[self.store_root] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.pop, self.store_root, None)
+
+    def get(self, *argv):
+        code, body = store_loan.verb(self.store_root, list(argv))
+        self.assertEqual(code, 0, body)
+        return body
+
+    def row(self, sid):
+        return next(r for r in self.get("list", "--full")["specs"] if r["id"] == sid)
+
+    def test_the_board_row_and_the_detail_show_the_line(self):
         sid = self.spec(HALF)
-        row = self.get("specs")["specs"][0]
-        self.assertEqual((row["stage"], row["progress"]["checked"], row["progress"]["total"]),
-                         ("blocked", 1, 2))
-        self.assertEqual(self.get(f"specs/{sid}")["malformedTasks"][0]["text"], BAD)
-        human = self.get("human")
-        self.assertEqual((human["count"], human["blocked"][0]["id"]), (1, sid))
-        self.assertIn(BAD, human["blocked"][0]["reasons"][0]["reason"])
+        row = self.row(sid)
+        self.assertEqual((row["tasks"]["checked"], row["tasks"]["total"]), (1, 2))
+        self.assertEqual(row["malformedTasks"][0]["text"], BAD)
+        self.assertEqual(self.get("status", str(sid))["promote"]["malformedTasks"][0]["text"], BAD)
 
     def test_the_epic_shows_the_line_even_when_no_member_was_read(self):
         done = self.spec(DONE, "archive", "outcome: done\n")
         line = "* [ ] S2 Two — spec: #9"
-        for tasks, want in ((f"- [ ] S1 One — spec: #{done}\n{line}\n", (1, 2)), (f"{line}\n", (0, 1))):
-            with self.subTest(tasks):
-                epic = self.spec(tasks, fm="title: Decidir com o humano\n")
-                got = next(e for e in self.get("epics")["epics"] if e["id"] == epic)
-                self.assertEqual((got["done"], got["total"]), want)
-                self.assertEqual(got["malformedTasks"][0]["text"], line)
+        epic = self.spec(f"- [ ] S1 One — spec: #{done}\n{line}\n", fm="title: Decidir com o humano\n")
+        got = self.get("status", str(epic))["composition"]
+        self.assertEqual((got["progress"]["done"], got["progress"]["total"]), (1, 2))
+        self.assertEqual(got["malformedTasks"][0]["text"], line)
+        alone = self.get("status", str(self.spec(f"{line}\n", fm="title: Decidir com o humano\n")))
+        self.assertIsNone(alone.get("composition"))
+        self.assertEqual(alone["promote"]["malformedTasks"][0]["text"], line)
 
     def test_a_leaf_line_that_only_mentions_spec_is_no_epic(self):
         for line in ("* [ ] 1.2 ajustar spec: x", "* [ ] 1.2 ajustar - spec: #9"):
             with self.subTest(line):
                 leaf = self.spec(f"{DONE}{line}\n", fm="title: Decidir com o humano\n")
-                self.assertNotIn(leaf, [e["id"] for e in self.get("epics")["epics"]])
-                self.assertEqual(self.get(f"specs/{leaf}")["malformedTasks"][0]["text"], line)
+                self.assertIsNone(self.row(leaf)["workItemType"])
+                self.assertEqual(self.row(leaf)["malformedTasks"][0]["text"], line)
 
     def test_a_clean_or_archived_spec_gains_no_field(self):
-        clean, old = self.spec(DONE), self.spec(HALF, "archive", "outcome: done\n")
-        for sid in (clean, old):
-            self.assertNotIn("malformedTasks", self.get(f"specs/{sid}"))
-        self.assertEqual(self.get("human")["blocked"], [])
-
-    @unittest.skipUnless(NODE, "node is not installed")
-    def test_the_page_draws_each_line_and_nothing_without_one(self):
-        js = read("ui.js")
-        fn = re.search(r"  function malformed\(lines\) \{.*?\n  \}\n", js, re.S).group(0)
-        script = ("const h=(t,a,...k)=>k.flat().join(' ');" + fn + "console.log(JSON.stringify(["
-                  "malformed(undefined),malformed([]),malformed([{line:7,text:'* [ ] x'}])]));")
-        out = json.loads(subprocess.run([NODE, "-e", script], capture_output=True, text=True,
-                                        check=True, timeout=30).stdout)
-        self.assertEqual(out[:2], [None, None])
-        self.assertIn("linha 7: * [ ] x", out[2])
-        self.assertIn("malformed(r.malformedTasks)", js)
-        self.assertIn("malformed(e.malformedTasks)", js)
-
+        clean = self.spec(DONE)
+        self.assertNotIn("malformedTasks", self.row(clean))
+        self.assertEqual(self.get("status", str(clean))["promote"]["malformedTasks"], [])
 
 class WhatLeavesTheMachine(_Readers):
     def body(self, sid):

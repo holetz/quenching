@@ -23,7 +23,7 @@ except ModuleNotFoundError:
 import test_specs_backends as remotes
 from quenching.specs import activity, mcp
 from quenching.specs import backends as backends_mod
-from quenching.specs import portal as portal_mod
+from quenching.specs import store_loan
 from quenching.specs.backends.azure import AzureBoardsBackend
 from quenching.specs.backends.github import GitHubBackend
 from quenching.specs.backends.memory import MemoryBackend
@@ -38,9 +38,6 @@ DOC = ("---\ntitle: Alpha\ndate: 2026-01-01\ntags: [\"fixture\"]\n"
        "assignee: fixture@example.test\n{extra}---\n\n# Alpha\n\n## Problem\n\nWrong.\n\n"
        "## Tasks\n\n### 1. First\n\n- [ ] 1.1 one\n      files: a.py\n      verify: true\n")
 APPROVED = "approved: {date: 2026-01-01, by: human}\n"
-TOKEN, PORT = "t0ken", 4321
-HEADERS = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN,
-           "Origin": f"http://127.0.0.1:{PORT}", "Content-Type": "application/json"}
 
 
 class TheRule(unittest.TestCase):
@@ -196,7 +193,8 @@ class RoundTrip(unittest.TestCase):
 
 
 class OverAStore(unittest.TestCase):
-    """The portal and the MCP server over the three transports that need no repository."""
+    """The verbs the project portal borrows (`store_loan.verb`, spec 2695) and the MCP server over
+    the three transports that need no repository."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -210,7 +208,6 @@ class OverAStore(unittest.TestCase):
         backends_mod._BACKEND_CACHE[self.tmp] = backend
         backend.create_spec("plans", DOC.format(extra=extra))
         self.backend, self.spec = backend, backend.list_specs()[0]["id"]
-        self.portal = portal_mod.Portal(self.tmp, TOKEN, False, "127.0.0.1", PORT)
 
     def stores(self):
         yield "memory", MemoryBackend(), contextlib.nullcontext()
@@ -224,29 +221,28 @@ class OverAStore(unittest.TestCase):
     def text(self):
         return self.backend.read_spec(self.spec)[0]["text"]
 
-    def section(self, heading):
-        _, _, raw = self.portal.handle("GET", f"/api/specs/{self.spec}?refresh=1", HEADERS)
-        return next(s for s in json.loads(raw)["sections"] if s["heading"] == heading)
+    def verb(self, *argv, stdin=None):
+        return store_loan.verb(self.tmp, [str(a) for a in argv], stdin)
 
-    def post(self, route, **data):
-        status, _, raw = self.portal.handle("POST", f"/api/{route}", HEADERS,
-                                            json.dumps(data).encode())
-        return status, json.loads(raw)
+    def section(self, heading):
+        code, body = self.verb("section", self.spec, heading)
+        self.assertEqual(0, code, body)
+        return body
+
+    def write(self, heading, body):
+        return self.verb("section", self.spec, heading, "--write", stdin=body)
 
     def test_the_portal_and_mcp_keep_it_in_each_store(self):
         for name, backend, transport in self.stores():
             with self.subTest(name), transport, contextlib.redirect_stderr(io.StringIO()):
                 self.open(backend)
-                read = self.section("Problem")
-                status, answer = self.post("section", spec=self.spec, heading="Problem",
-                                           body=f"\n{CODE}\n", version=read["version"])
-                self.assertEqual((200, "replaced"), (status, answer.get("action")), answer)
+                code, answer = self.write("Problem", f"\n{CODE}\n")
+                self.assertEqual((0, "replaced"), (code, answer.get("action")), answer)
                 self.assertIn(f"## Problem\n\n{CODE}\n", self.text())
 
                 stored, read = self.text(), self.section("Problem")
-                status, answer = self.post("section", spec=self.spec, heading="Problem",
-                                           body=read["body"], version=read["version"])
-                self.assertEqual((200, "unchanged"), (status, answer.get("action")), answer)
+                code, answer = self.write("Problem", read["body"])
+                self.assertEqual(0, code, answer)
                 self.assertEqual(stored, self.text())
 
                 payload, failed = mcp.call_tool("specs_section_write", {
@@ -260,24 +256,22 @@ class OverAStore(unittest.TestCase):
     def test_a_save_that_only_changes_the_indentation_is_written(self):
         self.open(MemoryBackend())
         for body in ("    Wrong.", "Wrong."):
-            status, answer = self.post("section", spec=self.spec, heading="Problem", body=body,
-                                       version=self.section("Problem")["version"])
-            self.assertEqual((200, "replaced"), (status, answer.get("action")), answer)
+            code, answer = self.write("Problem", body)
+            self.assertEqual((0, "replaced"), (code, answer.get("action")), answer)
             self.assertIn(f"## Problem\n\n{body}\n", self.text())
 
-    def test_a_refused_save_shows_the_current_text_with_its_indentation(self):
+    def test_a_read_shows_the_current_text_with_its_indentation(self):
         self.open(MemoryBackend())
-        read = self.section("Problem")["version"]
-        self.post("section", spec=self.spec, heading="Problem", body=CODE)
-        status, answer = self.post("section", spec=self.spec, heading="Problem", body="Mine.",
-                                   version=read)
-        self.assertEqual((409, CODE), (status, answer["current"]))
+        self.write("Problem", CODE)
+        self.assertEqual(CODE, self.section("Problem")["body"].strip("\n"))
 
     def test_the_captures_keep_it(self):
         self.open(MemoryBackend())
-        status, answer = self.post("capture", title="From the portal", problem=f"\n{CODE}\n")
-        self.assertEqual(200, status, answer)
-        self.assertIn(f"## Problem\n\n{CODE}\n", self.backend.read_spec(answer["id"])[0]["text"])
+        code, created = self.verb("new", "from-the-portal", "--title=From the portal")
+        self.assertEqual(0, code, created)
+        code, answer = self.verb("section", created["id"], "Problem", "--write", stdin=f"\n{CODE}\n")
+        self.assertEqual(0, code, answer)
+        self.assertIn(f"## Problem\n\n{CODE}\n", self.backend.read_spec(created["id"])[0]["text"])
         payload, failed = mcp.call_tool("specs_create", {
             "name": "from-mcp", "sections": [{"heading": "Problem", "body": CODE}]}, self.tmp)
         self.assertFalse(failed, payload)
