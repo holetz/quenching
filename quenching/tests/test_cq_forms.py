@@ -13,6 +13,8 @@ from unittest import mock
 import _paths  # must precede the `quenching` import; see its docstring
 from quenching.components.commands import cli as components_cli
 from quenching.components.commands.cli import main as components_main
+from quenching import git
+from quenching.git import pull
 from quenching.session.commands import cli as session_cli
 
 
@@ -95,6 +97,63 @@ class SessionReads(Forms):
     def test_two_transcripts_refuse(self):
         self.assert_usage(components_main, ["session", "digest", "a", "--transcript", "b"],
                           "a", "b")
+
+
+def printing(main_args):
+    """A handler that only prints what it was handed, so equal output is an equal call."""
+    print(sorted((k, v) for k, v in vars(main_args).items() if k != "func"))
+    return 0
+
+
+class GitTargets(Forms):
+    URL = "https://github.com/o/r/pull/12"
+
+    def test_positional_targets(self):
+        url = self.URL
+        with mock.patch.dict(git.DISPATCH, {"pr": printing, "push": printing}):
+            self.assert_same(git.main, [
+                (["pr", "view", "12"], ["pr", "view", "--number", "12"]),
+                (["pr", "view", url, "--json"], ["pr", "view", "--url", url, "--json"]),
+                (["pr", "checks", "12"], ["pr", "checks", "--number", "12"]),
+                (["pr", "checks", url], ["pr", "checks", "--url", url]),
+                (["pr", "merge", url, "--wait", "9"], ["pr", "merge", "--url", url, "--wait", "9"]),
+                (["push", "plan/x"], ["push", "--branch", "plan/x"]),
+                (["push", "--remote", "up", "plan/x"], ["push", "--branch", "plan/x", "--remote", "up"]),
+                (["pr", "view", "12", "--number=12"], ["pr", "view", "--number", "12"]),
+                (["push", "b", "--branch", "b"], ["push", "--branch", "b"]),
+            ])
+
+    def test_two_targets_refuse(self):
+        for argv in (["pr", "view", "1", "--number", "2"], ["push", "a", "b"],
+                     ["pr", "merge", "u1", "--url", "u2"]):
+            with self.subTest(argv=argv):
+                code, out, err = run(git.main, argv)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("given twice and differs", err)
+
+    def view(self, argv, url=URL):
+        read = {"ok": True, "provider": "github", "number": 12, "url": url, "state": "OPEN",
+                "base": "develop", "head": "plan/x"}
+        with mock.patch.object(pull, "_read_pr", return_value=read):
+            return run(git.main, ["pr", "view", *argv])
+
+    def test_a_url_reads_the_pr_its_number_reads(self):
+        self.assertEqual(self.view([self.URL, "--json"]), self.view(["--number", "12", "--json"]))
+        self.assertEqual(self.view([self.URL])[0], 0)
+
+    def test_view_refuses_a_foreign_url_and_neither_or_both(self):
+        for argv, message in ((["https://github.com/o/other/pull/12"], "not a pull request of this"),
+                              (["nope"], "not a pull-request URL"),
+                              ([], "exactly one of"), (["12", self.URL], "exactly one of")):
+            with self.subTest(argv=argv):
+                code, out, err = self.view(argv)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(message, err)
+
+    def test_azure_urls_match_across_their_spellings(self):
+        here = "https://dev.azure.com/org/My%20P/_git/r/pullrequest/12"
+        self.assertEqual(self.view(["https://org.visualstudio.com/My%20P/_git/r/pullrequest/12"],
+                                   here)[0], 0)
 
 
 if __name__ == "__main__":
