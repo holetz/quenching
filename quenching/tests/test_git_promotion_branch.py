@@ -140,6 +140,23 @@ class PromotionBranch(unittest.TestCase):
         self.assertEqual(pathlib.Path(self.repo, "gen/saída.txt").read_text(encoding="utf-8"),
                          "hotfix\n")
 
+    def test_a_generated_file_deleted_on_the_primary_stays_deleted(self):
+        self._generator()
+        self.flow.write("gen/old.txt", "base\n")
+        git(self.repo, "checkout", "-q", "main")
+        self.flow.commit("add a second generated file")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--ff-only", "main")
+        self.flow.push()
+        self.flow.spec("plan/101-a", {"a.txt": "a\n", "gen/old.txt": "feature\n"})
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "rm", "-q", "gen/old.txt")
+        self.flow.commit("delete it on the primary")
+        self.flow.push()
+        self.promote(["101"], GEN)
+        self.assertNotIn("gen/old.txt", git(self.repo, "ls-files"))
+        self.assertFalse(pathlib.Path(self.repo, "gen/old.txt").exists())
+
     def test_a_generated_only_copy_that_regenerates_to_nothing_is_skipped(self):
         self._generator()
         a = self.flow.spec("plan/101-a", {"gen/all.txt": "hand edit\n"})

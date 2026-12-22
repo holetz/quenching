@@ -193,7 +193,8 @@ def _settle(repo: str, source: str, spec: str, globs: list[str], command: str | 
     generated = [p for p in conflicts if is_generated(p, globs)]
     for path in generated:
         if _run(repo, "checkout", "--ours", "--", path).returncode != 0:
-            _run(repo, "rm", "-q", "--cached", "--", path)   # deleted on the branch: stays deleted
+            # deleted on the branch: leaves the tree too, or the regeneration's add brings it back
+            _run(repo, "rm", "-q", "-f", "--", path)
         else:
             _run(repo, "add", "--", path)
     source_conflicts = [p for p in conflicts if p not in generated]
