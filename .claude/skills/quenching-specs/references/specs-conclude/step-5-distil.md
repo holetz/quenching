@@ -45,7 +45,8 @@ the shell, never a walk of `/docs/standards/<subject>/` — and read exactly tho
 [align/evidence-doctrine.md](.agents/quenching/references/align/evidence-doctrine.md)
 §1 §2. Apply what they require *of the merge* rather than of any one task — a version bumped across
 artifacts a standard says must move together, a changelog entry, a manifest re-stamped. A changelog
-entry written at a merge goes under `## Unreleased`, never under a version heading: the
+entry written at a merge goes under `## Unreleased` — or, where the repo's standard names one, into
+its own `changelog.d/<id>.md` fragment — never under a version heading: the
 `/quenching-git release` flow promotes that section to `## X.Y.Z` and tags with it. This is the
 only correct moment for it: the whole branch is written, so what the release *is* is knowable.
 

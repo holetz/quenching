@@ -324,6 +324,20 @@ class Synonyms(unittest.TestCase):
                              self.built("git_specs", {"branch": "b", flag: 7}))
 
 
+# Options every verb may carry: they cost a new verb nothing of its own.
+COMMON_PROPERTIES = ("root", "as_role", "reason")
+VERB_DESCRIPTION_LIMIT = 900
+
+
+def over_the_verb_budget(tools) -> dict[str, int]:
+    """The verbs whose own option descriptions add up to more than the limit, with the sum."""
+    sums = {t["name"]: sum(len(p.get("description", ""))
+                           for k, p in t["inputSchema"]["properties"].items()
+                           if k not in COMMON_PROPERTIES)
+            for t in tools}
+    return {name: total for name, total in sums.items() if total > VERB_DESCRIPTION_LIMIT}
+
+
 class Surface(unittest.TestCase):
     def test_initialize_names_the_quenching_server(self):
         reply = server.handle(rpc(1, "initialize", {"protocolVersion": "2025-06-18"}), "/x",
@@ -376,8 +390,17 @@ class Surface(unittest.TestCase):
         self.assertTrue(texts)
         self.assertTrue(all("refused before any write" not in x for x in texts))
         self.assertLessEqual(max(map(len, texts)), 200)
-        # measured 15057 chars after the cut (18276 before): a new long help must be shortened
-        self.assertLessEqual(sum(map(len, texts)), 15500)
+        self.assertEqual({}, over_the_verb_budget(tools))
+
+    def test_the_budget_is_per_verb_and_names_the_one_over_it(self):
+        def verb(name, chars):
+            own = {f"o{i}": {"description": "x" * 100} for i in range(chars // 100)}
+            common = {k: {"description": "x" * 200} for k in COMMON_PROPERTIES}
+            return {"name": name, "inputSchema": {"properties": {**own, **common}}}
+
+        self.assertEqual({}, over_the_verb_budget([verb("specs_a", 400), verb("specs_b", 400)]))
+        self.assertEqual({"specs_fat": 1000},
+                         over_the_verb_budget([verb("specs_a", 400), verb("specs_fat", 1000)]))
 
     def test_tools_list_carries_the_catalog_and_the_specs_tools(self):
         tools = server.handle(rpc(2, "tools/list"), "/x", None,

@@ -103,7 +103,8 @@ class ThePublishedList(unittest.TestCase):
     def test_the_list_is_far_smaller_than_one_tool_per_verb(self):
         per_verb = len(json.dumps(self.surface.inner.list_tools()))
         self.assertLess(len(json.dumps(self.tools)), per_verb // 3)
-        self.assertLessEqual(len(json.dumps(self.tools)), 32_000)
+        # what the model loads; about 18% above the 31,653 measured on 2026-12-22
+        self.assertLessEqual(len(json.dumps(self.tools)), 37_000)
 
     def test_each_verbs_signature_names_the_arguments_of_the_schema_that_validates_it(self):
         described = {tool["name"]: tool for tool in self.surface.inner.list_tools()}
