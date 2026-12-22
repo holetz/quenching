@@ -123,7 +123,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
              for i, sv in ranked]   # the `forecast --dues` queue, in the same `rank` order
     dues = fc.due_risk(ctx["hist"], queue, day, seed=seed, trials=trials)
     sle = fc.sle(ctx["hist"], policy)
-    aged = fc.aging(infos, ctx["store"]["events"], sle, policy, day)
+    aged = fc.aging(infos, ctx["store"]["events"], sle, policy, day, ctx["cfg"])
     window = window_risk(root)
     teams = [t for t in cfg["teams"] if (not scope.get("team") or t["id"] == scope["team"])
              and (not person or person in t["members"])]

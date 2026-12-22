@@ -460,7 +460,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
                          + (f" (due {plan['milestoneDue']})" if plan["milestoneDue"] else ""))
     if held_plan:
         print(f"  plan: {' · '.join(held_plan)}")
-    if service["classVia"] == "declared" or service["due"] or service["costOfDelay"]:
+    if service["classVia"] != "default" or service["due"] or service["costOfDelay"]:
         held = [service["classOfService"]]
         if service["due"]:
             held.append(f"due {service['due']} ({service['dueVia']}"
