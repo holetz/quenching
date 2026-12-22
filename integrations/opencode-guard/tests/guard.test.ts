@@ -434,6 +434,27 @@ describe("o registro", () => {
   })
 })
 
+describe("a promoção seletiva", () => {
+  // sob `selective` o guard do OpenCode não roda git: o PR para a primária pelo shell segue negado
+  const flow = { integrationBranch: "develop", releaseBranch: "main" }
+  const judged = (git: Record<string, unknown>, command: string) =>
+    verdict(judgeShell(environment(), command, repo(`selective-${Object.keys(git).length}-${command.length}`, { git })))
+
+  it("nega o PR para a primária pelo shell e aponta o cq", () => {
+    for (const command of ["gh pr create --base main --title t", "az repos pr create --target-branch refs/heads/main"]) {
+      const out = judged({ ...flow, promotion: "selective" }, command)
+      expect(out.decision, command).toBe("deny")
+      expect(out.text).toContain("cq git promotion-branch")
+      expect(out.text).toContain("cq git pr create")
+    }
+  })
+
+  it("sem a chave a mensagem é a de hoje, e o PR para a integração passa", () => {
+    expect(judged(flow, "gh pr create --base main").text).toContain("only `/quenching-git promote`")
+    expect(judged({ ...flow, promotion: "selective" }, "gh pr create --base develop").decision).toBe("allow")
+  })
+})
+
 describe("cada parte que aperta falha sozinha", () => {
   // as reproduções da 2470: quando uma parte lança ou falha, o veredito das outras fica de pé
   const Z1 = "git push --force origin main && cat <<END-NOTES\nDon't forget to tell the team.\nEND-NOTES\n"
