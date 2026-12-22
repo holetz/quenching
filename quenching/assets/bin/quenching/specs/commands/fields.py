@@ -382,6 +382,17 @@ def cmd_record(args, root: str, out: Emitter) -> int:
             return 2
         if verdict and verdict[-1] not in RUN_VERDICTS:
             merged.pop("by", None)
+    if args.name == "integrationDecision":
+        if merged.get("decision") != "defer":
+            merged.pop("until", None)
+        elif parse_field_date(str(merged.get("until") or "")) is None:
+            message = ("`decision=defer` needs `until=<YYYY-MM-DD>`, the day the alert comes "
+                       "back after")
+            out.emit(args.json,
+                     {"ok": False, "code": "sp-integration-decision-until", "record": args.name,
+                      "given": merged.get("until"), "message": message},
+                     f"refused: {message}")
+            return 2
     if supersede is not None:
         merged["supersedes"] = str(current.get("work", "")).strip()
         merged["reason"] = supersede.strip()

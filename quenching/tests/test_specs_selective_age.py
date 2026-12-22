@@ -59,6 +59,13 @@ class TheRecord(unittest.TestCase):
         code, obj = self.record("decision=include", "date=2026-12-02")
         self.assertEqual((0, "include"), (code, obj["value"]["decision"]))
 
+    def test_a_deferral_needs_a_real_date_and_the_other_decisions_drop_it(self):
+        for pairs in (["decision=defer"], ["decision=defer", "until=2026-02-30"]):
+            code, obj = self.record(*pairs)
+            self.assertEqual((2, "sp-integration-decision-until"), (code, obj["code"]))
+        self.assertEqual(0, self.record("decision=defer", "until=2026-12-30")[0])
+        self.assertNotIn("until", self.record("decision=revert")[1]["value"])
+
     def test_an_unknown_decision_refuses(self):
         code, obj = self.record("decision=forget")
         self.assertEqual((2, "sp-invalid-record-value"), (code, obj["code"]))
