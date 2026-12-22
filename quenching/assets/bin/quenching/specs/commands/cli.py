@@ -702,7 +702,7 @@ DISPATCH: dict = _LazyDispatch({
     "depends": "quenching.specs.commands.deps:cmd_depends",
     "schedule": "quenching.specs.commands.deps:cmd_schedule",
     "estimate": "quenching.specs.commands.estimate:cmd_estimate",
-    "test-cost": "quenching.specs.commands.test_cost:cmd_test_cost",
+    "test-cost": "quenching.specs.commands.testcost:cmd_test_cost",
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
     "new": "quenching.specs.commands.create:cmd_new",
     "list": "quenching.specs.commands.read:cmd_list",

@@ -2,7 +2,7 @@
 type: standard
 title: Release flow, the specs side
 description: "The specs side of the staged release `/quenching-git release` conducts: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it"
-resource: quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/test_cost.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
+resource: quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
 tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-21
 audience: both

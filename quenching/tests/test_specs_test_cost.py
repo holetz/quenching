@@ -18,7 +18,7 @@ from unittest.mock import patch
 import _paths  # noqa: F401  — must precede the `quenching` import
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main as specs_main
-from quenching.specs.commands.test_cost import coverage
+from quenching.specs.commands.testcost import coverage
 from quenching.specs.selective import (CODE_INVALID, DEFAULT_TIMEOUT_SECONDS,
                                        load_release_test_config, resolve_test_cost,
                                        resolve_test_index)

@@ -23,6 +23,7 @@ import os
 import shlex
 import subprocess
 
+from quenching.common.config import config_name_for
 from quenching.specs.commands.output import Emitter
 from quenching.specs.selective import load_release_test_config
 
@@ -63,7 +64,8 @@ def run_contract(command: str, request: dict, root: str, timeout: int) -> tuple[
     """The command's per-test rows in the input's order, or `(None, why)` for an unknown answer."""
     try:
         done = subprocess.run(shlex.split(command), input=json.dumps(request), text=True,
-                              capture_output=True, cwd=root, timeout=timeout, check=False)
+                              encoding="utf-8", errors="replace", capture_output=True, cwd=root,
+                              timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         return None, f"timed out after {timeout}s"
     except (OSError, ValueError) as exc:
@@ -212,7 +214,7 @@ def cmd_test_cost(args, root: str, out: Emitter) -> int:
     if test_cost is None:
         return out.emit_err(args.json, _err(
             "sp-test-cost-undeclared",
-            "`specs.release.testCost` is not declared in .agents/quenching.json: there is no "
+            f"`specs.release.testCost` is not declared in {config_name_for(root)}: there is no "
             "test-cost gate"))
     if args.actual:
         if test_cost["actual"] is None:
