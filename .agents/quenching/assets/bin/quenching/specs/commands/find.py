@@ -16,7 +16,7 @@ import re
 from typing import Any, Callable
 
 from quenching.common.git import _git
-from quenching.common.workref import branch_spec
+from quenching.common.workref import branch_spec, merged_spec
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import SpecBackend
 from quenching.specs.commands.output import Emitter, display_locator
@@ -47,7 +47,6 @@ def _commit_owners(sha: str) -> set[str]:
     """The specs whose branch brought `sha`: the merges that carried it in from another parent, else
     the live branches holding it, unless a branch that is no spec's holds it too (then every branch
     cut later does)."""
-    from quenching.git.inventory import merged_spec
     cwd = os.getcwd()
     held, owners = {sha}, set()
     for line in _git(cwd, "log", "--topo-order", "--reverse", "--ancestry-path",

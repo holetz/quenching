@@ -27,8 +27,7 @@ from quenching.common.git import _git, _git_run, origin_head_branch, status_reco
 from quenching.common.io import read_text, write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.common.remote import azure_target
-from quenching.common.workref import branch_spec
-from quenching.git.inventory import merged_spec
+from quenching.common.workref import branch_spec, merged_spec
 
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 CHANGELOG = "CHANGELOG.md"
