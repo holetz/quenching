@@ -278,7 +278,7 @@ def add_parser(sub) -> None:
                                       "previous tag; --write puts it in CHANGELOG.md")
     pp.add_argument("release_version", metavar="X.Y.Z", help="the version the entry is for")
     pp.add_argument("--since", metavar="REF", help="the previous release (default: the last tag before --to)")
-    pp.add_argument("--to", metavar="REF", help="the tip the release will tag (default: HEAD)")
+    pp.add_argument("--to", metavar="REF", help="the tip to tag (default: HEAD)")
     pp.add_argument("--write", action="store_true", help="write the entry into CHANGELOG.md")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = rel.add_parser("tag", help="on the primary branch: commit CHANGELOG.md alone and create the "
