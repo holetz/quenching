@@ -169,8 +169,9 @@ def _malformed_flow(cfg: dict) -> str | None:
 def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> dict | None:
     """`{reason, message, …}` when an open window holds this pull request, else None. Outside the
     integration flow, or for a PR into another base, no window is read. A configuration that does
-    not parse or declares the flow with a wrong type, an integration flow with no PR base, and a
-    directory outside any git repository cannot be judged and are held."""
+    not parse or declares the flow with a wrong type, an integration flow with no PR base, and, with
+    no integration branch declared, a directory outside any git repository cannot be judged and are
+    held. With one declared, another base reads no repository and is free."""
     cfg = load_config(cwd, detect_provider_info=False)
     integration, _ = declared_flow(cfg)
     if cfg["unparseable"]:

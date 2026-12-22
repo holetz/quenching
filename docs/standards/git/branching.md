@@ -175,7 +175,9 @@ alike, and every exit 1 of `check` carries `held: true`:
   and, with one declared, such a `releaseBranch`; `null` is undeclared;
 - a `window.json` whose `spec` is not a text, or whose `members` or `files` (`dirs`) are not lists of
   texts;
-- a directory outside any git repository;
+- with no integration branch declared, a directory outside any git repository. With one declared,
+  that directory alone holds nothing: `cq git pr merge` asks no window for a PR into another base,
+  and `check` answers free for the release branch;
 - in `check` alone, a `--base` other than the integration and release branches that `origin` does not
   carry while a window is open. A tracking ref of the checkout answers without the network.
 
