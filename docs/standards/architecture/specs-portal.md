@@ -2,12 +2,12 @@
 type: standard
 title: The specs portal reads one store and widens nothing without a decision
 description: The local spec portal (cq specs serve) reads only the specs store open_backend reads, exposes a fixed set of GET and POST routes plus, under --chat, a read-only claude -p chat polled by job, keeps its loopback, token, Host/Origin and CSP guarantees, builds every node with textContent, carries the design system's tokens verbatim in a delimited block pinned by test, reuses cockpit UX patterns but never its code, shows the spec-runner's run record on the card, and redeploys the surface with every change
-resource: quenching/assets/bin/quenching/specs/portal.py, quenching/assets/bin/quenching/specs/chat.py, quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/session/portal.py
+resource: quenching/assets/bin/quenching/specs/portal.py, quenching/assets/bin/quenching/specs/chat.py, quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/session/portal.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-18
+timestamp: 2026-12-21
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578 and 2613; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613 and 2691; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -15,8 +15,10 @@ maintainer: quenching
 
 <!-- rules -->
 
-`cq specs serve` is a local portal over the specs store, and `cq portal serve` serves one such
-portal per registered project from a single server (§Central server). This standard is the contract any change
+`cq specs serve` is a local portal over the specs store, and `cq portal serve` is the project
+portal: the shell of panels ported from bricksmith over the store of the current project (§The project
+portal). During epic 2689 the two coexist; the routes, interface and UX sections below describe
+`cq specs serve` until its retirement. This standard is the contract any change
 to `portal.py` or `assets/portal/**` is reviewed against. It describes what exists and fixes the
 limits; it does not prescribe layout.
 
@@ -40,10 +42,9 @@ loading reads nothing. `specs/portal.py` never imports `quenching.session`: the 
 `quenching.session.portal`) and registers it at dispatch, through `quenching.common.lent.lend`,
 only when the module carrying the session package is enabled; the portal calls
 `borrow(SESSIONS)`, which imports the lender only then. A new cross-pillar capability takes the
-same route, never a direct import: the `portal` pillar borrows `portal.specs`
-(`quenching.specs.portal`), `portal.worktrees` (`quenching.session.worktrees`) and
-`specs.portal.sessions` under `LOANS["portal"]`, and `cq portal serve` refuses
-(`portal-serve-unavailable`) when either of the first two is not lent. Where the session package
+same route, never a direct import: the `portal` pillar borrows only `portal.store`
+(`quenching.specs.store_loan`) under `LOANS["portal"]`, and `cq portal serve` refuses
+(`portal-no-store`, exit 2) when it is not lent. Where the session package
 is absent, nothing is lent and `--sessions` is refused (`sp-portal-sessions-unavailable`) before a
 socket opens.
 
@@ -55,103 +56,82 @@ stdout, never the files the child opened. `specs/portal.py` imports `quenching.s
 imports only the standard library, so the reader copy keeps carrying only `common` and `specs`.
 Without the flag no process is started and both chat routes are a 404.
 
-## Project registry
-
-The projects a portal shows are registered in `~/.config/quenching/projects.json`
-(`{"schemaVersion": 1, "projects": [{"name", "path"}]}`, `path` the absolute main root of the
-repository, never a worktree). Only `cq portal add`, `cq portal remove` and `cq portal list`
-(`quenching/portal/`) write it, atomically; no server and no page writes it. `cq portal serve` reads it once,
-at start (a change to the registry needs a restart), and refuses an empty one
-(`portal-no-projects`) before a socket opens. The one-time `cq portal add --from-orca` opens
-only orca's `profiles/*/orca-data.json` and keeps `repos[].path` and `repos[].displayName`; any other
-field there, tokens and credentials included, is never read into the registry or printed, and a
-second import is refused. Reading orca live is not part of this standard.
-
-Recent use lives beside it, in `~/.config/quenching/recent.json` (`{"schemaVersion": 1, "recent":
-[{"name", "at"}]}`, newest first, at most 20, replaced atomically). `cq portal recent [--touch <name>]
-[--json]` prints the registered names by recent use or marks one as used, refusing an unregistered name
-(`portal-project-not-found`); an absent or unreadable file is an empty list and a name no longer
-registered is dropped on read.
-
 ## The one interface
 
-`cq portal serve`, opened in the browser (`--open`, or the printed URL), is the only interface of
-configuration and board: the board, the ranking, Decidir, epics, Gantt and sessions live in the page,
+`cq specs serve`, opened in the browser (`--open`, or the printed URL), is the only interface of
+configuration and board until epic 2689 moves its panels to `cq portal serve` (§The project portal):
+the board, the ranking, Decidir, epics, Gantt and sessions live in the page,
 and the **Configuração** page (`#/settings`, §The new interface) edits every key of the registry
 through `POST /api/settings`, which runs `cq config set|unset` in process with a preview and a
 confirmation. No other editor exists, and `cq config set` stays the only writer behind it. The
 portal runs on demand from the CLI; nothing starts it by itself, and no daemon or service keeps it
-alive. `projects.json` and `recent.json` serve only the project selector of this portal: they name
-which repositories the page lists and in what order, and never carry configuration.
+alive.
 
-## Central server
+## The project portal
 
-`cq portal serve [--host] [--port] [--read-only] [--open] [--sessions] [--chat] [--chat-budget-usd N]` binds one loopback
-`ThreadingHTTPServer` and builds one `Portal` per registered project, all sharing that server's
-single token, host and port. `quenching/portal/serve.py`'s `Central.handle` checks `Host` and
-`Origin` first, then:
+`cq portal serve [--host] [--port] [--read-only] [--open] [--json]` serves the repository holding the
+current directory (`find_repo_root`). It reads the store in process through the module `cq` lends
+as `portal.store` (`specs/store_loan.py`: `open_store`, `writes_blocked`, `guard`), so
+`quenching/portal/` never imports `specs`. There is no registry, no project selector, no `/p/<name>`
+prefix, no `/api/events` stream and no discovery file: the multi-project central server, `cq portal
+add|remove|list|recent|info|bench`, `projects.json`, `recent.json` and `portal.json` were removed by
+spec 2691.
 
-- the page, its assets and the `?nonce=` trade go to a door `Portal` over no root, which never
-  reaches a backend because every `/api/` path is answered before it;
-- `GET /api/projects` (token required) returns, per project, `name`, `path`, `prefix`
-  (`/p/<name percent-encoded>`) and `worktrees[{path, branch, main}]`, read from the git directory
-  by `list_worktrees`, never through `git`. Registry entries that resolve to the same git common dir
-  collapse into the first (a registered worktree is its repository's worktree, not a project), and
-  each worktree carries `slot` (its folder is named `<repo>-slot-<n>`) and `locked` (git's `locked`
-  file exists for it), read as files. It also carries `missing` (below), and `compatible`,
-  `installedVersion` and `version` (§The version block);
-- a project is `missing` when its registered path holds no `.git`: the folder was deleted, unmounted,
-  or recreated empty. Every verb resolves its repository by climbing, so it would read and write the
-  folder above. Every `/p/<name>/api/` route, reads included, is therefore refused before the version
-  block with `410 portal-project-missing`, naming the path and `cq portal remove`; the project is not
-  warmed and emits no `change`. The check is one file test per request, so a folder put back is
-  served again with no restart;
-- `GET /api/projects` also returns `recent`, the served names by recent use. `POST /api/recent
-  {project}` marks one as used (an unknown name is a 404 `portal-unknown-project`) and `POST
-  /api/projects {path}` registers the repository holding a folder (`registry.add`; a non-repository is
-  a 400 `portal-not-a-repo`, a taken name a 409) and serves it with no restart, answering `{added,
-  project}` with the same row `GET` returns. Both need token, `Origin` and `application/json`, and
-  refuse `sp-read-only` (403) under `--read-only`, because the flag disables every write route;
-- **Warm indexes.** `--warm N` (default `DEFAULT_WARM`, 2; `0` turns the policy off) keeps the index
-  of the N most recently used projects in memory (`Portal.warm`, one signature comparison when the refs
-  did not move, no network) and releases every other (`Portal.cool`): on each `POST /api/recent` and
-  every 30 s. The default is the measured one: `cq portal bench [--project <name>] [--json]` reports,
-  per registered project, `coldMs` (a fresh portal's first read), `switchMs` (`/api/specs` and
-  `/api/human` with the index held and its TTL expired, the budget of 500 ms) and `retainedKiB`
-  (`tracemalloc`), and `suggestedWarm`, how many of the largest index fit 256 MiB (1 to 8);
-- `GET /api/events` (token required, same `Host` gate) is a `text/event-stream`: `event: hello`
-  with `{projects: {<name>: <signature>}}`, then `event: change` with `{project, signature}` each
-  time a project's ref signature (`Portal.change_token`, no network) moves, and a `: keepalive`
-  comment every 15 s; a project whose backend keeps no signature never emits `change`. It is the
-  push the page's polling is replaced by; the HTTP handler serves it, not `Central.handle`. The
-  handler waits between two ticks on the socket itself, so a stream the client closed gives its thread
-  back at once, not at the next `keepalive`. A
-  signature that moved also expires the index the `Portal` holds, so the read a `change` provokes is
-  never the older one;
-- a `POST` under `/p/<name>/api/` to a project whose installed major differs from the app's is
-  refused before the project's `Portal` sees it (§The version block);
-- `/p/<name>/api/<route>` (token required) strips the prefix and hands the request, query string
-  included, to that project's `Portal`, which applies every gate of its own; an unregistered name
-  is a 404 `portal-unknown-project`, and a non-API path under a prefix is a 404.
+**Panels.** A panel (`quenching/portal/panel.py`, ported from bricksmith's `panel.py`) declares `id`,
+`title`, `section` (one of `overview`, `work`, `settings`, shown as Início, Trabalho and
+Configuração), `order`, whether it has a screen, its `source` and its equivalent `cli`; it answers
+`summary` (a `Summary` whose `state` is one of `ok`, `unknown`, `running`, `attention`, `critical`),
+`inbox` (`InboxItem`s), named `reads` and named `writes`. A write is an `Action` naming one action of
+the role policy (`specs/roles.py` `ACTIONS`). A read or write refuses by raising `Refused(status,
+code, message)`. `portal/panels/__init__.py` lists the mounted panels; each must pass `check`, or the
+server refuses to start. A summary that raises is that panel's `unknown` state with the exception's
+name, never the shell's failure.
 
-`--read-only` reaches every project; `--sessions` gives each project's portal the session reader,
-which keeps only the sessions inside **that** project's worktrees; `--chat` gives each project's
-portal the chat, with `list_worktrees` (borrowed as `portal.worktrees`) as the list a question's
-`worktree` must be in. Under `cq specs serve` that list is the root alone. The `Portal.lock` is per
-project and `_STDIO_LOCK` is per process, so two projects never capture each other's verb output.
-`SpecBackend.read_only` and `transport_read_only()` are process-wide and therefore hold for every
-project at once. `cq specs serve` is unchanged: its `Portal` has no `/api/projects`, so the page
-sees a 404 there and shows no project menu.
+**Routes.**
 
-`cq portal serve` also writes `~/.config/quenching/portal.json` (beside the registry; mode 0600,
-replaced atomically) once bound: `schemaVersion`, `pid`, `host`, `port`, `token`, `url` (no nonce),
-`startedAt`, `version`; it removes it on exit only when the `pid` is its own. `read_discovery` returns
-it only when a TCP connect to `host:port` succeeds (never a signal to the `pid`, which is destructive
-on Windows), and `cq portal info [--json]` prints it, refusing `portal-not-running` (exit 2) otherwise.
+- `GET /` — the shell page, with the token; the `?nonce=` trade as below.
+- `GET /static/<file>` — the shell's assets under `quenching/assets/portal/shell/`; no token.
+- `GET /screens/<id>.js` — `shell/screens/<id>.js`, only for a mounted panel that declares a screen; no token.
+- `GET /api/shell` — `project`, `root`, `sections`, `refresh_seconds`, `read_only`, every panel's
+  declaration with its `summary`, and `inbox`, the items of every available panel.
+- `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
+- `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
+  policy of its action (`guard_action(..., agent=False)`), whose refusal is a 403 carrying the
+  policy's code (`sp-role-forbidden`) and whose warning rides on the answer as `roles`.
+
+`/api/shell` and every panel read carry an `ETag` hashed over the body and answer a matching
+`If-None-Match` with a bodyless 304; the shell polls `/api/shell` every `refresh_seconds` (30) and
+the kit reuses the held data on a 304. An unknown panel, read, write or route is a 404
+(`sp-portal-not-found`); a root that vanished is a 410 (`sp-portal-root-missing`).
+
+**Gates.** The same as `cq specs serve` and with the same codes (§Security guarantees): loopback
+only (`sp-serve-host`); the token in the `qtoken` cookie or the `X-Quenching-Token` header, never in a
+URL (`sp-portal-token`); the printed URL holds a one-use nonce that `GET /?nonce=` trades for the
+cookie; `Host` must name the bound address (`sp-portal-bad-host`); `Origin`, when sent, must be this
+server and every POST sends it (`sp-portal-bad-origin`); writes need `application/json` (415),
+at most `MAX_BODY` bytes (413), a JSON object (400), and are refused `403 sp-read-only` under
+`--read-only` or a read-only store before the body is read. Every page, asset and screen carries
+`Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';
+img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `nosniff`, `no-referrer`
+and `no-store`.
+
+**Shell.** `shell/index.html` (`lang="pt-BR"`, no inline script or style) loads `portal.css` and the
+module `js/shell.js`: side navigation grouped by section with each panel's state and waiting count,
+the top bar (project, freshness, Atualizar, Ir para… `Ctrl K`, theme), the palette (`Ctrl+K` or `/`,
+arrows and Enter, focus trapped), hash routes `#/<panel>/<view>`, light and dark themes persisted in
+`localStorage` (`portal-theme`), and each panel's screen imported from its `screen` URL. Screens import
+only `/static/js/kit.js`, which re-exports Preact and htm and carries the API client, `useResource`
+and the states library. Data is rendered as text by Preact; no module of the shell uses `innerHTML`,
+`outerHTML`, `insertAdjacentHTML`, `dangerouslySetInnerHTML`, `eval` or `new Function`.
+
+**Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
+Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
+`vendor/manifest.json`; `test_portal_shell.py` recomputes every hash and refuses a file the manifest
+does not name. echarts is not vendored.
 
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
 `host`, `port`, the reason and the way out, under `cq portal serve`, `cq specs serve` and
-`cq specs sync serve` (`specs/portal.py`'s `bind_refusal`). No discovery file is written.
+`cq specs sync serve` (`quenching/common/loopback.py`'s `bind_refusal`).
 
 ## Routes
 
@@ -254,8 +234,6 @@ The read payloads the page consumes are fixed field by field:
   worktrees, and an absent one means the root (else `400 sp-portal-chat-worktree`); one job at a
   time per project (`409 sp-portal-chat-busy`); an unknown job is `404 sp-portal-chat-unknown-job`.
   The page polls every 1.5 s; there is no streaming and no WebSocket.
-- Under `cq portal serve` only: `GET /api/projects`, `GET /api/events` (SSE), and every route above under
-  `/p/<project>/` (§Central server).
 - `POST /api/push` is the explicit publish gesture (decision D1 A, 30/10/2026): it delegates to
   `cmd_push` with `drop: None`, so it sends every pending local write in one push of the store
   branch, exactly like `cq specs push`, and never exposes `--drop`. It answers `{ok, sent, message}`
@@ -329,8 +307,7 @@ portal loaded. Both servers behave the same (`specs/portal_runtime.py`), and nei
 - **The change is seen by metadata.** `changed` compares the date and size of the loaded files, never
   their content, at most once a second, and stops looking after the first difference. A deploy that
   changes no code gives no notice.
-- **Every API answer says so**, in the header `X-Quenching-Restart` with the command to run, and the
-  central stream sends `event: restart` with `{command}` once. Status and body stay as they were, and
+- **Every API answer says so**, in the header `X-Quenching-Restart` with the command to run. Status and body stay as they were, and
   without a deploy there is no header. The page shows a banner and redraws nothing.
 - **What reads the surface from disk is refused** with `409 sp-portal-restart`, carrying `restart`:
   `/api/modules`, `/api/deploy-plan` and `/api/deploy`. The deploy is checked again after its tree is
@@ -342,19 +319,6 @@ No route drops the connection on an exception: `respond`, which both servers use
 `500 sp-portal-failed` with its name, or `409 sp-portal-restart` when the code moved or an import
 failed, and prints the traceback to stderr. A `Content-Length` that is not a size is
 `400 sp-portal-bad-length`.
-
-## The version block
-
-Decision D14 of epic 732: the app's `cq` serves a project only when the major part of the
-project's `.agents/quenching/VERSION` equals its own (`quenching/portal/compat.py`). Under
-`cq portal serve`, `Central.handle` refuses every `POST` to `/p/<name>/api/<route>` of a project
-whose major differs, older or newer, with `409 portal-project-incompatible`, carrying
-`installedVersion`, `version` and an `offer`: update the project through `POST /api/deploy` when it
-is older, update the app when it is newer. Reads stay open. Two routes pass, by name
-(`serve.OPEN_ROUTES`): `deploy`, because the confirmed deploy is what updates the version, and
-`chat`, which writes nothing. A new write route is covered without code of its own. A project with
-no readable `X.Y.Z` there (never deployed) has nothing to compare: `compatible` is `null` and
-nothing is refused. `cq specs serve`, which has no app, does not apply the block.
 
 ## The settings route
 
@@ -422,7 +386,7 @@ connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; f
 The interface of the portal (epic 732, member M5) is served by the same server under `/ui/`
 (`assets/portal/ui/`: `index.html`, `ui.css`, `icons.js`, `vlist.js`, `markdown.js`, `ui.js`, `deploy.js`, `deploy.css`, `write.js`, `detail.js`, `sessions.js`, `write.css`, `guide.js`, `guide.css`, `settings.js`, `settings.css`, `switcher.js`, `switcher.css`). It is the only interface: `/`, `/index.html`, `/ui` and `/ui/` all
 answer with `ui/index.html` (the page itself needs the cookie; the nonce redirect keeps `?p=<project>`), and the old page (`app.js`, `app.css`, `index.html` and the settings, modules and docs tabs of the portal root) was retired in epic 732, member M12. Its security and token-parity tests live in `test_portal_ui_next.py`. It needs no server code: `_static` serves any file under the
-assets root, the central server forwards what is neither `/api/` nor `/p/` to the same door, and the
+assets root, and the
 data routes keep their token, so a page opened without the cookie reads a 401 and says so.
 
 - **`ui.js` stays read-only.** It calls only GET routes (`projects`, `specs`, `specs/<id>`, `human`, `epics`,
@@ -508,7 +472,8 @@ data routes keep their token, so a page opened without the cookie reads a 401 an
   exist in the DOM. The ranking, every board column, the three human queues and the Gantt rows use
   fixed row heights through it; the Gantt draws, from the server's `schedule`, only the rows in the
   viewport.
-- **Live.** It subscribes to the central `GET /api/events` (the root one, not a project's prefix); a
+- **Live.** It subscribes to `GET /api/events`, which only the central server (removed by spec 2691)
+  answered; under `cq specs serve` the stream errors and the page lives on the 30 s reread below. A
   `change` of the open project rereads the lists, `hello` marks the
   connection live, an error marks it offline and falls back to a 30 s reread. The next `hello`
   stops that timer and rereads once, for what changed while the stream was down. Any other `hello`

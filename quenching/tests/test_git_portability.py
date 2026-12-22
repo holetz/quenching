@@ -213,7 +213,6 @@ class SlotsOnAnOldGit(Portability):
 
     def test_the_shared_readers_find_the_primary_from_a_subfolder_and_from_a_worktree(self):
         from quenching.common import access, links, workarea
-        from quenching.portal import registry
 
         self.fake(GIT_2_30)
         sub = os.path.join(self.main, "a", "b")
@@ -224,7 +223,6 @@ class SlotsOnAnOldGit(Portability):
             with self.subTest(cwd=cwd):
                 self.assertEqual(access.primary(cwd), (self.main, None))
                 self.assertEqual(workarea.primary_checkout(cwd), self.main)
-                self.assertEqual(registry.repo_root(cwd), self.main)
                 self.assertEqual(links._store_names(cwd, ".tmp")[0], self.main + ".tmp")
         self.assertEqual(GitBackend(path)._objects_dir(), os.path.join(self.main, ".git", "objects"))
 

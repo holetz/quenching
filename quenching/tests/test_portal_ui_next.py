@@ -787,17 +787,6 @@ class IncompatibleProject(unittest.TestCase):
         self.assertIn("pasta ausente", js)
         self.assertIn("var(--bad-tint)", read("switcher.css"))
 
-    def test_the_central_server_reports_the_flag_the_page_reads(self):
-        from quenching.portal import compat
-        with tempfile.TemporaryDirectory() as root:
-            self.assertIsNone(compat.check(root)["compatible"])  # never deployed: not marked
-            version = pathlib.Path(root, compat.VERSION_FILE)
-            version.parent.mkdir(parents=True)
-            version.write_text("7.0.0\n", encoding="utf-8")
-            state = compat.check(root)
-        self.assertIs(state["compatible"], False)
-        self.assertEqual(state["installedVersion"], "7.0.0")
-
 
 class ProjectSwitcher(unittest.TestCase):
     """Ctrl+K (M6): the picker lives in switcher.js; ui.js only changes the open project."""

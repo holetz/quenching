@@ -42,7 +42,6 @@ import hashlib
 import hmac
 import html
 import io
-import ipaddress
 import json
 import mimetypes
 import os
@@ -58,6 +57,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from quenching.common.config import CONFIG_FILES
 from quenching.common.dates import today
 from quenching.common.lent import borrow
+from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.common.output import OK
 from quenching.specs import chat as chat_mod
 from quenching.specs import portal_runtime
@@ -1128,22 +1128,6 @@ def respond(request, method: str, handle, command: str) -> None:
             request.wfile.write(payload)
     except ConnectionError:
         request.close_connection = True  # the page left before the answer: nobody is there to read it
-
-
-def is_loopback(host: str) -> bool:
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
-def bind_refusal(host: str, port: int, exc: Exception) -> dict:
-    """The refusal of a server whose bind failed: a busy or forbidden port, or one out of range."""
-    return {"code": "sp-serve-bind", "exit": 2, "host": host, "port": port,
-            "message": f"cannot listen on {host} port {port}: {getattr(exc, 'strerror', None) or exc}"
-                       "; stop what holds it, or pass another --port (0 picks a free one)"}
 
 
 def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bool = False,

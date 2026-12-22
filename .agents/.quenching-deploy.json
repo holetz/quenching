@@ -80,6 +80,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/links.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/loopback.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/modules.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/opencode_guard.py": "source",
@@ -320,13 +322,13 @@
 
     ".agents/quenching/assets/bin/quenching/portal/__init__.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/portal/bench.py": "source",
+    ".agents/quenching/assets/bin/quenching/portal/panel.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/portal/compat.py": "source",
+    ".agents/quenching/assets/bin/quenching/portal/panels/__init__.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/portal/registry.py": "source",
+    ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/portal/serve.py": "source",
+    ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
 
     ".agents/quenching/assets/bin/quenching/proof/checks.py": "source",
 
@@ -556,6 +558,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/store.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/store_loan.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/sync.py": "source",
 
     ".agents/quenching/assets/bin/quenching/toolchain/checks.py": "source",
@@ -687,6 +691,24 @@
     ".agents/quenching/assets/opencode-guard/src/shell.ts": "source",
 
     ".agents/quenching/assets/opensource/controls.json": "source",
+
+    ".agents/quenching/assets/portal/shell/index.html": "source",
+
+    ".agents/quenching/assets/portal/shell/js/kit.js": "source",
+
+    ".agents/quenching/assets/portal/shell/js/shell.js": "source",
+
+    ".agents/quenching/assets/portal/shell/portal.css": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
+
+    ".agents/quenching/assets/portal/shell/vendor/htm-preact-standalone.module.js": "source",
+
+    ".agents/quenching/assets/portal/shell/vendor/htm.LICENSE": "source",
+
+    ".agents/quenching/assets/portal/shell/vendor/manifest.json": "source",
+
+    ".agents/quenching/assets/portal/shell/vendor/preact.LICENSE": "source",
 
     ".agents/quenching/assets/portal/ui/deploy.css": "source",
 

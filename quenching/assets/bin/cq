@@ -130,7 +130,7 @@ PILLARS: dict[str, Pillar] = {
         "the configuration layers, read-only — the effective value of every key and its source"),
     "portal": Pillar(
         "quenching.portal", False,
-        "the project registry and the central portal over it — add, remove, list, serve"),
+        "the project portal over the current project's specs — serve"),
     "mcp": Pillar(
         "quenching.mcp.cli", True,
         "the quenching MCP server over stdio — the catalogued verbs as tools, the references as resources"),
@@ -141,9 +141,7 @@ PILLARS: dict[str, Pillar] = {
 # `cq` lends only what an enabled module carries, so the borrower never imports the lender.
 LOANS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "specs": (("specs.portal.sessions", "session", "quenching.session.portal"),),
-    "portal": (("portal.specs", "specs", "quenching.specs.portal"),
-               ("portal.worktrees", "session", "quenching.session.worktrees"),
-               ("specs.portal.sessions", "session", "quenching.session.portal")),
+    "portal": (("portal.store", "specs", "quenching.specs.store_loan"),),
 }
 
 

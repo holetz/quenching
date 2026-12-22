@@ -145,12 +145,6 @@ class OverTheServers(OrderCase):
         self.serve("specs", "serve")
         self.check()
 
-    def test_cq_portal_serve(self):
-        self.cq("portal", "add", self.repo)
-        self.prefix = "/p/repo"
-        self.serve("portal", "serve")
-        self.check()
-
 
 class UnderTheLock(OrderCase):
     def setUp(self):
