@@ -153,6 +153,9 @@ CATALOG: dict[str, Row] = {
     "specs_claim_list": Row("specs", ("claim", "list"), "read", open_world=True),
     **_rows("specs", "external", "claim acquire", "claim renew"),
     "specs_claim_release": Row("specs", ("claim", "release"), "external", True),
+    # The test-cost gate (spec 2697) runs the target's estimator, which may reach its cluster;
+    # it writes nothing, the record and the artifact are the release flow's.
+    **_rows("specs", "external", "test-cost"),
 }
 
 
