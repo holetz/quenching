@@ -432,7 +432,9 @@ tools every other client uses — no tool of its own, no file read, no derivatio
   actions it `may` and `mayNot` take, from `roles`), `teams`, the `demand` (the top of `rank`, each row with its tier, class, due, WSJF and
   reason), the `risks` — `dues` (the `forecast --dues` rows not on track), `expedite` (open
   expedite specs against `classesOfService.expedite.wipLimit`, `over` when above) and `aging` (the
-  WIP over or near the SLE) — the `activity` of the last seven days (counts by kind and by actor,
+  WIP over or near the SLE) and `window` (the open release window with its release, members, opener and
+  age in days, `status: unreadable` when git cannot answer, null when none is open or the repository
+  declares no integration branch) — the `activity` of the last seven days (counts by kind and by actor,
   the newest events), and the `tools` a chat may call. The `iterations` and `capacity` blocks left
   with spec 2613. Below the minimum history a block says `insufficient-history` and carries no number.
 - **Scope.** `--team` and `--area` are the effective team and area (`spec_scope`); they narrow the
@@ -586,7 +588,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
 | `flow`, `forecast`, `capacity` | the throughput window (`flowHistory`), the SLE, the aging WIP and the Monte Carlo percentiles (`percentiles`) against the due — never hours; `capacity`, the load of an iteration, deprecated and no longer emitted | spec 754 (built), spec 2613 (`capacity` deprecated) |
 | `epic` | `{id, title, level?, progress?, members?}` — `status --epic --contract`, `specs_read(verb="epic_progress", contract=…)` | the forecast (754) and the MCP management tools (757, built) |
-| `chatContext` | `{day, scope?, actor, teams, demand, risks {dues, expedite, aging}, activity, tools, budget {tokens, used, truncated, over?}}` — the chat's bounded snapshot (`iterations` and `capacity` deprecated, spec 2613) | spec 757 (built) |
+| `chatContext` | `{day, scope?, actor, teams, demand, risks {dues, expedite, aging, window}, activity, tools, budget {tokens, used, truncated, over?}}` — the chat's bounded snapshot (`iterations` and `capacity` deprecated, spec 2613) | spec 757 (built) |
 
 A person is resolved from the git identity against the directory (`resolve_actor`); a role is a guard against
 mistakes, not access control. The digital PO agent (759, built) reads only through this contract and
