@@ -108,10 +108,10 @@ leave; name `commit:<ref>`. Then fetch both long branches and read what the inte
 ```text
 git_write(verb="refresh", base=<base>)
 git_write(verb="refresh", base=<releaseBranch>)
-git_read(verb="inventory")   # specs[{spec, merges[{sha, pr}], promotedCommits, paths, probableDependencies}], reverted
+git_read(verb="inventory")   # specs[{spec, merges[{sha, pr}], promotedCommits, paths, probableDependencies}], reverted, blocked
 ```
 The targets are every `merges[].sha` of the row whose `spec` is `<id>`, newest first. No such row →
-stop: it is in `reverted`, already on the primary, or never entered. `promotedCommits` not empty →
+stop: it is in `reverted` or `blocked` (report the row's `remedy`), already on the primary, or never entered. `promotedCommits` not empty →
 stop too: part of it is on the primary, and a revert on the integration alone splits the two.
 
 **List the dependents.** Every other row whose `probableDependencies` names `<id>`, with the shared
@@ -128,7 +128,8 @@ reverted or adapted, and this flow never adds one on its own.
 git_write(verb="worktree_acquire", branch=<branch>, base=<base>, session=<session>)   # no spec=: its `branch` record is the delivery's
 ```
 In the returned `path`, for each target, newest first: `git revert -m 1 <merge> --no-edit`. A
-conflict stops as in step 5.
+conflict stops as in step 5; `nothing to commit` on a spec that came back means an earlier revert
+already undid that merge: go on to the next.
 
 **Record, then publish.** Record the decision before the PR, with
 `specs_write(verb="record", spec=<id>, name="integrationDecision", fields={"decision": "revert", "by": "human", "date": "<today>"})`,

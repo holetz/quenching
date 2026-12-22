@@ -73,9 +73,10 @@ caller's, and this flow never infers it. Read what the integration branch carrie
 git fetch <remote> <base> <releaseBranch>
 ```
 ```text
-git_read(verb="inventory")   # specs[{spec, merge, entered, ageDays, commits, paths, probableDependencies}], unowned, reverted
+git_read(verb="inventory")   # specs[{spec, merge, entered, ageDays, commits, paths, probableDependencies}], unowned, reverted, blocked
 ```
-An id the inventory does not list → stop and name it. A chosen spec whose `probableDependencies`
+An id the inventory does not list in `specs` → stop and name it, with the `remedy` of its `blocked` or
+`reverted` row. A chosen spec whose `probableDependencies`
 names a spec left out, or whose `dependsOn` (`specs_read(verb="status", spec=<id>)`) names one still
 listed, goes on the sheet as a warning; never add it yourself. `unowned` commits are listed and
 never promoted. Compose the branch name with `gitConventions.branchName` (`git_read(verb="conventions")`), else `promote/<YYYY-MM-DD>`, then build it in a clean checkout:

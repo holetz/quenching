@@ -10,8 +10,13 @@ parent on the integration's own line, go to `unowned` — never dropped, never a
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha (the trailer first: a resolved conflict or a regeneration changes the patch), else when
-`git cherry` finds an equivalent patch. A spec whose merge a commit of the range reverts
-(`This reverts commit <merge sha>`) leaves the list for `reverted`.
+`git cherry` finds an equivalent patch.
+
+A spec's pending commits, copied in order, give its net effect on the integration branch (spec 2729):
+a `This reverts commit <sha>` belongs to the spec whose commit or merge it undoes, wherever it
+entered. A spec with no live commit of its own goes to `reverted`. A revert that carries more than one
+spec's effect, or came from outside the spec and is not an exact inverse, cannot be copied for it
+alone: the specs it touches go to `blocked`, each with a remedy.
 
 The store is never read: `dependsOn` and the recorded decisions are joined by whoever consumes the
 payload. Nothing is fetched: the caller fetches `<remote>` first.
@@ -29,7 +34,7 @@ from quenching.common.output import OK, REFUSAL, emit, emit_err
 from quenching.common.workref import branch_spec, is_own_subject
 
 TRAILER_RE = re.compile(r"\(cherry picked from commit ([0-9a-f]{40})\)")
-_REVERTS_RE = re.compile(r"This reverts commit ([0-9a-f]{40})")
+_REVERTS_RE = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.M)   # `revert.reference` abbreviates
 _PR_FROM_RE = re.compile(r"^Merge pull request #?(\d+) from (\S+?)(?: into \S+)?\s*$")
 _MERGE_BRANCH_RE = re.compile(r"^Merge (?:remote-tracking )?branch '([^']+)'")
 _AZURE_PR_RE = re.compile(r"^Merged PR (\d+):")
@@ -38,6 +43,12 @@ _SQUASH_REMEDY = ("merge the spec's PR into the integration branch with a merge 
                   "a commit of one parent is never promoted")
 _UNKNOWN_REMEDY = ("name the spec in the merged branch (`plan/<id>-…`), in `Related work items: "
                    "#<id>` or in the commits' subjects")
+_RETURN_REMEDY = "to bring it back, revert the revert commit on the integration branch"
+_STILL_THERE = "; the primary still carries {}: remove them there by a PR of its own"
+_CHANGED_REMEDY = ("this revert is not the exact inverse of what it undoes; land any content of its "
+                   "own through a spec's branch")
+_BLOCKED_REMEDY = ("copy the net change of {} by hand onto a branch cut from the primary, with one "
+                   "`(cherry picked from commit <sha>)` line per sha in `commits`")
 
 
 class InventoryRefusal(Exception):
@@ -93,21 +104,25 @@ def _pr_number(subject: str) -> int | None:
     return int(found[1]) if found else None
 
 
-def _commits(repo: str, *revs: str) -> list[dict]:
-    """The non-merge commits of `revs`, oldest first, each with its paths and body."""
-    out = _git(repo, "log", "--reverse", "--no-merges", "--name-only",
-               "--format=%x1e%H%x1f%s%x1f%b%x1d", *revs, "--")
-    rows = []
+def _commits(repo: str, *revs: str) -> tuple[list[dict], list[str]]:
+    """`(non-merge commits, merge shas)` of `revs`, a parent before its child; each commit with its
+    paths and body."""
+    out = _git(repo, "log", "--reverse", "--topo-order", "--name-only",
+               "--format=%x1e%H%x1f%P%x1f%s%x1f%b%x1d", *revs, "--")
+    rows, merges = [], []
     for record in out.split("\x1e"):
         if not record.strip():
             continue
         head, _, names = record.partition("\x1d")
         fields = head.split("\x1f")
-        if len(fields) < 3 or not fields[0]:
+        if len(fields) < 4 or not fields[0]:
             continue
-        rows.append({"sha": fields[0], "subject": fields[1], "body": fields[2],
+        if len(fields[1].split()) > 1:
+            merges.append(fields[0])
+            continue
+        rows.append({"sha": fields[0], "subject": fields[2], "body": fields[3],
                      "paths": [n for n in names.splitlines() if n.strip()]})
-    return rows
+    return rows, merges
 
 
 def promoted_shas(repo: str, release: str, integration: str) -> tuple[set[str], set[str]]:
@@ -120,6 +135,61 @@ def promoted_shas(repo: str, release: str, integration: str) -> tuple[set[str], 
         if sign == "-" and sha.strip():
             patch.add(sha.strip())
     return trailers, patch
+
+
+def _exact_inverse(repo: str, revert: str, targets: list[str]) -> bool:
+    """Whether `revert` is what `git revert` makes of its one target, with nothing added: the same
+    three-way merge gives the same tree. What git cannot redo cleanly is not proven, so False."""
+    if len(targets) != 1:
+        return False
+    code, out, _err = _git_run(repo, "merge-tree", "--write-tree", f"--merge-base={targets[0]}",
+                               f"{revert}^1", f"{targets[0]}^1")
+    return code == 0 and out.strip() == _git(repo, "rev-parse", f"{revert}^{{tree}}").strip()
+
+
+def _attribute(repo: str, entries: list[dict]) -> set[str]:
+    """Give each commit its `targets` (the shas of the range it reverts), what it `undoes` and the
+    `specs` whose effect it carries, None standing for no spec; returns the shas no longer in effect."""
+    carried: dict[str, set] = {}
+    brought: dict[str, list[str]] = {}
+    for entry in entries:
+        own = entry["spec"]
+        for c in entry["commits"]:
+            c["targets"] = [sha for name in _REVERTS_RE.findall(c["body"])
+                            for sha in carried if sha.startswith(name)]
+            c["undoes"] = {s for t in c["targets"] for s in (t, *brought.get(t, ()))}
+            reached = {spec for t in c["targets"] for spec in carried[t]}
+            if not reached - {None, own}:
+                reached = {own}
+            elif not _exact_inverse(repo, c["sha"], c["targets"]):
+                reached.add(own)
+            c["specs"] = carried[c["sha"]] = reached
+        for merge in entry["inner"]:
+            carried[merge] = {own, None}   # what it brought cannot be told apart from here
+        if entry["merge"]:
+            brought[entry["merge"]] = [c["sha"] for c in entry["commits"]]
+            carried[entry["merge"]] = {s for c in entry["commits"] for s in c["specs"]} or {own}
+    dead: set[str] = set()
+    for entry in reversed(entries):
+        for c in reversed(entry["commits"]):
+            if c["sha"] not in dead:
+                dead |= c["undoes"]
+    return dead
+
+
+def _split(commits: list[dict], by_trailer: set[str],
+           by_patch: set[str]) -> tuple[list[dict], list[dict]]:
+    """`(on the primary, pending)` of one spec. From its first revert on, a patch proves nothing (a
+    returned commit has the patch of the original) and the first commit missing makes every later
+    one pending: copying a revert again without what followed it would undo that."""
+    first = next((i for i, c in enumerate(commits) if c["targets"]), len(commits))
+    there = [c["sha"] in by_trailer or (i < first and c["sha"] in by_patch)
+             for i, c in enumerate(commits)]
+    if first < len(commits) and False in there:
+        missing = there.index(False)
+        there[missing:] = [False] * (len(there) - missing)
+    return ([c for c, on in zip(commits, there) if on],
+            [c for c, on in zip(commits, there) if not on])
 
 
 def _age_days(iso: str, now: datetime) -> int | None:
@@ -137,7 +207,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     payload = {"promotion": promotion, "flow": flow["flow"], "remote": remote,
                "integrationBranch": flow["base"] if flow["flow"] == "integration" else None,
                "releaseBranch": flow["releaseBranch"], "range": None,
-               "specs": [], "unowned": [], "reverted": []}
+               "specs": [], "unowned": [], "reverted": [], "blocked": []}
     if flow["flow"] != "integration":
         return payload
     release, integration = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
@@ -151,76 +221,77 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     out = _git(repo, "log", "--first-parent", "--reverse", "--format=%x1e%H%x1f%P%x1f%cI%x1f%s%x1f%b",
                f"{release}..{integration}")
     entries: list[dict] = []
-    reverts: dict[str, str] = {}
     for record in out.split("\x1e"):
         fields = record.strip("\n").split("\x1f")
         if len(fields) < 5 or not fields[0]:
             continue
         sha, parents, date, subject, body = fields[0], fields[1].split(), fields[2], fields[3], fields[4]
-        if len(parents) < 2:
-            commits = _commits(repo, "--no-walk", sha)
-            entries.append({"merge": None, "date": date, "subject": subject, "commits": commits,
-                            "body": body})
-        else:
-            commits = _commits(repo, parents[1], f"^{parents[0]}", f"^{release}")
-            entries.append({"merge": sha, "date": date, "subject": subject, "commits": commits,
-                            "body": body})
-        for commit in commits:
-            found = _REVERTS_RE.search(commit["body"])
-            if found:
-                reverts[found[1]] = commit["sha"]
-    reverting = set(reverts.values())
+        merge = sha if len(parents) > 1 else None
+        commits, inner = _commits(repo, *((parents[1], f"^{parents[0]}", f"^{release}") if merge
+                                          else ("--no-walk", sha)))
+        spec, how = identify(subject, body, commits) if merge else (None, None)
+        entries.append({"merge": merge, "date": date, "subject": subject, "commits": commits,
+                        "inner": inner, "spec": spec, "how": how})
+    dead = _attribute(repo, entries)
     specs: dict[str, dict] = {}
+    carries: dict[str, list[dict]] = {}
     for entry in entries:
-        pending = [c for c in entry["commits"]
-                   if c["sha"] not in by_trailer and c["sha"] not in by_patch]
-        if entry["merge"] is None:
-            for c in pending:
-                if c["sha"] in reverting:
-                    continue
-                payload["unowned"].append({"sha": c["sha"], "subject": c["subject"], "merge": None,
-                                           "reason": "single-parent", "remedy": _SQUASH_REMEDY})
-            continue
-        spec, how = identify(entry["subject"], entry["body"], entry["commits"])
-        if spec is None:
-            for c in pending:
-                if c["sha"] in reverting:
-                    continue
-                payload["unowned"].append({"sha": c["sha"], "subject": c["subject"],
-                                           "merge": entry["merge"], "reason": "unidentified",
-                                           "remedy": _UNKNOWN_REMEDY})
-            continue
-        row = specs.get(spec)
-        if row is None:
-            row = specs[spec] = {"spec": spec, "identifiedBy": how, "merge": entry["merge"],
-                                 "merges": [], "entered": entry["date"],
-                                 "ageDays": _age_days(entry["date"], now), "commits": [],
-                                 "promotedCommits": [], "paths": [],
-                                 "probableDependencies": []}
-        row["merge"] = entry["merge"]
-        row["merges"].append({"sha": entry["merge"], "pr": _pr_number(entry["subject"]),
-                              "subject": entry["subject"], "date": entry["date"]})
-        waiting = {c["sha"] for c in pending}
+        spec = entry["spec"]
+        if spec and spec not in specs:
+            carries[spec] = []
+            specs[spec] = {"spec": spec, "identifiedBy": entry["how"], "merge": entry["merge"],
+                           "merges": [], "entered": entry["date"],
+                           "ageDays": _age_days(entry["date"], now), "commits": [],
+                           "promotedCommits": [], "paths": [], "probableDependencies": []}
+        if spec:
+            specs[spec]["merge"] = entry["merge"]
+            specs[spec]["merges"].append({"sha": entry["merge"], "pr": _pr_number(entry["subject"]),
+                                          "subject": entry["subject"], "date": entry["date"]})
         for c in entry["commits"]:
-            if c["sha"] in waiting:
-                row["commits"].append({"sha": c["sha"], "subject": c["subject"]})
-                row["paths"] += [p for p in c["paths"] if p not in row["paths"]]
-            else:
-                row["promotedCommits"].append(c["sha"])
-    listed = []
-    for row in specs.values():
-        reverted_by = [reverts[m["sha"]] for m in row["merges"] if m["sha"] in reverts]
-        if reverted_by:
-            payload["reverted"].append({"spec": row["spec"], "merge": row["merge"],
-                                        "revertedBy": reverted_by})
+            for owner in c["specs"] - {None}:
+                carries[owner].append(c)
+            if c["specs"] == {None} and c["sha"] not in by_trailer | by_patch:
+                payload["unowned"].append({
+                    "sha": c["sha"], "subject": c["subject"], "merge": entry["merge"],
+                    "reason": "unidentified" if entry["merge"] else "single-parent",
+                    "remedy": _UNKNOWN_REMEDY if entry["merge"] else _SQUASH_REMEDY})
+    listed, waiting, changed = [], [], {}
+    for spec, row in specs.items():
+        there, pending = _split(carries[spec], by_trailer, by_patch)
+        if not pending:
             continue
-        if not row["commits"]:
+        row["promotedCommits"] = [c["sha"] for c in there]
+        own = {c["sha"] for c in carries[spec] if not c["targets"]}
+        if own and own <= dead:
+            by = [c for c in carries[spec] if c["sha"] not in dead and c["undoes"] & own]
+            payload["reverted"].append({
+                "spec": spec, "merge": row["merge"], "revertedBy": [c["sha"] for c in by],
+                "promotedCommits": row["promotedCommits"],
+                "remedy": _RETURN_REMEDY + (_STILL_THERE.format(", ".join(row["promotedCommits"]))
+                                            if there else "")})
+            changed.update({c["sha"]: c for c in by
+                            if not _exact_inverse(repo, c["sha"], c["targets"])})
             continue
-        row["paths"].sort()
-        listed.append(row)
-    for i, row in enumerate(listed):
+        row["commits"] = [{"sha": c["sha"], "subject": c["subject"],
+                           **({"reverts": c["targets"]} if c["targets"] else {})} for c in pending]
+        row["paths"] = sorted({p for c in pending for p in c["paths"]})
+        waiting.append(row)
+        mixed = [c for c in pending if len(c["specs"]) > 1]
+        if not mixed:
+            listed.append(row)
+            continue
+        together = sorted({s for c in mixed for s in c["specs"] if s})
+        payload["blocked"].append({
+            "spec": spec, "reason": "mixed-revert", "reverts": [c["sha"] for c in mixed],
+            "commits": row["commits"],
+            "remedy": _BLOCKED_REMEDY.format("spec " + " and spec ".join(together))})
+    held = {sha for row in payload["blocked"] for sha in row["reverts"]}
+    payload["unowned"] += [{"sha": sha, "subject": c["subject"], "merge": None,
+                            "reason": "revert-with-changes", "remedy": _CHANGED_REMEDY}
+                           for sha, c in changed.items() if sha not in held | by_trailer]
+    for i, row in enumerate(waiting):
         mine = set(row["paths"])
-        for earlier in listed[:i]:
+        for earlier in waiting[:i]:
             shared = sorted(mine & set(earlier["paths"]))
             if shared:
                 row["probableDependencies"].append({"spec": earlier["spec"], "paths": shared})
@@ -236,9 +307,12 @@ def _human(payload: dict) -> str:
                      f"commits {len(row['commits'])}  depends-on? {deps}")
     for row in payload["reverted"]:
         lines.append(f"reverted: spec {row['spec']} (merge {row['merge'][:7]})")
+    for row in payload["blocked"]:
+        lines.append(f"blocked: spec {row['spec']} ({row['reason']} "
+                     f"{', '.join(s[:7] for s in row['reverts'])}): {row['remedy']}")
     for row in payload["unowned"]:
         lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})")
-    if not payload["specs"] and not payload["unowned"]:
+    if not payload["specs"] and not payload["unowned"] and not payload["blocked"]:
         lines.append("nothing on the integration branch is missing from the primary")
     return "\n".join(lines)
 

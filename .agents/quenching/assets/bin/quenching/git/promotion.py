@@ -337,9 +337,11 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     wanted = [str(s).strip().lstrip("#") for s in specs if str(s).strip()]
     unknown = [s for s in wanted if s not in listed]
     if unknown or not wanted:
+        held = [f"spec {row['spec']} is {state}: {row['remedy']}" for state in ("blocked", "reverted")
+                for row in inventory[state] if row["spec"] in unknown]
         raise _stop("git-promotion-unknown-spec",
                     "every --specs id must be listed by `cq git inventory`",
-                    unknown=unknown, listed=list(listed))
+                    unknown=unknown, listed=list(listed), **({"remedy": "; ".join(held)} if held else {}))
     if not exists:
         _unmark(repo, name)
         proc = _run(repo, "switch", "--no-track", "-c", name, base)
