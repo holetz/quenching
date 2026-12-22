@@ -14,5 +14,5 @@ def refused(status: int, body: dict[str, Any]) -> Refused:
 
 
 def all_panels() -> list[Panel]:
-    from quenching.portal.panels import configuracao, sobre
-    return [configuracao.PANEL, sobre.PANEL]
+    from quenching.portal.panels import configuracao, deploy, sobre
+    return [configuracao.PANEL, deploy.PANEL, sobre.PANEL]
