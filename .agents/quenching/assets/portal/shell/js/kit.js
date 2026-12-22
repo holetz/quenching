@@ -13,11 +13,12 @@ const SYMBOL = { ok: "✓", unknown: "?", running: "↻", attention: "!", critic
 const WORD = { ok: "ok", unknown: "desconhecido", running: "rodando", attention: "atenção", critical: "crítico" };
 
 export class ApiError extends Error {
-  constructor(message, status, offline = false, code = "") {
+  constructor(message, status, offline = false, code = "", body = null) {
     super(message);
     this.status = status;
     this.offline = offline;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -48,7 +49,7 @@ export async function api(path, { method = "GET", body } = {}) {
   if (!reply.ok) {
     const message = reply.status === 401 ? "A sessão terminou: abra o portal de novo pelo link que `cq portal serve` imprimiu."
       : (data && (data.message || data.error)) || `O servidor respondeu ${reply.status}.`;
-    throw new ApiError(message, reply.status, false, (data && data.code) || "");
+    throw new ApiError(message, reply.status, false, (data && data.code) || "", data);
   }
   const etag = reply.headers.get("etag");
   if (method === "GET" && etag) validated.set(path, { etag, data });
