@@ -15,6 +15,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- O portal ganha a tela Marcos (situação, previsão, "pronto quando", compartilhadas e o que falta, com o motivo de cada story), o Gantt por marco, épico, time e carga, o board agrupável por etapa, feature, marco ou time, os marcos e o prazo que vale na spec, o épico aberto por feature e os selos de nível e tipo; "Novo marco", "Mudar data", "Ligar spec" e "Ligar a um épico" chamam os verbos do store (2760).
 - Tipo da spec: `cq specs type <id>` lê e altera o tipo depois de criada, `list` e `rank` filtram por `--type`, o board do portal mostra e filtra o tipo, uma entrada de `workItemTypes` pode declarar `name` e `classOfService` (a classe padrão da spec daquele tipo), `new` sem `--type` grava o `default` do catálogo e `epic` deixa de ser aceito em spec nova (2757).
 - O portal segue a referência visual do dono: moldura grafite nos dois temas, menu com ícones e grupos que recolhem, busca de telas e specs, avisos, board por etapa com contagens que filtram, Portfólio em tabela, spec com trilha de etapas e abas, e Gantt por épico. Logo, nome e cor de destaque vêm de `shared.portal.brand`, e o `cq doctor` diz por que um valor foi recusado (2744).
 - O portal não espera a rede: a consulta de PR dos membros de épico e a busca do store e das reservas vão para segundo plano, leituras repetidas saem da memória, mover um cartão grava só as specs que precisam de nível e a criação pede o assunto quando o store os declara (2753).

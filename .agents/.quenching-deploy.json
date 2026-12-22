@@ -348,6 +348,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/inicio.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/marcos.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/portfolio.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/reading.py": "source",
@@ -732,7 +734,11 @@
 
     ".agents/quenching/assets/portal/shell/screens/portfolio.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/portfolio/common.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/portfolio/gantt.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/portfolio/marcos.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
 

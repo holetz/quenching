@@ -1,13 +1,14 @@
-// A tela "Portfólio": os números do store, os épicos numa tabela em ordem de prioridade (saúde, avanço, meta e próximo
+// A tela "Marcos" e o Gantt têm os seus módulos; aqui fica a tela "Portfólio": os números do store, os épicos numa tabela em ordem de prioridade (saúde, avanço, meta e próximo
 // passo), cuja linha abre as ondas, e o que está fora de épico; e o Gantt do cronograma do store. Vistas: "portfolio"
 // (padrão) e "gantt". As duas só leem. Datas vêm do cronograma, nunca inventadas. O Gantt fica em
 // /static/screens/portfolio/ (a tela é servida em /screens/portfolio.js, então os imports são absolutos).
 import {
-  html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, SegBar, Segmented, SearchField, Select, StepPill, plural, shortDate, waveName,
+  html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, LevelTag, SegBar, Segmented, SearchField,
+  Select, StepPill, plural, shortDate, dayMonth, waveName,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
-
-const BASE = "/api/panels/portfolio";
+import { MarcosView } from "/static/screens/portfolio/marcos.js";
+import { BASE, write, FormDialog } from "/static/screens/portfolio/common.js";
 const taskHref = (view) => "#/tarefas/" + encodeURIComponent(view);
 const HEALTH = { "on-time": ["No prazo", "ok"], risk: ["Em risco", "attention"], late: ["Atrasado", "critical"], undated: ["Sem meta", "neutral"] };
 const FIRST = 10;
@@ -23,12 +24,15 @@ function Waves({ row, span }) {
       <ul>${row.at_risk.map((m) => html`<li data-risk=${m.label}>${m.title}: ${m.reason}</li>`)}</ul></details>` : null}</td></tr>`;
 }
 
+const sizeText = (row) => [row.size.features ? plural(row.size.features, "feature", "features") : "",
+  plural(row.size.stories, "story", "stories"), ...row.types.filter((t) => ["hotfix", "defect", "bug"].includes(t.id)).map((t) => `${t.count} ${t.name.toLowerCase()}`)].filter(Boolean).join(" · ");
+
 function EpicRow({ row, open, onToggle, team, person }) {
   const [word, tone] = HEALTH[row.health];
   const span = 7 + (team ? 1 : 0) + (person ? 1 : 0);
   const all = total(row);
   const name = html`<span class="pf-name"><a href=${taskHref("epic:" + row.id)}>${row.title}</a>
-    <span class="pf-size">${row.tags.map((t) => html`<${Tag}>${t}<//>`)}<span>#${row.id}${row.error ? "" : ` · ${plural(row.waves.length, "onda", "ondas")} · ${plural(all, "spec", "specs")}`}</span></span></span>`;
+    <span class="pf-size">${row.tags.map((t) => html`<${Tag}>${t}<//>`)}<span>#${row.id}${row.error ? "" : ` · ${sizeText(row)}`}</span></span></span>`;
   if (row.error) {
     return html`<tr class="pf-row" data-epic=${row.id}><td></td><td class="num">${String(row.position).padStart(2, "0")}</td><td>${name}</td>
       <td colspan=${span - 3}><${Pill} tone="attention" class="pill tone-attention wrap">Sem leitura: ${row.error}<//></td></tr>`;
@@ -40,69 +44,90 @@ function EpicRow({ row, open, onToggle, team, person }) {
       ${team ? html`<td><strong>${row.team || "—"}</strong></td>` : null}
       ${person ? html`<td>${row.person || "—"}</td>` : null}
       <td><span class="pf-progress"><${SegBar} parts=${segments(row)} /><span data-test="epic-progress">${row.segments.done} de ${all} concluídas${row.segments.blocked ? ` · ${plural(row.segments.blocked, "bloqueada", "bloqueadas")}` : ""}</span></span></td>
-      <td data-test="epic-dates">${row.due ? html`<strong class="num">${shortDate(row.due)}</strong><span class="sub">${row.due_is === "epic" ? "prazo do épico" : "primeira spec com data"}</span>` : html`<span class="muted">Sem meta</span>`}</td>
+      <td data-test="epic-dates">${row.next_milestone ? html`<strong>${row.next_milestone.name}</strong><span class="sub num">${[dayMonth(row.next_milestone.due), row.next_milestone.more ? `e mais ${row.next_milestone.more}` : ""].filter(Boolean).join(" · ")}</span>`
+        : row.due ? html`<span class="muted">Sem marco</span><span class="sub num">previsto ${shortDate(row.due)}</span>` : html`<span class="muted">Sem marco</span>`}</td>
       <td><${Pill} tone=${tone} data-health=${row.health}>${word}<//></td>
       <td>${row.next.spec ? html`<a class="next" href=${taskHref("spec:" + row.next.spec)}>${row.next.text}</a>` : row.next.text || "—"}</td>
     </tr>${open ? html`<${Waves} row=${row} span=${span} />` : null}`;
 }
 
-function Epics({ rows }) {
+function Epics({ rows, milestones }) {
   const [text, setText] = useState("");
   const [health, setHealth] = useState("");
   const [team, setTeam] = useState("");
+  const [kind, setKind] = useState("");
+  const [group, setGroup] = useState("none");
   const [hideDone, setHideDone] = useState(true);
   const [open, setOpen] = useState([]);
   const q = text.trim().toLowerCase();
-  const base = rows.filter((r) => (!hideDone || !isDone(r)) && (!team || r.team === team));
+  const base = rows.filter((r) => (!hideDone || !isDone(r)) && (!team || r.team === team) && (!kind || (r.types || []).some((t) => t.id === kind)));
   const shown = base.filter((r) => (!health || r.health === health) && (!q || r.title.toLowerCase().includes(q) || `#${r.id}`.includes(q)));
   const teams = [...new Set(rows.map((r) => r.team).filter(Boolean))].sort();
+  const types = [...new Map(rows.flatMap((r) => (r.types || []).map((t) => [t.id, t.name])))];
   const people = rows.some((r) => r.person);
   const chips = [["", "Todos", base.length], ...Object.entries(HEALTH).map(([id, [word]]) => [id, word, base.filter((r) => r.health === id).length])];
+  const modes = [["none", "Prioridade"], ...(teams.length ? [["team", "Time"]] : []), ...(milestones.length ? [["milestone", "Marco"]] : [])];
+  const sections = group === "team" ? [...teams, ""].map((t) => ({ key: t || "-", title: t || "Sem time", list: shown.filter((r) => (r.team || "") === t) }))
+    : group === "milestone" ? [...milestones.map((m) => ({ key: m.id, title: m.name, note: dayMonth(m.due), list: shown.filter((r) => (r.milestones || []).includes(m.id)) })),
+      { key: "-", title: "Sem marco", list: shown.filter((r) => !(r.milestones || []).length) }]
+    : [{ key: "all", title: "", list: shown }];
+  const line = (r) => html`<${EpicRow} key=${r.id} row=${r} open=${open.includes(r.id)} team=${teams.length > 0} person=${people}
+    onToggle=${() => setOpen(open.includes(r.id) ? open.filter((x) => x !== r.id) : [...open, r.id])} />`;
   return html`<section class="card card-flush" aria-label="Épicos" data-test="epics">
     <div class="toolbar table-bar">
       <${SearchField} label="Filtrar épicos por nome" value=${text} onInput=${setText} test="pf-text" />
+      ${modes.length > 1 ? html`<span class="field">Agrupar <${Segmented} label="Agrupar" options=${modes} value=${group} onPick=${setGroup} test="pf-group" /></span>` : null}
       <${Segmented} label="Saúde" options=${chips} value=${health} onPick=${setHealth} test="pf-health" />
       ${teams.length ? html`<${Select} label="Time" value=${team} all="Todos" options=${teams.map((t) => [t, t])} onPick=${setTeam} />` : null}
+      ${types.length ? html`<${Select} label="Tipo" value=${kind} all="Todos" options=${types} onPick=${setKind} />` : null}
       <label class="field"><input type="checkbox" checked=${hideDone} onChange=${(e) => setHideDone(e.target.checked)} /> Ocultar concluídos</label>
       <span class="note end" data-test="pf-shown">${shown.length} de ${plural(rows.length, "épico", "épicos")}</span></div>
     <div class="scroll-x"><table class="table pf-table"><thead><tr><th><span class="sr-only">Ondas</span></th><th>#</th><th>Épico</th>${teams.length ? html`<th>Time</th>` : null}${people ? html`<th>Responsável</th>` : null}
-        <th>Progresso</th><th>Próxima meta</th><th>Saúde</th><th>Próximo passo</th></tr></thead>
-      <tbody>${shown.map((r) => html`<${EpicRow} key=${r.id} row=${r} open=${open.includes(r.id)} team=${teams.length > 0} person=${people}
-        onToggle=${() => setOpen(open.includes(r.id) ? open.filter((x) => x !== r.id) : [...open, r.id])} />`)}
+        <th>Progresso</th><th>Próximo marco</th><th>Saúde</th><th>Próximo passo</th></tr></thead>
+      <tbody>${sections.filter((s) => s.list.length).map((s) => html`${s.title ? html`<tr class="pf-group" key=${"g" + s.key}><td colspan="9"><strong>${s.title}</strong> <span class="muted">${s.note || ""}</span></td></tr>` : null}${s.list.map(line)}`)}
         ${shown.length ? null : html`<tr><td colspan="9" class="muted">${rows.length ? "Nenhum épico com os filtros atuais." : "Nenhum épico aberto neste store."}</td></tr>`}</tbody></table></div>
     <div class="legend"><span><span class="swatch seg-done"></span>Specs concluídas</span><span><span class="swatch seg-build"></span>Execução e revisão</span>
       <span><span class="swatch seg-design"></span>Desenho e triagem</span><span><span class="swatch seg-blocked"></span>Bloqueada</span>
       <span class="end">A ordem é o ranking que a triagem e os agentes seguem.</span></div></section>`;
 }
 
-function Loose({ specs }) {
+function Loose({ specs, epics, writable, onDone }) {
   const [all, setAll] = useState(false);
+  const [linking, setLinking] = useState(null);
   if (!specs.length) return null;
   const shown = all ? specs : specs.slice(0, FIRST);
-  const team = specs.some((s) => s.team || s.person), due = specs.some((s) => s.due);
+  const team = specs.some((s) => s.team || s.person);
+  const features = specs.filter((s) => s.level === "feature").length;
+  const counts = [features ? plural(features, "feature", "features") : "", specs.length - features ? plural(specs.length - features, "story", "stories") : ""].filter(Boolean).join(" e ");
   return html`<section class="card card-flush" aria-label="Fora de épico" data-test="loose">
-    <header class="card-head start"><h2>Fora de épico</h2><span class="note">${plural(specs.length, "spec", "specs")} · trabalho pequeno não precisa de épico</span></header>
-    <div class="scroll-x"><table class="table"><thead><tr><th>Título</th><th>Etapa</th>${team ? html`<th>Time</th>` : null}${due ? html`<th>Meta</th>` : null}</tr></thead>
-      <tbody>${shown.map((s) => html`<tr data-loose=${s.id} key=${s.id}><td><a href=${taskHref("spec:" + s.id)}>${s.title}</a><span class="sub">${s.id} · ${s.tasks.total ? `${s.tasks.done} de ${s.tasks.total} tasks` : "sem tasks ainda"}</span></td>
+    <header class="card-head start"><h2>Fora de épico</h2><span class="note">${counts} · trabalho pequeno não precisa de épico nem de feature</span></header>
+    <div class="scroll-x"><table class="table"><thead><tr><th>Nível</th><th>Tipo</th><th>Título</th><th>Etapa</th>${team ? html`<th>Time</th>` : null}<th>Marco</th><th><span class="sr-only">Ações</span></th></tr></thead>
+      <tbody>${shown.map((s) => html`<tr data-loose=${s.id} key=${s.id}><td><${LevelTag} level=${s.level} /></td><td><${TypeTag} id=${s.type_id} name=${s.type} /></td>
+        <td><a href=${taskHref("spec:" + s.id)}>${s.title}</a><span class="sub">${s.stories !== null ? `${plural(s.stories, "story", "stories")}` : `${s.id} · ${s.tasks.total ? `${s.tasks.done} de ${s.tasks.total} tasks` : "sem tasks ainda"}`}</span></td>
         <td><${StepPill} step=${s.lane} /></td>${team ? html`<td><strong>${s.team || "—"}</strong><span class="sub">${s.person || ""}</span></td>` : null}
-        ${due ? html`<td class="num">${shortDate(s.due) || "Sem meta"}</td>` : null}</tr>`)}</tbody></table></div>
-    ${shown.length < specs.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>Mostrar as ${specs.length}</button>` : null}</section>`;
+        <td>${s.milestone ? html`${s.milestone.name}<span class="sub num">${dayMonth(s.milestone.due)}</span>` : html`<span class="muted">Sem marco</span>`}</td>
+        <td>${writable && epics.length ? html`<button type="button" class="btn btn-small" onClick=${() => setLinking(s)}>Ligar a um épico</button>` : null}</td></tr>`)}</tbody></table></div>
+    ${shown.length < specs.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>Mostrar as ${specs.length}</button>` : null}
+    ${linking ? html`<${FormDialog} title=${`Ligar a #${linking.id} a um épico`} action="Ligar" onClose=${() => setLinking(null)}
+      onSubmit=${async (v) => { await write("epic-link", { spec: linking.id, ...v }); onDone(); }}
+      fields=${[{ name: "epic", label: "Épico", options: epics.map((e) => [e.id, e.title]) }]} />` : null}</section>`;
 }
 
 function PortfolioView({ tick }) {
   const res = useResource(`${BASE}/portfolio`, tick);
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: "Portfólio" }]} title="Portfólio"
-      lead="Épicos em ordem de prioridade. O épico organiza uma frente de trabalho e recebe specs a qualquer momento. Quem não precisa de épico aparece em Fora de épico, no fim da página."
+      lead="Épicos em ordem de prioridade, por time ou marco. O épico organiza uma frente de trabalho e recebe features e stories a qualquer momento. Quem não precisa de épico aparece em Fora de épico, no fim da página."
       actions=${html`<a class="btn" href="#/portfolio/gantt">Ver no Gantt</a>`}>
     <${ResourceView} resource=${res}>${(d) => html`
       <div class="kpis" data-test="indicators">${d.indicators.map((i) => html`<${Kpi} key=${i.label} ...${i} />`)}</div>
       ${d.checking ? html`<p class="notice" role="status" data-test="checking">Consultando ${plural(d.checking, "PR", "PRs")} no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.</p>` : null}
-      <${Epics} rows=${d.rows} />
-      <${Loose} specs=${d.loose} />`}<//><//>`;
+      <${Epics} rows=${d.rows} milestones=${d.milestones} />
+      <${Loose} specs=${d.loose} epics=${d.epics} writable=${d.writable} onDone=${res.reload} />`}<//><//>`;
 }
 
 export default function PortfolioScreen({ view, tick }) {
-  const name = view === "gantt" ? "gantt" : "portfolio";
+  const name = view === "gantt" || view === "marcos" ? view : "portfolio";
   return html`<div class="page" data-test="portfolio" data-view=${name}>
-    ${name === "gantt" ? html`<${GanttView} base=${BASE} tick=${tick} />` : html`<${PortfolioView} tick=${tick} />`}</div>`;
+    ${name === "gantt" ? html`<${GanttView} tick=${tick} />` : name === "marcos" ? html`<${MarcosView} tick=${tick} />`
+      : html`<${PortfolioView} tick=${tick} />`}</div>`;
 }

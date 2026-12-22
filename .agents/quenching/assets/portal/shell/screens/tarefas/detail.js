@@ -1,8 +1,8 @@
 // As vistas de uma spec e de Decidir, e as peças que o board e o épico dividem com elas: os links das vistas, o diálogo
 // de confirmação, a linha de aviso e o auxiliar de escrita.
 import {
-  html, useState, useEffect, useRef, api, useResource, ResourceView, Page, Card, Pill, Tag, StepPill, ago, plural,
-  shortDate, daysSince,
+  html, useState, api, useResource, ResourceView, Page, Card, Pill, Tag, TypeTag, LevelTag, StepPill, Dialog, LEVEL_WORD, ago,
+  plural, shortDate, dayMonth, daysSince,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
 
@@ -13,7 +13,7 @@ export const read = (name, params = {}) => {
 };
 export const write = (name, body) => api(`${BASE}/${name}`, { method: "POST", body });
 export const viewHref = (view) => "#/tarefas" + (view ? "/" + encodeURIComponent(view) : "");
-export const LEVEL_WORD = { story: "Story", feature: "Feature", epic: "Épico" };
+export { Dialog, LEVEL_WORD };
 
 // Uma linha dizendo o que aconteceu: "ok" ou "error" (um conflito é um erro com a própria mensagem), sempre em palavras.
 export function Notice({ notice, onClose }) {
@@ -28,31 +28,6 @@ export function Notice({ notice, onClose }) {
 export function toNotice(error) {
   const conflict = error && error.status === 409;
   return { kind: "error", text: (error && error.message) || "A escrita falhou.", test: conflict ? "conflict" : "notice" };
-}
-
-// Um modal que pergunta antes de uma escrita; Escape ou Cancelar fecha sem escrever.
-export function Dialog({ title, children, onClose, test = "dialog" }) {
-  const box = useRef(null);
-  useEffect(() => {
-    const before = document.activeElement;
-    const first = box.current && box.current.querySelector("input, textarea, button.primary");
-    if (first) first.focus();
-    const keys = (event) => {
-      if (event.key === "Escape") { onClose(); return; }
-      if (event.key !== "Tab" || !box.current) return;
-      const stops = [...box.current.querySelectorAll("input, textarea, select, button")].filter((el) => !el.disabled);
-      const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
-      if (document.activeElement === edge) { event.preventDefault(); stops[event.shiftKey ? stops.length - 1 : 0].focus(); }
-    };
-    window.addEventListener("keydown", keys);
-    return () => {
-      window.removeEventListener("keydown", keys);
-      if (before && before.isConnected && typeof before.focus === "function") before.focus();
-    };
-  }, []);
-  return html`<div class="dialog-backdrop" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div class="dialog" role="dialog" aria-modal="true" aria-label=${title} data-test=${test} ref=${box}>
-      <h2>${title}</h2>${children}</div></div>`;
 }
 
 export function Confirm({ text, action, onConfirm, onClose }) {
@@ -141,7 +116,40 @@ function Findings({ spec, limit }) {
   return all.slice(0, limit || all.length).map(([kind, text]) => html`<div class="finding" data-test=${kind === "Decisão" ? "decision" : "discovery"}><strong>${kind}</strong> · ${inline(text)}</div>`);
 }
 
-function Overview({ spec, onDone, open }) {
+// Os marcos que a spec atende (por que, e a situação de cada um), de quem depende e quem espera por ela.
+function Marcos({ spec, onLink }) {
+  const free = spec.all_milestones.filter((m) => !spec.milestones.some((s) => s.id === m.id));
+  return html`<${Card} class="card" data-test="spec-marcos">
+    <header class="card-head"><h2>Marcos e dependências</h2>
+      ${spec.writable && spec.phase === "plans" && free.length ? html`<button type="button" class="btn btn-small" onClick=${onLink}>Ligar a um marco</button>` : null}</header>
+    ${spec.milestones.length ? html`<div class="spec-marcos">${spec.milestones.map((m) => html`<div class="spec-marco" key=${m.id}>
+      <span class="marco-head"><strong>${m.name}</strong><strong class="num">${dayMonth(m.due)}</strong></span>
+      <span class="muted">${m.why}</span>
+      ${m.situation ? html`<span class=${"tone-text tone-" + m.situation.tone}>${m.situation.word.toLowerCase()}${m.forecast && m.forecast.chance !== null ? ` · ${m.forecast.chance}% de chance na data` : ""}</span>` : null}</div>`)}</div>`
+      : html`<p class="note">Não atende a nenhum marco.</p>`}
+    <div class="split"><${Links} title="Depende de" items=${spec.depends_on} none="Não depende de outra spec." />
+      <${Links} title="Quem espera por esta" items=${spec.dependents} none="Nenhuma spec espera por esta." /></div><//>`;
+}
+
+function LinkForm({ spec, onDone, onClose }) {
+  const [milestone, setMilestone] = useState("");
+  const free = spec.all_milestones.filter((m) => !spec.milestones.some((s) => s.id === m.id));
+  const save = async (event) => {
+    event.preventDefault();
+    try {
+      await write("milestone-link", { spec: spec.id, milestone });
+      onDone({ kind: "ok", text: `#${spec.id} ligada ao marco.` });
+    } catch (error) {
+      onDone(toNotice(error));
+    }
+  };
+  return html`<${Dialog} title="Ligar a um marco" onClose=${onClose} test="link-marco"><form class="form" onSubmit=${save}>
+    <label>Marco<select value=${milestone} onChange=${(e) => setMilestone(e.target.value)} required><option value="">Escolha…</option>
+      ${free.map((m) => html`<option value=${m.id}>${m.name}</option>`)}</select></label>
+    <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>Cancelar</button><button type="submit" class="btn primary" disabled=${!milestone}>Ligar</button></div></form><//>`;
+}
+
+function Overview({ spec, onDone, open, onLink }) {
   const body = (heading) => (spec.sections.find((s) => s.heading === heading) || {}).body;
   const claim = spec.claimed;
   return html`<div class="columns-2">
@@ -150,9 +158,7 @@ function Overview({ spec, onDone, open }) {
         ${body("Problem") ? html`<${Markdown} text=${body("Problem")} level=${3} />` : html`<p class="muted">O problema ainda não foi escrito.</p>`}
         ${body("Proposal") ? html`<h3 class="sub-head">Resultado esperado</h3><${Markdown} text=${body("Proposal")} level=${3} />` : null}
         ${body("Validation") ? html`<h3 class="sub-head">Critérios de aceite</h3><${Markdown} text=${body("Validation")} level=${3} />` : null}<//>
-      <${Card} title="Dependências"><div class="split">
-        <${Links} title="Depende de" items=${spec.depends_on} none="Não depende de outra spec." />
-        <${Links} title="Quem espera por esta" items=${spec.dependents} none="Nenhuma spec espera por esta." /></div><//>
+      <${Marcos} spec=${spec} onLink=${onLink} />
       <${Tasks} spec=${spec} limit=${FIRST_TASKS} more=${() => open("tasks")} />
     </div>
     <aside class="narrow stack">
@@ -226,21 +232,20 @@ export function SpecView({ id, tick }) {
         ["decisions", `Decisões (${s.decisions.length + s.discoveries.length})`], ["proof", "Evidências"], ["history", "Histórico"]];
       return html`
       <${Card} class="card spec-head">
-        <div class="badges"><${Tag} tone="dark" data-test="spec-level">${(LEVEL_WORD[s.level] || "Spec").toUpperCase()}<//>${s.tags.map((t) => html`<${Tag} tone="outline">${t}<//>`)}<code class="muted">${s.id}</code>
+        <div class="badges"><${Tag} tone="dark" data-test="spec-level">${(LEVEL_WORD[s.level] || "Spec").toUpperCase()}<//><${TypeTag} id=${s.type_id} name=${s.type} />${s.tags.map((t) => html`<${Tag} tone="outline">${t}<//>`)}<code class="muted">${s.id}</code>
           <${StepPill} step=${s.waiting && s.waiting.kind === "decision" ? "blocked" : s.lane} prefix="Etapa · " />
           ${s.epic ? html`<${Pill} class="pill tone-neutral wrap">Épico · ${s.epic.title}<//>` : null}
-          ${(s.features || []).map((id) => html`<${Pill}>Feature · #${id}<//>`)}
+          ${(s.feature_titles || []).map((f) => html`<${Pill} class="pill tone-neutral wrap">Feature · ${f.title}<//>`)}
           ${s.loose ? html`<${Pill} data-test="loose">${s.loose}<//>` : null}
           ${s.rank ? html`<${Pill}>Prioridade ${s.rank} de ${s.open}<//>` : null}</div>
         <h1 data-test="spec-title">${s.title}</h1>
         <div class="spec-facts">
-          ${s.type ? html`<span data-test="spec-type">Tipo <strong>${s.type}</strong></span>` : null}
           ${s.team ? html`<span>Time <strong>${s.team}</strong></span>` : null}
           <span>Responsável <strong>${s.assignee || "ninguém"}</strong></span>
           ${s.links.branch ? html`<span>Ramo <code data-test="branch">${s.links.branch}</code></span>` : null}
           ${s.links.pr ? html`<span>PR <a href=${safeHref(s.links.pr)} target="_blank" rel="noopener noreferrer" data-test="pr-link">#${s.links.pr_number || "aberto"}</a></span>` : null}
           <span>Criada ${ago(s.age_days)}</span>
-          ${s.due ? html`<span>Prazo <strong>${shortDate(s.due)}</strong></span>` : null}
+          ${s.due ? html`<span data-test="due">Prazo que vale <strong>${shortDate(s.due)}</strong>${s.due_via === "milestone" ? ", do marco mais próximo" : ""}</span>` : null}
           ${!s.ready && s.missing.length ? html`<span>Faltam ${s.missing.map((m) => HEADING[m] || m).join(", ")}</span>` : null}
         </div>
         <${Trail} steps=${s.trail} /><//>
@@ -249,7 +254,7 @@ export function SpecView({ id, tick }) {
       <div class="tabs" role="tablist" aria-label="Seções da spec">${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
         aria-selected=${tab === key} aria-controls="tab-panel" data-tab=${key} onClick=${() => setTab(key)}>${label}</button>`)}</div>
       <div class="stack" role="tabpanel" id="tab-panel" aria-labelledby=${"tab-" + tab}>
-        ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} open=${setTab} />` : null}
+        ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} open=${setTab} onLink=${() => setAsking("link")} />` : null}
         ${tab === "tasks" ? html`<${Tasks} spec=${s} />` : null}
         ${tab === "impact" ? html`<${Sections} sections=${of("impact")} empty="O impacto ainda não foi escrito." />` : null}
         ${tab === "design" ? html`<${Sections} sections=${of("design")} empty="O desenho ainda não foi escrito." />` : null}
@@ -257,6 +262,7 @@ export function SpecView({ id, tick }) {
         ${tab === "proof" ? html`<${Sections} sections=${of("proof")} empty="Nenhuma evidência registrada ainda." />` : null}
         ${tab === "history" ? html`<${History} records=${s.records} />` : null}
       </div>
+      ${asking === "link" ? html`<${LinkForm} spec=${s} onDone=${done} onClose=${() => setAsking("")} />` : null}
       ${asking === "approve" ? html`<${Confirm} text=${approveText(s.id, s.title)} action="Aprovar" onClose=${() => setAsking("")} onConfirm=${approve} />` : null}
       ${asking === "note" ? html`<${Dialog} title=${s.waiting && s.waiting.kind === "approval" ? "Pedir mudança" : "Registrar a decisão"} onClose=${() => setAsking("")} test="ask-note">
         <${NoteForm} spec=${s.id} action="Registrar" onDone=${done} label=${s.waiting && s.waiting.kind === "approval" ? "O que precisa mudar antes de aprovar" : "O que foi decidido"}

@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -163,7 +163,7 @@ runs `cq specs <verb> --json` in this process under one lock on the process's st
 does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
 `cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `epic`,
-`tag`, `type` (the spec's `workItemType`, shown under its
+`milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
 catalogue `name`), `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
 (`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
 `pr`) and Concluída (archived as done in the last 7 days, from the activity feed, the 10 newest with their
@@ -173,7 +173,7 @@ stands in the `blocked` column, keeps its lane, and its card carries the lines i
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
 `decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
-waves, members, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
+waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (ready specs without
 `approved`, and blocked ones, the reason naming an unread line when there is one). `spec` carries
 `malformedTasks` only when the spec has such a line, and the screen lists them. Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
