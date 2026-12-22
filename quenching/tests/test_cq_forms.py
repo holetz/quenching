@@ -8,9 +8,12 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _paths  # must precede the `quenching` import; see its docstring
+from quenching.components.commands import cli as components_cli
 from quenching.components.commands.cli import main as components_main
+from quenching.session.commands import cli as session_cli
 
 
 def run(main, argv):
@@ -59,6 +62,39 @@ class ComponentsRead(Forms):
 
     def test_what_follows_a_double_dash_stays(self):
         self.assert_usage(components_main, ["read", self.doc, "--", "§A"], "§A")
+
+
+class SessionReads(Forms):
+    """The handlers only print what they were handed, so equal output is an equal call."""
+
+    def setUp(self):
+        def seen(args):
+            print(sorted((k, v) for k, v in vars(args).items() if k != "func"))
+            return 0
+
+        for verb in components_cli.SESSION_VERBS:
+            patch = mock.patch.object(session_cli, f"cmd_{verb}", seen)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_joined_verbs_and_the_transcript_flag(self):
+        pairs = []
+        for verb in components_cli.SESSION_VERBS:
+            pairs += [([f"session-{verb}"], ["session", verb]),
+                      ([f"session_{verb}", "--json"], ["session", verb, "--json"])]
+        for verb in ("list", "digest", "cost", "context"):
+            pairs += [(["session", verb, "--transcript", "ses_1"], ["session", verb, "ses_1"]),
+                      (["session", verb, "--transcript=ses_1", "ses_1"], ["session", verb, "ses_1"])]
+        pairs.append((["session", "--json", "digest", "--transcript", "s"],
+                      ["session", "--json", "digest", "s"]))
+        pairs.append((["session-digest", "--transcript", "s", "--cap", "3"],
+                      ["session", "digest", "s", "--cap", "3"]))
+        self.assert_same(components_main, pairs)
+        self.assertIn("ses_1", run(components_main, ["session", "list", "--transcript", "ses_1"])[1])
+
+    def test_two_transcripts_refuse(self):
+        self.assert_usage(components_main, ["session", "digest", "a", "--transcript", "b"],
+                          "a", "b")
 
 
 if __name__ == "__main__":
