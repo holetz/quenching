@@ -19,6 +19,7 @@ class Deploy(Panel):
     id = "deploy"
     title = "Deploy"
     section = "settings"
+    icon = "deploy"
     order = 20
     screen = True
     source = "o manifesto do deploy deste projeto e o registro de módulos do quenching"

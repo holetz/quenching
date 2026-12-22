@@ -16,6 +16,8 @@ Scope says which layer may hold the key:
 """
 from __future__ import annotations
 
+import re
+
 from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, EXECUTE_VIA, MERGE
 from quenching.config.ci import DEFAULTS as CI, ENFORCE as CI_ENFORCE
 from quenching.config.host import DEFAULTS as WORK_HOST
@@ -38,6 +40,7 @@ CATEGORIES = (
     ("components", "Skills and components", "Skills e componentes"),
     ("cache", "Prompt cache", "Cache de prompt"),
     ("quota", "Subscription quota", "Cota da assinatura"),
+    ("portal", "Project portal", "Portal do projeto"),
 )
 
 SLOTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30, "setupIdempotent": False}
@@ -488,6 +491,24 @@ _k("shared.okfValidate.ignoreGlobs", "strings", [], "knowledge", "either",
    "cq knowledge validate", ("Ignored globs", "Paths the knowledge validation skips."),
    ("Globs ignorados", "Caminhos que a validação do conhecimento pula."))
 
+# — Project portal —
+_k("shared.portal.brand.logo", "string", None, "portal", "project", "cq portal serve",
+   ("Portal logo", "Repo-relative path of an SVG or PNG of up to 256 KB, drawn for a dark "
+                   "background; without it the portal shows the name."),
+   ("Logo do portal", "Caminho no repositório de um SVG ou PNG de até 256 KB, desenhado para fundo "
+                      "escuro; sem ele o portal mostra o nome."))
+_k("shared.portal.brand.name", "string", None, "portal", "project", "cq portal serve",
+   ("Portal name", "The name the portal shows and the logo's alternative text; without it, the "
+                   "project folder."),
+   ("Nome no portal", "O nome que o portal mostra e o texto alternativo da logo; sem ele, a pasta "
+                      "do projeto."))
+_k("shared.portal.brand.accent", "string", None, "portal", "project", "cq portal serve",
+   ("Portal accent color", "`#rrggbb`: the main action and what waits for a person; the portal "
+                           "picks the text color over it. Without it, the default blue."),
+   ("Cor de destaque do portal", "`#rrggbb`: a ação principal e o que espera uma pessoa; o portal "
+                                 "escolhe a cor do texto sobre ela. Sem ela, o azul padrão."),
+   pattern=r"#[0-9a-fA-F]{6}", example="#2456d6")
+
 REGISTRY: dict[str, dict] = {entry["key"]: entry for entry in _ENTRIES}
 
 
@@ -591,6 +612,8 @@ def validate(key: str, value) -> tuple[object, str | None]:
         return None, f"{key} is one of: {', '.join(spec['choices'])}"
     elif kind in ("string", "prose") and not (isinstance(value, str) and value.strip()):
         return None, f"{key} takes a non-empty string"
+    elif "pattern" in spec and not re.fullmatch(spec["pattern"], value):
+        return None, f"{key} takes a value like {spec['example']}"
     elif kind in ("paths", "strings") and not (
             isinstance(value, list) and all(isinstance(i, str) and i for i in value)):
         return None, f"{key} takes a list of non-empty strings"

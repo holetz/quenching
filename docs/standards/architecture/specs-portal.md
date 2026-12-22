@@ -2,12 +2,12 @@
 type: standard
 title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
-resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py
+resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
 tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: specs 1769, 1812, 1814, 1815, 1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2753; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -21,7 +21,7 @@ with the same options, over the root `cq specs` resolved. The old portal of `cq 
 `/api/*` routes, the `ui/` page, `--sessions`, `--chat` and the `specs.chat` keys) was removed by spec
 2695; [ADR 0028](../../decisions/0028-aposentar-o-portal-antigo.md) records the switch. This standard
 is the contract any change to `quenching/portal/**` or `assets/portal/**` is reviewed against. It
-describes what exists and fixes the limits; it does not prescribe layout.
+describes what exists and fixes the limits.
 
 ## Read scope
 
@@ -52,7 +52,7 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   lookup. The rest are asked on background threads (`defer_lookups`) and answered from memory:
   `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
   the member is unverified, and the Portfólio says how many PRs are still being asked.
-- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`list`, `rank`, `schedule`,
+- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `list`, `rank`, `schedule`,
   `section`, `show`, `status`, never with `--write` or stdin) while the store's refs, the day, the
   live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand. A
   backend without `index_signature` is never cached, and no write ever comes from memory.
@@ -79,7 +79,10 @@ spec 2691.
 `title`, `section` (one of `overview`, `work`, `settings`, shown as Início, Trabalho and
 Configuração), `order`, whether it has a screen, its `source` and its equivalent `cli`; it answers
 `summary` (a `Summary` whose `state` is one of `ok`, `unknown`, `running`, `attention`, `critical`),
-`inbox` (`InboxItem`s), named `reads` and named `writes`. A write is an `Action` naming one action of
+`inbox` (`InboxItem`s), `today` (`Event`s, what the store recorded today), named `reads` and named
+`writes`. A `Summary` may carry `metrics` (`Metric`: a number with its label, words and source), which
+the home screen shows. A panel also names its `icon` and, when it is more than one entry of the side
+navigation, its `links` (`view`, `title`, `icon`). A write is an `Action` naming one action of
 the role policy (`specs/roles.py` `ACTIONS`), or an empty action for a write the policy does not
 cover (the Configuração and Deploy panels below). A read or write refuses by raising `Refused(status,
 code, message, extra)`, whose `extra` fields (`remedy`, `plan`, `conflicts`) are merged into the error body. `portal/panels/__init__.py` lists the mounted panels; each must pass `check`, or the
@@ -118,7 +121,9 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
 - `GET /static/<file>` — the shell's assets under `quenching/assets/portal/shell/`; no token.
 - `GET /screens/<id>.js` — `shell/screens/<id>.js`, only for a mounted panel that declares a screen; no token.
 - `GET /api/shell` — `project`, `root`, `sections`, `refresh_seconds`, `read_only`, every panel's
-  declaration with its `summary`, and `inbox`, the items of every available panel.
+  declaration with its `summary`, `inbox`, the items of every available panel, `today`, the 7 newest
+  events of the day, `brand` (`name`, and `logo`, a path or empty) and `store`, the backend's name.
+- `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
 - `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
   policy of its action (`guard_action(..., agent=False)`), whose refusal is a 403 carrying the
@@ -141,26 +146,33 @@ at most `MAX_BODY` bytes (413), a JSON object (400), and are refused `403 sp-rea
 img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `nosniff`, `no-referrer`
 and `no-store`.
 
-**Shell.** `shell/index.html` (`lang="pt-BR"`, no inline script or style) loads `portal.css` and the
-module `js/shell.js`: side navigation grouped by section with each panel's state and waiting count,
-the top bar (project, freshness, Atualizar, Ir para… `Ctrl K`, theme), the palette (`Ctrl+K` or `/`,
-arrows and Enter, focus trapped), hash routes `#/<panel>/<view>`, light and dark themes persisted in
-`localStorage` (`portal-theme`), and each panel's screen imported from its `screen` URL. A screen
-imports `/static/js/kit.js`, which re-exports Preact and htm and carries the API client, `useResource`
-and the states library, and nothing else but the modules of its own folder, by absolute path
-(`/static/screens/<id>/…`). Data is rendered as text by Preact; no module of the shell uses `innerHTML`,
-`outerHTML`, `insertAdjacentHTML`, `dangerouslySetInnerHTML`, `eval` or `new Function`.
+**Shell.** `shell/index.html` (`lang="pt-BR"`, no inline script or style) loads `portal.css`, then
+`/brand/brand.css`, and the module `js/shell.js`. §The frame and the components describes what it draws.
+The palette (`Ctrl+K` or `/`, arrows and Enter, focus trapped) finds the screens and, from the board read,
+the open specs and the epics. Routes are hashes, `#/<panel>/<view>`; the theme (`portal-theme`) and the
+folded navigation groups (`portal-nav-closed`) persist in `localStorage`; each panel's screen is imported
+from its `screen` URL. A screen imports `/static/js/kit.js`, which re-exports Preact and htm and carries
+the API client, `useResource`, the icons, the components and the states, and nothing else but the modules
+of its own folder, by absolute path (`/static/screens/<id>/…`). Data is rendered as text by Preact; no
+module of the shell uses `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `dangerouslySetInnerHTML`, `eval`
+or `new Function`.
 
 **Tarefas.** The panel `tarefas` (`portal/panels/tarefas.py`, section `work`, spec 2692, ported from
 bricksmith's `panels/tasks.py`) reads and writes through `store_loan.verb(root, argv, stdin)`, which
 runs `cq specs <verb> --json` in this process under one lock on the process's stdio, as the MCP server
 does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
-`cq specs list --full` in the order of `cq specs rank`, as stage columns, filtered by `epic`, `tag`, `type` (the spec's `workItemType`, shown under its catalogue
-`name`) and `q`; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
-stands in the `blocked` column and its card carries the lines in `malformed`; `version` hashes the `(id, rank)`
+`cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `epic`,
+`tag`, `type` (the spec's `workItemType`, shown under its
+catalogue `name`), `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
+(`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
+`pr`) and Concluída (archived as done in the last 7 days, from the activity feed, the 10 newest with their
+detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
+age and whether it waits for a person; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
+stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; `version` hashes the `(id, rank)`
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
-`decision:` lines, records, branch and PR), `epics`, `epic?id=` (the `composition` of `cq specs status`:
+`decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
+place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics`, `epic?id=` (the `composition` of `cq specs status`:
 waves, members, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (ready specs without
 `approved`, and blocked ones, the reason naming an unread line when there is one). `spec` carries
@@ -176,27 +188,33 @@ undeclared one being 422, then `section Problem --write`, the problem keeping it
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
 holds, then `record <id> approved` with `by: human`). A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
-Board, Épicos (an SVG graph of the waves, the critical path drawn thicker) and Decidir, plus one spec;
-its markdown renderer builds nodes and keeps only http(s), `#` and relative links. The palette searches
-panels only, so there is no search read: the board's `q` filter finds a spec, and the activity feed
-stays `cq specs activity`.
+Board (lanes, inline filters and a footer whose counts filter), one spec (trail, decision band, tabs), one
+epic (numbers, goal, waves that open into specs, and the SVG graph with the critical path drawn thicker) and
+Decidir; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
+drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds nodes, tables included, and keeps
+only http(s), `#` and relative links. What both panels derive from a verb's answer (step, epic, wave name,
+age) lives in `portal/panels/reading.py`.
 
 **Início e Portfólio.** The panel `inicio` (`portal/panels/inicio.py`, section `overview`, order 0, spec 2693,
-ported from bricksmith's `panels/home.py`) has no read of its own: its screen reads `/api/shell` for one card per
-panel and for the single queue, the shell's `inbox` merged from every available panel and sorted by state, heaviest
+ported from bricksmith's `panels/home.py`) has no read of its own: its screen reads `/api/shell` for the
+`metrics` of every panel, for what happened today and for the single queue, the shell's `inbox` merged from every available panel and sorted by state, heaviest
 first, then oldest (`Portal.shell`). An item's primary action is a POST to a write of the panel that owns it, so it
 passes the same token, Origin, `--read-only` and role policy as any write. There is no role filter and no failure
 list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`portal/panels/portfolio.py`, section
 `work`, order 20, ported from `panels/portfolio.py`) is read-only and reads through `store_loan.verb`: `portfolio`
 (one row per open epic from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
 done, blocked and total, the stage mix, the open members that are blocked or slipping with the reason, the dates of
-its dated members and the progress; an epic that cannot be read is its own row with the error) and `gantt?epic=&zoom=`
-(the bars, the edges, the critical path and the open specs without a date, from `cq specs schedule --all`, because
+its dated members, the progress in `segments`, the `health` (`late` on a slipping member, `risk` on a blocked
+one, `on-time` with a date, else `undated`), the goal and the next step; an epic that cannot be read is its own row
+with the error; plus `loose`, the open specs outside every epic, and `indicators`, from `cq specs flow` read at
+most every 10 minutes, each left out when the store has too little history) and `gantt?epic=&zoom=`
+(the bars, the edges, the critical path, the bars grouped by epic with the state of each, and the open specs without a date, from `cq specs schedule --all`, because
 the default selection keeps only specs with an edge of their own). A date is the schedule's own `start`, `target` or
 `end`, never derived: a spec with only a target is a milestone, one with no date is listed apart, and the critical
 path and the slip are the schedule's. `zoom` is `week` or `month` (else `422 sp-portal-bad-input`). There is no tag
-filter, because neither `list` nor `status` carries a spec's tags. The Gantt is SVG drawn by `screens/portfolio/gantt.js`
-(no echarts), the critical path is outlined and marked in words, and the same bars are repeated as a table.
+filter, because neither `list` nor `status` carries a spec's tags. The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows
+with measures set as style objects: the critical path is outlined and named in words, a dependency is written in
+the row of the spec that waits, and the same bars are repeated as a table.
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
@@ -206,6 +224,44 @@ does not name. echarts is not vendored.
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
 `host`, `port`, the reason and the way out, under `cq portal serve` (and its alias) and
 `cq specs sync serve` (`quenching/common/loopback.py`'s `bind_refusal`).
+
+## The frame and the components
+
+The visual system is the shell's `portal.css`: one set of tokens, the frame's (`--chrome-*`) equal in both
+themes and the rest changing with `data-theme`. There is no font file and no external font.
+
+| Piece | Rule |
+| --- | --- |
+| Frame | graphite `#272525` in both themes; the content is a panel with a 10 px radius and 8 px of margin at the right and the bottom |
+| Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme |
+| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store and the age of the last read at the foot |
+| Text | 13 px body, 12 px and 11 px support, 28 px screen title, 24 and 30 px numbers with tabular figures; 4.5:1 or more on every surface, tested per theme |
+| Accent | `--primary`: the main action, what waits for a person, the selected tab and the running part of a bar; never a link or a plain count |
+| State | a word or a number always comes with the color |
+
+The kit exports what a screen is made of: `Page` (breadcrumb, title, actions), `Card`, `Kpi`, `SegBar`,
+`Progress`, `Pill` (a state), `Tag` (a type), `StepPill`, `Segmented`, `Select`, `SearchField`, `Icon` and the
+states (`Loading` as a skeleton, `Empty`, `ErrorState`, `Offline`, each naming the problem and the way out). A
+new screen composes these before it adds a class.
+
+**Nothing widens the page.** `scrollWidth <= innerWidth` holds on every route; a wide block (table, code,
+Gantt, board) scrolls inside itself. A route change goes back to the top and moves the focus to `main`
+without drawing an outline on it.
+
+## The brand
+
+`shared.portal.brand.{logo,name,accent}` ([plugin-configuration.md](../workflows/plugin-configuration.md)) is
+read by `quenching/common/brand.py` on each request, so a change needs no restart.
+
+- `GET /brand/logo` serves the one declared file and ignores anything the request asks for. The file is an
+  `.svg` or `.png` by extension and by content, up to 256 KB, whose real path stays inside the repository (a
+  symlink that leaves it is refused). It goes out with the page's CSP plus `sandbox` and with `nosniff`, and
+  the page shows it through `<img>`, which runs no script of an SVG.
+- `GET /brand/brand.css` is generated from the accent, because the CSP forbids inline style. The color is
+  matched against `#rrggbb` again here, whatever wrote the file. The text over it is the first of white,
+  graphite and black that reaches 4.5:1; the tints of each theme are derived from it the same way.
+- A refused value falls back (the name instead of the logo, the default blue) and `cq doctor` says why.
+- No brand of any organization ships in the payload: a team's logo lives in that team's repository.
 
 ## Security guarantees
 
@@ -244,8 +300,10 @@ introduces `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `dangerouslySetInnerH
   style or script.
 - The palette is a dialog: `Ctrl+K` or `/` opens it, arrows and Enter choose, focus is trapped and
   returned.
-- The side navigation names each panel with its state and waiting count, and the Gantt repeats its
-  bars as a table.
+- The side navigation names each entry with its waiting count, a fold button says whether its group is
+  open, and the Gantt repeats its bars as a table.
+- A dialog traps the focus, closes on `Escape` and gives the focus back.
+- `prefers-reduced-motion` turns every animation off.
 
 ## Regeneration
 

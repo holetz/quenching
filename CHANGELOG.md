@@ -16,6 +16,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 ## Unreleased
 
 - Tipo da spec: `cq specs type <id>` lê e altera o tipo depois de criada, `list` e `rank` filtram por `--type`, o board do portal mostra e filtra o tipo, uma entrada de `workItemTypes` pode declarar `name` e `classOfService` (a classe padrão da spec daquele tipo), `new` sem `--type` grava o `default` do catálogo e `epic` deixa de ser aceito em spec nova (2757).
+- O portal segue a referência visual do dono: moldura grafite nos dois temas, menu com ícones e grupos que recolhem, busca de telas e specs, avisos, board por etapa com contagens que filtram, Portfólio em tabela, spec com trilha de etapas e abas, e Gantt por épico. Logo, nome e cor de destaque vêm de `shared.portal.brand`, e o `cq doctor` diz por que um valor foi recusado (2744).
 - O portal não espera a rede: a consulta de PR dos membros de épico e a busca do store e das reservas vão para segundo plano, leituras repetidas saem da memória, mover um cartão grava só as specs que precisam de nível e a criação pede o assunto quando o store os declara (2753).
 - `guard-shell` e o guard do OpenCode leem mais formas de levar um PR à primária no fluxo de integração: `gh pr new`,
   opções curtas agrupadas (`-dB main`), a opção antes do subcomando (`gh pr -B main create`) e
@@ -32,6 +33,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 - `/quenching-git release` conduz o release inteiro por estágios que a configuração liga: selecionar, testar (com trava de custo e janela), promover, publicar e voltar. `cq git release status` diz quais estão ligados, quais estão feitos e qual é o próximo, e qualquer sessão retoma dali. Várias specs vão numa spec de release; o merge na primária pede declaração própria. Chaves novas: `specs.release.executorRoot`, `run`, `publish` e `workItemType` (2701).
 - Janela do release por arquivo: um merge na integração só espera quando muda um arquivo que o release também muda. Os gerados (`shared.git.generated`) e os globs de `specs.release.window.ignore` ficam fora da comparação, e uma janela já aberta por diretório continua valendo até fechar. `cq git window check` dá a mesma resposta a uma política de branch ou a um passo de CI, para o provedor que completa o merge sozinho (2739).
 - Marcos de muitos para muitos: a spec aceita `milestones` (a chave `milestone` segue lida), o marco guarda dono, "pronto quando" e entrega, `cq specs milestone-set` o cria, move e entrega, o escopo inclui composição e dependências e `cq specs milestones <id>` responde o que falta; o contrato `management/v1` passa a 1.14.0, só com campos novos (2758).
+- `cq git window check` e `cq git pr merge` retêm com `release-window-unreadable` o que não dá para julgar: `shared`, `shared.git`, `integrationBranch` ou `releaseBranch` de tipo errado, `window.json` com campo de tipo errado e um diretório fora de um repositório git. No `check`, `--base` aceita também `origin/<branch>` e `refs/remotes/origin/<branch>`, uma base que o remoto não tem é retida enquanto há janela aberta, e `held` é `true` em todo exit 1 (2762).
 
 ## 9.0.0
 
