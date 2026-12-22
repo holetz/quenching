@@ -490,9 +490,12 @@ class TheCeiling(SlotRepo):
     def test_the_regeneration_executes_nothing_the_branch_declares(self):
         marker = pathlib.Path(self.base, "executed")
         command = [sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"]
+        uv = ["uv", "run", "--no-project", "python"]  # sends the deploy to `claudeSettings`
         for n, (rel, document) in enumerate((
                 (".agents/quenching.json", {"shared": {"mcp": {"command": command}}}),
-                (".agents/.quenching-deploy.json", {"mcp": {"command": command}}))):
+                (".agents/.quenching-deploy.json", {"mcp": {"command": command}}),
+                (".agents/.quenching-deploy.json",
+                 {"mcp": {"command": uv}, "claudeSettings": {"command": command}}))):
             for no_setup in (True, False):
                 with self.subTest(rel=rel, no_setup=no_setup):
                     branch = f"plan/{n}{int(no_setup)}-x"
@@ -502,6 +505,39 @@ class TheCeiling(SlotRepo):
                     self.assertEqual(code, 0, out)
                     self.assertFalse(marker.exists())
                     self.assertRegenerated(folder, out)
+                    self.assertEqual(self.run_verb("release", path=out["path"])[0], 0)
+
+    @unittest.skipIf(os.name == "nt", "a committed symlink needs a privilege on Windows")
+    def test_the_regeneration_never_writes_through_a_link_the_branch_committed(self):
+        names = ("bootstrap.cmd", "bootstrap.py", "bootstrap.sh")
+        for n, name in enumerate(names):
+            for exists in (True, False):
+                with self.subTest(name=name, exists=exists):
+                    branch = f"plan/{n}{int(exists)}-x"
+                    outside = pathlib.Path(self.base, f"outside-{n}{int(exists)}")
+                    if exists:
+                        outside.write_text("keep\n", encoding="utf-8")
+                        outside.chmod(0o600)
+                    rel = f".quenching/bootstrap/{name}"
+                    _code, got = self.run_verb("acquire", branch=branch)
+                    link = pathlib.Path(got["path"], rel)
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    link.unlink(missing_ok=True)
+                    link.symlink_to(outside)
+                    _git(got["path"], "add", "-f", rel)
+                    _git(got["path"], "commit", "-q", "-m", "link")
+                    self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+                    self._leave_bootstrap(got["path"])
+                    code, out = self.run_verb("acquire", branch=branch)
+                    self.assertEqual(code, 0, out)
+                    if exists:
+                        self.assertEqual(outside.read_text(encoding="utf-8"), "keep\n")
+                        self.assertEqual(outside.stat().st_mode & 0o777, 0o600)
+                    else:
+                        self.assertFalse(outside.exists())
+                    self.assertIn(rel, out["bootstrapWarning"])
+                    written = [f".quenching/bootstrap/{other}" for other in names[:n]]
+                    self.assertEqual(out["bootstrapRegenerated"], written)
                     self.assertEqual(self.run_verb("release", path=out["path"])[0], 0)
 
     def test_a_branch_manifest_of_the_wrong_shape_leaves_the_slot_usable(self):
