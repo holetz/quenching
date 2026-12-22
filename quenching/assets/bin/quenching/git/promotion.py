@@ -143,25 +143,34 @@ def _commit(repo: str, argv: list[str], source: str, spec: str,
 
 
 def _finish(repo: str, source: str, spec: str, globs: list[str], command: str | None,
-            picking: bool) -> bool:
+            picking: bool) -> bool | None:
     """Regenerate when the copy touches a generated file, then conclude the commit: the pick's
-    own when one is in progress, else an amend of the clean copy. True when regenerated."""
+    own when one is in progress, else an amend of the clean copy. True when the command ran;
+    None when the copy ended empty and was dropped (skipped, or the clean copy taken back)."""
     touches = any(is_generated(p, globs) for p in _touched(repo, source)) if globs else False
-    regenerated = False
-    if touches:
-        regenerated = _regenerate(repo, command, globs)
+    changed = _regenerate(repo, command, globs) if touches else False
     if picking:
+        if _run(repo, "diff", "--cached", "--quiet").returncode == 0:
+            _run(repo, "cherry-pick", "--skip")
+            return None
         _commit(repo, ["--cleanup=verbatim", "-F", "-"], source, spec,
                 input_text=_message(repo, source))
-    elif regenerated:
+    elif changed:
+        if _run(repo, "diff", "--cached", "--quiet", "HEAD~1").returncode == 0:
+            # regenerated back to the branch's own content: the copy carries nothing, drop it
+            _run(repo, "reset", "-q", "--soft", "HEAD~1")
+            return None
         _commit(repo, ["--amend", "--no-edit"], source, spec)
-    return touches
+    return touches and command is not None
 
 
 def _pick(repo: str, source: str, spec: str, globs: list[str], command: str | None) -> dict:
     proc = _run(repo, "cherry-pick", "-x", source)
     if proc.returncode == 0:
         regenerated = _finish(repo, source, spec, globs, command, picking=False)
+        if regenerated is None:
+            return {"spec": spec, "source": source, "sha": None, "regenerated": False,
+                    "skipped": "empty"}
         return {"spec": spec, "source": source, "sha": _out(repo, "rev-parse", "HEAD").strip(),
                 "regenerated": regenerated}
     if not _picking(repo):
@@ -192,7 +201,10 @@ def _settle(repo: str, source: str, spec: str, globs: list[str], command: str | 
         _run(repo, "cherry-pick", "--skip")
         return {"spec": spec, "source": source, "sha": None, "regenerated": False,
                 "skipped": "empty"}
-    regenerated = _finish(repo, source, spec, globs, command, picking=True) or bool(generated)
+    regenerated = _finish(repo, source, spec, globs, command, picking=True)
+    if regenerated is None:
+        return {"spec": spec, "source": source, "sha": None, "regenerated": False,
+                "skipped": "empty"}
     return {"spec": spec, "source": source, "sha": _out(repo, "rev-parse", "HEAD").strip(),
             "regenerated": regenerated}
 

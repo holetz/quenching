@@ -125,6 +125,15 @@ class PromotionBranch(unittest.TestCase):
         self.assertIn("gen/all.txt", git(self.repo, "show", "--name-only", "--format=", "HEAD"))
         self.assertEqual(trailers(self.repo, "origin/main..HEAD"), [b["commit"]])
 
+    def test_a_generated_only_copy_that_regenerates_to_nothing_is_skipped(self):
+        self._generator()
+        a = self.flow.spec("plan/101-a", {"gen/all.txt": "hand edit\n"})
+        out = self.promote(["101"], GEN)
+        self.assertEqual((out["applied"], [(s["source"], s["reason"]) for s in out["skipped"]]),
+                         ([], [(a["commit"], "empty")]))
+        self.assertEqual(git(self.repo, "rev-list", "--count", "origin/main..HEAD").strip(), "0")
+        self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "")
+
     def test_a_clean_copy_touching_generated_is_regenerated_by_amend(self):
         self._generator()
         a = self.flow.spec("plan/101-a", {"src/a.txt": "alpha\n", "gen/all.txt": "stale\n"})
