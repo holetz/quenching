@@ -264,7 +264,7 @@ class TheSetters(Fixture):
 
     def test_the_field_writes_and_clears(self):
         self.assertEqual(0, self.run_field("milestone", "r1")[0])
-        self.assertEqual("r1", self.fm()["milestone"])
+        self.assertEqual(["r1"], self.fm()["milestones"])
         code, obj = self.run_field("milestone", clear=True)
         self.assertEqual((0, "r1"), (code, obj["previous"]))
         self.assertNotIn("milestone", self.fm())
@@ -284,7 +284,7 @@ class TheSetters(Fixture):
         self.run_field("milestone", "r1")
         [(kind, fields, scope)] = activity.diff_events(before, self.backend.docs[1][1],
                                                         "plans", "plans")
-        self.assertEqual(("field", ["milestone"], {"team": "core"}), (kind, fields, scope))
+        self.assertEqual(("field", ["milestones"], {"team": "core"}), (kind, fields, scope))
 
     def test_only_the_milestone_verbs_are_published(self):
         from quenching.mcp.catalog import CATALOG

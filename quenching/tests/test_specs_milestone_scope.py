@@ -17,9 +17,11 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.specs import contract
 from quenching.specs import iterations as iterations_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import forecast as forecast_mod
+from quenching.specs.commands import plan as plan_mod
 from quenching.specs.commands import read as read_mod
 from quenching.specs.commands import service as service_mod
 from quenching.specs.commands.output import Emitter
@@ -67,7 +69,7 @@ class Store(unittest.TestCase):
                                    "- [ ] S1 A — spec: #6\n- [ ] S2 B — spec: #1 — after: S1"))
         b.create_spec("plans", doc("before"))
         b.create_spec("archive", doc("gone", "milestone: near\noutcome: abandoned"))
-        for target in (read_mod, service_mod, forecast_mod):
+        for target in (read_mod, service_mod, forecast_mod, plan_mod):
             patcher = mock.patch.object(target, "open_backend", return_value=(b, None))
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -138,6 +140,64 @@ class TheDue(Store):
                           full=False, limit=None, offset=None, owner=None, assignee=None)
         self.assertEqual([1, 2, 3, 4, 6], sorted(r["id"] for r in listed["specs"]
                                                  if r["phase"] == "plans"))
+
+
+class TheVerbs(Store):
+    def setUp(self):
+        super().setUp()
+        config = pathlib.Path(self.root) / ".agents" / "quenching.json"
+
+        def update(apply):
+            value = json.loads(config.read_text(encoding="utf-8"))
+            config.write_text(json.dumps({**value, "specs": apply(value["specs"])}),
+                              encoding="utf-8")
+        self.backend.update_config = update
+
+    def field(self, spec: int, **flags) -> dict:
+        return run_verb(plan_mod.cmd_plan_field, self.root, field="milestone", spec=str(spec),
+                        **{"value": None, "clear": False, "add": None, "remove": None, **flags})
+
+    def set(self, ident: str, **flags) -> dict:
+        given = dict.fromkeys(("name", "due", "owner", "done_when", "delivered"))
+        return run_verb(plan_mod.cmd_milestone_set, self.root, milestone=ident,
+                        **{**given, "remove": False, **flags})
+
+    def test_the_list_is_edited_and_the_old_key_leaves(self):
+        self.assertEqual(["near", "far"], self.field(3, add=["far"])["milestones"])
+        self.assertNotIn("milestone:", self.backend.read_spec(3)[0]["text"])
+        self.assertEqual(["far"], self.field(3, remove=["near"])["milestones"])
+        self.assertEqual(["near", "far"], self.field(3, value="near,far")["milestones"])
+        self.assertEqual("sp-unknown-milestone", self.field(3, add=["ghost"])["code"])
+        self.assertEqual([], self.field(3, clear=True)["milestones"])
+
+    def test_the_view_answers_what_is_missing(self):
+        view = run_verb(plan_mod.cmd_milestones, self.root, milestone="near",
+                        contract="management/v1")
+        self.assertEqual([], contract.validate(view, "milestoneDetail"))
+        self.assertEqual({"total": 4, "done": 0, "remaining": 4, "blocked": 0}, view["totals"])
+        rows = {r["id"]: r for r in view["missing"]}
+        self.assertEqual(("dependency", "1", ["far"]),
+                         (rows[2]["via"], rows[2]["because"], rows[2]["otherMilestones"]))
+        self.assertEqual(["far"], rows[1]["otherMilestones"])
+
+    def test_create_edit_deliver_and_remove(self):
+        made = self.set("v2", name="Two", due="2026-12-10", done_when=["a", "[x] b"])
+        self.assertEqual((True, "open"), (made["created"], made["milestone"]["state"]))
+        edited = self.set("v2", done_when=["b", "c"])["milestone"]
+        self.assertEqual([("b", True), ("c", False)],
+                         [(r["text"], r["done"]) for r in edited["doneWhen"]])
+        self.assertEqual("sp-bad-due", self.set("v2", due="soon")["code"])
+        self.assertEqual("delivered",
+                         self.set("v2", delivered="2026-11-30")["milestone"]["state"])
+        self.assertEqual("sp-milestone-in-use", self.set("near", remove=True)["code"])
+        self.assertEqual("v2", self.set("v2", remove=True)["removed"])
+        self.assertEqual(["near", "far"],
+                         [m["id"] for m in load_config(self.root)["milestones"]])
+
+    def test_a_delivered_milestone_stops_charging(self):
+        self.set("near", delivered="2026-11-30")
+        status = run_verb(read_mod.cmd_status, self.root, spec="1", epic=None, no_fetch=False)
+        self.assertEqual("2026-12-20", status["service"]["due"])
 
 
 if __name__ == "__main__":

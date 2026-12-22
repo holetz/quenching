@@ -330,6 +330,17 @@ class TheChokePoint(GitStoreFixture):
         code, obj, _ = self.run_cli("milestone", "1", "--json")
         self.assertEqual(0, code, obj)
 
+    def test_milestone_set_asks_the_role_of_prioritizing_and_writes_to_the_store(self):
+        code, obj, _ = self.run_cli("milestone-set", "v1", "--due", "2027-01-01", "--json")
+        self.assertEqual((2, "sp-role-forbidden", "prioritize"),
+                         (code, obj["code"], obj["action"]))
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            code, obj, _ = self.run_cli("milestone-set", "v1", "--due", "2027-01-01", "--json")
+        self.assertEqual((0, True, "2027-01-01"),
+                         (code, obj["created"], obj["milestone"]["due"]), obj)
+        code, obj, _ = self.run_cli("milestones", "--json")
+        self.assertEqual(["v1"], [m["id"] for m in obj["milestones"]])
+
     def test_in_role_writes_without_a_roles_block(self):
         with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
             code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1", "--json")
