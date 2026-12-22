@@ -136,7 +136,8 @@ same under any spec backend. There is one window at a time and it never expires.
 | `cq git window show` (`git_read(verb="window_show")`) | the open window, and the commands the target declares ([release-flow.md](../workflows/release-flow.md) §The window commands) |
 
 **The merge.** `cq git pr merge`, on GitHub and on Azure DevOps, asks for the window when the PR's base is the
-integration branch, before it reads any check. The directories of the PR come from `git diff
+integration branch, before it reads any check and again right before it merges, since a release may
+open it during the CI wait; the second read is judged on the base, source and head of the PR as re-read. The directories of the PR come from `git diff
 --name-only --no-renames base...head` on the head the merge pins. One in common → `reason:
 release-window` (exit 1) with the release, who opened it and since when; nothing is merged, the PR
 stays open, and every caller treats it as a **wait**. A window or a diff git cannot read is

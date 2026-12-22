@@ -368,13 +368,19 @@ def _merge(args) -> int:
             payload["message"] = message
         emit(args.json, payload, f"not merged: {payload['reason']} {' '.join(names)}".rstrip())
         return FINDINGS
-    now, merge_state, *_ = _view(args.url)
+    now, merge_state, *refs = _view(args.url)
     if not head or now != head or merge_state not in MERGEABLE:
         if _is_merged(args.url):
             return already_merged()
         payload.update(reason="merge-state", message=f"head {head or '?'} -> {now or '?'}, "
                        f"mergeStateStatus {merge_state or 'unreadable'}")
         emit(args.json, payload, f"not merged: {payload['message']}")
+        return FINDINGS
+    now_base, now_source, now_fork = refs
+    held = merge_refusal(os.getcwd(), now_base, now_source, now, now_fork)
+    if held is not None:   # again: a window may have opened during the CI wait
+        payload.update(held)
+        emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
         return FINDINGS
     code, out, err = _gh("pr", "merge", args.url, "--merge", f"--match-head-commit={head}")
     if code != 0:
