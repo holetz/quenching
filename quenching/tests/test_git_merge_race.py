@@ -16,13 +16,15 @@ GH_URL = "https://github.com/o/r/pull/7"
 GREEN = [{"name": "gate", "bucket": "pass"}]
 
 
-def run_github(*, view, merge_code=0, merged_after):
+def run_github(*, view, merge_code=0, merged_after, merges=None):
     """`view` answers `headRefOid,mergeStateStatus` reads; `merged_after` answers `state` reads."""
     states = iter(merged_after)
     views = iter(view)
 
     def gh(*argv):
         if argv[:2] == ("pr", "merge"):
+            if merges is not None:
+                merges.append(argv)
             return merge_code, "", "Pull request is already merged"
         if "state" in argv:
             return 0, json.dumps({"state": next(states)}), ""
@@ -76,6 +78,28 @@ class GithubRaceTests(unittest.TestCase):
         code, result = run_github(view=[CLEAN, {"headRefOid": "abc", "mergeStateStatus": "BEHIND"}],
                                   merged_after=["OPEN", "OPEN"])
         self.assertEqual((code, result["reason"]), (1, "merge-state"))
+
+
+class GithubRetargetTests(unittest.TestCase):
+    DEV = {**CLEAN, "baseRefName": "develop"}
+    MAIN = {**CLEAN, "baseRefName": "main"}
+
+    def test_a_base_that_changed_during_the_wait_is_not_merged(self):
+        merges = []
+        code, result = run_github(view=[self.DEV, self.MAIN], merged_after=["OPEN", "OPEN"],
+                                  merges=merges)
+        self.assertEqual(merges, [])
+        self.assertEqual((code, result.get("reason"), result.get("message")),
+                         (1, "merge-state", "base develop -> main"), result)
+
+    def test_a_merged_pull_request_with_another_base_is_already_merged(self):
+        code, result = run_github(view=[self.DEV, self.MAIN], merged_after=["OPEN", "MERGED"])
+        self.assertEqual((code, result.get("alreadyMerged")), (0, True), result)
+
+    def test_an_unreadable_base_is_not_a_change(self):
+        for view in ([self.DEV, CLEAN], [CLEAN, self.MAIN]):
+            code, result = run_github(view=view, merged_after=["OPEN"])
+            self.assertEqual((code, result["ok"]), (0, True), (view, result))
 
 
 class AzureRaceTests(unittest.TestCase):
