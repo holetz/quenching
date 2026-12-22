@@ -269,12 +269,15 @@ def _run_status(argv: list[str]) -> int:
 
 
 def _snippet_stale(target: str, bundle: str) -> list[tuple[str, str, str, str]]:
-    """The one `project --check` finding `validate` shares: a snippet left behind by its glossary.
+    """The `project --check` findings `validate` shares: a snippet left behind by its glossary,
+    and an unreadable snippet. An unreadable glossary is already `validate_tree`'s finding.
 
     A missing snippet stays `project --check`'s alone, and so does the shipped skeleton's: a
     bundle that never generated one does not start failing here. A snippet with nothing to
     abbreviate on either side is not reported either."""
     payload, findings = projection_findings(Path(target))
+    if any(item["code"] == "unreadable" and item["path"] == payload["snippet"] for item in findings):
+        return [("ERROR", DEFAULT_SNIPPET, "unreadable", "cannot read file")]
     stale = [item for item in findings if item["code"] == "glossary-snippet-stale"]
     if not stale:
         return []

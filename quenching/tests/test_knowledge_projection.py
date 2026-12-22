@@ -218,6 +218,17 @@ class ValidateSeesTheSnippet(unittest.TestCase):
             source.write_text("## Terms\n\n- **ASRC** — added later\n", encoding="utf-8")
             self.assertIn("glossary-snippet-stale", self._validate(Path(tmp)))
 
+    def test_a_file_that_is_not_utf8_is_unreadable_and_the_report_still_comes_out(self):
+        for name in ("glossary.md", "assets/glossary-abbreviations.txt"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                source = self._bundle(tmp)
+                write_projection(source.parent)
+                with (source.parent / name).open("ab") as handle:
+                    handle.write(b"\xe7")
+                codes = self._validate(Path(tmp))
+                self.assertIn("unreadable", codes)
+                self.assertNotIn("glossary-snippet-stale", codes)
+
     def test_only_the_digest_differing_over_no_terms_is_not_a_finding(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = self._bundle(tmp)
