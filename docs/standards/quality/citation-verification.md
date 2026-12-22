@@ -141,7 +141,8 @@ those trees against the base that matters.
 `scripts/verify_repo.sh` has run the whole script since 3671a7239 (spec 1093, 2026-09-02),
 replacing the manual run decided on 2026-08-11. Since spec 2722,
 `python3 -m scripts.toolchain.test --affected` with no explicit targets first checks the cited
-paths and commands in the diff's files (`--paths-stdin`), and a finding stops it before pytest.
+paths and commands in the diff's files (`--paths-stdin`): a finding in a committed or indexed file
+stops it before pytest, one in an untracked file only warns.
 Two limits are accepted: a cited file that disappears while its citer does not change is caught
 only by the gate, and a citing file whose name is not UTF-8 passes both.
 
