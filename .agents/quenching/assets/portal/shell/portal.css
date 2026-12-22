@@ -612,6 +612,17 @@ details.card[open] > summary { margin-bottom: 10px; }
 /* ---- selos, Marcos e Gantt ---- */
 .card-marcos { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .lanes-group { grid-auto-columns: minmax(220px, 260px); }
+.handle { padding: 2px 4px; border: 0; background: transparent; color: var(--muted); font-size: 14px; cursor: grab; }
+.criteria { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.criteria li { display: flex; gap: 8px; align-items: flex-start; }
+.epic-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.epic-team { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 12px; }
+.epic-team strong { font-size: 13px; }
+.epic-team.busy { border-color: var(--critical-fg); background: var(--critical-bg); }
+.epic-team a { color: var(--critical-fg); font-weight: 700; font-size: 11px; }
+.team-track { display: block; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.team-track span { display: block; height: 100%; background: var(--pressed); }
+.wave > .btn { flex: none; }
 .spec-marcos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .spec-marco { display: flex; flex-direction: column; gap: 3px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
 .spec-marco .marco-head { flex-wrap: nowrap; font-size: 13px; }

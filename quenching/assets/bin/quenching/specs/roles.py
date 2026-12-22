@@ -36,17 +36,18 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture",
                   "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
-                  "epic-link": "plan"}
+                  "epic-link": "plan",
+                  "child-new": "capture", "epic-new": "capture", "epic-team": "scope"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
-COVERS = {"capture": ["new", "type", "portal capture", "portal note"],
+COVERS = {"capture": ["new", "type", "portal capture", "portal note", "portal child-new", "portal epic-new"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
                          "milestone-set",
                          "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date"],
           "approve": ["record approved", "portal approve"],
           "plan": ["milestone", "level", "portal milestone-link", "portal epic-link"],
-          "scope": ["team", "area", "owner"],
+          "scope": ["team", "area", "owner", "portal epic-team"],
           "assign": ["assignees"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"

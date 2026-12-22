@@ -76,7 +76,7 @@ class Page(unittest.TestCase):
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"tarefas"})
         for view in ('"spec"', '"epic"', '"epics"', '"decide"'):
             self.assertIn(view, text)
-        for write in ('"rank"', '"capture"', '"note"', '"approve"'):
+        for write in ('"rank"', '"capture"', '"note"', '"approve"', '"child-new"'):
             self.assertIn(f"write({write}", text)
 
     def test_the_portfolio_screen_talks_only_to_its_panel_and_writes_milestones_and_links(self):
@@ -86,7 +86,8 @@ class Page(unittest.TestCase):
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
         for view in ('"portfolio"', '"gantt"', '"marcos"'):
             self.assertIn(view, text)
-        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-link"'):
+        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-link"', '"epic-new"',
+                      '"epic-team"', '"rank"'):
             self.assertIn(write, text)
 
     def test_a_measure_reaches_the_page_as_a_style_object_never_as_a_style_string(self):

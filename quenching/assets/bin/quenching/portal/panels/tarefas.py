@@ -36,6 +36,10 @@ MAX_TITLE = 200
 MAX_TEXT = 20_000
 #: A refusal code naming a write that lost a race: the page reloads and asks again.
 CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed", "expected")
+#: A checklist or bullet line of an acceptance section.
+_CHECK = re.compile(r"^\s*[-*]\s+(?:\[([ xX])\]\s+)?(\S.*)$")
+#: Epics one person holds in a week before the epic screen says so.
+WEEK_LIMIT = 2
 #: How far back the Concluída step looks, and how many of its cards carry their detail.
 DONE_DAYS = 7
 MAX_DONE = 10
@@ -653,6 +657,8 @@ class Tarefas(Panel):
                      due=row.get("due") or None)
         epic_id = str(status["id"])
         features, loose_stories = self._features(ctx, members, rows)
+        nodes = self._schedule_nodes(ctx)
+        self._detail(ctx, features, loose_stories, nodes, waits)
         ranked = sorted((r for r in rows.values() if r["is_epic"]), key=lambda r: (r["rank"] is None, r["rank"] or 0))
         order = [r["id"] for r in ranked]
         texts = self._texts(ctx, status)
@@ -666,6 +672,9 @@ class Tarefas(Panel):
             "assignee": marcos.people_names(config).get(who, who) if who else None, "due": (status.get("service") or {}).get("due") or None,
             "objective": texts.get("Proposal") or texts.get("Problem") or "", "done_when": texts.get("Validation", ""),
             "waiting": waits, "features": features, "loose_stories": loose_stories,
+            "teams": self._epic_teams(ctx, team, features, loose_stories, rows, nodes),
+            "subjects": self._subjects(ctx, config)[0], "default_subject": self._subjects(ctx, config)[1],
+            **self._rights(ctx),
             "command": marcos.ready_command([{"id": s["spec"], "stage": s["stage"], "blocked": s["blocked"],
                                               "done": s["done"]}
                                              for s in [*loose_stories, *(x for f in features for x in f["stories"])]]),
@@ -726,6 +735,72 @@ class Tarefas(Panel):
                              "progress": {"done": sum(1 for s in inside if s["done"]), "total": len(inside)}})
         return features, loose
 
+    def _schedule_nodes(self, ctx: PortalContext) -> dict[str, dict]:
+        _code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
+        return {str(n["id"]): n for n in payload.get("nodes") or ()}
+
+    def _detail(self, ctx: PortalContext, features: list[dict], loose: list[dict], nodes: Mapping[str, dict],
+                waits: list[dict]) -> None:
+        """The dates of each story and feature and, per feature, what the side panel shows: its words, its acceptance
+        criteria, what it depends on and which of its stories waits for a person."""
+        def span(ids: list[str]) -> tuple[str | None, str | None]:
+            days = [str(d)[:10] for i in ids for k in ("start", "target", "end") if (d := (nodes.get(i) or {}).get(k))]
+            return (min(days), max(days)) if days else (None, None)
+
+        titles = {str(i): str(n.get("title") or "") for i, n in nodes.items()}
+        owner = {s["spec"]: f["spec"] for f in features for s in f["stories"]}
+        for story in loose:
+            story["start"], story["end"] = span([story["spec"]])
+        for feature in features:
+            own = [feature["spec"], *(s["spec"] for s in feature["stories"])]
+            feature["start"], feature["end"] = span(own)
+            texts = self._texts(ctx, self._verb(ctx, "status", feature["spec"]))
+            feature["about"] = texts.get("Proposal") or texts.get("Problem") or ""
+            checks = [_CHECK.match(line) for line in texts.get("Validation", "").splitlines()]
+            feature["criteria"] = [{"done": (m.group(1) or "").lower() == "x", "text": m.group(2)}
+                                   for m in checks if m]
+            feature["criteria_text"] = "" if feature["criteria"] else texts.get("Validation", "")
+            needs = {owner.get(str(d), str(d)) for i in own for d in (nodes.get(i) or {}).get("dependsOn") or ()
+                     if str(d) not in own}
+            feature["depends_on"] = [{"id": d, "title": titles.get(d) or f"#{d}"} for d in sorted(needs)]
+            feature["waiting"] = [w for w in waits if w["spec"] in own]
+
+    def _epic_teams(self, ctx: PortalContext, lead: object, features: list[dict], loose: list[dict],
+                    rows: Mapping[str, dict], nodes: Mapping[str, dict]) -> list[dict]:
+        """The epic's stories per team, with who is on them; a person in more than `WEEK_LIMIT` epics this week is
+        named (the same count the Gantt's load draws)."""
+        config = self._verb(ctx, "config")
+        names, people = marcos.team_names(config), marcos.people_names(config)
+        composites = self._composites(ctx) or {}
+        monday = date.fromisoformat(today()) - timedelta(days=date.fromisoformat(today()).weekday())
+        first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+
+        def epics_of(spec: str) -> set[str]:
+            listed = composites.get(spec) or []
+            found = {str(c["epic"]) for c in listed if c["level"] == "epic"}
+            for c in listed:
+                if c["level"] == "feature":
+                    found |= {str(x["epic"]) for x in composites.get(str(c["epic"])) or () if x["level"] == "epic"}
+            return found
+
+        week: dict[str, set[str]] = {}
+        for spec, row in rows.items():
+            who, node = person_of(row), nodes.get(spec) or {}
+            days = [str(d)[:10] for k in ("start", "target", "end") if (d := node.get(k))]
+            if who and days and min(days) <= last and max(days) >= first:
+                week.setdefault(who, set()).update(epics_of(spec))
+        busy = {people.get(p, p): len(found) for p, found in week.items() if len(found) > WEEK_LIMIT}
+        stories = [s for f in features for s in f["stories"]] + loose
+        lead_name = names.get(str(lead), str(lead)) if lead else None
+        found = []
+        for team in sorted({s["team"] for s in stories if s.get("team")}, key=lambda n: (n != lead_name, n)):
+            own = [s for s in stories if s.get("team") == team]
+            who = sorted({s["assignee"] for s in own if s.get("assignee")})
+            found.append({"name": team, "lead": team == lead_name, "total": len(own),
+                          "done": sum(1 for s in own if s["done"]), "people": who,
+                          "busy": [{"name": p, "epics": busy[p], "limit": WEEK_LIMIT} for p in who if p in busy]})
+        return found
+
     def _texts(self, ctx: PortalContext, status: Mapping[str, Any]) -> dict[str, str]:
         """The epic's own words the screen quotes: the sections it filled among the three it reads."""
         filled = [s["heading"] for s in status.get("sections") or ()
@@ -748,6 +823,7 @@ class Tarefas(Panel):
                 "capture": Action(self.capture, action="capture"),
                 "note": Action(self.note, action="capture"),
                 "approve": Action(self.approve, action="approve"),
+                "child-new": Action(self.child_new, action="capture"),
                 "milestone-link": Action(self.milestone_link, action="plan")}
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -809,10 +885,33 @@ class Tarefas(Panel):
             if subject not in {s["id"] for s in self._subjects(ctx)[0]}:
                 raise Refused(422, "sp-portal-bad-input", f"o assunto `{subject}` não está declarado no store")
             flags.append(f"--subject={subject}")
+        if body.get("level") == "epic":
+            flags.append("--level=epic")
         created = self._verb(ctx, "new", _slug(title), *flags)
         spec_id = str(created["id"])
         self._verb(ctx, "section", spec_id, "Problem", "--write", stdin=problem.rstrip() + "\n")
         return {"spec": spec_id}
+
+    def child_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """A new story, or a new feature, listed by `parent`. A feature is a spec that lists members, so it is born
+        with its first story (`story`). Linking is planning: the `plan` role is checked before anything is created."""
+        self._writable(ctx)
+        parent = spec_ref(body.get("parent"), "parent")
+        feature = body.get("kind") == "feature"
+        first = " ".join(_text(body, "story", MAX_TITLE).split()) if feature else ""
+        guard = getattr(self.loan(), "guard", None)
+        if guard is not None:
+            _warning, refusal = guard("plan", ctx.root)
+            if refusal:
+                raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""))
+        self._verb(ctx, "status", parent)
+        fields = {k: body.get(k) for k in ("title", "problem", "subject")}
+        made = self.capture(ctx, fields)["spec"]
+        if feature:
+            story = self.capture(ctx, {**fields, "title": first})["spec"]
+            self._verb(ctx, "link", "add", made, story)
+        self._verb(ctx, "link", "add", parent, made)
+        return {"spec": made}
 
     def note(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Append one discovery line to `spec`."""

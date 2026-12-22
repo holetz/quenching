@@ -15,7 +15,7 @@ from typing import Any, Mapping
 
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
-from quenching.portal.panels import marcos
+from quenching.portal.panels import marcos, tarefas
 from quenching.portal.panels.reading import lane, marked, membership, person_of, progress, spec_ref, wave_title
 
 STORE = "portal.store"
@@ -273,7 +273,10 @@ class Portfolio(Panel):
         return {"milestone-new": Action(self.milestone_new, action="prioritize"),
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),
-                "epic-link": Action(self.epic_link, action="plan")}
+                "epic-link": Action(self.epic_link, action="plan"),
+                "epic-new": Action(self.epic_new, action="capture"),
+                "epic-team": Action(self.epic_team, action="scope"),
+                "rank": Action(self.rank, action="prioritize")}
 
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """Every open epic as a row in the ranking's order, the indicators and the open specs outside every epic, with
@@ -324,7 +327,12 @@ class Portfolio(Panel):
         for item in (*rows, *loose):
             item["team"] = teams.get(item["team"], item["team"]) if item.get("team") else None
             item["person"] = people.get(item["person"], item["person"]) if item.get("person") else None
-        return {"rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs),
+        board = tarefas.Tarefas(loan=self.loan())
+        subjects, default_subject = board._subjects(ctx, config)
+        return {"version": tarefas._version(board._open(ctx)), "subjects": subjects,
+                "default_subject": default_subject,
+                "teams": [{"id": k, "name": v} for k, v in teams.items()],
+                "rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs),
                 "checking": self._checking(), "milestones": [milestones.chip(m["id"]) for m in milestones.list],
                 "epics": [{"id": r["id"], "title": r["title"]} for r in rows],
                 "writable": not ctx.read_only, "cli": f"{CQ} status <épico> --json"}
@@ -404,6 +412,29 @@ class Portfolio(Panel):
         epic, spec = spec_ref(body.get("epic"), "epic"), spec_ref(body.get("spec"), "spec")
         self._verb(ctx, "link", "add", epic, spec)
         return {"spec": spec, "epic": epic}
+
+    def epic_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """A new declared epic: the board's capture with `level: epic`."""
+        self._writable(ctx)
+        return tarefas.Tarefas(loan=self.loan()).capture(ctx, {**body, "level": "epic"})
+
+    def epic_team(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set the team of the selected epics, one `team` verb each."""
+        self._writable(ctx)
+        chosen = body.get("specs")
+        if not isinstance(chosen, list) or not chosen or len(chosen) > 100:
+            raise Refused(422, "sp-portal-bad-input", "`specs` é a lista dos épicos escolhidos")
+        specs = [spec_ref(s, "specs") for s in chosen]
+        team = str(body.get("team") or "")
+        if team not in marcos.team_names(self._verb(ctx, "config")):
+            raise Refused(422, "sp-portal-bad-input", "`team` não é um time do store")
+        for spec in specs:
+            self._verb(ctx, "team", spec, team)
+        return {"specs": specs, "team": team}
+
+    def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """A drag on the table is the board's rank move, with the same version check."""
+        return tarefas.Tarefas(loan=self.loan()).rank(ctx, body)
 
     @staticmethod
     def _writable(ctx: PortalContext) -> None:

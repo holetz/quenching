@@ -149,6 +149,45 @@ class Seals(MarcosCase):
         self.assertIn(self.loose, self.panel.gantt(self.ctx, {})["items"])
 
 
+class EpicScreen(MarcosCase):
+    def test_the_epic_names_its_teams_and_each_feature_its_criteria_and_dependencies(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
+        self.cli("team", self.both, "forja")
+        store_loan.verb(self.root, ["section", self.feature, "Validation", "--write"], "- [x] Pronta\n- Falta\n")
+        self.cli("depends", "--spec", self.feature, "--add", self.loose)
+        data = self.tasks.epic(self.ctx, {"id": self.epic})
+        self.assertEqual([(t["name"], t["total"], t["done"]) for t in data["teams"]], [("Time Forja", 1, 0)])
+        (feature,) = data["features"]
+        self.assertEqual([d["id"] for d in feature["depends_on"]], sorted([self.base, self.loose]))  # its story needs base
+        self.assertEqual(feature["criteria"], [{"done": True, "text": "Pronta"}, {"done": False, "text": "Falta"}])
+
+    def test_the_new_story_and_the_new_feature_are_listed_by_their_parent(self):
+        story = self.tasks.child_new(self.ctx, {"parent": self.feature, "title": "Mais uma", "problem": "x"})["spec"]
+        feature = self.tasks.child_new(self.ctx, {"parent": self.epic, "kind": "feature", "title": "Outro recurso",
+                                                  "story": "A primeira", "problem": "x"})["spec"]
+        data = self.tasks.epic(self.ctx, {"id": self.epic})
+        features = {f["spec"]: [s["spec"] for s in f["stories"]] for f in data["features"]}
+        self.assertIn(story, features[self.feature])
+        self.assertEqual(len(features[feature]), 1)
+
+
+class PortfolioWrites(MarcosCase):
+    def test_a_new_epic_is_a_row_and_a_selection_changes_its_team(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
+        made = self.panel.epic_new(self.ctx, {"title": "Outro programa", "problem": "x"})["spec"]
+        self.panel.epic_team(self.ctx, {"specs": [made, self.epic], "team": "forja"})
+        data = self.panel.portfolio(self.ctx, {})
+        self.assertEqual({r["id"]: r["team"] for r in data["rows"]}, {made: "Time Forja", self.epic: "Time Forja"})
+        first, second = (r["id"] for r in data["rows"])
+        self.panel.rank(self.ctx, {"spec": second, "before": first, "version": data["version"]})
+        self.assertEqual([r["id"] for r in self.panel.portfolio(self.ctx, {})["rows"]], [second, first])
+        for body in ({"specs": [], "team": "forja"}, {"specs": [made], "team": "nada"}):
+            with self.assertRaises(pm.Refused):
+                self.panel.epic_team(self.ctx, body)
+
+
 class Writes(MarcosCase):
     def test_linking_a_spec_and_an_epic_run_the_verbs(self):
         self.panel.milestone_link(self.ctx, {"spec": self.loose, "milestone": "segundo"})
