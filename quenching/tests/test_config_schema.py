@@ -158,6 +158,13 @@ class Validation(unittest.TestCase):
             "integrationBranch": "develop", "promotion": "selective",
             "generated": ["gen/**"], "regenerate": "make gen"}}}))
 
+    def test_the_hotfix_key_is_an_opt_in_project_object(self):
+        entry = REGISTRY["shared.git.hotfix"]
+        self.assertEqual(("object", "project", None, False),
+                         (entry["type"], entry["scope"], entry["default"], entry["editable"]))
+        self.assertEqual([], unknown_leaves({"shared": {"git": {"hotfix": {
+            "preflight": [{"paths": ["jobs/**"], "run": "make preflight"}]}}}}))
+
     def test_the_test_required_key_is_an_opt_in_project_object(self):
         entry = REGISTRY["shared.git.testRequired"]
         self.assertEqual(("object", "project", None, False),
