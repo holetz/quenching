@@ -354,6 +354,57 @@ function judgeBackground(tokens: string[], found: Found): void {
 // o que o `strconv.ParseBool` do gh lê como falso
 const FALSE_FLAGS = ["0", "f", "F", "false", "FALSE", "False"]
 
+// as opções do `gh pr create` que levam valor: o que vem depois é texto, nunca outra opção
+const GH_CREATE_VALUES = ["--assignee", "--base", "--body", "--body-file", "--head", "--label", "--milestone", "--project",
+  "--recover", "--repo", "--reviewer", "--template", "--title"]
+const GH_SHORT = /^-[^aBbFHlmpRrTt=]*([aBbFHlmpRrTt])(=?)([\s\S]*)$/
+// as mesmas com `--attach`, mais novo que parte dos gh, e as que só o `gh pr edit` tem
+const GH_VALUES = [...GH_CREATE_VALUES, "--attach", "--add-assignee", "--add-label", "--add-project", "--add-reviewer",
+  "--remove-assignee", "--remove-label", "--remove-project", "--remove-reviewer"]
+
+/** O valor que o gh lê de uma opção, como o `gh_option` do hook: `--base x`, `--base=x`, `-B x`, `-Bx` ou o fim de um grupo (`-dB x`). */
+function ghOption(args: string[], long: string, short: string, values: string[]): string | null {
+  let found: string | null = null
+  for (let index = 0; index < args.length; index += 1) {
+    const at = args[index].indexOf("=")
+    let name = at < 0 ? args[index] : args[index].slice(0, at)
+    let value: string | null = at < 0 ? null : args[index].slice(at + 1)
+    if (!name.startsWith("--")) {
+      const cluster = GH_SHORT.exec(args[index])
+      if (!cluster) continue
+      name = `-${cluster[1]}`
+      value = cluster[2] || cluster[3] ? cluster[3] : null
+    } else if (!values.includes(name)) continue
+    if (value === null) {
+      index += 1
+      value = args[index] ?? ""
+    }
+    if (name === long || name === short) found = value
+  }
+  return found
+}
+
+/** O que cada tabela das opções com valor lê: basta uma leitura dizer a primária. */
+function ghReadings(args: string[], long: string, short: string): Array<string | null> {
+  return [GH_CREATE_VALUES, GH_VALUES].map((values) => ghOption(args, long, short, values))
+}
+
+/** O valor de uma opção do `az repos pr create`, com a abreviação que o argparse dele aceita (`--ta` em diante). */
+function azOption(args: string[], long: string, short: string): string | null {
+  let found: string | null = null
+  args.forEach((arg, index) => {
+    const at = arg.indexOf("=")
+    const name = at < 0 ? arg : arg.slice(0, at)
+    let value: string | null = at < 0 ? null : arg.slice(at + 1)
+    if (!(name.length >= 4 && long.startsWith(name))) {
+      if (!arg.startsWith(short)) return
+      value = arg.length > 2 ? arg.slice(2).replace(/^=/, "") : null
+    }
+    found = value ?? args[index + 1] ?? ""
+  })
+  return found
+}
+
 function judgeGh(env: Env, args: string[], directory: string | null, found: Found): void {
   if (args[0] === "pr" && args[1] === "merge") {
     if (args.some((arg) => arg === "--admin" || (arg.startsWith("--admin=") && !FALSE_FLAGS.includes(arg.slice(8))))) {
@@ -361,26 +412,39 @@ function judgeGh(env: Env, args: string[], directory: string | null, found: Foun
     } else {
       found.warn.push("a raw `gh pr merge` skips `shared.ci.enforce`: merge with `cq git pr merge`.")
     }
-  } else if (args[0] === "pr" && args[1] === "create") {
-    const base = optionValue(args.slice(2), "--base", "-B")
-    if (base === null) return
-    judgeReleasePr(env, base, optionValue(args.slice(2), "--head", "-H"), directory, found)
+  } else if (args[0] === "pr" && args[1] === "edit") {
+    judgeRetarget(env, ghReadings(args.slice(2), "--base", "-B"), directory, found)
+  } else if (args[0] === "pr" && (args[1] === "create" || args[1] === "new")) {
+    const rest = args.slice(2)
+    const heads = [optionValue(rest, "--head", "-H"), ...ghReadings(rest, "--head", "-H")]
+    judgeReleasePr(env, [optionValue(rest, "--base", "-B"), ...ghReadings(rest, "--base", "-B")],
+      heads.find((head) => head !== null) ?? null, directory, found)
   }
+}
+
+/** `gh pr edit --base <primária>` no fluxo de integração: o comando não diz a head do PR aberto, então nega de todo checkout. */
+function judgeRetarget(env: Env, bases: Array<string | null>, directory: string | null, found: Found): void {
+  const settings = gitSettings(env, directory)
+  const integration = text(settings.integrationBranch)
+  const release = text(settings.releaseBranch) || "main"
+  if (!(integration && bases.includes(release))) return
+  found.deny.push(`\`gh pr edit --base ${release}\` retargets an open PR whose head the command does not say: only \`/quenching-git promote\` carries \`${integration}\` to \`${release}\`.`)
 }
 
 /**
  * Um PR para a primária no fluxo de integração: só o promote chega lá. Sob `promotion: selective`
  * o guard do OpenCode não roda git (sem executor de processo): nega pelo shell e aponta o `cq`, que
  * abre o PR sem passar pelo hook — o guard-shell, que roda git, deixa passar a head limpa. Uma head
- * declarada no comando é negada também a partir da integração: a head é ela, não o checkout.
+ * declarada no comando é negada também a partir da integração: a head é ela, não o checkout. `bases`
+ * é o que cada leitura das opções declara; basta uma dizer a primária.
  */
-function judgeReleasePr(env: Env, base: string, head: string | null, directory: string | null, found: Found): void {
+function judgeReleasePr(env: Env, bases: Array<string | null>, head: string | null, directory: string | null, found: Found): void {
   const settings = gitSettings(env, directory)
   const integration = text(settings.integrationBranch)
   const release = text(settings.releaseBranch) || "main"
   const branch = currentBranch(env, directory)
   const selective = text(settings.promotion) === "selective"
-  if (!(integration && base === release)) return
+  if (!(integration && bases.includes(release))) return
   if (!(selective && head !== null) && (!branch || branch === integration)) return
   if (selective) {
     found.deny.push(`a PR from \`${head?.replace(/^refs\/heads\//, "") ?? branch}\` into \`${release}\` is opened by the selective promotion, not the shell: build the head with \`cq git promotion-branch\` and open it with \`cq git pr create\` (\`/quenching-git promote\`).`)
@@ -422,9 +486,9 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
       found.warn.push("a raw `az repos pr update` completion skips `shared.ci.enforce`: merge with `cq git pr merge`.")
     }
   } else {
-    const target = optionValue(rest, "--target-branch", "-t")
-    if (target === null) return
-    judgeReleasePr(env, target.replace(/^refs\/heads\//, ""), optionValue(rest, "--source-branch", "-s"), directory, found)
+    const targets = [optionValue(rest, "--target-branch", "-t"), azOption(rest, "--target-branch", "-t")]
+    judgeReleasePr(env, targets.map((target) => target?.replace(/^refs\/heads\//, "") ?? null),
+      optionValue(rest, "--source-branch", "-s") ?? azOption(rest, "--source-branch", "-s"), directory, found)
   }
 }
 
