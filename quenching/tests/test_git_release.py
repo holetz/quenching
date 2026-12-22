@@ -160,6 +160,36 @@ class ReleaseVerbs(unittest.TestCase):
         self._commit_files(**{"3.md": "- third (3)\n"})
         self.assertIn("- a fix\n- third (3)", self.cq("draft", "1.1.0")[1]["body"])
 
+    def test_a_draft_on_the_tagged_tip_leaves_out_what_arrived_after_the_promote(self):
+        _run(self.repo, "checkout", "-q", "-b", "develop")
+        self._commit_files(**{"3.md": "- promoted (3)\n"})
+        _run(self.repo, "checkout", "-q", "main")
+        _run(self.repo, "merge", "-q", "--no-ff", "-m", "promote", "develop")
+        _run(self.repo, "checkout", "-q", "develop")
+        self._commit_files(**{"4.md": "- late (4)\n"})
+        _run(self.repo, "checkout", "-q", "main")
+        self.assertIn("late (4)", self.cq("draft", "1.1.0", "--to", "develop")[1]["body"])
+        self.cq("draft", "1.1.0", "--write")
+        self.assertIn("promoted (3)", self.changelog())
+        self.assertNotIn("late (4)", self.changelog())
+        _run(self.repo, "commit", "-q", "-am", "release: 1.1.0")
+        _run(self.repo, "tag", "-a", "1.1.0", "-m", "1.1.0")
+        _run(self.repo, "merge", "-q", "--no-ff", "-m", "next promote", "develop")
+        body = self.cq("draft", "1.2.0")[1]["body"]
+        self.assertIn("late (4)", body)
+        self.assertNotIn("promoted (3)", body)
+
+    def test_a_fragment_in_the_hotfix_tag_is_not_listed_again(self):
+        _run(self.repo, "branch", "develop")
+        self._commit_files(**{"5.md": "- hotfix (5)\n"})
+        _run(self.repo, "tag", "-a", "1.0.1", "-m", "1.0.1")
+        _run(self.repo, "checkout", "-q", "develop")
+        self._commit_files(**{"6.md": "- feature (6)\n"})
+        _run(self.repo, "merge", "-q", "--no-ff", "-m", "back-merge", "main")
+        body = self.cq("draft", "1.1.0", "--since", "1.0.1", "--to", "develop")[1]["body"]
+        self.assertIn("feature (6)", body)
+        self.assertNotIn("hotfix (5)", body)
+
     def test_the_real_cli_drafts_too(self):
         proc = subprocess.run([sys.executable, CQ, "git", "release", "draft", "1.1.0"], cwd=self.repo,
                               capture_output=True, text=True, encoding="utf-8")
