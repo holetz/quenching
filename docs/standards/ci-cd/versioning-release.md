@@ -162,6 +162,15 @@ alone on the primary branch under `QUENCHING_RELEASE=1` and creates the annotate
 A changelog entry its conclude writes at a merge goes under `## Unreleased`, which the release
 promotes to `## X.Y.Z`; its own version artifacts move by its standards, not by these verbs.
 
+### This repository writes one fragment per spec
+
+A spec's changelog line goes in `changelog.d/<id>.md` (one `- …` bullet), **never in
+`CHANGELOG.md`**: two open PRs appending under `## Unreleased` always conflict, and GitHub runs no CI
+on a conflicting PR. `cq git release draft` adds to the `## Unreleased` body every fragment the tip
+has and the previous tag lacks. Fragments are never deleted or edited once released; a later PR of
+the same spec adds `changelog.d/<id>-<slug>.md`. A target repository may adopt the same convention
+by declaring it in a standard of its own; without one, nothing changes for it.
+
 ## What a bump does not need to do any more
 
 A deployed target carries the version in `.agents/.quenching-deploy.json` and moves only when
