@@ -328,6 +328,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/tarefas.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
 
     ".agents/quenching/assets/bin/quenching/proof/checks.py": "source",
@@ -701,6 +703,12 @@
     ".agents/quenching/assets/portal/shell/portal.css": "source",
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/tarefas.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/tarefas/detail.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/tarefas/markdown.js": "source",
 
     ".agents/quenching/assets/portal/shell/vendor/htm-preact-standalone.module.js": "source",
 
