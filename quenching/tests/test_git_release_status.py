@@ -212,6 +212,12 @@ class TheWay(ReleaseOfTwo):
         git(self.repo, "tag", "-a", "1.1.0", "-m", "1.1.0", "main")
         self.assertEqual("publish", self.status("90")["next"])   # a tag only here is not published
         git(self.repo, "push", "-q", "origin", "1.1.0")
+        payload = self.status("90")          # the tag is out, the provider's release is not
+        self.assertEqual(("publish", 0, ["11", "12"]),
+                         (payload["next"], self.signal(payload, "publish")["commitsAfter"],
+                          self.signal(payload, "publish")["unstamped"]))
+        for n in (11, 12):
+            self.member(n, released="{date: 2026-12-22, version: 1.1.0}")
         payload = self.status("90")
         self.assertEqual(("return", False), (payload["next"],
                                              self.signal(payload, "return")["contained"]))
@@ -288,6 +294,15 @@ class NotOver(ReleaseOfTwo):
         self.release(members=(12,))
         self.assertEqual(("publish", [], []),
                          self.promoted(self.status("90"), "waiting", "reverted"))
+
+    def test_a_tag_without_the_version_stamped_is_a_publication_still_pending(self):
+        self.flow.copy(self.commits[11])
+        self.tag("1.1.0")
+        self.flow.back_merge()
+        self.member(11, released="{date: 2026-12-22}")
+        self.assertEqual("publish", self.status("11")["next"])
+        self.member(11, released="{date: 2026-12-22, version: 1.1.0}")
+        self.assertIsNone(self.status("11")["next"])
 
     def test_an_empty_commit_with_the_trailer_settles_a_copy_that_came_out_empty(self):
         self.flow.hotfix({"src/11.txt": "1\n", "other.txt": "x\n"})

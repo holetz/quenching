@@ -12,8 +12,8 @@ leave behind, so any session resumes a release from the answer.
   the integration branch, `reverted` there or not; without a spec, the primary holds what the
   integration branch carries.
 * `publish` (`specs.release.publish`, else `CHANGELOG.md` on the base or the primary): every
-  member's `released.version` is a tag of the remote, or nothing on the primary follows its last
-  version tag.
+  member's `released.version`, stamped once the provider has the release, is a tag of the remote;
+  without a spec, nothing on the primary follows its last version tag.
 * `return` (integration flow): the integration branch holds the primary, the release's window is
   closed and the release spec is archived.
 
@@ -224,7 +224,8 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
 
     tag, after = _last_tag(repo, release, tags)
     versions = [row["version"] for row in members]
-    signals["publish"] = (after == 0 or bool(versions) and all(v in tags for v in versions),
+    published = bool(versions) and all(v in tags for v in versions) if conductor else after == 0
+    signals["publish"] = (published,
                           {"tag": tag, "commitsAfter": after,
                            "unstamped": [row["spec"] for row in members if not row["version"]]})
 
