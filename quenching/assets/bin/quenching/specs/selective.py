@@ -5,7 +5,8 @@ actual cost) that `cq specs test-cost` runs before a release; `specs.release.tes
 path, with `{id}`, of one spec's test index in the target's repository.
 `specs.release.maxAgeDays` and `cadence` feed the alert of `cq specs flow`, `context` and
 `doctor` (`load_release_calendar`). `specs.release.window` (spec 2698) declares what the target does
-around the release window: the flow announces both commands and nothing here runs them. All are
+around the release window: the flow announces both commands and nothing here runs them; its `ignore`
+globs (spec 2739) are the shared files `git/window.py` leaves out of the comparison. All are
 `project` keys, read from the repository document alone and never from the user or local layer: the
 commands run code of the target, and the calendar is the target's delivery process. Each reader
 judges its own keys only.
@@ -25,7 +26,8 @@ from quenching.specs.iterations import _day
 CODE_INVALID = "sp-selective-config-invalid"
 TEST_COST_KEYS = ("threshold", "currency", "estimate", "actual", "timeoutSeconds")
 CADENCE_KEYS = ("days", "anchor")
-WINDOW_KEYS = ("open", "close")
+WINDOW_COMMANDS = ("open", "close")
+WINDOW_KEYS = (*WINDOW_COMMANDS, "ignore")
 DEFAULT_TIMEOUT_SECONDS = 600
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 
@@ -109,8 +111,8 @@ def resolve_cadence(raw: Any) -> tuple[dict | None, dict]:
 
 
 def resolve_window(raw: Any) -> tuple[dict | None, dict]:
-    """`({open, close}, {})` with None for an undeclared command, `(None, {})` when the block is
-    undeclared, else a refusal."""
+    """`({open, close, ignore}, {})` with None for an undeclared command and `[]` for undeclared
+    globs, `(None, {})` when the block is undeclared, else a refusal."""
     if raw is None:
         return None, {}
     if not isinstance(raw, dict):
@@ -119,10 +121,14 @@ def resolve_window(raw: Any) -> tuple[dict | None, dict]:
     if unknown:
         return _refusal(f"`specs.release.window.{unknown[0]}` is not a key of the window "
                         f"({', '.join(WINDOW_KEYS)})")
-    for key, value in raw.items():
-        if not _command(value):
+    for key in WINDOW_COMMANDS:
+        if key in raw and not _command(raw[key]):
             return _refusal(f"`specs.release.window.{key}` must be a non-empty command")
-    return {key: raw[key].strip() if key in raw else None for key in WINDOW_KEYS}, {}
+    ignore = raw.get("ignore", [])
+    if not isinstance(ignore, list) or not all(map(_command, ignore)):
+        return _refusal("`specs.release.window.ignore` must be a list of non-empty globs")
+    return {**{key: raw[key].strip() if key in raw else None for key in WINDOW_COMMANDS},
+            "ignore": [glob.strip() for glob in ignore]}, {}
 
 
 def _release_block(root: str) -> tuple[dict | None, dict]:
@@ -139,7 +145,7 @@ def _release_block(root: str) -> tuple[dict | None, dict]:
 
 
 def load_release_window(root: str) -> tuple[dict | None, dict]:
-    """The commands to announce, `{open, close}`, of the repository document, or a refusal."""
+    """The resolved `specs.release.window` of the repository document, or a refusal."""
     block, error = _release_block(root)
     return (None, error) if block is None else resolve_window(block.get("window"))
 
