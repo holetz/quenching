@@ -502,7 +502,9 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
             from quenching.security import PRE_PUSH_BY_CLI   # a module a deploy may leave out
             hint = f"; {PRE_PUSH_BY_CLI}"
         free = [dest for dest in actions if dest not in args and dest not in ("spec", "root")]
-        if not hint and len(unknown) == 1 and len(free) == 1:
+        lost_spec = "spec" in actions and "spec" not in args and _required(actions["spec"])
+        if (not hint and not lost_spec and len(unknown) == 1 and len(free) == 1
+                and _property(actions[free[0]])["type"] != "boolean"):
             hint = f"; did you mean `{free[0]}`?"
         raise ToolArgs(f"unknown argument(s): {', '.join(unknown)}{hint}")
     if row.source and _no_file(args.get(row.source), root):

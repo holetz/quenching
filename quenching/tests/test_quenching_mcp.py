@@ -157,6 +157,10 @@ class Argv(unittest.TestCase):
                            ("specs_title", {"spec": 1, "title": "t", "value": "x"}),
                            ("specs_milestone", {"spec": 1, "wrong": "x"})):
             self.assertNotIn("did you mean", refusal(name, args), (name, args))
+        # A boolean or a call missing its required `spec` would get a suggestion worse than none.
+        for name, args in (("config_init", {"dry_run": True}), ("specs_title", {"sepc": 1}),
+                           ("specs_title", {"id": 1})):
+            self.assertNotIn("did you mean", refusal(name, args), (name, args))
 
     def test_options_go_as_flag_equals_value_and_the_server_adds_json(self):
         cmd, as_json = catalog.argv(catalog.CATALOG["components_read"],
