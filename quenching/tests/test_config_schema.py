@@ -21,7 +21,7 @@ from quenching.config.seed import flatten, seed_document
 from quenching.git.conventions import GIT_CONVENTION_KEYS
 from quenching.ops.config import OPS_CONFIG_KEYS
 from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_KEYS
-from quenching.specs.selective import resolve_window
+from quenching.specs.selective import load_release_stages, resolve_window
 
 TABLE = (pathlib.Path(__file__).resolve().parent.parent / "references" / "specs-align"
          / "plugin-configuration.md").read_text()
@@ -265,6 +265,32 @@ class UnknownLeaves(unittest.TestCase):
         for raw in ("make shadow", {"opens": "x"}, {"open": ""}, {"close": ["x"]}):
             value, error = resolve_window(raw)
             self.assertIsNone(value)
+            self.assertEqual(("sp-selective-config-invalid", 2), (error["code"], error["exit"]))
+
+    def test_the_release_stage_keys_are_read_and_a_bad_shape_refuses(self):
+        """Spec 2701: what turns the stages of a release on; `publish: false` stays distinct from
+        undeclared."""
+        declared = {"executorRoot": "tests/releases/{id}/", "run": "make release-tests",
+                    "publish": False, "workItemType": "Release"}
+        self.assertEqual([], unknown_leaves({"specs": {"release": declared}}))
+        for key in declared:
+            self.assertEqual(("project", None), (REGISTRY[f"specs.release.{key}"]["scope"],
+                                                 REGISTRY[f"specs.release.{key}"]["default"]))
+
+        def load(block):
+            with mock.patch("quenching.specs.selective.repository_document",
+                            return_value=({"specs": {"release": block}}, {}, None)):
+                return load_release_stages(".")
+
+        nothing = {"testCost": None, "testIndex": None}
+        self.assertEqual(({**nothing, **declared}, {}), load(declared))
+        self.assertEqual(({**nothing, **dict.fromkeys(declared)}, {}), load({}))
+        for bad in ({"executorRoot": "tests/releases/"}, {"executorRoot": "/abs/{id}"},
+                    {"executorRoot": "a/../../{id}"}, {"executorRoot": "C:\\x\\{id}"},
+                    {"run": " "}, {"run": ["make"]}, {"publish": "false"}, {"workItemType": 3},
+                    {"testCost": {"threshold": -1}}):
+            value, error = load(bad)
+            self.assertIsNone(value, bad)
             self.assertEqual(("sp-selective-config-invalid", 2), (error["code"], error["exit"]))
 
     def test_the_release_calendar_is_read(self):

@@ -1,11 +1,13 @@
-"""Read the keys of `specs.release` (specs 2697 and 2700), or refuse a shape nothing can run on.
+"""Read the keys of `specs.release` (specs 2697, 2698, 2700 and 2701), or refuse a shape nothing can run on.
 
 `specs.release.testCost` declares the target's estimator (and, optionally, the reader of the
 actual cost) that `cq specs test-cost` runs before a release; `specs.release.testIndex` is the
 path, with `{id}`, of one spec's test index in the target's repository.
 `specs.release.maxAgeDays` and `cadence` feed the alert of `cq specs flow`, `context` and
 `doctor` (`load_release_calendar`). `specs.release.window` (spec 2698) declares what the target does
-around the release window: the flow announces both commands and nothing here runs them. All are
+around the release window: the flow announces both commands and nothing here runs them.
+`executorRoot`, `run`, `publish` and `workItemType` (`load_release_stages`) feed
+`cq git release status`, which turns the stages of `/quenching-git release` on. All are
 `project` keys, read from the repository document alone and never from the user or local layer: the
 commands run code of the target, and the calendar is the target's delivery process. Each reader
 judges its own keys only.
@@ -125,6 +127,17 @@ def resolve_window(raw: Any) -> tuple[dict | None, dict]:
     return {key: raw[key].strip() if key in raw else None for key in WINDOW_KEYS}, {}
 
 
+def resolve_executor_root(raw: Any) -> tuple[str | None, dict]:
+    """`(path, {})` for a path inside the repository carrying `{id}`, else None or a refusal."""
+    if raw is None:
+        return None, {}
+    path = raw.strip().replace("\\", "/") if isinstance(raw, str) else ""
+    if "{id}" not in path or re.match(r"/|[A-Za-z]:", path) or ".." in path.split("/"):
+        return _refusal("`specs.release.executorRoot` must be a repository-relative path carrying "
+                        "`{id}`")
+    return path, {}
+
+
 def _release_block(root: str) -> tuple[dict | None, dict]:
     document, _info, refusal = repository_document(root)
     if refusal:
@@ -156,6 +169,28 @@ def load_release_test_config(root: str) -> tuple[dict | None, dict]:
     if error:
         return None, error
     return {"testCost": test_cost, "testIndex": test_index}, {}
+
+
+def load_release_stages(root: str) -> tuple[dict | None, dict]:
+    """What turns the stages of a release on and what they announce, of the repository document:
+    `{testCost, testIndex, executorRoot, run, publish, workItemType}`, each None when undeclared,
+    or a refusal."""
+    config, error = load_release_test_config(root)
+    if config is None:
+        return None, error
+    block, _error = _release_block(root)
+    executor, error = resolve_executor_root(block.get("executorRoot"))
+    if error:
+        return None, error
+    for key in ("run", "workItemType"):
+        value = block.get(key)
+        if value is not None and not _command(value):
+            return _refusal(f"`specs.release.{key}` must be a non-empty string when declared")
+        config[key] = value.strip() if value is not None else None
+    publish = block.get("publish")
+    if publish is not None and not isinstance(publish, bool):
+        return _refusal("`specs.release.publish` must be true or false when declared")
+    return {**config, "executorRoot": executor, "publish": publish}, {}
 
 
 def load_release_calendar(root: str) -> tuple[dict | None, dict]:
