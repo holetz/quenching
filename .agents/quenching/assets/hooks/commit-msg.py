@@ -3,7 +3,8 @@ repository declares in `shared.git.subjectPatterns`, as the deploy resolved them
 (which also carries this body's constants). Absent, nothing is judged.
 
 Refuses (exit 1) a subject matching none of the patterns, a `plan/` subject naming another branch
-than the `plan/<id>-<handle>` one checked out (unless the message carries the `cherry-pick -x`
+than the `plan/<id>-<handle>` one checked out, or a branch-prefixed subject of another spec on a
+`<type>/<id>-<handle>` branch (unless the message carries the `cherry-pick -x`
 trailer, `(cherry picked from commit <40 hex>)`: a selective promotion's copy), and a message carrying an AI coding agent's
 co-authorship (the `attribution` of `deny-claude-coauthor.py`, with its opt-outs). A subject above
 72 characters is only warned. A pattern that does not compile or a malformed value is warned and
@@ -20,6 +21,8 @@ import sys
 KEY = "shared.git.subjectPatterns"
 # The `cherry-pick -x` trailer: a copy keeps its own spec's subject on a promotion branch.
 CHERRY_PICKED = re.compile(r"^\(cherry picked from commit [0-9a-f]{40}\)$", re.MULTILINE)
+
+SPEC_ID = re.compile(r"(?<=/)\d+")
 
 
 def warn(text: str) -> None:
@@ -101,10 +104,16 @@ def judge(root: str, message: str) -> list[str]:
         found.append(f"the subject matches none of {KEY}: {subject!r}")
     branch = current_branch(root)
     copied = CHERRY_PICKED.search("\n".join(lines)) is not None
-    if branch and re.fullmatch(constants["planBranch"], branch) and subject.startswith("plan/") \
-            and not copied:
+    if branch and not copied:
         prefix = subject.partition(":")[0]
-        if prefix != branch:
+        if re.fullmatch(constants["planBranch"], branch):
+            foreign = subject.startswith("plan/") and prefix != branch
+        else:
+            # A `rules.json` of an older deploy carries no `workBranch`.
+            work = constants.get("workBranch") or constants["planBranch"]
+            foreign = bool(re.fullmatch(work, branch) and re.fullmatch(work, prefix)) \
+                and SPEC_ID.search(prefix)[0] != SPEC_ID.search(branch)[0]
+        if foreign:
             found.append(f"the subject is prefixed {prefix!r} on branch {branch!r}")
     if not any(os.environ.get(name) == "1" for name in constants["optOuts"]):
         pattern = _load("deny-claude-coauthor").attribution(constants)

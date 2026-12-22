@@ -811,9 +811,16 @@ export function judgeCommitMessage(env: Env, root: string, message: string): str
   }
   const branch = currentBranch(env, root)
   const plan = text(rules.constants.planBranch)
-  if (branch && plan && new RegExp(`^(?:${plan})$`).test(branch) && subject.startsWith("plan/")) {
+  const copied = lines.some((line) => /^\(cherry picked from commit [0-9a-f]{40}\)$/.test(line))
+  if (branch && plan && !copied) {
     const prefix = subject.split(":")[0]
-    if (prefix !== branch) found.push(`the subject is prefixed '${prefix}' on branch '${branch}'`)
+    const specId = (name: string): string | undefined => /\/(\d+)/.exec(name)?.[1]
+    const whole = (pattern: string, name: string): boolean => new RegExp(`^(?:${pattern})$`).test(name)
+    const work = text(rules.constants.workBranch) ?? plan
+    const foreign = whole(plan, branch)
+      ? subject.startsWith("plan/") && prefix !== branch
+      : whole(work, branch) && whole(work, prefix) && specId(prefix) !== specId(branch)
+    if (foreign) found.push(`the subject is prefixed '${prefix}' on branch '${branch}'`)
   }
   const pattern = attribution(rules.constants)
   if (pattern && !optedOut(env, rules.constants) && pattern.test(lines.join("\n"))) {
