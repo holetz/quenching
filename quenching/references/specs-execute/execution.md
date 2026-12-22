@@ -250,7 +250,7 @@ The subject lands on the task line as `subject: <line>` with `commit: <sha>`; th
 With no git in the repo there is nothing to anchor to: tick the box without `--subject` and say so
 once in the report.
 
-**Declare before you commit: every path you change is declared in some task's `files:`**; the verifier fails any path outside the union, except the deploy's mirrors and manifest when a path under `quenching/` changed. Before the commit, run `git status --porcelain`; a path no task declares is added to the current task's `files:` (or a declaring task is appended) first.
+**Declare before you commit: every path you change is declared in some task's `files:`**; the verifier fails any path outside the union, except the deploy's mirrors and manifest when a path under `quenching/` changed. Before the commit, run `git status --porcelain`; a path no task declares is declared by an appended task first.
 
 **A task with no `files:`** (absent, `files: []` or `(operational)`) produces no diff, so there is no commit to anchor to. Its chain ends at the spec tick:
 
