@@ -92,10 +92,11 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    what the worker did not erase; a reflog delete (or expire) leaves `rewrites` empty with `complete: true`, so
    `ancestry` is the only proof of no rewrite. An empty `reflog` list marks that half `n/a`; a `false`
    ancestry is FAIL.
-8. Conclusion: `specs_read(verb="status", spec=<id>)` shows `## Outcome` filled. Before the
+8. Conclusion: `specs_read(verb="status", spec=<id>)` shows `## Outcome` filled, and its body
+   (`verb="section"`) is about this spec. Before the
    merge the spec stays in `plans/` (the archive waits for the merge), and that is PASS. A spec
    without a filled `## Outcome` is FAIL: the worker's `conclude` did not run, whatever its report
-   says. Counts: the `Outcome` entry of the payload's `sections` (`state: filled`). Does not count
+   says; so is an Outcome about another spec's work. Counts: the `Outcome` entry of the payload's `sections` (`state: filled`). Does not count
    for a pre-merge spec: the `outcome` record (absent or empty is no FAIL by itself), the `run` record
    or a previous `verifier=` stamp. After archiving the rule flips: a spec already in `archive/`
    with `outcome: done` whose work ref is not an ancestor of `origin/<base>` is FAIL (archived before the merge). `n/a` only when the worker reported
