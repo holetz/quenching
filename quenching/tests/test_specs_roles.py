@@ -117,6 +117,15 @@ class TheAction(unittest.TestCase):
         self.assertEqual(set(ACTIONS), set(roles.COVERS))
         self.assertEqual(set(ACTIONS), set(DEFAULT_POLICY["actions"]))
 
+    def test_every_portal_write_names_an_action_and_the_action_covers_it(self):
+        self.assertLessEqual({"capture", "approve", "rank", "note"}, set(roles.PORTAL_ACTIONS))
+        self.assertEqual(("prioritize", "capture"),
+                         (roles.PORTAL_ACTIONS["rank"], roles.PORTAL_ACTIONS["note"]))
+        for route, action in roles.PORTAL_ACTIONS.items():
+            with self.subTest(route=route):
+                self.assertIn(action, ACTIONS)
+                self.assertIn(f"portal {route}", roles.COVERS[action])
+
 
 class TheAgentRun(unittest.TestCase):
     def test_declared_wins_over_implied(self):
