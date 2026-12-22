@@ -141,7 +141,9 @@ open it during the CI wait; the second read is judged on the base, source and he
 --name-only --no-renames base...head` on the head the merge pins. One in common → `reason:
 release-window` (exit 1) with the release, who opened it and since when; nothing is merged, the PR
 stays open, and every caller treats it as a **wait**. A window or a diff git cannot read is
-`release-window-unreadable` and never merges. The unit is the directory (a table usually lives in
+`release-window-unreadable` and never merges; so is a configuration file that exists and does not parse,
+and, with an integration branch declared, a PR the provider reports with no base. No configuration
+file is no window. The unit is the directory (a table usually lives in
 one folder), so an innocent PR in a shared folder waits too.
 
 **Two heads pass**: the primary itself, the back-merge that ends the release; and the work branch of a

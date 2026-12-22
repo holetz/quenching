@@ -37,7 +37,7 @@ def run_github(*, view, merge_code=0, merged_after, merges=None):
     return code, json.loads(out.getvalue())
 
 
-CLEAN = {"headRefOid": "abc", "mergeStateStatus": "CLEAN"}
+CLEAN = {"headRefOid": "abc", "mergeStateStatus": "CLEAN", "baseRefName": "main"}
 
 
 
@@ -97,8 +97,11 @@ class GithubRetargetTests(unittest.TestCase):
         self.assertEqual((code, result.get("alreadyMerged")), (0, True), result)
 
     def test_an_unreadable_base_is_not_a_change(self):
-        for view in ([self.DEV, CLEAN], [CLEAN, self.MAIN]):
-            code, result = run_github(view=view, merged_after=["OPEN"])
+        no_base = {k: v for k, v in CLEAN.items() if k != "baseRefName"}
+        for view in ([self.DEV, no_base], [no_base, self.MAIN]):
+            # The release window (spec 2726) holds a PR with no base; this judges the comparison.
+            with mock.patch("quenching.git.window.merge_refusal", return_value=None):
+                code, result = run_github(view=view, merged_after=["OPEN"])
             self.assertEqual((code, result["ok"]), (0, True), (view, result))
 
 

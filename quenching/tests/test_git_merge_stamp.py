@@ -15,7 +15,7 @@ from quenching.specs.parse.records import spec_records
 
 URL = "https://github.com/o/r/pull/7"
 GREEN = [{"name": "gate", "bucket": "pass"}]
-CLEAN = {"headRefOid": "abc", "mergeStateStatus": "CLEAN"}
+CLEAN = {"headRefOid": "abc", "mergeStateStatus": "CLEAN", "baseRefName": "main"}
 SPEC = "---\ntitle: S\ndate: 2026-10-25\n---\n## Problem\nx\n"
 
 

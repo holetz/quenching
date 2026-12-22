@@ -326,6 +326,50 @@ class TheMerge(WindowRepo):
         self.assertEqual([("pr", "view"), ("pr", "view"), ("pr", "checks"), ("pr", "view"),
                           ("pr", "merge")], [c[:2] for c in self.calls])
 
+    def truncate_config(self) -> None:
+        pathlib.Path(self.repo, ".agents", "quenching.json").write_text('{"backend": ',
+                                                                        encoding="utf-8")
+
+    def assert_unreadable(self, result: tuple[int, dict], says: str) -> None:
+        code, payload = result
+        self.assertEqual((1, "release-window-unreadable"), (code, payload.get("reason")))
+        self.assertIn(says, payload["message"])
+        self.assertEqual([], self.merge_calls())
+
+    def test_a_config_that_does_not_parse_never_merges_on_either_read(self):
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        for merge in (self.github, self.azure):
+            with self.subTest(provider=merge.__name__, read="second"):
+                self.declare(DOC)
+                self.assert_unreadable(
+                    self.during_the_wait(merge, "plan/20-x", head, self.truncate_config),
+                    "quenching.json does not parse")
+            with self.subTest(provider=merge.__name__, read="first"):
+                self.assert_unreadable(merge("plan/20-x", head), "quenching.json does not parse")
+
+    def test_an_empty_base_under_an_integration_branch_never_merges(self):
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        for base in ("", None):
+            with self.subTest(provider="github", base=base):
+                self.assert_unreadable(self.github("plan/20-x", head, base=base), "no base branch")
+        with self.subTest(provider="azure"):
+            self.assert_unreadable(self.azure("plan/20-x", head, targetRefName="refs/heads/"),
+                                   "no base branch")
+        with self.subTest(provider="github", read="second"):
+            bases = ["develop"]
+            self.assert_unreadable(self.during_the_wait(
+                lambda *a, **k: self.github(*a, base=bases, **k), "plan/20-x", head,
+                lambda: bases.__setitem__(0, "")), "no base branch")
+
+    def test_without_a_config_file_there_is_no_window(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        pathlib.Path(self.repo, ".agents", "quenching.json").unlink()
+        for merge in (self.github, self.azure):
+            with mock.patch.object(window, "_remote_sha") as remote:
+                self.assertEqual(0, merge("plan/20-x", head)[0])
+            remote.assert_not_called()
+
     def test_a_window_git_cannot_read_never_merges(self):
         self.open()
         head = self.branch("plan/20-x", {"tables/b/other.sql": "2\n"})

@@ -121,11 +121,20 @@ def _pr_dirs(repo: str, base: str, source: str, head: str) -> set[str]:
                       "--", raw=True))
 
 
+def _unreadable(why) -> dict:
+    return {"reason": UNREADABLE, "message": f"the release window could not be judged: {why}"}
+
+
 def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> dict | None:
     """`{reason, message, …}` when an open window holds this pull request, else None. Outside the
-    integration flow, or for a PR into another base, nothing is read."""
+    integration flow, or for a PR into another base, nothing is read. A configuration that does
+    not parse, or an integration flow with no PR base, cannot be judged and is held."""
     cfg = load_config(cwd, detect_provider_info=False)
     integration, _ = declared_flow(cfg)
+    if cfg["unparseable"]:
+        return _unreadable(f"{cfg['path']} does not parse: {cfg['unparseable']}")
+    if integration and not base:
+        return _unreadable("the provider reported no base branch for this PR")
     if not integration or base != integration:
         return None
     try:
@@ -138,8 +147,7 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> di
             return None
         held = sorted(_pr_dirs(repo, base, source, head) & set(window["dirs"]))
     except (WindowError, GitFlowRefusal) as exc:
-        return {"reason": UNREADABLE,
-                "message": f"the release window could not be judged: {exc}"}
+        return _unreadable(exc)
     if not held:
         return None
     return {"reason": REASON, "dirs": held,
