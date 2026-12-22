@@ -982,13 +982,22 @@ class GitBackend(SpecBackend):
 
     def update_config(self, apply) -> None:
         """Rewrite the `specs` namespace of the branch's `quenching.json` as `apply(specs)`,
-        keeping every other key; a pending write like a spec's."""
+        keeping every other key, and send it at once: a pending config edit is lost to an older
+        `cq` sharing this clone, whose sync drops what it cannot merge."""
         def change(snapshot):
             held = snapshot[CONFIG_PATH][1] if CONFIG_PATH in snapshot else ""
             value = json.loads(held) if held.strip() else {}
             merged = {**value, "specs": apply(dict(value.get("specs") or {}))}
             return ({CONFIG_PATH: json.dumps(merged, indent=2, ensure_ascii=False) + "\n"}, None)
-        self._store(change, "configure", sync=False)
+        try:
+            self._store(change, "configure")
+        except BackendRefusal as exc:
+            if exc.err.get("code") in ("sp-git-fetch-failed", "sp-git-push-failed",
+                                       "sp-git-push-transport-retried"):
+                exc.err["message"] += (" — a config edit is sent at once and is never kept "
+                                       "pending, so nothing was saved; run it again when "
+                                       f"'{self.remote}' accepts a push")
+            raise
 
     # -- the one write path ---------------------------------------------------- #
     def _store(self, apply, message, sync: bool = True, drop: tuple = (),
