@@ -141,6 +141,7 @@ def _add_read(sub) -> None:
                     help="rows to skip")
     _add_scope_filters(sp)
     sp.add_argument("--milestone", help="only its scope")
+    sp.add_argument("--type", help="only this type")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present and skip the claims "
                          "fetch (`claim` is null); git store only — other backends refuse")
@@ -517,6 +518,7 @@ def _add_inspection(sub) -> None:
                             ("--owner", "only the specs this person owns (id, handle or @me)"),
                             ("--assignee", "only the specs assigned to this person"),
                             ("--milestone", "only its scope"),
+                            ("--type", "only this type"),
                             ("--service", "only the specs of this class of service")):
         sp.add_argument(flag, help=flag_help)
     sp.add_argument("--limit", type=int, metavar="N", help="keep the top N ranked rows")

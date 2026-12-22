@@ -22,6 +22,8 @@ from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import create as create_mod
 from quenching.specs.commands import doctor as doctor_mod
 from quenching.specs.commands import fields as fields_mod
+from quenching.specs.commands import read as read_mod
+from quenching.specs.commands import service as service_mod
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import default_type_key, load_config, resolve_type_key
 from quenching.specs.service import class_of, rank_key, spec_service
@@ -155,6 +157,45 @@ class TheVerb(Repo):
 
     def test_a_value_beside_clear_is_refused(self):
         self.assertEqual("sp-scope-conflict", self.type_of("urgencia", clear=True)[1]["code"])
+
+class TheFilters(Repo):
+    def setUp(self):
+        super().setUp()
+        for module in (read_mod, service_mod):
+            patcher = mock.patch.object(module, "open_backend",
+                                        lambda _root: (self.store, None))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        claims = mock.patch.object(read_mod.claims, "snapshot", lambda *_, **__: None)
+        claims.start()
+        self.addCleanup(claims.stop)
+        self.kinds = {self.new(kind)[1]["id"]: kind
+                      for kind in ("melhoria", "urgencia", "melhoria")}
+
+    def listed(self, **flags) -> dict:
+        base = {k: None for k in ("phase", "limit", "offset", "team", "area", "owner",
+                                  "assignee", "milestone", "type")}
+        return run_verb(read_mod.cmd_list, self.root,
+                        **{**base, "lean": False, "full": False, "no_fetch": False, **flags})[1]
+
+    def test_list_keeps_one_type_before_the_page_is_cut(self):
+        wanted = sorted(i for i, k in self.kinds.items() if k == "melhoria")
+        for shape in ({}, {"full": True}):
+            got = self.listed(type="melhoria", limit=1, offset=1, **shape)
+            self.assertEqual((2, [wanted[1]], ["melhoria"]),
+                             (got["count"], [r["id"] for r in got["specs"]],
+                              [r["workItemType"] for r in got["specs"]]), shape)
+        self.assertEqual([], self.listed(type="nothing")["specs"])
+
+    def test_rank_keeps_one_type_and_puts_it_in_each_row(self):
+        flags = {k: None for k in ("team", "area", "owner", "assignee", "milestone",
+                                   "service", "limit")}
+        rows = run_verb(service_mod.cmd_rank, self.root, type=None, **flags)[1]["specs"]
+        self.assertEqual(("urgencia", "expedite"),
+                         (rows[0]["workItemType"], rows[0]["classOfService"]))
+        only = run_verb(service_mod.cmd_rank, self.root, type="urgencia", **flags)[1]
+        self.assertEqual((1, ["urgencia"]),
+                         (only["count"], [r["workItemType"] for r in only["specs"]]))
 
 
 if __name__ == "__main__":
