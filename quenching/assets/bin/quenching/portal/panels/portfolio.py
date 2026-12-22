@@ -153,6 +153,11 @@ class Portfolio(Panel):
     def _spans(nodes: list[dict]) -> dict[str, dict]:
         return {str(n["id"]): span for n in nodes if (span := _span(n)) is not None}
 
+    def _checking(self) -> int:
+        """PRs the loan is still asking the provider about: their members read unverified meanwhile."""
+        pending = getattr(self.loan(), "pending_lookups", None)
+        return int(pending()) if pending else 0
+
     def _row(self, ctx: PortalContext, summary: Mapping[str, Any], spans: Mapping[str, dict],
              slips: Mapping[str, int]) -> dict[str, Any]:
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
@@ -170,10 +175,13 @@ class Portfolio(Panel):
 
     # ── summary ──────────────────────────────────────────────────────────────────────────
     def summary(self, ctx: PortalContext) -> Summary:
-        rows = self.portfolio(ctx, {})["rows"]
+        data = self.portfolio(ctx, {})
+        rows = data["rows"]
         risk = sum(len(r["at_risk"]) for r in rows)
-        return Summary("attention" if risk else "ok", risk, f"{len(rows)} épicos · {risk} membros em risco",
-                       self.source)
+        text = f"{len(rows)} épicos · {risk} membros em risco"
+        if data["checking"]:
+            text += f" · consultando {data['checking']} PRs"
+        return Summary("attention" if risk else "ok", risk, text, self.source)
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
@@ -184,7 +192,7 @@ class Portfolio(Panel):
         nodes = self._nodes(ctx)
         spans, slips = self._spans(nodes), self._slips(nodes)
         rows = [self._row(ctx, e, spans, slips) for e in self._open_epics(ctx)]
-        return {"rows": rows, "cli": f"{CQ} status <épico> --json"}
+        return {"rows": rows, "checking": self._checking(), "cli": f"{CQ} status <épico> --json"}
 
     def gantt(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The dated bars, the edges between them, the critical path and the specs without dates, narrowed by `epic`."""
