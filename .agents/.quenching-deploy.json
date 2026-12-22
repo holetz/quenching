@@ -332,6 +332,10 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/deploy.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/inicio.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/portfolio.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/tarefas.py": "source",
@@ -713,6 +717,12 @@
     ".agents/quenching/assets/portal/shell/screens/configuracao.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/deploy.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/inicio.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/portfolio.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/portfolio/gantt.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
 

@@ -41,7 +41,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.common.output import OK, emit, refuse
-from quenching.portal.panel import SECTIONS, Panel, PortalContext, Refused, check
+from quenching.portal.panel import SECTIONS, Panel, PortalContext, Refused, check, weight
 from quenching.portal.panels import all_panels
 
 STORE = "portal.store"  # the capability name `cq` lends under
@@ -263,6 +263,8 @@ class Portal:
                     except Exception:  # noqa: BLE001 — a failing inbox drops that panel's items only
                         pass
         rows.sort(key=lambda p: (SECTIONS.index(p["section"]), p["order"], p["id"]))
+        # the single queue: heaviest state first, then oldest
+        inbox.sort(key=lambda i: (-weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
         return {"project": ctx.project, "root": self.root, "sections": list(SECTIONS),
                 "refresh_seconds": REFRESH_SECONDS, "read_only": ctx.read_only,
                 "panels": rows, "inbox": inbox}
