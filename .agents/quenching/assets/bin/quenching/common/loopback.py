@@ -1,5 +1,6 @@
 """The loopback rules every local server shares: which hosts it may bind, and how a failed bind
-refuses. `cq specs serve`, `cq specs sync serve` and `cq portal serve` read them from here."""
+refuses. `cq portal serve` (and its alias `cq specs serve`) and `cq specs sync serve` read them
+from here."""
 from __future__ import annotations
 
 import ipaddress

@@ -23,7 +23,7 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
     ("modules",): "`tools/list` already answers which pillars are present",
     ("mcp",): "the server itself",
     ("specs", "mcp"): "the specs-only mount of the server itself",
-    ("specs", "serve"): "long-running local portal",
+    ("specs", "serve"): "long-running project portal (an alias of `portal serve`)",
     ("portal", "serve"): "long-running project portal",
     ("specs", "migrate"): "one-time store migration the operator runs; may create remote work items",
     ("specs", "export"): "writes a directory of files outside the store, for the operator",

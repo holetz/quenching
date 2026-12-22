@@ -29,6 +29,8 @@ function Card({ card, index, count, writable, onMove, drag }) {
       ${card.epic ? html`<span class="chip" title="épico">épico #${card.epic}</span>` : null}
       ${card.assignee ? html`<span class="chip" title="responsável">@${card.assignee}</span>` : null}
       ${card.blocked ? html`<span class="chip marker-blocked" data-test="blocked">■ bloqueada${card.waiting_on.length ? ` por ${card.waiting_on.join(", ")}` : ""}</span>` : null}
+      ${card.malformed.length ? html`<span class="chip marker-blocked" data-test="malformed"
+        title=${card.malformed.map((m) => `linha ${m.line}: ${m.text}`).join("\n")}>■ ${card.malformed.length} linha(s) fora da gramática</span>` : null}
       ${card.claimed ? html`<span class="chip marker-claimed" data-test="claimed">◆ reservada por ${card.claimed}</span>` : null}
       ${card.tags.map((t) => html`<span class="chip tag">${t}</span>`)}
     </div>

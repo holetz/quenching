@@ -2,18 +2,17 @@
 allowed-tools: Bash(cq:*), Bash(cq.cmd:*)
 ---
 
-# /quenching-specs board — open the spec portal
+# /quenching-specs board — open the project portal
 
 **Input**: `$ARGUMENTS` — optional `--read-only` and `--port N`.
 
-A launcher. The portal server, its token and its security rules live in `cq specs serve`; do not restate them. There is one interface (board, ranking, Decidir, epics, Gantt, sessions,
-chat, Módulos, Docs and Configuração) over the project of the current directory. While epic 2689 moves those views into the project portal (`cq portal serve`), the board keeps opening `cq specs serve`.
+A launcher. The portal server, its token and its security rules live in `cq portal serve`; do not restate them. There is one interface over the project of the current directory: the panels Início, Tarefas (board, épicos, Decidir), Portfólio (with the Gantt), Configuração and Deploy. `cq specs serve` is an alias of the same server.
 
 ## Workflow
 
 ### 1. Open the portal in the browser
 Resolve `cq` per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
-§Resolving the tool; branch on the exit code. Run `.agents/quenching/bin/cq specs serve --json --open $ARGUMENTS` with
+§Resolving the tool; branch on the exit code. Run `.agents/quenching/bin/cq portal serve --json --open $ARGUMENTS` with
 `run_in_background: true`, then read its first output line. The command opens the browser on the URL with its one-time code.
 **Done when:** the first line is the JSON with `url`, or a refusal with its `code` is reported.
 

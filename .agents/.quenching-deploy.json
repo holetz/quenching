@@ -404,8 +404,6 @@
 
     ".agents/quenching/assets/bin/quenching/session/parse.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/session/portal.py": "source",
-
     ".agents/quenching/assets/bin/quenching/session/pricing.json": "source",
 
     ".agents/quenching/assets/bin/quenching/session/pricing.py": "source",
@@ -437,8 +435,6 @@
     ".agents/quenching/assets/bin/quenching/specs/backends/memory.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/cards.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/chat.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/claims.py": "source",
 
@@ -502,6 +498,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/scrub.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/serve.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/service.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/sync.py": "source",
@@ -551,16 +549,6 @@
     ".agents/quenching/assets/bin/quenching/specs/parse/tasks.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/text.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/portal.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/portal_docs.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/portal_modules.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/portal_runtime.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/portal_settings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
 
@@ -739,42 +727,6 @@
     ".agents/quenching/assets/portal/shell/vendor/manifest.json": "source",
 
     ".agents/quenching/assets/portal/shell/vendor/preact.LICENSE": "source",
-
-    ".agents/quenching/assets/portal/ui/deploy.css": "source",
-
-    ".agents/quenching/assets/portal/ui/deploy.js": "source",
-
-    ".agents/quenching/assets/portal/ui/detail.js": "source",
-
-    ".agents/quenching/assets/portal/ui/guide.css": "source",
-
-    ".agents/quenching/assets/portal/ui/guide.js": "source",
-
-    ".agents/quenching/assets/portal/ui/icons.js": "source",
-
-    ".agents/quenching/assets/portal/ui/index.html": "source",
-
-    ".agents/quenching/assets/portal/ui/markdown.js": "source",
-
-    ".agents/quenching/assets/portal/ui/sessions.js": "source",
-
-    ".agents/quenching/assets/portal/ui/settings.css": "source",
-
-    ".agents/quenching/assets/portal/ui/settings.js": "source",
-
-    ".agents/quenching/assets/portal/ui/switcher.css": "source",
-
-    ".agents/quenching/assets/portal/ui/switcher.js": "source",
-
-    ".agents/quenching/assets/portal/ui/ui.css": "source",
-
-    ".agents/quenching/assets/portal/ui/ui.js": "source",
-
-    ".agents/quenching/assets/portal/ui/vlist.js": "source",
-
-    ".agents/quenching/assets/portal/ui/write.css": "source",
-
-    ".agents/quenching/assets/portal/ui/write.js": "source",
 
     ".agents/quenching/assets/specs/management/v1/schema.json": "source",
 

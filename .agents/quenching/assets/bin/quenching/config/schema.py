@@ -315,15 +315,6 @@ _k("specs.cardAt", "enum", None, "specs", "project", "the card layer",
 _k("specs.artifactLanguage", "string", None, "specs", "project", "cq specs",
    ("Artifact language", "The language spec documents are written in."),
    ("Idioma dos artefatos", "O idioma em que as specs são escritas."))
-_k("specs.chat.model", "string", "sonnet", "specs", "either", "the portal's --chat",
-   ("Portal chat model", "The model answering in the portal chat."),
-   ("Modelo do chat do portal", "O modelo que responde no chat do portal."))
-_k("specs.chat.budgetUsd", "number", 0.5, "specs", "either", "the portal's --chat",
-   ("Portal chat budget (USD)", "Spend cap for one portal chat."),
-   ("Orçamento do chat (USD)", "Teto de gasto de um chat do portal."), minimum=0)
-_k("specs.chat.timeoutSeconds", "integer", 300, "specs", "either", "the portal's --chat",
-   ("Portal chat timeout (seconds)", "How long one chat answer may take."),
-   ("Tempo limite do chat (segundos)", "Quanto uma resposta do chat pode levar."), minimum=1)
 _k("specs.estimate.writeOnly", "paths", [], "specs", "project", "cq specs estimate",
    ("Write-only paths", "Generated or tool-edited paths the estimate lists but never counts."),
    ("Caminhos só de escrita", "Caminhos gerados ou editados por ferramenta que a estimativa lista e não conta."))
