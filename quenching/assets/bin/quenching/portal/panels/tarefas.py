@@ -1,0 +1,401 @@
+"""The `tarefas` panel: the project's specs as a board, one spec, the epics, one epic and what waits for a decision.
+
+Ported from bricksmith (`src/bricksmith/portal/panels/tasks.py`). Bricksmith read the store through a subprocess
+`cq specs ... --json` per request; here every read and write is the same verb run in this process through the
+`portal.store` loan (`quenching.specs.store_loan.verb`), so a panel read answers what the verb answers and a refusal
+keeps the verb's code. The panel never parses the store and never holds the truth: a write is one verb the store
+accepts or refuses. A move on the board changes rank only (`priority.level`); the stage stays derived. A rank write
+carries the board `version` it was made on, and a board that moved since answers `409`.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Any, Mapping
+
+from quenching.common.dates import today
+from quenching.common.lent import borrow
+from quenching.portal.panel import Action, InboxItem, Panel, PortalContext, Refused, Summary
+
+STORE = "portal.store"
+#: The derived stages of an open spec, in board order; any other stage gets a column after these.
+STAGES = ("captured", "proposed", "designed", "ready", "approved", "executing", "blocked")
+#: The spec sections in the order the spec view shows them; any other heading follows.
+SECTIONS = (
+    "Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design", "Alternatives Considered",
+    "Open Decisions", "Risks", "Tasks", "Handoff", "Discoveries", "Outcome",
+)
+CQ = "cq specs"
+MAX_TITLE = 200
+MAX_TEXT = 20_000
+#: A refusal code naming a write that lost a race: the page reloads and asks again.
+CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed", "expected")
+_SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,18})$")
+
+
+def _version(rows: list[dict]) -> str:
+    """A short hash of the open specs' `(id, rank)` pairs: what a rank write must still find."""
+    pairs = sorted((str(r["id"]), r["rank"] if r.get("rank") is not None else -1) for r in rows)
+    return hashlib.sha256(repr(pairs).encode()).hexdigest()[:16]
+
+
+def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
+    value = body.get(name)
+    text = value.strip() if isinstance(value, str) else ""
+    if not text:
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` is required")
+    if len(text) > limit:
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` is longer than {limit} characters")
+    return text
+
+
+def _spec_ref(value: object, name: str = "id") -> str:
+    """A spec id (digits, or `owner/repo#digits`); anything that could read as a CLI option refuses."""
+    text = str(value).strip().lstrip("#") if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
+    if not text:
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` is required")
+    if not _SPEC_REF.match(text):
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` is not a valid spec id")
+    return text
+
+
+def _slug(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "spec"
+
+
+def _bullets(body: str) -> list[str]:
+    return [line[2:].strip() for line in body.splitlines() if line.startswith("- ") and line[2:].strip()]
+
+
+def _record(records: Mapping[str, Any], name: str) -> Mapping[str, Any]:
+    value = records.get(name)
+    return value if isinstance(value, dict) else {}
+
+
+def _http(value: object) -> str:
+    text = str(value or "")
+    return text if text.startswith(("https://", "http://")) else ""
+
+
+def _complexity(row: Mapping[str, Any]) -> str | None:
+    priority = row.get("priority")
+    value = priority.get("complexity") if isinstance(priority, dict) else None
+    return None if value is None else str(value)
+
+
+def _person(row: Mapping[str, Any]) -> str | None:
+    """The `owner`, else the first of `assignees` (a list or a comma-separated string)."""
+    if row.get("owner"):
+        return str(row["owner"])
+    people = row.get("assignees")
+    if isinstance(people, str):
+        people = people.split(",")
+    found = [str(p).strip() for p in people or () if str(p).strip()]
+    return found[0] if found else None
+
+
+def _tags(row: Mapping[str, Any]) -> list[str]:
+    tags = row.get("tags")
+    if isinstance(tags, str):
+        tags = tags.split(",")
+    return [str(t).strip() for t in tags or () if str(t).strip()]
+
+
+def _level(priority: object) -> str:
+    return str(priority.get("level") or "") if isinstance(priority, dict) else ""
+
+
+class Tarefas(Panel):
+    """The project's specs: board, spec, epics, epic and decide over the `cq specs` verbs."""
+
+    id = "tarefas"
+    title = "Tarefas"
+    section = "work"
+    order = 10
+    screen = True
+    source = "o store de specs deste projeto"
+    cli = f"{CQ} rank --json"
+
+    def __init__(self, loan=None) -> None:
+        """Use `loan` (tests), or borrow `portal.store` on first use."""
+        self._loan = loan
+
+    # ── plumbing ─────────────────────────────────────────────────────────────────────────
+    def loan(self):
+        if self._loan is None:
+            self._loan = borrow(STORE)
+        return self._loan
+
+    def available(self, ctx: PortalContext) -> str | None:  # noqa: ARG002
+        if self.loan() is None or not hasattr(self.loan(), "verb"):
+            return "o módulo quenching-specs não está ligado aqui: não há store para ler"
+        return None
+
+    def _verb(self, ctx: PortalContext, *argv: str, stdin: str | None = None) -> dict:
+        code, payload = self.loan().verb(ctx.root, list(argv), stdin)
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return payload
+
+    @staticmethod
+    def _refuse(payload: Mapping[str, Any]):
+        code = str(payload.get("code") or "sp-portal-verb")
+        message = str(payload.get("message") or payload.get("error") or code)
+        if any(m in code for m in CONFLICT_MARKERS):
+            raise Refused(409, code, f"o store mudou depois da leitura ({message}); recarregue e tente de novo")
+        if "unknown" in code or "not-found" in code or code.endswith("-no-spec"):
+            raise Refused(404, code, message)
+        if "read-only" in code or "role" in code:
+            raise Refused(403, code, message)
+        raise Refused(422, code, message)
+
+    @staticmethod
+    def _rights(ctx: PortalContext) -> dict[str, Any]:
+        writable = not ctx.read_only
+        return {"writable": writable, "can_approve": writable,
+                "store": "store só leitura" if ctx.read_only else "store de specs"}
+
+    def _ranked(self, ctx: PortalContext) -> list[dict]:
+        return list(self._verb(ctx, "rank")["specs"])
+
+    def _open(self, ctx: PortalContext) -> list[dict]:
+        """Every open spec: the full list's row, with the ranking's rank and priority. A spec with a
+        blocked task (`- [!]`) stands in the `blocked` column, as the verbs derive no such stage."""
+        ranks = {str(r["id"]): r for r in self._ranked(ctx)}
+        rows = []
+        for row in self._verb(ctx, "list", "--full")["specs"]:
+            if row.get("phase", "plans") != "plans":
+                continue
+            ranked = ranks.get(str(row["id"]), {})
+            stuck = int((row.get("tasks") or {}).get("blocked") or 0) > 0
+            stage = "blocked" if stuck else row.get("stage") or ranked.get("stage")
+            rows.append({**row, "id": str(row["id"]), "stage": stage,
+                         "rank": ranked.get("rank"), "priority": ranked.get("priority"),
+                         "is_epic": row.get("workItemType") == "epic",
+                         "records": [str(r) for r in row.get("records") or ()]})
+        return rows
+
+    def _waiting(self, ctx: PortalContext, rows: list[dict] | None = None) -> list[dict]:
+        found = []
+        for s in self._open(ctx) if rows is None else rows:
+            if s["stage"] == "ready" and "spec:approved" not in s["records"]:
+                found.append({"spec": s["id"], "title": s["title"], "kind": "approval",
+                              "reason": "pronta e sem aprovação"})
+            elif s["stage"] == "blocked":
+                found.append({"spec": s["id"], "title": s["title"], "kind": "decision",
+                              "reason": "bloqueada, espera uma decisão"})
+        return found
+
+    # ── summary and inbox ────────────────────────────────────────────────────────────────
+    def summary(self, ctx: PortalContext) -> Summary:
+        rows = self._open(ctx)
+        waiting = self._waiting(ctx, rows)
+        specs = [s for s in rows if not s["is_epic"]]
+        return Summary("attention" if waiting else "ok", len(waiting),
+                       f"{len(specs)} abertas · {len(waiting)} esperando decisão", self.source)
+
+    def inbox(self, ctx: PortalContext) -> list[InboxItem]:
+        return [
+            InboxItem(self.id, f"{w['kind']}-{w['spec']}", f"#{w['spec']} {w['title']}: {w['reason']}".strip(),
+                      href=f"#/tarefas/spec:{w['spec']}", kind=w["kind"],
+                      action={"label": "Aprovar", "write": "approve", "body": {"spec": w["spec"]}}
+                      if w["kind"] == "approval" else {})
+            for w in self._waiting(ctx)
+        ]
+
+    # ── reads ────────────────────────────────────────────────────────────────────────────
+    def reads(self):
+        return {"board": self.board, "spec": self.spec, "epics": self.epics, "epic": self.epic,
+                "decide": self.decide}
+
+    def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """The open specs as stage columns in rank order, filtered by `epic`, `tag` and `q`."""
+        everything = self._open(ctx)
+        specs = [s for s in everything if not s["is_epic"]]
+        epic, tag, text = query.get("epic", ""), query.get("tag", ""), query.get("q", "").strip().lower()
+        waiting_on: dict[str, list[str]] = {}
+        if epic:
+            items = self._composition(ctx, _spec_ref(epic, "epic"))["items"]
+            waiting_on = {str(i["spec"]): [str(a) for a in i.get("waitingOn") or ()] for i in items if i.get("spec")}
+            specs = [s for s in specs if s["id"] in waiting_on]
+        if tag:
+            specs = [s for s in specs if tag in _tags(s)]
+        if text:
+            specs = [s for s in specs if text in s["title"].lower() or text in (s["id"], f"#{s['id']}")]
+        stages = list(STAGES) + sorted({s["stage"] or "unknown" for s in specs} - set(STAGES))
+        ordered = sorted(specs, key=lambda s: (s["rank"] is None, s["rank"] or 0, s["id"]))
+        columns = [{"stage": stage, "cards": [self._card(s, waiting_on) for s in ordered
+                                              if (s["stage"] or "unknown") == stage]}
+                   for stage in stages]
+        return {
+            "columns": columns,
+            "total": len([s for s in everything if not s["is_epic"]]),
+            "shown": len(specs),
+            "epics": [{"id": s["id"], "title": s["title"]} for s in everything if s["is_epic"]],
+            "tags": sorted({t for s in everything for t in _tags(s)}),
+            "filters": {"epic": epic, "tag": tag, "q": query.get("q", "")},
+            "version": _version(everything),
+            "cli": f"{CQ} rank --json",
+            **self._rights(ctx),
+        }
+
+    @staticmethod
+    def _card(spec: dict, waiting_on: Mapping[str, list[str]]) -> dict[str, Any]:
+        after = list(waiting_on.get(spec["id"], ()))
+        return {
+            "id": spec["id"], "title": spec["title"], "stage": spec["stage"] or "unknown", "rank": spec["rank"],
+            "complexity": _complexity(spec), "epic": None if spec.get("epic") is None else str(spec["epic"]),
+            "assignee": _person(spec), "tags": _tags(spec),
+            "claimed": None if spec.get("claim") is None else str(spec["claim"]),
+            "blocked": spec["stage"] == "blocked" or bool(after), "waiting_on": after,
+            "approved": "spec:approved" in spec["records"],
+        }
+
+    def spec(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """One spec: sections with their markdown, tasks, discoveries, decisions, records and links."""
+        spec_id = _spec_ref(query.get("id"))
+        status = self._verb(ctx, "status", spec_id)
+        states = {s["heading"]: s["state"] for s in status.get("sections") or ()}
+        filled = [h for h, state in states.items() if state == "filled"]
+        bodies = {}
+        if filled:
+            shown = self._verb(ctx, "section", spec_id, ",".join(filled))
+            bodies = {s["heading"]: str(s.get("body") or "").strip() for s in shown.get("sections") or ()}
+        tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
+        order = [h for h in SECTIONS if h in states or h in bodies]
+        order += [h for h in [*states, *bodies] if h not in order]
+        found = bodies.get("Discoveries", "")
+        records = {k: v for k, v in (status.get("records") or {}).items() if v}
+        branch, pr = _record(records, "branch"), _record(records, "pr")
+        ready = status.get("ready") or {}
+        return {
+            "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
+            "phase": status.get("phase", "plans"), "complexity": _complexity(records),
+            "assignee": _person(status), "claimed": None if status.get("claim") is None else str(status["claim"]),
+            "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
+            "approved": bool(records.get("approved")),
+            "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}
+                         for h in dict.fromkeys(order) if h != "Discoveries"],
+            "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", ""))}
+                      for t in tasks],
+            "discoveries": [d for d in _bullets(found) if not d.startswith("decision:")],
+            "decisions": [d.removeprefix("decision:").strip() for d in _bullets(found) if d.startswith("decision:")],
+            "records": records,
+            "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
+                      "pr": _http(pr.get("url")), "pr_number": str(pr.get("number") or "")},
+            "cli": f"{CQ} show {status['id']} --json",
+            **self._rights(ctx),
+        }
+
+    def epics(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
+        """The specs that compose others."""
+        return {"epics": [{"id": s["id"], "title": s["title"], "stage": s["stage"], "phase": s.get("phase", "plans")}
+                          for s in self._open(ctx) if s["is_epic"]],
+                "cli": f"{CQ} list --json"}
+
+    def _composition(self, ctx: PortalContext, epic_id: str) -> dict:
+        status = self._verb(ctx, "status", epic_id)
+        comp = status.get("composition")
+        if not comp:
+            raise Refused(422, "sp-portal-not-epic", f"a spec {epic_id} não lista membros")
+        return {**comp, "status": status}
+
+    def epic(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """One epic: waves, members with stage and progress, `after` edges and the critical path."""
+        comp = self._composition(ctx, _spec_ref(query.get("id")))
+        status = comp["status"]
+        members = [
+            {"label": str(i["label"]), "title": str(i.get("title", "")),
+             "spec": None if i.get("spec") is None else str(i["spec"]), "group": i.get("group"),
+             "status": i.get("status"), "stage": i.get("stage"), "after": [str(a) for a in i.get("after") or ()],
+             "waiting_on": [str(a) for a in i.get("waitingOn") or ()],
+             "blocked": i.get("stage") == "blocked" or bool(i.get("waitingOn")), "done": i.get("status") == "done"}
+            for i in comp.get("items") or ()
+        ]
+        progress = comp.get("progress") or {}
+        return {
+            "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
+            "waves": [str(g.get("title", "")) for g in comp.get("groups") or ()], "members": members,
+            "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
+            "progress": {k: int(progress.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
+            "critical_path": [str(c) for c in comp.get("criticalPath") or ()],
+            "cli": f"{CQ} status {status['id']} --json",
+        }
+
+    def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
+        """What waits for a person, each with the actions it allows."""
+        items = [{**w, "actions": ["approve", "note"] if w["kind"] == "approval" else ["note"]}
+                 for w in self._waiting(ctx)]
+        return {"items": items, "cli": f"{CQ} rank --json", **self._rights(ctx)}
+
+    # ── writes ───────────────────────────────────────────────────────────────────────────
+    def writes(self):
+        """Each write names its action of the role policy (`specs/roles.py` `PORTAL_ACTIONS`)."""
+        return {"rank": Action(self.rank, action="prioritize"),
+                "capture": Action(self.capture, action="capture"),
+                "note": Action(self.note, action="capture"),
+                "approve": Action(self.approve, action="approve")}
+
+    @staticmethod
+    def _writable(ctx: PortalContext) -> None:
+        if ctx.read_only:
+            raise Refused(403, "sp-read-only", "as escritas estão desligadas neste portal")
+
+    def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Move `spec` before or after another, refusing with 409 when the board moved since `version`."""
+        self._writable(ctx)
+        spec_id = _spec_ref(body.get("spec"), "spec")
+        before, after = body.get("before"), body.get("after")
+        if (before is None) == (after is None):
+            raise Refused(422, "sp-portal-bad-input", "dê exatamente um de `before` ou `after`")
+        anchor = _spec_ref(before if before is not None else after, "before" if before is not None else "after")
+        if _version(self._open(ctx)) != body.get("version"):
+            raise Refused(409, "sp-portal-board-changed",
+                          "o board mudou desde que você o carregou; ele foi recarregado, tente o movimento de novo")
+        ranked = sorted(self._ranked(ctx), key=lambda r: r["rank"])
+        order = [str(r["id"]) for r in ranked]
+        if spec_id not in order or anchor not in order:
+            raise Refused(404, "sp-unknown-id", f"{spec_id} ou {anchor} não está no ranking")
+        if spec_id == anchor:
+            raise Refused(422, "sp-portal-bad-input", "uma spec não se ordena contra ela mesma")
+        order.remove(spec_id)
+        order.insert(order.index(anchor) + (0 if before is not None else 1), spec_id)
+        levels = {str(r["id"]): _level(r.get("priority")) for r in ranked}
+        changed = []
+        for level, other in enumerate(order, 1):
+            if levels.get(other) != str(level):
+                self._verb(ctx, "record", other, "priority", f"--set=level={level}")
+                changed.append(other)
+        return {"spec": spec_id, "order": order, "changed": changed}
+
+    def capture(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Create a spec holding only its title and problem."""
+        self._writable(ctx)
+        title = " ".join(_text(body, "title", MAX_TITLE).split())
+        problem = _text(body, "problem", MAX_TEXT)
+        created = self._verb(ctx, "new", _slug(title), f"--title={title}")
+        spec_id = str(created["id"])
+        self._verb(ctx, "section", spec_id, "Problem", "--write", stdin=problem.rstrip() + "\n")
+        return {"spec": spec_id}
+
+    def note(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Append one discovery line to `spec`."""
+        self._writable(ctx)
+        spec_id = _spec_ref(body.get("spec"), "spec")
+        text = " ".join(_text(body, "text", MAX_TEXT).split())
+        self._verb(ctx, "discover", spec_id, "--", text)
+        return {"spec": spec_id}
+
+    def approve(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Stamp the human approval of `spec`; a spec that is not ready refuses."""
+        self._writable(ctx)
+        spec_id = _spec_ref(body.get("spec"), "spec")
+        ready = self._verb(ctx, "status", spec_id).get("ready") or {}
+        if not ready.get("ok"):
+            raise Refused(422, "sp-portal-not-ready",
+                          "a spec não está pronta; faltam: " + (", ".join(ready.get("missing") or ()) or "?"))
+        self._verb(ctx, "record", spec_id, "approved", f"--set=date={today()}", "--set=by=human")
+        return {"spec": spec_id}
+
+
+PANEL = Tarefas()

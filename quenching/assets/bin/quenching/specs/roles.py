@@ -32,13 +32,14 @@ RECORD_ACTIONS = {"priority": "prioritize", "costOfDelay": "prioritize", "approv
 SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "milestone": "plan", "team": "scope", "area": "scope", "owner": "scope",
                   "assignees": "assign"}
-PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize"}
+PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
+                  "rank": "prioritize", "note": "capture"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
-COVERS = {"capture": ["new", "portal capture"],
+COVERS = {"capture": ["new", "portal capture", "portal note"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
-                         "portal reorder"],
+                         "portal reorder", "portal rank"],
           "approve": ["record approved", "portal approve"],
           "plan": ["milestone"],
           "scope": ["team", "area", "owner"],
