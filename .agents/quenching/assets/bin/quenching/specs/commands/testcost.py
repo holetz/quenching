@@ -47,11 +47,11 @@ def index_path(root: str, pattern: str, spec_id: str) -> str:
     return os.path.join(root, pattern.replace("{id}", str(spec_id)))
 
 
-def _index(root: str, pattern: str | None, spec_id: str) -> tuple[list[str] | None, dict]:
+def _index(root: str, pattern: str | None, spec_id: str,
+           hint: str = "") -> tuple[list[str] | None, dict]:
     if pattern is None:
         return None, _err("sp-test-index-missing",
-                          "`specs.release.testIndex` is not declared: pass --tests <file> or "
-                          "declare the index path")
+                          f"`specs.release.testIndex` is not declared{hint}")
     path = index_path(root, pattern, spec_id)
     if not os.path.isfile(path):
         return None, _err("sp-test-index-missing",
@@ -105,7 +105,8 @@ def _gate(args, root: str, out: Emitter, test_cost: dict, pattern: str | None) -
                                                 f"--tests {args.tests} is not a file"))
         tests, source = read_list(path), "tests"
     else:
-        tests, error = _index(root, pattern, args.spec)
+        tests, error = _index(root, pattern, args.spec,
+                              ": pass --tests <file> or declare the index path")
         if error:
             return out.emit_err(args.json, error)
         source = "index"
