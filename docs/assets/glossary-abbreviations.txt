@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: af3d1910af39345160b276ad65184471b9a1a941f3872d701ab9d4746e8e48d1 -->
+<!-- source_sha256: c0f383bee585b10742f151ce2b13b63c788cf1deff43d172cc1af100ca0befbd -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -172,6 +172,8 @@
 <!-- explicit glossary abbr fallback: Refine (quenching/references/specs-develop/questions.md) -->
 *[Refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
 *[refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
+*[Release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a directory the release touches. Only cq git window close ends it.
+*[release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a directory the release touches. Only cq git window close ends it.
 *[Remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
 *[remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
 *[Report mold]: the single section that owns the shape every command of a front prints its report in, cited by each body, which declares only its own delta.

@@ -135,7 +135,8 @@ class TheRef(WindowRepo):
         for argv in (["--abandon"], ["--reason", "x"], ["--spec", "90", "--abandon", "--reason", "x"],
                      []):
             self.assertEqual("git-window-close-args", self.cq("window", "close", *argv)[1]["code"])
-        with contextlib.redirect_stdout(io.StringIO()) as out:
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                mock.patch("sys.stdin", io.StringIO("")):
             self.assertEqual(0, specs_main(["--root", self.repo, "new", "A release", "--json"]))
         release = str(json.loads(out.getvalue())["id"])
         self.cq("window", "close", "--spec", "90")
@@ -206,7 +207,7 @@ class TheMerge(WindowRepo):
 
     def test_a_pr_touching_a_held_directory_waits_on_both_providers(self):
         self.open()
-        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n", "docs/x.md": "x\n"})
+        head = self.branch("plan/20-x", {"tables/a/other.sql": "2\n", "notes/x.txt": "x\n"})
         for merge in (self.github, self.azure):
             code, result = merge("plan/20-x", head)
             self.assertEqual((1, False, "release-window", ["tables/a"], "90"),
