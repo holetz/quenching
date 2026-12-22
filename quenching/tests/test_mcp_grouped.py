@@ -75,6 +75,7 @@ class ThePublishedList(unittest.TestCase):
         by_name = {tool["name"]: tool for tool in self.tools}
         verbs = by_name["git_read"]["inputSchema"]["properties"]["verb"]["enum"]
         self.assertIn("state", verbs)
+        self.assertIn("inventory", verbs)
         self.assertIn("help", verbs)
         self.assertNotIn("commit", verbs)
         self.assertEqual(["verb"], by_name["git_read"]["inputSchema"]["required"])
