@@ -13,7 +13,7 @@ export const read = (name, params = {}) => {
 };
 export const write = (name, body) => api(`${BASE}/${name}`, { method: "POST", body });
 export const viewHref = (view) => "#/tarefas" + (view ? "/" + encodeURIComponent(view) : "");
-export const LEVEL_WORD = { story: "Story", feature: "Feature", epic: "Épico" };
+export const LEVEL_WORD = { story: "Story", feature: "Feature", release: "Release", epic: "Épico" };
 
 // Uma linha dizendo o que aconteceu: "ok" ou "error" (um conflito é um erro com a própria mensagem), sempre em palavras.
 export function Notice({ notice, onClose }) {

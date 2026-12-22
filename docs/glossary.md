@@ -185,7 +185,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Epic**](standards/workflows/spec-composition.md) — a spec that declares `level: epic`: it
   gathers features and loose stories, is not built and is closed by a person; never a work-item type.
 - [**Feature**](standards/workflows/spec-composition.md) — a spec with at least one spec item in its
-  `## Tasks`, whatever the number of waves.
+  `## Tasks`, whatever the number of waves; a release spec is not one.
 - **Fixpoint** — the state an align reaches when one more pass changes nothing; the loop ends there.
 - [**Fixture library**](standards/architecture/proof-front.md) — the shared home for fixtures needed
   by more than one test module, keeping reusable setup from becoming duplicated module definitions.
