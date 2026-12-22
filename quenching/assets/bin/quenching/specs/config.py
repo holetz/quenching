@@ -328,12 +328,20 @@ def _read_tag_catalog(out: dict, values: dict) -> None:
                              and isinstance(desc, str) and desc.strip()}
 
 
+#: Keys a catalogue may still declare, so a spec that holds one reads and projects, but that no
+#: new write takes: `epic` is a level derived from the document (`parse/epics.py`), not a type.
+RESERVED_TYPES = ("epic",)
+
+
 def _read_work_item_types(out: dict, values: dict) -> None:
     # The abstract key a spec's `workItemType:` and `--type` carry — `{description, azure,
     # github, default}`. `description` is prompt material exactly like a `tagCatalog` value,
     # so an entry without one cannot be proposed and is dropped at the read, same as there.
     # `azure`/`github` are each independently optional: an entry may name only one backend
-    # without breaking the other. `default` marks the repo's fallback entry.
+    # without breaking the other. `default` marks the repo's fallback entry. `name` is the label
+    # shown, `classOfService` the class a spec of this type reads when it declares none; no type
+    # name is treated specially by the code.
+    from quenching.specs.service import CLASSES   # deferred: `service` imports `iterations`
     types_raw = values.get("workItemTypes")
     if isinstance(types_raw, dict):
         types: dict[str, dict] = {}
@@ -344,12 +352,20 @@ def _read_work_item_types(out: dict, values: dict) -> None:
             if not (isinstance(description, str) and description.strip()):
                 continue
             entry = {"description": description.strip()}
-            for backend_key in ("azure", "github"):
+            for backend_key in ("azure", "github", "name"):
                 name = val.get(backend_key)
                 if isinstance(name, str) and name.strip():
                     entry[backend_key] = name.strip()
             if val.get("default") is True:
                 entry["default"] = True
+            declared = val.get("classOfService")
+            if declared in CLASSES:
+                entry["classOfService"] = declared
+            elif declared is not None:
+                out.setdefault("typeIssues", []).append({
+                    "code": "sp-type-class-unknown", "key": "workItemTypes", "type": key.strip(),
+                    "message": f"`workItemTypes.{key.strip()}.classOfService` is no class of "
+                               f"service ({', '.join(CLASSES)}); the type gives no default class"})
             types[key.strip()] = entry
         out["workItemTypes"] = types
 
@@ -396,7 +412,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "worktreeSetup": None, "sharedPaths": [],
            "azureStates": None, "hooks": {}, "profiles": None,
            "azurePlacement": {}, "azureColumns": {}, "subjects": {}, "tagCatalog": {},
-           "workItemTypes": {}, "people": [], "teams": [], "directoryIssues": [],
+           "workItemTypes": {}, "typeIssues": [], "people": [], "teams": [], "directoryIssues": [],
            "areas": [], "areaIssues": [],
            "iterationsDeclared": False, "milestones": [], "planIssues": [],
            "classesOfService": read_policy({})[0], "serviceIssues": [],
@@ -507,6 +523,11 @@ def resolve_type_key(cfg: dict, key: str | None) -> tuple[str | None, dict]:
     types = cfg.get("workItemTypes") or {}
     if key is None:
         return None, {}
+    if key in RESERVED_TYPES:
+        return None, {
+            "code": "sp-type-reserved", "exit": 2, "type": key,
+            "message": f"`{key}` is a level, derived from the specs a document lists "
+                       f"(`level: {key}`), not a type — a new write does not take it"}
     if key not in types:
         return None, {
             "code": "sp-type-unknown", "exit": 2, "type": key,
@@ -515,6 +536,14 @@ def resolve_type_key(cfg: dict, key: str | None) -> tuple[str | None, dict]:
                 else " — nothing is declared there"),
         }
     return key, {}
+
+
+def default_type_key(cfg: dict) -> str | None:
+    """The catalogue's `default` entry a new spec is born with when none is named, else None."""
+    for key, entry in (cfg.get("workItemTypes") or {}).items():
+        if entry.get("default") and key not in RESERVED_TYPES:
+            return key
+    return None
 
 
 def azure_workitemtype_retirement(cfg: dict, frontmatter_type: str | None) -> dict | None:

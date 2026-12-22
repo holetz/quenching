@@ -17,7 +17,7 @@ from quenching.specs.backends.github import (GH_LISTING_SUSPECT_REMEDY, listing_
                                              listing_suspect_message, open_github_backend)
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.commands.validate import _finding
-from quenching.specs.config import (BACKENDS, CONFIG_FILE, CONFIG_KEYS,
+from quenching.specs.config import (RESERVED_TYPES, BACKENDS, CONFIG_FILE, CONFIG_KEYS,
                                     LEGACY_CONFIG_FILE,
                                     UNPROVED_BACKENDS, azure_workitemtype_retirement,
                                     load_config)
@@ -215,11 +215,21 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     # edit of the file.
     for issue in (cfg.get("directoryIssues", []) + cfg.get("areaIssues", [])
                   + cfg.get("planIssues", []) + cfg.get("serviceIssues", [])
-                  + cfg.get("flowIssues", []) + cfg.get("roleIssues", [])):
+                  + cfg.get("flowIssues", []) + cfg.get("roleIssues", [])
+                  + cfg.get("typeIssues", [])):
         extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
                                  remedy=f"fix `specs.{issue['key']}` in the store branch's "
                                         f"quenching.json (or {name})", **extra))
+    for key in RESERVED_TYPES:
+        if key in cfg.get("workItemTypes", {}):
+            findings.append(_finding(
+                "sp-type-epic-reserved", "warn",
+                f"`workItemTypes` declares `{key}`, which no new spec takes: the level is "
+                f"derived from the document (`level: {key}`); a spec already typed `{key}` "
+                f"still reads",
+                path=CONFIG_FILE, type=key,
+                remedy=f"remove `workItemTypes.{key}` once no spec needs its provider name"))
     if cfg.get("iterationsDeclared"):
         findings.append(_iterations_removed(
             f"{name} (or the store branch's quenching.json) declares `specs.iterations`, which "

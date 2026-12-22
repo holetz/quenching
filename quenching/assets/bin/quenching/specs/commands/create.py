@@ -15,7 +15,7 @@ from quenching.specs.commands.granular import refuse_mojibake
 from quenching.specs.commands.output import Emitter, display_locator
 from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.scope import check_value
-from quenching.specs.config import (azure_workitemtype_retirement, load_config,
+from quenching.specs.config import (azure_workitemtype_retirement, default_type_key, load_config,
                                     resolve_subject, resolve_type_key)
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, split_section_stream,
@@ -74,6 +74,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     type_key, terr = resolve_type_key(cfg, args.type)
     if terr:
         return out.emit_err(args.json, terr)
+    if args.type is None:
+        type_key = default_type_key(cfg)
     if cfg["backend"] == "azure-boards":
         retirement = azure_workitemtype_retirement(cfg, type_key)
         if retirement and retirement["severity"] == "error":
