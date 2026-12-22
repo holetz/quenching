@@ -61,7 +61,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "released", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "classOfService", "due", "costOfDelay"],
+                     "merge", "buildCost", "run", "swept", "released", "testCost", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "classOfService", "due", "costOfDelay"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -102,6 +102,11 @@ DEFAULT_SCHEMA: dict = {
                       "writtenBy": "conclude", "writeOnce": False},
             "released": {"fields": ["date", "version"],
                          "writtenBy": "git:promote", "writeOnce": False},
+            "testCost": {"fields": ["currency", "threshold", "estimated", "actual", "cuts",
+                                    "verdict", "by", "date"],
+                         "verdict": {"levels": ["pass", "stop", "unknown"]},
+                         "by": {"levels": ["human", "human-in-context", "session"]},
+                         "writtenBy": "git:release", "writeOnce": False},
             "costOfDelay": {"fields": ["business", "time", "risk", "size", "date"],
                             "writtenBy": "triage", "writeOnce": False,
                             "business": {"levels": ["1", "2", "3", "5", "8", "13", "20"]},

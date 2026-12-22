@@ -11,7 +11,7 @@
 
   "frontmatter": {
     "required": ["title", "date"],
-    "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "classOfService", "due", "costOfDelay"],
+    "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "testCost", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "classOfService", "due", "costOfDelay"],
     "verification": ["per-task", "per-section", "end-of-plan"],
     "outcome": ["done", "abandoned"],
 
@@ -105,6 +105,14 @@
         "writtenBy": "git:promote",
         "writeOnce": false,
         "why": "the day the spec reached production, which is the release branch (spec 2594): `/quenching-git promote` stamps it on every spec the promote PR carried, once the PR merged. `cq specs flow` reads it for the lead time from capture to production and for the specs done in the integration branch and still awaiting the promote; nothing derived from it is stored. `version` is the release that carried it (spec 2613): `cq specs release <X.Y.Z>`, after the tag, writes it into every `released` that names none, idempotently and never over a version already written; the portal's delivery badge reads it. A target without `/release` keeps `released` without `version`."
+      },
+      "testCost": {
+        "fields": ["currency", "threshold", "estimated", "actual", "cuts", "verdict", "by", "date"],
+        "verdict": {"levels": ["pass", "stop", "unknown"]},
+        "by": {"levels": ["human", "human-in-context", "session"]},
+        "writtenBy": "git:release",
+        "writeOnce": false,
+        "why": "the summary of the test-cost gate on the spec that conducts a release (spec 2697): currency and threshold as declared in `specs.release.testCost`, the estimated total of the list the human approved, the actual total once known, how many tests were cut, the gate's verdict (`unknown` never passes) and who decided. It is rewritten because the actual cost arrives after the estimate. The per-test table (estimated, actual, cut, covers) is the `test-cost.json` artifact beside the spec, never a JSON string here. `cq specs test-cost` writes neither: `/quenching-git release` stamps both after the human's answer."
       },
       "costOfDelay": {
         "fields": ["business", "time", "risk", "size", "date"],
