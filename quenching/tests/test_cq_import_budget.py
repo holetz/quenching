@@ -15,7 +15,8 @@ CQ = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
 # Measured on Python 3.14 after the lazy dispatch: 172 for `specs --help`, 176 for `specs status`,
 # against 281 and 280 before; with `-S`, 191 and 227 on every interpreter measured. The ceiling leaves room for the interpreter's own version drift.
 MODULE_CEILING = 230
-FORBIDDEN = ("http.server", "http.client", "email", "socket", "statistics", "decimal")
+FORBIDDEN = ("http.server", "http.client", "email", "socket", "statistics", "decimal",
+             "quenching.mcp.catalog")  # the verb suggestion's, on a usage error alone
 
 
 def imported_modules(*argv: str) -> list[str]:
