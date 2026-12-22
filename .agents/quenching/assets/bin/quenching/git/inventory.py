@@ -15,7 +15,9 @@ with its sha (the trailer first: a resolved conflict or a regeneration changes t
 A spec with a revert in its history is never promoted by the verb (spec 2734): it goes to `reverted`,
 with each revert, what is still to promote and the way to do it by hand. `This reverts commit <sha>`,
 in the range or on the primary, reaches the spec that brought the revert and the specs of what it
-undoes (`_reverts`). There only the trailer of a copy still standing proves a commit promoted.
+undoes (`_reverts`), known by the commits' subjects, by their sources or by the merges that brought
+them to either branch (`_bringers`). There only the trailer of a copy still standing proves a commit
+promoted. A trailer inherited from the message of what was copied proves nothing (`copied_from`).
 
 The store is never read: `dependsOn` and the recorded decisions are joined by whoever consumes the
 payload. Nothing is fetched: the caller fetches `<remote>` first.
@@ -127,6 +129,18 @@ def _messages(repo: str, *revs: str) -> list[tuple[str, str]]:
     return [(sha, body) for sha, _, body in (r.partition("\x1f") for r in out.split("\x1e")[1:])]
 
 
+def copied_from(repo: str, body: str) -> set[str]:
+    """The shas the message `body` says its commit copies, by trailer. A trailer already in the
+    message of another of those sources says where *that* one came from; under a source this clone
+    lacks nobody can tell, so the trailers above it are not counted either."""
+    found = TRAILER_RE.findall(body)
+    own = set(found)
+    for at, source in enumerate(found if len(found) > 1 else []):
+        code, text, _ = _git_run(repo, "log", "-1", "--format=%B", source, "--")
+        own -= set(TRAILER_RE.findall(text) if code == 0 else found[:at])
+    return own
+
+
 def _patches(repo: str, *revs: str) -> list[list[str]]:
     """`[patch id, sha]` of each commit of `revs`."""
     diffs = _git(repo, "log", "-p", "--no-merges", "--no-ext-diff", *revs, "--")
@@ -150,12 +164,12 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[
             undone = [m for name in names for m in _messages(repo, name, f"^{name}^1")]
             hits = {s for s, _ in undone}
             if on == release and sha not in copies and not sources.intersection(mine):
-                standing.update(mine)
+                standing |= copied_from(repo, body)
                 copies |= hits
                 sources |= set() if mine else hits
             if not names:
                 continue
-            hits = hits.union(*(TRAILER_RE.findall(text) for _, text in undone))
+            hits = hits.union(*(copied_from(repo, text) for _, text in undone))
             if on == release and not all(TRAILER_RE.search(text) for _, text in undone):
                 ahead = _patches(repo, span) if ahead is None else ahead
                 same = {patch for name in names for patch, _ in _patches(repo, name, f"^{name}^1")}
@@ -165,6 +179,34 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[
                             "specs": {_spec_of_subjects([{"subject": text.partition("\n")[0]}])
                                       for _, text in undone}})
     return standing, reverts
+
+
+def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, set[str]]:
+    """Of each of `shas`, the specs named by the merges that brought it to either tip: on each line of
+    history the first one that names a spec, read as `identify` reads the integration's own merges; by
+    its commits' subjects only when they agree."""
+    bit = {sha: 1 << at for at, sha in enumerate(sorted(shas))}
+    holds: dict[str, tuple[int, int]] = {}   # which of `shas` a commit reaches, and which no merge named yet
+    found: dict[str, set[str]] = {sha: set() for sha in shas}
+    for line in _git(repo, "rev-list", "--topo-order", "--reverse", "--parents", *tips, "--").splitlines():
+        sha, *parents = line.split()
+        reached = unnamed = bit.get(sha, 0)
+        for parent in parents:
+            reached |= holds[parent][0]
+            unnamed |= holds[parent][1]
+        brought = unnamed & ~holds[parents[0]][0] if len(parents) > 1 else 0
+        if brought:
+            subject, _, body = _git(repo, "log", "-1", "--format=%s%x1f%b", sha, "--").partition("\x1f")
+            commits, _ = _commits(repo, sha, f"^{parents[0]}")
+            agree = len({_spec_of_subjects([c]) for c in commits} - {None}) == 1
+            spec, _ = identify(subject, body, commits if agree else [])
+            if spec:
+                unnamed &= ~brought
+                for hit in shas:
+                    if bit[hit] & brought:
+                        found[hit].add(spec)
+        holds[sha] = reached, unnamed
+    return found
 
 
 def _age_days(iso: str, now: datetime) -> int | None:
@@ -213,9 +255,12 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
              for sha in (*(c["sha"] for c in e["commits"]), *e["inner"], e["merge"])}
     in_range = set(owner.values()) - {None}
     why: dict[str, list[dict]] = {}   # the reverts of each spec's history
+    hit = {sha for revert in reverts for sha in revert["hits"]}
+    named = _bringers(repo, (release, integration), hit) if hit else {}
     for revert in reverts:
-        revert["specs"] = in_range & (revert["specs"] | {
-            owner.get(sha) for sha in (revert["sha"], *revert["hits"])})
+        revert["undone"] = in_range & revert["specs"].union(
+            (owner.get(sha) for sha in revert["hits"]), *(named[sha] for sha in revert["hits"]))
+        revert["specs"] = revert["undone"] | in_range & {owner.get(revert["sha"])}
         for spec in revert["specs"]:
             why.setdefault(spec, []).append(revert)
     reached = {revert["sha"]: revert["specs"] for revert in reverts}
@@ -257,7 +302,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
         row["paths"] = sorted({p for c in pending for p in c["paths"]})
         waiting.append((row, pending))
         if spec in why:
-            row["reverts"] = [{k: r[k] for k in ("sha", "subject", "on", "undoes")} for r in why[spec]]
+            row["reverts"] = [{**{k: r[k] for k in ("sha", "subject", "on", "undoes")},
+                               "undoesSpec": spec in r["undone"]} for r in why[spec]]
             row["remedy"] = _REVERTED_REMEDY
             payload["reverted"].append(row)
         else:
@@ -272,6 +318,16 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     return payload
 
 
+def reverted_text(row: dict) -> str:
+    """Why a row of `reverted` is refused and how to promote it, with the shas its copy must name."""
+    said = [f"{verb} " + ", ".join(f"{r['sha'][:9]} on {r['on']}" for r in row["reverts"]
+                                   if r["undoesSpec"] is undone)
+            for undone, verb in ((True, "was reverted by"), (False, "brought the revert"))
+            if any(r["undoesSpec"] is undone for r in row["reverts"])]
+    return (f"spec {row['spec']} {' and '.join(said)}: {row['remedy']}; `commits` of spec {row['spec']}: "
+            + " ".join(c["sha"] for c in row["commits"]))
+
+
 def _human(payload: dict) -> str:
     lines = [f"promotion: {payload['promotion']}", f"range: {payload['range'] or '-'}"]
     for row in payload["specs"]:
@@ -279,8 +335,7 @@ def _human(payload: dict) -> str:
         lines.append(f"spec {row['spec']}  entered {row['entered'][:10]}  age {row['ageDays']}d  "
                      f"commits {len(row['commits'])}  depends-on? {deps}")
     for row in payload["reverted"]:
-        by = ", ".join(f"{r['sha'][:7]} on {r['on']}" for r in row["reverts"])
-        lines.append(f"reverted: spec {row['spec']} ({by}): {row['remedy']}")
+        lines.append(f"reverted: {reverted_text(row)}")
     for row in payload["unowned"]:
         lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})")
     if not payload["specs"] and not payload["unowned"] and not payload["reverted"]:

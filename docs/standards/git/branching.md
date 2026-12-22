@@ -84,7 +84,8 @@ subjects. `shared.git.branchPattern` never identifies a spec. A merge none of th
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha, else when `git cherry` finds an equivalent patch;
-the trailer comes first because a resolved conflict or a regeneration changes the patch. A
+the trailer comes first because a resolved conflict or a regeneration changes the patch. A trailer
+inherited from the message of the commit copied proves nothing about the sha it names. A
 back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
 remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
@@ -98,11 +99,13 @@ it in `reverted`, the promotion branch refuses it, and a person promotes it by h
 
 - **What puts a spec there** is a commit saying `This reverts commit <sha>`, git's own line, on the
   integration or on the primary, before or after a back-merge: the spec that brought it, and each
-  spec whose commit, merge or copy on the primary it undoes, even when a later revert brought the
-  content back. A rollback without that line cannot be told from an edit and is not seen.
-- **Its row** is a spec's row plus `reverts[{sha, subject, on, undoes}]` and the `remedy`; `commits`
-  lists what has no standing copy on the primary, reverts included. There only the trailer proves a
-  copy, and a copy reverted on the primary no longer counts.
+  spec whose commit, merge or copy on the primary it undoes, known also by the merge that brought the
+  commit to either branch, even when a later revert brought the content back. A rollback without that
+  line cannot be told from an edit and is not seen.
+- **Its row** is a spec's row plus `reverts[{sha, subject, on, undoes, undoesSpec}]` (`undoesSpec`
+  false: the spec only brought the revert) and the `remedy`; `commits` lists what has no standing copy
+  on the primary, reverts included. There only the trailer proves a copy, and a copy reverted on the
+  primary no longer counts.
 - **By hand**: on a branch cut from the primary, bring what the integration has of the spec, with one
   `(cherry picked from commit <sha>)` line per sha in `commits`, and open its PR. The merge takes the
   spec off the list; its next work is listed there again.
