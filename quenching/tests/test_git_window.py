@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pathlib
+import tempfile
 import time
 import unittest
 from types import SimpleNamespace
@@ -24,6 +25,16 @@ DOC = {"backend": "git",
        "shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main",
                           "generated": ["gen/**"]}},
        "specs": {"release": {"window": {"open": "make shadow", "ignore": ["shared/**", "reg.yml"]}}}}
+
+
+GIT = DOC["shared"]["git"]
+MALFORMED_FLOWS = (
+    ([], "`shared` must be"), ("develop", "`shared` must be"), ({"git": []}, "`shared.git` must be"),
+    ({"git": {**GIT, "integrationBranch": 7}}, "integrationBranch"),
+    ({"git": {**GIT, "integrationBranch": "  "}}, "integrationBranch"),
+    ({"git": {**GIT, "releaseBranch": ["main"]}}, "releaseBranch"))
+MALFORMED_WINDOWS = ({"files": [1]}, {"files": [["tables/a/model.sql"]]}, {"files": [{}]},
+                     {"files": None}, {"members": [None]}, {"members": "11"}, {"spec": 90})
 
 
 class WindowRepo(unittest.TestCase):
@@ -379,6 +390,52 @@ class TheMerge(WindowRepo):
         pathlib.Path(self.repo, ".agents", "quenching.json").write_text('{"backend": ',
                                                                         encoding="utf-8")
 
+    def write_window(self, **fields) -> None:
+        """Replace the open window by one whose document carries `fields`."""
+        document = {"spec": "90", "members": ["11"], "files": ["tables/a/model.sql"],
+                    "openedAt": "2026-12-22T00:00:00Z", "openedBy": "m:-", **fields}
+        self.assertTrue(window._swap(self.repo, window._make(self.repo, document),
+                                     window._remote_sha(self.repo)))
+
+    def test_a_window_with_a_wrong_type_never_merges(self):
+        head = self.branch("topic", {"tables/a/model.sql": "2\n"})
+        for fields in MALFORMED_WINDOWS:
+            self.write_window(**fields)
+            for merge in (self.github, self.azure):
+                with self.subTest(fields=fields, provider=merge.__name__):
+                    self.assert_unreadable(merge("topic", head), "no readable window.json")
+            with self.subTest(fields=fields, verb="check"):
+                code, result = self.cq("window", "check", "--base", "develop", "--head", head,
+                                       "--source", "topic")
+                self.assertEqual((1, True, "release-window-unreadable"),
+                                 (code, result["held"], result["reason"]))
+
+    def test_a_flow_declared_with_a_wrong_type_never_merges(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for shared, says in MALFORMED_FLOWS:
+            self.declare({**DOC, "shared": shared})
+            for merge in (self.github, self.azure):
+                with self.subTest(shared=shared, provider=merge.__name__):
+                    self.assert_unreadable(merge("plan/20-x", head), says)
+            with self.subTest(shared=shared, verb="check"):
+                code, result = self.cq("window", "check", "--base", "develop", "--head", head)
+                self.assertEqual((1, True, "release-window-unreadable"),
+                                 (code, result["held"], result["reason"]))
+
+    def test_a_flow_not_declared_merges_and_reads_no_remote(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for shared in (None, {}, {"git": None}, {"git": {"integrationBranch": None}},
+                       {"git": {"releaseBranch": 7}}):
+            self.declare({**DOC, "shared": shared})
+            with self.subTest(shared=shared), \
+                    mock.patch.object(window, "_remote_sha") as remote:
+                self.assertEqual(0, self.github("plan/20-x", head)[0])
+                self.assertEqual(0, self.cq("window", "check", "--base", "develop",
+                                            "--head", head)[0])
+                remote.assert_not_called()
+
     def assert_unreadable(self, result: tuple[int, dict], says: str) -> None:
         code, payload = result
         self.assertEqual((1, "release-window-unreadable"), (code, payload.get("reason")))
@@ -460,6 +517,55 @@ class TheCheck(WindowRepo):
         self.assertEqual(0, self.check(head, "--source", "refs/heads/plan/11-a",
                                        base="refs/heads/develop")[0])
 
+    def test_every_form_of_the_integration_branch_is_the_same_base(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for base in ("develop", "refs/heads/develop", "origin/develop",
+                     "refs/remotes/origin/develop"):
+            with self.subTest(base=base):
+                self.assertEqual((1, "release-window"), (
+                    lambda c, r: (c, r.get("reason")))(*self.check(head, base=base)))
+
+    def test_a_source_written_as_a_tracking_ref_is_no_member(self):
+        self.open()
+        head = self.branch("plan/11-a", {"tables/a/model.sql": "2\n"})
+        self.assertEqual("release-window",
+                         self.check(head, "--source", "origin/plan/11-a")[1]["reason"])
+
+    def test_a_base_the_remote_does_not_carry_is_held_while_a_window_is_open(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        git(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        wrong = ("Develop", "no-such", "refs/heads/no-such", "dev*", "HEAD", "refs/tags/develop")
+        for base in wrong:
+            self.assertEqual((0, {"ok": True, "held": False}), self.check(head, base=base), base)
+        self.open()
+        for base in wrong:
+            with self.subTest(base=base):
+                code, result = self.check(head, base=base)
+                self.assertEqual((1, False, True, "release-window-unreadable"),
+                                 (code, result["ok"], result["held"], result.get("reason")))
+                self.assertIn("no branch", result["message"])
+
+    def test_a_base_that_exists_and_is_not_the_integration_is_free(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        self.branch("feature/z", {"z.txt": "1\n"})
+        real = window._git_run
+        with mock.patch.object(window, "_git_run", side_effect=real) as run:
+            for base in ("feature/z", "origin/feature/z"):
+                self.assertEqual(0, self.check(head, base=base)[0])
+        self.assertNotIn("ls-remote", [c.args[1] for c in run.call_args_list])
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/feature/z")   # a narrow CI clone
+        self.assertEqual(0, self.check(head, base="feature/z")[0])
+        self.assertEqual("release-window-unreadable", self.check(head, base="feature")[1]["reason"])
+
+    def test_outside_a_git_repository_is_held(self):
+        with tempfile.TemporaryDirectory() as outside:
+            code, result = self.cq("window", "check", "--base", "develop", "--head", "HEAD",
+                                   repo=outside)
+        self.assertEqual((1, True, "release-window-unreadable"),
+                         (code, result["held"], result.get("reason")))
+
     def test_the_back_merge_and_a_member_are_free_and_a_fork_never_is(self):
         self.open()
         head = self.branch("tmp", {"tables/a/model.sql": "2\n"})
@@ -471,7 +577,7 @@ class TheCheck(WindowRepo):
     def test_what_git_cannot_answer_is_held(self):
         self.open()
         head = self.branch("plan/20-x", {"tables/b/other.sql": "2\n"})
-        self.assertEqual((1, "release-window-unreadable", False), (
+        self.assertEqual((1, "release-window-unreadable", True), (
             lambda c, r: (c, r["reason"], r["held"]))(*self.check("no-such-ref")))
         self.assertEqual("release-window-unreadable", self.check(head, base="")[1]["reason"])
         self.assertEqual("release-window-unreadable", self.check("")[1]["reason"])
