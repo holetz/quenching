@@ -376,7 +376,7 @@ def _merge(args) -> int:
                        f"mergeStateStatus {merge_state or 'unreadable'}")
         emit(args.json, payload, f"not merged: {payload['message']}")
         return FINDINGS
-    now_base, now_source, now_fork = refs
+    now_base, now_source, now_fork = refs or ("", "", True)
     held = merge_refusal(os.getcwd(), now_base, now_source, now, now_fork)
     if held is not None:   # again: a window may have opened during the CI wait
         payload.update(held)
