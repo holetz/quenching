@@ -207,10 +207,11 @@ class TheResolvedBase(unittest.TestCase):
 
 
 class Citations(unittest.TestCase):
-    """`--affected` refuses a made-up path in a changed file before the close does."""
+    """`--affected` refuses a made-up path in a file the gate reads, and warns on an untracked one."""
 
     def run_affected(self, text: str, name: str = "fixture.py",
-                     nested: str | None = None) -> tuple[int, str, bool]:
+                     nested: str | None = None, staged: bool = False,
+                     rewrite: str | None = None) -> tuple[int, str, bool]:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             for relative in (("assets", "checks", "citation-check.sh"), ("assets", "modules.json")):
@@ -220,8 +221,12 @@ class Citations(unittest.TestCase):
             for argv in (["init", "-q"], ["config", "user.email", "test@example.com"],
                          ["config", "user.name", "Test"], ["add", "."], ["commit", "-qm", "fixture"]):
                 subprocess.run(["git", *argv], cwd=root, check=True)
-            # Untracked: a task's new test is not in the index when its `verify:` runs.
+            # `staged` puts it where the gate reads; a task's new test is untracked when `verify:` runs.
             (root / name).write_text(text, encoding="utf-8")
+            if staged:
+                subprocess.run(["git", "add", "--", name], cwd=root, check=True)
+            if rewrite:
+                (root / name).write_text(rewrite, encoding="utf-8")
             if nested:
                 subprocess.run(["git", "init", "-q", nested], cwd=root, check=True)
                 (root / nested / "file.txt").write_text("x\n", encoding="utf-8")
@@ -237,17 +242,35 @@ class Citations(unittest.TestCase):
     def test_a_made_up_path_stops_the_run_before_pytest(self):
         # Joined, so this file never cites the path itself.
         missing = "/".join(("docs", "a.md"))
-        code, output, ran = self.run_affected(f'PATH = "{missing}"\n')
+        code, output, ran = self.run_affected(f'PATH = "{missing}"\n', staged=True)
         self.assertEqual(1, code, output)
         self.assertIn(missing, output)
         self.assertFalse(ran)
 
     def test_a_non_ascii_name_is_checked(self):
         missing = "/".join(("docs", "nope.md"))
-        code, output, ran = self.run_affected(f'PATH = "{missing}"\n', name="a\u00e7\u00e3o.py")
+        code, output, ran = self.run_affected(f'PATH = "{missing}"\n', name="a\u00e7\u00e3o.py",
+                                               staged=True)
         self.assertEqual(1, code, output)
         self.assertIn(missing, output)
         self.assertFalse(ran)
+
+    def test_a_file_changed_again_after_the_index_still_stops_the_run(self):
+        missing = "/".join(("docs", "a.md"))
+        code, output, ran = self.run_affected("VALUE = 1\n", staged=True,
+                                              rewrite=f'PATH = "{missing}"\n')
+        self.assertEqual(1, code, output)
+        self.assertFalse(ran)
+
+    def test_an_untracked_file_is_warned_about_and_the_tests_run(self):
+        missing = ["/".join(("docs", f"nope-{n}.md")) for n in range(5)]
+        for name in ("draft.py", "a\u00e7\u00e3o.py"):
+            with self.subTest(name=name):
+                code, output, ran = self.run_affected(f"PATHS = {missing}\n", name=name)
+                self.assertEqual(0, code, output)
+                self.assertTrue(ran)
+                self.assertIn("5 finding(s) in untracked files", output)
+                self.assertEqual(3, output.count(f"{name}: "), output)
 
     def test_an_untracked_nested_repository_is_skipped(self):
         code, output, ran = self.run_affected("VALUE = 1\n", nested="sub")
