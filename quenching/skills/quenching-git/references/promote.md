@@ -79,7 +79,9 @@ An id the inventory does not list in `specs` → stop and name it, with the `rem
 `reverted` row. A chosen spec whose `probableDependencies`
 names a spec left out, or whose `dependsOn` (`specs_read(verb="status", spec=<id>)`) names one still
 listed, goes on the sheet as a warning; never add it yourself. `unowned` commits are listed and
-never promoted. Compose the branch name with `gitConventions.branchName` (`git_read(verb="conventions")`), else `promote/<YYYY-MM-DD>`, then build it in a clean checkout:
+never promoted. After a rollback on the primary, the inventory lists the spec as pending without saying
+it was rolled back. After a back-merge that brings the rollback, check by hand that the promotion carries
+the spec's earlier content. Compose the branch name with `gitConventions.branchName` (`git_read(verb="conventions")`), else `promote/<YYYY-MM-DD>`, then build it in a clean checkout:
 ```text
 git_write(verb="promotion_branch", specs=["<id>", "<id>"], name="<branch>")
 ```
