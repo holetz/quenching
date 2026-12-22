@@ -2229,6 +2229,27 @@
    }
   },
   {
+   "name": "commit-msg: another spec's typed prefix is refused on a plan branch",
+   "body": "commit-msg",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^[a-z]+/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "message": "feat/9-z: merge (merge)\n"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "on branch"
+   }
+  },
+  {
    "name": "commit-msg: an agent trailer is refused",
    "body": "commit-msg",
    "branch": "plan/7-x",

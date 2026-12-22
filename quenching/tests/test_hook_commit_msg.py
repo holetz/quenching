@@ -80,6 +80,16 @@ class CommitMsg(unittest.TestCase):
         self.head("plan/2-b")
         self.assert_passes("feat(git): 1.1 x\n")
 
+    def test_a_plan_branch_refuses_the_typed_prefix_of_another_spec(self):
+        self.declare([r"^[a-z]+/[0-9]+", r"^feat\("])
+        self.head("plan/12-x")
+        for subject in ("feat/99-y: merge (merge)", "feat/99: 1.1 x", "plan/12-y: 1.1 x"):
+            self.assert_refused(subject + "\n", "on branch 'plan/12-x'")
+        self.assert_passes("feat/99-y: merge (merge)\n\n(cherry picked from commit " + "a" * 40 + ")\n")
+        self.assert_passes("plan/12-x: merge (merge)\n")
+        self.head("feat/12-x")
+        self.assert_refused("plan/99: 1.1 x\n", "on branch 'feat/12-x'")
+
     def test_a_cherry_picked_copy_keeps_its_own_specs_subject(self):
         self.head("plan/2-b")
         trailer = "(cherry picked from commit " + "a" * 40 + ")"

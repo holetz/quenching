@@ -139,8 +139,8 @@ co-authorship included. Declared, it:
 
 - refuses a subject (first non-blank, non-comment line) matching none of the patterns;
 - refuses a `plan/` subject whose prefix is not the checked-out `plan/<id>-<handle>` branch, read
-  from `HEAD` without a process; on a typed `<type>/<id>-<handle>` branch, a subject prefixed with
-  another spec's branch; a message with the `cherry-pick -x` trailer, any other branch and a detached
+  from `HEAD` without a process, and, on any spec's branch (`plan/` or typed), a subject prefixed with
+  the branch of another spec; a message with the `cherry-pick -x` trailer, any other branch and a detached
   `HEAD` are not judged;
 - refuses an AI coding agent's co-authorship anywhere in the message, with the one identity list
   and the opt-outs of `deny-claude-coauthor`;

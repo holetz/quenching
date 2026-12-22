@@ -817,9 +817,9 @@ export function judgeCommitMessage(env: Env, root: string, message: string): str
     const specId = (name: string): string | undefined => /\/(\d+)/.exec(name)?.[1]
     const whole = (pattern: string, name: string): boolean => new RegExp(`^(?:${pattern})$`).test(name)
     const work = text(rules.constants.workBranch) ?? plan
-    const foreign = whole(plan, branch)
-      ? subject.startsWith("plan/") && prefix !== branch
-      : whole(work, branch) && whole(work, prefix) && specId(prefix) !== specId(branch)
+    const foreign = subject.startsWith("plan/") && whole(plan, branch)
+      ? prefix !== branch
+      : whole(work, branch) && whole(work, `${prefix}-x`) && specId(prefix) !== specId(branch)
     if (foreign) found.push(`the subject is prefixed '${prefix}' on branch '${branch}'`)
   }
   const pattern = attribution(rules.constants)
