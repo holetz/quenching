@@ -481,7 +481,7 @@ class Tarefas(Panel):
         kind = spec.get("workItemType")
         return {
             "id": spec["id"], "title": spec["title"], "stage": spec["stage"] or "unknown", "rank": spec["rank"],
-            "type": labels.get(kind, kind) if kind else None,
+            "type": labels.get(kind, kind) if kind else None, "type_id": kind,
             "complexity": _complexity(spec), "lane": spec["lane"],
             **_place(spec["id"], spec.get("level"), composites),
             "epic": epics.get(spec["id"]), "tasks": progress(spec.get("tasks")),
@@ -504,7 +504,7 @@ class Tarefas(Panel):
             return None
         kind = status.get("workItemType")
         return {"id": spec_id, "title": str(status.get("title") or ""), "lane": "done",
-                "type": labels.get(kind, kind) if kind else None,
+                "type": labels.get(kind, kind) if kind else None, "type_id": kind,
                 **_place(spec_id, status.get("level"), composites),
                 "epic": epics.get(spec_id), "tasks": progress(status.get("tasks")), "tags": _tags(status),
                 "team": status.get("team") or None, "assignee": person_of(status),
@@ -544,10 +544,12 @@ class Tarefas(Panel):
             serves.append({**milestones.chip(ident), "why": marcos.why(row), "situation": m["situation"],
                            "forecast": m["forecast"]})
         service = status.get("service") or {}
+        people, team_of = marcos.people_names(config), marcos.team_names(config)
+        who, team = person_of(status), status.get("team")
         return {
             "lane": lane(status.get("stage"), marked(records)), "trail": self._trail(status, records),
             "epic": epics.get(str(status["id"])), "created": str(status.get("date") or ""),
-            "age_days": age_days(status.get("date")), "team": status.get("team") or None,
+            "age_days": age_days(status.get("date")), "team": team_of.get(team, team) if team else None,
             "due": service.get("due") or None, "due_via": service.get("dueVia"),
             "milestones": serves, "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "feature_titles": [{"id": str(c["epic"]), "title": titles.get(str(c["epic"]), f"#{c['epic']}")}
@@ -556,8 +558,8 @@ class Tarefas(Panel):
             "waiting": waiting, **self._links(ctx, str(status["id"]), rows),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
-            "type": labels.get(kind, kind) if kind else None,
-            "assignee": person_of(status), "claimed": _claimed(status.get("claim")),
+            "type": labels.get(kind, kind) if kind else None, "type_id": kind,
+            "assignee": people.get(who, who) if who else None, "claimed": _claimed(status.get("claim")),
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
@@ -655,10 +657,13 @@ class Tarefas(Panel):
         order = [r["id"] for r in ranked]
         texts = self._texts(ctx, status)
         counts = comp.get("progress") or {}
+        config = self._verb(ctx, "config")
+        who, team = person_of(status), status.get("team")
         return {
             "position": order.index(epic_id) + 1 if epic_id in order else None,
-            "created": str(status.get("date") or ""), "tags": _tags(status), "team": status.get("team") or None,
-            "assignee": person_of(status), "due": (status.get("service") or {}).get("due") or None,
+            "created": str(status.get("date") or ""), "tags": _tags(status),
+            "team": marcos.team_names(config).get(team, team) if team else None,
+            "assignee": marcos.people_names(config).get(who, who) if who else None, "due": (status.get("service") or {}).get("due") or None,
             "objective": texts.get("Proposal") or texts.get("Problem") or "", "done_when": texts.get("Validation", ""),
             "waiting": waits, "features": features, "loose_stories": loose_stories,
             "command": marcos.ready_command([{"id": s["spec"], "stage": s["stage"], "blocked": s["blocked"],
