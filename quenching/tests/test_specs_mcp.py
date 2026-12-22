@@ -304,6 +304,17 @@ class Writes(unittest.TestCase):
         shown, _ = mcp.call_tool("specs_show", {"spec": 1, "tasks": ["1.2"]}, self.tmp)
         self.assertTrue(shown["tasks"][0]["checked"])
 
+    def test_task_reads_sha_as_commit_and_refuses_the_two_when_they_differ(self):
+        check = {"spec": 1, "action": "check", "task": "1.2"}
+        payload, failed, _ = self.call("specs_task", {**check, "sha": "abc1234", "commit": "def5678"})
+        self.assertTrue(failed)
+        self.assertEqual("mcp-bad-arguments", payload["code"])
+        payload, failed, _ = self.call("specs_task", {**check, "sha": "abc1234"})
+        self.assertFalse(failed, payload)
+        status, _ = mcp.call_tool("specs_status", {"spec": 1}, self.tmp)
+        self.assertIn("abc1234", json.dumps(status["tasks"]))
+        self.assertNotIn("sha", mcp.WRITES["specs_task"][1]["properties"])
+
     def test_sections_write_several_headings_in_one_call(self):
         payload, failed, _ = self.call("specs_section_write", {"spec": 1, "sections": [
             {"heading": "Proposal", "body": "Do the thing."},
