@@ -169,6 +169,7 @@ function Overview({ spec, onDone, open, onLink }) {
         <div><span>Idade</span><strong>${spec.age_days === null ? "—" : `${spec.age_days} d`}</strong></div>
         <div><span>Tasks</span><strong>${spec.tasks.filter((t) => t.checked).length}/${spec.tasks.length}</strong></div>
         <div><span>Decisões</span><strong>${spec.decisions.length}</strong></div>
+        ${spec.commits ? html`<div><span>Commits</span><strong>${spec.commits}</strong></div>` : null}
         <div><span>Complexidade</span><strong>${spec.complexity || "—"}</strong></div></div><//>
       ${spec.writable && spec.phase === "plans" ? html`<${Card}><${NoteForm} spec=${spec.id} onDone=${onDone} /><//>` : null}
       <code class="command" data-test="view-cli">${spec.cli}</code>

@@ -208,7 +208,7 @@ passes the same token, Origin, `--read-only` and role policy as any write. There
 list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`portal/panels/portfolio.py`, section
 `work`, order 20, ported from `panels/portfolio.py`) reads through `store_loan.verb`: `portfolio`
 (one row per open declared epic (`level: epic`) from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
-done, blocked and total, the stage mix, the open members that are blocked or slipping with the reason, the dates of
+done, blocked and total stories (a feature standing for the ones it lists), the stage mix, the open members that are blocked or slipping with the reason, the dates of
 its dated members, the progress in `segments` (it counts stories, a feature standing for the ones it lists), the
 `health` (`late` on a slipping member, `risk` on a blocked one, `on-time` with a date, else `undated`), the goal and
 the next step; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
@@ -241,7 +241,8 @@ forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Ex
 `Alt+↑`/`Alt+↓`: the board's rank move with its `version`, `prioritize`, only with the table in ranking order) and
 `child-new` (Tarefas: a story, or a feature with its first story, listed by the parent; `capture`, and the `plan` role
 is checked before anything is created, because it links). A feature is a spec that lists members, so none is created
-empty.
+empty. A write of several verbs is not atomic: what can be checked is checked before the first one (a problem line that
+would open a section, a chosen spec that is no open epic), and a later failure says what was already recorded.
 
 **Level, type and milestones on listings.** Board, Gantt, portfolio, epic and spec views write the type as a seal (the
 catalogue `name`, else a readable word), the milestones as `name · dd.mm` and the level (a board card says it only

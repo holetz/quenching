@@ -17,6 +17,7 @@ from quenching.specs import claims, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
+from quenching.specs.parse import edit
 
 # stdin, stdout and stderr belong to the process: one verb at a time redirects them.
 _STDIO = threading.RLock()
@@ -137,6 +138,12 @@ def serve_in_background(root: str, backend) -> None:
     """What a long-lived server turns on so no read waits on the network."""
     defer_lookups()
     keep_fresh(root, backend)
+
+
+def nested_heading(text: str) -> str | None:
+    """The line of `text` that would open a section of its own inside a section body, else None: a panel asks before
+    it creates the spec that would carry it."""
+    return edit.nested_heading(text)
 
 
 def writes_blocked() -> str:

@@ -21,7 +21,8 @@ from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
-                                             progress, spec_ref, wave_title)
+                                             progress, spec_ref, wave_title,
+                                              partial as unfinished)
 
 STORE = "portal.store"
 #: The derived stages of an open spec, in board order; any other stage gets a column after these.
@@ -556,6 +557,7 @@ class Tarefas(Panel):
         return {
             "lane": lane(status.get("stage"), marked(records)), "trail": self._trail(status, records),
             "epic": epic, "created": str(status.get("date") or ""),
+            "commits": len({c["commit"] for c in (status.get("tasks") or {}).get("commits") or ()}),
             "age_days": age_days(status.get("date")), "team": team_of.get(team, team) if team else None,
             "planned": str(planned)[:10] if planned else None,
             "due": service.get("due") or None, "due_via": service.get("dueVia"),
@@ -887,6 +889,10 @@ class Tarefas(Panel):
         title = " ".join(_text(body, "title", MAX_TITLE).split())
         _text(body, "problem", MAX_TEXT)
         problem = str(body["problem"]).strip("\r\n").rstrip()
+        check = getattr(self.loan(), "nested_heading", None)
+        if check is not None and (line := check(problem)):
+            raise Refused(422, "sp-write-nested-heading",
+                          f"o problema tem a linha `{line.strip()}`, que abriria outra seção: use `###` ou tire os `#`")
         flags = [f"--title={title}"]
         subject = str(body.get("subject") or "").strip()
         if subject:
@@ -897,7 +903,10 @@ class Tarefas(Panel):
             flags.append("--level=epic")
         created = self._verb(ctx, "new", _slug(title), *flags)
         spec_id = str(created["id"])
-        self._verb(ctx, "section", spec_id, "Problem", "--write", stdin=problem.rstrip() + "\n")
+        try:
+            self._verb(ctx, "section", spec_id, "Problem", "--write", stdin=problem.rstrip() + "\n")
+        except Refused as error:
+            raise unfinished(error, f"a #{spec_id}, sem o problema") from None
         return {"spec": spec_id}
 
     def child_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -915,10 +924,16 @@ class Tarefas(Panel):
         self._verb(ctx, "status", parent)
         fields = {k: body.get(k) for k in ("title", "problem", "subject")}
         made = self.capture(ctx, fields)["spec"]
-        if feature:
-            story = self.capture(ctx, {**fields, "title": first})["spec"]
-            self._verb(ctx, "link", "add", made, story)
-        self._verb(ctx, "link", "add", parent, made)
+        written = [f"a #{made}"]
+        try:
+            if feature:
+                story = self.capture(ctx, {**fields, "title": first})["spec"]
+                written.append(f"a #{story}")
+                self._verb(ctx, "link", "add", made, story)
+                written.append(f"a #{story} listada na #{made}")
+            self._verb(ctx, "link", "add", parent, made)
+        except Refused as error:
+            raise unfinished(error, f"{', '.join(written)}; a #{made} não foi ligada à #{parent}") from None
         return {"spec": made}
 
     def note(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:

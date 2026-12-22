@@ -126,6 +126,9 @@ class Seals(MarcosCase):
         (row,) = data["rows"]
         self.assertEqual((row["next_milestone"]["id"], row["next_milestone"]["more"]), ("primeiro", 1))
         self.assertEqual(row["size"], {"features": 1, "stories": 2})
+        # The waves the row opens count what the row counts: the feature stands for its stories.
+        self.assertEqual(sum(w["total"] for w in row["waves"]), sum(row["segments"].values()))
+        self.assertEqual(sum(row["segments"].values()), 2)
         loose = {s["id"]: s for s in data["loose"]}
         self.assertEqual(set(loose), {self.base, self.loose})
         self.assertEqual(loose[self.loose]["level"], "story")
@@ -142,6 +145,12 @@ class Seals(MarcosCase):
         self.assertEqual((data["due"], data["due_via"]), ("2099-01-10", "milestone"))
         self.assertEqual([(m["id"], m["why"]) for m in data["milestones"]], [("primeiro", "Pela feature")])
         self.assertEqual(data["epic"]["id"], self.epic)  # through the feature
+
+    def test_the_spec_view_counts_each_task_commit_once(self):
+        done = self.add(spec("Feita", "", "\n## Tasks\n\n### 1. A\n\n- [x] 1.1 um\n  - files: a\n  commit: abc1234\n"
+                                            "- [x] 1.2 dois\n  - files: b\n  commit: abc1234\n"))
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": done})["commits"], 1)
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": self.loose})["commits"], 0)
 
     def test_a_story_with_no_feature_and_no_epic_is_on_every_listing(self):
         board = {c["id"] for col in self.tasks.board(self.ctx, {})["columns"] for c in col["cards"]}
@@ -173,6 +182,42 @@ class EpicScreen(MarcosCase):
         self.assertEqual(len(features[feature]), 1)
 
 
+class PartialWrites(MarcosCase):
+    def specs(self):
+        return {str(s["id"]) for s in self.cli("list")["specs"]}
+
+    def test_a_problem_that_would_open_a_section_refuses_before_any_spec(self):
+        before = self.specs()
+        for body in ({"parent": self.epic, "title": "Uma", "problem": "## Outra"},
+                     {"parent": self.epic, "kind": "feature", "title": "Uma", "story": "Duas", "problem": "## Outra"}):
+            with self.assertRaises(pm.Refused):
+                self.tasks.child_new(self.ctx, body)
+        self.assertEqual(self.specs(), before)
+
+    def test_a_failure_after_the_first_write_says_what_was_recorded(self):
+        class NoLink:
+            def __getattr__(self, name):
+                return getattr(store_loan, name)
+
+            def verb(self, root, argv, stdin=None):
+                if argv[0] == "link":
+                    return 2, {"ok": False, "code": "sp-x", "message": "recusado"}
+                return store_loan.verb(root, argv, stdin)
+
+        before = self.specs()
+        with self.assertRaises(pm.Refused) as caught:
+            tarefas.Tarefas(loan=NoLink()).child_new(self.ctx, {"parent": self.epic, "title": "Uma", "problem": "x"})
+        (made,) = self.specs() - before
+        self.assertIn(f"já gravado: a #{made}", caught.exception.message)
+
+    def test_a_team_change_checks_every_choice_before_the_first_write(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
+        with self.assertRaises(pm.Refused):
+            self.panel.epic_team(self.ctx, {"specs": [self.epic, "9999"], "team": "forja"})
+        self.assertIsNone(self.cli("status", self.epic).get("team"))
+
+
 class PortfolioWrites(MarcosCase):
     def test_a_new_epic_is_a_row_and_a_selection_changes_its_team(self):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
@@ -181,6 +226,7 @@ class PortfolioWrites(MarcosCase):
         self.panel.epic_team(self.ctx, {"specs": [made, self.epic], "team": "forja"})
         data = self.panel.portfolio(self.ctx, {})
         self.assertEqual({r["id"]: r["team"] for r in data["rows"]}, {made: "Time Forja", self.epic: "Time Forja"})
+        self.assertEqual({r["id"]: r["next"]["text"] for r in data["rows"]}[made], "")  # nothing to conclude
         first, second = (r["id"] for r in data["rows"])
         self.panel.rank(self.ctx, {"spec": second, "before": first, "version": data["version"]})
         self.assertEqual([r["id"] for r in self.panel.portfolio(self.ctx, {})["rows"]], [second, first])

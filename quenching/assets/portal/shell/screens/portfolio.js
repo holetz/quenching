@@ -128,7 +128,7 @@ function Epics({ rows, milestones, writable, allTeams, version, onDone }) {
           <span class="mark mark-review" aria-hidden="true"></span><strong>${s.title}</strong> <span class="muted">${s.note || ""}</span></td></tr>` : null}${shut ? null : s.list.map((r, i) => line(s.title ? { ...r, shown: i + 1 } : r))}`;
       })}
         ${shown.length ? null : html`<tr><td colspan=${columns} class="muted">${rows.length ? "Nenhum épico com os filtros atuais." : "Nenhum épico aberto neste store."}</td></tr>`}</tbody></table></div>
-    <div class="legend"><span><span class="swatch seg-done"></span>Specs concluídas</span><span><span class="swatch seg-build"></span>Execução e revisão</span>
+    <div class="legend"><span><span class="swatch seg-done"></span>Stories concluídas</span><span><span class="swatch seg-build"></span>Execução e revisão</span>
       <span><span class="swatch seg-design"></span>Desenho e triagem</span><span><span class="swatch seg-blocked"></span>Bloqueada</span>
       <span class="end">A ordem é o ranking que a triagem e os agentes seguem.</span></div></section>`;
 }

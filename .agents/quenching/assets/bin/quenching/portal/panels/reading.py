@@ -31,6 +31,12 @@ def spec_ref(value: object, name: str = "id") -> str:
     return text
 
 
+def partial(error: Refused, written: str) -> Refused:
+    """`error` of a write of several verbs, saying what the earlier ones already recorded: nothing is undone."""
+    return Refused(error.status, error.code,
+                   f"{error.message} — já gravado: {written}. Confira antes de tentar de novo.", error.extra)
+
+
 def marked(records: object) -> set[str]:
     """The names of the records a row carries, whichever shape the listing uses (`{name: value}` or
     `["spec:<name>"]`)."""
