@@ -8,8 +8,9 @@ leave behind, so any session resumes a release from the answer.
 * `test` (`specs.release.testCost` or `run`, under the integration flow, on a store that holds
   artifacts): `test-cost.json`, `testCost.by`, and `testCost.actual` (without a declared
   `testCost`, `verdict: pass`); no member reopened. A release already promoted counts as tested.
-* `promote` (integration flow): every member carries `released.date`; without a spec, the primary
-  holds what the integration branch carries.
+* `promote` (integration flow): every member carries `released.date` and none has a commit waiting on
+  the integration branch, `reverted` there or not; without a spec, the primary holds what the
+  integration branch carries.
 * `publish` (`specs.release.publish`, else `CHANGELOG.md` on the base or the primary): every
   member's `released.version` is a tag of the remote, or nothing on the primary follows its last
   version tag.
@@ -188,15 +189,16 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
     holder = opened["spec"] if opened else None
     members = conductor["members"] if conductor else []
     ids = [row["spec"] for row in members]
+    inventory = build_inventory(repo, cfg, flow, remote) if members else {"specs": [], "reverted": []}
     pending = {row["spec"]: {c["sha"] for c in row["commits"]}
-               for row in build_inventory(repo, cfg, flow, remote)["specs"]
-               if row["spec"] in ids} if members else {}
+               for row in inventory["specs"] + inventory["reverted"] if row["spec"] in ids}
     branch, missing = _promotion_branch(repo, remote, flow, heads, pending)
 
     signals = {"select": (bool(members), {"members": ids})}
     if members:
-        promoted = all(row["date"] for row in members)
+        promoted = not pending and all(row["date"] for row in members)
         seen = {"branch": branch, "missing": missing, "waiting": sorted(pending),
+                "reverted": [row["spec"] for row in inventory["reverted"] if row["spec"] in pending],
                 "pr": record_of(conductor["info"], "pr").get("url") if conductor["composite"] else None,
                 "unreleased": [row["spec"] for row in members if not row["date"]]}
     else:

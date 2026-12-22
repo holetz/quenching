@@ -151,6 +151,11 @@ class ReleaseOfTwo(Release):
             git(self.repo, "cherry-pick", "-x", self.commits[spec])
         git(self.repo, "push", "-q", "-f", "origin", "promote/r")
 
+    def promote_both(self) -> None:
+        for spec in (11, 12):
+            self.flow.copy(self.commits[spec])
+        self.flow.back_merge()
+
     def tested(self) -> None:
         self.store.artifacts[("90", "test-cost.json")] = '{"version": 1, "tests": []}'
         self.release("testCost: {verdict: pass, by: human, actual: 40}\n")
@@ -232,6 +237,7 @@ class TheWay(ReleaseOfTwo):
         code, _payload = self.cq("window", "open", "--spec", "90", "--specs", "11,12")
         self.assertEqual(0, code)
         self.assertEqual("90", self.signal(self.status("90"), "test")["window"])
+        self.promote_both()
         for n in (11, 12):
             self.member(n, released="{date: 2026-12-22, version: 1.0.0}")
         self.tested_and_archived()
@@ -240,10 +246,66 @@ class TheWay(ReleaseOfTwo):
         self.assertIsNone(self.status("90")["next"])
 
 
+class NotOver(ReleaseOfTwo):
+    """What still waits on the integration branch keeps the promotion open, stamped or not (spec 2772)."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure({**INTEGRATION, "promotion": "selective"}, {"publish": True})
+
+    def promoted(self, payload: dict, *keys: str) -> tuple:
+        seen = self.signal(payload, "promote")
+        return (payload["next"], *(seen[key] for key in keys))
+
+    def tag(self, version: str) -> None:
+        git(self.repo, "tag", "-a", version, "-m", version, "main")
+        git(self.repo, "push", "-q", "origin", version)
+
+    def test_a_reopened_spec_is_released_again(self):
+        self.flow.copy(self.commits[11])
+        self.tag("1.1.0")
+        self.flow.back_merge()
+        released = "{date: 2026-12-22, version: 1.1.0}"
+        self.member(11, released=released)
+        self.assertIsNone(self.status("11")["next"])
+        git(self.repo, "branch", "-D", "plan/11-x")
+        self.flow.spec("plan/11-x", {"src/11.txt": "2\n"})
+        for phase in ("plans", "archive"):
+            with self.subTest(phase=phase):
+                self.member(11, released=released, phase=phase)
+                self.assertEqual(("promote", ["11"]), self.promoted(self.status("11"), "waiting"))
+
+    def test_a_member_reverted_on_the_integration_branch_is_never_taken_as_promoted(self):
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "revert", "--no-edit", self.commits[11])
+        self.flow.push()
+        self.flow.copy(self.commits[12])
+        self.assertEqual(("promote", ["11"], ["11"], ["11", "12"]),
+                         self.promoted(self.status("90"), "waiting", "reverted", "unreleased"))
+        for n in (11, 12):
+            self.member(n, released="{date: 2026-12-22}")
+        self.assertEqual("promote", self.status("90")["next"])
+        self.release(members=(12,))
+        self.assertEqual(("publish", [], []),
+                         self.promoted(self.status("90"), "waiting", "reverted"))
+
+    def test_an_empty_commit_with_the_trailer_settles_a_copy_that_came_out_empty(self):
+        self.flow.hotfix({"src/11.txt": "1\n", "other.txt": "x\n"})
+        self.flow.copy(self.commits[12])
+        for n in (11, 12):
+            self.member(n, released="{date: 2026-12-22}")
+        self.assertEqual(("promote", ["11"]), self.promoted(self.status("90"), "waiting"))
+        git(self.repo, "commit", "-q", "--allow-empty", "-m",
+            f"copy of 11\n\n(cherry picked from commit {self.commits[11]})")
+        self.flow.push()
+        self.assertEqual(("publish", []), self.promoted(self.status("90"), "waiting"))
+
+
 class WhatGitDoesNotAnswer(ReleaseOfTwo):
     """A git call that fails is exit 2, never a stage done."""
 
     def over(self) -> None:
+        self.promote_both()
         for n in (11, 12):
             self.member(n, released="{date: 2026-12-22, version: 1.0.0}")
         self.tested_and_archived()
@@ -254,6 +316,7 @@ class WhatGitDoesNotAnswer(ReleaseOfTwo):
             self.assertEqual("git-release-git-failed", payload["code"])
 
     def test_a_failed_count_never_ends_a_release(self):
+        self.promote_both()
         self.member(11, released="{date: 2026-12-22}")
         self.member(12, released="{date: 2026-12-22}")
         self.tested_and_archived()
