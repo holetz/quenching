@@ -15,7 +15,7 @@ import os
 import sys
 
 from quenching.common.config import GitFlowRefusal
-from quenching.common.output import REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option
+from quenching.common.output import REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option, fold_positional
 from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
 from quenching.git.backmerge import cmd_back_merge
@@ -291,7 +291,8 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("view", help="read-only: one PR's number, state, base and head as the "
                                     "configured provider reports them")
-    pp.add_argument("--number", required=True, type=int, metavar="N", help="the PR's id")
+    pp.add_argument("--number", type=int, metavar="N", help="the PR's id")
+    pp.add_argument("--url", metavar="URL", help="the PR's URL, instead of the number")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("checks", help="read-only: a PR's checks as green|red|skipped|pending|none"
                                       "|error, their names and, for none, why")
@@ -401,7 +402,16 @@ def main(argv: list[str]) -> int:
     # `specs` takes the branch positionally; `--branch <b>` is folded into it, so both forms work.
     sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
     verbs = {"specs": sub.choices["specs"]}
-    args = parser.parse_args(fold_option(argv, parser, verbs, "--branch"))
+    argv = fold_option(argv, parser, verbs, "--branch")
+    # The target of these verbs may come positionally; it becomes the option the parser declares.
+    def pr_target(value: str) -> str:
+        return "--number" if value.isdigit() else "--url"
+
+    for path, flag_of in ((("pr", "view"), pr_target), (("pr", "checks"), pr_target),
+                          (("pr", "merge"), lambda _: "--url"),
+                          (("push",), lambda _: "--branch")):
+        argv = fold_positional(argv, parser, path, flag_of)
+    args = parser.parse_args(argv)
     if not args.cmd:
         parser.print_usage(sys.stderr)
         return REFUSAL

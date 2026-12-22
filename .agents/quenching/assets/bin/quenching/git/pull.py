@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import unquote
 from types import SimpleNamespace
 
 from quenching.common.config import (alias_remedy, azure_detect, azure_repository,
@@ -149,8 +150,7 @@ def _checks_read(args) -> int:
 
     number = getattr(args, "number", None)
     if (args.url is None) == (number is None):
-        return refuse({"code": "git-pr-target-invalid",
-                       "message": "pass exactly one of `url` or `number`"}, args.json)
+        return refuse(TARGET_INVALID, args.json)
     if number is not None:
         if number < 1:
             return refuse(NUMBER_INVALID, args.json)
@@ -784,6 +784,8 @@ def _probe(args) -> int:
 
 
 NUMBER_INVALID = {"code": "git-pr-number-invalid", "message": "--number must be positive"}
+TARGET_INVALID = {"code": "git-pr-target-invalid",
+                  "message": "pass exactly one of `url` or `number`"}
 
 
 def _read_pr(number: int) -> dict:
@@ -817,15 +819,44 @@ def _read_pr(number: int) -> dict:
             "state": state, "base": base, "head": head}
 
 
+def _pr_key(url: str) -> tuple | str:
+    """What makes two PR URLs one PR: an Azure one has an encoded and a legacy-host spelling."""
+    from quenching.git.azure_pull import AZURE_PR_URL
+
+    azure = AZURE_PR_URL.fullmatch(url)
+    if not azure:
+        return url.lower()
+    org = azure["modern"].split("/")[1] if azure["modern"] else azure["legacy"].split(".")[0]
+    return tuple(unquote(part).lower() for part in
+                 (org, azure["project"], azure["repo"], azure["number"]))
+
+
 def _show(args) -> int:
-    """Read-only: what `_read_pr` reads, printed."""
-    if args.number < 1:
+    """Read-only: what `_read_pr` reads, printed. A URL names the PR by its number, and must be
+    the URL the configured repository reports for that number."""
+    from quenching.git.azure_pull import AZURE_PR_URL
+
+    if (args.url is None) == (args.number is None):
+        return refuse(TARGET_INVALID, args.json)
+    number = args.number
+    if args.url is not None:
+        azure = AZURE_PR_URL.fullmatch(args.url)
+        match = azure or PR_URL.fullmatch(args.url)
+        if not match:
+            return refuse({"code": "git-pr-url-invalid",
+                           "message": f"not a pull-request URL: {args.url}"}, args.json)
+        number = int(match["number"] if azure else match.group(1))
+    if number < 1:
         return refuse(NUMBER_INVALID, args.json)
-    pr = _read_pr(args.number)
+    pr = _read_pr(number)
     if not pr["ok"]:
-        emit(args.json, pr, f"PR #{args.number} unreadable: {pr['message']}")
+        emit(args.json, pr, f"PR #{number} unreadable: {pr['message']}")
         return FINDINGS
-    emit(args.json, pr, f"PR #{args.number} {pr['state']}: {pr['head']} -> {pr['base']} "
+    if args.url is not None and _pr_key(args.url) != _pr_key(str(pr["url"])):
+        return refuse({"code": "git-pr-url-invalid",
+                       "message": f"not a pull request of this repository: {args.url} "
+                                  f"(#{number} here is {pr['url']})"}, args.json)
+    emit(args.json, pr, f"PR #{number} {pr['state']}: {pr['head']} -> {pr['base']} "
                         f"{pr['url'] or ''}".rstrip())
     return OK
 
