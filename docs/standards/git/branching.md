@@ -49,6 +49,12 @@ the base: `/quenching-specs execute` and `/quenching-git branch` cut a worktree 
 instead of adopting it, and `cq specs record <id> branch` refuses it as `work`
 (`sp-record-branch-release`, exit 2).
 
+**Names are semantic here.** `shared.git.branchNaming: semantic`
+([plugin-configuration.md](../workflows/plugin-configuration.md) §The `shared.git.branchNaming` key):
+a spec's branch is `<type>/<id>-<handle>` and its commits and PR title `<type>(<scope>): …`. A
+`plan/<id>-…` branch cut before the switch keeps its name and its subjects until it closes, and the
+hooks and every reader accept both forms.
+
 ## The PR is the entry route
 
 All work enters its base through a pull request: `/quenching-git pr-create` opens it against the
@@ -78,8 +84,8 @@ reports the mode as `promotion`.
 **The inventory** (`cq git inventory`, `git_read(verb="inventory")`) is the specs the integration
 branch carries and the primary does not, read from git alone over
 `<remote>/<release>..<remote>/<integration>` on the integration's first parent. Each merge is one
-spec's entry, identified in a chain: the branch its subject names, read as a work branch
-(`plan/<id>-…`, `<type>/<id>-…`); `Related work items: #<id>` in its body; the anchor of its commits'
+spec's entry, identified in a chain: the branch its subject names, a local
+`<branch>: merge (<strategy>)` included, read as a work branch (`plan/<id>-…`, `<type>/<id>-…`); `Related work items: #<id>` in its body; the anchor of its commits'
 subjects. `shared.git.branchPattern` never identifies a spec. A merge none of them names, and a
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
@@ -242,8 +248,8 @@ branch accumulated. It exists in every integration flow, `merge` or `selective`.
 **The prefix marks it.** A branch named `hotfix/<id>-<handle>` is a hotfix; no word of the command
 and no work item type is. `/quenching-git branch` cuts it from `<remote>/<releaseBranch>` and records
 the primary in `branch.base`; from there the record alone carries the base through the gate, the PR,
-the merge and the reconcile. A repository whose names are all `plan/<id>-…` has no prefix to open a
-hotfix with. `/quenching-specs execute` adopts a `hotfix/` branch only when it holds no commit that
+the merge and the reconcile. Under `shared.git.branchNaming: plan` the type is not chosen by
+default, and a hotfix branch is named by the human. `/quenching-specs execute` adopts a `hotfix/` branch only when it holds no commit that
 only the integration branch has (`carriesIntegration` of `cq git hotfix-checks`); otherwise it
 refuses and the branch is cut again from the primary.
 
@@ -295,6 +301,7 @@ habit: one question only, at the single moment where it fits.
 | What | Where | Consumers |
 | --- | --- | --- |
 | The flow | `shared.git.integrationBranch`, `shared.git.releaseBranch` ([plugin-configuration.md](../workflows/plugin-configuration.md)) | `cq git base` and every caller of the chain |
+| The naming convention | `shared.git.branchNaming` | `cq git conventions`, read by every git flow |
 | The promotion mode | `shared.git.promotion`, `shared.git.generated`, `shared.git.regenerate` | `cq git base`, `cq git inventory`, `cq git promotion-branch`, `/quenching-git promote`, the `guard-shell` hook |
 | The hotfix preflight | `shared.git.hotfix.preflight` | `cq git hotfix-checks`, read by the conclude of a hotfix |
 | The commands around the window, and the files it ignores | `specs.release.window` | `cq git window show`, announced by `/quenching-git release`; `ignore` by `window open`, `window check` and `cq git pr merge` |
