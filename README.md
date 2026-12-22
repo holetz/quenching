@@ -19,7 +19,7 @@ trust.
 | Turn an idea into reviewed, built work | specs that run from capture to merge | `/quenching-specs create` |
 | Isolate and ship work safely | worktrees, commits and PRs by one flow | `/quenching-git branch` |
 | Keep the command surface itself sound | rules and checks for commands and agents | `/quenching-components rules` |
-| See every spec and what waits for you | a local, keyboard-first board over the specs store | `cq specs serve` |
+| See every spec and what waits for you | a local, keyboard-first portal over the specs store | `cq portal serve` |
 
 It is not a security boundary: a command declared read-only does not contain an assistant that has
 a shell.

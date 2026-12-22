@@ -69,6 +69,15 @@ class CommitMsg(unittest.TestCase):
         self.head("develop")
         self.assert_passes("plan/1-a: 1.1 x\n")
 
+    def test_a_cherry_picked_copy_keeps_its_own_specs_subject(self):
+        self.head("plan/2-b")
+        trailer = "(cherry picked from commit " + "a" * 40 + ")"
+        self.assert_passes(f"plan/1-a: 1.1 x\n\n{trailer}\n")
+        self.assert_refused("plan/1-a: 1.1 x\n\n(cherry picked from commit abc)\n",
+                            "on branch 'plan/2-b'")
+        self.assert_refused(f"plan/1-a: 1.1 x\n\n# {trailer}\n", "on branch 'plan/2-b'")
+        self.assert_refused(f"fix(specs): thing\n\n{trailer}\n", "matches none")
+
     def test_a_linked_worktree_reads_the_head_of_its_gitdir(self):
         gitdir = self.root / "store"
         gitdir.mkdir()

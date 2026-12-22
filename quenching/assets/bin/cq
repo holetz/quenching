@@ -130,7 +130,7 @@ PILLARS: dict[str, Pillar] = {
         "the configuration layers, read-only — the effective value of every key and its source"),
     "portal": Pillar(
         "quenching.portal", False,
-        "the project registry and the central portal over it — add, remove, list, serve"),
+        "the project portal over the current project's specs — serve"),
     "mcp": Pillar(
         "quenching.mcp.cli", True,
         "the quenching MCP server over stdio — the catalogued verbs as tools, the references as resources"),
@@ -140,10 +140,8 @@ PILLARS: dict[str, Pillar] = {
 # What a pillar borrows from another, keyed by borrower: (capability, lender package, module).
 # `cq` lends only what an enabled module carries, so the borrower never imports the lender.
 LOANS: dict[str, tuple[tuple[str, str, str], ...]] = {
-    "specs": (("specs.portal.sessions", "session", "quenching.session.portal"),),
-    "portal": (("portal.specs", "specs", "quenching.specs.portal"),
-               ("portal.worktrees", "session", "quenching.session.worktrees"),
-               ("specs.portal.sessions", "session", "quenching.session.portal")),
+    "specs": (("portal.store", "specs", "quenching.specs.store_loan"),),   # `specs serve` is `portal serve`
+    "portal": (("portal.store", "specs", "quenching.specs.store_loan"),),
 }
 
 
@@ -208,6 +206,20 @@ def absent_note(name: str) -> str:
     return "" if present(name) else f" (module {module_owners().get(name, '?')} is not enabled)"
 
 
+def installed_modules(root: str | None) -> list[str] | None:
+    """The modules a target's deploy manifest lists, from the file beside an installed root
+    (`<target>/.agents/quenching` -> `<target>/.agents/.quenching-deploy.json`); None when the
+    root has no manifest beside it (the source) or the manifest is unreadable or lists none."""
+    if not root:
+        return None
+    try:
+        manifest = json.loads(_read(os.path.join(os.path.dirname(root), ".quenching-deploy.json")) or "")
+    except ValueError:
+        return None
+    modules = manifest.get("modules") if isinstance(manifest, dict) else None
+    return [str(m) for m in modules] if isinstance(modules, list) and modules else None
+
+
 def run_modules(argv: list[str]) -> int:
     """`cq modules [--json]`: which principal modules this process can reach."""
     parser = CQArgumentParser(prog="cq modules", description="list the quenching modules this cq can reach")
@@ -224,6 +236,9 @@ def run_modules(argv: list[str]) -> int:
         if found and entry["root"] is None:
             entry["root"] = found  # the plugin root whose commands/ a conductor reads
     for entry in modules.values():
+        installed = installed_modules(entry["root"])
+        if installed is not None and entry["name"] not in installed:
+            entry["enabled"] = False  # a mirrored package is not an installed module
         if not entry["enabled"]:
             entry["root"] = None
     rows = list(modules.values())

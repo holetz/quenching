@@ -1,0 +1,596 @@
+"""`cq git window` and the merge it holds (spec 2698), over throwaway repositories with a bare
+`origin`: the ref is written, compared and swapped on the remote, never only in the clone."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import tempfile
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching import git as git_pillar
+from quenching.common import identity
+from quenching.git import azure_pull, pull, window
+from quenching.specs.commands.cli import main as specs_main
+from test_git_azure_merge import BUILD, PR as AZURE_PR, URL as AZURE_URL
+from test_git_inventory import Flow, git
+
+DOC = {"backend": "git",
+       "shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main",
+                          "generated": ["gen/**"]}},
+       "specs": {"release": {"window": {"open": "make shadow", "ignore": ["shared/**", "reg.yml"]}}}}
+
+
+GIT = DOC["shared"]["git"]
+MALFORMED_FLOWS = (
+    ([], "`shared` must be"), ("develop", "`shared` must be"), ({"git": []}, "`shared.git` must be"),
+    ({"git": {**GIT, "integrationBranch": 7}}, "integrationBranch"),
+    ({"git": {**GIT, "integrationBranch": "  "}}, "integrationBranch"),
+    ({"git": {**GIT, "releaseBranch": ["main"]}}, "releaseBranch"))
+MALFORMED_WINDOWS = ({"files": [1]}, {"files": [["tables/a/model.sql"]]}, {"files": [{}]},
+                     {"files": None}, {"members": [None]}, {"members": "11"}, {"spec": 90})
+
+
+class WindowRepo(unittest.TestCase):
+    """Specs 11 (`tables/a`) and 12 (`tables/b`) wait on `develop`; release 90 tests them. Both
+    change the shared `reg.yml` and 11 a generated and a shared file, never compared."""
+
+    def setUp(self):
+        self.flow = Flow(self)
+        self.repo = self.flow.repo
+        env = {"QUENCHING_USER_CONFIG": os.path.join(self.flow.root, "none.json")}
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.declare(DOC)
+        self.flow.spec("plan/11-a", {"tables/a/model.sql": "1\n", "tables/a/é.sql": "1\n",
+                                     "gen/a/out.json": "1\n", "shared/a.txt": "1\n",
+                                     "reg.yml": "a\n"})
+        self.flow.spec("plan/12-b", {"tables/b/model.sql": "1\n", "reg.yml": "a\nb\n"})
+
+    def declare(self, document: dict) -> None:
+        path = pathlib.Path(self.repo, ".agents", "quenching.json")
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(document), encoding="utf-8")
+
+    def cq(self, *argv: str, repo: str | None = None) -> tuple[int, dict]:
+        before = os.getcwd()
+        os.chdir(repo or self.repo)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = git_pillar.main([*argv, "--json"])
+        finally:
+            os.chdir(before)
+        return code, json.loads(out.getvalue())
+
+    def open(self, release: str = "90", specs: str = "11") -> tuple[int, dict]:
+        return self.cq("window", "open", "--spec", release, "--specs", specs)
+
+    def open_legacy(self) -> None:
+        """A window as `open` wrote it before spec 2739: directories, no `files`."""
+        document = {"spec": "90", "members": ["11"], "dirs": ["tables/a"],
+                    "openedAt": "2026-12-22T00:00:00Z", "openedBy": "m:-"}
+        self.assertTrue(window._swap(self.repo, window._make(self.repo, document), None))
+
+    def remote_ref(self) -> str:
+        return git(self.repo, "ls-remote", "origin", window.REF).strip()
+
+    def branch(self, name: str, files: dict[str, str]) -> str:
+        """A pushed branch cut from `develop`; returns its head, unmerged."""
+        git(self.repo, "checkout", "-q", "-B", name, "develop")
+        for path, text in files.items():
+            self.flow.write(path, text)
+        sha = self.flow.commit("work")
+        git(self.repo, "push", "-q", "-f", "origin", name)
+        return sha
+
+
+class TheRef(WindowRepo):
+    def test_open_writes_the_ref_on_the_remote_with_the_members_files(self):
+        code, result = self.open(specs="11,12")
+        self.assertEqual(0, code, result)
+        self.assertTrue(self.remote_ref())
+        opened = result["window"]
+        self.assertEqual(
+            ("90", ["11", "12"], ["tables/a/model.sql", "tables/a/é.sql", "tables/b/model.sql"]),
+            (opened["spec"], opened["members"], opened["files"]))
+        self.assertNotIn("dirs", opened)
+        code, shown = self.cq("window", "show")
+        self.assertEqual((0, True, opened), (code, shown["open"], shown["window"]))
+        self.assertEqual({"open": "make shadow", "close": None}, shown["commands"])
+        self.assertEqual({"generated": ["gen/**"], "ignore": ["shared/**", "reg.yml"]},
+                         shown["notCompared"])
+
+    def test_a_malformed_ignore_opens_no_window(self):
+        self.declare({**DOC, "specs": {"release": {"window": {"ignore": "shared/**"}}}})
+        code, result = self.open()
+        self.assertEqual(2, code)
+        self.assertIn("specs.release.window.ignore", result["message"])
+        self.assertEqual("", self.remote_ref())
+
+    def test_both_names_of_a_file_a_member_renamed_are_in_the_window(self):
+        git(self.repo, "checkout", "-q", "-b", "plan/13-c", "develop")
+        pathlib.Path(self.repo, "tables/c").mkdir()
+        git(self.repo, "mv", "tables/b/model.sql", "tables/c/model.sql")
+        self.flow.commit("plan/13-c: 1.1 move")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "-m",
+            "Merge pull request #3 from owner/plan/13-c", "plan/13-c")
+        self.flow.push()
+        self.assertEqual(["tables/b/model.sql", "tables/c/model.sql"],
+                         self.open(specs="13")[1]["window"]["files"])
+
+    def test_a_second_open_is_refused_while_one_is_open(self):
+        self.open()
+        for release in ("90", "91"):
+            code, result = self.open(release, "12")
+            self.assertEqual((1, "already-open", "90"),
+                             (code, result["reason"], result["window"]["spec"]))
+
+    def test_of_two_concurrent_opens_only_one_wins(self):
+        real = window._make
+
+        def raced(repo, document):
+            rival = real(repo, {**document, "spec": "91"})
+            self.assertTrue(window._swap(repo, rival, None))
+            return real(repo, document)
+
+        with mock.patch.object(window, "_make", side_effect=raced):
+            code, result = self.open()
+        self.assertEqual((1, "lost", "91"), (code, result["reason"], result["window"]["spec"]))
+
+    def test_open_refuses_what_the_inventory_does_not_list_and_the_trunk_flow(self):
+        code, result = self.open(specs="11,77")
+        self.assertEqual((2, "git-window-not-in-inventory", ["77"]),
+                         (code, result["code"], result["specs"]))
+        self.assertEqual("git-window-id", self.open(release="../x")[1]["code"])
+        self.declare({"backend": "git"})
+        self.assertEqual((2, "git-window-trunk"), (lambda c, r: (c, r["code"]))(*self.open()))
+        self.assertEqual("", self.remote_ref())
+
+    def test_close_belongs_to_the_release_that_opened(self):
+        self.open()
+        code, result = self.cq("window", "close", "--spec", "91")
+        self.assertEqual((1, "not-owner"), (code, result["reason"]))
+        self.assertTrue(self.remote_ref())
+        code, result = self.cq("window", "close", "--spec", "90")
+        self.assertEqual((0, True), (code, result["closed"]))
+        self.assertEqual("", self.remote_ref())
+        code, result = self.cq("window", "close", "--spec", "90")
+        self.assertEqual((0, False, "absent"), (code, result["closed"], result["reason"]))
+
+    def test_abandon_closes_any_window_and_records_why_on_the_release(self):
+        self.open()
+        for argv in (["--abandon"], ["--reason", "x"], ["--spec", "90", "--abandon", "--reason", "x"],
+                     []):
+            self.assertEqual("git-window-close-args", self.cq("window", "close", *argv)[1]["code"])
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                mock.patch("sys.stdin", io.StringIO("")):
+            self.assertEqual(0, specs_main(["--root", self.repo, "new", "A release", "--json"]))
+        release = str(json.loads(out.getvalue())["id"])
+        self.cq("window", "close", "--spec", "90")
+        self.open(release)
+        code, result = self.cq("window", "close", "--abandon", "--reason", "release\ncanceled")
+        self.assertEqual((0, True, {"ok": True}), (code, result["closed"], result["recorded"]))
+        self.assertEqual("", self.remote_ref())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            specs_main(["--root", self.repo, "section", release, "Discoveries"])
+        self.assertIn("release canceled", out.getvalue())
+
+    def test_an_abandon_whose_reason_was_not_recorded_says_so(self):
+        self.open()
+        code, result = self.cq("window", "close", "--abandon", "--reason", "x")
+        self.assertEqual((1, True, "record-failed"), (code, result["closed"], result["reason"]))
+        self.assertEqual("", self.remote_ref())
+
+    def test_without_an_origin_there_is_no_window(self):
+        git(self.repo, "remote", "remove", "origin")
+        self.assertEqual("git-window-no-remote", self.cq("window", "show")[1]["code"])
+
+    def test_the_window_commit_crosses_the_identity_gate_with_no_exemption(self):
+        self.open()
+        sha = self.remote_ref().split("\t")[0]
+        line = f"{sha} {sha} {window.REF} {'0' * 40}\n"
+        self.assertEqual([], identity.push_findings(self.repo, line, ["t@example.com"]))
+        self.assertEqual(2, len(identity.push_findings(self.repo, line, ["other@example.com"])))
+
+
+class TheMerge(WindowRepo):
+    """`pr merge` on both providers against a real window; `gh` and `az` are stubbed."""
+
+    URL = "https://github.com/o/r/pull/7"
+
+    def github(self, branch: str, head: str, base: str | list = "develop", fork: bool = False,
+               argv: tuple = (), pending=lambda: False):
+        """A `base` list is read at each view, so a test may retarget the PR midway."""
+        bases = base if isinstance(base, list) else [base]
+        self.calls = []
+
+        def gh(*argv, **_kwargs):
+            self.calls.append(argv)
+            if argv[:2] == ("pr", "merge"):
+                return 0, "", ""
+            if argv[:2] == ("pr", "checks"):
+                bucket = "pending" if pending() else "pass"
+                return 0, json.dumps([{"name": "gate", "bucket": bucket}]), ""
+            view = {"headRefOid": head, "mergeStateStatus": "CLEAN", "baseRefName": bases[0],
+                    "headRefName": branch, "isCrossRepository": fork}
+            return 0, json.dumps({"state": "OPEN"} if "state" in argv else view), ""
+
+        with mock.patch.object(pull, "_gh", side_effect=gh), \
+                mock.patch.object(pull, "sync_store", return_value={"ok": True}):
+            return self.cq("pr", "merge", "--url", self.URL, *argv)
+
+    def azure(self, branch: str, head: str, argv: tuple = (), pending=lambda: False, **extra):
+        pr = {**AZURE_PR, "sourceRefName": f"refs/heads/{branch}",
+              "targetRefName": "refs/heads/develop",
+              "lastMergeSourceCommit": {"commitId": head}, **extra}
+        reads = iter([pr, pr, {**pr, "status": "completed"}])
+        self.calls = []
+
+        def az(*argv):
+            self.calls.append(argv)
+            if argv[:4] == ("repos", "pr", "policy", "list"):
+                build = {**BUILD, "status": "running"} if pending() else BUILD
+                return 0, json.dumps([build]), ""
+            return 0, "{}" if argv[0] == "rest" else json.dumps(next(reads)), ""
+
+        with mock.patch.object(azure_pull, "_az", side_effect=az), \
+                mock.patch.object(azure_pull, "sync_store", return_value={"ok": True}):
+            return self.cq("pr", "merge", "--url", AZURE_URL, *argv)
+
+    def during_the_wait(self, provider: str, branch: str, head: str, happen):
+        """Merge with a CI that is still running; `happen` runs while the verb waits for it."""
+        checks = []
+
+        def wait(_seconds):
+            happen()
+
+        def first_time():
+            checks.append(1)
+            return len(checks) == 1
+
+        # Only the verbs' own clock: `subprocess` also sleeps while a slow git finishes.
+        clock = SimpleNamespace(monotonic=time.monotonic, sleep=wait)
+        with mock.patch.object(pull, "time", clock), mock.patch.object(azure_pull, "time", clock), \
+                contextlib.redirect_stderr(io.StringIO()):
+            return provider(branch, head, argv=("--wait", "60"), pending=first_time)
+
+    def merge_calls(self) -> list:
+        return [c for c in self.calls if c[:2] == ("pr", "merge") or c[0] == "rest"]
+
+    def test_a_window_opened_during_the_ci_wait_holds_the_merge_on_both_providers(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for merge in (self.github, self.azure):
+            with self.subTest(provider=merge.__name__):
+                self.cq("window", "close", "--spec", "90")
+                code, result = self.during_the_wait(merge, "plan/20-x", head, self.open)
+                self.assertEqual((1, False, "release-window", ["tables/a/model.sql"]),
+                                 (code, result["ok"], result.get("reason"), result.get("files")))
+                self.assertEqual([], self.merge_calls())
+
+    def test_a_window_unreadable_after_the_ci_wait_never_merges(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for merge in (self.github, self.azure):
+            with mock.patch.object(window, "_remote_sha",
+                                   side_effect=[None, window.WindowError("offline")]):
+                code, result = self.during_the_wait(merge, "plan/20-x", head, lambda: None)
+            self.assertEqual((1, "release-window-unreadable"), (code, result.get("reason")))
+            self.assertEqual([], self.merge_calls())
+
+    def test_a_pr_retargeted_to_the_integration_during_the_wait_is_judged_by_its_new_base(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        base = ["main"]
+        code, result = self.during_the_wait(
+            lambda *a, **k: self.github(*a, base=base, **k), "plan/20-x", head,
+            lambda: base.__setitem__(0, "develop"))
+        self.assertEqual((1, "release-window"), (code, result.get("reason")))
+        self.assertEqual([], self.merge_calls())
+
+    def test_the_window_is_read_twice_and_never_without_an_integration_branch(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for document, reads in ((DOC, 2), ({"backend": "git"}, 0)):
+            self.declare(document)
+            for merge in (self.github, self.azure):
+                with mock.patch.object(window, "_remote_sha", return_value=None) as remote:
+                    self.assertEqual(0, merge("plan/20-x", head)[0])
+                self.assertEqual(reads, remote.call_count)
+
+    def test_a_pr_touching_a_held_file_waits_on_both_providers(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n", "notes/x.txt": "x\n"})
+        for merge in (self.github, self.azure):
+            code, result = merge("plan/20-x", head)
+            self.assertEqual((1, False, "release-window", ["tables/a/model.sql"], "90"),
+                             (code, result["ok"], result["reason"], result["files"],
+                              result["window"]["spec"]))
+            self.assertIn("opened by", result["message"])
+            self.assertFalse([c for c in self.calls if "checks" in c or "policy" in c
+                              or c[:2] == ("pr", "merge") or c[0] == "rest"], self.calls)
+
+    def test_a_held_file_moved_elsewhere_is_held(self):
+        self.open()
+        git(self.repo, "checkout", "-q", "-b", "plan/20-x", "develop")
+        pathlib.Path(self.repo, "elsewhere").mkdir()
+        git(self.repo, "mv", "tables/a/model.sql", "elsewhere/model.sql")
+        head = self.flow.commit("work")
+        git(self.repo, "push", "-q", "origin", "plan/20-x")
+        self.assertEqual(["tables/a/model.sql"], self.github("plan/20-x", head)[1]["files"])
+
+    def test_the_head_is_fetched_when_this_clone_lacks_it(self):
+        other = os.path.join(self.flow.root, "other")
+        git(self.flow.root, "clone", "-q", self.flow.bare, other)
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        os.makedirs(os.path.join(other, ".agents"))
+        pathlib.Path(other, ".agents", "quenching.json").write_text(json.dumps(DOC),
+                                                                    encoding="utf-8")
+        self.repo = other
+        self.assertEqual("release-window", self.github("plan/20-x", head)[1]["reason"])
+
+    def test_a_malformed_ignore_never_merges(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/b/other.sql": "2\n"})
+        self.declare({**DOC, "specs": {"release": {"window": {"ignore": "shared/**"}}}})
+        for merge in (self.github, self.azure):
+            self.assert_unreadable(merge("plan/20-x", head), "specs.release.window.ignore")
+
+    def test_a_pr_of_only_generated_or_ignored_files_merges(self):
+        self.open()
+        head = self.branch("plan/20-x", {"gen/a/out.json": "2\n", "shared/a.txt": "2\n",
+                                         "reg.yml": "c\n"})
+        for merge in (self.github, self.azure):
+            self.assertEqual(0, merge("plan/20-x", head)[0])
+
+    def test_a_window_with_directories_is_judged_by_directory_until_it_closes(self):
+        self.open_legacy()
+        inside = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        outside = self.branch("plan/21-y", {"tables/b/other.sql": "2\n", "shared/a.txt": "2\n"})
+        for merge in (self.github, self.azure):
+            code, result = merge("plan/20-x", inside)
+            self.assertEqual((1, "release-window", ["tables/a"]),
+                             (code, result["reason"], result["dirs"]))
+            self.assertNotIn("files", result)
+            self.assertEqual(0, merge("plan/21-y", outside)[0])
+        self.assertEqual(["tables/a"], self.cq("window", "show")[1]["window"]["dirs"])
+        self.assertTrue(self.cq("window", "close", "--spec", "90")[1]["closed"])
+
+    def test_a_pr_with_other_files_of_the_directory_and_one_into_the_primary_merge(self):
+        self.open()
+        outside = self.branch("plan/20-x", {"tables/a/other.sql": "2\n"})
+        self.assertEqual(0, self.github("plan/20-x", outside)[0])
+        self.assertEqual(0, self.azure("plan/20-x", outside)[0])
+        inside = self.branch("plan/21-y", {"tables/a/model.sql": "2\n"})
+        self.assertEqual(0, self.github("plan/21-y", inside, base="main")[0])
+
+    def test_the_back_merge_and_a_member_pass_and_a_fork_never_does(self):
+        self.open()
+        for branch in ("main", "plan/11-a", "fix/11-again"):
+            head = self.branch(f"tmp-{branch.replace('/', '-')}", {"tables/a/model.sql": "2\n"})
+            self.assertEqual(0, self.github(branch, head)[0], branch)
+            self.assertEqual(0, self.azure(branch, head)[0], branch)
+            self.assertEqual("release-window", self.github(branch, head, fork=True)[1]["reason"])
+            self.assertEqual("release-window",
+                             self.azure(branch, head, forkSource={"name": "f"})[1]["reason"])
+
+    def test_without_a_window_the_merge_makes_the_calls_it_made_before(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        self.assertEqual(0, self.github("plan/20-x", head)[0])
+        self.assertEqual([("pr", "view"), ("pr", "view"), ("pr", "checks"), ("pr", "view"),
+                          ("pr", "merge")], [c[:2] for c in self.calls])
+
+    def truncate_config(self) -> None:
+        pathlib.Path(self.repo, ".agents", "quenching.json").write_text('{"backend": ',
+                                                                        encoding="utf-8")
+
+    def write_window(self, **fields) -> None:
+        """Replace the open window by one whose document carries `fields`."""
+        document = {"spec": "90", "members": ["11"], "files": ["tables/a/model.sql"],
+                    "openedAt": "2026-12-22T00:00:00Z", "openedBy": "m:-", **fields}
+        self.assertTrue(window._swap(self.repo, window._make(self.repo, document),
+                                     window._remote_sha(self.repo)))
+
+    def test_a_window_with_a_wrong_type_never_merges(self):
+        head = self.branch("topic", {"tables/a/model.sql": "2\n"})
+        for fields in MALFORMED_WINDOWS:
+            self.write_window(**fields)
+            for merge in (self.github, self.azure):
+                with self.subTest(fields=fields, provider=merge.__name__):
+                    self.assert_unreadable(merge("topic", head), "no readable window.json")
+            with self.subTest(fields=fields, verb="check"):
+                code, result = self.cq("window", "check", "--base", "develop", "--head", head,
+                                       "--source", "topic")
+                self.assertEqual((1, True, "release-window-unreadable"),
+                                 (code, result["held"], result["reason"]))
+
+    def test_a_flow_declared_with_a_wrong_type_never_merges(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for shared, says in MALFORMED_FLOWS:
+            self.declare({**DOC, "shared": shared})
+            for merge in (self.github, self.azure):
+                with self.subTest(shared=shared, provider=merge.__name__):
+                    self.assert_unreadable(merge("plan/20-x", head), says)
+            with self.subTest(shared=shared, verb="check"):
+                code, result = self.cq("window", "check", "--base", "develop", "--head", head)
+                self.assertEqual((1, True, "release-window-unreadable"),
+                                 (code, result["held"], result["reason"]))
+
+    def test_a_flow_not_declared_merges_and_reads_no_remote(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for shared in (None, {}, {"git": None}, {"git": {"integrationBranch": None}},
+                       {"git": {"releaseBranch": 7}}):
+            self.declare({**DOC, "shared": shared})
+            with self.subTest(shared=shared), \
+                    mock.patch.object(window, "_remote_sha") as remote:
+                self.assertEqual(0, self.github("plan/20-x", head)[0])
+                self.assertEqual(0, self.cq("window", "check", "--base", "develop",
+                                            "--head", head)[0])
+                remote.assert_not_called()
+
+    def assert_unreadable(self, result: tuple[int, dict], says: str) -> None:
+        code, payload = result
+        self.assertEqual((1, "release-window-unreadable"), (code, payload.get("reason")))
+        self.assertIn(says, payload["message"])
+        self.assertEqual([], self.merge_calls())
+
+    def test_a_config_that_does_not_parse_never_merges_on_either_read(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for merge in (self.github, self.azure):
+            with self.subTest(provider=merge.__name__, read="second"):
+                self.declare(DOC)
+                self.assert_unreadable(
+                    self.during_the_wait(merge, "plan/20-x", head, self.truncate_config),
+                    "quenching.json does not parse")
+            with self.subTest(provider=merge.__name__, read="first"):
+                self.assert_unreadable(merge("plan/20-x", head), "quenching.json does not parse")
+
+    def test_an_empty_base_under_an_integration_branch_never_merges(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for base in ("", None):
+            with self.subTest(provider="github", base=base):
+                self.assert_unreadable(self.github("plan/20-x", head, base=base), "no base branch")
+        with self.subTest(provider="azure"):
+            self.assert_unreadable(self.azure("plan/20-x", head, targetRefName="refs/heads/"),
+                                   "no base branch")
+        with self.subTest(provider="github", read="second"):
+            bases = ["develop"]
+            self.assert_unreadable(self.during_the_wait(
+                lambda *a, **k: self.github(*a, base=bases, **k), "plan/20-x", head,
+                lambda: bases.__setitem__(0, "")), "no base branch")
+
+    def test_without_a_config_file_there_is_no_window(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        pathlib.Path(self.repo, ".agents", "quenching.json").unlink()
+        for merge in (self.github, self.azure):
+            with mock.patch.object(window, "_remote_sha") as remote:
+                self.assertEqual(0, merge("plan/20-x", head)[0])
+            remote.assert_not_called()
+
+    def test_a_window_git_cannot_read_never_merges(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/b/other.sql": "2\n"})
+        with mock.patch.object(window, "_remote_sha", side_effect=window.WindowError("offline")):
+            code, result = self.github("plan/20-x", head)
+        self.assertEqual((1, "release-window-unreadable"), (code, result["reason"]))
+        self.assertIn("offline", result["message"])
+        code, result = self.github("plan/20-x", "f" * 40)   # neither the sha nor its diff
+        self.assertEqual((1, "release-window-unreadable"), (code, result["reason"]))
+
+
+class TheCheck(WindowRepo):
+    """`window check`: the answer of the merge for a provider that completes it by itself."""
+
+    def check(self, head: str, *argv: str, base: str = "develop") -> tuple[int, dict]:
+        return self.cq("window", "check", "--base", base, "--head", head, *argv)
+
+    def test_free_and_held(self):
+        held = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        self.assertEqual((0, {"ok": True, "held": False}), self.check(held))
+        self.open()
+        code, result = self.check(held, "--source", "plan/20-x")
+        self.assertEqual((1, False, True, "release-window", ["tables/a/model.sql"], "90"),
+                         (code, result["ok"], result["held"], result["reason"], result["files"],
+                          result["window"]["spec"]))
+        self.assertIn("run this check again", result["message"])
+        free = self.branch("plan/21-y", {"tables/a/other.sql": "2\n"})
+        self.assertEqual((0, {"ok": True, "held": False}), self.check(free))
+
+    def test_the_head_may_be_a_ref_of_the_checkout(self):
+        self.open()
+        self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})   # left checked out
+        self.assertEqual("release-window", self.check("HEAD")[1]["reason"])
+
+    def test_the_full_ref_a_ci_variable_carries_is_the_same_branch(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        self.assertEqual("release-window", self.check(head, base="refs/heads/develop")[1]["reason"])
+        self.assertEqual(0, self.check(head, "--source", "refs/heads/plan/11-a",
+                                       base="refs/heads/develop")[0])
+
+    def test_every_form_of_the_integration_branch_is_the_same_base(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        for base in ("develop", "refs/heads/develop", "origin/develop",
+                     "refs/remotes/origin/develop"):
+            with self.subTest(base=base):
+                self.assertEqual((1, "release-window"), (
+                    lambda c, r: (c, r.get("reason")))(*self.check(head, base=base)))
+
+    def test_a_source_written_as_a_tracking_ref_is_no_member(self):
+        self.open()
+        head = self.branch("plan/11-a", {"tables/a/model.sql": "2\n"})
+        self.assertEqual("release-window",
+                         self.check(head, "--source", "origin/plan/11-a")[1]["reason"])
+
+    def test_a_base_the_remote_does_not_carry_is_held_while_a_window_is_open(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        git(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        wrong = ("Develop", "no-such", "refs/heads/no-such", "dev*", "HEAD", "refs/tags/develop")
+        for base in wrong:
+            self.assertEqual((0, {"ok": True, "held": False}), self.check(head, base=base), base)
+        self.open()
+        for base in wrong:
+            with self.subTest(base=base):
+                code, result = self.check(head, base=base)
+                self.assertEqual((1, False, True, "release-window-unreadable"),
+                                 (code, result["ok"], result["held"], result.get("reason")))
+                self.assertIn("no branch", result["message"])
+
+    def test_a_base_that_exists_and_is_not_the_integration_is_free(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        self.branch("feature/z", {"z.txt": "1\n"})
+        real = window._git_run
+        with mock.patch.object(window, "_git_run", side_effect=real) as run:
+            for base in ("feature/z", "origin/feature/z"):
+                self.assertEqual(0, self.check(head, base=base)[0])
+        self.assertNotIn("ls-remote", [c.args[1] for c in run.call_args_list])
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/feature/z")   # a narrow CI clone
+        self.assertEqual(0, self.check(head, base="feature/z")[0])
+        self.assertEqual("release-window-unreadable", self.check(head, base="feature")[1]["reason"])
+
+    def test_outside_a_git_repository_is_held(self):
+        with tempfile.TemporaryDirectory() as outside:
+            code, result = self.cq("window", "check", "--base", "develop", "--head", "HEAD",
+                                   repo=outside)
+        self.assertEqual((1, True, "release-window-unreadable"),
+                         (code, result["held"], result.get("reason")))
+
+    def test_the_back_merge_and_a_member_are_free_and_a_fork_never_is(self):
+        self.open()
+        head = self.branch("tmp", {"tables/a/model.sql": "2\n"})
+        for source in ("main", "plan/11-a", "fix/11-again"):
+            self.assertEqual(0, self.check(head, "--source", source)[0], source)
+            code, result = self.check(head, "--source", source, "--fork")
+            self.assertEqual((1, "release-window"), (code, result["reason"]))
+
+    def test_what_git_cannot_answer_is_held(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/b/other.sql": "2\n"})
+        self.assertEqual((1, "release-window-unreadable", True), (
+            lambda c, r: (c, r["reason"], r["held"]))(*self.check("no-such-ref")))
+        self.assertEqual("release-window-unreadable", self.check(head, base="")[1]["reason"])
+        self.assertEqual("release-window-unreadable", self.check("")[1]["reason"])
+        git(self.repo, "remote", "remove", "origin")
+        self.assertEqual((1, "release-window-unreadable"),
+                         (lambda c, r: (c, r["reason"]))(*self.check(head)))
+
+    def test_another_base_is_free_and_nothing_is_read(self):
+        self.open()
+        with mock.patch.object(window, "_git_run") as run:
+            self.assertEqual(0, self.check("HEAD", base="main")[0])
+        run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

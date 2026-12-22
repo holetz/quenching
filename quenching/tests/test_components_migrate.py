@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from urllib.parse import unquote
@@ -710,16 +711,31 @@ class Migrate(unittest.TestCase):
         config = [arg for name in ("clean", "smudge", "required")
                   for arg in ("-c", f"filter.b.{name}={self.git('config', '--default', '', f'filter.b.{name}').strip()}")
                   ] if "filter.b" in self.git("config", "--list") else []
-        subprocess.run(["git", *config, "clone", "-q", str(self.repo), f"{tmp.name}/clone"], check=True,
-                       capture_output=True)
+        done = subprocess.run(["git", *config, "clone", "-q", str(self.repo), f"{tmp.name}/clone"],
+                              cwd=tmp.name, capture_output=True, text=True)
+        self.assertEqual(0, done.returncode, done.stderr)
         return pathlib.Path(tmp.name) / "clone"
+
+    def age_the_index(self):
+        """Make every tracked entry stat-clean and not racily clean, as it is whenever a second
+        passes between a file's write and the `git add` that records it."""
+        old = time.time() - 3600
+        for rel in self.git("ls-files").splitlines():
+            os.utime(self.repo / rel, (old, old))
+        self.git("update-index", "--refresh")
+        index = self.repo / ".git" / "index"
+        os.utime(index, (old + 60, old + 60))
 
     def test_a_filtered_file_with_a_pending_edit_still_checks_out_in_a_clone(self):
         self.git("config", "filter.b.clean", "base64 -w0")
         self.git("config", "filter.b.smudge", "base64 -d")
         self.git("config", "filter.b.required", "true")
+        self.age_the_index()
         self.write(".gitattributes", "*.md filter=b\n")
         self.write("CLAUDE.md", self.CITED)
+        # The legacy files went in raw; `git add` skips an entry whose stat is clean and not racy,
+        # so a filter set afterwards only reaches them through a renormalize.
+        self.git("add", "--renormalize", "-A")
         self.commit()
         self.write(".claude/commands/bundle/tabela/criar.md", COMMAND + "SECRET\n")
         self.assertEqual((0, [self.SKILL]), (lambda r: (r[0], r[1]["unstaged"]))(self.run_cli("--write")))

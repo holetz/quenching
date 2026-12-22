@@ -99,6 +99,8 @@ def _add_new(sub) -> None:
     sp.add_argument("--complexity",
                     help="one of low/medium/high/xhigh — written into the new spec's "
                          "`priority.complexity` record")
+    sp.add_argument("--level",
+                    help="`epic` declares the new spec an epic (`level: epic`); omit otherwise")
     sp.add_argument("--team", help="a team id of `specs.teams` — recorded as `team:`; omit to "
                                    "inherit the subject's `team`")
     sp.add_argument("--area", help="an area id of `specs.areas` — recorded as `area:`; omit to "
@@ -140,7 +142,7 @@ def _add_read(sub) -> None:
     sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
                     help="rows to skip")
     _add_scope_filters(sp)
-    sp.add_argument("--milestone", help="only the specs that deliver this milestone id")
+    sp.add_argument("--milestone", help="only its scope")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present and skip the claims "
                          "fetch (`claim` is null); git store only — other backends refuse")
@@ -150,6 +152,8 @@ def _add_read(sub) -> None:
                                                 "or its composition when it lists member specs"))
     add_spec(sp, False)
     sp.add_argument("--epic", help="force the composition view for a spec ID")
+    sp.add_argument("--specs", help="comma-separated spec IDs (at most 20): one brief row each — "
+                                    "stage, stamped records, ready, task counts — from one read")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present; never fetch "
                          "(git store only — other backends refuse)")
@@ -228,6 +232,14 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("value", nargs="?", help=value_help)
         sp.set_defaults(field=field)
 
+    sp = add_json(sub.add_parser("level",
+                                 help="read ONE spec's level, or declare it an epic"))
+    sp.add_argument("spec")
+    # No `choices=`, for the same reason `verification` has none: the refusal carries
+    # `sp-bad-level` and the declared set.
+    sp.add_argument("value", nargs="?", help="omit to read; `epic` declares it")
+    sp.add_argument("--clear", action="store_true", help="remove `level:` from the spec")
+
     # Who answers for a spec and where it sits (spec 752): checked against the directory and
     # the areas, a person stored by id; the effective value is read back with its origin.
     for field, value_help in (
@@ -248,14 +260,26 @@ def _add_section_and_fields(sub) -> None:
 
     # The plan of a spec (spec 753): checked against `specs.milestones` (no iterations, 2613).
     for field, value_help in (
-        ("milestone", "omit to read; a milestone id of `specs.milestones` to set"),
+        ("milestone", "omit to read; milestone ids of `specs.milestones` to SET the list"),
     ):
         sp = add_json(sub.add_parser(field, help=f"read or set ONE spec's `{field}` — checked "
                                                  f"against the store's {field}s"))
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
-        sp.add_argument("--clear", action="store_true", help=f"remove `{field}:` from the spec")
+        sp.add_argument("--add", action="append", metavar="IDS", help="ids to add")
+        sp.add_argument("--remove", action="append", metavar="IDS", help="ids to take off")
+        sp.add_argument("--clear", action="store_true", help=f"remove `{field}s:`")
         sp.set_defaults(field=field)
+
+    sp = add_json(sub.add_parser("milestone-set", help="create, edit, deliver or remove one "
+                                                        "milestone of the store's config"))
+    sp.add_argument("milestone")
+    sp.add_argument("--name")
+    sp.add_argument("--due", help="YYYY-MM-DD")
+    sp.add_argument("--owner", help="a person id")
+    sp.add_argument("--done-when", action="append", metavar="TEXT", help="`[x] `: done")
+    sp.add_argument("--delivered", metavar="DAY", help="YYYY-MM-DD")
+    sp.add_argument("--remove", action="store_true")
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
     # `costOfDelay` record.
@@ -364,7 +388,11 @@ def _add_next_and_epic(sub) -> None:
     lsub = sp.add_subparsers(dest="link_cmd")
     lp = add_json(lsub.add_parser("add", help="list a spec as a member of another"))
     lp.add_argument("epic", help="the composite spec ID")
-    lp.add_argument("spec", help="the member spec ID")
+    lp.add_argument("spec", nargs="?", help="the member spec ID (omitted with --batch)")
+    lp.add_argument("--batch", action="store_true",
+                    help="read the members from stdin — a JSON list of {spec, group?, after?, "
+                         "label?} — and write them in one atomic write; `after` may name a "
+                         "member spec id of the list")
     lp.add_argument("--after", help="comma-separated item labels this one waits for")
     lp.add_argument("--group", help="the `### N.` group (wave) to list it under; "
                                     "created when new")
@@ -383,6 +411,26 @@ def _add_inspection(sub) -> None:
                     help="positive size estimate in tokens (default: shared.contextBudgets.worker, else 200000); not a stop limit and not a model limit")
     sp.add_argument("--task", help="project ONE task's executor context and judge the small-tier "
                                    "conditions (ADR 0014) instead of the section reading")
+
+    sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
+                                                   "declared estimator or actual-cost reader, or "
+                                                   "check coverage; writes nothing"))
+    add_spec(sp, True)
+    mode = sp.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--estimate", action="store_true",
+                      help="estimate the list and answer pass, stop or unknown against the "
+                           "threshold")
+    mode.add_argument("--actual", action="store_true",
+                      help="read the actual cost of the run named by --run")
+    mode.add_argument("--check", action="store_true",
+                      help="list the original tests of --specs the test-cost.json artifact "
+                           "neither covers nor cuts")
+    sp.add_argument("--tests", metavar="FILE",
+                    help="the test list, one path per line (default: the spec's test index)")
+    sp.add_argument("--run", metavar="REF", help="with --actual: the execution to read")
+    sp.add_argument("--specs", action="append", metavar="IDS",
+                    help="with --check: the specs whose indexes are the originals (comma-"
+                         "separated or repeated)")
 
     sp = add_json(sub.add_parser("scrub", help="list the specs the leak gate flags; --apply "
                                                "normalizes their paths only"))
@@ -437,7 +485,7 @@ def _add_inspection(sub) -> None:
                          "every phase with --spec; `all` adds the archive)")
     sp.add_argument("--by-code", action="store_true", dest="by_code",
                     help="one line per (code, severity) with the count and the specs, "
-                         "instead of one line per finding")
+                         "not one per finding")
     sp.add_argument("--full", action="store_true", dest="full",
                     help="every finding of the whole store (default without --spec: "
                          "the summary by code)")
@@ -463,8 +511,7 @@ def _add_inspection(sub) -> None:
     _add_contract(sp)
     sp = add_json(sub.add_parser("milestones", help="the store's milestones (`specs.milestones`) "
                                                      "with their state, or one and its specs"))
-    sp.add_argument("milestone", nargs="?", help="a milestone id: show it and the specs that "
-                                                 "deliver it")
+    sp.add_argument("milestone", nargs="?", help="id: its scope and what is missing")
     sp.add_argument("--team", help="only the milestones of this team id")
     _add_contract(sp)
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
@@ -473,7 +520,7 @@ def _add_inspection(sub) -> None:
                             ("--area", "only the specs of this area id"),
                             ("--owner", "only the specs this person owns (id, handle or @me)"),
                             ("--assignee", "only the specs assigned to this person"),
-                            ("--milestone", "only the specs that deliver this milestone id"),
+                            ("--milestone", "only its scope"),
                             ("--service", "only the specs of this class of service")):
         sp.add_argument(flag, help=flag_help)
     sp.add_argument("--limit", type=int, metavar="N", help="keep the top N ranked rows")
@@ -490,12 +537,11 @@ def _add_inspection(sub) -> None:
                                                   "how many by a date, or the dues at risk"))
     sp.add_argument("--items", type=int, help="when will N items be done")
     sp.add_argument("--epic", help="when will this epic's open members be done")
-    sp.add_argument("--milestone", help="when will this milestone's open specs be done")
+    sp.add_argument("--milestone", help="its missing stories")
     sp.add_argument("--by", help="how many items by this YYYY-MM-DD day")
     sp.add_argument("--dues", action="store_true",
                     help="each open spec with a due, forecast at its place in the rank queue")
-    sp.add_argument("--due", help="compare against this YYYY-MM-DD due (else the milestone's "
-                                  "or the epic's effective due)")
+    sp.add_argument("--due", help="compare against this YYYY-MM-DD due")
     sp.add_argument("--team", help="only the history and items of this effective team id")
     sp.add_argument("--area", help="only the history and items of this effective area id")
     sp.add_argument("--seed", type=int, help="a fixed seed: the same draw on every run")
@@ -578,21 +624,13 @@ def _add_migrate_export_serve(sub) -> None:
     sv.add_argument("--port", type=int, default=0, help="port (default: a free one)")
     sv.add_argument("--host", default="127.0.0.1", help="loopback address only")
 
-    sp = add_json(sub.add_parser("serve", help="the local spec portal — a browser board over "
-                                                "the same backend, loopback only"))
+    sp = add_json(sub.add_parser("serve", help="an alias of `cq portal serve`: the project portal "
+                                                "over the same backend, loopback only"))
     sp.add_argument("--port", type=int, default=0, help="port (default: a free one)")
     sp.add_argument("--host", default="127.0.0.1", help="loopback address only")
     sp.add_argument("--read-only", action="store_true", dest="read_only",
                     help="disable every write route on the server")
     sp.add_argument("--open", action="store_true", help="open the URL in the browser")
-    sp.add_argument("--sessions", action="store_true",
-                    help="serve GET /api/sessions: the live Claude Code sessions of this "
-                         "repository's worktrees, fixed fields only (off by default)")
-    sp.add_argument("--chat", action="store_true",
-                    help="serve POST /api/chat: questions answered by a read-only `claude -p` "
-                         "(sonnet, Read/Grep/Glob only) in a worktree, polled (off by default)")
-    sp.add_argument("--chat-budget-usd", type=float, default=None, dest="chat_budget_usd",
-                    help="the dollar ceiling of one chat question (default: 0.50)")
 
 
 def _claim_parser(sub, add_json) -> None:
@@ -629,8 +667,8 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
     add_spec(sp, False)
     sp.add_argument("--all", action="store_true",
                     help="schedule every spec in the store, archived and edge-less included "
-                         "(the default selects the open specs that declare an edge plus their "
-                         "transitive dependencies); refuses with --spec")
+                         "(default: the open specs with an edge and their transitive "
+                         "dependencies); refuses with --spec")
 
     _add_new(sub)
     _add_read(sub)
@@ -644,7 +682,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
     for verb in roles.OVERRIDE_VERBS:
         sub.choices[verb].add_argument(
             "--as-role", dest="as_role", metavar="ROLE",
-            help=f"override the role policy as this role ({', '.join(ROLES)}); needs --reason")
+            help=f"role to act as ({', '.join(ROLES)}); needs --reason")
         sub.choices[verb].add_argument(
             "--reason", help="with --as-role: why, one line")
     for verb in ("status", "show", "section"):
@@ -684,6 +722,7 @@ DISPATCH: dict = _LazyDispatch({
     "depends": "quenching.specs.commands.deps:cmd_depends",
     "schedule": "quenching.specs.commands.deps:cmd_schedule",
     "estimate": "quenching.specs.commands.estimate:cmd_estimate",
+    "test-cost": "quenching.specs.commands.testcost:cmd_test_cost",
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
     "new": "quenching.specs.commands.create:cmd_new",
     "list": "quenching.specs.commands.read:cmd_list",
@@ -691,6 +730,7 @@ DISPATCH: dict = _LazyDispatch({
     "show": "quenching.specs.commands.granular:cmd_show",
     "section": "quenching.specs.commands.granular:cmd_section",
     "verification": "quenching.specs.commands.fields:cmd_verification",
+    "level": "quenching.specs.commands.fields:cmd_level",
     "title": "quenching.specs.commands.fields:cmd_title",
     "tags": "quenching.specs.commands.fields:cmd_field",
     "assignee": "quenching.specs.commands.fields:cmd_field",
@@ -726,6 +766,7 @@ DISPATCH: dict = _LazyDispatch({
     "roles": "quenching.specs.commands.roles:cmd_roles",
     "areas": "quenching.specs.commands.scope:cmd_areas",
     "milestones": "quenching.specs.commands.plan:cmd_milestones",
+    "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "flow": "quenching.specs.commands.forecast:cmd_flow",
@@ -735,7 +776,7 @@ DISPATCH: dict = _LazyDispatch({
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
     "export": "quenching.specs.commands.read:cmd_export",
-    "serve": "quenching.specs.portal:cmd_serve",
+    "serve": "quenching.specs.commands.serve:cmd_serve",
     "mcp": "quenching.specs.mcp:cmd_mcp",
     "sync": "quenching.specs.commands.sync:cmd_sync",
     "claim": "quenching.specs.commands.claim:cmd_claim",

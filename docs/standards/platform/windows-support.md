@@ -2,7 +2,7 @@
 type: standard
 title: Windows without administrator rights — the supported prerequisites and what the port covers
 description: What "supported on Windows without administrator rights" means for the cq tool, the user-scope prerequisites, the three code paths that were POSIX-only (process groups, symlinks, the PATH launcher) and the CI jobs that exercise them
-resource: quenching/assets/bin/quenching/common/tools.py, quenching/assets/bin/quenching/session/live.py, quenching/assets/bin/quenching/git/worktree.py, quenching/assets/bin/quenching/deploy/tree.py, quenching/assets/bin/quenching/opensource/readiness.py, quenching/assets/bin/quenching/git/preflight.py, quenching/assets/bin/quenching/specs/chat.py, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/common/io.py, quenching/tests/capture_golden.py, .github/workflows/ci.yml, .github/workflows/windows-gate.yml
+resource: quenching/assets/bin/quenching/common/tools.py, quenching/assets/bin/quenching/session/live.py, quenching/assets/bin/quenching/git/worktree.py, quenching/assets/bin/quenching/deploy/tree.py, quenching/assets/bin/quenching/opensource/readiness.py, quenching/assets/bin/quenching/git/preflight.py, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/common/io.py, quenching/tests/capture_golden.py, .github/workflows/ci.yml, .github/workflows/windows-gate.yml
 tags: [windows, platform, prerequisites, junction, process-group]
 timestamp: 2026-12-16
 audience: both
@@ -41,13 +41,11 @@ timeout, so a dispatcher never outlives the shell that started it.
   and a missing launcher still surfaces as `AZ_MISSING`.
 - **Shims found by `which`.** Where the code detects a tool with `shutil.which`
   (`opensource/readiness._run`, `git/preflight._gh`), it runs the path `which` returned: on Windows
-  a bare name reaches only a `.exe`, so a `.cmd`/`.bat` shim would be found and then fail. The
-  timeout of `specs/chat.py` stops the tree with `taskkill /F /T`, because a `claude.cmd` puts
-  `cmd.exe` between the parent and the CLI and killing it alone leaves stdout held open.
+  a bare name reaches only a `.exe`, so a `.cmd`/`.bat` shim would be found and then fail.
 - **Live-session liveness.** `session/live._alive_nt` asks kernel32
   (`OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `GetExitCodeProcess`) instead of starting a
-  child process or running `tasklist`; access denied counts as alive, the conservative side of the
-  portal's promise that `GET /api/sessions` starts no process.
+  child process or running `tasklist`; access denied counts as alive, the conservative side, because
+  reading the live sessions starts no process.
 - **Shared paths.** `cq git worktree link` and `add` try `os.symlink`; when Windows refuses it for
   want of the privilege they create a directory junction with `mklink /J`, which needs none. A
   junction counts as a link wherever the code reads one (re-link, removal audit).

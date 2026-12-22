@@ -10,7 +10,9 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -165,7 +167,8 @@ class Forwarding(unittest.TestCase):
         with mock.patch.dict("os.environ", {runner.BASE_ENV: "HEAD"}), \
                 mock.patch.object(runner.affected, "select", return_value=selection) as select, \
                 mock.patch.object(runner.subprocess, "call", return_value=0), \
-                mock.patch.object(runner, "count_integration", return_value=0):
+                mock.patch.object(runner, "count_integration", return_value=0), \
+                mock.patch.object(runner, "check_citations", return_value=0):
             runner.main(["--affected"])
         self.assertEqual("HEAD", select.call_args.args[1])
 
@@ -197,9 +200,87 @@ class TheResolvedBase(unittest.TestCase):
                 mock.patch.object(runner, "default_base", return_value="origin/develop"), \
                 mock.patch.object(runner.affected, "select", return_value=selection) as select, \
                 mock.patch.object(runner.subprocess, "call", return_value=0), \
-                mock.patch.object(runner, "count_integration", return_value=0):
+                mock.patch.object(runner, "count_integration", return_value=0), \
+                mock.patch.object(runner, "check_citations", return_value=0):
             runner.main(["--affected"])
         self.assertEqual("origin/develop", select.call_args.args[1])
+
+
+class Citations(unittest.TestCase):
+    """`--affected` refuses a made-up path in a file the gate reads, and warns on an untracked one."""
+
+    def run_affected(self, text: str, name: str = "fixture.py",
+                     nested: str | None = None, staged: bool = False,
+                     rewrite: str | None = None) -> tuple[int, str, bool]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for relative in (("assets", "checks", "citation-check.sh"), ("assets", "modules.json")):
+                copy = root.joinpath("quenching", *relative)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REPO_ROOT.joinpath("quenching", *relative), copy)
+            for argv in (["init", "-q"], ["config", "user.email", "test@example.com"],
+                         ["config", "user.name", "Test"], ["add", "."], ["commit", "-qm", "fixture"]):
+                subprocess.run(["git", *argv], cwd=root, check=True)
+            # `staged` puts it where the gate reads; a task's new test is untracked when `verify:` runs.
+            (root / name).write_text(text, encoding="utf-8")
+            if staged:
+                subprocess.run(["git", "add", "--", name], cwd=root, check=True)
+            if rewrite:
+                (root / name).write_text(rewrite, encoding="utf-8")
+            if nested:
+                subprocess.run(["git", "init", "-q", nested], cwd=root, check=True)
+                (root / nested / "file.txt").write_text("x\n", encoding="utf-8")
+            with mock.patch.object(runner.affected, "import_root", return_value=root), \
+                    mock.patch.dict("os.environ", {"QUENCHING_TEST_SLOTS_HELD": "1"}), \
+                    mock.patch.object(runner, "take_gate_lock", return_value=None), \
+                    mock.patch.object(runner, "count_integration", return_value=0), \
+                    mock.patch.object(runner.subprocess, "call", return_value=0) as call, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                code = runner.main(["--affected", "--base", "HEAD"])
+        return code, err.getvalue(), call.called
+
+    def test_a_made_up_path_stops_the_run_before_pytest(self):
+        # Joined, so this file never cites the path itself.
+        missing = "/".join(("docs", "a.md"))
+        code, output, ran = self.run_affected(f'PATH = "{missing}"\n', staged=True)
+        self.assertEqual(1, code, output)
+        self.assertIn(missing, output)
+        self.assertFalse(ran)
+
+    def test_a_non_ascii_name_is_checked(self):
+        missing = "/".join(("docs", "nope.md"))
+        code, output, ran = self.run_affected(f'PATH = "{missing}"\n', name="a\u00e7\u00e3o.py",
+                                               staged=True)
+        self.assertEqual(1, code, output)
+        self.assertIn(missing, output)
+        self.assertFalse(ran)
+
+    def test_a_file_changed_again_after_the_index_still_stops_the_run(self):
+        missing = "/".join(("docs", "a.md"))
+        code, output, ran = self.run_affected("VALUE = 1\n", staged=True,
+                                              rewrite=f'PATH = "{missing}"\n')
+        self.assertEqual(1, code, output)
+        self.assertFalse(ran)
+
+    def test_an_untracked_file_is_warned_about_and_the_tests_run(self):
+        missing = ["/".join(("docs", f"nope-{n}.md")) for n in range(5)]
+        for name in ("draft.py", "a\u00e7\u00e3o.py"):
+            with self.subTest(name=name):
+                code, output, ran = self.run_affected(f"PATHS = {missing}\n", name=name)
+                self.assertEqual(0, code, output)
+                self.assertTrue(ran)
+                self.assertIn("5 finding(s) in untracked files", output)
+                self.assertEqual(3, output.count(f"{name}: "), output)
+
+    def test_an_untracked_nested_repository_is_skipped(self):
+        code, output, ran = self.run_affected("VALUE = 1\n", nested="sub")
+        self.assertEqual(0, code, output)
+        self.assertTrue(ran)
+
+    def test_a_diff_that_cites_nothing_runs_the_tests(self):
+        code, output, ran = self.run_affected("VALUE = 1\n")
+        self.assertEqual(0, code, output)
+        self.assertTrue(ran)
 
 
 @unittest.skipUnless(HAS_PYTEST, "the end-to-end case runs pytest")
@@ -208,7 +289,8 @@ class EndToEnd(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, "-m", "scripts.toolchain.test",
              "quenching/tests/test_toolchain_layers.py", "--", "-q"],
-            cwd=REPO_ROOT, capture_output=True, text=True)
+            cwd=REPO_ROOT, capture_output=True, text=True,
+            env={**os.environ, "QUENCHING_TEST_SLOTS_HELD": "1"})  # nested: takes no slot
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("target(s) given", proc.stderr)
         self.assertIn("integration:", proc.stderr)

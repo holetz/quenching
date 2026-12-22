@@ -12,9 +12,13 @@ import json
 from quenching.common.config import GitFlowRefusal
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
+from quenching.specs.parse import derive_info
+from quenching.specs.parse.epics import (DECLARED_LEVELS, declared_level, is_declared_epic,
+                                         presentation_level)
 from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
                                           set_frontmatter_key,
-                                          set_frontmatter_record, set_frontmatter_title)
+                                          set_frontmatter_record, set_frontmatter_title,
+                                          strip_frontmatter_keys)
 from quenching.specs.parse.records import record_keys, unreadable_reason
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
                                     VERIFICATION_POLICIES, load_schema)
@@ -67,6 +71,47 @@ def cmd_verification(args, root: str, out: Emitter) -> int:
               "previous": declared or None},
              f"{info['id']} — verification: {policy}"
              + (f"  (was {declared})" if declared and declared != policy else ""))
+    return 0
+
+
+def cmd_level(args, root: str, out: Emitter) -> int:
+    """Read ONE spec's level, declare it (`level <id> epic`) or withdraw it (`--clear`).
+
+    Only `epic` is declarable: a feature and a story are read off the composition."""
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    info, err = read_one(backend, args.spec, out)
+    if err:
+        return out.emit_err(args.json, err)
+    current = declared_level(info) or None
+    clear = getattr(args, "clear", False)
+    if args.value is not None and clear:
+        message = "give a value or --clear — one of them"
+        out.emit(args.json, {"ok": False, "code": "sp-scope-conflict", "id": info["id"],
+                             "message": message}, f"refused: {message}")
+        return 2
+    if args.value is not None and args.value not in DECLARED_LEVELS:
+        message = (f"'{args.value}' is not a declarable level — only `epic` is; a feature and a "
+                   "story are read off the composition")
+        out.emit(args.json, {"ok": False, "code": "sp-bad-level", "id": info["id"],
+                             "given": args.value, "levels": list(DECLARED_LEVELS),
+                             "message": message}, f"refused: {message}")
+        return 2
+    if clear and current is not None:
+        text = strip_frontmatter_keys(info["text"], ("level",))
+    elif args.value is not None and args.value != current:
+        text = set_frontmatter_key(info["text"], "level", args.value)
+    else:
+        text = None
+    if text is not None:
+        backend.write_spec(info, text)
+        info = derive_info(info, text)
+    declared = declared_level(info) or None
+    level = presentation_level(info)
+    out.emit(args.json, {"ok": True, "id": info["id"], "declared": declared, "level": level,
+                         "previous": current},
+             f"{info['id']} — level: {level}" + ("  (declared)" if declared else ""))
     return 0
 
 
@@ -272,6 +317,12 @@ def cmd_record(args, root: str, out: Emitter) -> int:
     if guard and (refusal := guard(info)):
         out.emit(args.json, {"ok": False, **refusal}, f"refused: {refusal['message']}")
         return 2
+    if args.name == "approved" and fields and is_declared_epic(info):
+        message = (f"spec {info['id']} is a declared epic — it has no design approval; approve "
+                   "its members")
+        out.emit(args.json, {"ok": False, "code": "sp-epic-level-no-approval", "id": info["id"],
+                             "record": args.name, "message": message}, f"refused: {message}")
+        return 2
     unreadable = unreadable_reason(info, args.name) if fields else None
     if unreadable:
         out.emit(args.json, {"ok": False, "code": "sp-record-unreadable", "id": info["id"],
@@ -382,6 +433,17 @@ def cmd_record(args, root: str, out: Emitter) -> int:
             return 2
         if verdict and verdict[-1] not in RUN_VERDICTS:
             merged.pop("by", None)
+    if args.name == "integrationDecision":
+        if merged.get("decision") != "defer":
+            merged.pop("until", None)
+        elif parse_field_date(str(merged.get("until") or "")) is None:
+            message = ("`decision=defer` needs `until=<YYYY-MM-DD>`, the day the alert comes "
+                       "back after")
+            out.emit(args.json,
+                     {"ok": False, "code": "sp-integration-decision-until", "record": args.name,
+                      "given": merged.get("until"), "message": message},
+                     f"refused: {message}")
+            return 2
     if supersede is not None:
         merged["supersedes"] = str(current.get("work", "")).strip()
         merged["reason"] = supersede.strip()

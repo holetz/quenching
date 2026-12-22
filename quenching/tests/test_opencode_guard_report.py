@@ -90,6 +90,53 @@ class GuardReport(_Repo):
         self.assertIn("configured", opencode_guard.guard_line(report))
         self.assertEqual([], opencode_guard.deploy_warning(report))
 
+    def test_a_guard_loaded_from_two_sources_is_reported_as_a_duplicate(self):
+        self.manifest(["opencode"])
+        local = self.package(self.root / ".opencode" / "plugins" / "quenching-guard")
+        package = self.package(self.root.parent / "integrations" / "opencode-guard")
+        (self.config / "opencode").mkdir(parents=True)
+        glob = self.config / "opencode" / "opencode.jsonc"
+        glob.write_text(json.dumps({"plugins": [str(package)]}), encoding="utf-8")
+        report = self.report()
+        self.assertTrue(report["installed"])
+        self.assertEqual(2, len(report["sources"]))
+        self.assertEqual(1, len(report["duplicates"]))
+        self.assertEqual(str(glob), report["source"])
+        for text in (opencode_guard.guard_line(report), opencode_guard.deploy_warning(report)[0]):
+            self.assertIn("opencode-guard-duplicate", text)
+            self.assertIn(str(local), text)
+            self.assertIn("quenching-guard", text)
+
+    def test_the_config_env_naming_the_default_global_file_is_no_duplicate(self):
+        self.manifest(["opencode"])
+        package = self.package(self.root.parent / "integrations" / "opencode-guard")
+        (self.config / "opencode").mkdir(parents=True)
+        glob = self.config / "opencode" / "opencode.json"
+        glob.write_text(json.dumps({"plugins": [str(package)]}), encoding="utf-8")
+        self.env["OPENCODE_CONFIG"] = str(glob)
+        report = self.report()
+        self.assertEqual(1, len(report["sources"]))
+        self.assertEqual([], report["duplicates"])
+        self.assertEqual([], opencode_guard.deploy_warning(report))
+
+    def test_the_config_dir_env_naming_the_default_dir_is_no_duplicate(self):
+        self.manifest(["opencode"])
+        plugins = self.config / "opencode" / "plugins"
+        self.package(plugins / "quenching-guard")
+        self.env["OPENCODE_CONFIG_DIR"] = str(self.config / "opencode")
+        report = self.report()
+        self.assertEqual(1, len(report["sources"]))
+        self.assertEqual([], report["duplicates"])
+        self.assertNotIn("duplicate", opencode_guard.guard_line(report))
+
+    def test_a_single_source_is_no_duplicate(self):
+        self.manifest(["opencode"])
+        self.package(self.root / ".opencode" / "plugins" / "quenching-guard")
+        report = self.report()
+        self.assertEqual([], report["duplicates"])
+        self.assertEqual([], opencode_guard.deploy_warning(report))
+        self.assertNotIn("duplicate", opencode_guard.guard_line(report))
+
     def test_the_global_config_and_the_v1_key_count(self):
         (self.config / "opencode").mkdir(parents=True)
         (self.config / "opencode" / "opencode.json").write_text(

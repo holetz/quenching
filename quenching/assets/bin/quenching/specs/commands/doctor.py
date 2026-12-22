@@ -22,6 +22,8 @@ from quenching.specs.config import (BACKENDS, CONFIG_FILE, CONFIG_KEYS,
                                     UNPROVED_BACKENDS, azure_workitemtype_retirement,
                                     load_config)
 from quenching.specs.parse import derive_info
+from quenching.specs.selective import load_release_calendar
+from quenching.specs.milestone_scope import load_scope
 from quenching.specs.service import spec_service
 
 
@@ -45,6 +47,7 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
     try:
         specs = backend.list_specs("plans")
         batch = backend.read_specs([s["id"] for s in specs])
+        reach = load_scope(backend, cfg)
     except BackendRefusal as refusal:
         return [_finding(refusal.err["code"], "warn", refusal.err["message"],
                          remedy="the open front could not be read, so no due date or class "
@@ -55,7 +58,7 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
         info = batch.get(str(s["id"])) or derive_info(s, "")
         if (info.get("frontmatter") or {}).get("iteration") not in (None, ""):
             leftover.append(s["id"])
-        service = spec_service(info, cfg)
+        service = spec_service(info, cfg, scope=reach)
         sid, cls, due = s["id"], service["classOfService"], service["due"]
         origin = f" (via milestone {service['dueMilestone']})" \
             if service["dueVia"] == "milestone" else ""
@@ -93,6 +96,46 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
                                  remedy="finish or reclassify one (`cq specs service <id> "
                                         "standard`), or raise "
                                         "`specs.classesOfService.expedite.wipLimit`"))
+    return findings
+
+
+def _integration_findings(root: str, cfg: dict) -> list[dict]:
+    """`sp-integration-over-age` (spec 2700): each spec past `specs.release.maxAgeDays` on the
+    integration branch without `released`. The store is read only when the key is declared."""
+    calendar, err = load_release_calendar(root)
+    if calendar is None:
+        # A config that does not parse is already `sp-config-unparseable`.
+        return [] if cfg["unparseable"] else [
+            _finding(err["code"], "warn", err["message"], path=CONFIG_FILE,
+                     remedy="fix the key: until then no age and no cadence is checked")]
+    if calendar["maxAgeDays"] is None:
+        return []
+    from quenching.specs import forecast as fc
+    from quenching.specs.iterations import today
+    backend, err = open_backend(root)
+    if err:
+        return []
+    try:
+        store = fc.read_store(backend)
+    except BackendRefusal as refusal:
+        return [_finding(refusal.err["code"], "warn", refusal.err["message"],
+                         remedy="the archive could not be read, so no age on the integration "
+                                "branch was checked")]
+    over = fc.integration_alert({**calendar, "cadence": None}, store["archived"], store,
+                                cfg["flow"], today())["overAge"]
+    findings = []
+    for row in over["specs"]:
+        sid = row["id"]
+        decided = f", decided `{row['decision']}`" if row["decision"] else ""
+        findings.append(_finding(
+            "sp-integration-over-age", "warn",
+            f"spec {sid} has been on the integration branch for {row['waitDays']}d without "
+            f"`released`, over the {over['maxAgeDays']}d of `specs.release.maxAgeDays`{decided}",
+            path=str(sid), waitDays=row["waitDays"], decision=row["decision"],
+            remedy=f"decide it: `cq specs record {sid} integrationDecision --set "
+                   f"decision=include` (the next release), `/quenching-git revert spec:{sid}` "
+                   f"(leaves the integration), or `--set decision=defer --set "
+                   f"until=<YYYY-MM-DD>`; already in production → stamp `released`"))
     return findings
 
 
@@ -341,6 +384,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                              openIssues=gh.open_issues,
                                              remedy=GH_LISTING_SUSPECT_REMEDY))
     findings.extend(_service_findings(root, cfg))
+    findings.extend(_integration_findings(root, cfg))
     return _emit_doctor(args, root, findings)
 
 

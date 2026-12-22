@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Branch flow — trunk or integration, PR onto the base, deliberate release
-description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with no cadence, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
+description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with a declared cadence only as a reminder, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
 resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/skills/quenching-git/references/release.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-12-20
+timestamp: 2026-12-22
 audience: both
 authority: current
-source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); lineage in ADR 0004
+source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); specs 2696, 2698, 2699, 2700, 2701 and 2739 (the staged release of epic 2702); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -39,7 +39,7 @@ nothing changes for any repository.
 | Branch | Role |
 | --- | --- |
 | `develop` | **Integrates.** The host's default branch and the base of every spec: each PR merges here under `ci-develop.yml`, the light gate (Ruff, the repository gate on the `affected` scope against `origin/develop` on a PR and, on the push a merge makes, against the commit `develop` was at before it — `github.event.before`, the full gate when that commit is unknown — and the static functional guard), and `shared.ci.integrationEnforce`. |
-| `main` | **Publishes.** Declared `releaseBranch`. It receives only the promote PR from `develop` (and a spec cut before the switch, whose write-once `branch.base` still names it) under `ci.yml`, the full gate, and `shared.ci.enforce`. The release is the only act that moves the version lockstep ([versioning-release.md](../ci-cd/versioning-release.md)) and creates the tag. |
+| `main` | **Publishes.** Declared `releaseBranch`. It receives only the promote PR from `develop` and a hotfix PR (and a spec cut before the switch, whose write-once `branch.base` still names it) under `ci.yml`, the full gate, and `shared.ci.enforce`. The release is the only act that moves the version lockstep ([versioning-release.md](../ci-cd/versioning-release.md)) and creates the tag. |
 
 A spec is `done` when it enters `develop`: the archive gate reads its own `branch.base`, unchanged.
 Nothing records a spec's later arrival on `main`.
@@ -64,13 +64,224 @@ write to the primary, declared by `QUENCHING_RELEASE=1`.
 `/quenching-git promote` refuses under the trunk flow. Under the integration flow it opens ONE PR
 `develop → main` whose body lists the specs integrated since the primary, merges it under
 `shared.ci.enforce` and a `full` gate record — `integrationEnforce` never applies to a PR into the
-primary — and, when the primary carries content `develop` lacks, opens the back-merge PR
-`main → develop`. It never versions or tags.
+primary — and then runs the back-merge (§Hotfix and the return to the integration branch). It never
+versions or tags.
+
+## The selective promotion
+
+`shared.git.promotion` is `merge` by default — the promote above, the integration branch carried
+whole — or `selective`, for a target whose integration branch holds specs at different stages of
+validation and must reach the primary one chosen set at a time. `selective` without
+`shared.git.integrationBranch` refuses `git-promotion-needs-integration` (exit 2); `cq git base`
+reports the mode as `promotion`.
+
+**The inventory** (`cq git inventory`, `git_read(verb="inventory")`) is the specs the integration
+branch carries and the primary does not, read from git alone over
+`<remote>/<release>..<remote>/<integration>` on the integration's first parent. Each merge is one
+spec's entry, identified in a chain: the branch its subject names, read as a work branch
+(`plan/<id>-…`, `<type>/<id>-…`); `Related work items: #<id>` in its body; the anchor of its commits'
+subjects. `shared.git.branchPattern` never identifies a spec. A merge none of them names, and a
+commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
+never dropped, never promoted. A commit is already on the primary when a commit there carries
+`(cherry picked from commit <sha>)` with its sha, else when `git cherry` finds an equivalent patch;
+the trailer comes first because a resolved conflict or a regeneration changes the patch. A trailer
+inherited from the message of the commit copied proves nothing about the sha it names. Any other
+trailer counts for the whole commit it names, with no warning when the copy brought only part of it:
+another spec's commit that took part with `cherry-pick -x`, a hotfix PR merged by squash, a hotfix
+branch with no id, a file left out over a conflict. A spec of which only part of a commit reached the
+primary is checked by hand. A
+back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
+remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is
+`{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
+at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
+the commit's place in the integration's own order. A probable dependency is another listed spec that
+touched a path before this one's last commit there, so two specs may depend on each other: whoever
+selects decides, and the store (`dependsOn`, decisions) is joined by the consumer, never by the inventory.
+
+**Reverts.** A spec with a revert in its history is never promoted by the verb: the inventory lists
+it in `reverted`, the promotion branch refuses it, and a person promotes it by hand.
+
+- **What puts a spec there** is a commit saying `This reverts commit <sha>`, git's own line, on the
+  integration or on the primary, before or after a back-merge: the spec that brought it, and each
+  spec whose commit, merge or copy on the primary it undoes, known also by the merge that brought the
+  commit to either branch, even when a later revert brought the content back. A rollback without that
+  line cannot be told from an edit and is not seen.
+- **Its row** is a spec's row plus `reverts[{sha, subject, on, undoes, undoesSpec}]` (`undoesSpec`
+  false: the spec only brought the revert) and the `remedy`; `commits` lists what has no standing copy
+  on the primary, reverts included. There only the trailer proves a copy, and a copy reverted on the
+  primary no longer counts.
+- **By hand**: on a branch cut from the primary, bring what the integration has of the spec, with one
+  `(cherry picked from commit <sha>)` line per sha in `commits`, and open its PR. The merge takes the
+  spec off the list; its next work is listed there again.
+- A revert that reaches no spec stays in `unowned`.
+
+**The promotion branch** (`cq git promotion-branch`, `git_write(verb="promotion_branch")`) is cut
+from `<remote>/<release>` under the name the caller composes (`gitConventions.branchName`), and
+receives, by `cherry-pick -x`, the pending commits of the chosen specs in the integration's own order,
+interleaved between specs. It never fetches and never pushes. Generated files — `shared.git.generated` globs, rewritten by the
+`shared.git.regenerate` command, run without a shell at the root with a timeout — keep the
+branch's version on a conflict that touches only them, and every copy touching one is regenerated,
+the result entering that same commit. The commit that concludes a picked conflict and the amend of
+a regeneration run with the hooks on; a refusal stops with `git-promotion-hook-refused` and the
+branch as it stands. A conflict on a source file stops with `git-promotion-conflict`, the files and
+the original diff: **the primary prevails**, so a hotfix already there is kept, and the person
+promoting resolves, stages and reruns with `--resume`. Each commit is handled once: the branch's
+trailers say what was copied, and a record in the git directory (`quenching-promotion/<branch>`) which
+copies came out empty. With something left to copy and no record (another clone), specs that do not
+match what the branch carries, or a missing commit the integration has before one already copied,
+`--resume` changes nothing and refuses `git-promotion-state-unknown`: the promotion is built again
+under another name. The shipped `commit-msg` lets a message carrying the trailer keep its own spec's `plan/`
+subject on another branch.
+
+**The PR into the primary.** `/quenching-git promote` under `selective` takes the chosen ids, builds
+the branch, pushes it and opens its PR under `shared.ci.enforce` and a `full` record, stamps
+`released` only on the ids it promoted, and back-merges as above. The integration branch stays ahead
+of the primary by design, so the release no longer waits for a promote. Under `selective` the
+`guard-shell` hook lets a `gh pr create --base <release>` / `az repos pr create --target-branch
+<release>` through when every merge base of the head with `origin/<integration>` is in
+`origin/<release>` — the head carries nothing only the integration has, a promotion or a hotfix
+branch. The head is the one the command declares (`--head`, `--source-branch`), never the checkout
+in its place; one that does not resolve, or git that does not answer, denies. The integration branch
+is never the declared head, whatever the local refs say, only a plain `git push` may come before the
+PR in the same command, and the command is written literally
+([hooks.md](../automation/hooks.md) states what it denies and what it does not see). The OpenCode guard runs no git and keeps denying that
+shell PR, pointing at `cq git pr create`; the two guards diverge on purpose, and the flow opens the
+PR through `cq`, which no hook sees.
+
+## The release window
+
+In a staged release the chosen specs are tested on the integration's own
+environment, and a merge there that touches the same artifacts overwrites what is under test. The
+**release window** makes that merge wait. It is the ref `refs/quenching/release-window` on `origin`:
+a parentless commit holding one `window.json` (`{spec, members, files, openedAt, openedBy}`), moved by
+`push --force-with-lease` so the server compares and swaps, visible to every machine at once and the
+same under any spec backend. There is one window at a time and it never expires.
+
+| Verb | What it does |
+| --- | --- |
+| `cq git window open --spec <release> --specs <ids>` (`git_external(verb="window_open")`) | writes the window; `files` is every compared file the members' pending commits (`cq git inventory`) change, a rename's old path included. One already open is `reason: already-open` (exit 1), a lost swap `lost`; an id the inventory does not list refuses `git-window-not-in-inventory`, the trunk flow `git-window-trunk` (exit 2) |
+| `cq git window close --spec <release>` (`window_close`) | closes the window that release opened; another release's is `not-owner` (exit 1), none open is `closed: false` (exit 0) |
+| `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Discoveries` of the release spec, which puts it in the activity feed |
+| `cq git window show` (`git_read(verb="window_show")`) | the open window, the commands the target declares ([release-flow.md](../workflows/release-flow.md) §The window commands) and the globs in force (`notCompared`: `generated`, `ignore`) |
+| `cq git window check --base <branch> --head <ref> [--source <branch>] [--fork]` (`git_read(verb="window_check")`) | the answer `cq git pr merge` would give, for a branch policy or a CI step: exit 0 free, exit 1 held (`release-window`) or not judgeable (`release-window-unreadable`) |
+
+**The merge.** `cq git pr merge`, on GitHub and on Azure DevOps, asks for the window when the PR's base is the
+integration branch, before it reads any check and again right before it merges, since a release may
+open it during the CI wait; the second read is judged on the base, source and head of the PR as re-read. The files of the PR come from `git diff
+--name-only --no-renames base...head` on the head the merge pins. One in common → `reason:
+release-window` (exit 1) with the release, who opened it and since when; nothing is merged, the PR
+stays open, and every caller treats it as a **wait**. A window or a diff git cannot read is
+`release-window-unreadable` and never merges; so is a configuration file that exists and does not parse,
+and, with an integration branch declared, a PR the provider reports with no base. No configuration
+file is no window.
+
+**What cannot be judged is held**, as `release-window-unreadable`, by `check` and `cq git pr merge`
+alike, and every exit 1 of `check` carries `held: true`:
+
+- a `shared` or `shared.git` that is not an object, an `integrationBranch` that is not a branch name
+  and, with one declared, such a `releaseBranch`; `null` is undeclared;
+- a `window.json` whose `spec` is not a text, or whose `members` or `files` (`dirs`) are not lists of
+  texts;
+- with no integration branch declared, a directory outside any git repository. With one declared,
+  that directory alone holds nothing: `cq git pr merge` asks no window for a PR into another base,
+  and `check` answers free for the release branch;
+- in `check` alone, a `--base` other than the integration and release branches that `origin` does not
+  carry while a window is open. A tracking ref of the checkout answers without the network.
+
+Two limits are accepted. An `integrationBranch` that names a branch that does not exist, or is
+written `origin/develop`, is a well-typed value: a PR into `develop` reads as another base and passes.
+And an unreadable `window.json` is not closed by `cq git window close`, not even with `--abandon`
+(`git-window-git`): delete the ref by hand, `git push origin :refs/quenching/release-window`.
+
+**The unit is the file.** Two specs that change different files of one folder do not wait for each other;
+measured on the first target, 50% of the spec pairs collided by directory and 4% by file. An artifact
+that is a whole folder is not covered as one: two files of it collide in the promotion's cherry-pick,
+not here. Neither side of the comparison counts:
+
+- the generated files, `shared.git.generated`, which a promotion regenerates;
+- the globs of `specs.release.window.ignore`: the **shared** files almost every change touches without
+  touching the same artifact, such as registries, manifests and docs. Never list the artifact under
+  test there: a PR that overwrites it would pass. `cq git window show` prints what is in force.
+
+Both lists match like the promotion's (`fnmatch` on the whole path, `*` crossing `/`, and a trailing
+`/**` covering the folder) and come from the configuration of the checkout that runs the verb, when it
+runs. A malformed `ignore` opens no window and holds every PR that an open one judges. A window opened
+before the unit changed carries `dirs` and is judged by directory, and answers `dirs`, until it closes.
+
+**Two heads pass**: the primary itself, the back-merge that ends the release; and the work branch of a
+member, because the fix of a failed test goes to the member spec by PR during the window. A fork's
+branch passes under neither name.
+
+**Who opens and closes.** `/quenching-git release` opens it before the test and closes it after the
+back-merge. No merge closes it by itself: a hotfix's back-merge in the middle of a release would end
+the test. A forgotten window shows its age in `cq specs context` (`risks.window`).
+
+**Its identity.** The window's commit is signed with the configured git identity, and the pre-push
+allowlist judges it like any other commit: the exemption of the build lease
+([security-pillar.md](../architecture/security-pillar.md) §The identity allowlist) does not cover this ref.
+
+**What it does not stop by itself**: a merge the provider completes, from its own page or by
+**auto-complete**, never runs `cq git pr merge`. There the branch policy of the integration branch
+holds it, with a build that runs `cq git window check` and is required to pass:
+
+- the job needs the target's `cq`, read access to `origin` and enough history for the merge base of
+  `--base` and `--head`; a clone too shallow answers `release-window-unreadable`;
+- `--head` is a commit or a ref of that checkout (`HEAD` in a PR build). `--source` takes the branch
+  name or the full `refs/heads/…` a CI variable carries; `--base` takes those and the tracking ref
+  too: `develop`, `refs/heads/develop`, `origin/develop` and `refs/remotes/origin/develop` are one branch;
+- without `--source` no head is exempt, so pass it, and `--fork` when the PR comes from one;
+- the build answers for the moment it ran. A held PR does not enter by itself when the window closes:
+  someone runs the check again. A check that passed before the window opened does not hold either,
+  unless the policy expires old results.
+
+## Hotfix and the return to the integration branch
+
+A hotfix leaves the primary and goes straight back to it, so it never carries what the integration
+branch accumulated. It exists in every integration flow, `merge` or `selective`.
+
+**The prefix marks it.** A branch named `hotfix/<id>-<handle>` is a hotfix; no word of the command
+and no work item type is. `/quenching-git branch` cuts it from `<remote>/<releaseBranch>` and records
+the primary in `branch.base`; from there the record alone carries the base through the gate, the PR,
+the merge and the reconcile. A repository whose names are all `plan/<id>-…` has no prefix to open a
+hotfix with. `/quenching-specs execute` adopts a `hotfix/` branch only when it holds no commit that
+only the integration branch has (`carriesIntegration` of `cq git hotfix-checks`); otherwise it
+refuses and the branch is cut again from the primary.
+
+**The close-out differs in three points**, because the base is the primary:
+
+1. the gate runs on its **full** scope: `shared.ci.enforce` applies and an `affected` record proves
+   nothing there;
+2. before the PR, the conclude reads `cq git hotfix-checks` and announces each
+   `shared.git.hotfix.preflight` command whose globs match the diff. The agent runs them under its own
+   permissions; `cq` only lists them;
+3. once merged, the spec is stamped `released` with the merge day together with `done`: for a hotfix
+   the two are the same event.
+
+`/quenching-git pr-create` opens a PR into the primary only when `branch.base` names it. It opens it
+through `cq git pr create`: under `promotion: merge` the `guard-shell` hook and the OpenCode guard
+deny a `gh pr create` or `az repos pr create` into the primary from every branch but the integration
+one, a hotfix included.
+
+**The back-merge** (`cq git back-merge`, `git_external(verb="back_merge")`) follows every merge into
+the primary — a promote, a release, a hotfix — under the authorization of that merge, because it is
+its consequence. It fetches, does nothing when `<remote>/<integration>` already holds
+`<remote>/<releaseBranch>` (`action: none`), and otherwise opens the PR primary → integration, or
+adopts the one already open in the same repository, merges it under `integrationEnforce` and proves
+the ancestry after a fresh fetch (`action: merged`). It never resolves a conflict: the PR stays open
+and `reason: back-merge-conflict` brings the `files` and the `recipe` — a branch cut from the
+primary, the integration merged into it, a PR into the integration. Any other refusal keeps its
+`reason` with the PR open, and running the verb again resumes from it. A pending back-merge is
+reported and undoes nothing: the hotfix or the release stands.
 
 ## The trigger is demand, not cadence
 
-The release is a deliberate act of the maintainer. There is no cadence, no merge counter, no time
-window — the trigger is "I decided to publish", never "time has passed" or "something merged".
+The release is a deliberate act of the maintainer. No merge counter and no clock opens one — the
+trigger is "I decided to publish", never "time has passed" or "something merged".
+
+A target may declare a cadence (`specs.release.cadence`) and a maximum age on the integration branch
+(`specs.release.maxAgeDays`). Both only **remind**: they say a release is owed or a spec has waited
+too long, and the human decides ([release-flow.md](../workflows/release-flow.md) §Age and cadence).
+With neither declared — the default, and this repository's case — nothing reminds.
 
 **The mitigation against habit.** Nothing in the flow forces several specs to be grouped into one
 release: the maintainer is a single person, so the scenario where every spec becomes a release out
@@ -84,6 +295,9 @@ habit: one question only, at the single moment where it fits.
 | What | Where | Consumers |
 | --- | --- | --- |
 | The flow | `shared.git.integrationBranch`, `shared.git.releaseBranch` ([plugin-configuration.md](../workflows/plugin-configuration.md)) | `cq git base` and every caller of the chain |
+| The promotion mode | `shared.git.promotion`, `shared.git.generated`, `shared.git.regenerate` | `cq git base`, `cq git inventory`, `cq git promotion-branch`, `/quenching-git promote`, the `guard-shell` hook |
+| The hotfix preflight | `shared.git.hotfix.preflight` | `cq git hotfix-checks`, read by the conclude of a hotfix |
+| The commands around the window, and the files it ignores | `specs.release.window` | `cq git window show`, announced by `/quenching-git release`; `ignore` by `window open`, `window check` and `cq git pr merge` |
 | The CI exigence per base | `shared.ci.enforce`, `shared.ci.integrationEnforce` | `cq git pr merge`, which reads the PR's base from the provider |
 | The policy in prose | this document | `/quenching-specs execute` and `/quenching-specs conclude`, as read-if-present |
 | The version bump | [versioning-release.md](../ci-cd/versioning-release.md) | the release verb |
@@ -102,15 +316,20 @@ habit: one question only, at the single moment where it fits.
   release: a GitHub Release with the entry as notes, or on Azure DevOps the tag itself
   ([versioning-release.md](../ci-cd/versioning-release.md) §The changelog entry travels with the tag).
 
+In a target both halves are the **publish** stage of `/quenching-git release`, which conducts the whole
+release; the stages, what turns each on and how a session resumes one are
+[release-flow.md](../workflows/release-flow.md) §The conductor. `/quenching-git promote` is its promote
+stage, run alone.
+
 ## Publication is always local
 
 `/release` runs the promote, then the bump, the commit and the tag on `main` with no release PR,
 pushes `main` and the tag, publishes the GitHub Release from the changelog entry, and back-merges
-`main → develop` by PR — proven by
+`main → develop` by PR with `cq git back-merge` — proven by
 `git merge-base --is-ancestor origin/main origin/develop` — so the next promote never conflicts on
 the version artifacts. Each spec's review already happened in its entry PR; the release only
 chooses when the accumulation becomes a version. A target repository runs the same sequence through
-`/quenching-git release`, after `/quenching-git promote` under the integration flow.
+`/quenching-git release`, whose stages promote, publish and return.
 
 ## The consumer changes nothing
 

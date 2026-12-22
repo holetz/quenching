@@ -2,12 +2,11 @@
 allowed-tools: Bash(cq:*), Bash(cq.cmd:*)
 ---
 
-# /quenching-specs board — open the spec portal
+# /quenching-specs board — open the project portal
 
 **Input**: `$ARGUMENTS` — optional `--read-only` and `--port N`.
 
-A launcher. The portal server, its token and its security rules live in `cq portal serve`; do not restate them. There is one interface (board, ranking, Decidir, epics, Gantt, sessions,
-chat, Módulos, Docs and Configuração), and the project switcher (Ctrl+K) changes the project inside it.
+A launcher. The portal server, its token and its security rules live in `cq portal serve`; do not restate them. There is one interface over the project of the current directory: the panels Início, Tarefas (board, épicos, Decidir), Portfólio (with the Gantt), Configuração and Deploy. `cq specs serve` is an alias of the same server.
 
 ## Workflow
 

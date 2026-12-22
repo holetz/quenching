@@ -150,9 +150,10 @@ class Deploy(unittest.TestCase):
             self.assertTrue(path.is_file(), hook)
             if os.name != "nt":  # Windows has no execute bit; git for Windows runs a hook without one
                 self.assertTrue(path.stat().st_mode & 0o111, hook)
-        # The OpenCode plugin warning (spec 2309) is not this test's subject.
+        # The OpenCode plugin warning (spec 2309) and the unpinned-model one (2686) are not this
+        # test's subject.
         self.assertEqual([], [w for w in self.run_deploy("--modules", "core", "--check")[1]["warnings"]
-                              if not w.startswith("opencode:")])
+                              if not w.startswith(("opencode:", "opencode-model-unpinned"))])
         config = json.loads((self.target / ".agents/quenching.json").read_text(encoding="utf-8"))
         config["shared"]["gitIdentity"] = {"allowedEmails": ["dev@example.org"]}
         self.write(".agents/quenching.json", json.dumps(config))
@@ -164,7 +165,7 @@ class Deploy(unittest.TestCase):
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "user.name", "Dev")
         self.assertEqual([], [w for w in self.run_deploy("--modules", "core", "--check")[1]["warnings"]
-                              if not w.startswith("opencode:")])
+                              if not w.startswith(("opencode:", "opencode-model-unpinned"))])
         self.git("add", "-A")
         refused = subprocess.run(
             ["git", "-C", str(self.target), "-c", "user.email=someone@corp.example", "commit",
@@ -274,6 +275,35 @@ class Deploy(unittest.TestCase):
             self.assertIn(rel, projected["manifest"]["files"])
         self.assertNotIn(".github/agents", "".join(plain["manifest"]["files"]))
 
+    def copilot_tools_of(self, built, name):
+        text = built["tree"][f".github/agents/quenching-{name}.agent.md"][0].decode("utf-8")
+        return next(line for line in text.splitlines() if line.startswith("tools:"))
+
+    def test_copilot_drops_execute_where_the_registered_server_covers_the_prefixes(self):
+        for mount in ("all", "core"):
+            built = deploy_tree.build_tree(
+                PLUGIN_ROOT, self.target, ["quenching-specs"], ["claude"],
+                projections=["github"], mcp={"mount": mount, "command": ["python3"]})
+            with self.subTest(mount=mount):
+                for name in ("spec-scout", "spec-verifier"):
+                    self.assertNotIn("execute", self.copilot_tools_of(built, name))
+                self.assertIn("execute", self.copilot_tools_of(built, "spec-reviewer"))
+                warned = "\n".join(built["warnings"])
+                self.assertIn("copilot-unscoped-shell: quenching-spec-reviewer", warned)
+                self.assertNotIn("quenching-spec-scout", warned)
+
+    def test_copilot_keeps_execute_and_warns_with_the_cli_fallback_or_no_server(self):
+        for mcp in ({"mount": "all", "command": ["python3"], "cliFallback": True}, None):
+            built = deploy_tree.build_tree(
+                PLUGIN_ROOT, self.target, ["quenching-specs"], ["claude"],
+                projections=["github"], mcp=mcp)
+            with self.subTest(mcp=mcp):
+                for name in ("spec-scout", "spec-verifier"):
+                    self.assertIn("execute", self.copilot_tools_of(built, name))
+                    self.assertIn(f"copilot-unscoped-shell: quenching-{name}",
+                                  "\n".join(built["warnings"]))
+                self.assertNotIn("quenching-spec-runner", "\n".join(built["warnings"]))
+
     def configure_projections(self, value):
         self.write(".agents/quenching.json",
                    json.dumps({"shared": {"projections": value}}, indent=2) + "\n")
@@ -289,6 +319,14 @@ class Deploy(unittest.TestCase):
         self.configure_projections([])
         self.assertEqual(0, self.run_deploy("--modules", "specs", "--write")[0])
         self.assertFalse((self.target / ".github/agents").exists())
+
+    def test_the_deploy_output_warns_of_the_copilot_agent_that_keeps_execute(self):
+        self.configure_projections(["github"])
+        code, payload = self.run_deploy("--modules", "specs", "--write")
+        self.assertEqual(0, code)
+        warned = [w for w in payload["warnings"] if w.startswith("copilot-unscoped-shell:")]
+        self.assertEqual(["quenching-spec-orchestrator", "quenching-spec-reviewer"],
+                         [w.split()[1].rstrip(":") for w in warned], warned)
 
     def test_an_unknown_projection_is_refused_before_anything_is_written(self):
         self.configure_projections(["copilot"])
@@ -445,6 +483,70 @@ class Deploy(unittest.TestCase):
         self.assertIn(".agents/skills/quenching-specs/SKILL.md", payload["kept"])
         owned = {c["change"] for c in payload["changes"] if c["path"].startswith(".agents/skills/")}
         self.assertEqual({"edited"}, owned)
+
+    ORPHAN = ".agents/quenching/assets/bin/quenching/specs/commands/old_name.py"
+
+    def orphan_mirror(self, listed: bool = True):
+        """A mirror the last deploy wrote, never committed, whose source was then renamed away."""
+        self.write("quenching/assets/modules.json", "{}\n")
+        self.write(".gitignore", ".quenching/\n")
+        argv = ("--harness", "opencode", "--modules", "core")
+        self.assertEqual(0, self.run_deploy(*argv, "--write")[0])
+        self.commit_all()
+        data = b"x = 1\n"
+        real = deploy_tree.build_tree
+
+        def with_source(*args, **kwargs):
+            built = real(*args, **kwargs)
+            built["tree"][self.ORPHAN] = (data, 0o644)
+            built["manifest"]["files"][self.ORPHAN] = deploy_tree.SOURCE_DERIVED
+            return built
+
+        with mock.patch.object(deploy_tree, "build_tree", with_source):
+            self.assertEqual(0, self.run_deploy(*argv, "--write")[0])
+        if not listed:
+            path = self.target / ".agents/.quenching-deploy.json"
+            manifest = json.loads(path.read_text())
+            del manifest["files"][self.ORPHAN]
+            path.write_text(json.dumps(manifest, indent=2) + "\n")
+        return argv, self.target / self.ORPHAN
+
+    def assert_orphan_refused(self, argv, mirror):
+        code, payload = self.run_deploy(*argv, "--write")
+        self.assertEqual((2, "ct-deploy-edited"), (code, payload["code"]))
+        self.assertEqual([self.ORPHAN], payload["paths"])
+        self.assertTrue(os.path.lexists(mirror))
+
+    def test_the_source_repository_deletes_the_untouched_orphan_of_a_renamed_source(self):
+        argv, mirror = self.orphan_mirror()
+        code, payload = self.run_deploy(*argv, "--write")
+        self.assertEqual(0, code, payload)
+        self.assertIn({"path": self.ORPHAN, "change": "delete"}, payload["changes"])
+        self.assertFalse(mirror.exists())
+
+    def test_the_source_repository_keeps_a_diverged_orphan(self):
+        argv, mirror = self.orphan_mirror()
+        mirror.write_text("mine now\n", encoding="utf-8")
+        self.assert_orphan_refused(argv, mirror)
+
+    def test_the_source_repository_keeps_an_orphan_no_manifest_lists(self):
+        self.assert_orphan_refused(*self.orphan_mirror(listed=False))
+
+    @unittest.skipIf(os.name == "nt", "a file symlink needs a privilege on Windows")
+    def test_the_source_repository_keeps_an_orphan_replaced_by_a_symlink(self):
+        argv, mirror = self.orphan_mirror()
+        kept = self.target / "kept.py"
+        mirror.rename(kept)
+        mirror.symlink_to(kept)
+        self.assert_orphan_refused(argv, mirror)
+        self.assertTrue(kept.is_file())
+
+    def test_remove_drops_the_local_record_of_written_hashes(self):
+        argv, _mirror = self.orphan_mirror()
+        record = self.target / deploy_cli.WRITTEN
+        self.assertTrue(record.is_file())
+        self.assertEqual(0, self.run_deploy("--harness", "opencode", "--remove", "--write")[0])
+        self.assertFalse(record.exists())
 
     def test_the_source_repository_keeps_the_file_when_git_is_absent(self):
         # A git that cannot answer is no proof the file equals HEAD, so deleting it is not safe.
@@ -879,6 +981,26 @@ class Deploy(unittest.TestCase):
         self.assertNotIn('".agents/quenching/bin/cq git audit *": allow', text)
         self.assertIn("Source model tier: `sonnet`.", text)
         self.assertIn("tools:\n  task: false", text)
+
+    def test_the_opencode_agents_carry_the_pinned_model_when_the_band_is_mapped(self):
+        self.write(".agents/quenching.json", json.dumps(
+            {"shared": {"opencodeModels": {"sonnet": "claude-agent/sonnet"}}}))
+        code, payload = self.run_deploy("--modules", "core", "--write")
+        self.assertEqual(0, code)
+        text = (self.target / ".opencode/agents/quenching-spec-runner.md").read_text(
+            encoding="utf-8")
+        self.assertIn('mode: subagent\nmodel: "claude-agent/sonnet"\n', text)
+        self.assertFalse([w for w in payload.get("warnings", [])
+                          if "opencode-model-unpinned" in w and "`sonnet`" in w])
+
+    def test_an_unmapped_band_leaves_no_model_and_warns(self):
+        code, payload = self.run_deploy("--modules", "core", "--write")
+        self.assertEqual(0, code)
+        text = (self.target / ".opencode/agents/quenching-spec-runner.md").read_text(
+            encoding="utf-8")
+        self.assertNotIn("\nmodel:", text)
+        self.assertTrue([w for w in payload.get("warnings", [])
+                         if w.startswith("opencode-model-unpinned")])
 
     def test_the_opencode_orchestrator_may_launch_only_the_agents_its_source_names(self):
         self.assertEqual(0, self.run_deploy("--modules", "core", "--write")[0])
@@ -1948,6 +2070,22 @@ class TargetLauncher(unittest.TestCase):
                 for row in json.loads(self.cq("core", "modules", "--json").stdout)["modules"]}
         self.assertTrue(rows["quenching-specs"])
         self.assertFalse(rows["quenching-design"])
+
+    def test_a_mirrored_package_is_not_an_enabled_module(self):
+        """Packages kept as `mirrors` sit in the tree, but only the manifest's modules are enabled."""
+        with tempfile.TemporaryDirectory() as tmp:
+            target = pathlib.Path(tmp) / "mirrored"
+            shutil.copytree(self.roots["all"] / ".agents", target / ".agents", symlinks=True)
+            manifest = target / ".agents/.quenching-deploy.json"
+            document = json.loads(manifest.read_text(encoding="utf-8"))
+            document["modules"] = ["quenching-specs", "quenching-knowledge"]
+            manifest.write_text(json.dumps(document), encoding="utf-8")
+            run = subprocess.run([*launcher(target / ".agents/quenching/bin/cq"), "modules", "--json"],
+                                 capture_output=True, text=True)
+        self.assertEqual(0, run.returncode, run.stderr)
+        rows = {row["name"]: row["enabled"] for row in json.loads(run.stdout)["modules"]}
+        self.assertTrue(rows["quenching-specs"] and rows["quenching-knowledge"], rows)
+        self.assertFalse(rows["quenching-design"] or rows["quenching-ops"], rows)
 
     def test_a_target_with_every_module_reaches_every_front(self):
         self.assertEqual(0, self.cq("all", "design", "--help").returncode)

@@ -70,7 +70,7 @@ specs_read(verb="list", phase="plans")   # every spec in plans/: folder, derived
 specs_read(verb="section", spec=<id>, headings="Problem")   # per spec being ranked, for the reason column
 specs_read(verb="rank")   # the class, effective due, WSJF and missing components of every open spec
 ```
-The `list` call carries each spec's current `priority`, so no spec is opened to read it. Read `/docs/vision/` when present, to ground the ordering in where the repo is going rather
+The `list` call carries each spec's folder, stage and which records exist, not their values; the `rank` call carries each spec's current `priority`, so no spec is opened to read it. Read `/docs/vision/` when present, to ground the ordering in where the repo is going rather
 than in what is loudest.
 
 Note what the table will have to explain: specs already ranked, specs whose ranking predates their

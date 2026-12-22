@@ -46,6 +46,7 @@ shown before anything is written:
 | `specs_write(verb="service", spec=…, value=…)` | the class of service | `prioritize` |
 | `specs_write(verb="due", spec=…, value=…)` | the committed due date | `prioritize` |
 | `specs_write(verb="record", spec=…, name="costOfDelay", fields={…})` | `business`, `time`, `risk` on `1 2 3 5 8 13 20`, `size` on `xs`..`xl` | `prioritize` |
+| `specs_write(verb="record", spec=…, name="integrationDecision", fields={…})` | what happens to a spec over age on the integration branch: `decision` `include`, `revert` or `defer` (with `until`), `by`, `date` | — |
 | `specs_write(verb="team", …)`, `area`, `owner` | who answers for the spec | `scope` |
 | `specs_write(verb="assignees", spec=…, value=…)` | who works on it | `assign` |
 | `specs_write(verb="milestone", spec=…, value=…)` | the delivery date it serves | `plan` |
@@ -149,7 +150,7 @@ For "preparing specs, epics and tracks per team and per person without a PO":
   iterations left quenching): `specs_read(verb="rank", team=<team>)` gives the front in order, and
   the candidates are its top open items still short of building — captured, in development or
   ready without the go. For each, propose what would let it start: the scope rows above, a split,
-  a due from `specs_read(verb="forecast")`, and the next step that is another flow's
+  a due from `specs_read(verb="forecast", items=<the item's position in that ranking>)` (or `epic=<id>` for a member of an epic; `forecast` with no question is refused), and the next step that is another flow's
   (`/quenching-specs develop <id>` for the body and the go). Stop at the first items the team can
   take; the ranking itself stays `/quenching-specs triage`'s.
 - **Load per person.** `specs_read(verb="list", assignee=<person>, phase="plans")` per member, set
@@ -175,7 +176,16 @@ The weekly briefing, for a team (`team=<id>`) or the person asking (`person="@me
 3. **What is aging** — `specs_read(verb="flow")` aging rows with `flag` `over-sle` or `near-sle`,
    each with `ageDays` against `sleDays`.
 4. **What is at risk** — the dues not on track and the expedite count against its limit.
-5. **What to decide** — one proposal table built from 1–4 under §The proposal, and the next steps
+5. **The release** — only when `production` (or the snapshot's `risks`) carries the keys.
+   `releaseDue: true` → say a release is owed since the last date of the cadence and name
+   `/quenching-git release`; `nextRelease` is the next date; it is a reminder, never a release opened
+   from here. Each `overAge` spec, with its `waitDays` against `maxAgeDays` and the `decision` already
+   recorded, is a `D<n>` of one decision sheet
+   ([questions.md](.agents/quenching/references/specs-develop/questions.md) §1): **include** it in
+   the next release, **revert** it from the integration, or **defer** it `until` a date the human
+   names. Each answer is one `integrationDecision` row, written with `by: "human"` and today's
+   `date`; a revert is only recorded here, and `/quenching-git revert spec:<id>` is its next step.
+6. **What to decide** — one proposal table built from 1–5 under §The proposal, and the next steps
    that are other flows' (`/quenching-specs triage`, `/quenching-specs develop <id>`).
 
 The briefing is short: one line per fact, each with its spec id and its source verb, and the

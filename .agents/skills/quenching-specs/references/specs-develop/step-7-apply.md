@@ -28,8 +28,8 @@ or non-canonical heading refuses (exit 2) and writes none of them.
 | --- | --- | --- |
 | `refined: {mode, date}` | compose or refine ran; `mode` is the deepest reached | `specs_write(verb="record", spec=<id>, name="refined", fields={"mode": "<compose\|refine>", "date": "<today>"})` |
 | `verification` | the human chose a policy | `specs_write(verb="verification", spec=<id>, policy=<per-task\|per-section\|end-of-plan>)` |
-| `tags` | the pass changed the scope, or the capture presumed wrong | `specs_write(verb="tags", spec=<id>, value=<whole list>)` — replaces the list, so include the subject's fixed tags |
-| `title` | the scope changed and the title no longer describes it | `specs_write(verb="title", …)` |
+| `tags` | the pass changed the scope, or the capture presumed wrong | `specs_write(verb="tags", spec=<id>, value="a,b,c")` — replaces the list, so include the subject's fixed tags |
+| `title` | the scope changed and the title no longer describes it | `specs_write(verb="title", spec=<id>, title=<text>)` |
 | `complexity` (in `priority`) | the human approved the new level (step 8) | `specs_write(verb="record", spec=<id>, name="priority", fields={"complexity": "<level>", "date": "<today>"})` |
 
 `approved` waits for step 8, because it needs `ready` proved by the read below.

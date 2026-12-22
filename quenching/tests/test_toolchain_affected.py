@@ -45,15 +45,24 @@ class Selection(unittest.TestCase):
         self.assertIn("quenching/tests/test_git.py", got.tests)
         self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
 
-    def test_the_portal_static_ui_selects_the_tests_that_read_it_without_failing_open(self):
-        for path in ("quenching/assets/portal/ui/ui.css", "quenching/assets/portal/ui/ui.js"):
+    def test_the_portal_screens_select_the_tests_that_read_them_without_failing_open(self):
+        for path in ("quenching/assets/portal/shell/portal.css",
+                     "quenching/assets/portal/shell/screens/tarefas.js"):
             with self.subTest(path=path):
                 got = self.selected(path)
                 self.assertFalse(got.complete)
-                self.assertIn("quenching/tests/test_portal_ui_next.py", got.tests)
-                self.assertIn("quenching/tests/test_specs_portal.py", got.tests)
+                self.assertIn("quenching/tests/test_portal_tarefas.py", got.tests)
                 self.assertIn("quenching/tests/test_specs_task_marker_readers.py", got.tests)
                 self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
+
+    def test_the_project_portal_shell_selects_its_own_tests(self):
+        for path in ("quenching/assets/portal/shell/js/shell.js",
+                     "quenching/assets/portal/shell/vendor/manifest.json"):
+            with self.subTest(path=path):
+                got = self.selected(path)
+                self.assertFalse(got.complete)
+                self.assertIn("quenching/tests/test_portal_shell.py", got.tests)
+                self.assertIn("quenching/tests/test_portal_server.py", got.tests)
 
     def test_a_direct_import_adds_a_test_the_rule_does_not_name(self):
         got = self.selected("quenching/assets/bin/quenching/config/autonomy.py")
@@ -450,6 +459,13 @@ class GitSide(unittest.TestCase):
         self.git("add", "committed.txt")
         self.git("commit", "-q", "-m", "task")
         self.assertEqual(("committed.txt",), affected.changed_paths(self.root, "main"))
+
+    def test_a_non_ascii_name_is_read_as_is_and_still_runs_the_whole_suite(self):
+        name = "/".join(("docs", "a\u00e7\u00e3o.md"))  # joined: not a citation
+        (self.root / "docs").mkdir()
+        (self.root / name).write_text("x\n", encoding="utf-8")
+        self.assertEqual((name,), affected.changed_paths(self.root))
+        self.assertTrue(affected.select(self.root).complete)
 
     def test_an_unresolvable_base_fails_open(self):
         got = affected.select(self.root, base="no-such-ref")

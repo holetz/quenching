@@ -77,6 +77,15 @@ class DependencyFindings(unittest.TestCase):
                     self.assertEqual(("sp-dep-dropped", "warn", "B"),
                                      (rows[0]["code"], rows[0]["severity"], rows[0]["spec"]))
 
+    def test_a_merge_record_without_outcome_is_done_and_abandoned_still_drops(self):
+        merge = {"strategy": "squash"}
+        self.assertEqual([], dep_findings({"A": info("archive", merge=merge),
+                                           "B": info(dependsOn="A")}))
+        rows = dep_findings({"A": info("archive", merge=merge, outcome="abandoned"),
+                             "B": info(dependsOn="A")})
+        self.assertEqual([("sp-dep-dropped", "abandoned")],
+                         [(row["code"], row["outcome"]) for row in rows])
+
     def test_cycle_is_reported_once_and_schedule_derives_nothing(self):
         infos = {"C": info(dependsOn="A"), "B": info(dependsOn="C"),
                  "A": info(dependsOn="A, B")}
@@ -157,6 +166,14 @@ class DependencySchedule(unittest.TestCase):
                 self.assertEqual(("2026-01-05", "2026-01-07", 0, None),
                                  tuple(node[key] for key in
                                        ("earliestStart", "earliestFinish", "slipDays", "drivenBy")))
+
+    def test_merged_dependency_without_outcome_constrains_and_stays_on_the_critical_path(self):
+        got = schedule({"A": info("archive", merge={"strategy": "squash"}, target="2026-01-10"),
+                        "B": info(dependsOn="A", start="2026-01-05", target="2026-01-07")})
+        node = by_id(got)["B"]
+        self.assertEqual(("2026-01-10", "A"), (node["earliestStart"], node["drivenBy"]))
+        self.assertEqual("2026-01-10", by_id(got)["A"]["earliestFinish"])
+        self.assertEqual(["A", "B"], got["criticalPath"])
 
     def test_dropped_dependency_stays_off_the_critical_path(self):
         got = schedule({"A": info("archive", outcome="dropped", target="2026-02-01"),

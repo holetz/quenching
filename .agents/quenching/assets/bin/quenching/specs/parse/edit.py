@@ -105,6 +105,26 @@ def split_section_stream(text: str, candidates: list[str]) -> list[tuple[str | N
     return [(h, "\n".join(b).strip("\n")) for h, b in zip(heads, bodies)]
 
 
+def stream_heading_names(text: str) -> list[str]:
+    """The raw text of every unfenced `## ` heading of a stream, in order — the names
+    `split_section_stream` drops when a block resolves to `None`, so a refusal can say them."""
+    names: list[str] = []
+    fence: str | None = None
+    for line in split_lines(text):
+        m = FENCE_RE.match(line)
+        if m:
+            mark = m.group(1)
+            if fence is None:
+                fence = mark[0] * len(mark)
+            elif mark[0] == fence[0] and len(mark) >= len(fence):
+                fence = None
+        elif fence is None:
+            h = HEADING_RE.match(line)
+            if h and len(h.group(1)) == 2:
+                names.append(h.group(2).strip())
+    return names
+
+
 def nested_heading(text: str) -> str | None:
     """The first unfenced `## ` line of a text, or None — the line that, spliced into a document,
     would open a section the writer never named. Same fence rule `parse_sections` holds."""

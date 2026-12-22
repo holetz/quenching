@@ -61,8 +61,8 @@ sits between the zone's delimiters (`…-start` / `…-end`): a marker outside t
 in authored text. Resolve only the conflicting hunks, never the whole file, so what merged cleanly
 outside the zone survives: write the stages to scratch files (`git show :1:<path>`, `:2:`, `:3:`),
 run `git merge-file --theirs <ours> <base> <theirs>`, copy the result over `<path>`, then run the
-zone's owner verb in the worktree (`proof_write(verb="readme", write=true, root="<worktree>")` for `quenching-proof-readme`,
-`ops_write(verb="registry", write=true, root="<worktree>")` for the operations registry) **before** `cq deploy --target . --write`, which mirrors
+zone's owner verb in the worktree (`.agents/quenching/bin/cq --root <worktree> proof readme --write` for `quenching-proof-readme`,
+`.agents/quenching/bin/cq --root <worktree> ops registry --write` for the operations registry) **before** `cq deploy --target . --write`, which mirrors
 the README, and `git add` what they rewrote. Then the owner's `--check` and `cq deploy --target .
 --check` exit 0. Any marker outside a zone, or a zone with no owner verb → `git merge --abort`
 and `needs-human` naming the paths.
@@ -77,6 +77,22 @@ link of the merged run resolves to an existing file in the merged tree, `git add
 conclude the merge. A changed or removed base line, a marker outside the listing run or a link that
 does not resolve → `git merge --abort` and `needs-human` naming the paths. A generated zone of
 `standards/index.md` keeps its owner-verb route above.
+
+**A spec whose `branch.base` is the primary takes the full gate.** Under `flow: integration`
+(`git_read(verb="base")`) with `branch.base` equal to `releaseBranch`, a hotfix, run the gate on its
+full scope, never the affected one, whatever scope `## Validation` names: the merge into the primary
+follows `shared.ci.enforce` and accepts only a `full` gate record. With the gate green and before
+the PR, read the target's preflight:
+
+```text
+git_read(verb="hotfix_checks", root="<worktree>")   # `checks[{run, matched}]`, `malformed`, `carriesIntegration`
+```
+
+Announce each `run` of `checks` with the paths that matched, and run it yourself, under this
+session's own permissions, before opening the PR: `cq` lists the commands and never executes them. A
+command that fails, or that this session may not run, stops the handoff like a failing check, the
+command named (`autonomous`: `needs-human`). `malformed` entries are reported. `carriesIntegration`
+other than `false` stops too: the PR would take the integration branch's commits to the primary.
 
 **An inconclusive result is not a green one.** A check that cannot tell "failed" from "could not be measured" has returned no verdict: say which it was and ask (`autonomous`: `needs-human`). Where the repo keeps `/docs/standards/quality/surface-verification.md`, its §The five
 preconditions a check must satisfy is where that distinction is defined for the command surface.

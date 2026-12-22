@@ -19,7 +19,7 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.cq_calls import check_cq_calls, extract_calls
 from quenching.components.hooks import hook_ladder_findings
 from quenching.components import mcp_citations
-from quenching.components.surface import (AGENTS_DIR, COMMANDS_DIR, REFERENCES_DIR, SKILL_FILE,
+from quenching.components.surface import (AGENTS_DIR, COMMANDS_DIR, REFERENCES_DIR, SKILL_FILE, SKILLS_DIR,
                                           SURFACE_MISSING,
                                           _quoted_phrases, agent_definitions,
                                           body_after_frontmatter, discover_commands,
@@ -453,14 +453,15 @@ def import_memory_model_findings(body: str, where: dict) -> list[dict]:
                     remedy="remove the `model:` pin", **where)]
 
 
-def lint_agents(root: str, base: str, source: bool = False) -> list[dict]:
+def lint_agents(root: str, base: str, source: bool = False,
+                mount: frozenset[str] | None = None) -> list[dict]:
     out: list[dict] = []
     for filename, fm in agent_definitions(root):
         path = os.path.join(root, "agents", filename)
         body = body_after_frontmatter(read_text(path) or "")
         where = {"command": f"agent:{filename[:-3]}", "path": rel(path, base)}
         out.extend(_cq_call_findings(body, where))
-        out.extend(mcp_citations.findings(body, where, source=source))
+        out.extend(mcp_citations.findings(body, where, source=source, mount=mount))
         disallowed = fm.get("disallowedTools", "")
         if isinstance(disallowed, list):
             disallowed = ", ".join(str(item) for item in disallowed)
@@ -1240,6 +1241,12 @@ def resolve_lint_targets(path_arg: str | None, root: str) -> tuple[str, list[dic
         base = os.path.dirname(os.path.dirname(target))
         return base, [c for c in discover_skills(base)
                       if os.path.abspath(c["path"]) == target], []
+    if os.path.isdir(target) and os.path.isfile(os.path.join(target, SKILL_FILE)):
+        # One skill folder is ONE command with its references, never a commands/ tree.
+        skill = os.path.join(target, SKILL_FILE)
+        base = os.path.dirname(target)
+        return base, [c for c in discover_skills(base)
+                      if os.path.abspath(c["path"]) == os.path.abspath(skill)], []
     if os.path.isfile(target):
         base = nearest_commands_dir(target) or os.path.dirname(target)
         return base, [c for c in discover_commands(base)
@@ -1255,6 +1262,9 @@ def surface_root_of(base: str, root: str) -> str:
     surface (`skills/` and no `commands/`, as the source of quenching) is its own root too."""
     probe = os.path.abspath(base)
     if os.path.basename(probe) == COMMANDS_DIR:
+        return os.path.dirname(probe)
+    if os.path.basename(probe) == SKILLS_DIR and not os.path.isdir(os.path.join(probe, COMMANDS_DIR)):
+        # A `skills/` folder is the entry-point tree of the surface that holds it.
         return os.path.dirname(probe)
     if os.path.isdir(entry_points_dir(probe)):
         return probe
@@ -1292,6 +1302,7 @@ def project_prose_files(project: str) -> list[str]:
 
 def cmd_lint(args, root: str) -> int:
     deployed = None if args.path else root
+    mount = mcp_citations.mount_of(args.path or root)
     source = source_behind(root) if deployed else None
     if source:
         root = source
@@ -1301,7 +1312,7 @@ def cmd_lint(args, root: str) -> int:
         # A surface of agents alone is still a surface: its agents are checked, not refused.
         return report_findings(args.json, f"components lint — {base} (0 commands)",
                                {"root": base, "commandCount": 0},
-                               _fold_absent_modules(lint_agents(base, base)), "command")
+                               _fold_absent_modules(lint_agents(base, base, mount=mount)), "command")
     if not commands:
         return report_findings(args.json, f"components lint — {base}",
                                {"root": base, "commandCount": 0},
@@ -1328,13 +1339,14 @@ def cmd_lint(args, root: str) -> int:
                                      known_refs, plugin_source=bool(prefix)))
         where = {"command": cmd["command"], "path": rel(cmd["path"], base)}
         findings.extend(_cq_call_findings(cmd["body"], where))
-        findings.extend(mcp_citations.findings(cmd["body"], where, source=bool(prefix)))
+        findings.extend(mcp_citations.findings(cmd["body"], where, source=bool(prefix),
+                                               mount=mount))
         flows = surface_flows.get(cmd["command"].lstrip("/")) or {}
         if flows:
             findings.extend(router_grant_findings(cmd, flows, where))
             findings.extend(router_description_findings(cmd, flows, where))
     if base == surface:
-        findings.extend(lint_agents(base, base, source=bool(prefix)))
+        findings.extend(lint_agents(base, base, source=bool(prefix), mount=mount))
 
     invocations = {c["command"] for c in surface_commands}
     vendor = prefix or ("quenching" if any(i.startswith("/quenching-") for i in invocations)
@@ -1371,7 +1383,7 @@ def cmd_lint(args, root: str) -> int:
     for ref in references:
         findings.extend(mcp_citations.findings(
             ref["body"], {"command": SURFACE_MISSING, "path": rel(ref["path"], base)},
-            source=bool(prefix)))
+            source=bool(prefix), mount=mount))
 
     header = f"components lint — {base} ({plural(len(commands), 'command')}"
     header += f", {plural(len(references), 'reference')})" if references else ")"

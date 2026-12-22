@@ -86,6 +86,19 @@ CATALOG: dict[str, Row] = {
     # The release notes (spec 2630): `draft --write` and `tag` write the checkout, `publish` the provider.
     **_rows("git", "write", "release draft", "release tag"),
     **_rows("git", "external", "release publish"),
+    # Where a release stands (spec 2701): it fetches the remote and reads the store.
+    "git_release_status": Row("git", ("release", "status"), "read", open_world=True),
+    # The selective promotion (spec 2696): the inventory reads the fetched refs, nothing remote.
+    **_rows("git", "read", "inventory"),
+    # A hotfix's preflight commands, listed for the agent; the primary brought back by PR (spec 2699).
+    **_rows("git", "read", "hotfix-checks"),
+    **_rows("git", "external", "back-merge"),
+    # Cuts and fills the promotion branch in the checkout; the push stays `git_external`'s.
+    **_rows("git", "write", "promotion-branch"),
+    # The release window (spec 2698) is a ref of the `origin`: opening and closing it are pushes.
+    **_rows("git", "external", "window open", "window close"),
+    "git_window_show": Row("git", ("window", "show"), "read", open_world=True),
+    "git_window_check": Row("git", ("window", "check"), "read", open_world=True),
     **_rows("config", "read", "show", "check", "host"),
     **_rows("config", "write", "init"),
     **_rows("ops", "read", "doctor", "status"),
@@ -112,7 +125,9 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "write", "team", "area", "owner", "assignees"),
     **_rows("specs", "read", "areas"),
     # Which milestone a spec delivers (spec 753); iterations left with spec 2613.
-    **_rows("specs", "write", "milestone"),
+    **_rows("specs", "write", "milestone", "milestone-set"),
+    # The declared epic (spec 2756).
+    **_rows("specs", "write", "level"),
     **_rows("specs", "read", "milestones"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
@@ -153,6 +168,9 @@ CATALOG: dict[str, Row] = {
     "specs_claim_list": Row("specs", ("claim", "list"), "read", open_world=True),
     **_rows("specs", "external", "claim acquire", "claim renew"),
     "specs_claim_release": Row("specs", ("claim", "release"), "external", True),
+    # The test-cost gate (spec 2697) runs the target's estimator, which may reach its cluster;
+    # it writes nothing, the record and the artifact are the release flow's.
+    **_rows("specs", "external", "test-cost"),
 }
 
 
@@ -491,6 +509,11 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
         if row.path == ("leak",) and "pre_push" in unknown:
             from quenching.security import PRE_PUSH_BY_CLI   # a module a deploy may leave out
             hint = f"; {PRE_PUSH_BY_CLI}"
+        free = [dest for dest in actions if dest not in args and dest not in ("spec", "root")]
+        lost_spec = "spec" in actions and "spec" not in args and _required(actions["spec"])
+        if (not hint and not lost_spec and len(unknown) == 1 and len(free) == 1
+                and _property(actions[free[0]])["type"] != "boolean"):
+            hint = f"; did you mean `{free[0]}`?"
         raise ToolArgs(f"unknown argument(s): {', '.join(unknown)}{hint}")
     if row.source and _no_file(args.get(row.source), root):
         raise ToolArgs(f"`{row.source}` is required: a tool call has no stdin, so write the text to "

@@ -184,7 +184,7 @@ with the source:
 | changes code a test covers | that test: every test whose diff the task produces |
 | cites a new `cq` verb in a skill, reference or agent body | `quenching/assets/bin/quenching/mcp/catalog.py` |
 | adds a verb to a pillar's parser | `quenching/assets/bin/quenching/mcp/coverage.py` and `quenching/tests/test_quenching_mcp_coverage.py` |
-| creates, moves, renames or deletes a module under `quenching/tests/fixtures/`, or changes the proof layers or the cost contract | `quenching/README.md`, regenerated in the task with `proof_write(verb="readme", write=true, root="<worktree>")` |
+| creates, moves, renames or deletes a module under `quenching/tests/fixtures/`, or changes the proof layers or the cost contract | `quenching/README.md`, regenerated in the task with `.agents/quenching/bin/cq --root <worktree> proof readme --write` |
 | is the last of a spec in a repository with one changelog fragment per change | the fragment's path (`changelog.d/<id>-*.md`) |
 | produces a derived file the deploy does not regenerate (a golden, a hand-written `plugin.json`) | that file |
 | adds, removes or renames a flow in a router (a row of the flow table in `quenching/skills/<router>/SKILL.md`) | `quenching/README.md` (the command table row), `docs/project/commands.md` (the derived catalog) and `quenching/tests/test_surface_listings.py` (the per-namespace count) |
@@ -222,6 +222,8 @@ task descoped with no replacement (`"descoped": true`) owes no sha; its reason g
   `grep '"total"'` passes at any value.
 - **A Python test** uses `python3 -m unittest discover -s <tests dir> -p test_x.py` from the repo root,
   which puts the tests directory on `sys.path` so sibling helpers import.
+  Never `python3 -m unittest <a>.<b>` over a directory with no `__init__.py`: the validator
+  refuses it (`sp-verify-unittest-dotted`).
 
 ### `[P]` — parallel-eligible
 

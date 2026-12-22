@@ -11,6 +11,7 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -44,6 +45,7 @@ class Repo(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.repo = pathlib.Path(tmp.name, "repo")
         (self.repo / ".agents").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)  # outside one, no merge (2762)
         self.user = pathlib.Path(tmp.name, "user.json")
         patch = mock.patch.dict(os.environ, {USER_CONFIG_ENV: str(self.user)})
         patch.start()
@@ -220,7 +222,10 @@ class ThePrBase(Repo):
 
     def merge_into(self, base, state, scope="full"):
         self.record("abc", 0, scope=scope)
-        with mock.patch.object(pull, "_base_ref", return_value=base):
+        # Simulated: under a declared integration flow the real code refuses a PR with no base
+        # (`release-window-unreadable`, spec 2726); these judge the CI exigence alone.
+        with mock.patch.object(pull, "_base_ref", return_value=base), \
+                mock.patch("quenching.git.window.merge_refusal", return_value=None):
             return self.merge(state)
 
     def test_integration_enforce_applies_only_into_the_integration_branch(self):
@@ -237,7 +242,7 @@ class ThePrBase(Repo):
         code, result, merged = self.merge_into("main", "none", scope="affected")
         self.assertEqual((1, "gate-proof-required", False), (code, result["reason"], merged))
 
-    def test_an_unreadable_base_is_judged_as_the_primary(self):
+    def test_an_unreadable_base_is_judged_as_the_primary_by_the_ci_exigence(self):
         self.flow(enforce="required", integrationEnforce="off")
         code, result, merged = self.merge_into(None, "none", scope="affected")
         self.assertEqual((1, "no-checks", False), (code, result["reason"], merged))

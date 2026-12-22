@@ -7,7 +7,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Bash(git:*), Bash, Read, Grep, Glob, 
 **Input**: `$ARGUMENTS` — no flag runs **ONE round** (steps 1–8) and stops. `--until-dry` repeats
 rounds until the queue runs dry; `--until <date-time with offset>` (e.g. `2026-10-09T07:00-03:00`)
 repeats them until the deadline (and stops at a dry queue). `--max-workers <n>` sets the worker ceiling, within 1–8; without it the ceiling is `shared.autonomy.maxWorkers` (default **3**), a valid flag wins over the key, and a value outside 1–8 is ignored and named in the final report. `--max-launches <n>` sets the
-launch ceiling; without it the ceiling is `shared.autonomy.maxLaunches` from `config_read(verb="show", effective=true)`
+launch ceiling; without it the ceiling is `shared.autonomy.maxLaunches` from `.agents/quenching/bin/cq config show --effective`
 (default **40**, provisional: fixed after the human reads the measurement of the last three runs), and the flag wins over the key. `--max-tree-tokens <n>` sets an opt-in ceiling on the tokens measured per
 model across the tree, with **no default**: without it nothing is read or compared. Optionally focus areas as in `/quenching-specs improve`.
 Typed by the human: **the invocation is the human's delegation** for the whole run, and it authorizes every
@@ -88,7 +88,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
 ### 1. Health
 Resolve `cq` per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
 §Resolving the tool; branch on the exit code. Read the root harness for the gate command and the
-ephemeral area, and `shared.guidance.autopilot` from `config_read(verb="show", effective=true)` when declared: the project's focus and cautions, a criterion for
+ephemeral area, and `shared.guidance.autopilot` from `.agents/quenching/bin/cq config show --effective` when declared: the project's focus and cautions, a criterion for
 steps 2–3 within the forced-decisions invariant. Check, on `main`: `git stash list` is empty, `git worktree list` holds only this
 run's worktrees, and the gate is green. Anything red there → this round's first spec is fixing it
 (`specs_write(verb="create")`, then steps 4–5 on it alone).
@@ -130,14 +130,14 @@ round's start ref: `git rev-parse main`.
 a fix spec, or an authorized cut from `origin/<base>` — and recorded.
 
 ### 2. Queue
-List the loose specs (open, in no epic) plus the open members of epics of earlier rounds (`Autopilot <date> — rodada <n>`), of the "decide with the human" epics and of every other open epic of the store, with `specs_read(verb="list")`, and the store's
+List the loose specs (open, in no epic) plus the open members of epics of earlier rounds (`Autopilot <date> — rodada <n>`), of the "decide with the human" epics and of every other open epic of the store, with `specs_read(verb="list")` (lean: no stage) and their stage, records and ready verdict in one `specs_read(verb="status", specs=[<id>, …])` per 20 ids, never one `status` per spec, and the store's
 errors with `specs_read(verb="validate", by_code=true)` (the open specs by default; `phase="all"` adds the archive, whose warnings run to ~118k chars). Before any of them enters or is developed, one `quenching-spec-scout` per batch proves
 it is still relevant against the current code and the `shared.guidance.autopilot` of step 1, and classifies it
 `relevant`, `superseded` (another spec or merge already absorbed the pain: cite it), `stale` (a cited `path:line` or command no longer exists) or `needs-human`:
 
 - `superseded` or `stale` → record the evidence in `## Outcome`
   (`specs_write(verb="section_write", spec=<id>, heading="Outcome", body=<body>)`) and `specs_write(verb="promote", spec=<id>, outcome="abandoned")`; a round epic left with no open member is closed;
-- it needs the human (the forced-decisions list) → `specs_write(verb="link_add", epic=<human-composite>, spec=<id>)`;
+- it needs the human (the forced-decisions list) → into the human composite, every such spec in one `specs_write(verb="link_add", epic=<human-composite>, members=[{"spec": <id>}, …])`;
 - its `claim` is `live` and not `mine` → another machine is building it: it stays out of this
   round's queue and is named in the report with the holder (`take` is the human's);
   an expired or terminal lease leaves it in;
@@ -166,16 +166,19 @@ The map is ephemeral, under `<ephemeral area>/autopilot/<date>/`.
 members (title, `complexity`, dependencies), this session creates the composite and the members
 itself: search by title in `specs_read(verb="list")` first
 (a match is reused), then `specs_write(verb="create", name=<title>, complexity=<level>)` per member and
-`specs_write(verb="link_add", epic=<composite>, spec=<spec>, after=<labels>, group=<wave>)` (labels `S<n>` returned by
-earlier `link add` calls), serializing any two members that touch the same files with `after:`.
+every member in one `specs_write(verb="link_add", epic=<composite>, members=[{"spec": <spec>, "group": <wave>, "after": [<label or member spec>]}, …])`
+(one atomic write, refused whole; `after` may name a member spec of the same list, and the payload returns each `S<n>`), serializing any two members that touch the same files with `after:`.
 Read an exit 2's message before the next attempt.
 **Decomposition, by this session.** Members not yet decided, or waves that need reading file
 overlap, are decomposed here from the queue and the kept candidates (file overlap, not a token estimate),
 then the composite and the members are created with the same `specs_write(verb="create")` and `specs_write(verb="link_add")`.
-Either way, write the composite's `## Design` as a read, an append and one write,
-because `specs_write(verb="section_write")` replaces the section: `specs_read(verb="section", spec=<composite>,
-headings="Design")`, the round's dated bullets appended, the body back through
-`specs_write(verb="section_write", spec=<composite>, heading="Design", body=<body>)`. It carries the **autonomy
+An epic this session creates (the composite, the human epic) is born whole: one
+`specs_write(verb="create", name=<title>, complexity=<level>, sections=[{"heading": "Problem", …},
+{"heading": "Design", …}])`, since an empty `## Problem` fails `validate` with `sp-empty-section`.
+A reused epic's `## Design` is a read, an append and one write, because `section_write` replaces
+the section: `specs_read(verb="section", spec=<epic>, headings="Design")`, the round's dated
+bullets appended, the body back through `specs_write(verb="section_write", spec=<epic>,
+heading="Design", body=<body>)`. Either way the `## Design` carries the **autonomy
 policy** (the step 1 `shared.guidance.autopilot` verbatim, when declared; forced execution, push, PR and merge of every member after a verifier PASS, authorized by
 this invocation, with its date) and **every decision this session took as the delegated owner**,
 each a dated bullet with the evidence it rests on — the step 1 dirty-checkout answer, an abandoned
@@ -184,7 +187,7 @@ it, since a decision that lives in a brief is lost at the next relaunch; the bri
 name the composite and the bullet. Check the result with
 `specs_read(verb="epic_progress", epic=<composite>)` and `specs_read(verb="validate", by_code=true)`.
 **Done when:** the composite exists with its waves, its `## Design` carries the dated policy and
-this round's decisions, and `validate` raises no `sp-link-*` finding.
+this round's decisions, and `validate` raises no `sp-link-*` or `sp-empty-section` finding.
 
 ### 5. Orchestrate
 A reused queue epic follows the same two modes below.
@@ -197,7 +200,9 @@ one re-spawn) and 5 (retry, idempotency) of `agents/spec-orchestrator.md`.
 The order is verify once, sync at the merge: the verifier runs once on the head the runner
 returned, and on a `merge-state` from `pr_merge` the runner goes back with `conclude` to merge the
 base in (step 7), then the merge follows on green CI without a new verifier, unless the return
-declares no clean merge.
+declares no clean merge. A `release-window` from `pr_merge` is a wait: the PR stays open, the member and its
+dependents are reported as `waiting release-window: release <window.spec>`, and the run goes on with
+the rest; it never abandons or closes the window.
 Each prompt is ≤ 1,500 characters, and it OPENS with the fixed text every prompt of that type
 shares — the word `autonomous`, the base, the model passed explicitly and the sentence "No git
 stash, checkout or reset; work only in your worktree." — and CLOSES with the variables: the spec
@@ -226,8 +231,8 @@ a command, its output, the `path:line` — and omits style, plus a security revi
 the epic touched a grant, a hook or anything that executes. That review hunts the widening a worker
 makes by mistake; deliberate evasion of the audit is outside it. The range gets one review.
 
-Each finding the reviewer reproduced becomes a loose spec (`specs_write(verb="create")`, then its `## Problem` with
-the reproduction), queued for the next round; `NONE` creates none.
+Each finding the reviewer reproduced becomes a loose spec, its `## Problem` carrying the reproduction in the same
+`specs_write(verb="create", sections=[…])`, queued for the next round; `NONE` creates none.
 **Done when:** the review returned and each reproduced finding is a spec.
 
 ### 7. Gate and audit

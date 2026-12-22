@@ -78,7 +78,7 @@ commands share is explained in [The spec lifecycle](../documentation/spec-lifecy
 | `/quenching-specs autopilot` | Typed only. Unattended improvement — triage, map, epic, orchestrate `autonomous`, correctness review, gate. Runs ONE round by default; `--until-dry` or `--until` repeat rounds (each resumable from a round record, the next in a fresh context), and `--max-launches` (provisional 40) caps the launches of the whole tree. Never forces a widening decision. |
 | `/quenching-specs triage` | Ranks the whole front in ONE confirmed table, writing `priority:` per spec and nothing else — merging, never clobbering a human's ranking. |
 | `/quenching-specs po` | The digital PO agent: opens on the management snapshot, runs one playbook (critical demands, deadlines from the forecast, preparation per team and person, the weekly review, or a chat) and shows every write as ONE proposal table with its evidence; writes only what the human approved, never `priority` or `approved`. |
-| `/quenching-specs board` | Human-only launcher for the local spec portal (`cq specs serve`): board, ranking, detail, search, capture and approve in the browser, over the same backend; its contract is [specs-portal.md](../standards/architecture/specs-portal.md). |
+| `/quenching-specs board` | Human-only launcher for the project portal (`cq portal serve`): board, epics, Decidir, portfolio, capture, note and approve in the browser, over the same backend; its contract is [specs-portal.md](../standards/architecture/specs-portal.md). |
 
 ## The design front
 
@@ -188,8 +188,8 @@ align. The specs front hands off to it rather than executing git itself.
 | `/quenching-git merge` | Merges a branch home on one of four strategies — offered, never chosen for the human. |
 | `/quenching-git sync` | Rebases a work branch onto the latest base, with `--update-refs` so a stacked branch is not orphaned. |
 | `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git registers with no directory on disk — nothing the human did not pick. |
-| `/quenching-git release` | Publishes what the primary accumulated: drafts the `## X.Y.Z` changelog entry from `## Unreleased` and the merged PRs, commits it with the annotated tag carrying it, pushes, and publishes the GitHub Release (on Azure DevOps, the tag and its link). Runs only when named. |
-| `/quenching-git promote` | Under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; refuses under the trunk flow. |
+| `/quenching-git release` | Conducts one release by stages the configuration turns on: selects the specs, tests them behind a cost gate and the release window, promotes them by PR, publishes the `## X.Y.Z` changelog entry, the annotated tag and the provider's release (a GitHub Release, or on Azure DevOps the tag and its link), and returns the primary to the integration branch. `cq git release status` says where it stands, so any session resumes it. The merge into the primary asks for its own declaration. Runs only when named. |
+| `/quenching-git promote` | The promote stage of a release, alone: under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; under `shared.git.promotion: selective`, carries only the chosen specs, cherry-picked onto a promotion branch cut from the primary (`cq git inventory`, `cq git promotion-branch`); refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |
 
 ## The root commands

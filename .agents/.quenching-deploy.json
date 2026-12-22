@@ -44,6 +44,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/access.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/brand.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/cache.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/changelog.py": "source",
@@ -79,6 +81,8 @@
     ".agents/quenching/assets/bin/quenching/common/lent.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/links.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/loopback.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/modules.py": "source",
 
@@ -180,6 +184,8 @@
 
     ".agents/quenching/assets/bin/quenching/deploy/bootstrap.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/deploy/citations.py": "source",
+
     ".agents/quenching/assets/bin/quenching/deploy/cli.py": "source",
 
     ".agents/quenching/assets/bin/quenching/deploy/keep.py": "source",
@@ -216,6 +222,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/azure_pull.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/backmerge.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/base.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/commit.py": "source",
@@ -228,13 +236,19 @@
 
     ".agents/quenching/assets/bin/quenching/git/hooks.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/hotfix.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/identity.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/ignored.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/inventory.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/pr.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/preflight.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/promotion.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/prune.py": "source",
 
@@ -246,6 +260,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/slots.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/slugs.py": "source",
@@ -253,6 +269,8 @@
     ".agents/quenching/assets/bin/quenching/git/stale.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/state.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/window.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/workarea.py": "source",
 
@@ -318,13 +336,29 @@
 
     ".agents/quenching/assets/bin/quenching/portal/__init__.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/portal/bench.py": "source",
+    ".agents/quenching/assets/bin/quenching/portal/deploy_data.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/portal/compat.py": "source",
+    ".agents/quenching/assets/bin/quenching/portal/panel.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/portal/registry.py": "source",
+    ".agents/quenching/assets/bin/quenching/portal/panels/__init__.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/portal/serve.py": "source",
+    ".agents/quenching/assets/bin/quenching/portal/panels/configuracao.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/deploy.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/inicio.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/portfolio.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/reading.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/tarefas.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/settings_data.py": "source",
 
     ".agents/quenching/assets/bin/quenching/proof/checks.py": "source",
 
@@ -386,8 +420,6 @@
 
     ".agents/quenching/assets/bin/quenching/session/parse.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/session/portal.py": "source",
-
     ".agents/quenching/assets/bin/quenching/session/pricing.json": "source",
 
     ".agents/quenching/assets/bin/quenching/session/pricing.py": "source",
@@ -419,8 +451,6 @@
     ".agents/quenching/assets/bin/quenching/specs/backends/memory.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/cards.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/chat.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/claims.py": "source",
 
@@ -484,11 +514,15 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/scrub.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/serve.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/service.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/sync.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/task.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/testcost.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
 
@@ -507,6 +541,8 @@
     ".agents/quenching/assets/bin/quenching/specs/mcp.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/members.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/milestone_scope.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/__init__.py": "source",
 
@@ -534,25 +570,19 @@
 
     ".agents/quenching/assets/bin/quenching/specs/parse/text.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/specs/portal.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/portal_docs.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/portal_modules.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/portal_runtime.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/portal_settings.py": "source",
-
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/roles.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/schema.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/selective.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/service.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/store.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/store_loan.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/sync.py": "source",
 
@@ -686,41 +716,41 @@
 
     ".agents/quenching/assets/opensource/controls.json": "source",
 
-    ".agents/quenching/assets/portal/ui/deploy.css": "source",
+    ".agents/quenching/assets/portal/shell/index.html": "source",
 
-    ".agents/quenching/assets/portal/ui/deploy.js": "source",
+    ".agents/quenching/assets/portal/shell/js/kit.js": "source",
 
-    ".agents/quenching/assets/portal/ui/detail.js": "source",
+    ".agents/quenching/assets/portal/shell/js/shell.js": "source",
 
-    ".agents/quenching/assets/portal/ui/guide.css": "source",
+    ".agents/quenching/assets/portal/shell/portal.css": "source",
 
-    ".agents/quenching/assets/portal/ui/guide.js": "source",
+    ".agents/quenching/assets/portal/shell/screens/configuracao.js": "source",
 
-    ".agents/quenching/assets/portal/ui/icons.js": "source",
+    ".agents/quenching/assets/portal/shell/screens/deploy.js": "source",
 
-    ".agents/quenching/assets/portal/ui/index.html": "source",
+    ".agents/quenching/assets/portal/shell/screens/inicio.js": "source",
 
-    ".agents/quenching/assets/portal/ui/markdown.js": "source",
+    ".agents/quenching/assets/portal/shell/screens/portfolio.js": "source",
 
-    ".agents/quenching/assets/portal/ui/sessions.js": "source",
+    ".agents/quenching/assets/portal/shell/screens/portfolio/gantt.js": "source",
 
-    ".agents/quenching/assets/portal/ui/settings.css": "source",
+    ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
 
-    ".agents/quenching/assets/portal/ui/settings.js": "source",
+    ".agents/quenching/assets/portal/shell/screens/tarefas.js": "source",
 
-    ".agents/quenching/assets/portal/ui/switcher.css": "source",
+    ".agents/quenching/assets/portal/shell/screens/tarefas/detail.js": "source",
 
-    ".agents/quenching/assets/portal/ui/switcher.js": "source",
+    ".agents/quenching/assets/portal/shell/screens/tarefas/epic.js": "source",
 
-    ".agents/quenching/assets/portal/ui/ui.css": "source",
+    ".agents/quenching/assets/portal/shell/screens/tarefas/markdown.js": "source",
 
-    ".agents/quenching/assets/portal/ui/ui.js": "source",
+    ".agents/quenching/assets/portal/shell/vendor/htm-preact-standalone.module.js": "source",
 
-    ".agents/quenching/assets/portal/ui/vlist.js": "source",
+    ".agents/quenching/assets/portal/shell/vendor/htm.LICENSE": "source",
 
-    ".agents/quenching/assets/portal/ui/write.css": "source",
+    ".agents/quenching/assets/portal/shell/vendor/manifest.json": "source",
 
-    ".agents/quenching/assets/portal/ui/write.js": "source",
+    ".agents/quenching/assets/portal/shell/vendor/preact.LICENSE": "source",
 
     ".agents/quenching/assets/specs/management/v1/schema.json": "source",
 
@@ -901,6 +931,18 @@
     ".agents/skills/quenching-git/references/promote.md": "source",
 
     ".agents/skills/quenching-git/references/push.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-1-resolve.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-2-select.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-3-test.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-4-promote.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-5-publish.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-6-return.md": "source",
 
     ".agents/skills/quenching-git/references/release.md": "source",
 
@@ -1095,6 +1137,18 @@
     ".claude/skills/quenching-git/references/promote.md": "source",
 
     ".claude/skills/quenching-git/references/push.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-1-resolve.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-2-select.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-3-test.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-4-promote.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-5-publish.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-6-return.md": "source",
 
     ".claude/skills/quenching-git/references/release.md": "source",
 

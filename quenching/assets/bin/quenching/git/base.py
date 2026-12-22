@@ -25,7 +25,7 @@ from quenching.common.git import git_timeout_s, _git, origin_head_branch, short_
 from quenching.common.output import emit, emit_err
 from quenching.common.remote import azure_target
 from quenching.common.config import (GitFlowRefusal, declared_flow, find_repo_root, load_config,
-                                     resolve_flow)
+                                     resolve_flow, resolve_promotion)
 from quenching.specs.backends.azure import _az_run
 from quenching.specs.backends.base import BackendRefusal
 
@@ -186,13 +186,14 @@ def cmd_base(args) -> int:
     cfg = load_config(cwd)
     try:
         flow = branch_flow(cwd, cfg)
+        promotion = resolve_promotion(cfg, flow)
     except GitFlowRefusal as exc:
         return emit_err(args.json, exc.err)
     base = flow["base"]
     is_default = _host_default_cached(cwd, cfg.get("provider") or cfg.get("backend"), base)
     default_label = {True: "yes", False: "no", None: "unknown"}[is_default]
     human = (f"base: {base}\ndefault branch: {default_label}\nflow: {flow['flow']}\n"
-             f"release branch: {flow['releaseBranch']}")
+             f"release branch: {flow['releaseBranch']}\npromotion: {promotion}")
     emit(args.json, {"ok": True, "base": base, "isDefault": is_default, "flow": flow["flow"],
-                     "releaseBranch": flow["releaseBranch"]}, human)
+                     "releaseBranch": flow["releaseBranch"], "promotion": promotion}, human)
     return 0

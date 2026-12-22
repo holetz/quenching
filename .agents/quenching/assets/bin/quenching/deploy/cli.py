@@ -37,6 +37,9 @@ SETTINGS = ".claude/settings.json"
 # Owned files another cq tool rewrites on purpose: `cq components bridge` restamps its marker with
 # the same generator line and its hashes. They carry no human work, so a difference is never `edited`.
 TOOL_REWRITTEN = {deploy_tree.CLAUDE_SKILLS + "/.generated-files.json"}
+# The sha256 of what the last deploy wrote in the source repository, whose tracked manifest records
+# none. Local and git-ignored, so two branches never conflict on it.
+WRITTEN = ".quenching/deploy-written.json"
 HOOKS_PATH = deploy_tree.PAYLOAD + "/assets/githooks"
 # The client families a repository may ask the deploy to project. `github` is the `.github/agents`
 # tree; 463 and 464 extend the same value with their own artifacts, never a harness branch.
@@ -90,6 +93,19 @@ def _worktree_setup(target: Path) -> str | None:
     shared = (document or {}).get("shared")
     value = shared.get("worktreeSetup") if isinstance(shared, dict) else None
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _opencode_models(target: Path) -> dict[str, str]:
+    """`shared.opencodeModels` from the repository layer: source band -> the host's
+    `providerID/modelID`. Read through `repository_document`, like the projections; a malformed
+    value is ignored here (the deploy then warns the band is unpinned)."""
+    document, _info, refusal = repository_document(str(target))
+    shared = (document or {}).get("shared") if not refusal else None
+    raw = shared.get("opencodeModels") if isinstance(shared, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {band: host.strip() for band, host in raw.items()
+            if isinstance(band, str) and isinstance(host, str) and "/" in host.strip()}
 
 
 DISPATCH_EVENTS = ("PreToolUse", "PostToolUse", "SessionStart", "Stop", "SubagentStop")
@@ -508,10 +524,19 @@ def _edited(target: Path, rel: str, recorded: str | None, deleting: bool = False
     answer is no — the file is treated as the last deploy's, exactly as before. So it is for the
     source repository's own manifest, which records `SOURCE_DERIVED` instead of a hash, on the
     update path, where the source is the truth. A file about to be deleted has no source left, so
-    there the commit is the record: a change git reports against `HEAD` is an edit to keep.
+    there the commit is the record: a change git reports against `HEAD` is an edit to keep, unless
+    the bytes are still the ones `WRITTEN` says the last deploy wrote. A symlink put where a file
+    was written is never deleted.
     """
+    if deleting and (target / rel).is_symlink():
+        return True
     if recorded == deploy_tree.SOURCE_DERIVED and deleting and rel not in TOOL_REWRITTEN:
-        return _uncommitted(target, rel)
+        status = _git_status(target, rel)
+        if not status:
+            return status is None
+        recorded = _written(target).get(rel)
+        if recorded is None:
+            return True
     if recorded in (None, deploy_tree.SOURCE_DERIVED) or rel in TOOL_REWRITTEN:
         return False
     data = (target / rel).read_bytes()
@@ -520,19 +545,33 @@ def _edited(target: Path, rel: str, recorded: str | None, deleting: bool = False
                             hashlib.sha256(deploy_tree.eol_canonical(data)).hexdigest()}
 
 
+def _written(target: Path) -> dict:
+    """`{rel: sha256}` of the last write; empty when absent or unreadable."""
+    try:
+        document = json.loads((target / WRITTEN).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
 def _uncommitted(target: Path, rel: str) -> bool:
-    """Git reports the path as differing from `HEAD` (modified, staged or untracked).
+    """Git reports the path as differing from `HEAD`, or cannot answer.
 
     A git that cannot answer (absent, timed out, no repository, unreadable `HEAD`) proves nothing,
     so the file is read as edited and kept: only a clean answer lets it be deleted.
     """
+    return _git_status(target, rel) != ""
+
+
+def _git_status(target: Path, rel: str) -> str | None:
+    """The path's porcelain status against `HEAD`, or `None` when git cannot answer."""
     try:
         done = subprocess.run(["git", "-C", str(target), "status", "--porcelain", "--", rel],
                               capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=30)
     except (OSError, subprocess.SubprocessError):
-        return True
-    return done.returncode != 0 or bool(done.stdout.strip())
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
 
 
 def _tracked_bytecode(target: Path) -> list[str]:
@@ -994,6 +1033,13 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
     # user file goes out with the line endings its text already carries.
     (target / MANIFEST).write_text(dumps_hash_manifest(built["manifest"]),
                                    encoding="utf-8", newline="\n")
+    record = target / WRITTEN
+    if (deploy_tree.SOURCE_DERIVED in built["manifest"]["files"].values()
+            and _contained(target, record) and not record.is_symlink()):
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps({rel: hashlib.sha256(data).hexdigest()
+                                      for rel, (data, _mode_) in sorted(tree.items())}),
+                          encoding="utf-8", newline="\n")
 
 
 def _precompile(target: Path, python: list[str]) -> str | None:
@@ -1142,7 +1188,8 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
                                        hooks_python=hooks_python, projections=projections,
                                        workspace=workspace_declared,
                                        worktree_setup=_worktree_setup(target),
-                                       dispatch=dispatch)
+                                       dispatch=dispatch,
+                                       opencode_models=_opencode_models(target))
     except (OSError, ValueError) as exc:
         return {"code": "ct-deploy-source", "message": str(exc),
                 "remedy": getattr(exc, "remedy", None)
@@ -1161,6 +1208,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         built["manifest"]["opencodeConfig"] = built["mcpMerge"]["opencode"]
     result = plan(target, built, previous, workspace=workspace_declared)
     result["warnings"] = [*result.get("warnings", []), *mcp_warnings, *dispatch_warnings,
+                          *built.get("warnings", []),
                           *_identity_hooks_warnings(target),
                           # The plugin this very deploy writes is no absence to warn about.
                           *([] if f"{deploy_tree.OPENCODE_PLUGIN}/package.json" in built["tree"]
@@ -1342,6 +1390,7 @@ def _remove_main(target: Path, previous: dict | None, args) -> int:
                 path.write_text(merged["text"], encoding="utf-8", newline="\n")
         _write_mcp(target, result["mcp"])
         (target / MANIFEST).unlink()
+        _unlink_owned(target, WRITTEN)
         written = True
     warnings = [f"kept {rel}: edited in the target, so it is now the target's own file"
                 for rel in kept] + result["mcp"]["warnings"]

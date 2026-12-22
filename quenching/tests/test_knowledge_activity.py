@@ -43,6 +43,7 @@ import tempfile
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.knowledge.cli import _top_rows, run_cli
 from quenching.knowledge.render import _render_activity
 from quenching.knowledge.stale import resource_activity
 from quenching.knowledge.validate import validate_tree
@@ -163,6 +164,28 @@ class ActivityFixture(unittest.TestCase):
         self.assertNotIn("stale-doc", rendered)
         self.assertNotIn("WARN", rendered)
         self.assertIn("figure, not a verdict", rendered)
+
+
+class TopN(unittest.TestCase):
+    """`--top N` keeps the widest intervals; `0d` and unmeasured entries never rank."""
+
+    ROWS = [("a.md", {"scopeMeasured": True, "timestamp": "t", "entries": [
+                {"days": 10, "entry": "x"}, {"days": 0, "entry": "y"}, {"days": 30, "entry": "z"}]}),
+            ("b.md", {"scopeMeasured": True, "timestamp": "t", "entries": [{"days": 20, "entry": "w"}]}),
+            ("c.md", {"scopeMeasured": False, "timestamp": "t", "entries": []})]
+
+    def test_keeps_the_widest_and_drops_zero_and_unmeasured(self):
+        rows = _top_rows(self.ROWS, 2)
+        self.assertEqual([(r, [e["days"] for e in a["entries"]]) for r, a in rows],
+                         [("a.md", [30]), ("b.md", [20])])
+
+    def test_a_large_top_never_surfaces_zero_day_entries(self):
+        days = [e["days"] for _, a in _top_rows(self.ROWS, 99) for e in a["entries"]]
+        self.assertEqual(sorted(days), [10, 20, 30])
+
+    def test_cli_refuses_a_non_positive_top(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(run_cli(["--root", tmp, "--activity", "--top", "0"]), 2)
 
 
 class NotAGitCheckout(unittest.TestCase):

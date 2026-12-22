@@ -50,6 +50,11 @@ class Catalog(unittest.TestCase):
                 self.assertTrue(name.startswith(row.pillar + "_"))
                 catalog.resolve(row)
 
+    def test_every_catalogued_verb_carries_a_help_summary(self):
+        for name, row in catalog.CATALOG.items():
+            with self.subTest(name):
+                self.assertTrue(catalog.resolve(row).help, f"{name}: add_parser without help=")
+
     def test_the_long_running_verbs_are_not_catalogued(self):
         paths = {(row.pillar, row.path) for row in catalog.CATALOG.values()}
         for verb in (("specs", ("serve",)), ("portal", ("serve",)), ("specs", ("mcp",))):
@@ -137,6 +142,25 @@ class Argv(unittest.TestCase):
         for bad in ("x", "5.5", "", True, 5.5):
             with self.assertRaises(server.ToolArgs, msg=repr(bad)):
                 catalog.argv(row, {**base, "max_count": bad}, "/repo")
+
+    def test_an_unknown_argument_suggests_the_only_free_one_and_never_applies_it(self):
+        def refusal(name, args):
+            with self.assertRaises(server.ToolArgs) as raised:
+                catalog.argv(catalog.CATALOG[name], args, "/repo")
+            return str(raised.exception)
+
+        for name, free in (("specs_title", "title"), ("specs_verification", "policy"),
+                           ("specs_tags", "value")):
+            self.assertEqual(refusal(name, {"spec": 1, "wrong": "x"}),
+                             f"unknown argument(s): wrong; did you mean `{free}`?")
+        for name, args in (("specs_title", {"spec": 1, "value": "x", "other": "y"}),
+                           ("specs_title", {"spec": 1, "title": "t", "value": "x"}),
+                           ("specs_milestone", {"spec": 1, "wrong": "x"})):
+            self.assertNotIn("did you mean", refusal(name, args), (name, args))
+        # A boolean or a call missing its required `spec` would get a suggestion worse than none.
+        for name, args in (("config_init", {"dry_run": True}), ("specs_title", {"sepc": 1}),
+                           ("specs_title", {"id": 1})):
+            self.assertNotIn("did you mean", refusal(name, args), (name, args))
 
     def test_options_go_as_flag_equals_value_and_the_server_adds_json(self):
         cmd, as_json = catalog.argv(catalog.CATALOG["components_read"],
@@ -628,10 +652,7 @@ class EntryPoint(unittest.TestCase):
         self.assertEqual(replies[0]["result"]["serverInfo"]["name"], "quenching")
         self.assertIn("git_read", {t["name"] for t in replies[1]["result"]["tools"]})
 
-    def test_the_plugin_registers_the_quenching_server_and_specs_owns_the_package(self):
-        servers = json.loads((PLUGIN / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
-        self.assertEqual(list(servers), ["quenching"])
-        self.assertEqual(servers["quenching"]["args"][1:], ["mcp"])
+    def test_specs_owns_the_mcp_package(self):
         modules = {m["name"]: m for m in json.loads(
             (PLUGIN / "assets" / "modules.json").read_text(encoding="utf-8"))["modules"]}
         self.assertIn("mcp", modules["quenching-specs"]["owned"]["packages"])

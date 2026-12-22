@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: deb98c3e49150ce95c89507a4452badbe691876fb65b27c0b6e80534c85361af -->
+<!-- source_sha256: 5a663bd55c6df85b9207e9027553a61930196cf98313f257585f25fceae35095 -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -18,6 +18,8 @@
 *[approved record]: the approved: {date, by} entry saying a spec may be built and on whose authority: human-in-context (complex path, the go read from the conversation), human (the go the client confirmed), orchestrator-forced (autonomy the human declared) or the session's own stamp (by: session) (simple path; historical low-gear stays readable); an absent by: reads as human.
 *[Authority]: the frontmatter field saying how binding a doc is: current (proven) or background (agreed but unproven).
 *[authority]: the frontmatter field saying how binding a doc is: current (proven) or background (agreed but unproven).
+*[Back-merge]: the PR primary → integration that follows every merge into the primary, opened, merged and proven by cq git back-merge; a conflict leaves it open with the files and the recipe.
+*[back-merge]: the PR primary → integration that follows every merge into the primary, opened, merged and proven by cq git back-merge; a conflict leaves it open with the files and the recipe.
 *[Batching contract]: a named block in a command body naming which of its consecutive tool calls are ONE call, so the batching rule is checkable against the body instead of re-judged every run.
 *[batching contract]: a named block in a command body naming which of its consecutive tool calls are ONE call, so the batching rule is checkable against the body instead of re-judged every run.
 *[Blocked task marker]: the - [!] — blocked: line implementation writes when attempts stop converging, replacing the earlier hidden attempt counter; cq specs next skips it and the reason stays legible to whoever unblocks it.
@@ -73,10 +75,10 @@
 *[empty-response honesty]: the obligation to separate, in an empty payload coming back from a third-party process, the answer that never arrived from the one that legitimately holds nothing: an exit 2 refusal at the reading choke point where a measured structural discriminant exists (for gh.
 *[Entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
 *[entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
-*[Epic]: the derived level of a composite whose spec items span two or more waves; each wave is a feature, and the level is never a work-item type.
-*[epic]: the derived level of a composite whose spec items span two or more waves; each wave is a feature, and the level is never a work-item type.
-*[Feature]: the derived level of a composite whose spec items sit in one wave (or in no wave at all); the middle level between story and epic.
-*[feature]: the derived level of a composite whose spec items sit in one wave (or in no wave at all); the middle level between story and epic.
+*[Epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+*[epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+*[Feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves.
+*[feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves.
 *[Fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.
 *[fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.
 *[Fixture library]: the shared home for fixtures needed by more than one test module, keeping reusable setup from becoming duplicated module definitions.
@@ -99,10 +101,14 @@
 *[handoff artifact]: the session-to-session handoff stored on the quenching branch under specs/artifacts// (or _handoffs/ when no spec is attached) and read back with cq specs artifact read; a different fact from the ## Handoff section above. /quenching-specs handoff writes it through cq specs handoff.
 *[Harness]: the whole environment around the model, mapped on quenching's fronts in the harness map; and the harness file, its instructions subsystem: AGENTS.md (legacy CLAUDE.md), pointing into /docs/. The term is not renamed.
 *[harness]: the whole environment around the model, mapped on quenching's fronts in the harness map; and the harness file, its instructions subsystem: AGENTS.md (legacy CLAUDE.md), pointing into /docs/. The term is not renamed.
+*[Hotfix]: a spec built on a hotfix/-… branch cut from the primary and merged into it under the full gate, stamped released at the merge and brought to the integration branch by the Back-merge.
+*[hotfix]: a spec built on a hotfix/-… branch cut from the primary and merged into it under the full gate, stamped released at the merge and brought to the integration branch by the Back-merge.
 *[Impeccable]: optional screen-craft consumer that reads generated PRODUCT.md, DESIGN.md, and .impeccable/design.json artifacts.
 *[impeccable]: optional screen-craft consumer that reads generated PRODUCT.md, DESIGN.md, and .impeccable/design.json artifacts.
 *[Integration branch]: the branch shared.git.integrationBranch declares (develop in this repository): the base every plan/- is cut from and merges into at conclude, under the light CI and shared.ci.integrationEnforce. A spec is done when it lands here; nothing is published until /quenching-git promote carries it to the Publication branch. Absent, the repository runs the trunk flow and has no such branch.
 *[integration branch]: the branch shared.git.integrationBranch declares (develop in this repository): the base every plan/- is cut from and merges into at conclude, under the light CI and shared.ci.integrationEnforce. A spec is done when it lands here; nothing is published until /quenching-git promote carries it to the Publication branch. Absent, the repository runs the trunk flow and has no such branch.
+*[Inventory]: what cq git inventory reads from git alone under the integration flow: the specs whose commits the integration branch carries and the primary does not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry date and age, commits, paths and probable dependencies, plus the unowned commits no spec names.
+*[inventory]: what cq git inventory reads from git alone under the integration flow: the specs whose commits the integration branch carries and the primary does not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry date and age, commits, paths and probable dependencies, plus the unowned commits no spec names.
 *[Language declaration]: the single line on a repo's
 *[language declaration]: the single line on a repo's
 *[Layer]: a declared, disjoint slice of a test suite whose reach and wall-clock budget describe what kind of verification it provides.
@@ -110,6 +116,8 @@
 *[Leak gate]: cq security leak, the check that refuses content (generic patterns, home and scratchpad paths, a private denylist) before it reaches a commit, a push or the specs store.
 *[leak gate]: cq security leak, the check that refuses content (generic patterns, home and scratchpad paths, a private denylist) before it reaches a commit, a push or the specs store.
 <!-- explicit glossary abbr fallback: Lease (standards/workflows/spec-claims.md) -->
+*[Max age]: the days a done spec may stay on the integration branch without released (specs.release.maxAgeDays) before cq specs flow, context and doctor alert and a human decides: include, revert or defer.
+*[max age]: the days a done spec may stay on the integration branch without released (specs.release.maxAgeDays) before cq specs flow, context and doctor alert and a human decides: include, revert or defer.
 *[Measured surface]: the declared set of source roots a verification gate actually measures, with an unmeasured shipped root reported as drift rather than hidden behind an honest percentage.
 *[measured surface]: the declared set of source roots a verification gate actually measures, with an unmeasured shipped root reported as drift rather than hidden behind an honest percentage.
 *[Merge record]: the merge: {strategy, subject, pr} frontmatter entry stamped by /quenching-git merge, write-once, after the merge is confirmed, in the spec store. It proves the merge only while the git does not contradict it.
@@ -155,6 +163,8 @@
 *[projection / storage]: the pair that decides whether a backend may map a canonical field onto a native construct.
 *[Promote]: the gated git mv that moves a spec from plans/ to archive/ without renaming it, stamping outcome: done | abandoned.
 *[promote]: the gated git mv that moves a spec from plans/ to archive/ without renaming it, stamping outcome: done | abandoned.
+*[Promotion branch]: the branch cq git promotion-branch cuts from the primary and fills, by cherry-pick -x in entry order, with the chosen specs' pending commits, generated files regenerated in the same commit; the head of the PR a Selective promotion opens into the primary.
+*[promotion branch]: the branch cq git promotion-branch cuts from the primary and fills, by cherry-pick -x in entry order, with the chosen specs' pending commits, generated files regenerated in the same commit; the head of the PR a Selective promotion opens into the primary.
 *[Proof front]: the target repository's verification surface: declared test layers, fixture library, measured source roots, ratchets, and the CI gate that runs them.
 *[proof front]: the target repository's verification surface: declared test layers, fixture library, measured source roots, ratchets, and the CI gate that runs them.
 *[Prose fan-out]: the set of prose sites a fact a tool computes ages the moment it changes — a schema key, a surface's command count — and which every checker in this repo is blind to by construction: the selftest proves the key works.
@@ -168,6 +178,14 @@
 <!-- explicit glossary abbr fallback: Refine (quenching/references/specs-develop/questions.md) -->
 *[Refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
 *[refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
+*[Release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
+*[release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
+*[Release spec]: the composite that conducts a release of several specs, titled Release — : its members are what the release carries, its ## Out of Scope what stayed. One spec alone conducts its own release and needs none.
+*[release spec]: the composite that conducts a release of several specs, titled Release — : its members are what the release carries, its ## Out of Scope what stayed. One spec alone conducts its own release and needs none.
+*[Release stage]: one of the five steps of /quenching-git release (select, test, promote, publish, return), turned on by the configuration; cq git release status reads which are done from what each one leaves.
+*[release stage]: one of the five steps of /quenching-git release (select, test, promote, publish, return), turned on by the configuration; cq git release status reads which are done from what each one leaves.
+*[Release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a file the release touches. Only cq git window close ends it.
+*[release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a file the release touches. Only cq git window close ends it.
 *[Remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
 *[remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
 *[Report mold]: the single section that owns the shape every command of a front prints its report in, cited by each body, which declares only its own delta.
@@ -195,6 +213,8 @@
 *[section reader]: the verb that resolves the §X address the prose was already writing: cq components read --sections "§A" over free markdown, cq specs section "A,B" over a spec's fourteen canonical headings.
 *[Sediment]: text that outlived the mechanism it described, so it costs context and fires for nobody; the thing tighten removes.
 *[sediment]: text that outlived the mechanism it described, so it costs context and fires for nobody; the thing tighten removes.
+*[Selective promotion]: shared.git.promotion: selective: the promote carries only the chosen specs to the primary through a Promotion branch, read off the Inventory, instead of merging the whole integration branch; it needs shared.git.integrationBranch.
+*[selective promotion]: shared.git.promotion: selective: the promote carries only the chosen specs to the primary through a Promotion branch, read off the Inventory, instead of merging the whole integration branch; it needs shared.git.integrationBranch.
 *[Self-matching guard]: a structural checker whose own finding text names the construct it forbids, so a substring scan reports the checker as the violation.
 *[self-matching guard]: a structural checker whose own finding text names the construct it forbids, so a substring scan reports the checker as the violation.
 *[Shared mold]: a frontmatter key block owned once and cited by several commands, so each mints a doc from the same stamp instead of restating it (docs-add/homes.md §The frontmatter stamp, cited by four).
@@ -203,6 +223,12 @@
 *[shortcut]: an alias entry that stood for another entry to save typing; retired, so the router's table is the one place a flow is named.
 *[Spec backend]: where a repository's specs actually live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by backend in the plugin config.
 *[spec backend]: where a repository's specs actually live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by backend in the plugin config.
+*[Story]: a spec with its tasks and no spec item; the only mandatory level.
+*[story]: a spec with its tasks and no spec item; the only mandatory level.
+*[Test index]: one file per spec in the target's repository listing the tests that prove it, one path per line, at specs.release.testIndex (with {id}); it travels with the code and quenching only reads it.
+*[test index]: one file per spec in the target's repository listing the tests that prove it, one path per line, at specs.release.testIndex (with {id}); it travels with the code and quenching only reads it.
+*[Test-cost gate]: the stop before a release whose tests, estimated by the target's command, cost more in total than specs.release.testCost declares; cq specs test-cost answers pass, stop or unknown, and unknown never passes.
+*[test-cost gate]: the stop before a release whose tests, estimated by the target's command, cost more in total than specs.release.testCost declares; cq specs test-cost answers pass, stop or unknown, and unknown never passes.
 *[Typed-only command]: a command carrying disable-model-invocation: true, reached only by a human typing it; its description leaves every session's context.
 *[typed-only command]: a command carrying disable-model-invocation: true, reached only by a human typing it; its description leaves every session's context.
 *[Verification policy]: the per-spec declaration (per-task, per-section, end-of-plan) written at creation that decides when a task's verify: command runs, so execution never guesses and never asks mid-task.

@@ -117,6 +117,15 @@ class TheAction(unittest.TestCase):
         self.assertEqual(set(ACTIONS), set(roles.COVERS))
         self.assertEqual(set(ACTIONS), set(DEFAULT_POLICY["actions"]))
 
+    def test_every_portal_write_names_an_action_and_the_action_covers_it(self):
+        self.assertLessEqual({"capture", "approve", "rank", "note"}, set(roles.PORTAL_ACTIONS))
+        self.assertEqual(("prioritize", "capture"),
+                         (roles.PORTAL_ACTIONS["rank"], roles.PORTAL_ACTIONS["note"]))
+        for route, action in roles.PORTAL_ACTIONS.items():
+            with self.subTest(route=route):
+                self.assertIn(action, ACTIONS)
+                self.assertIn(f"portal {route}", roles.COVERS[action])
+
 
 class TheAgentRun(unittest.TestCase):
     def test_declared_wins_over_implied(self):
@@ -275,7 +284,7 @@ class TheFeed(GitStoreFixture):
 
 class TheChokePoint(GitStoreFixture):
     """Every guarded write passes `cli.main`'s one check: the CLI, the MCP that runs it, and
-    the portal's own routes."""
+    the project portal's writes."""
 
     def setUp(self):
         super().setUp()
@@ -320,6 +329,17 @@ class TheChokePoint(GitStoreFixture):
         self.assertEqual((1, None), (code, obj["value"]), obj)    # absent, not refused
         code, obj, _ = self.run_cli("milestone", "1", "--json")
         self.assertEqual(0, code, obj)
+
+    def test_milestone_set_asks_the_role_of_prioritizing_and_writes_to_the_store(self):
+        code, obj, _ = self.run_cli("milestone-set", "v1", "--due", "2027-01-01", "--json")
+        self.assertEqual((2, "sp-role-forbidden", "prioritize"),
+                         (code, obj["code"], obj["action"]))
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            code, obj, _ = self.run_cli("milestone-set", "v1", "--due", "2027-01-01", "--json")
+        self.assertEqual((0, True, "2027-01-01"),
+                         (code, obj["created"], obj["milestone"]["due"]), obj)
+        code, obj, _ = self.run_cli("milestones", "--json")
+        self.assertEqual(["v1"], [m["id"] for m in obj["milestones"]])
 
     def test_in_role_writes_without_a_roles_block(self):
         with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
@@ -384,16 +404,18 @@ class TheChokePoint(GitStoreFixture):
         self.assertTrue({"as_role", "reason"} <= set(props["inputSchema"]["properties"]))
 
     def test_the_portal_refuses_a_reorder_out_of_role(self):
-        from quenching.specs import portal as portal_mod
-        portal = portal_mod.Portal(self.path, "t0ken", False, "127.0.0.1", 4321)
+        from quenching.portal import server as srv
+        from quenching.portal.panels import tarefas
+        from quenching.specs import store_loan
+        portal = srv.Portal(self.path, "t0ken", lender=store_loan, port=4321,
+                            panels=[tarefas.Tarefas(loan=store_loan)])
         headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken",
                    "Origin": "http://127.0.0.1:4321", "Content-Type": "application/json"}
         with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):   # the portal is a person
-            status, _, body = portal.handle("POST", "/api/reorder", headers,
-                                            json.dumps({"order": [1]}).encode())
+            status, _, body = portal.handle("POST", "/api/panels/tarefas/rank", headers,
+                                            json.dumps({"spec": 1, "before": 1, "version": ""}).encode())
         self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]))
         self.assertIsNone(self.priority())
-
 
 class TheReadVerb(unittest.TestCase):
     """`cq specs roles`: the policy and what the current actor may do, in the contract."""

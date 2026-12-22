@@ -21,6 +21,7 @@ from quenching.config.seed import flatten, seed_document
 from quenching.git.conventions import GIT_CONVENTION_KEYS
 from quenching.ops.config import OPS_CONFIG_KEYS
 from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_KEYS
+from quenching.specs.selective import load_release_stages, resolve_window
 
 TABLE = (pathlib.Path(__file__).resolve().parent.parent / "references" / "specs-align"
          / "plugin-configuration.md").read_text()
@@ -115,6 +116,13 @@ class Validation(unittest.TestCase):
         self.assertIsNotNone(validate("nope.key", 1)[1])
         self.assertEqual(validate("shared.sharedPaths", ["a"]), (["a"], None))
 
+    def test_the_portal_accent_is_a_six_digit_hex_color(self):
+        key = "shared.portal.brand.accent"
+        self.assertEqual(validate(key, "#1A7f5c"), ("#1A7f5c", None))
+        for bad in ("1a7f5c", "#fff", "#1a7f5c;}", "red", "url(x)", "#1a7f5c\n", ""):
+            with self.subTest(value=bad):
+                self.assertIsNotNone(validate(key, bad)[1])
+
     def test_the_branch_flow_keys_are_project_keys(self):
         for key in ("shared.git.integrationBranch", "shared.git.releaseBranch",
                     "shared.ci.integrationEnforce"):
@@ -141,6 +149,29 @@ class Validation(unittest.TestCase):
                          (entry["type"], entry["scope"], entry["default"]))
         self.assertEqual((True, None), validate("shared.git.protectBranches", True))
         self.assertIsNotNone(validate("shared.git.protectBranches", "yes")[1])
+
+    def test_the_selective_promotion_keys_are_project_keys(self):
+        entry = REGISTRY["shared.git.promotion"]
+        self.assertEqual(("enum", "project", "merge", ["merge", "selective"]),
+                         (entry["type"], entry["scope"], entry["default"], entry["choices"]))
+        self.assertEqual(("selective", None), validate("shared.git.promotion", "selective"))
+        self.assertIsNotNone(validate("shared.git.promotion", "squash")[1])
+        self.assertEqual(("strings", "project", None),
+                         tuple(REGISTRY["shared.git.generated"][k]
+                               for k in ("type", "scope", "default")))
+        self.assertEqual(("string", "project", None),
+                         tuple(REGISTRY["shared.git.regenerate"][k]
+                               for k in ("type", "scope", "default")))
+        self.assertEqual([], unknown_leaves({"shared": {"git": {
+            "integrationBranch": "develop", "promotion": "selective",
+            "generated": ["gen/**"], "regenerate": "make gen"}}}))
+
+    def test_the_hotfix_key_is_an_opt_in_project_object(self):
+        entry = REGISTRY["shared.git.hotfix"]
+        self.assertEqual(("object", "project", None, False),
+                         (entry["type"], entry["scope"], entry["default"], entry["editable"]))
+        self.assertEqual([], unknown_leaves({"shared": {"git": {"hotfix": {
+            "preflight": [{"paths": ["jobs/**"], "run": "make preflight"}]}}}}))
 
     def test_the_test_required_key_is_an_opt_in_project_object(self):
         entry = REGISTRY["shared.git.testRequired"]
@@ -215,6 +246,81 @@ class UnknownLeaves(unittest.TestCase):
                       "subjects": {"y": {}}, "card": {"provider": "none"}},
             "proof": {"layers": {"unit": {"x": 1}}},
             "unrelated": {"top": 1}}))
+
+    def test_the_release_test_cost_block_is_read(self):
+        """Spec 2697: `specs.release.testCost` (object) and `testIndex` are project keys the
+        registry knows, so a target declaring them gets no unknown-leaf finding."""
+        self.assertEqual([], unknown_leaves({"specs": {"release": {
+            "testCost": {"threshold": 100, "currency": "BRL", "estimate": "python3 est.py",
+                         "actual": "python3 act.py", "timeoutSeconds": 60},
+            "testIndex": "tests/specs/{id}/tests.txt"}}}))
+        for key in ("specs.release.testCost", "specs.release.testIndex"):
+            self.assertEqual("project", REGISTRY[key]["scope"])
+        self.assertEqual("object", REGISTRY["specs.release.testCost"]["type"])
+        self.assertEqual(["specs.release.testCst"],
+                         unknown_leaves({"specs": {"release": {"testCst": {}}}}))
+
+    def test_the_release_window_commands_are_read_and_a_bad_shape_refuses(self):
+        """Spec 2698: `specs.release.window` is a project key; both commands are optional."""
+        self.assertEqual([], unknown_leaves({"specs": {"release": {
+            "window": {"open": "make shadow", "close": "make unshadow"}}}}))
+        self.assertEqual(("object", "project"), (REGISTRY["specs.release.window"]["type"],
+                                                 REGISTRY["specs.release.window"]["scope"]))
+        self.assertEqual((None, {}), resolve_window(None))
+        self.assertEqual(({"open": "make shadow", "close": None, "ignore": []}, {}),
+                         resolve_window({"open": " make shadow "}))
+        for raw in ("make shadow", {"opens": "x"}, {"open": ""}, {"close": ["x"]}):
+            value, error = resolve_window(raw)
+            self.assertIsNone(value)
+            self.assertEqual(("sp-selective-config-invalid", 2), (error["code"], error["exit"]))
+
+    def test_the_release_window_ignore_is_a_list_of_globs(self):
+        """Spec 2739: `ignore` sits beside the commands and is judged apart from them."""
+        self.assertEqual([], unknown_leaves({"specs": {"release": {
+            "window": {"ignore": ["docs/**"]}}}}))
+        self.assertEqual(({"open": None, "close": None, "ignore": ["docs/**", "a.yml"]}, {}),
+                         resolve_window({"ignore": [" docs/** ", "a.yml"]}))
+        for ignore in ("docs/**", {"a": 1}, None, [1], [""], ["ok", ["x"]]):
+            value, error = resolve_window({"ignore": ignore})
+            self.assertIsNone(value)
+            self.assertEqual("sp-selective-config-invalid", error["code"])
+            self.assertIn("specs.release.window.ignore", error["message"])
+
+    def test_the_release_stage_keys_are_read_and_a_bad_shape_refuses(self):
+        """Spec 2701: what turns the stages of a release on; `publish: false` stays distinct from
+        undeclared."""
+        declared = {"executorRoot": "tests/releases/{id}/", "run": "make release-tests",
+                    "publish": False, "workItemType": "Release"}
+        self.assertEqual([], unknown_leaves({"specs": {"release": declared}}))
+        for key in declared:
+            self.assertEqual(("project", None), (REGISTRY[f"specs.release.{key}"]["scope"],
+                                                 REGISTRY[f"specs.release.{key}"]["default"]))
+
+        def load(block):
+            with mock.patch("quenching.specs.selective.repository_document",
+                            return_value=({"specs": {"release": block}}, {}, None)):
+                return load_release_stages(".")
+
+        nothing = {"testCost": None, "testIndex": None}
+        self.assertEqual(({**nothing, **declared}, {}), load(declared))
+        self.assertEqual(({**nothing, **dict.fromkeys(declared)}, {}), load({}))
+        for bad in ({"executorRoot": "tests/releases/"}, {"executorRoot": "/abs/{id}"},
+                    {"executorRoot": "a/../../{id}"}, {"executorRoot": "C:\\x\\{id}"},
+                    {"run": " "}, {"run": ["make"]}, {"publish": "false"}, {"workItemType": 3},
+                    {"testCost": {"threshold": -1}}):
+            value, error = load(bad)
+            self.assertIsNone(value, bad)
+            self.assertEqual(("sp-selective-config-invalid", 2), (error["code"], error["exit"]))
+
+    def test_the_release_calendar_is_read(self):
+        """Spec 2700: `maxAgeDays` and `cadence` are project keys the registry knows."""
+        self.assertEqual([], unknown_leaves({"specs": {"release": {
+            "maxAgeDays": 45, "cadence": {"days": 14, "anchor": "2026-12-01"}}}}))
+        for key, kind in (("specs.release.maxAgeDays", "integer"),
+                          ("specs.release.cadence", "object")):
+            self.assertEqual(("project", kind, None),
+                             (REGISTRY[key]["scope"], REGISTRY[key]["type"],
+                              REGISTRY[key]["default"]))
 
 
 class SchemaVerb(unittest.TestCase):

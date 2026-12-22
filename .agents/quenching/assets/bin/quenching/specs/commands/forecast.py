@@ -16,7 +16,9 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
+from quenching.specs.milestone_scope import ScopeIndex
 from quenching.specs.parse.tasks import malformed_field, malformed_lines
+from quenching.specs.selective import load_release_calendar
 
 
 def _scope_args(args) -> dict:
@@ -42,7 +44,9 @@ def _read(args, root: str, out: Emitter):
     archived = [i for i in store["archived"]
                 if fc.in_scope(i, cfg, scope.get("team"), scope.get("area"))]
     rows, counts = fc.departures(archived, store["events"], cfg, policy["cycleStart"])
+    infos = {str(i["id"]): i for i in store["open"] + store["archived"]}
     return {"cfg": cfg, "scope": scope, "store": store, "policy": policy, "day": day,
+            "reach": ScopeIndex(infos, cfg) if cfg.get("milestones") else None,
             "rows": rows, "hist": fc.history(rows, day, policy, counts),
             "archived": archived,
             "open": [i for i in store["open"]
@@ -99,12 +103,26 @@ def _production_lines(prod: dict) -> list[str]:
                  + (f"; {prod['unreleased']} older without a stamp" if prod["unreleased"] else ""))
     lines += [f"    {str(r['id']):<8} {r['waitDays']:>4}d  {r['title'][:48]}"
               for r in waiting["specs"]]
+    if "overAge" in prod:
+        over = prod["overAge"]
+        lines.append(f"  over age on integration: {over['count']} past {over['maxAgeDays']}d "
+                     f"without `released`")
+        lines += [f"    {str(r['id']):<8} {r['waitDays']:>4}d  {r['title'][:48]} — "
+                  + (f"{r['decision']} ({r['decided'] or 'undated'})" if r["decision"]
+                     else "undecided: include, revert or defer") for r in over["specs"]]
+    if "nextRelease" in prod:
+        lines.append(f"  next release: {prod['nextRelease']}"
+                     + (" — due: no `released` since the last date of the cadence"
+                        if prod["releaseDue"] else ""))
     return lines
 
 
 def cmd_flow(args, root: str, out: Emitter) -> int:
     """Throughput of the window, the SLE (cycle-time percentiles from the configured start
     signal to the archive) and every open spec in progress aged against it."""
+    calendar, err = load_release_calendar(root)
+    if calendar is None:
+        return out.emit_err(args.json, err)
     ctx, code = _read(args, root, out)
     if ctx is None:
         return code
@@ -117,7 +135,8 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
                                          for p in fc.PERCENTILES}
     sle = fc.sle(hist, policy)
     aged = fc.aging(ctx["open"], ctx["store"]["events"], sle, policy, ctx["day"])
-    prod = fc.production(ctx["archived"], ctx["store"]["events"], policy, ctx["day"])
+    prod = {**fc.production(ctx["archived"], ctx["store"]["events"], policy, ctx["day"]),
+            **fc.integration_alert(calendar, ctx["archived"], ctx["store"], policy, ctx["day"])}
     obj = {**_head(ctx), "throughput": throughput, "sle": sle, "production": prod,
            "aging": {"count": len(aged),
                      "overSle": sum(1 for r in aged if r["flag"] == "over-sle"),
@@ -186,7 +205,7 @@ def _queue(ctx: dict) -> list[dict]:
     policy = ctx["cfg"]["classesOfService"]
     ranked = []
     for info in ctx["open"]:
-        service = spec_service(info, ctx["cfg"], ctx["day"])
+        service = spec_service(info, ctx["cfg"], ctx["day"], ctx["reach"])
         key = rank_key(service, policy, (info.get("frontmatter") or {}).get("priority"),
                        info.get("date"), info["id"])
         ranked.append((key, info, service))
@@ -237,8 +256,9 @@ def _target(args, ctx: dict, out: Emitter):
             return None, _refuse(args, out, "sp-unknown-milestone",
                                  f"`{args.milestone}` is no milestone of `specs.milestones`",
                                  given=args.milestone)
-        from quenching.specs.iterations import spec_plan
-        specs = [i["id"] for i in ctx["open"] if spec_plan(i, cfg, day)["milestone"] == ms["id"]]
+        reach = ctx["reach"]
+        left = {k for k in reach.stories(ms["id"]) if not reach.done(k)}
+        specs = [i["id"] for i in ctx["open"] if str(i["id"]) in left]
         return {"kind": "milestone", "id": ms["id"], "items": len(specs), "specs": specs,
                 "due": due or ms.get("due"),
                 "dueVia": "given" if due else "milestone" if ms.get("due") else None}, 0
@@ -251,7 +271,7 @@ def _target(args, ctx: dict, out: Emitter):
     via = "given" if due else None
     if not due:
         from quenching.specs.service import effective_due
-        found = effective_due(epic, cfg, day)
+        found = effective_due(epic, cfg, day, ctx["reach"])
         due, via = found["due"], found["dueVia"]
     # A malformed line may name a member nobody can read: it is one more item to do.
     unread = malformed_field(epic)

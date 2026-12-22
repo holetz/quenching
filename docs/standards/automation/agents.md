@@ -73,7 +73,7 @@ the skills in `.agents/skills` and the MCP registration only.
 
 The Copilot projection maps the grant the Claude one already carries, never the raw source:
 `Read` → `read`, `Grep`/`Glob` → `search`, `Edit`/`Write` → `edit`, `WebFetch`/`WebSearch` → `web`,
-`TodoWrite` → `todo`, `Agent`/`Task` → `agent`, every `Bash` grant → `execute`, and
+`TodoWrite` → `todo`, `Agent`/`Task` → `agent`, a `Bash` grant → `execute` (below), and
 `mcp__quenching__<tool>` → `quenching/<tool>` (`quenching/*` for the whole server). `<tool>` is a
 published `<pillar>_<class>` name ([mcp-server.md](../architecture/mcp-server.md) §Closed catalog):
 a `Bash(cq <verbs>:*)` grant becomes the group tool of each verb under it, so it also reaches the
@@ -83,6 +83,32 @@ Copilot alias and is dropped; a head with no mapping refuses the deploy (`ct-dep
 capability never disappears in silence. The mount filters the names the same way: a pillar the
 server does not publish declares no tool, and a narrowed deploy keeps the shell grant of a verb
 whose tool the mount hides (`mcp/coverage.py`).
+
+**The text follows the mount the same way.** A body is written for the whole server and cites
+`<pillar>_<class>(verb="<v>", k=v, …)`; with a named `shared.mcp.mount`, the deploy renders each
+citation of a pillar the mount hides as the `cq <pillar> <verb> …` line of the target's launcher
+(`deploy/citations.py`, the arguments mapped from the verb's own `build_parser()`, never a table),
+over the installed `.agents/quenching/`, `.agents/skills/`, `.claude/` and `.opencode/` text, so the
+model is never sent to a tool the session lacks. A citation on a line a `cli: <reason>` marker
+covers is left as written, so the worked mapping of `align/tool-resolution.md` §The fallback keeps
+both sides. Mount `all` or none rewrites nothing, and the source
+in `quenching/` stays written for the whole server. A citation the deploy cannot render (an argument
+with no flag, `verb="help"`, a call that never closes) is the lint finding `sk-mcp-hidden-citation`;
+under a named mount `sk-cq-cli-citation` does not fire for the pillars it hides in the installed
+text, while the lint of the source ignores the checkout's mount. A target that
+moves from a named mount back to `all` gets the tool form again by redeploying from the source, not
+from its already rendered payload.
+
+**`execute` is all or nothing on Copilot**: the client has no shell with a scope, so a
+`Bash(<prefix>:*)` grant is either covered by the MCP tools or becomes the whole shell. The Copilot
+projection narrows the grant whenever the deploy registers the server and `shared.mcp.cliFallback`
+is off, in any mount, independent of the narrowing the other projections apply. A prefix grant the
+published tools cover becomes `quenching/<tool>` and the agent gets no `execute`; only the residue
+(a verb with no tool, or a pillar the mount hides) and a repository with no registered server or
+with `cliFallback: true` keep `execute`. That shell is wider than the Claude grant, so the body
+carries the prefixes as one line of prose and the deploy warns `copilot-unscoped-shell` per agent,
+naming the prefixes. It never refuses: the reviewer would lose its gate. An agent only loses
+`execute` through this rule, never gains it.
 
 The model band projects too. The source's `model`/`effort` are a band, not a client id: `opus` and
 `sonnet` map to an ordered list of the client's models, strongest first, written as `model` with

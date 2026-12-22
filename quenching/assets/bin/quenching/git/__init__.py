@@ -18,13 +18,17 @@ from quenching.common.config import GitFlowRefusal
 from quenching.common.output import REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option
 from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
+from quenching.git.backmerge import cmd_back_merge
 from quenching.git.base import cmd_base
 from quenching.git.commit import cmd_commit
 from quenching.git.conventions import cmd_conventions
 from quenching.git.history import cmd_history
 from quenching.git.hooks import cmd_hooks
+from quenching.git.hotfix import cmd_hotfix_checks
 from quenching.git.identity import cmd_identity
+from quenching.git.inventory import cmd_inventory
 from quenching.git.preflight import cmd_preflight
+from quenching.git.promotion import cmd_promotion_branch
 from quenching.git.prune import cmd_prune
 from quenching.git.pull import cmd_pr
 from quenching.git.push import cmd_push
@@ -33,6 +37,7 @@ from quenching.git.release import add_parser as add_release_parser, cmd_release
 from quenching.git.slugs import cmd_specs
 from quenching.git.stale import cmd_stale
 from quenching.git.state import cmd_state
+from quenching.git.window import cmd_window
 from quenching.git.workarea import cmd_workarea
 from quenching.git.worktree import cmd_worktree
 
@@ -42,11 +47,13 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "push": cmd_push, "prune": cmd_prune, "pr": cmd_pr,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
             "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
-            "release": cmd_release}
+            "release": cmd_release, "inventory": cmd_inventory,
+            "promotion-branch": cmd_promotion_branch, "window": cmd_window,
+            "hotfix-checks": cmd_hotfix_checks, "back-merge": cmd_back_merge}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
-              "identity")
+              "identity", "inventory", "hotfix-checks")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -57,6 +64,41 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("base", help="the base branch a spec merges into, and whether it is "
                                       "the host's own default")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("inventory", help="the specs the integration branch carries and the "
+                                           "primary does not yet: entry date and age, commits, "
+                                           "paths, probable dependencies, unowned commits")
+    sp.add_argument("--remote", default="origin", metavar="REMOTE",
+                    help="default: origin")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("promotion-branch", help="cut a branch from <remote>/<release> and "
+                                                  "cherry-pick -x the chosen specs' pending "
+                                                  "commits in entry order (selective promotion); "
+                                                  "never fetches or pushes")
+    sp.add_argument("--specs", action="append", required=True, metavar="IDS",
+                    help="inventory spec ids")
+    sp.add_argument("--name", required=True, metavar="BRANCH", help="branch to cut")
+    sp.add_argument("--remote", default="origin", metavar="REMOTE",
+                    help="default: origin")
+    sp.add_argument("--resume", action="store_true",
+                    help="continue the branch")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("back-merge", help="bring the primary back into the integration branch by "
+                                            "PR: nothing to do when it already holds it; a "
+                                            "conflict leaves the PR open with the files and the "
+                                            "recipe")
+    sp.add_argument("--remote", default="origin", metavar="REMOTE", help="default: origin")
+    sp.add_argument("--wait", type=int, default=0, metavar="SECONDS",
+                    help="wait for the checks (max 540)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("hotfix-checks", help="the `shared.git.hotfix.preflight` commands whose "
+                                               "globs match this checkout's diff against the "
+                                               "primary, listed and never run")
+    sp.add_argument("--base", metavar="REF", help="default: origin/<releaseBranch>")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("specs", help="read, add or remove native spec IDs in a branch's own "
@@ -73,7 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="remote whose fetched branches are reported (default: origin)")
     sp.add_argument("--full", action="store_true",
                     help="also print the assessed worktrees, held slots, manifest and groups "
-                         "(the default JSON carries the result and their counts)")
+                         "(the default JSON: the result and their counts)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("conventions", help="read-if-present: whether the target declares "
@@ -140,7 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire: why the open dependency is taken")
     sp.add_argument("--wait", action="store_true",
                     help="acquire: at the limit, retry every shared.worktreeSlots.pollSeconds "
-                         "until a slot frees or the wait times out (then needs-human)")
+                         "until a slot frees or it times out (then needs-human)")
     sp.add_argument("--timeout-minutes", type=int, dest="timeout_minutes", metavar="N",
                     help="acquire --wait: give up after N minutes (default "
                          "shared.worktreeSlots.waitMinutes, 30)")
@@ -148,11 +190,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire: the lock's session (default $OPENCODE_SESSION_ID or "
                          "$CLAUDE_CODE_SESSION_ID; MCP: pass it)")
     sp.add_argument("--no-setup", action="store_true",
-                    help="acquire/adopt/add: do not run the declared `worktreeSetup` in the "
-                         "worktree (it runs by default, once, after the link)")
+                    help="acquire/adopt/add: skip the declared `worktreeSetup` (default: it runs "
+                         "once, after the link)")
     sp.add_argument("--discard-ignored", action="store_true",
-                    help="retire: remove the worktree even though it holds ignored files "
-                         "that are not symlinks")
+                    help="retire: remove the worktree despite ignored files that are not "
+                         "symlinks")
     sp.add_argument("--write", action="store_true",
                     help="workspace: write the `.code-workspace` file (default: print it)")
     sp.add_argument("--all", action="store_true",
@@ -166,6 +208,9 @@ def build_parser() -> argparse.ArgumentParser:
                                         "never stages, amends or skips hooks")
     sp.add_argument("--subject", required=True, metavar="SUBJECT",
                     help="the commit subject, resolved by the caller")
+    sp.add_argument("--body-file", metavar="PATH",
+                    help="a file holding the commit body, put after a blank line "
+                         "(provenance, co-authors); the subject check stays")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("state", help="the checkout's branch, porcelain status, staged paths, stash "
@@ -249,7 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp = pr.add_parser("checks", help="read-only: a PR's checks as green|red|skipped|pending|none"
                                       "|error, their names and, for none, why")
     pp.add_argument("--url", metavar="URL",
-                    help="the PR's URL, a GitHub pull URL or the Azure web URL `pr create` prints")
+                    help="a GitHub pull URL or the Azure web URL `pr create` prints")
     pp.add_argument("--number", type=int, metavar="N",
                     help="the PR's id on the configured provider, instead of the URL")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
@@ -265,20 +310,43 @@ def build_parser() -> argparse.ArgumentParser:
                                        "`shared.ci.enforce` relaxes it (then the local gate proves)")
     pp.add_argument("--url", required=True, metavar="URL", help="the PR's URL")
     pp.add_argument("--wait", type=int, default=0, metavar="SECONDS",
-                    help="re-read pending checks every 20s for up to this long (max 540); "
+                    help="re-read pending checks every 20s up to this long (max 540); "
                          "progress goes to stderr — keep it under the caller's Bash timeout")
     pp.add_argument("--spec", metavar="ID",
                     help="stamp this spec's `merge` record once the PR is merged")
     pp.add_argument("--allow-no-checks", action="store_true",
                     help="deprecated, no effect: declare `shared.ci.enforce` in the project "
-                         "layer instead (required | when-present | off)")
+                         "layer (required | when-present | off)")
     pp.add_argument("--gate-exit", type=int, metavar="N",
-                    help="deprecated, no effect: with `shared.ci.enforce` other than `required` "
-                         "the merge reads the record scripts/verify_repo.sh wrote for the PR's "
-                         "head (.quenching/gate/record.json), never a declared exit")
+                    help="deprecated, no effect: a relaxed `shared.ci.enforce` reads the gate "
+                         "record of the PR's head "
+                         "(.quenching/gate/record.json), never a declared exit")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
 
     add_release_parser(sub)
+
+    sp = sub.add_parser("window", help="the release window: while a release is under test, a merge "
+                                        "into the integration branch that touches it waits")
+    window = sp.add_subparsers(dest="action", required=True)
+    wp = window.add_parser("open", help="open the window for a release's specs; one at a time")
+    wp.add_argument("--spec", required=True, metavar="ID", help="the release spec")
+    wp.add_argument("--specs", action="append", required=True, metavar="IDS",
+                    help="inventory spec ids")
+    wp.add_argument("--json", action="store_true", help="machine-readable output")
+    wp = window.add_parser("close", help="close the release's own window, or abandon any")
+    wp.add_argument("--spec", metavar="ID", help="the release that opened it")
+    wp.add_argument("--abandon", action="store_true", help="close any window; needs reason")
+    wp.add_argument("--reason", metavar="TEXT", help="why it is abandoned")
+    wp.add_argument("--json", action="store_true", help="machine-readable output")
+    wp = window.add_parser("show", help="the open window and the commands the target declares")
+    wp.add_argument("--json", action="store_true", help="machine-readable output")
+    wp = window.add_parser("check", help="would the open window hold this PR? for a CI step or a "
+                                         "branch policy: exit 0 free, 1 held or not judgeable")
+    wp.add_argument("--base", required=True, metavar="BRANCH", help="the PR's target")
+    wp.add_argument("--head", required=True, metavar="REF", help="the PR's commit")
+    wp.add_argument("--source", default="", metavar="BRANCH", help="the PR's branch")
+    wp.add_argument("--fork", action="store_true", help="the PR is a fork's")
+    wp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("refresh", help="fast-forward the local base branch to <remote>/<base> — "
                                          "never discards a commit or an uncommitted change, "
@@ -340,8 +408,21 @@ def main(argv: list[str]) -> int:
         if not os.path.isdir(root):
             print(f"cq git: --root {root!r} is not a directory", file=sys.stderr)
             return REFUSAL
+        try:
+            held_cwd = os.getcwd()
+        except OSError:
+            held_cwd = None
         os.chdir(root)
+    else:
+        held_cwd = None
     try:
         return DISPATCH[args.cmd](args)
     except GitFlowRefusal as exc:
         return emit_err(getattr(args, "json", False), exc.err)
+    finally:
+        # An in-process caller keeps its cwd: `--root` moves it only for this call.
+        if held_cwd is not None:
+            try:
+                os.chdir(held_cwd)
+            except OSError:
+                pass

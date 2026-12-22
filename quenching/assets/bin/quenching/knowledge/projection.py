@@ -28,6 +28,8 @@ GLOSSARY_REL = "glossary.md"
 # `assets/` is pruned from the OKF walk, and `.txt` keeps the generator from rendering the
 # 14k-word term list as a page of its own.
 DEFAULT_SNIPPET = "assets/glossary-abbreviations.txt"
+# The snippet the payload's skeleton ships: a target holding it never generated its own.
+SKELETON_SNIPPET = Path(__file__).resolve().parents[3] / "knowledge" / DEFAULT_SNIPPET
 BULLET_SPLIT = re.compile(r"^(?P<label>\[[^\]]*\]\([^)]*\)|\*\*.+?\*\*|.+?) — (?P<definition>.*)$")
 LINK_LABEL = re.compile(r"^\[(?P<label>.*)\]\((?P<link>[^)]+)\)$")
 # An abbr definition is plain text: a link inside one would be rendered as literal syntax
@@ -113,7 +115,8 @@ def parse_glossary(markdown: str) -> list[GlossaryEntry]:
 
 
 def source_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Digest of the source with CRLF read as LF, so a checkout's line ending is not a change."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _abbr_definition(definition: str) -> str:
@@ -183,16 +186,25 @@ def projection_findings(bundle: Path,
     """
     source, snippet = projection_paths(bundle, snippet_rel)
     payload: dict = {"source": str(source), "snippet": str(snippet), "findings": []}
-    if not source.is_file() or not source.read_text(encoding="utf-8").strip():
+    texts: dict[Path, str] = {}
+    for path in (source, snippet):
+        if not path.is_file():
+            continue
+        try:
+            texts[path] = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return payload, [{"severity": "error", "code": "unreadable",
+                              "message": "cannot read file", "path": str(path)}]
+    if not texts.get(source, "").strip():
         return payload, []
-    entries = parse_glossary(source.read_text(encoding="utf-8"))
+    entries = parse_glossary(texts[source])
     expected = render_abbreviations(source, entries)
     findings: list[dict] = []
     if not snippet.is_file():
         findings.append({"severity": "error", "code": "glossary-snippet-missing",
                          "message": "generated abbreviation snippet is absent",
                          "path": str(snippet)})
-    elif snippet.read_text(encoding="utf-8") != expected:
+    elif texts[snippet] != expected:
         findings.append({"severity": "error", "code": "glossary-snippet-stale",
                          "message": "abbreviation snippet differs from the canonical glossary",
                          "path": str(snippet)})

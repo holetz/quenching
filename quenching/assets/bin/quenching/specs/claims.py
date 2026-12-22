@@ -31,6 +31,8 @@ SKEW = datetime.timedelta(minutes=2)
 # How long a snapshot is reused: one command reads several times in milliseconds, while a
 # long-lived process (the MCP server) must not freeze the leases and their `at` for its lifetime.
 SNAPSHOT_TTL = 5.0
+# What a listing that only marks reservations accepts: the portal polls `list --full` every 30 s.
+LIST_TTL = 120.0
 # The lease travels to the remote: its commit never carries the user's identity. The allowlist
 # exempts this one address on the claims namespace (`common/identity.py`).
 IDENTITY = {"GIT_AUTHOR_NAME": "quenching", "GIT_AUTHOR_EMAIL": LEASE_EMAIL,
@@ -227,10 +229,37 @@ _SNAPSHOTS: dict[tuple[str, str], dict] = {}
 _TAKEN: dict[tuple[str, str], float] = {}  # monotonic instant each snapshot was stored
 
 
+# Roots whose snapshot a background thread renews (`keep`), with the write generation seen then.
+_KEPT: dict[tuple[str, str], int] = {}
+_GENERATION = 0  # claim writes of this process
+
+
+def keep(root: str, remote: str = "origin") -> None:
+    """From now on a read of `root` never fetches: it answers the snapshot held, however old,
+    or the refs mirrored by the last fetch; `refresh` renews it. A claim write of this process
+    still invalidates at once, and the read that follows fetches."""
+    _KEPT[(os.path.abspath(root), remote)] = _GENERATION
+
+
+def release(root: str, remote: str = "origin") -> None:
+    _KEPT.pop((os.path.abspath(root), remote), None)
+
+
+def refresh(root: str, remote: str = "origin") -> None:
+    """Take a new snapshot and only then swap the old one; a failed fetch keeps what is held."""
+    key, generation = (os.path.abspath(root), remote), _GENERATION
+    snap = _read(root, remote, fetch=True)
+    if snap["available"] and generation == _GENERATION:
+        _SNAPSHOTS[key], _TAKEN[key] = snap, time.monotonic()
+
+
 def invalidate() -> None:
     """Drop every cached snapshot. `Store.swap` calls it on each claim write of this process
     (acquire, renew, release, take): every root of a repository reads the same remote, so one write
-    makes any key stale. Writes of other processes stay bounded by `SNAPSHOT_TTL`."""
+    makes any key stale. Writes of other processes stay bounded by the reader's `max_age`:
+    `SNAPSHOT_TTL`, or `LIST_TTL` for `list --full`."""
+    global _GENERATION
+    _GENERATION += 1
     _SNAPSHOTS.clear()
     _TAKEN.clear()
 
@@ -241,8 +270,9 @@ def existing_machine(root: str) -> str:
     return out.strip() if code == 0 else ""
 
 
-def snapshot(root: str, remote: str = "origin") -> dict:
-    """Every lease, read once per `SNAPSHOT_TTL`: `{available, scope, me, at, leases}`.
+def snapshot(root: str, remote: str = "origin", max_age: float = SNAPSHOT_TTL) -> dict:
+    """Every lease, read once per `max_age` seconds: `{available, scope, me, at, leases}`. Past
+    `SNAPSHOT_TTL` a cached read carries the present `at`, so its leases still expire on time.
 
     One fetch (`--prune`) mirrors `refs/quenching/claims/*` into `refs/quenching/remote-claims/*`
     and the rest is local. A repository that git cannot read answers `available: False` with no
@@ -253,8 +283,23 @@ def snapshot(root: str, remote: str = "origin") -> dict:
     (`cq git stale`) asks this list instead."""
     key = (os.path.abspath(root), remote)
     taken = _TAKEN.get(key)
-    if key in _SNAPSHOTS and taken is not None and time.monotonic() - taken < SNAPSHOT_TTL:
-        return _SNAPSHOTS[key]
+    held = _SNAPSHOTS.get(key)
+    if key in _KEPT and held is not None:
+        return {**held, "at": now()}
+    if key in _SNAPSHOTS and taken is not None:
+        age = time.monotonic() - taken
+        if age < SNAPSHOT_TTL:
+            return _SNAPSHOTS[key]
+        if age < max_age:
+            return {**_SNAPSHOTS[key], "at": now()}
+    snap = _read(root, remote, fetch=_KEPT.get(key) != _GENERATION)
+    _SNAPSHOTS[key] = snap
+    _TAKEN[key] = time.monotonic()
+    return snap
+
+
+def _read(root: str, remote: str, fetch: bool) -> dict:
+    """One snapshot of the claim refs; `fetch=False` reads the refs as the last fetch left them."""
     me = existing_machine(root)
     snap = {"available": False, "scope": None, "me": me, "at": now(), "leases": {},
             "unreadable": []}
@@ -263,8 +308,9 @@ def snapshot(root: str, remote: str = "origin") -> dict:
         if store.scope == "local":
             found = store.read_all()
         else:
-            store._git("fetch", "--quiet", "--no-tags", "--prune", "--", remote,
-                       f"+{CLAIMS}*:{REMOTE_CLAIMS}*")
+            if fetch:
+                store._git("fetch", "--quiet", "--no-tags", "--prune", "--", remote,
+                           f"+{CLAIMS}*:{REMOTE_CLAIMS}*")
             out = store._git("for-each-ref", "--format=%(objectname) %(refname)", REMOTE_CLAIMS)
             found = {}
             for line in out.splitlines():
@@ -276,8 +322,6 @@ def snapshot(root: str, remote: str = "origin") -> dict:
                     unreadable=sorted(i for i, (_, lease) in found.items() if not lease))
     except ClaimError:
         pass
-    _SNAPSHOTS[key] = snap
-    _TAKEN[key] = time.monotonic()
     return snap
 
 

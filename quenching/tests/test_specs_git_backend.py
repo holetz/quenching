@@ -426,30 +426,31 @@ class Reading(GitStoreFixture):
                 self.assertEqual([1, 2], sorted(r["id"] for r in backend.list_specs()))
 
     def test_the_portal_etag_moves_after_an_external_commit_to_the_store_ref(self):
-        from quenching.specs import portal as portal_mod
+        from quenching.portal import server as srv
+        from quenching.portal.panels import tarefas
+        from quenching.specs import store_loan
         a_path = self.clone("a")
         writer = self.clone("w")
         GitBackend(writer).create_spec("plans", canonical._case_doc())
         _sh(a_path, "fetch", "--quiet", "origin", "+quenching:refs/remotes/origin/quenching")
         headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t"}
+        board = "/api/panels/tarefas/board"
         with mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}), \
-                mock.patch.object(git_mod, "TIP_MEMO_S", 0), \
-                mock.patch.object(portal_mod, "TTL_SECONDS", 0):
+                mock.patch.object(git_mod, "TIP_MEMO_S", 0):
             backends_mod._BACKEND_CACHE[a_path] = GitBackend(a_path)
-            portal = portal_mod.Portal(a_path, "t", True, "127.0.0.1", 4321)
-            status, hdrs, body = portal.handle("GET", "/api/specs", headers)
+            portal = srv.Portal(a_path, "t", read_only=True, port=4321,
+                                panels=[tarefas.Tarefas(loan=store_loan)])
+            status, hdrs, body = portal.handle("GET", board, headers)
             self.assertEqual(200, status, body)
             etag = hdrs["ETag"]
-            self.assertEqual(304, portal.handle("GET", "/api/specs",
-                                                {**headers, "If-None-Match": etag})[0])
+            self.assertEqual(304, portal.handle("GET", board, {**headers, "If-None-Match": etag})[0])
             outside = GitBackend(writer)
             info, _ = outside.read_spec(1)
             outside.write_spec(info, info["text"].replace(
                 "title: Alpha", "title: Renamed outside the portal", 1))
             outside.push()
             _sh(a_path, "fetch", "--quiet", "origin", "+quenching:refs/remotes/origin/quenching")
-            status, hdrs, _ = portal.handle("GET", "/api/specs",
-                                            {**headers, "If-None-Match": etag})
+            status, hdrs, _ = portal.handle("GET", board, {**headers, "If-None-Match": etag})
             self.assertEqual(200, status)
             self.assertNotEqual(etag, hdrs["ETag"])
 
@@ -1064,6 +1065,26 @@ class Configuration(GitStoreFixture):
         self.assertEqual({"branch": "from the branch"}, cfg["tagCatalog"])
         self.assertEqual("local", cfg["subjects"]["s"]["description"])
         self.assertEqual("pt-BR", cfg["artifactLanguage"])
+
+    def test_a_config_edit_stays_pending_until_the_push_and_merges_a_remote_one(self):
+        a, b = self.clone("a"), self.clone("b")
+        for path in (a, b):
+            self._declare(path, {})
+        GitBackend(a).write_config({"milestones": [{"id": "r1", "due": "2027-01-01"}]})
+        backend = GitBackend(a)
+        backend.update_config(lambda s: {**s, "milestones": [*s["milestones"], {"id": "mine"}]})
+        def ids(path):
+            return [m["id"] for m in config_mod.load_config(path)["milestones"]]
+
+        self.assertEqual(["r1", "mine"], ids(a))
+        self.assertIsNotNone(backend.pending_state())
+        GitBackend(b).write_config({"milestones": [{"id": "r1", "due": "2027-02-02"}]})
+        backend = GitBackend(a)
+        backend.push()
+        self.assertIsNone(backend.pending_state())
+        self.assertEqual([("r1", "2027-02-02"), ("mine", None)],
+                         [(m["id"], m.get("due"))
+                          for m in GitBackend(a).read_config()["milestones"]])
 
 
 if __name__ == "__main__":

@@ -44,6 +44,7 @@ from quenching.knowledge.config import ConfigError, _load_config, _project_dir
 from quenching.knowledge.render import _render_activity, _render_text, _split
 from quenching.knowledge.projection import (
     DEFAULT_SNIPPET,
+    SKELETON_SNIPPET,
     projection_findings,
     write_projection,
 )
@@ -70,6 +71,18 @@ def _activity_rows(bundle_root: str, ignore_globs: tuple[str, ...]) -> list[tupl
         if activity is not None:
             rows.append((os.path.relpath(path, bundle_root).replace(os.sep, "/"), activity))
     return rows
+
+
+def _top_rows(rows: list[tuple[str, dict]], top: int) -> list[tuple[str, dict]]:
+    """Keep the `top` widest intervals across the bundle: `0d` and unmeasured entries never rank."""
+    ranked = [(entry["days"], i, j) for i, (_, act) in enumerate(rows) if act.get("scopeMeasured")
+              for j, entry in enumerate(act["entries"]) if entry.get("days")]
+    ranked.sort(key=lambda r: (-r[0], r[1], r[2]))
+    keep: dict[int, set[int]] = {}
+    for _, i, j in ranked[:top]:
+        keep.setdefault(i, set()).add(j)
+    return [(rel, dict(act, entries=[e for j, e in enumerate(act["entries"]) if j in keep[i]]))
+            for i, (rel, act) in enumerate(rows) if i in keep]
 
 
 HOMES = ("standards", "vision", "decisions", "tutorials", "how-to", "documentation", "project",
@@ -165,6 +178,8 @@ def _declare_validate(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("bundle", nargs="?", default="docs")
     parser.add_argument("--root", default=".", help="repository root (default: current directory)")
     parser.add_argument("--activity", action="store_true", help="report activity instead of findings")
+    parser.add_argument("--top", type=int, default=None, metavar="N",
+                        help="with --activity: only the N widest intervals, `0d` never ranked")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
 
 
@@ -192,6 +207,12 @@ _VERB_DECLARERS = {"validate": _declare_validate, "doctor": _declare_surface,
                    "status": _declare_surface, "project": _declare_project,
                    "listing": _declare_listing}
 
+_VERB_HELP = {"validate": "validate the OKF bundle and report findings",
+              "doctor": "check the documentation surface against its config",
+              "status": "summarize the documentation surface",
+              "project": "write the deterministic projection of the bundle",
+              "listing": "check or rewrite the generated listing rows of standards/index.md"}
+
 
 def build_parser() -> argparse.ArgumentParser:
     """The pillar's verbs with their real options, for a caller that checks a call against them.
@@ -206,7 +227,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"cq knowledge {VERSION}")
     sub = parser.add_subparsers(dest="verb")
     for name, declare in _VERB_DECLARERS.items():
-        declare(sub.add_parser(name))
+        declare(sub.add_parser(name, help=_VERB_HELP[name]))
     return parser
 
 
@@ -247,6 +268,27 @@ def _run_status(argv: list[str]) -> int:
     return 0 if payload["ok"] else FINDINGS
 
 
+def _snippet_stale(target: str, bundle: str) -> list[tuple[str, str, str, str]]:
+    """The `project --check` findings `validate` shares: a snippet left behind by its glossary,
+    and an unreadable snippet. An unreadable glossary is already `validate_tree`'s finding.
+
+    A missing snippet stays `project --check`'s alone, and so does the shipped skeleton's: a
+    bundle that never generated one does not start failing here. A snippet with nothing to
+    abbreviate on either side is not reported either."""
+    payload, findings = projection_findings(Path(target))
+    if any(item["code"] == "unreadable" and item["path"] == payload["snippet"] for item in findings):
+        return [("ERROR", DEFAULT_SNIPPET, "unreadable", "cannot read file")]
+    stale = [item for item in findings if item["code"] == "glossary-snippet-stale"]
+    if not stale:
+        return []
+    snippet = Path(stale[0]["path"]).read_text(encoding="utf-8")
+    if snippet == SKELETON_SNIPPET.read_text(encoding="utf-8") or (
+            not payload["terms"] and "\n*[" not in snippet):
+        return []
+    return [("ERROR", DEFAULT_SNIPPET, stale[0]["code"],
+             f"{stale[0]['message']}; run `cq knowledge project {bundle} --write`")]
+
+
 def run_cli(argv: list[str]) -> int:
     parser = NoAbbrevParser(
         prog="cq knowledge validate",
@@ -267,7 +309,12 @@ def run_cli(argv: list[str]) -> int:
     # would rebuild the verdict out of adjacency. It also exits 0 whatever it prints — there
     # is no interval that is a failure.
     if args.activity:
+        if args.top is not None and args.top < 1:
+            return refuse({"code": "knowledge-bad-top",
+                           "message": "--top takes a positive number of intervals"}, as_json)
         rows = _activity_rows(target, ignore_globs)
+        if args.top is not None:
+            rows = _top_rows(rows, args.top)
         if as_json:
             print(json.dumps([dict(activity, path=rel) for rel, activity in rows], indent=2))
         else:
@@ -275,6 +322,7 @@ def run_cli(argv: list[str]) -> int:
         return OK
     # no deadline in CLI mode — always a full scan
     findings = validate_tree(target, ignore_globs=ignore_globs)
+    findings += _snippet_stale(target, args.bundle)
     if as_json:
         print(json.dumps([
             {"severity": s, "path": r, "code": c, "message": m} for s, r, c, m in findings

@@ -74,6 +74,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   readable); an absent `by:` reads as `human`.
 - [**Authority**](standards/index.md) — the frontmatter field saying how binding a doc is: `current`
   (proven) or `background` (agreed but unproven).
+- [**Back-merge**](standards/git/branching.md) — the PR primary → integration that follows every merge
+  into the primary, opened, merged and proven by `cq git back-merge`; a conflict leaves it open with
+  the files and the recipe.
 - [**Batching contract**](standards/automation/context-discipline.md) — a named block in a command
   body naming which of its consecutive tool calls are ONE call, so the batching rule is checkable
   against the body instead of re-judged every run.
@@ -179,10 +182,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Entry point**](standards/architecture/ops-front.md) — an operation exposed by the ops router
   and named in its generated registry, whose implementation may live in a domain package rather than
   in the router itself.
-- [**Epic**](standards/workflows/spec-composition.md) — the derived level of a composite whose spec
-  items span two or more waves; each wave is a feature, and the level is never a work-item type.
-- [**Feature**](standards/workflows/spec-composition.md) — the derived level of a composite whose
-  spec items sit in one wave (or in no wave at all); the middle level between story and epic.
+- [**Epic**](standards/workflows/spec-composition.md) — a spec that declares `level: epic`: it
+  gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+- [**Feature**](standards/workflows/spec-composition.md) — a spec with at least one spec item in its
+  `## Tasks`, whatever the number of waves.
 - **Fixpoint** — the state an align reaches when one more pass changes nothing; the loop ends there.
 - [**Fixture library**](standards/architecture/proof-front.md) — the shared home for fixtures needed
   by more than one test module, keeping reusable setup from becoming duplicated module definitions.
@@ -211,6 +214,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - **Harness** — the whole environment around the model, mapped on quenching's fronts in
   [the harness map](documentation/harness-map.md); and the *harness file*, its instructions subsystem: `AGENTS.md`
   (legacy `CLAUDE.md`), pointing into `/docs/`. The term is not renamed.
+- [**Hotfix**](standards/git/branching.md) — a spec built on a `hotfix/<id>-…` branch cut from the
+  primary and merged into it under the full gate, stamped `released` at the merge and brought to the
+  integration branch by the **Back-merge**.
 - [**Impeccable**](standards/architecture/design-front.md) — optional screen-craft consumer that
   reads generated `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json` artifacts.
 - [**Integration branch**](standards/git/branching.md) — the branch `shared.git.integrationBranch`
@@ -218,6 +224,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   merges into at conclude, under the light CI and `shared.ci.integrationEnforce`. A spec is `done`
   when it lands here; nothing is published until `/quenching-git promote` carries it to the
   **Publication branch**. Absent, the repository runs the trunk flow and has no such branch.
+- [**Inventory**](standards/git/branching.md) — what `cq git inventory` reads from git alone under
+  the integration flow: the specs whose commits the integration branch carries and the primary does
+  not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry
+  date and age, commits, paths and probable dependencies, plus the `unowned` commits no spec names.
 - [**Language declaration**](standards/agents/communication.md) — the single line on a repo's
 - [**Layer**](standards/architecture/proof-front.md) — a declared, disjoint slice of a test suite
   whose reach and wall-clock budget describe what kind of verification it provides.
@@ -227,6 +237,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - **Lease** (`standards/workflows/spec-claims.md`) — the ref `refs/quenching/claims/<id>` a claim
   lives in, changed only by compare-and-swap and valid for `shared.autonomy.claimMinutes` after its
   last renewal, so a holder that dies frees the spec when it expires.
+- [**Max age**](standards/workflows/release-flow.md) — the days a `done` spec may stay on the
+  integration branch without `released` (`specs.release.maxAgeDays`) before `cq specs flow`, `context`
+  and `doctor` alert and a human decides: include, revert or defer.
 - [**Measured surface**](standards/architecture/proof-front.md) — the declared set of source roots a
   verification gate actually measures, with an unmeasured shipped root reported as drift rather than
   hidden behind an honest percentage.
@@ -308,6 +321,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   a backend may map a canonical field onto a native construct.
 - [**Promote**](standards/workflows/plan-lifecycle.md) — the gated `git mv` that moves a spec from
   `plans/` to `archive/` without renaming it, stamping `outcome: done | abandoned`.
+- [**Promotion branch**](standards/git/branching.md) — the branch `cq git promotion-branch` cuts from
+  the primary and fills, by `cherry-pick -x` in entry order, with the chosen specs' pending commits,
+  generated files regenerated in the same commit; the head of the PR a **Selective promotion**
+  opens into the primary.
 - [**Proof front**](standards/architecture/proof-front.md) — the target repository's verification
   surface: declared test layers, fixture library, measured source roots, ratchets, and the CI gate
   that runs them.
@@ -329,6 +346,18 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Refinement record**](standards/workflows/plan-artifacts.md) — the `refined: {mode, date}` entry
   a spec's **frontmatter** gains once it has been interrogated, whose absence raises the non-gating
   `sp-unrefined` warning.
+- [**Release cadence**](standards/workflows/release-flow.md) — the dates a target expects a release
+  on, every `days` days from an `anchor` (`specs.release.cadence`); a reminder (`nextRelease`,
+  `releaseDue`), never an automatic release.
+- [**Release spec**](standards/workflows/release-flow.md) — the composite that conducts a release of
+  several specs, titled `Release <YYYY-MM-DD> — <n>`: its members are what the release carries, its
+  `## Out of Scope` what stayed. One spec alone conducts its own release and needs none.
+- [**Release stage**](standards/workflows/release-flow.md) — one of the five steps of
+  `/quenching-git release` (select, test, promote, publish, return), turned on by the configuration;
+  `cq git release status` reads which are done from what each one leaves.
+- [**Release window**](standards/git/branching.md) — the ref `refs/quenching/release-window`, open
+  while a release is under test: `cq git pr merge` answers `release-window`, a wait, for a PR into the
+  integration branch that touches a file the release touches. Only `cq git window close` ends it.
 - [**Remedy**](standards/quality/finding-remedy-applicability.md) — the `remedy` field every
   verifier finding carries, and the contract it takes on: naming an action the surface that emitted
   the finding actually offers. A remedy that describes the desired state, or an action the same CLI
@@ -382,6 +411,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   markdown, `cq specs section <id> "A,B"` over a spec's fourteen canonical headings.
 - **Sediment** — text that outlived the mechanism it described, so it costs context and fires for
   nobody; the thing `tighten` removes.
+- [**Selective promotion**](standards/git/branching.md) — `shared.git.promotion: selective`: the
+  promote carries only the chosen specs to the primary through a **Promotion branch**, read off the
+  **Inventory**, instead of merging the whole integration branch; it needs
+  `shared.git.integrationBranch`.
 - [**Self-matching guard**](standards/quality/self-matching-guards.md) — a structural checker whose
   own finding text names the construct it forbids, so a substring scan reports the checker as the
   violation.
@@ -393,6 +426,14 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Spec backend**](standards/architecture/spec-backend.md) — where a repository's specs actually
   live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by
   `backend` in [the plugin config](standards/workflows/plugin-configuration.md).
+- [**Story**](standards/workflows/spec-composition.md) — a spec with its tasks and no spec item; the only
+  mandatory level.
+- [**Test index**](standards/workflows/release-flow.md) — one file per spec in the target's
+  repository listing the tests that prove it, one path per line, at `specs.release.testIndex`
+  (with `{id}`); it travels with the code and quenching only reads it.
+- [**Test-cost gate**](standards/workflows/release-flow.md) — the stop before a release whose
+  tests, estimated by the target's command, cost more in total than `specs.release.testCost`
+  declares; `cq specs test-cost` answers `pass`, `stop` or `unknown`, and `unknown` never passes.
 - [**Typed-only command**](standards/automation/skills.md) — a command carrying
   `disable-model-invocation: true`, reached only by a human typing it; its `description` leaves
   every session's context.

@@ -73,8 +73,8 @@ the same spec.
 ## Choosers
 
 `cq specs next --front` leaves out a spec with a live lease of another machine
-(`claimedExcluded`, `--include-claimed` lists it); `list --lean` and `status --json` carry the
-`claim`. The `spec-orchestrator` never schedules such a spec (`STATE: blocked`, `NOTE: held-by:`),
+(`claimedExcluded`, `--include-claimed` lists it); `list --lean`, `list --full` and `status --json`
+carry the `claim`. The `spec-orchestrator` never schedules such a spec (`STATE: blocked`, `NOTE: held-by:`),
 and the autopilot keeps it out of the round's queue. An expired, terminal or unreadable lease
 (`claim: null`) never keeps a spec out.
 

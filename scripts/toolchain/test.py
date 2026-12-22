@@ -8,6 +8,10 @@ remove. Three tiers, one script:
 * the spec's close runs the whole gate with the suite in affected scope (``verify_repo.sh``);
 * CI and ``/release`` run everything, and the heavy layer runs there.
 
+``--affected`` also checks the paths the changed files cite, before any test: the gate's citation
+check would otherwise refuse a made-up path only at the close. A path made up in an untracked file
+is only warned about, since the gate does not read that file.
+
 ``--affected`` falls back to the whole suite whenever :mod:`scripts.toolchain.affected` cannot
 answer, and says which reason it hit. The heavy (`integration`) layer is filtered unless
 ``--with-integration`` is given; the number deferred is printed, never silently dropped. Explicit
@@ -29,15 +33,19 @@ import argparse
 import importlib.util
 import os
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 
 from scripts.toolchain import affected, gate_lock
 
 TESTS = "quenching/tests"
+CITATION_CHECK = "quenching/assets/checks/citation-check.sh"
 FALLBACK_BASE = "origin/main"
 BASE_ENV = "QUENCHING_TEST_BASE"
 WORKERS_ENV = "QUENCHING_TEST_WORKERS"
+CITATION_EXAMPLES = 3
 HAS_XDIST = importlib.util.find_spec("xdist") is not None
 
 
@@ -119,6 +127,75 @@ def plan(root: pathlib.Path, base: str | None, use_affected: bool,
     return list(selection.tests), None
 
 
+def bash() -> str:
+    """On Windows a bare `bash` may be WSL's launcher: Git Bash, beside `git`, is taken instead."""
+    git = shutil.which("git") if os.name == "nt" else None
+    if git:
+        here = pathlib.Path(git).resolve().parent
+        for home in (here.parent, here.parent.parent):
+            candidate = home / "bin" / "bash.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return "bash"
+
+
+def check_citations(root: pathlib.Path, base: str | None) -> int:
+    """The citation check over the diff's files; over the whole tree when the diff is unreadable.
+
+    Only a file the gate reads (committed or in the index) refuses the run. An untracked one is
+    warned about: it may be the task's new file, or a draft the gate will never read."""
+    try:
+        changed = affected.changed_paths(root, base)
+    except ValueError:
+        return refuse_citations(citation_check(root, ["--half", "2"]))
+    untracked = untracked_paths(root)
+    # An untracked nested repository is listed as a directory: only regular files hold text.
+    files = [path for path in changed if (root / path).is_file()]
+    refused = refuse_citations(citation_check(
+        root, ["--paths-stdin"], [path for path in files if path not in untracked]))
+    drafts = [path for path in files if path in untracked]
+    if not refused and drafts:
+        warn_citations(citation_check(root, ["--paths-stdin"], drafts))
+    return refused
+
+
+def untracked_paths(root: pathlib.Path) -> set[str]:
+    """The files outside the index; none when git cannot list them, so every file can refuse."""
+    proc = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "-z"],
+                          cwd=root, capture_output=True)
+    if proc.returncode:
+        return set()
+    return set(proc.stdout.decode("utf-8", "surrogateescape").split("\0"))
+
+
+def citation_check(root: pathlib.Path, argv: list[str],
+                   paths: list[str] | None = None) -> subprocess.CompletedProcess[bytes]:
+    stdin = "".join(path + "\0" for path in paths or [])
+    return subprocess.run([bash(), str(root / CITATION_CHECK), *argv], cwd=root,
+                          input=stdin.encode("utf-8", "surrogateescape"), capture_output=True)
+
+
+def refuse_citations(proc: subprocess.CompletedProcess[bytes]) -> int:
+    if proc.returncode:
+        sys.stderr.write((proc.stdout + proc.stderr).decode("utf-8", "replace"))
+        print(f"[test] citations: exit {proc.returncode}, no test ran", file=sys.stderr)
+    return proc.returncode
+
+
+def warn_citations(proc: subprocess.CompletedProcess[bytes]) -> None:
+    """A count and a few examples: a stray folder can bring dozens of findings."""
+    if not proc.returncode:
+        return
+    output = proc.stdout.decode("utf-8", "replace")
+    total = sum(int(count) for count in re.findall(r"^  FAIL   .*?: (\d+) distinct", output, re.M))
+    found = f"{total} finding(s)" if total else f"exit {proc.returncode}"
+    print(f"[test] citations: {found} in untracked files, tests run; the gate reads them once "
+          "committed", file=sys.stderr)
+    examples = [line for line in output.splitlines() if line.startswith(" " * 9)]
+    for line in examples[:CITATION_EXAMPLES]:
+        print(line, file=sys.stderr)
+
+
 def take_gate_lock(root: pathlib.Path, targets: list[str]) -> str | None:
     """An entry in the gate semaphore for a whole-suite run; a scoped run or a nested one takes none."""
     if targets != [TESTS] or os.environ.get(gate_lock.HELD_ENV):
@@ -155,6 +232,10 @@ def main(argv: list[str] | None = None) -> int:
         print(os.environ.get(BASE_ENV) or default_base(root))
         return 0
     base = args.base or os.environ.get(BASE_ENV) or default_base(root)
+    if args.affected and not args.targets:
+        refused = check_citations(root, base)
+        if refused:
+            return refused
     targets, fallback = plan(root, base, args.affected, args.targets)
     if fallback:
         print(f"[test] whole suite: {fallback}", file=sys.stderr)
