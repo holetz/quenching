@@ -15,6 +15,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- `cq deploy`: no repositório-fonte, o espelho órfão de uma fonte renomeada ou removida, ainda não commitado e intocado, é apagado em vez de recusado como edição; um espelho trocado por symlink passa a ser mantido no caminho de remoção, em qualquer alvo (2713).
 - `cq knowledge validate` reporta `glossary-snippet-stale` quando o snippet de abreviações ficou atrás do glossário, com o comando que o regenera; um bundle sem snippet segue passando (2714).
 - `cq git promotion-branch` (promoção seletiva): `--resume` refaz a regeneração que falhou e aceita o que foi posto em stage depois de uma recusa por hook; caminhos não ASCII são lidos corretamente; um gerado apagado na primária continua apagado (2730).
 - `cq git inventory` (promoção seletiva): a promoção leva o efeito líquido da spec. O revert viaja com a spec que ele desfaz, a spec revertida que voltou é promovível, e o revert que não dá para copiar por uma spec só sai em `blocked`, com o remédio (2729).
