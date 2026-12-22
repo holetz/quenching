@@ -142,6 +142,22 @@ class Validation(unittest.TestCase):
         self.assertEqual((True, None), validate("shared.git.protectBranches", True))
         self.assertIsNotNone(validate("shared.git.protectBranches", "yes")[1])
 
+    def test_the_selective_promotion_keys_are_project_keys(self):
+        entry = REGISTRY["shared.git.promotion"]
+        self.assertEqual(("enum", "project", "merge", ["merge", "selective"]),
+                         (entry["type"], entry["scope"], entry["default"], entry["choices"]))
+        self.assertEqual(("selective", None), validate("shared.git.promotion", "selective"))
+        self.assertIsNotNone(validate("shared.git.promotion", "squash")[1])
+        self.assertEqual(("strings", "project", None),
+                         tuple(REGISTRY["shared.git.generated"][k]
+                               for k in ("type", "scope", "default")))
+        self.assertEqual(("string", "project", None),
+                         tuple(REGISTRY["shared.git.regenerate"][k]
+                               for k in ("type", "scope", "default")))
+        self.assertEqual([], unknown_leaves({"shared": {"git": {
+            "integrationBranch": "develop", "promotion": "selective",
+            "generated": ["gen/**"], "regenerate": "make gen"}}}))
+
     def test_the_test_required_key_is_an_opt_in_project_object(self):
         entry = REGISTRY["shared.git.testRequired"]
         self.assertEqual(("object", "project", None, False),
