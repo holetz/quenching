@@ -1,4 +1,4 @@
-"""`cq git release draft|tag|publish` — the changelog entry travels with the tag, and the tag
+"""`cq git release draft|tag|publish|status` — the changelog entry travels with the tag, and the tag
 reaches the provider's own release surface (spec 2630).
 
 * `draft` builds the `## <version>` entry from what accumulated since the previous tag: the body of
@@ -7,6 +7,8 @@ reaches the provider's own release surface (spec 2630).
 * `tag` commits `CHANGELOG.md` alone on the primary branch (`QUENCHING_RELEASE=1`, the only direct
   write the branch-protection githooks let through) and creates the annotated tag whose message is
   the entry. It never pushes: publishing is the caller's, after it.
+* `status` says which stages of the release are on, which are done and what comes next
+  (`release_status.py`, spec 2701).
 * `publish` reads the entry back and publishes it where the provider has a surface: a GitHub
   Release (`gh release create --verify-tag`, or `gh release edit` when it already exists), and on
   Azure DevOps, whose repositories have no release object, the annotated tag on `origin` and its
@@ -256,7 +258,12 @@ def cmd_publish(args) -> int:
     return OK
 
 
-ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "publish": cmd_publish}
+def _status(args) -> int:
+    from quenching.git.release_status import cmd_status
+    return cmd_status(args)
+
+
+ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "publish": cmd_publish, "status": _status}
 
 
 def cmd_release(args) -> int:
@@ -264,7 +271,8 @@ def cmd_release(args) -> int:
 
 
 def add_parser(sub) -> None:
-    sp = sub.add_parser("release", help="the changelog entry, the annotated tag and the provider's release")
+    sp = sub.add_parser("release", help="the stages of a release: where it stands, the changelog entry, the "
+                                          "annotated tag and the provider's release")
     rel = sp.add_subparsers(dest="action", required=True)
     pp = rel.add_parser("draft", help="the ## <version> entry from ## Unreleased and the merges since the "
                                       "previous tag; --write puts it in CHANGELOG.md")
@@ -280,6 +288,11 @@ def add_parser(sub) -> None:
     pp = rel.add_parser("publish", help="after the tag is pushed: a GitHub Release with the entry, or "
                                         "on Azure DevOps the tag's link")
     pp.add_argument("release_version", metavar="X.Y.Z", help="the pushed tag")
-    pp.add_argument("--remote", default="origin", metavar="NAME", help="the remote holding the tag")
-    pp.add_argument("--draft", action="store_true", help="GitHub only: create the release as a draft")
+    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
+    pp.add_argument("--draft", action="store_true", help="GitHub only: a draft release")
+    pp.add_argument("--json", action="store_true", help="machine-readable output")
+    pp = rel.add_parser("status", help="the release's stages: which are on and why, the signal of each "
+                                       "and the next one; writes nothing")
+    pp.add_argument("--spec", metavar="ID", help="the conducting spec")
+    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
     pp.add_argument("--json", action="store_true", help="machine-readable output")

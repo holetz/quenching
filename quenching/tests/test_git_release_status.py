@@ -1,0 +1,262 @@
+"""`cq git release status` (spec 2701): which stages of a release the configuration turns on, the
+durable signal of each, and the next step, over throwaway repositories and an in-memory store."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import unittest
+from unittest import mock
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.git import main as git_main, release_status
+from quenching.specs.backends.base import SpecBackend
+from quenching.specs.backends.memory import MemoryBackend
+from test_git_inventory import Flow, git
+
+COST = {"threshold": 100, "currency": "BRL", "estimate": "make estimate"}
+INTEGRATION = {"integrationBranch": "develop", "releaseBranch": "main"}
+
+
+class NoArtifacts(MemoryBackend):
+    """A tracker store: the artifact calls are the interface's own refusals."""
+    list_artifacts = SpecBackend.list_artifacts
+
+
+class Release(unittest.TestCase):
+    def setUp(self):
+        self.flow = Flow(self)
+        self.repo = self.flow.repo
+        self.store = MemoryBackend()
+        for patcher in (
+                mock.patch.dict(os.environ, {
+                    "QUENCHING_USER_CONFIG": os.path.join(self.flow.root, "none.json")}),
+                mock.patch.object(release_status, "open_backend", lambda _root: (self.store, {}))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def configure(self, shared: dict, release: dict | None = None) -> None:
+        self.flow.declare({"shared": {"git": shared}, "specs": {"release": release or {}}})
+
+    def cq(self, *argv: str) -> tuple[int, dict]:
+        before = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = git_main([*argv, "--json"])
+        finally:
+            os.chdir(before)
+        return code, json.loads(out.getvalue())
+
+    def status(self, spec: str | None = None, *, code: int = 0) -> dict:
+        got, payload = self.cq("release", "status", *(["--spec", spec] if spec else []))
+        self.assertEqual(code, got, payload)
+        return payload
+
+    def enabled(self, payload: dict) -> list[str]:
+        return [s["name"] for s in payload["stages"] if s["enabled"]]
+
+    def signal(self, payload: dict, name: str) -> dict:
+        return next(s["signal"] for s in payload["stages"] if s["name"] == name)
+
+    def write_spec(self, spec: int, phase: str, title: str, records: str = "",
+                   members: tuple[int, ...] = ()) -> None:
+        items = "".join(f"- [ ] S{n} Member — spec: #{m}\n" for n, m in enumerate(members, 1))
+        self.store.docs[spec] = (phase, f"---\ntitle: {title}\ndate: 2026-12-21\n{records}---\n\n"
+                                        f"# {title}\n\n## Problem\n\nx\n\n## Tasks\n\n{items}")
+
+    def member(self, spec: int, *, released: str = "", phase: str = "archive") -> None:
+        self.write_spec(spec, phase, f"Member {spec}",
+                        "outcome: done\n" + (f"released: {released}\n" if released else ""))
+
+
+class WhatIsOn(Release):
+    def test_the_trunk_flow_only_publishes(self):
+        self.flow.hotfix({"CHANGELOG.md": "# Changelog\n"})
+        self.configure({"releaseBranch": "main"})
+        payload = self.status()
+        self.assertEqual((["publish"], "publish"), (self.enabled(payload), payload["next"]))
+
+    def test_merge_without_a_test_cost_promotes_publishes_and_returns(self):
+        self.flow.direct({"CHANGELOG.md": "# Changelog\n"}, "log")
+        self.configure(INTEGRATION)
+        payload = self.status()
+        self.assertEqual((["promote", "publish", "return"], "promote"),
+                         (self.enabled(payload), payload["next"]))
+
+    def test_selective_with_a_test_cost_and_no_changelog(self):
+        self.configure({**INTEGRATION, "promotion": "selective"}, {"testCost": COST})
+        payload = self.status()
+        self.assertEqual((["select", "test", "promote", "return"], "select"),
+                         (self.enabled(payload), payload["next"]))
+
+    def test_the_declared_publish_wins_over_the_changelog(self):
+        self.configure(INTEGRATION, {"publish": True})
+        self.assertIn("publish", self.enabled(self.status()))
+        self.flow.direct({"CHANGELOG.md": "# Changelog\n"}, "log")
+        self.configure(INTEGRATION, {"publish": False})
+        self.assertNotIn("publish", self.enabled(self.status()))
+
+    def test_a_store_without_artifacts_turns_the_test_off_with_a_finding(self):
+        self.store = NoArtifacts()
+        self.configure(INTEGRATION, {"run": "make tests"})
+        payload = self.status(code=1)
+        self.assertNotIn("test", self.enabled(payload))
+        self.assertEqual(["git-release-test-no-artifacts"], [f["code"] for f in payload["findings"]])
+        self.member(11)
+        self.assertEqual("promote", self.status("11", code=1)["next"])
+
+    def test_the_trunk_flow_turns_the_test_off_with_a_finding(self):
+        self.configure({"releaseBranch": "main"}, {"testCost": COST})
+        payload = self.status(code=1)
+        self.assertEqual([], self.enabled(payload))
+        self.assertEqual("git-release-test-trunk", payload["findings"][0]["code"])
+
+    def test_refusals(self):
+        self.configure(INTEGRATION, {"publish": "no"})
+        self.assertEqual("sp-selective-config-invalid", self.status(code=2)["code"])
+        self.configure({"releaseBranch": "main", "promotion": "selective"})
+        self.assertEqual("git-promotion-needs-integration", self.status(code=2)["code"])
+        self.configure(INTEGRATION)
+        self.assertEqual("git-release-spec-unknown", self.status("99", code=2)["code"])
+        self.assertEqual("git-release-remote-unknown", self.cq("release", "status", "--remote", "no")[1]["code"])
+
+
+class TheWay(Release):
+    """Release 90 carries 11 and 12; 13 stays on the integration branch."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure({**INTEGRATION, "promotion": "selective"},
+                       {"testCost": COST, "publish": True})
+        self.flow.hotfix({"CHANGELOG.md": "# Changelog\n"})
+        git(self.repo, "tag", "-a", "1.0.0", "-m", "1.0.0", "main")
+        git(self.repo, "push", "-q", "origin", "1.0.0")
+        self.flow.back_merge()
+        self.commits = {n: self.flow.spec(f"plan/{n}-x", {f"src/{n}.txt": "1\n"})["commit"]
+                        for n in (11, 12, 13)}
+        for n in (11, 12, 13):
+            self.member(n)
+        self.release()
+
+    def release(self, records: str = "", members: tuple[int, ...] = (11, 12),
+                phase: str = "plans") -> None:
+        self.write_spec(90, phase, "Release 2026-12-22 — 2", records, members)
+
+    def promotion_branch(self, *specs: int) -> None:
+        git(self.repo, "checkout", "-q", "-B", "promote/r", "main")
+        for spec in specs:
+            git(self.repo, "cherry-pick", "-x", self.commits[spec])
+        git(self.repo, "push", "-q", "-f", "origin", "promote/r")
+
+    def tested(self) -> None:
+        self.store.artifacts[("90", "test-cost.json")] = '{"version": 1, "tests": []}'
+        self.release("testCost: {verdict: pass, by: human, actual: 40}\n")
+
+    def test_a_release_spec_with_no_member_is_still_selecting(self):
+        self.release(members=())
+        self.assertEqual("select", self.status("90")["next"])
+
+    def test_a_spec_that_conducts_its_own_release_is_selected(self):
+        self.write_spec(11, "archive", "Release único por estágios", "outcome: done\n")
+        payload = self.status("11")
+        self.assertEqual(("test", ["11"]), (payload["next"], self.signal(payload, "select")["members"]))
+
+    def test_the_whole_way(self):
+        payload = self.status("90")
+        self.assertEqual(("test", ["11", "12"]),
+                         (payload["next"], [m["spec"] for m in payload["members"]]))
+        self.assertIsNone(self.signal(payload, "test")["branch"])
+
+        self.promotion_branch(11)
+        self.assertIsNone(self.signal(self.status("90"), "test")["branch"])
+        self.promotion_branch(11, 12)
+        self.store.artifacts[("90", "test-cost.json")] = '{"version": 1, "tests": []}'
+        self.release("testCost: {verdict: pass, by: human, estimated: 42}\n")
+        payload = self.status("90")
+        self.assertEqual("test", payload["next"])
+        seen = self.signal(payload, "test")
+        self.assertEqual((True, "human", None, "promote/r"),
+                         (seen["table"], seen["approvedBy"], seen["actual"], seen["branch"]))
+
+        self.tested()
+        payload = self.status("90")
+        self.assertEqual("promote", payload["next"])
+        self.assertEqual(["11", "12"], self.signal(payload, "promote")["waiting"])
+
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge promote/r", "promote/r")
+        self.flow.push()
+        payload = self.status("90")          # merged, not stamped yet
+        self.assertEqual(("promote", [], ["11", "12"]),
+                         (payload["next"], self.signal(payload, "promote")["waiting"],
+                          self.signal(payload, "promote")["unreleased"]))
+
+        self.member(11, released="{date: 2026-12-22}")
+        self.member(12, released="{date: 2026-12-22}")
+        self.assertEqual("publish", self.status("90")["next"])
+
+        git(self.repo, "tag", "-a", "1.1.0", "-m", "1.1.0", "main")
+        self.assertEqual("publish", self.status("90")["next"])   # a tag only here is not published
+        git(self.repo, "push", "-q", "origin", "1.1.0")
+        payload = self.status("90")
+        self.assertEqual(("return", False), (payload["next"],
+                                             self.signal(payload, "return")["contained"]))
+
+        self.flow.back_merge()
+        self.assertEqual("return", self.status("90")["next"])    # the release spec is still open
+        self.tested_and_archived()
+        self.assertIsNone(self.status("90")["next"])
+
+    def tested_and_archived(self) -> None:
+        self.release("outcome: done\ntestCost: {verdict: pass, by: human, actual: 40}\n",
+                     phase="archive")
+
+    def test_a_reopened_member_goes_back_to_the_test_and_its_fix_is_missing(self):
+        self.promotion_branch(11, 12)
+        self.tested()
+        self.member(12, phase="plans")
+        payload = self.status("90")
+        self.assertEqual(("test", ["12"]), (payload["next"], self.signal(payload, "test")["reopened"]))
+        self.member(12)
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "branch", "-D", "plan/12-x")
+        fix = self.flow.spec("plan/12-x", {"src/12.txt": "2\n"})["commit"]
+        self.assertEqual([fix], self.signal(self.status("90"), "promote")["missing"])
+
+    def test_the_window_of_this_release_holds_the_return(self):
+        code, _payload = self.cq("window", "open", "--spec", "90", "--specs", "11,12")
+        self.assertEqual(0, code)
+        self.assertEqual("90", self.signal(self.status("90"), "test")["window"])
+        for n in (11, 12):
+            self.member(n, released="{date: 2026-12-22, version: 1.0.0}")
+        self.tested_and_archived()
+        self.assertEqual("return", self.status("90")["next"])
+        self.cq("window", "close", "--spec", "90")
+        self.assertIsNone(self.status("90")["next"])
+
+
+class WithoutASpec(Release):
+    """The whole integration branch goes: the git alone says where the release stands."""
+
+    def test_promote_publish_and_return(self):
+        self.configure(INTEGRATION)
+        self.flow.direct({"CHANGELOG.md": "# Changelog\n", ".gitignore": ".agents/\n"}, "log")
+        self.assertEqual("promote", self.status()["next"])
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Promote", "develop")
+        self.flow.push()
+        self.assertEqual("publish", self.status()["next"])
+        pathlib.Path(self.repo, "CHANGELOG.md").write_text("# Changelog\n\n## 1.0.0\n\nx\n",
+                                                           encoding="utf-8")
+        self.assertEqual(0, self.cq("release", "tag", "1.0.0")[0])
+        git(self.repo, "push", "-q", "origin", "main", "1.0.0")
+        self.assertEqual("return", self.status()["next"])
+        self.flow.back_merge()
+        self.assertIsNone(self.status()["next"])
+
+
+if __name__ == "__main__":
+    unittest.main()

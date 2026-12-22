@@ -84,9 +84,11 @@ class ThePublishedList(unittest.TestCase):
         write_verbs = by_name["git_write"]["inputSchema"]["properties"]["verb"]["enum"]
         self.assertIn("promotion_branch", write_verbs)
         self.assertIn("window_show", verbs)
+        self.assertIn("release_status", verbs)
         external = by_name["git_external"]["inputSchema"]["properties"]["verb"]["enum"]
         self.assertTrue({"back_merge", "window_open", "window_close"} <= set(external))
-        self.assertFalse({"window_open", "window_close"} & {*verbs, *write_verbs})
+        self.assertFalse({"window_open", "window_close", "release_draft", "release_publish"} & set(verbs))
+        self.assertFalse({"window_open", "window_close", "release_status"} & set(write_verbs))
         self.assertEqual(["verb"], by_name["git_read"]["inputSchema"]["required"])
 
     def test_annotations_hold_for_the_whole_tool(self):
