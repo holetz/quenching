@@ -17,7 +17,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
-from quenching.portal.panels import all_panels, portfolio
+from quenching.portal.panels import all_panels, portfolio, reading
 from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
@@ -129,6 +129,12 @@ class Portfolio(StoreCase):
         data = self.panel.portfolio(self.ctx, {})
         self.assertEqual([(s["id"], s["lane"], s["tasks"]) for s in data["loose"]],
                          [(self.loose, "triage", {"done": 0, "total": 0})])
+
+    def test_a_wave_is_named_without_the_number_of_its_heading(self):
+        for heading, name in (("2. Onda 2 — Telas", "Telas"), ("2. Telas", "Telas"), ("Onda 2 - Telas", "Telas"),
+                              ("2. Onda 2 — telas", "Telas"), ("2. 3", "Onda 2"), ("2. Onda 2", "Onda 2"), ("", "Onda 2"), (None, "Onda 2")):
+            with self.subTest(heading=heading):
+                self.assertEqual(reading.wave_title(heading, 2), name)
 
     def test_an_indicator_without_history_is_left_out(self):
         self.assertEqual([i["label"] for i in self.panel.portfolio(self.ctx, {})["indicators"]], ["Espera por decisão"])

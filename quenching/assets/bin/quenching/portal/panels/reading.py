@@ -14,7 +14,7 @@ LANES = (("triage", "Triagem"), ("design", "Desenho"), ("build", "Execução"), 
          ("done", "Concluída"))
 _LANE = {"captured": "triage", "proposed": "design", "designed": "design", "ready": "design",
          "approved": "build", "executing": "build", "archive": "done"}
-_NUMBER = re.compile(r"^\s*\d+[.)]\s*")
+_NUMBER = re.compile(r"^\s*(?:\d+[.)]\s*)?(?:Onda\s+\d+\s*[—–:-]\s*)?", re.IGNORECASE)
 
 Verb = Callable[..., dict]
 
@@ -42,8 +42,12 @@ def age_days(day: object) -> int | None:
 
 
 def wave_title(title: object, number: int) -> str:
-    """The wave's own title without the number its heading carries; "Onda N" when it has none."""
-    return _NUMBER.sub("", str(title or "")).strip() or (f"Onda {number}" if number else "Sem onda")
+    """The wave's own title without the number its heading carries (`2. Onda 2 — Telas` is `Telas`); "Onda N" when
+    nothing else is left."""
+    name = _NUMBER.sub("", str(title or "")).strip()
+    if not name or name.isdigit():
+        return f"Onda {number}" if number else "Sem onda"
+    return name[0].upper() + name[1:]
 
 
 def progress(tasks: object) -> dict[str, int]:
