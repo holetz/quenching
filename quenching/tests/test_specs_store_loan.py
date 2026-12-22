@@ -8,13 +8,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.config import find_repo_root
 from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import epic as epic_mod
 from quenching.specs.commands.cli import main
 
 SPEC = """---
@@ -80,6 +84,60 @@ class Verb(StoreCase):
         held = (sys.stdin, sys.stdout, sys.stderr)
         store_loan.verb(self.root, ["list", "--lean"])
         self.assertEqual((sys.stdin, sys.stdout, sys.stderr), held)
+
+
+MEMBER = """---
+title: Member {n}
+date: 2026-01-01
+outcome: done
+pr: {{number: {n}, url: https://github.com/o/r/pull/{n}}}
+{extra}---
+
+## Problem
+
+Something is wrong.
+"""
+
+
+class DeferredPr(StoreCase):
+    """The portal answers an epic's status without waiting on the provider."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, epic_mod, "_DEFERRED", None)
+        members = []
+        for n, extra in ((7, ""), (8, "merge: {strategy: merge, pr: 8}\n")):
+            self.backend.create_spec("archive", MEMBER.format(n=n, extra=extra))
+            members.append(str(self.backend.list_specs("archive")[-1]["id"]))
+        self.backend.create_spec("plans", SPEC.format(title="Epic") + "\n## Tasks\n\n"
+                                 f"- [ ] S1 a — spec: #{members[0]}\n"
+                                 f"- [ ] S2 b — spec: #{members[1]}\n")
+        self.epic = str(self.backend.list_specs("plans")[-1]["id"])
+
+    def _states(self):
+        code, payload = store_loan.verb(self.root, ["status", self.epic])
+        self.assertEqual(code, 0)
+        return [i["status"] for i in payload["composition"]["items"]]
+
+    def test_the_read_does_not_wait_and_each_pr_is_asked_once(self):
+        release, asked = threading.Event(), []
+
+        def provider(member, *_):
+            asked.append(member["frontmatter"]["pr"]["number"])
+            release.wait(10)
+            return "MERGED", "", ""
+
+        with mock.patch.object(epic_mod, "_pr_view", provider):
+            epic_mod.defer_lookups()
+            self.assertEqual(self._states(), ["unverified", "done"])
+            self.assertEqual(self._states(), ["unverified", "done"])
+            self.assertEqual(epic_mod.deferred_lookups().unanswered(), 1)
+            release.set()
+            deadline = time.monotonic() + 10
+            while epic_mod.deferred_lookups().answers < 1 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(self._states(), ["done", "done"])
+        self.assertEqual([str(n) for n in asked], ["7"])
 
 
 if __name__ == "__main__":
