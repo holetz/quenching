@@ -386,6 +386,7 @@ def cmd_serve(args) -> int:
         server = make_server(root, host, args.port, bool(args.read_only), store=store, lender=lender)
     except (OSError, OverflowError) as exc:
         return refuse(bind_refusal(host, args.port, exc), as_json)
+    lender.serve_in_background(root, store)
     portal = server.portal
     url = url_of(portal)
     why = portal.writes_blocked()

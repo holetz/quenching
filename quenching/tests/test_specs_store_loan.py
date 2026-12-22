@@ -16,7 +16,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.config import find_repo_root
 from quenching.specs import backends as backends_mod
-from quenching.specs import store_loan
+from quenching.specs import claims, store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic as epic_mod
 from quenching.specs.commands.cli import main
@@ -138,6 +138,118 @@ class DeferredPr(StoreCase):
                 time.sleep(0.01)
             self.assertEqual(self._states(), ["done", "done"])
         self.assertEqual([str(n) for n in asked], ["7"])
+
+
+class Signed(StoreCase):
+    """A memory store that can tell when it changed, as the git store does."""
+
+    def setUp(self):
+        super().setUp()
+        self.backend.index_signature = lambda: repr(self.backend.docs)
+        self.leases = {}
+        self.snap = lambda *a, **k: {"available": True, "scope": "local", "me": "m", "at": claims.now(),
+                                     "leases": dict(self.leases), "unreadable": []}
+        store_loan._ANSWERS.clear()
+        self.addCleanup(store_loan._ANSWERS.clear)
+
+
+class ReadCache(Signed):
+    def setUp(self):
+        super().setUp()
+        from quenching.specs.commands import cli
+        patches = (mock.patch.object(claims, "snapshot", self.snap),
+                   mock.patch.object(cli, "main", wraps=cli.main))
+        _, self.main = [p.start() for p in patches]
+        for p in patches:
+            self.addCleanup(p.stop)
+
+    def _read(self):
+        return store_loan.verb(self.root, ["rank"])
+
+    def test_a_repeated_read_runs_the_verb_once(self):
+        first, second = self._read(), self._read()
+        self.assertEqual(first, second)
+        self.assertEqual(self.main.call_count, 1)
+
+    def test_a_write_a_new_reservation_or_another_day_run_it_again(self):
+        self._read()
+        store_loan.verb(self.root, ["section", self.ids[0], "Proposal", "--write"], stdin="x\n")
+        self._read()
+        self.assertEqual(self.main.call_count, 3)
+        self.leases[self.ids[0]] = {"spec": self.ids[0], "holder": "other:s", "expires": "2999-01-01T00:00:00Z"}
+        self._read()
+        self.assertEqual(self.main.call_count, 4)
+        with mock.patch.object(store_loan, "today", lambda: "2999-01-01"):
+            self._read()
+        self.assertEqual(self.main.call_count, 5)
+
+    def test_a_write_is_never_answered_from_memory(self):
+        argv = ["discover", self.ids[0], "--", "a line"]
+        store_loan.verb(self.root, argv)
+        store_loan.verb(self.root, argv)
+        self.assertEqual(self.main.call_count, 2)
+
+    def test_a_backend_that_cannot_sign_is_not_cached(self):
+        del self.backend.index_signature
+        self._read()
+        self._read()
+        self.assertEqual(self.main.call_count, 2)
+
+
+class SlowRemote(Signed):
+    def test_no_read_waits_for_the_fetch(self):
+        release, fetched = threading.Event(), threading.Event()
+
+        def slow():
+            fetched.set()
+            release.wait(10)
+
+        self.backend.fetch_on_read = True
+        self.backend.has_local_ref = lambda: True
+        self.backend.refresh_remote = slow
+        stop = store_loan.keep_fresh(self.root, self.backend)
+        self.addCleanup(claims.release, self.root)
+        self.addCleanup(release.set)
+        self.addCleanup(stop.set)
+        self.assertTrue(fetched.wait(5))
+        started = time.monotonic()
+        code, _ = store_loan.verb(self.root, ["rank"])
+        self.assertEqual(code, 0)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertFalse(self.backend.fetch_on_read)
+
+
+class KeptReservations(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-kept-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        remote, self.root = os.path.join(tmp, "remote.git"), os.path.join(tmp, "work")
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        subprocess.run(["git", "-C", self.root, "remote", "add", "origin", remote], check=True)
+        claims.invalidate()
+        self.addCleanup(claims.invalidate)
+        claims.keep(self.root)
+        self.addCleanup(claims.release, self.root)
+
+    def test_a_kept_root_never_fetches_on_a_read_and_refresh_swaps_the_snapshot(self):
+        calls, real = [], claims.Store._git
+
+        def spy(store, *argv):
+            calls.append(argv[0])
+            return real(store, *argv)
+
+        with mock.patch.object(claims.Store, "_git", spy):
+            claims.snapshot(self.root)
+            with mock.patch.object(claims, "SNAPSHOT_TTL", 0.0):
+                claims.snapshot(self.root)
+            self.assertNotIn("fetch", calls)
+            claims.refresh(self.root)
+            self.assertIn("fetch", calls)
+            claims.invalidate()
+            calls.clear()
+            claims.snapshot(self.root)
+            self.assertIn("fetch", calls)
 
 
 if __name__ == "__main__":
