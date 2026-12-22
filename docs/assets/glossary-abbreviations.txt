@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 4142eddb9cf2da5f7eebeccf19c16a6410c8275544834d91b0fdb16fb2b59b0b -->
+<!-- source_sha256: 3ae344da3d7cd1600a244238a1745ebc4e003d9a4f2d4641c7ad84035be4201a -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -180,6 +180,10 @@
 *[refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
 *[Release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
 *[release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
+*[Release spec]: the composite that conducts a release of several specs, titled Release — : its members are what the release carries, its ## Out of Scope what stayed. One spec alone conducts its own release and needs none.
+*[release spec]: the composite that conducts a release of several specs, titled Release — : its members are what the release carries, its ## Out of Scope what stayed. One spec alone conducts its own release and needs none.
+*[Release stage]: one of the five steps of /quenching-git release (select, test, promote, publish, return), turned on by the configuration; cq git release status reads which are done from what each one leaves.
+*[release stage]: one of the five steps of /quenching-git release (select, test, promote, publish, return), turned on by the configuration; cq git release status reads which are done from what each one leaves.
 *[Release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a directory the release touches. Only cq git window close ends it.
 *[release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a directory the release touches. Only cq git window close ends it.
 *[Remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
