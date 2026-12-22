@@ -291,8 +291,10 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
 
 - **The class.** `classOfService` is one of `expedite` (it jumps the queue and the WIP limit),
   `fixed-date` (a committed date: pulled once inside its lead), `standard` (ordered by WSJF) and
-  `intangible` (important, not urgent: it rises once it ages). Absent, a spec reads `standard`
-  (`classVia: default`). `cq specs service <id> [class] [--clear]` writes it and refuses
+  `intangible` (important, not urgent: it rises once it ages). Absent, a spec reads the
+  `classOfService` of its `workItemType` entry in `specs.workItemTypes` (`classVia: type`), so a
+  project's hotfix type can enter as `expedite` whatever it is called, and `standard` when the type
+  names none (`classVia: default`). The declared class wins over the type's. `cq specs service <id> [class] [--clear]` writes it and refuses
   `sp-unknown-class`; a `fixed-date` with no effective due writes and warns (`dueMissing: true`).
 - **The effective due.** `due` is the committed date (`target` stays the schedule's planned date).
   The effective due is the declared `due` (`dueVia: declared`), else the earliest due among the
@@ -398,7 +400,7 @@ the honest slip — a developer reordering another team's backlog, someone outsi
 stamping an approval.
 
 - **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
-  maps each invocation to one: `capture` (`new`, the portal's capture and note), `prioritize` (the
+  maps each invocation to one: `capture` (`new`, `type`, the portal's capture and note), `prioritize` (the
   `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, the portal's rank), `approve` (the
   `approved` record, the portal's approve), `plan` (`milestone`), `scope` (`team`,
   `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
