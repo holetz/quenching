@@ -1,11 +1,12 @@
-"""Read the test-cost keys of `specs.release` (spec 2697), or refuse a shape the gate cannot run.
+"""Read the keys of `specs.release` (specs 2697 and 2700), or refuse a shape nothing can run on.
 
 `specs.release.testCost` declares the target's estimator (and, optionally, the reader of the
 actual cost) that `cq specs test-cost` runs before a release; `specs.release.testIndex` is the
-path, with `{id}`, of one spec's test index in the target's repository. Both are `project` keys:
-the commands run code of the target, so they are read from the repository document alone and
-never from the user or local layer. The other keys of the same block belong to sibling specs
-and are left to their own readers.
+path, with `{id}`, of one spec's test index in the target's repository.
+`specs.release.maxAgeDays` and `cadence` feed the alert of `cq specs flow`, `context` and
+`doctor` (`load_release_calendar`). All are `project` keys, read from the repository document
+alone and never from the user or local layer: the commands run code of the target, and the
+calendar is the target's delivery process. Each reader judges its own keys only.
 
 Molded on `proof/config.py:_cost`: every value of the wrong shape and every unknown sub-key of
 `testCost` is a refusal (`sp-selective-config-invalid`, exit 2), so a typo never reads back as an
@@ -17,9 +18,11 @@ import re
 from typing import Any
 
 from quenching.common.config import CONFIG_FILE, repository_document
+from quenching.specs.iterations import _day
 
 CODE_INVALID = "sp-selective-config-invalid"
 TEST_COST_KEYS = ("threshold", "currency", "estimate", "actual", "timeoutSeconds")
+CADENCE_KEYS = ("days", "anchor")
 DEFAULT_TIMEOUT_SECONDS = 600
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 
@@ -30,6 +33,10 @@ def _refusal(message: str) -> tuple[None, dict]:
 
 def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _days(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
 def _command(value: Any) -> bool:
@@ -76,17 +83,46 @@ def resolve_test_index(raw: Any) -> tuple[str | None, dict]:
     return raw.strip(), {}
 
 
-def load_release_test_config(root: str) -> tuple[dict | None, dict]:
-    """The resolved `{testCost, testIndex}` of the repository document, or a refusal."""
+def resolve_max_age(raw: Any) -> tuple[int | None, dict]:
+    """`(days, {})`, `(None, {})` when undeclared (no alert), else a refusal."""
+    if raw is None or _days(raw):
+        return raw, {}
+    return _refusal("`specs.release.maxAgeDays` must be an integer ≥ 1")
+
+
+def resolve_cadence(raw: Any) -> tuple[dict | None, dict]:
+    """`({days, anchor}, {})`, `(None, {})` when undeclared (no reminder), else a refusal."""
+    if raw is None:
+        return None, {}
+    if not isinstance(raw, dict) or set(raw) != set(CADENCE_KEYS):
+        return _refusal("`specs.release.cadence` must be an object with exactly `days` and "
+                        "`anchor`")
+    if not _days(raw["days"]):
+        return _refusal("`specs.release.cadence.days` must be an integer ≥ 1")
+    anchor = _day(raw["anchor"])
+    if anchor is None:
+        return _refusal("`specs.release.cadence.anchor` must be a real YYYY-MM-DD date")
+    return {"days": raw["days"], "anchor": anchor}, {}
+
+
+def _release_block(root: str) -> tuple[dict | None, dict]:
     document, _info, refusal = repository_document(root)
     if refusal:
         return None, refusal
     specs = (document or {}).get("specs")
     block = specs.get("release") if isinstance(specs, dict) else None
     if block is None:
-        block = {}
+        return {}, {}
     if not isinstance(block, dict):
         return _refusal("`specs.release` must be an object when declared")
+    return block, {}
+
+
+def load_release_test_config(root: str) -> tuple[dict | None, dict]:
+    """The resolved `{testCost, testIndex}` of the repository document, or a refusal."""
+    block, error = _release_block(root)
+    if block is None:
+        return None, error
     test_cost, error = resolve_test_cost(block.get("testCost"))
     if error:
         return None, error
@@ -94,3 +130,18 @@ def load_release_test_config(root: str) -> tuple[dict | None, dict]:
     if error:
         return None, error
     return {"testCost": test_cost, "testIndex": test_index}, {}
+
+
+def load_release_calendar(root: str) -> tuple[dict | None, dict]:
+    """The resolved `{maxAgeDays, cadence}` of the repository document, each None when
+    undeclared, or a refusal."""
+    block, error = _release_block(root)
+    if block is None:
+        return None, error
+    max_age, error = resolve_max_age(block.get("maxAgeDays"))
+    if error:
+        return None, error
+    cadence, error = resolve_cadence(block.get("cadence"))
+    if error:
+        return None, error
+    return {"maxAgeDays": max_age, "cadence": cadence}, {}
