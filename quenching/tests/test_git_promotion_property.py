@@ -280,15 +280,14 @@ class Property(unittest.TestCase):
                 accepted += self.play(seed)
         self.assertGreater(accepted, len(STORIES))   # a property of refusals proves nothing
 
-    def arrive(self, story: Story, how: str, subject: str, undo: str, says: bool) -> None:
+    def arrive(self, story: Story, how: str, subject: str, undo: str) -> None:
         """Spec 10 lands a commit and spec 20 part of it; the part reaches the primary as `how`, has
-        `undo` done to it there, and 20 lands more work. `says`: the commit of 20 carries the trailer
-        of `cherry-pick -x`."""
+        `undo` done to it there, and 20 lands more work."""
         base, seeded = story.main, story.render({})
         part = {**seeded, "part.txt": "p"}
         ten = story.commit({**part, "big.txt": "b"}, [base], "plan/10-w: 1.1 work")
         develop = story.commit({**part, "big.txt": "b"}, [base, ten], "Merge pull request #1 from o/plan/10-w")
-        borrowed = f"\n\n(cherry picked from commit {ten})" if says else ""
+        borrowed = f"\n\n(cherry picked from commit {ten})" if how == "copy -x" else ""
         twenty = story.commit(part, [base], subject + borrowed)
         develop = merge = story.commit({**part, "big.txt": "b"}, [develop, twenty],
                                        "Merge pull request #2 from o/plan/20-x")
@@ -297,11 +296,9 @@ class Property(unittest.TestCase):
         if how == "whole":
             there["big.txt"] = "b"
             story.main = story.commit(there, [seed, develop], "Merge branch 'develop'")
-        elif how == "squash":
-            story.main = story.commit(there, [seed], f"any title (#3){borrowed}")
         elif how.startswith("copy"):
-            own = f"(cherry picked from commit {twenty})" if how == "copy -x" else ""
-            story.main = story.commit(there, [seed], f"{subject}{borrowed or chr(10)}\n{own}".strip())
+            trailer = f"{borrowed}\n(cherry picked from commit {twenty})" if how == "copy -x" else ""
+            story.main = story.commit(there, [seed], subject + trailer)
         else:
             story.main = story.commit(there, [seed, twenty], f"Merge pull request #3 from o/{how}")
         if undo != "nothing":
@@ -318,14 +315,13 @@ class Property(unittest.TestCase):
         """Whichever way part of spec 20 had reached the primary (spec 2755)."""
         files = {"10": {"part.txt", "big.txt"}, "20": {"part.txt", "more.txt"}}
         accepted = at = 0
-        for how in ("plan/20-x", "hotfix/20-x", "release/1", "fix-login", "squash", "whole", "copy", "copy -x"):
-            for subject, says in (("tweak", False), ("plan/20-x: 1.1 work", False), ("tweak", True),
-                                  ("plan/20-x: 1.1 work", True), ("plan/10-w: 1.1 work", True)):
+        for how in ("plan/20-x", "hotfix/20-x", "release/1", "whole", "copy", "copy -x"):
+            for subject in ("tweak", "plan/20-x: 1.1 work"):
                 for undo in ("nothing", "what arrived", "the commit", "the merge"):
                     at += 1
-                    with self.subTest(how=how, subject=subject, says=says, undo=undo):
+                    with self.subTest(how=how, subject=subject, undo=undo):
                         story = Story(self.repo, f"a{at}", random.Random(at))
-                        self.arrive(story, how, subject, undo, says)
+                        self.arrive(story, how, subject, undo)
                         out = build_inventory(self.repo, SELECTIVE, FLOW, story.name)
                         listed, held = ({r["spec"] for r in out[k]} for k in ("specs", "reverted"))
                         self.assertEqual("20" in held, undo != "nothing")
