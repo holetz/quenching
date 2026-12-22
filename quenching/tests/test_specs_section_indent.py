@@ -23,6 +23,8 @@ except ModuleNotFoundError:
 import test_specs_backends as remotes
 from quenching.specs import activity, mcp
 from quenching.specs import backends as backends_mod
+from quenching.portal import panel as pm
+from quenching.portal.panels import tarefas
 from quenching.specs import store_loan
 from quenching.specs.backends.azure import AzureBoardsBackend
 from quenching.specs.backends.github import GitHubBackend
@@ -267,11 +269,9 @@ class OverAStore(unittest.TestCase):
 
     def test_the_captures_keep_it(self):
         self.open(MemoryBackend())
-        code, created = self.verb("new", "from-the-portal", "--title=From the portal")
-        self.assertEqual(0, code, created)
-        code, answer = self.verb("section", created["id"], "Problem", "--write", stdin=f"\n{CODE}\n")
-        self.assertEqual(0, code, answer)
-        self.assertIn(f"## Problem\n\n{CODE}\n", self.backend.read_spec(created["id"])[0]["text"])
+        created = tarefas.Tarefas(loan=store_loan).capture(
+            pm.PortalContext(self.tmp, "p"), {"title": "From the portal", "problem": f"\n{CODE}\n"})
+        self.assertIn(f"## Problem\n\n{CODE}\n", self.backend.read_spec(created["spec"])[0]["text"])
         payload, failed = mcp.call_tool("specs_create", {
             "name": "from-mcp", "sections": [{"heading": "Problem", "body": CODE}]}, self.tmp)
         self.assertFalse(failed, payload)

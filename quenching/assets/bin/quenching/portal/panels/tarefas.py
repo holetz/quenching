@@ -385,10 +385,12 @@ class Tarefas(Panel):
         return {"spec": spec_id, "order": order, "changed": changed}
 
     def capture(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Create a spec holding only its title and problem."""
+        """Create a spec holding only its title and problem; the problem keeps its indentation (an
+        indented first line is a code block), only the blank lines around it go."""
         self._writable(ctx)
         title = " ".join(_text(body, "title", MAX_TITLE).split())
-        problem = _text(body, "problem", MAX_TEXT)
+        _text(body, "problem", MAX_TEXT)
+        problem = str(body["problem"]).strip("\r\n").rstrip()
         created = self._verb(ctx, "new", _slug(title), f"--title={title}")
         spec_id = str(created["id"])
         self._verb(ctx, "section", spec_id, "Problem", "--write", stdin=problem.rstrip() + "\n")
