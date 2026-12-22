@@ -469,15 +469,15 @@ hook lets it through when every `git merge-base --all` of it (the local branch a
 only for such a PR; a head that does not resolve,
 as a fork's `owner:branch` or a variable, and git that does not answer deny), while the OpenCode guard, which runs no git, keeps denying and points at `cq git pr create`
 ([branching.md](../git/branching.md) §The selective promotion). Under `selective` the hook also denies, because it judges the text before the command runs: the
-integration branch as the declared head from any checkout, or as the upstream of a checked-out branch when no head is declared,
+integration branch as the head, declared from any checkout or checked out with none declared; a detached checkout with no declared
+head, which names none; the integration branch as the upstream of a checked-out branch when no head is declared,
 even when the local refs say the release already has it (they may be stale); a PR preceded in the same command by anything but a plain
 `git push` (`-u`, `-q`, `-v`, `--progress`, `--force-with-lease`, `--no-verify`, a remote and one name; no `src:dst` refspec, prefix
 or global option), `cd` included, or run in a loop, after a `GIT_*`, `GH_REPO` or `GH_HOST` assignment, or inside `"$(…)"`; and a command
 holding, outside single quotes, a `$`, a backtick, a heredoc, a process substitution, a glob, a brace (`--{title,head}=develop`), or a CR or an unclosed
 quote anywhere. Inside double quotes only the `$` and the backtick count. A long text goes in `--body-file <file>`. A `-R` that is
 the value of another option (`--title -R --head develop`) hides neither the head nor the base.
-**What this rule does not see**: the integration branch checked out with no declared head, which passes as the promote does under
-`merge` (a `git switch` in an earlier command included), and a detached checkout with no declared head; refs that are all stale, since it never fetches; a `cd` in an
+**What this rule does not see**: under `merge`, the declared head of a PR opened from the integration branch or from a detached checkout; refs that are all stale, since it never fetches; a `cd` in an
 earlier command to a directory the event does not carry; the repository named by `-R`/`--repo` or `--repository`, whose head is
 judged by the local refs; a base that is a variable or is not declared; a `git push` whose configuration (`remote.<x>.push`) or `pre-push` hook does more than send the branch;
 what runs after or beside the PR in the same command; an option written before the subcommand (`gh pr -B <release> create`); an alias, a script or `gh api` that opens the PR; a PR opened

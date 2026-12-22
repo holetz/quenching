@@ -694,6 +694,58 @@
    }
   },
   {
+   "name": "shell: under the selective promotion a gh PR without a head is judged from the integration branch",
+   "body": "guard-shell",
+   "branch": "develop",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop` into `main`"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion an az PR without a head is judged from the integration branch",
+   "body": "guard-shell",
+   "branch": "develop",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az repos pr create --target-branch main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `develop` into `main`"
+   }
+  },
+  {
    "name": "shell: gh pr new is gh pr create",
    "body": "guard-shell",
    "branch": "plan/7-x",

@@ -445,9 +445,9 @@ function judgeReleasePr(env: Env, bases: Array<string | null>, head: string | nu
   const branch = currentBranch(env, directory)
   const selective = text(settings.promotion) === "selective"
   if (!(integration && bases.includes(release))) return
-  if (!(selective && head !== null) && (!branch || branch === integration)) return
+  if (!selective && (!branch || branch === integration)) return
   if (selective) {
-    found.deny.push(`a PR from \`${head?.replace(/^refs\/heads\//, "") ?? branch}\` into \`${release}\` is opened by the selective promotion, not the shell: build the head with \`cq git promotion-branch\` and open it with \`cq git pr create\` (\`/quenching-git promote\`).`)
+    found.deny.push(`a PR from \`${head?.replace(/^refs\/heads\//, "") ?? branch ?? "HEAD"}\` into \`${release}\` is opened by the selective promotion, not the shell: build the head with \`cq git promotion-branch\` and open it with \`cq git pr create\` (\`/quenching-git promote\`).`)
   } else {
     found.deny.push(`a PR from \`${branch}\` targets \`${integration}\`, not \`${release}\`: only \`/quenching-git promote\` carries \`${integration}\` to \`${release}\`.`)
   }

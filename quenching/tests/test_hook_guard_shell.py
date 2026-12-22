@@ -466,7 +466,20 @@ class SelectivePromotion(Repository):
         self.assertDenied("gh pr create --base main", "could not tell")
 
     def test_the_integration_branch_still_promotes(self):
-        self.assertSilent("gh pr create --base main")
+        self.assertDenied("gh pr create --base main", "a PR from `develop`")
+
+    def test_a_pr_without_a_head_is_judged_from_the_integration_and_a_detached_checkout(self):
+        # an `origin/HEAD` that resolves is not the head of a detached checkout
+        git(self.root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        for refs in ("behind", "promoted"):
+            for checkout, head in ((("develop",), "develop"), (("--detach", "origin/main"), "HEAD")):
+                git(self.root, "switch", "-q", *checkout)
+                for command in ("gh pr create --base main", "gh pr new -dB main",
+                                "az repos pr create --target main"):
+                    with self.subTest(refs=refs, checkout=checkout, command=command):
+                        self.assertDenied(command, f"a PR from `{head}`")
+                self.assertSilent("gh pr create --base develop")
+            git(self.root, "update-ref", "refs/remotes/origin/main", "develop")
 
     def test_the_declared_head_is_judged_and_not_the_checkout(self):
         git(self.root, "branch", "promo/3", "origin/main")
@@ -659,7 +672,7 @@ class SelectivePromotion(Repository):
             for create in self.CREATES[:2]:
                 with self.subTest(checkout=checkout, create=create):
                     self.assertDenied(f"git switch develop && {create}", "in a command of its own")
-                    self.assertSilent(f"git push && {create}")
+                    self.assertDenied(f"git push && {create}", "cq git promotion-branch")
 
 
 class HotfixUnderMerge(Repository):

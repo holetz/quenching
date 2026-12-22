@@ -1084,10 +1084,10 @@ def judge_selective_pr(bases, heads, directory, found: dict, settled: bool) -> N
     """The same PR under `promotion: selective`: it passes from a head that carries nothing only the
     integration has (a promotion or a hotfix branch). `bases` and `heads` are what each reading of
     the options declares, None where one declares none; the strictest reading decides. Without a
-    declared head the checked-out branch is the head, and the integration one or a detached
-    checkout is not judged.
+    declared head the checked-out branch is the head, and a detached checkout, which names none, is
+    denied.
 
-    The integration branch is never the declared head, even when the local refs say the release
+    The integration branch is never the head, declared or checked out, even when the local refs say the release
     already has it (they may be stale), and the PR passes only when it is `settled` and nothing in
     the command `expands`: what was judged here is then what runs."""
     settings = git_settings(directory)
@@ -1098,10 +1098,9 @@ def judge_selective_pr(bases, heads, directory, found: dict, settled: bool) -> N
     branch = current_branch(directory)
     for head in dict.fromkeys(heads):
         if head is None:
-            if not branch or branch == integration:
-                continue
-            clean = not tracks(directory, branch, integration)
-            head = branch
+            clean = bool(branch) and branch != integration \
+                and not tracks(directory, branch, integration)
+            head = branch or "HEAD"
         else:
             head = head.removeprefix("refs/heads/")
             clean = head != integration
@@ -1110,9 +1109,9 @@ def judge_selective_pr(bases, heads, directory, found: dict, settled: bool) -> N
                                  f"`{integration}` has (or git could not tell): under the selective "
                                  f"promotion build the head with `cq git promotion-branch` from "
                                  f"`origin/{release}` (`/quenching-git promote`).")
-            return
+            break
     if not settled or expands(_command)[0]:
-        head = next((head for head in heads if head is not None), branch or "HEAD")
+        head = next((head for head in heads if head is not None), None) or branch or "HEAD"
         found["deny"].append(f"a PR from `{head}` into `{release}` {OWN_COMMAND}")
 
 
