@@ -8,12 +8,16 @@ projection that is a real derivation rather than a copy.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
 import _paths  # noqa: F401
+from quenching.knowledge import cli as knowledge_cli
 from quenching.knowledge.projection import (
     parse_glossary,
     projection_findings,
@@ -155,6 +159,50 @@ Prose — not an entry.
             self.assertFalse(findings)
             self.assertEqual(write_projection(root)["skipped"],
                              "canonical glossary is absent or empty")
+
+
+class ValidateSeesTheSnippet(unittest.TestCase):
+    def _validate(self, root: Path) -> dict[str, str]:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            knowledge_cli.main(["validate", "--root", str(root), "docs", "--json"])
+        return {f["code"]: f["message"] for f in json.loads(output.getvalue())}
+
+    def _bundle(self, tmp: str) -> Path:
+        source = Path(tmp) / "docs" / "glossary.md"
+        source.parent.mkdir()
+        source.write_text("## Terms\n\n- **ASRC** — expected loss stage\n", encoding="utf-8")
+        return source
+
+    def test_a_stale_snippet_is_reported_with_the_command_that_regenerates_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = self._bundle(tmp)
+            write_projection(source.parent)
+            self.assertNotIn("glossary-snippet-stale", self._validate(Path(tmp)))
+            source.write_text("## Terms\n\n- **ASRC** — changed\n", encoding="utf-8")
+            message = self._validate(Path(tmp))["glossary-snippet-stale"]
+            self.assertIn("`cq knowledge project docs --write`", message)
+
+    def test_a_bundle_that_never_generated_the_snippet_gets_no_snippet_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._bundle(tmp)
+            codes = self._validate(Path(tmp))
+            self.assertFalse([code for code in codes if code.startswith("glossary-snippet")])
+
+    def test_only_the_digest_differing_over_no_terms_is_not_a_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = self._bundle(tmp)
+            source.write_text("## Terms\n", encoding="utf-8")
+            write_projection(source.parent)
+            source.write_text("## Terms\n\nStill none.\n", encoding="utf-8")
+            self.assertNotIn("glossary-snippet-stale", self._validate(Path(tmp)))
+
+    def test_removing_every_term_leaves_a_stale_snippet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = self._bundle(tmp)
+            write_projection(source.parent)
+            source.write_text("## Terms\n", encoding="utf-8")
+            self.assertIn("glossary-snippet-stale", self._validate(Path(tmp)))
 
 
 if __name__ == "__main__":
