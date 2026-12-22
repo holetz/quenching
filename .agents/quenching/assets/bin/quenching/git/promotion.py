@@ -118,8 +118,15 @@ def _touched(repo: str, sha: str) -> list[str]:
 
 
 def _applied_sources(repo: str, base: str, tip: str = "HEAD") -> set[str]:
-    """The integration shas the promotion branch already carries, by trailer."""
-    return set(TRAILER_RE.findall(_out(repo, "log", "--format=%B", f"{base}..{tip}")))
+    """The integration shas the promotion branch already carries, by trailer. A trailer the source
+    itself already had in its message says where that one came from, not what was copied here."""
+    applied: set[str] = set()
+    for body in _out(repo, "log", "--format=%B%x1e", f"{base}..{tip}").split("\x1e"):
+        found = set(TRAILER_RE.findall(body))
+        inherited = {s for source in found if len(found) > 1
+                     for s in TRAILER_RE.findall(_out(repo, "log", "-1", "--format=%B", source))}
+        applied |= found - inherited
+    return applied
 
 
 def _record_path(repo: str, branch: str) -> str:
@@ -369,8 +376,9 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     wanted = [str(s).strip().lstrip("#") for s in specs if str(s).strip()]
     unknown = [s for s in wanted if s not in listed]
     if unknown or not wanted:
-        held = [f"spec {row['spec']} is {state}: {row['remedy']}" for state in ("blocked", "reverted")
-                for row in inventory[state] if row["spec"] in unknown]
+        held = [f"spec {row['spec']} was reverted by "
+                + ", ".join(f"{r['sha'][:9]} on {r['on']}" for r in row["reverts"]) + f": {row['remedy']}"
+                for row in inventory["reverted"] if row["spec"] in unknown]
         raise _stop("git-promotion-unknown-spec",
                     "every --specs id must be listed by `cq git inventory`",
                     unknown=unknown, listed=list(listed), **({"remedy": "; ".join(held)} if held else {}))

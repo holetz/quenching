@@ -100,6 +100,29 @@ class PromotionBranch(unittest.TestCase):
         self.assertEqual((again["applied"], [s["reason"] for s in again["skipped"]]),
                          ([], ["already-applied"]))
 
+    def test_resume_finishes_when_a_source_already_had_a_trailer(self):
+        """Spec 2736: 102 took a commit of 101 with `cherry-pick -x`, and a later copy conflicts."""
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        git(self.repo, "checkout", "-q", "-b", "plan/102-b", "develop~1")
+        git(self.repo, "cherry-pick", "-x", a["commit"])
+        self.flow.write("app.txt", "one\nfeature\n")
+        self.flow.commit("plan/102-b: 1.2 work")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            "Merge pull request #2 from owner/plan/102-b", "plan/102-b")
+        self.flow.hotfix({"app.txt": "one\nhotfix\n"})
+        for n, specs in enumerate((["102"], ["101", "102"])):
+            with self.subTest(specs=specs):
+                name = f"promo/{n}"
+                with self.assertRaises(PromotionStop) as ctx:
+                    self.promote(specs, name=name)
+                self.assertEqual(ctx.exception.err["code"], "git-promotion-conflict")
+                self.flow.write("app.txt", "one\nhotfix\nfeature\n")
+                promote(self.repo, SELECTIVE, FLOW, specs, name, resume=True)
+                self.assertEqual((git(self.repo, "show", "HEAD:a.txt"), git(self.repo, "show", "HEAD:app.txt")),
+                                 ("a\n", "one\nhotfix\nfeature\n"))
+                self.assertEqual(promote(self.repo, SELECTIVE, FLOW, specs, name, resume=True)["applied"], [])
+
     def _generator(self) -> None:
         self.flow.write("regen.py", REGEN)
         self.flow.write("src/base.txt", "base\n")

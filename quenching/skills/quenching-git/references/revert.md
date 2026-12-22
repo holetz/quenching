@@ -108,10 +108,10 @@ leave; name `commit:<ref>`. Then fetch both long branches and read what the inte
 ```text
 git_write(verb="refresh", base=<base>)
 git_write(verb="refresh", base=<releaseBranch>)
-git_read(verb="inventory")   # specs[{spec, merges[{sha, pr}], promotedCommits, paths, probableDependencies}], reverted, blocked
+git_read(verb="inventory")   # specs[{spec, merges[{sha, pr}], promotedCommits, paths, probableDependencies}], reverted
 ```
-The targets are every `merges[].sha` of the row whose `spec` is `<id>`, newest first. No such row →
-stop: it is in `reverted` or `blocked` (report the row's `remedy`), already on the primary, or never entered. `promotedCommits` not empty →
+The targets are every `merges[].sha` of the row whose `spec` is `<id>`, newest first, in `specs` or, for a
+spec that came back after a revert, in `reverted`. No such row → stop: it is already on the primary, or never entered. `promotedCommits` not empty →
 stop too: part of it is on the primary, and a revert on the integration alone splits the two.
 
 **List the dependents.** Every other row whose `probableDependencies` names `<id>`, with the shared
