@@ -17,6 +17,7 @@ from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.scope import check_value
 from quenching.specs.config import (azure_workitemtype_retirement, load_config,
                                     resolve_subject, resolve_type_key)
+from quenching.specs.parse.epics import DECLARED_LEVELS
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, split_section_stream,
                                         stream_heading_names,
@@ -115,6 +116,14 @@ def cmd_new(args, root: str, out: Emitter) -> int:
             return 2
         complexity_record = {"complexity": args.complexity}
 
+    level = (getattr(args, "level", None) or "").strip()
+    if level and level not in DECLARED_LEVELS:
+        message = f"'{level}' is not a declarable level — only `epic` is; nothing was written"
+        out.emit(args.json, {"ok": False, "code": "sp-bad-level", "given": level,
+                             "levels": list(DECLARED_LEVELS), "message": message},
+                 f"refused: {message}")
+        return 2
+
     # The stdin stream — read once, decomposed and checked before the document exists at all.
     content = sys.stdin.read() if not sys.stdin.isatty() else ""
     blocks: list[tuple[str | None, str]] = []
@@ -192,6 +201,9 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     if type_key:
         close = body.index("\n---\n")
         body = body[:close] + f"\nworkItemType: {type_key}" + body[close:]
+    if level:
+        close = body.index("\n---\n")
+        body = body[:close] + f"\nlevel: {level}" + body[close:]
     for key, value in scope_keys:
         close = body.index("\n---\n")
         body = body[:close] + f"\n{key}: {value}" + body[close:]

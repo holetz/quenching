@@ -87,6 +87,46 @@ def one(member):
     return f"## Tasks\n\n- [ ] S1 A — spec: #{member}\n"
 
 
+class Verbs(unittest.TestCase):
+    def setUp(self):
+        self.b = MemoryBackend()
+        self.b.create_spec("plans", doc(tasks=TWO_WAVES))
+
+    def _level(self, value=None, clear=False):
+        return run(fields_cmd.cmd_level, self.b, spec=1, value=value, clear=clear)
+
+    def test_declaring_and_withdrawing(self):
+        self.assertEqual("feature", self._level()[1]["level"])
+        code, got = self._level("epic")
+        self.assertEqual((0, "epic", "epic"), (code, got["declared"], got["level"]))
+        code, got = self._level(clear=True)
+        self.assertEqual((0, None, "feature"), (code, got["declared"], got["level"]))
+
+    def test_another_value_is_refused(self):
+        code, got = self._level("feature")
+        self.assertEqual((2, "sp-bad-level"), (code, got["code"]))
+
+    def test_a_new_spec_is_born_declared(self):
+        from quenching.specs.commands import create as create_cmd
+        from quenching.specs.commands.cli import build_parser
+        parser, _ = build_parser()
+        for level, code, expected in (("epic", 0, "epic"), ("feature", 2, None)):
+            args = parser.parse_args(["new", "program", "--level", level, "--json"])
+            buf = io.StringIO()
+            with mock.patch.object(create_cmd, "open_backend", return_value=(self.b, {})), \
+                    mock.patch("sys.stdin", io.StringIO("")), contextlib.redirect_stdout(buf):
+                got = create_cmd.cmd_new(args, tempfile.gettempdir(), Emitter())
+            self.assertEqual(code, got, buf.getvalue())
+            if expected:
+                info, _ = self.b.read_spec(json.loads(buf.getvalue())["id"])
+                self.assertEqual(expected, presentation_level(info))
+
+    def test_the_declaration_is_a_planning_write_and_a_read_is_not(self):
+        from quenching.specs import roles
+        self.assertEqual("plan", roles.action_of("level", argparse.Namespace(value="epic")))
+        self.assertIsNone(roles.action_of("level", argparse.Namespace(value=None)))
+
+
 class Surfaces(unittest.TestCase):
     def setUp(self):
         self.b = MemoryBackend()

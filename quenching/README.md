@@ -396,12 +396,13 @@ Write verbs (`specs_write`) run the same CLI verbs, in the same process, and add
 
 | Verb (`specs_write`) | Arguments | Does |
 |---|---|---|
-| `create` | `name`, `title`, `type`, `tags`, `complexity`, `verification`, `sections` | captures a spec into `plans/`, its first bodies (`## Problem` among them) in the same write |
+| `create` | `name`, `title`, `type`, `tags`, `complexity`, `verification`, `level`, `sections` | captures a spec into `plans/`, its first bodies (`## Problem` among them) in the same write |
 | `section_write` | `spec`, `heading`, `body`, `scope`, `sections` | replaces ONE section, or several in one atomic write (up to 200,000 characters per call) |
 | `record` | `spec`, `name`, `fields` | merges fields into a record; only `approved` is gated |
 | `task` | `spec`, `action` (check, uncheck, block, descope), `task`, `reason`, `subject`, `commit` | moves one checkbox |
 | `epic_add` | `epic`, `spec`, `after`, `group`, `label`, `move` | lists a spec as an epic item |
 | `discover` | `spec`, `text` | appends one line to `## Discoveries` |
+| `level` | `spec`, `value` (`epic`), `clear` | reads one spec's level, declares it an epic or withdraws the declaration |
 | `promote` | `spec`, `to`, `outcome`, `dry_run` | moves between `plans/` and `archive/`, stamping the outcome; `dry_run` reports the move or the gate that refuses it and writes nothing; never forced |
 
 One human decision, asked once: `approved` is the only gated write. The server asks the human
