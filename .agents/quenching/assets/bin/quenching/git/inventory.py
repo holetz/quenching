@@ -153,7 +153,7 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[
                 standing.update(mine)
                 copies |= hits
                 sources |= set() if mine else hits
-            if not undone:
+            if not names:
                 continue
             hits = hits.union(*(TRAILER_RE.findall(text) for _, text in undone))
             if on == release and not all(TRAILER_RE.search(text) for _, text in undone):

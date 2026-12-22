@@ -300,6 +300,12 @@ class Reverts(History):
         self.assertEqual(out["reverted"][0]["reverts"][0]["undoes"], [brought])
         self.assertEqual([u["sha"] for u in out["unowned"]], [brought])
 
+    def test_a_spec_that_reverts_a_commit_this_clone_lacks_is_refused(self):
+        gone = "0123456789" * 4
+        (undo,), _ = self.land("plan/30-z", lambda _b: self.write_as(
+            f'Revert "x"\n\nThis reverts commit {gone}.', {"z.txt": "z\n"}))
+        self.assertRefused({"30": [undo]})
+
     def test_a_revert_of_what_no_spec_owns_is_listed(self):
         squash = self.flow.direct({"s.txt": "s\n"}, "squashed work (#5)")
         undo = self.direct(squash)
