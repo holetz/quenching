@@ -243,8 +243,8 @@ repeated in another.
   delivered keeps charging its due, a past one included. The system never delivers a milestone: a
   person confirms the ready-when list and stamps `delivered`.
 - **Creating, moving and delivering.** `cq specs milestone-set <id> [--name] [--due] [--owner]
-  [--done-when TEXT]… [--delivered DAY] [--remove]` writes the store's config as a pending write,
-  published like a spec write; no flag reads. `--done-when` sets the whole list and keeps the `done`
+  [--done-when TEXT]… [--delivered DAY] [--remove]` writes the store's config and sends it at once:
+  with the remote unreachable it refuses and keeps nothing; no flag reads. `--done-when` sets the whole list and keeps the `done`
   of an unchanged text; an empty value clears a field; `--owner` is a person of the directory when
   there is one. `--remove` is refused while an open spec cites the milestone
   (`sp-milestone-in-use`). Its role is the prioritizing one (§Roles and the write policy). Only the

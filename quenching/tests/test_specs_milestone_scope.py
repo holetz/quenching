@@ -196,6 +196,16 @@ class TheVerbs(Store):
         self.assertEqual(["near", "far"],
                          [m["id"] for m in load_config(self.root)["milestones"]])
 
+    def test_a_declared_id_with_a_space_is_delivered_and_removed(self):
+        config = pathlib.Path(self.root) / ".agents" / "quenching.json"
+        config.write_text(json.dumps({"specs": {"milestones": [{"id": "Q4 2026"}]}}),
+                          encoding="utf-8")
+        self.assertEqual("delivered",
+                         self.set("Q4 2026", delivered="2026-11-30")["milestone"]["state"])
+        self.assertEqual("Q4 2026", self.set("Q4 2026", remove=True)["removed"])
+        self.assertEqual("sp-bad-scalar", self.set("Q4 2026", due="2026-12-30")["code"])
+        self.assertEqual("sp-unknown-milestone", self.set("Q4 2026", remove=True)["code"])
+
     def test_a_delivered_milestone_stops_charging(self):
         self.set("near", delivered="2026-11-30")
         status = run_verb(read_mod.cmd_status, self.root, spec="1", epic=None, no_fetch=False)
