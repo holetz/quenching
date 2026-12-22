@@ -15,6 +15,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
+- O portal não espera a rede: a consulta de PR dos membros de épico e a busca do store e das reservas vão para segundo plano, leituras repetidas saem da memória, mover um cartão grava só as specs que precisam de nível e a criação pede o assunto quando o store os declara (2753).
 - `guard-shell` e o guard do OpenCode leem mais formas de levar um PR à primária no fluxo de integração: `gh pr new`,
   opções curtas agrupadas (`-dB main`), a opção antes do subcomando (`gh pr -B main create`) e
   `az repos pr create --target`; `gh pr edit --base <primária>` é negado de qualquer branch. Sob `promotion: selective`, o
