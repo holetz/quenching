@@ -371,6 +371,25 @@ _k("specs.release.window", "object", None, "specs", "project", "cq git window sh
                                "closes; cq never runs them. Edit in the file."),
    ("Comandos da janela do release", "Os comandos que o flow do release anuncia ao abrir e ao "
                                      "fechar a janela; o cq nunca os executa. Edite no arquivo."))
+_k("specs.release.executorRoot", "string", None, "specs", "project", "cq git release status",
+   ("Release executor folder", "Repo-relative path, with {id}, where the release flow writes the "
+                               "executor of the consolidated tests."),
+   ("Pasta do executor do release", "Caminho no repositório, com {id}, onde o flow do release "
+                                    "grava o executor dos testes consolidados."))
+_k("specs.release.run", "string", None, "specs", "project", "cq git release status",
+   ("Release test command", "The command the release flow announces to run the executor; cq never "
+                            "runs it."),
+   ("Comando dos testes do release", "O comando que o flow do release anuncia para rodar o "
+                                     "executor; o cq nunca o executa."))
+_k("specs.release.publish", "boolean", None, "specs", "project", "cq git release status",
+   ("Publish stage", "Whether a release writes the changelog entry and the tag; absent, only "
+                     "when CHANGELOG.md exists."),
+   ("Estágio publicar", "Se um release grava a entrada do changelog e a tag; ausente, só quando "
+                        "o CHANGELOG.md existe."))
+_k("specs.release.workItemType", "string", None, "specs", "project", "cq git release status",
+   ("Release spec type", "The work item type of the release spec; absent, the target's default."),
+   ("Tipo da spec de release", "O tipo de item de trabalho da spec de release; ausente, o padrão "
+                               "do alvo."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),

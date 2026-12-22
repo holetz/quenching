@@ -15,7 +15,8 @@ integration → primary, merges it under `shared.ci.enforce` — the full CI, ne
 `integrationEnforce` — and, when the primary carries content the integration branch lacks, opens
 the back-merge PR primary → integration. Under `shared.git.promotion: selective` it carries only
 the chosen specs instead, copied onto a promotion branch cut from the primary (§Selective
-promotion). A release is `/quenching-git release`'s (in this repository, `/release`'s), which runs after this flow; this flow versions and tags nothing.
+promotion). This is the promote stage of `/quenching-git release`, which conducts the whole release and
+reads this file for it; run alone, it promotes and versions or tags nothing.
 
 ## Workflow
 
