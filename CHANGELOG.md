@@ -15,7 +15,6 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 ## Unreleased
 
-- A spec de release deixa de contar como feature: a composta titulada `Release <AAAA-MM-DD> …` tem o nível `release`, e um release comum não levanta mais `sp-feature-shared` (2779).
 - Marca do portal: um `logo` com caractere nulo ou surrogate solto e um `name` com surrogate solto passam a ser recusados com explicação, em vez de derrubar o portal e o `cq doctor` (2778).
 - `cq specs list` deixa de sair com `KeyError` sobre o cache enxuto compartilhado: uma linha sem algum campo que o código em execução monta (gravada, por exemplo, por um `cq mcp` ainda no código anterior) é derivada de novo (2782).
 - O `spec-runner` corta a worktree como corte autorizado; o gate de fechamento segue o escopo que o alvo declara para fechar spec; e o execute declara um caminho novo por uma task acrescentada, sem ampliar o `files:` (2742).
