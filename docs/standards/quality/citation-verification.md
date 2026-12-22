@@ -1,10 +1,10 @@
 ---
 type: standard
 title: Citation verification
-description: How citation-check.sh proves a citation resolves against the base it claims — half 1 that the old name died and half 2 that the new name was born, blind and with no allowlist, and half 3 that the prose the plugin SHIPS promises only what the published skeleton delivers, since a command body and a reference are read inside a target checkout where our standards do not exist — the three scope rules read from the script's own header (the instrument does not measure itself, .specs/ is out of scope, golden/eval fixtures are frozen data), the spelling rule half 3 rests on (a markdown link promises a destination, a bare inline-code path names a doc the target may not have), that it runs manually and is documented rather than gated automatically (Open Decision 2, with a second real use case as the trigger to revisit), and why the "every red is a harness defect" precedent stays scoped to functional-checks.sh alone until citation-check.sh earns its own evidence (Open Decision 3, opportunistic)
+description: How citation-check.sh proves a citation resolves against the base it claims — half 1 that the old name died and half 2 that the new name was born, blind and with no allowlist, and half 3 that the prose the plugin SHIPS promises only what the published skeleton delivers, since a command body and a reference are read inside a target checkout where our standards do not exist — the three scope rules read from the script's own header (the instrument does not measure itself, .specs/ is out of scope, golden/eval fixtures are frozen data), the spelling rule half 3 rests on (a markdown link promises a destination, a bare inline-code path names a doc the target may not have), that the gate and the task lane run it while no shipped flow does, and why the "every red is a harness defect" precedent stays scoped to functional-checks.sh alone until citation-check.sh earns its own evidence (Open Decision 3, opportunistic)
 resource: quenching/assets/checks/citation-check.sh
 tags: [quality, verification, citations, automation]
-timestamp: 2026-10-11
+timestamp: 2026-12-22
 audience: both
 authority: current
 source: revisar-politica-de-assets-checks, references-citam-standards-fora-do-esqueleto, citation-check-dedup-esconde-citadores-repetidos, varredura-de-dependencias-antes-do-banco-shape, 2026-08-18, varrer-caminhos-citados-que-nao-resolvem; lineage in ADR 0004
@@ -137,33 +137,20 @@ those trees against the base that matters.
 
 ## Who runs it, and when
 
-**Manual and documented, not gated automatically** — decided by the human, 2026-08-11 (Open
-Decision 2 of the spec that wrote this standard). Unlike `functional-checks.sh`
-([surface-verification.md](surface-verification.md) §The harness belongs to the components
-front), `citation-check.sh` is not wired into `/quenching-align components`, into
-`/quenching-specs conclude`'s merge gate, or into any spec's `## Validation`. It is run by hand,
-from the repo root, when a change makes half-finished citations plausible.
+**The gate runs it, and so does the task lane.** The step "citation checks" of
+`scripts/verify_repo.sh` has run the whole script since 3671a7239 (spec 1093, 2026-09-02),
+replacing the manual run decided on 2026-08-11. Since spec 2722,
+`python3 -m scripts.toolchain.test --affected` with no explicit targets first checks the cited
+paths and commands in the diff's files (`--paths-stdin`), and a finding stops it before pytest.
+Two limits are accepted: a cited file that disappears while its citer does not change is caught
+only by the gate, and a citing file whose name is not UTF-8 passes both.
 
-**Two shapes of change do, and they are not the same shape.** The first is a **rename or a
-repo-wide restructuring**, which halves 1 and 2 were built for — the precedent this repository
-started with (`modularizar-specs-knowledge-components`, the spec that wrote the script,
-2026-08-11). The second is **minting a `/docs/standards/` doc and citing it from shipped
-prose**: no rename, no restructuring, and structurally invisible to halves 1 and 2, because the
-link resolves perfectly *here*. Only half 3 sees it — and it is what a spec that writes a standard
-produces **by default**, since the natural way to cite a rule you just wrote is a markdown link to
-where you wrote it. Measured on `varredura-de-dependencias-antes-do-banco-shape`, whose branch
-review found four such links across `quenching/skills/quenching-specs/references/develop.md` and
-`references/specs-develop/questions.md` (2026-08-18).
+**The flows shipped to targets do not call it** — neither `/quenching-align components` nor the
+merge gate of `/quenching-specs conclude`; here it reaches them only through this repository's gate.
 
-**The trigger to revisit the manual decision has therefore arrived — and the decision has not been
-retaken here.** Two dated cases establish *when* the script is needed, not yet where it should be
-wired; both were found by a human choosing to run it at a moment they could name, neither by a
-schedule that had to catch them. Automating on this much would still be the unmeasured
-generalization §Scoped, not general below refuses to make about the harness's own failure history.
-
-What the second case does settle is **who** needs it: the author who mints a standard and cites it
-from `skills/**` or `references/**` is the one producing the defect, in the same pass, and
-half 3 is the only instrument that can tell them.
+**Minting a `/docs/standards/` doc and citing it from shipped prose** is the defect to expect with
+no rename at all: the link resolves *here*, so halves 1 and 2 cannot see it, and the task lane
+does not run half 3. Only the whole script catches it (four such links, 2026-08-18).
 
 ## Scoped, not general: the "every red is a harness defect" rule does not extend here
 
@@ -175,8 +162,8 @@ no equivalent measurement exists for either, and `citation-check.sh` in particul
 run history to support one (it entered the tree on 2026-08-09).
 
 There is a structural reason the two are unlikely to fail the same way even once measured:
-`citation-check.sh` is deterministic and spends no agent session (~0.26s measured, against
-`functional-checks.sh`'s full, non-deterministic `claude -p` runs). The defect class that produced
+`citation-check.sh` is deterministic and spends no agent session, unlike
+`functional-checks.sh`'s full, non-deterministic `claude -p` runs. The defect class that produced
 the harness rule — a cp1252 read, a hardcoded marketplace ref, a turn cap, a probe flaky across
 identical runs — has no equivalent in a tool with no LLM in its loop. That is a reason to find the
 rule *plausible* here too, never a reason to assert it: this standard does not claim what nobody
