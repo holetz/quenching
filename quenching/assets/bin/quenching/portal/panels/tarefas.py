@@ -289,7 +289,7 @@ class Tarefas(Panel):
         return {
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
-            "assignee": _person(status), "claimed": None if status.get("claim") is None else str(status["claim"]),
+            "assignee": _person(status), "claimed": _claimed(status.get("claim")),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
             "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}

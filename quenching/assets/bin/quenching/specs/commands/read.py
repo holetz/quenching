@@ -384,6 +384,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
                                or unreadable_reason(info, "approved", "swept"))
         gates["ok"] = (gates["ok"] and not gates["openTasks"] and not gates["malformedTasks"]
                        and not gates["unswept"] and not gates["unreadable"])
+    from quenching.specs.cards import spec_tags   # deferred: cards imports the trackers
     ready = ready_report(info) if info["phase"] == "plans" else None
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
                 for h in canonical_headings()]
@@ -397,7 +398,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         # The one line that answers "what is this spec" without opening it.
         "phase": info["phase"], "folder": info["folder"], "legacy": info["legacy"],
         "stage": info["stage"],
-        "date": info["date"], "verification": info["verification"],
+        "date": info["date"], "verification": info["verification"], "tags": spec_tags(info),
         # every human-judgment record in one place and in schema order, so `conclude` and
         # `continue` read state instead of re-parsing the file
         "records": records,

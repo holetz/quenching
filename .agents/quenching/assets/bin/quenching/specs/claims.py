@@ -232,7 +232,8 @@ _TAKEN: dict[tuple[str, str], float] = {}  # monotonic instant each snapshot was
 def invalidate() -> None:
     """Drop every cached snapshot. `Store.swap` calls it on each claim write of this process
     (acquire, renew, release, take): every root of a repository reads the same remote, so one write
-    makes any key stale. Writes of other processes stay bounded by `SNAPSHOT_TTL`."""
+    makes any key stale. Writes of other processes stay bounded by the reader's `max_age`:
+    `SNAPSHOT_TTL`, or `LIST_TTL` for `list --full`."""
     _SNAPSHOTS.clear()
     _TAKEN.clear()
 
