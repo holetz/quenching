@@ -57,6 +57,15 @@ def _refusal(code: str, message: str, **extra) -> InventoryRefusal:
     return InventoryRefusal({"code": code, "exit": REFUSAL, "message": message, **extra})
 
 
+def _read(repo: str, *argv: str, stdin: str | None = None) -> str:
+    """Stdout of one git read; a failure refuses, because an empty list here means "promoted"."""
+    code, out, err = _git_run(repo, *argv, stdin=stdin)
+    if code != 0:
+        raise _refusal("git-inventory-git-failed",
+                       f"git {argv[0]} failed: {(err or out).strip() or f'exit {code}'}")
+    return out
+
+
 def _branch_of(subject: str) -> str | None:
     found = _PR_FROM_RE.match(subject)
     if found:
@@ -100,11 +109,19 @@ def _pr_number(subject: str) -> int | None:
     return int(found[1]) if found else None
 
 
+def _in_clone(repo: str, name: str) -> bool:
+    """Whether this clone holds `name` and its first parent; a revert may name a commit it lacks."""
+    code, _out, err = _git_run(repo, "rev-parse", "--verify", "--quiet", f"{name}^1")
+    if code not in (0, 1):
+        raise _refusal("git-inventory-git-failed", f"git rev-parse failed: {err.strip() or f'exit {code}'}")
+    return code == 0
+
+
 def _commits(repo: str, *revs: str) -> tuple[list[dict], list[str]]:
     """`(non-merge commits, merge shas)` of `revs`, a parent before its child; each commit with its
     paths."""
-    out = _git(repo, "log", "--reverse", "--topo-order", "--name-only",
-               "--format=%x1e%H%x1f%P%x1f%s%x1d", *revs, "--")
+    out = _read(repo, "log", "--reverse", "--topo-order", "--name-only",
+                "--format=%x1e%H%x1f%P%x1f%s%x1d", *revs, "--")
     rows, merges = [], []
     for record in out.split("\x1e"):
         if not record.strip():
@@ -123,14 +140,14 @@ def _commits(repo: str, *revs: str) -> tuple[list[dict], list[str]]:
 
 def _messages(repo: str, *revs: str) -> list[tuple[str, str]]:
     """`(sha, message)` of `revs`, a child before its parent."""
-    out = _git(repo, "log", "--topo-order", "--format=%x1e%H%x1f%B", *revs, "--")
+    out = _read(repo, "log", "--topo-order", "--format=%x1e%H%x1f%B", *revs, "--")
     return [(sha, body) for sha, _, body in (r.partition("\x1f") for r in out.split("\x1e")[1:])]
 
 
 def _patches(repo: str, *revs: str) -> list[list[str]]:
     """`[patch id, sha]` of each commit of `revs`."""
-    diffs = _git(repo, "log", "-p", "--no-merges", "--no-ext-diff", *revs, "--")
-    return [line.split() for line in _git_run(repo, "patch-id", "--stable", stdin=diffs)[1].splitlines()]
+    diffs = _read(repo, "log", "-p", "--no-merges", "--no-ext-diff", *revs, "--")
+    return [line.split() for line in _read(repo, "patch-id", "--stable", stdin=diffs).splitlines()]
 
 
 def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[dict]]:
@@ -147,7 +164,8 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[
         for sha, body in _messages(repo, "--grep=cherry picked from commit",
                                    "--grep=This reverts commit", revs):
             names, mine = _REVERTS_RE.findall(body), TRAILER_RE.findall(body)
-            undone = [m for name in names for m in _messages(repo, name, f"^{name}^1")]
+            here = [name for name in names if _in_clone(repo, name)]
+            undone = [m for name in here for m in _messages(repo, name, f"^{name}^1")]
             hits = {s for s, _ in undone}
             if on == release and sha not in copies and not sources.intersection(mine):
                 standing.update(mine)
@@ -158,7 +176,7 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[
             hits = hits.union(*(TRAILER_RE.findall(text) for _, text in undone))
             if on == release and not all(TRAILER_RE.search(text) for _, text in undone):
                 ahead = _patches(repo, span) if ahead is None else ahead
-                same = {patch for name in names for patch, _ in _patches(repo, name, f"^{name}^1")}
+                same = {patch for name in here for patch, _ in _patches(repo, name, f"^{name}^1")}
                 hits |= {commit for patch, commit in ahead if patch in same}
             reverts.append({"sha": sha, "subject": body.partition("\n")[0], "on": on,
                             "undoes": names, "hits": hits,
@@ -193,9 +211,9 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     now = now or datetime.now(timezone.utc)
     payload["range"] = f"{release}..{integration}"
     standing, reverts = _reverts(repo, release, integration)
-    promoted = standing | {line[2:].strip() for line in _git(repo, "cherry", release, integration)
+    promoted = standing | {line[2:].strip() for line in _read(repo, "cherry", release, integration)
                            .splitlines() if line.startswith("- ")}
-    out = _git(repo, "log", "--first-parent", "--reverse", "--format=%x1e%H%x1f%P%x1f%cI%x1f%s%x1f%b",
+    out = _read(repo, "log", "--first-parent", "--reverse", "--format=%x1e%H%x1f%P%x1f%cI%x1f%s%x1f%b",
                f"{release}..{integration}")
     entries: list[dict] = []
     for record in out.split("\x1e"):
