@@ -70,7 +70,7 @@ def compositions(verb: Verb, rows: list[dict]) -> dict[str, dict]:
     """`{epic id: composition}` of the open epics in `rows`; an epic that cannot be read is left out."""
     found = {}
     for row in rows:
-        if row.get("workItemType") != "epic" or row.get("phase", "plans") != "plans":
+        if row.get("level") != "epic" or row.get("phase", "plans") != "plans":
             continue
         try:
             found[str(row["id"])] = verb("status", "--epic", str(row["id"]))

@@ -4,7 +4,7 @@ import {
   html, useState, useResource, ResourceView, Page, Card, Kpi, Pill, Tag, Progress, SegBar, StepPill, STEP_WORD, ago, plural, shortDate, waveName,
 } from "/static/js/kit.js";
 import { Markdown } from "/static/screens/tarefas/markdown.js";
-import { read, viewHref, Malformed } from "/static/screens/tarefas/detail.js";
+import { read, viewHref, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
 
 const NODE = { w: 210, h: 58, gx: 70, gy: 18, top: 34 };
 const clip = (text, n) => (text.length > n ? text.slice(0, n - 1) + "…" : text);
@@ -26,7 +26,7 @@ function EpicGraph({ epic }) {
   const height = Math.max(NODE.top, ...spots.map((p) => p.y)) + NODE.h + 8;
   const critical = new Set(epic.critical_path);
   return html`<div class="scroll-x"><svg class="epic-graph" data-test="epic-graph" viewBox=${`0 0 ${width} ${height}`} width=${width} height=${height}
-      role="img" aria-label=${`Grafo de dependências do épico ${epic.id}`}>
+      role="img" aria-label=${`Grafo de dependências da spec ${epic.id}`}>
     <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" class="edge-head" /></marker></defs>
     ${epic.groups.map((g, i) => html`<text class="wave-title" x=${i * (NODE.w + NODE.gx) + 8} y="18">${clip(waveName(g), 32)}</text>`)}
@@ -111,7 +111,7 @@ export function EpicView({ id, tick }) {
   const goal = e.due ? { due: e.due, text: "prazo do épico" } : next ? { due: next.due, text: next.title } : null;
   const doneWaves = waves.filter(isDone).length;
   return html`<div class="page" data-test="epic-view"><${Page} crumbs=${crumbs} title=${e.title}
-      badges=${html`<${Tag} tone="dark">ÉPICO${e.position ? ` · ${String(e.position).padStart(2, "0")}` : ""}<//>
+      badges=${html`<${Tag} tone="dark" data-test="epic-level">${(LEVEL_WORD[e.level] || "Épico").toUpperCase()}${e.position ? ` · ${String(e.position).padStart(2, "0")}` : ""}<//>
         ${health ? html`<${Pill} tone=${health[1]}>${health[0]}<//>` : null}
         ${e.tags.map((t) => html`<${Tag}>${t}<//>`)}${e.team ? html`<${Tag} tone="outline">${e.team}<//>` : null}`}
       lead=${[e.assignee ? `Responsável ${e.assignee}` : "", plural(waves.length, "onda", "ondas"), plural(e.members.length, "spec", "specs"), e.created ? `criado em ${shortDate(e.created)}` : ""].filter(Boolean).join(" · ")}

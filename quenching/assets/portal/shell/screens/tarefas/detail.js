@@ -13,6 +13,7 @@ export const read = (name, params = {}) => {
 };
 export const write = (name, body) => api(`${BASE}/${name}`, { method: "POST", body });
 export const viewHref = (view) => "#/tarefas" + (view ? "/" + encodeURIComponent(view) : "");
+export const LEVEL_WORD = { story: "Story", feature: "Feature", epic: "Épico" };
 
 // Uma linha dizendo o que aconteceu: "ok" ou "error" (um conflito é um erro com a própria mensagem), sempre em palavras.
 export function Notice({ notice, onClose }) {
@@ -225,9 +226,11 @@ export function SpecView({ id, tick }) {
         ["decisions", `Decisões (${s.decisions.length + s.discoveries.length})`], ["proof", "Evidências"], ["history", "Histórico"]];
       return html`
       <${Card} class="card spec-head">
-        <div class="badges"><${Tag} tone="dark">SPEC<//>${s.tags.map((t) => html`<${Tag} tone="outline">${t}<//>`)}<code class="muted">${s.id}</code>
+        <div class="badges"><${Tag} tone="dark" data-test="spec-level">${(LEVEL_WORD[s.level] || "Spec").toUpperCase()}<//>${s.tags.map((t) => html`<${Tag} tone="outline">${t}<//>`)}<code class="muted">${s.id}</code>
           <${StepPill} step=${s.waiting && s.waiting.kind === "decision" ? "blocked" : s.lane} prefix="Etapa · " />
           ${s.epic ? html`<${Pill} class="pill tone-neutral wrap">Épico · ${s.epic.title}<//>` : null}
+          ${(s.features || []).map((id) => html`<${Pill}>Feature · #${id}<//>`)}
+          ${s.loose ? html`<${Pill} data-test="loose">${s.loose}<//>` : null}
           ${s.rank ? html`<${Pill}>Prioridade ${s.rank} de ${s.open}<//>` : null}</div>
         <h1 data-test="spec-title">${s.title}</h1>
         <div class="spec-facts">

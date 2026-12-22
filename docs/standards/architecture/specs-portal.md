@@ -171,7 +171,7 @@ age and whether it waits for a person; a spec with a blocked task, or a task lin
 stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; `version` hashes the `(id, rank)`
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
 `decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
-place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics`, `epic?id=` (the `composition` of `cq specs status`:
+place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (ready specs without
 `approved`, and blocked ones, the reason naming an unread line when there is one). `spec` carries
@@ -193,6 +193,11 @@ Decidir; `epics` redirects to the Portfólio, and `new` is the board with the ca
 drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds nodes, tables included, and keeps
 only http(s), `#` and relative links. What both panels derive from a verb's answer (step, epic, wave name,
 age) lives in `portal/panels/reading.py`.
+The panels read the level, never `workItemType`: a spec with `level: epic` is an epic and is no card on the
+board; every other spec is a card that says `Story` or `Feature`, with the features and epics that list it
+(the `composites` of `cq specs schedule --all`, each with its level). A story with no feature reads
+`Sem feature` when an epic lists it and `Avulsa` when nothing does. Filtering the board by an epic keeps its
+members and the stories of the features among them, and the Portfólio leaves both out of its loose specs.
 
 **Início e Portfólio.** The panel `inicio` (`portal/panels/inicio.py`, section `overview`, order 0, spec 2693,
 ported from bricksmith's `panels/home.py`) has no read of its own: its screen reads `/api/shell` for the
@@ -201,7 +206,7 @@ first, then oldest (`Portal.shell`). An item's primary action is a POST to a wri
 passes the same token, Origin, `--read-only` and role policy as any write. There is no role filter and no failure
 list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`portal/panels/portfolio.py`, section
 `work`, order 20, ported from `panels/portfolio.py`) is read-only and reads through `store_loan.verb`: `portfolio`
-(one row per open epic from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
+(one row per open declared epic (`level: epic`) from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
 done, blocked and total, the stage mix, the open members that are blocked or slipping with the reason, the dates of
 its dated members, the progress in `segments`, the `health` (`late` on a slipping member, `risk` on a blocked
 one, `on-time` with a date, else `undated`), the goal and the next step; an epic that cannot be read is its own row

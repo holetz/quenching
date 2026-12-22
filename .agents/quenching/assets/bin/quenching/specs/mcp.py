@@ -385,6 +385,7 @@ def _w_new(args: dict) -> list[str]:
     argv = ["new", _text(args, "name", True), *_override(args)]
     for key, flag in (("title", "--title"), ("subject", "--subject"), ("type", "--type"),
                       ("tags", "--tags"), ("complexity", "--complexity"), ("team", "--team"),
+                      ("level", "--level"),
                       ("area", "--area")):
         value = _text(args, key)
         if value:
@@ -576,7 +577,8 @@ def _preflight_record(args: dict, root: str) -> dict | None:
     if payload is None or code > 1:
         return payload or {"ok": False, "code": "mcp-core-failure", "message": stderr}
     ready = payload.get("ready") or {}
-    if payload.get("phase") == "plans" and not ready.get("ok"):
+    # A declared epic has no ready gate: the core's own refusal says why it takes no approval.
+    if payload.get("phase") == "plans" and ready.get("applies", True) and not ready.get("ok"):
         return {"ok": False, "code": "mcp-not-ready",
                 "message": "the ready gate is not met; fill the missing sections first",
                 "missing": ready.get("missing"), "malformed": ready.get("malformed")}
@@ -587,11 +589,13 @@ def _preflight_record(args: dict, root: str) -> dict | None:
 WRITES: dict[str, tuple] = {
     "specs_create": (
         "Capture a new spec into plans/ (`name`, optional `title`, `subject`, `type`, `tags`, "
-        "`complexity`, `verification`, `team`, `area`); `sections` writes the first bodies in the same capture "
+        "`complexity`, `verification`, `level`, `team`, `area`); `sections` writes the first bodies in the same capture "
         "(`## Problem` among them), refused whole on a repeated or non-canonical heading.",
         _schema({"name": {"type": "string"}, "title": {"type": "string"},
                  "subject": {"type": "string"},
                  "type": {"type": "string"}, "tags": {"type": "string"},
+                 "level": {"type": "string", "enum": ["epic"],
+                           "description": "declare the new spec an epic"},
                  "team": {"type": "string", "description": "a team id of `specs.teams`"},
                  "area": {"type": "string", "description": "an area id of `specs.areas`"},
                  "complexity": {"type": "string", "enum": ["low", "medium", "high", "xhigh"]},

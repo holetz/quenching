@@ -28,7 +28,7 @@ BLOCKED = CAPTURED + "\n## Tasks\n\n- [x] 1. first\n- [!] 2. second — blocked:
 EPIC = """---
 title: Programa
 date: 2026-01-01
-workItemType: epic
+level: epic
 ---
 
 ## Tasks
@@ -42,7 +42,7 @@ workItemType: epic
 
 - [ ] S3 Três — spec: #{c} — after: S2
 """
-BROKEN_EPIC = "---\ntitle: Vazio\ndate: 2026-01-01\nworkItemType: epic\n---\n\n## Problem\n\nSem membros.\n"
+BROKEN_EPIC = "---\ntitle: Vazio\ndate: 2026-01-01\nlevel: epic\n---\n\n## Problem\n\nSem membros.\n"
 TOKEN, PORT = "t0ken", 4321
 AUTH = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN}
 
@@ -153,10 +153,10 @@ class Portfolio(StoreCase):
         panel.portfolio(self.ctx, {})
         self.assertEqual(calls.count("flow"), 1)
 
-    def test_an_epic_that_lists_no_member_is_its_own_row_with_the_error(self):
+    def test_a_declared_epic_with_no_member_is_a_row_with_nothing_in_it(self):
         row = next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == self.empty)
-        self.assertEqual((row["waves"], row["dates"], row["progress"]), ([], None, None))
-        self.assertIn(self.empty, row["error"])
+        self.assertEqual((row["error"], row["waves"], row["dates"], row["progress"]["total"]),
+                         (None, [], None, 0))
 
     def test_the_summary_counts_the_epics_and_the_members_at_risk_in_pt_br(self):
         summary = self.panel.summary(self.ctx)

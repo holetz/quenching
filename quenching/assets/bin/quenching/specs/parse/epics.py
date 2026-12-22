@@ -13,7 +13,8 @@ blocked when one of its tasks is `[!]`. The box written in the composite is neve
 state, which is why `task` refuses a spec item.
 
 Composition is a PROPERTY, not a type: any spec with at least one spec item is a composite,
-may nest, and may belong to several composites. `workItemType: epic` no longer defines it."""
+may nest, and may belong to several composites. `workItemType: epic` does not define it. The
+level is `presentation_level`: `level: epic` declares an epic, composition answers the rest."""
 from __future__ import annotations
 
 import re
@@ -103,6 +104,7 @@ def reverse_index(infos: dict) -> dict[str, list[dict]]:
                 continue
             index.setdefault(member, []).append({
                 "epic": str(key),
+                "level": presentation_level(infos[key]),
                 "label": str(item.get("label") or ""),
                 "group": int(item.get("group") or 0),
             })
@@ -331,17 +333,29 @@ def _critical_path(items: list[dict], by_label: dict[str, dict]) -> list[str]:
     return path
 
 
-def presentation_level(info: dict) -> str:
-    """`story`, `feature` or `epic` — a projection of the document's structure.
+# The one value the `level:` key admits. A feature and a story are read off the document, so
+# declaring either would copy a fact it already shows.
+DECLARED_LEVELS = ("epic",)
 
-    A spec with no member is a story. A composite whose spec items sit in one wave (or in no
-    `###` group at all) is a feature: the middle level, a compact group of stories and tasks.
-    A composite whose spec items span two or more waves is an epic: each wave is a feature, and
-    an epic is more than one of them. Never stored, never a work-item type."""
-    items = parse_items(info)
-    if not items:
-        return "story"
-    return "epic" if len({i["group"] for i in items}) > 1 else "feature"
+
+def declared_level(info: dict) -> str:
+    """The `level:` key as written, stripped; empty when the spec declares none."""
+    return str((info.get("frontmatter") or {}).get("level") or "").strip()
+
+
+def is_declared_epic(info: dict) -> bool:
+    return declared_level(info) in DECLARED_LEVELS
+
+
+def presentation_level(info: dict) -> str:
+    """`story`, `feature` or `epic` — the one place the level is decided.
+
+    `level: epic` is an epic, whatever it lists. Otherwise the composition answers: a spec with
+    at least one spec item is a feature, a spec with none is a story. `###` headings are waves
+    and take no part in the level, and neither does `workItemType`."""
+    if is_declared_epic(info):
+        return "epic"
+    return "feature" if parse_items(info) else "story"
 
 
 def next_label(items: list[dict]) -> str:
@@ -436,6 +450,49 @@ def composition_findings(info: dict, members: dict[str, dict | None],
 
 # The old name stays callable for the portal and any third-party caller.
 epic_findings = composition_findings
+
+
+def level_findings(info: dict) -> list[dict]:
+    """The declared level: a `level:` value nothing reads, and a declared epic that carries a
+    task of its own. An archived spec is never rewritten, so it is not reported."""
+    value = declared_level(info)
+    if not value or info.get("phase") == "archive":
+        return []
+    sid = str(info["id"])
+    if value not in DECLARED_LEVELS:
+        return [{"code": "sp-bad-level", "severity": "error", "spec": sid,
+                 "message": f"spec {sid} declares `level: {value}` — the only value is `epic`; "
+                            f"a feature and a story are read off the composition",
+                 "remedy": "remove the key, or write `level: epic`"}]
+    if not info.get("tasks"):
+        return []
+    return [{"code": "sp-epic-has-tasks", "severity": "warn", "spec": sid,
+             "message": f"spec {sid} is a declared epic and carries a task of its own — an epic "
+                        f"is not built, so `next` never hands it over",
+             "remedy": "move the task to a member spec"}]
+
+
+def shared_feature_findings(infos: dict[str, dict | None],
+                            self_repo: str | None = None) -> list[dict]:
+    """`sp-feature-shared`: one story listed by two or more open features. An epic is never a
+    second feature, and only the documents read are judged."""
+    features: dict[str, list[str]] = {}
+    for key in sorted(infos, key=str):
+        info = infos[key]
+        if info is None or info.get("phase") != "plans" or presentation_level(info) != "feature":
+            continue
+        for item in parse_items(info):
+            member = local_key(str(item["spec"]), self_repo) if item["spec"] else ""
+            held = infos.get(member)
+            if not member or (held is not None and presentation_level(held) != "story"):
+                continue
+            if str(key) not in features.setdefault(member, []):
+                features[member].append(str(key))
+    return [{"code": "sp-feature-shared", "severity": "warn", "spec": member,
+             "features": listed,
+             "message": f"spec {member} is listed by {len(listed)} features "
+                        f"({', '.join(listed)}) — nothing is blocked"}
+            for member, listed in features.items() if len(listed) > 1]
 
 
 def deprecation_findings(info: dict) -> list[dict]:

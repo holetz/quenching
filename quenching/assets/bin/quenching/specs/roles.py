@@ -30,7 +30,8 @@ AGENT_ENV = "QUENCHING_AGENT"
 AGENT_ENVS = ("CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID")
 RECORD_ACTIONS = {"priority": "prioritize", "costOfDelay": "prioritize", "approved": "approve"}
 SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
-                  "milestone": "plan", "milestone-set": "prioritize", "team": "scope", "area": "scope", "owner": "scope",
+                  "milestone": "plan", "milestone-set": "prioritize", "level": "plan",
+                  "team": "scope", "area": "scope", "owner": "scope",
                   "assignees": "assign"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture"}
@@ -42,7 +43,7 @@ COVERS = {"capture": ["new", "portal capture", "portal note"],
                          "milestone-set",
                          "portal reorder", "portal rank"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone"],
+          "plan": ["milestone", "level"],
           "scope": ["team", "area", "owner"],
           "assign": ["assignees"]}
 MAX_REASON = 200

@@ -99,6 +99,8 @@ def _add_new(sub) -> None:
     sp.add_argument("--complexity",
                     help="one of low/medium/high/xhigh — written into the new spec's "
                          "`priority.complexity` record")
+    sp.add_argument("--level",
+                    help="`epic` declares the new spec an epic (`level: epic`); omit otherwise")
     sp.add_argument("--team", help="a team id of `specs.teams` — recorded as `team:`; omit to "
                                    "inherit the subject's `team`")
     sp.add_argument("--area", help="an area id of `specs.areas` — recorded as `area:`; omit to "
@@ -229,6 +231,14 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
         sp.set_defaults(field=field)
+
+    sp = add_json(sub.add_parser("level",
+                                 help="read ONE spec's level, or declare it an epic"))
+    sp.add_argument("spec")
+    # No `choices=`, for the same reason `verification` has none: the refusal carries
+    # `sp-bad-level` and the declared set.
+    sp.add_argument("value", nargs="?", help="omit to read; `epic` declares it")
+    sp.add_argument("--clear", action="store_true", help="remove `level:` from the spec")
 
     # Who answers for a spec and where it sits (spec 752): checked against the directory and
     # the areas, a person stored by id; the effective value is read back with its origin.
@@ -672,7 +682,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
     for verb in roles.OVERRIDE_VERBS:
         sub.choices[verb].add_argument(
             "--as-role", dest="as_role", metavar="ROLE",
-            help=f"override the role policy as this role ({', '.join(ROLES)}); needs --reason")
+            help=f"role to act as ({', '.join(ROLES)}); needs --reason")
         sub.choices[verb].add_argument(
             "--reason", help="with --as-role: why, one line")
     for verb in ("status", "show", "section"):
@@ -720,6 +730,7 @@ DISPATCH: dict = _LazyDispatch({
     "show": "quenching.specs.commands.granular:cmd_show",
     "section": "quenching.specs.commands.granular:cmd_section",
     "verification": "quenching.specs.commands.fields:cmd_verification",
+    "level": "quenching.specs.commands.fields:cmd_level",
     "title": "quenching.specs.commands.fields:cmd_title",
     "tags": "quenching.specs.commands.fields:cmd_field",
     "assignee": "quenching.specs.commands.fields:cmd_field",

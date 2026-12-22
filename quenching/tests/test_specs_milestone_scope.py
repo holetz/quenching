@@ -100,6 +100,8 @@ class TheScope(Store):
         self.write(5, "date:", "milestone: far\ndate:")
         self.assertEqual(("feature", "5"), self.scope("far")[6])
         self.write(5, "- [ ] S2 B", "### 2. Next\n\n- [ ] S2 B")
+        self.assertEqual(("feature", "5"), self.scope("far")[6])   # a second wave declares nothing
+        self.write(5, "date:", "level: epic\ndate:")
         scope = self.scope("far")
         self.assertEqual(("epic", "5"), scope[6])
         self.assertEqual(("direct", ""), scope[1])

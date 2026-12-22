@@ -40,6 +40,7 @@ from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact
                                            check_artifact)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs import activity
+from quenching.specs.parse.epics import presentation_level
 from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
 from quenching.specs.parse.fields import set_frontmatter_record
 
@@ -608,13 +609,15 @@ class GitBackend(SpecBackend):
                     fields = {"title": info["frontmatter"].get("title", ""),
                               "records": derive_labels(info),
                               "epic": info["frontmatter"].get("epic"),
-                              "workItemType": info["frontmatter"].get("workItemType")}
+                              "workItemType": info["frontmatter"].get("workItemType"),
+                              "level": presentation_level(info)}
                     cache.put(key, fields)
                 row.update({"title": fields["title"],
                             "state": "closed" if spec_phase == "archive" else "open",
                             "records": list(fields["records"]),
                             "epic": fields["epic"],
-                            "workItemType": fields["workItemType"]})
+                            "workItemType": fields["workItemType"],
+                            "level": fields["level"]})
             rows.append(row)
         if cache is not None:
             cache.save({lean_key(ph, snapshot.blobs[p]) for ph, p in index.values()})
