@@ -320,6 +320,10 @@ class Portfolio(Panel):
                 "due": _day(s.get("due")), "milestone": milestones.next_of([s["id"]]),
                 "stories": len(below) if s.get("level") == "feature" else None,
             })
+        people, teams = marcos.people_names(config), marcos.team_names(config)
+        for item in (*rows, *loose):
+            item["team"] = teams.get(item["team"], item["team"]) if item.get("team") else None
+            item["person"] = people.get(item["person"], item["person"]) if item.get("person") else None
         return {"rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs),
                 "checking": self._checking(), "milestones": [milestones.chip(m["id"]) for m in milestones.list],
                 "epics": [{"id": r["id"], "title": r["title"]} for r in rows],
@@ -503,13 +507,17 @@ class Portfolio(Panel):
                                "end": max(b["end"] for b in own), "progress": lists[epic["id"]]["progress"]})
         milestones = self._milestones(ctx)
         config = self._verb(ctx, "config")
+        items = self._items(ctx, specs, nodes_all, states, milestones, config)
+        labels, team_of = marcos.type_names(config), marcos.team_names(config)
+        used = {i["type_id"] for i in items.values() if i["type_id"]}
         return {
             "groups": groups,
-            "items": self._items(ctx, specs, nodes_all, states, milestones, config),
+            "items": items,
             "milestones": [{**marcos.card(m), "stories": sorted(k for k, r in m["rows"].items() if r.get("story")),
                             "done": m["delivered"]} for m in milestones.list],
-            "teams": sorted({str(s["team"]) for s in specs.values() if s.get("team")}),
-            "types": [{"id": k, "name": v} for k, v in marcos.type_names(config).items() if k != "epic"],
+            "teams": [{"id": k, "name": team_of.get(k, k)}
+                      for k in sorted({str(s["team"]) for s in specs.values() if s.get("team")})],
+            "types": [{"id": k, "name": labels.get(k, k)} for k in sorted((set(labels) | used) - {"epic"})],
             "bars": bars,
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
