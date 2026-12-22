@@ -78,7 +78,7 @@ class MergeLine(unittest.TestCase):
                          {"pr": 12, "spec": "2630", "title": "feat(git): Release"})
         self.assertEqual(merge_line("fix/2630-x: merge (merge)", ""),
                          {"pr": None, "spec": "2630", "title": "merge (merge)"})
-        self.assertIsNone(merge_line("Merge pull request #12 from o/topic", "Ver docs/7-guia.md")["spec"])
+        self.assertIsNone(merge_line("Merge pull request #12 from o/topic", "Ver docs/7-guia")["spec"])
 
     def test_squash_and_azure_subjects(self):
         self.assertEqual(merge_line("plan/2630-x: 1.1 Fazer y (#13)", ""),
