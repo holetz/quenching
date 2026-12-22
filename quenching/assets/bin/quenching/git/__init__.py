@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
                                            "primary does not yet: entry date and age, commits, "
                                            "paths, probable dependencies, unowned commits")
     sp.add_argument("--remote", default="origin", metavar="REMOTE",
-                    help="the remote whose fetched branches are compared (default: origin)")
+                    help="default: origin")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("promotion-branch", help="cut a branch from <remote>/<release> and "
@@ -74,12 +74,12 @@ def build_parser() -> argparse.ArgumentParser:
                                                   "commits in entry order (selective promotion); "
                                                   "never fetches or pushes")
     sp.add_argument("--specs", action="append", required=True, metavar="IDS",
-                    help="spec ids the inventory lists, comma-separated or repeated")
-    sp.add_argument("--name", required=True, metavar="BRANCH", help="the branch to cut")
+                    help="inventory spec ids")
+    sp.add_argument("--name", required=True, metavar="BRANCH", help="branch to cut")
     sp.add_argument("--remote", default="origin", metavar="REMOTE",
-                    help="the remote whose fetched branches are read (default: origin)")
+                    help="default: origin")
     sp.add_argument("--resume", action="store_true",
-                    help="continue an existing promotion branch, a resolved pick included")
+                    help="continue the branch")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("specs", help="read, add or remove native spec IDs in a branch's own "
