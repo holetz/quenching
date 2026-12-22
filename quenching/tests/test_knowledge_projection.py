@@ -199,7 +199,8 @@ class ValidateSeesTheSnippet(unittest.TestCase):
             self.assertNotIn("glossary-snippet-stale", self._validate(Path(tmp)))
 
     def test_the_skeleton_snippet_counts_as_never_generated(self):
-        skeleton = knowledge_cli.SKELETON_SNIPPET.read_bytes()
+        skeleton = (Path(__file__).resolve().parents[1]
+                    / "assets/knowledge/assets/glossary-abbreviations.txt").read_bytes()
         for payload in (skeleton, skeleton.replace(b"\n", b"\r\n")):
             with tempfile.TemporaryDirectory() as tmp:
                 source = self._bundle(tmp)
