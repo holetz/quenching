@@ -28,7 +28,9 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.common import config as common_config
+from quenching.specs import forecast, iterations
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.memory import MemoryBackend
 from quenching.common.config import load_config as load_envelope, namespace
 from quenching.specs.commands import doctor as doctor_mod
 from quenching.specs.commands.doctor import cmd_doctor
@@ -358,6 +360,55 @@ class UnknownLeafWarning(unittest.TestCase):
                  if f["code"] == "sp-config-unknown-leaf"]
         self.assertEqual([("warn", "specs.backend")],
                          [(f["severity"], f["key"]) for f in found])
+
+
+class IntegrationOverAge(unittest.TestCase):
+    """Spec 2700: the doctor warns per spec past `specs.release.maxAgeDays`, reads the store only
+    when the key is declared, and never turns a bad shape into an exit."""
+
+    def findings(self, release: dict, backend=None) -> list[dict]:
+        cfg = {"unparseable": None, "flow": dict(forecast.FLOW)}
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".agents"))
+            with open(os.path.join(tmp, ".agents", "quenching.json"), "w") as fh:
+                json.dump({"backend": "git", "specs": {"release": release}}, fh)
+            with mock.patch.object(doctor_mod, "open_backend",
+                                   return_value=(backend, {})) as opened, \
+                    mock.patch.object(iterations, "today", return_value="2026-12-22"):
+                found = doctor_mod._integration_findings(tmp, cfg)
+        self.opened = opened.called
+        return found
+
+    @staticmethod
+    def doc(title: str, day: str, extra: str = "") -> str:
+        return (f"---\ntitle: {title}\ndate: 2026-09-01\noutcome: done\n"
+                f"reviewed: {{date: {day}}}\n{extra}---\n\n# {title}\n\n## Problem\n\nx\n")
+
+    def test_one_warning_per_spec_with_the_three_ways_out(self):
+        backend = MemoryBackend()
+        backend.create_spec("archive", self.doc("base", "2026-10-01",
+                                                "released: {date: 2026-10-02}\n"))
+        backend.create_spec("archive", self.doc("old", "2026-11-02"))
+        old = max(backend.docs)
+        backend.create_spec("archive", self.doc("new", "2026-12-20"))
+        found = self.findings({"maxAgeDays": 45}, backend)
+        self.assertEqual([("sp-integration-over-age", "warn", str(old), 50)],
+                         [(f["code"], f["severity"], f["path"], f["waitDays"]) for f in found])
+        for way in ("decision=include", f"/quenching-git revert spec:{old}", "decision=defer",
+                    "until="):
+            self.assertIn(way, found[0]["remedy"])
+
+    def test_undeclared_opens_no_store(self):
+        self.assertEqual([], self.findings({"cadence": {"days": 7, "anchor": "2026-12-01"}}))
+        self.assertFalse(self.opened)
+
+    def test_a_bad_shape_is_a_warning(self):
+        self.assertEqual([("sp-selective-config-invalid", "warn")],
+                         [(f["code"], f["severity"]) for f in self.findings({"maxAgeDays": 0})])
+
+    def test_a_store_that_cannot_be_read_is_a_warning(self):
+        broken = _StubBackend(raises={"code": "sp-x", "message": "no store", "exit": 2})
+        self.assertEqual(["sp-x"], [f["code"] for f in self.findings({"maxAgeDays": 9}, broken)])
 
 
 if __name__ == "__main__":

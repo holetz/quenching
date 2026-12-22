@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Release flow, the specs side
-description: "The specs side of the staged release `/quenching-git release` conducts: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it"
-resource: quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
+description: "The specs side of the staged release `/quenching-git release` conducts: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
+resource: quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
 tags: [workflows, specs, release, cost, tests]
-timestamp: 2026-12-21
+timestamp: 2026-12-22
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2698 (the window commands)
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), decisions D1–D6 of the same day; spec 2698 (the window commands)
 maintainer: quenching
 ---
 
@@ -18,8 +18,7 @@ maintainer: quenching
 A release is one staged flow, conducted by `/quenching-git release`: the specs it carries, the tests
 they bring, the cost of running those tests in an environment priced like production, and the
 records that keep what was decided. This standard owns the specs side of that flow; the sibling
-specs of epic 2702 extend it with the cadence, the age, the runner and the window of the same
-`specs.release` block. The decision sheet, the cuts and the consolidation of tests belong to the
+specs of epic 2702 extend it with the runner and the window of the same `specs.release` block. The decision sheet, the cuts and the consolidation of tests belong to the
 flow, never to the verbs below.
 
 ## The test index
@@ -108,6 +107,49 @@ The spec that conducts the release carries the summary and the table; the verb w
   "cut", "covers": [original paths]}]}`. A row covers its `covers` and itself. An original is
   **covered** when a row not cut covers it, **cut** when only cut rows do, **uncovered** otherwise.
 
+## Age and cadence
+
+Under the selective promotion a spec can stay on the integration branch while others pass it, and
+the longer it waits the more it diverges from the primary. Two project keys of `specs.release` make
+that visible; neither has a default, and undeclared they change no payload:
+
+| Key | Value | What it turns on |
+| --- | --- | --- |
+| `maxAgeDays` | an integer ≥ 1 | the **over-age alert** |
+| `cadence` | `{days: integer ≥ 1, anchor: "YYYY-MM-DD"}`, exactly those two | the **release reminder** |
+
+A wrong shape refuses `sp-selective-config-invalid` (exit 2) in `flow` and `context`, and is a `warn`
+in `doctor`.
+
+**The age comes from the store**: `waitDays` of `production.awaiting` in `cq specs flow`, the days
+since the spec was archived `done` without `released`. It is true only under this rule: **under
+`selective`, the conclude closes the spec when it merges into the integration branch, and the
+promotion stamps `released`** on the ids it carried. A target that closes specs only after the
+primary has no age to read. Specs done before the store's first `released` never count, so a target
+that has just adopted the flow gets no alert over its history; that first stamp is the store's,
+whatever `--team` or `--person` narrows the read to.
+
+**Over age** is `waitDays` greater than `maxAgeDays`, and the human answers it with the
+`integrationDecision` record (`decision`, `until`, `by`, `date`; rewritable):
+
+| `decision` | Effect |
+| --- | --- |
+| `include` | goes into the next release; stays in the alert, showing the decision and its date, until `released` |
+| `revert` | leaves the alert; the revert itself is `/quenching-git revert spec:<id>`, by PR into the integration branch |
+| `defer` | leaves the alert through `until`, that day included, and comes back after; without a real `until` the write refuses `sp-integration-decision-until` (exit 2) |
+
+**The cadence** is the dates `anchor + k·days`. `nextRelease` is the first one from today on;
+`releaseDue` is true when the last one up to today is later than the newest `released` of the whole
+store. It is a reminder: nothing schedules, opens or runs a release.
+
+| Where | What it carries |
+| --- | --- |
+| `cq specs flow` | `production.overAge {maxAgeDays, count, specs}`, `production.nextRelease`, `production.releaseDue` |
+| `cq specs context` | the same three under `risks`, the list capped at 5 and cut within the budget |
+| `cq specs doctor` | one `sp-integration-over-age` warning per spec, its remedy naming the three decisions |
+
+`/quenching-specs po` reads them in the cadence review and takes the decisions on one sheet.
+
 <!-- rationale -->
 
 ## Why
@@ -124,3 +166,8 @@ The spec that conducts the release carries the summary and the table; the verb w
   with `cq specs estimate`, `buildCost`, `costOfDelay` and `proof.cost`.
 - **An optional actual-cost reader**: billing may arrive late and a separate reader collects it;
   a target that does not need it declares nothing.
+- **The age from the store, not from git** (2700 D1): the inventory knows when a merge entered, but
+  reading it on every `flow` costs git calls and gives one number two sources.
+- **A deferral that expires** (2700 D4): a permanent silence would bring back the spec nobody
+  decides; each `defer` stays in the activity feed with who and when.
+- **No alert in the session hook**: that hook is a constant pointer that starts no process.

@@ -420,6 +420,24 @@ class PullRequestPayload(unittest.TestCase):
         self.assertLess(create.index("git revert <target>"), create.index('specs_write(verb="task"'))
         assert_done_when(self, REVERT_COMMAND, 4, 5)
 
+    def test_the_whole_spec_leaves_the_integration_by_a_confirmed_pr(self):
+        # Structure (spec 2700): the merge comes from the inventory, the decision is recorded
+        # before the PR, and neither the cut nor the PR takes over the delivery's records.
+        text = REVERT_COMMAND.read_text(encoding="utf-8")
+        body = text[text.index("### The whole spec"):text.index("## Invariants")]
+        assert_tool_call(self, body, "git_read", verb="inventory", contains=())
+        assert_tool_call(self, body, "git_external", verb="pr_create", contains=("base=<base>",))
+        order = [body.index(s) for s in ('git_read(verb="inventory")', "**List the dependents.**",
+                                         "**Ask once.**", 'git_write(verb="worktree_acquire"',
+                                         "git revert -m 1 <merge> --no-edit",
+                                         'name="integrationDecision"', 'git_external(verb="push"',
+                                         'git_external(verb="pr_create"')]
+        self.assertEqual(sorted(order), order)
+        for call in re.findall(r"^git_(?:write|external)\(.*?\)", body, re.M):
+            self.assertNotIn("spec=<id>", call)
+        self.assertIn("probableDependencies", body)
+        self.assertIn("dependsOn", body)
+
     def test_cleanup_selects_reported_remote_branches_before_deleting(self):
         # Structure: the report field, the guarded calls and the four separate decisions. A remote
         # branch never in the local selection is behavior left to an eval (spec 2618 task 1.5).

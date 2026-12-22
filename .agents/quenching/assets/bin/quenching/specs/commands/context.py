@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from quenching.specs import context as cx
 from quenching.specs.commands.output import Emitter
+from quenching.specs.selective import load_release_calendar
 
 
 def _refuse(args, out: Emitter, code: str, message: str, **extra) -> int:
@@ -97,6 +98,9 @@ def cmd_context(args, root: str, out: Emitter) -> int:
     if trials is not None and not 1 <= trials <= fc.MAX_TRIALS:
         return _refuse(args, out, "sp-forecast-bad-trials",
                        f"--trials takes 1..{fc.MAX_TRIALS}", given=trials)
+    calendar, err = load_release_calendar(root)
+    if calendar is None:
+        return out.emit_err(args.json, err)
     ctx, code = fcmd._read(args, root, out)
     if ctx is None:
         return code
@@ -108,10 +112,10 @@ def cmd_context(args, root: str, out: Emitter) -> int:
     person, refusal = _person(args, cfg, report["actor"])
     if refusal:
         return _refuse(args, out, "sp-unknown-person", refusal, given=args.person)
-    infos = ctx["open"]
+    infos, archived = ctx["open"], ctx["archived"]
     if person:
-        infos = [i for i in infos if person == (s := spec_scope(i, cfg))["owner"]
-                 or person in s["assignees"]]
+        infos, archived = ([i for i in group if person == (s := spec_scope(i, cfg))["owner"]
+                            or person in s["assignees"]] for group in (infos, archived))
     seed, trials = getattr(args, "seed", None), trials or policy["trials"]
     ranked = _ranked(infos, cfg, day)
     queue = [{"id": i["id"], "title": (i.get("frontmatter") or {}).get("title", ""),
@@ -120,6 +124,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
     dues = fc.due_risk(ctx["hist"], queue, day, seed=seed, trials=trials)
     sle = fc.sle(ctx["hist"], policy)
     aged = fc.aging(infos, ctx["store"]["events"], sle, policy, day)
+    window = window_risk(root)
     teams = [t for t in cfg["teams"] if (not scope.get("team") or t["id"] == scope["team"])
              and (not person or person in t["members"])]
     obj = {"ok": True, "day": day, **({"scope": {**scope, **({"person": person} if person
@@ -134,7 +139,9 @@ def cmd_context(args, root: str, out: Emitter) -> int:
                                                  cfg["classesOfService"]["expedite"]
                                                  ["wipLimit"]),
                      "aging": cx.aging_alerts(aged, sle["status"]),
-                     "window": window_risk(root)},
+                     **({"window": window} if window else {}),
+                     **cx.integration_risks(fc.integration_alert(
+                         calendar, archived, ctx["store"], policy, day))},
            "activity": _activity(root, scope, person, day),
            "tools": cx.CHAT_TOOLS}
     obj = cx.fit(obj, budget)
@@ -156,8 +163,12 @@ def _text(obj: dict) -> str:
               for r in obj["demand"]["items"]]
     lines.append(f"  risks: {risks['dues']['count']} due(s) at risk · expedite "
                  f"{risks['expedite']['count']}/{risks['expedite']['limit']} · "
-                 f"{risks['aging']['count']} aging")
-    window = risks["window"]
+                 f"{risks['aging']['count']} aging"
+                 + (f" · {risks['overAge']['count']} over age on integration"
+                    if "overAge" in risks else "")
+                 + (f" · release due (next {risks['nextRelease']})"
+                    if risks.get("releaseDue") else ""))
+    window = risks.get("window")
     if window:
         lines.append(f"  release window: {window['release']} open for {window['ageDays']} day(s), "
                      f"by {window['openedBy']}, members {', '.join(window['members'])}"

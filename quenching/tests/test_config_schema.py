@@ -260,6 +260,16 @@ class UnknownLeaves(unittest.TestCase):
             self.assertIsNone(value)
             self.assertEqual(("sp-selective-config-invalid", 2), (error["code"], error["exit"]))
 
+    def test_the_release_calendar_is_read(self):
+        """Spec 2700: `maxAgeDays` and `cadence` are project keys the registry knows."""
+        self.assertEqual([], unknown_leaves({"specs": {"release": {
+            "maxAgeDays": 45, "cadence": {"days": 14, "anchor": "2026-12-01"}}}}))
+        for key, kind in (("specs.release.maxAgeDays", "integer"),
+                          ("specs.release.cadence", "object")):
+            self.assertEqual(("project", kind, None),
+                             (REGISTRY[key]["scope"], REGISTRY[key]["type"],
+                              REGISTRY[key]["default"]))
+
 
 class SchemaVerb(unittest.TestCase):
     def test_schema_json_lists_categories_and_keys(self):

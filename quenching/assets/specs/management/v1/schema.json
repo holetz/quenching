@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.12.0",
+  "x-version": "1.13.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -335,7 +335,7 @@
         },
         "production": {
           "type": "object",
-          "description": "Where the specs done in the integration branch stand against production, the release branch (spec 2594): `leadTime` from capture to the `released` record with its three stretches, and the `awaiting` specs with the days they waited for the promote.",
+          "description": "Where the specs done in the integration branch stand against production, the release branch (spec 2594): `leadTime` from capture to the `released` record with its three stretches, and the `awaiting` specs with the days they waited for the promote. A target that declares `specs.release.maxAgeDays` also gets `overAge` (the awaiting specs past it, less the ones decided `revert` or under a running `defer`), and one that declares `specs.release.cadence` gets `nextRelease` and `releaseDue` (spec 2700); absent otherwise.",
           "properties": {
             "leadTime": {
               "type": "object",
@@ -346,6 +346,24 @@
               "additionalProperties": true
             },
             "unreleased": {"type": "integer"},
+            "nextRelease": {"$ref": "#/$defs/date"},
+            "releaseDue": {"type": "boolean"},
+            "overAge": {
+              "type": "object",
+              "properties": {
+                "maxAgeDays": {"type": "integer"},
+                "count": {"type": "integer"},
+                "specs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"id": {"$ref": "#/$defs/id"}, "waitDays": {"type": "integer"}, "decision": {"type": ["string", "null"]}, "decided": {"type": ["string", "null"]}},
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "additionalProperties": true
+            },
             "awaiting": {
               "type": "object",
               "properties": {
@@ -534,7 +552,10 @@
             "dues": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
             "expedite": {"type": "object", "properties": {"count": {"type": "integer"}, "limit": {"type": "integer"}, "over": {"type": "boolean"}, "items": {"type": "array", "items": {"$ref": "#/$defs/id"}}}, "additionalProperties": true},
             "aging": {"type": "object", "properties": {"count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
-            "window": {"type": ["object", "null"], "description": "the open release window (`cq git window`), null when none is open; `status` is `open`, or `unreadable` with a `message`", "properties": {"status": {"type": "string"}, "release": {"type": "string"}, "members": {"type": "array", "items": {"type": "string"}}, "openedBy": {"type": ["string", "null"]}, "openedAt": {"type": ["string", "null"]}, "ageDays": {"type": ["integer", "null"]}, "message": {"type": "string"}}, "additionalProperties": true}
+            "window": {"type": "object", "description": "the open release window (`cq git window`, spec 2698); absent when none is open; `status` is `open`, or `unreadable` with a `message`", "properties": {"status": {"type": "string"}, "release": {"type": "string"}, "members": {"type": "array", "items": {"type": "string"}}, "openedBy": {"type": ["string", "null"]}, "openedAt": {"type": ["string", "null"]}, "ageDays": {"type": ["integer", "null"]}, "message": {"type": "string"}}, "additionalProperties": true},
+            "overAge": {"type": "object", "description": "the specs past `specs.release.maxAgeDays` on the integration branch (spec 2700); absent when the key is", "properties": {"maxAgeDays": {"type": "integer"}, "count": {"type": "integer"}, "items": {"type": "array"}}, "additionalProperties": true},
+            "nextRelease": {"$ref": "#/$defs/date"},
+            "releaseDue": {"type": "boolean", "description": "the last date of `specs.release.cadence` has no `released` since; absent when the key is"}
           },
           "additionalProperties": true
         },

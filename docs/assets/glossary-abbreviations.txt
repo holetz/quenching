@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: c0f383bee585b10742f151ce2b13b63c788cf1deff43d172cc1af100ca0befbd -->
+<!-- source_sha256: 0804369dfbb39026b4d96f61293bcf5c272043ae4be95aeb1d8ba432a99a71a5 -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -112,6 +112,8 @@
 *[Leak gate]: cq security leak, the check that refuses content (generic patterns, home and scratchpad paths, a private denylist) before it reaches a commit, a push or the specs store.
 *[leak gate]: cq security leak, the check that refuses content (generic patterns, home and scratchpad paths, a private denylist) before it reaches a commit, a push or the specs store.
 <!-- explicit glossary abbr fallback: Lease (standards/workflows/spec-claims.md) -->
+*[Max age]: the days a done spec may stay on the integration branch without released (specs.release.maxAgeDays) before cq specs flow, context and doctor alert and a human decides: include, revert or defer.
+*[max age]: the days a done spec may stay on the integration branch without released (specs.release.maxAgeDays) before cq specs flow, context and doctor alert and a human decides: include, revert or defer.
 *[Measured surface]: the declared set of source roots a verification gate actually measures, with an unmeasured shipped root reported as drift rather than hidden behind an honest percentage.
 *[measured surface]: the declared set of source roots a verification gate actually measures, with an unmeasured shipped root reported as drift rather than hidden behind an honest percentage.
 *[Merge record]: the merge: {strategy, subject, pr} frontmatter entry stamped by /quenching-git merge, write-once, after the merge is confirmed, in the spec store. It proves the merge only while the git does not contradict it.
@@ -172,6 +174,8 @@
 <!-- explicit glossary abbr fallback: Refine (quenching/references/specs-develop/questions.md) -->
 *[Refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
 *[refinement record]: the refined: {mode, date} entry a spec's frontmatter gains once it has been interrogated, whose absence raises the non-gating sp-unrefined warning.
+*[Release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
+*[release cadence]: the dates a target expects a release on, every days days from an anchor (specs.release.cadence); a reminder (nextRelease, releaseDue), never an automatic release.
 *[Release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a directory the release touches. Only cq git window close ends it.
 *[release window]: the ref refs/quenching/release-window, open while a release is under test: cq git pr merge answers release-window, a wait, for a PR into the integration branch that touches a directory the release touches. Only cq git window close ends it.
 *[Remedy]: the remedy field every verifier finding carries, and the contract it takes on: naming an action the surface that emitted the finding actually offers. A remedy that describes the desired state, or an action the same CLI refuses, spends the trust of the whole output — not just that of the item carrying it.
