@@ -126,6 +126,8 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "areas"),
     # Which milestone a spec delivers (spec 753); iterations left with spec 2613.
     **_rows("specs", "write", "milestone", "milestone-set"),
+    # The declared epic (spec 2756).
+    **_rows("specs", "write", "level"),
     **_rows("specs", "read", "milestones"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),

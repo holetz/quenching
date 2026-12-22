@@ -10,6 +10,7 @@ import sys
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.git import inventory
 from test_git_inventory import CQ, SELECTIVE, Flow, git, ids
 
 
@@ -118,18 +119,19 @@ class Reverts(History):
                                 "--name", "promo/no")
             self.assertEqual((code, err["code"], err["unknown"]),
                              (2, "git-promotion-unknown-spec", [spec]))
-            for text in (f"spec {spec} was reverted by", "by hand", *(s[:9] for s in shas)):
+            row = next(r for r in out["reverted"] if r["spec"] == spec)
+            for text in (f"spec {spec} ", "by hand", *(s[:9] for s in shas), *(c["sha"] for c in row["commits"])):
                 self.assertIn(text, err["remedy"])
         self.assertEqual(git(self.repo, "branch", "--list", "promo/no"), "")
         return out
 
-    def by_hand(self, files: dict[str, str]) -> None:
+    def by_hand(self, files: dict[str, str], left: tuple = ()) -> None:
         """The remedy, followed: one copy with a trailer per listed commit."""
         shas = dict.fromkeys(c["sha"] for r in self.inventory()["reverted"] for c in r["commits"])
         self.flow.hotfix(files, "by hand\n\n" + "\n".join(
             f"(cherry picked from commit {sha})" for sha in shas))
         out = self.inventory()
-        self.assertEqual((ids(out), out["reverted"], out["unowned"]), ([], [], []))
+        self.assertEqual((ids(out), out["reverted"], out["unowned"]), (list(left), [], []))
 
     def bad_and_ok(self, *more) -> str:
         """Spec 21 lands `bad`, `ok` and `more`; returns the sha of `bad`."""
@@ -192,6 +194,68 @@ class Reverts(History):
         self.assertRefused({"20": [undo]}, on="main", listed=("30",))
         self.assertEqual(self.promoted("30", name="promo/2"), {**self.APP, "z.txt": "z\n"})
 
+    # --- what reached the primary by a merge, not by a copy (spec 2755) --------------------------
+    def merged(self, branch: str, *subjects: str, into: tuple = ("main", "develop"),
+               files: tuple = ("m0.txt", "m1.txt")) -> list[str]:
+        """`branch`, cut from the primary with one commit per subject, merged into each of `into`."""
+        git(self.repo, "checkout", "-q", "-b", branch, "main")
+        shas = [self.write_as(subject, {path: "m\n"}) for subject, path in zip(subjects, files)]
+        for target in into:
+            git(self.repo, "checkout", "-q", target)
+            git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+                f"Merge pull request #1 from owner/{branch}", branch)
+        self.flow.push()
+        return shas
+
+    def test_a_rollback_is_known_by_the_merge_that_brought_the_commit(self):
+        for branch, subjects, what in (("plan/20-x", ("tweak",), "merge"),
+                                       ("hotfix/20-x", ("fix: tweak",), "merge"),
+                                       ("plan/20-x", ("tweak",), "commit"),
+                                       ("fix-login", ("plan/20-x: 1.1 work", "tweak"), "commit")):
+            with self.subTest(branch=branch, what=what):
+                self.setUp()
+                *_, commit = self.merged(branch, *subjects)
+                undo = self.main_reverts("main" if what == "merge" else commit)
+                self.land("plan/20-x2", self.put({"b.txt": "b\n"}))
+                self.land("plan/30-z", self.put({"z.txt": "z\n"}))
+                self.assertRefused({"20": [undo]}, on="main", listed=("30",))
+                self.by_hand({"m0.txt": "m\n", "m1.txt": "m\n", "b.txt": "b\n"}, left=("30",))
+
+    def test_a_merge_of_several_specs_names_none(self):
+        """The whole integration went to the primary, where one spec's commit is undone."""
+        (tweak,), _ = self.land("plan/20-x", lambda _b: self.write_as("tweak", {"a.txt": "a\n"}))
+        self.land("plan/30-z", self.put({"z.txt": "z\n"}))
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge branch 'develop'", "develop")
+        undo = self.main_reverts(tweak)
+        self.land("plan/20-x2", self.put({"b.txt": "b\n"}))
+        self.land("plan/30-z2", self.put({"z2.txt": "z\n"}))
+        self.assertRefused({"20": [undo]}, on="main", listed=("30",))
+
+    # --- a trailer that came with the source's message (spec 2755) -------------------------------
+    def test_an_inherited_trailer_promotes_nothing_of_the_other_spec(self):
+        """Spec 20 takes part of a commit of spec 10 by `cherry-pick -x` and is promoted."""
+        self.flow.hotfix({"h.txt": "h\n"})
+        (whole,), _ = self.land("plan/10-w", self.put({"part.txt": "m\n", "big.txt": "big\n"}))
+        self.merged("plan/20-x", f"plan/20-x: 1.1 part\n\n(cherry picked from commit {whole})",
+                    into=("develop",), files=("part.txt",))
+        self.promoted("20")
+        self.merge_promotion()
+        self.assertEqual(ids(self.inventory()), ["10"])
+        self.land("plan/10-w2", self.put({"new.txt": "n\n"}))
+        everything = {**self.APP, "h.txt": "h\n", "part.txt": "m\n", "big.txt": "big\n", "new.txt": "n\n"}
+        self.assertEqual(self.promoted("10", name="promo/2"), everything)
+        undo = self.main_reverts("main")   # undoing the copy of 20 undoes nothing of 10
+        self.assertRefused({"20": [undo]}, on="main", listed=("10",))
+
+    def test_a_copy_of_several_commits_counts_them_all_but_the_doubtful(self):
+        shas, _ = self.land("plan/20-x", self.put({"a.txt": "a\n"}), self.put({"b.txt": "b\n"}))
+        said = [f"(cherry picked from commit {sha})" for sha in shas]
+        self.flow.hotfix({"a.txt": "a\n", "b.txt": "b\n"}, "both\n\n" + "\n".join(said))
+        self.assertEqual(ids(self.inventory()), [])
+        body = "\n".join([*said, f"(cherry picked from commit {'0123456789' * 4})"])
+        self.assertEqual(inventory.copied_from(self.repo, body), {"0123456789" * 4})
+
     # --- on the integration ---------------------------------------------------------------------
     def test_a_reverted_merge_is_refused(self):
         _, merge = self.land("plan/20-x", self.put({"a.txt": "a\n"}))
@@ -253,7 +317,17 @@ class Reverts(History):
     def test_a_revert_brought_by_another_spec_refuses_both(self):
         bad = self.bad_and_ok()
         (undo, _), _ = self.land("plan/30-z", self.undo(bad), self.put({"z.txt": "z\n"}))
-        self.assertRefused({"21": [undo], "30": [undo]})
+        out = self.assertRefused({"21": [undo], "30": [undo]})
+        self.assertEqual({r["spec"]: r["reverts"][0]["undoesSpec"] for r in out["reverted"]},
+                         {"21": True, "30": False})
+        texts = [subprocess.run([sys.executable, CQ, "git", *argv], cwd=self.repo, capture_output=True,
+                                text=True, encoding="utf-8") for argv in (
+            ("inventory",), ("promotion-branch", "--specs", "21,30", "--name", "promo/no"))]
+        for text in (texts[0].stdout, texts[1].stderr):   # what a person reads without --json
+            self.assertIn(f"spec 21 was reverted by {undo[:9]}", text)
+            self.assertIn(f"spec 30 brought the revert {undo[:9]}", text)
+            for row in out["reverted"]:
+                self.assertIn(" ".join(c["sha"] for c in row["commits"]), text)
         self.by_hand({"ok.txt": "ok\n", "z.txt": "z\n"})
 
     def test_one_commit_reverting_two_specs_refuses_both(self):

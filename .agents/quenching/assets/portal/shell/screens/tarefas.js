@@ -6,7 +6,7 @@
 import {
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, Progress, SearchField, Select, ago, plural,
 } from "/static/js/kit.js";
-import { read, write, viewHref, Notice, toNotice, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
+import { read, write, viewHref, Notice, toNotice, Dialog, Confirm, SpecView, DecideView, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";
 
 const PLACE = { before: "antes da", after: "depois da" };
@@ -32,10 +32,12 @@ function Card({ card, index, count, writable, onMove, drag }) {
       onDragEnd=${() => drag.end()}
       onDragOver=${(e) => { if (drag.accepts(card)) e.preventDefault(); }}
       onDrop=${(e) => { e.preventDefault(); drag.drop(card); }}>
-    <span class="card-top"><code>${card.id}</code>${card.type ? html`<${Tag} data-test="type" title="tipo">${card.type}<//>` : null}${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
+    <span class="card-top"><code>${card.id}</code>${card.level ? html`<${Tag} data-test="level">${LEVEL_WORD[card.level] || card.level}<//>` : null}${card.type ? html`<${Tag} data-test="type" title="tipo">${card.type}<//>` : null}${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
     <a class="card-title" href=${viewHref("spec:" + card.id)} onKeyDown=${keys} aria-keyshortcuts=${movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}>${card.title}</a>
+    ${(card.features || []).map((id) => html`<span class="card-epic" data-test="feature">Feature · #${id}</span>`)}
     ${card.epic ? html`<span class="card-epic">Épico · ${card.epic.title}${card.epic.wave ? ` · onda ${card.epic.wave}` : ""}</span>`
-      : html`<span class="card-epic loose">Avulsa</span>`}
+      : card.loose ? null : (card.epics || []).map((id) => html`<span class="card-epic">Épico · #${id}</span>`)}
+    ${card.loose ? html`<span class="card-epic loose" data-test="loose">${card.loose}</span>` : null}
     ${card.malformed && card.malformed.length ? html`<${Tag} tone="critical" data-test="malformed"
       title=${card.malformed.map((m) => `linha ${m.line}: ${m.text}`).join("\n")}>${plural(card.malformed.length, "linha", "linhas")} fora da gramática<//>` : null}
     <${Progress} ...${card.tasks} tone=${card.lane === "done" ? "done" : card.blocked && !card.waiting_on.length ? "blocked" : "build"} />
@@ -144,7 +146,7 @@ function Board({ tick, project, capture }) {
   const all = data ? data.columns.flatMap((c) => c.cards) : [];
 
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: project }, { text: "Board" }]} title="Board"
-      aside="Specs deste repositório por etapa. O épico é opcional; o que não tem épico aparece como Avulsa.">
+      aside="Specs deste repositório por etapa. Feature e épico são opcionais; sem nenhum dos dois, a spec aparece como Avulsa.">
     <${ResourceView} resource=${{ ...board, data }}>${(d) => html`
       <div class="toolbar" data-test="filters">
         <${Select} label="Épico" value=${filters.epic} all="Todos" options=${d.epics.map((e) => [e.id, e.title])} onPick=${pick("epic")} test="filter-epic" />

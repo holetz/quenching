@@ -21,7 +21,8 @@ from quenching.specs.members import origin_url, own_repo, read_members
 from quenching.specs.parse.deps import dep_findings, deps_of, find_cycle, find_cycle_through
 from quenching.specs.parse.epics import (composition_cycle, composition_findings,
                                          deprecation_findings, has_links, is_remote,
-                                         parse_items, task_after_problems)
+                                         level_findings, parse_items, shared_feature_findings,
+                                         task_after_problems)
 from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.edit import unclosed_fence_at
 from quenching.specs.parse.text import body_after_frontmatter
@@ -419,7 +420,7 @@ def validate_spec(backend: SpecBackend, s: dict,
                             + "  (the rewrite drops the later copies)"))
     # `Handoff` is warned on by the derived ready gate: a spec that is buildable but has
     # no executor context is incomplete for the next command.
-    ready = ready_report({"sections": sections}, schema) if s["phase"] == "plans" else None
+    ready = ready_report({"sections": sections, "frontmatter": fm}, schema) if s["phase"] == "plans" else None
     if ready and ready["ok"]:
         for h in ready["warn"]:
             out.append(_finding("sp-handoff-empty", "warn",
@@ -693,6 +694,8 @@ def epic_sweep(backend: SpecBackend, read: dict, root: str | None = None) -> lis
         if has_links(info):
             out.extend(composition_findings(info, known, unreadable, self_repo))
         out.extend(deprecation_findings(info))
+        out.extend(level_findings(info))
+    out.extend(shared_feature_findings(known, self_repo))
     cycle = composition_cycle(known)
     if cycle:
         out.append({"code": "sp-link-member-cycle", "severity": "error",

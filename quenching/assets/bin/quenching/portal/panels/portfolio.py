@@ -171,7 +171,7 @@ class Portfolio(Panel):
 
     @staticmethod
     def _epics_of(rows: Mapping[str, dict]) -> list[dict]:
-        return [r for r in rows.values() if r.get("workItemType") == "epic"]
+        return [r for r in rows.values() if r.get("level") == "epic"]
 
     def _epic(self, ctx: PortalContext, epic_id: str) -> dict[str, Any]:
         status = self._verb(ctx, "status", epic_id)
@@ -268,13 +268,17 @@ class Portfolio(Panel):
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """Every open epic as a row in the ranking's order, the indicators and the open specs outside every epic."""
         specs, rows = self._rows(ctx)
-        inside = {m["spec"] for r in rows for m in r["members"]}
+        members = {m["spec"] for r in rows for m in r["members"]}
+        composites = self._schedule(ctx).get("composites") or {}
+        # The epics' own members, and the stories of the features among them.
+        inside = members | {spec for spec, listed in composites.items()
+                            if any(c["level"] == "feature" and str(c["epic"]) in members for c in listed)}
         loose = [{"id": s["id"], "title": str(s.get("title") or ""),
                   "lane": "blocked" if (s.get("tasks") or {}).get("blocked")
                   else lane(s.get("stage"), marked(s.get("records"))),
                   "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
                   "due": _day(s.get("due"))}
-                 for s in specs.values() if s.get("workItemType") != "epic" and s["id"] not in inside]
+                 for s in specs.values() if s.get("level") != "epic" and s["id"] not in inside]
         return {"rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs), "checking": self._checking(), "cli": f"{CQ} status <épico> --json"}
 
     def _rows(self, ctx: PortalContext) -> tuple[dict[str, dict], list[dict]]:
@@ -310,7 +314,8 @@ class Portfolio(Panel):
         elif cycle.get("status") == "ok":
             found.append({"label": "Ciclo mediano", "value": f"{cycle['percentiles']['50']} d",
                           "text": "aprovação até concluída"})
-        ready = sum(1 for s in specs.values() if s.get("stage") == "ready" and "approved" not in marked(s.get("records")))
+        ready = sum(1 for s in specs.values() if s.get("stage") == "ready" and s.get("level") != "epic"
+                    and "approved" not in marked(s.get("records")))
         found.append({"label": "Espera por decisão", "value": str(ready),
                       "text": "spec pronta sem aprovação" if ready == 1 else "specs prontas sem aprovação"})
         aging = flow.get("aging") or {}

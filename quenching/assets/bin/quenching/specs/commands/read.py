@@ -23,7 +23,8 @@ from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
-from quenching.specs.parse.epics import (derive_composition, has_links, parse_items)
+from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
+                                         parse_items, presentation_level)
 from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
                                            unreadable_evidence, unreadable_reason)
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
@@ -159,6 +160,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "records": s.get("records", []),
             "claim": None if snap is None else claims.reading(snap, s["id"], s["phase"] == "archive"),
             **epic_meta(s["id"], {"epic": s.get("epic"), "workItemType": s.get("workItemType")}),
+            # `null` where the backend's lean index carries no document to read it from.
+            "level": s.get("level"),
             **({**scope_row(spec_scope(infos[s["id"]], cfg)), **plan_row(infos[s["id"]], cfg, reach),
                 **service_row(infos[s["id"]], cfg, reach)}
                if infos else {}),
@@ -232,6 +235,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **malformed_field(info),
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
+            "level": None if unreadable else presentation_level(info),
             **scope_row(spec_scope(info, cfg)),
             **plan_row(info, cfg, reach),
             **service_row(info, cfg, reach),
@@ -371,7 +375,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     if err:
         return out.emit_err(args.json, err)
     comp = None
-    if has_links(info):
+    if has_links(info) or is_declared_epic(info):
         # `status` answers the composition question when the document asks it, without
         # replacing the task/records half: a composite is also a spec that is developed,
         # approved and executed, and its consumers read those fields here.
@@ -415,6 +419,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         "phase": info["phase"], "folder": info["folder"], "legacy": info["legacy"],
         "stage": info["stage"],
         "date": info["date"], "verification": info["verification"], "tags": spec_tags(info),
+        "level": presentation_level(info),
         # every human-judgment record in one place and in schema order, so `conclude` and
         # `continue` read state instead of re-parsing the file
         "records": records,

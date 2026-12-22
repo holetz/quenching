@@ -1,20 +1,20 @@
 ---
 type: standard
 title: Spec composition contract
-description: Any spec may list other specs as members of its `## Tasks` — one item grammar for a task and a member, composition derived from the document and never declared, the three levels derived from the waves (story, feature, epic), the member's state read from its own document and never ticked, the `link add` and `link remove` verbs with their `epic add` alias, cross-repository members read-only, the tracker card that keeps one work-item type and links members as predecessors, and the `sp-link-*` findings validate raises
+description: Any spec may list other specs as members of its `## Tasks` — one item grammar for a task and a member, composition derived from the document and never declared, the three levels (story and feature read off the composition, epic declared by the `level` key), the member's state read from its own document and never ticked, the `link add` and `link remove` verbs with their `epic add` alias, cross-repository members read-only, the tracker card that keeps one work-item type and links members as predecessors, and the `sp-link-*` findings validate raises
 resource: quenching/assets/bin/quenching/specs/parse/epics.py, quenching/assets/bin/quenching/specs/parse/tasks.py, quenching/assets/bin/quenching/specs/parse/derive.py, quenching/assets/bin/quenching/specs/members.py, quenching/assets/bin/quenching/specs/commands/epic.py, quenching/assets/bin/quenching/specs/cards.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/portal/panels/tarefas.py, quenching/assets/bin/quenching/specs/commands/validate.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/specs/schema.json
 tags: [workflows, specs, composition, orchestration]
-timestamp: 2026-12-16
+timestamp: 2026-12-22
 audience: both
 authority: current
-source: spec 2137 (spec composition); retired with epics.md (spec 2137, 2026-11-01)
+source: spec 2137 (spec composition); retired with epics.md (spec 2137, 2026-11-01); the declared epic of spec 2756
 maintainer: quenching
 ---
 
 # Spec composition contract
 
-Any spec may contain other specs. There is no second document type, no declared parent and no
-`epic:` flag to keep in sync: an item under `## Tasks` is a task or a member spec, and the
+Any spec may contain other specs. There is no second document type and no declared parent to keep
+in sync: an item under `## Tasks` is a task or a member spec, and the
 composition of the store is whatever those items say.
 
 This file replaces `epics.md`. The old contract — an epic as a `workItemType: epic` spec, a
@@ -56,29 +56,46 @@ may be a member of another composite, and one spec may belong to several composi
 member listed by two different programs is not an error, it is two edges. `workItemType: epic` is
 still a legal declared type, but nothing derives composition from it.
 
-## The levels are derived, never declared
+## The levels: two read off the composition, one declared
 
 ```text
-Story    — no spec item.
-Feature  — spec items in one wave (or in no `###` heading at all).
-Epic     — spec items in two or more waves; each wave is a feature.
+Story    — a spec with tasks and no spec item. The only mandatory level.
+Feature  — a spec with at least one spec item in `## Tasks`.
+Epic     — a spec that declares `level: epic`.
 ```
 
 | Document | Level |
 | --- | --- |
-| only task items | `story` |
-| task items + one wave of members | `feature` |
-| one wave of members, no `###` at all | `feature` |
-| members in two waves, even if one wave is task-only | `epic` |
+| no spec item, no `level:` | `story` |
+| one or more spec items, no `level:`, in any number of waves | `feature` |
+| `level: epic`, with zero, one or many spec items | `epic` |
 
-The level is a projection of the document (`presentation_level`), recomputed on every read, stored
-nowhere, and never a work-item type. It reaches the outside world twice, both derived: the label
-`spec:feature` / `spec:epic` on the card (`spec:story` writes nothing, so a leaf spec carries no
-extra label), and a `Level: Feature` line in the card body. A board filter reads the label; a
-human reads the body.
+`###` headings stay waves and take no part in the level, and neither does `workItemType`: a
+`workItemType: epic` spec stays readable and is not an epic for it. No agglomeration is rewritten:
+the ones that exist read as features. `presentation_level` (`parse/epics.py`) is the one place that
+decides; cards, `list`, `status`, the contract and the portal read it.
 
-`workItemTypes` in `plugin-configuration.md` gains no `level` key: the three levels are structural,
-so there is nothing to configure.
+- **The key.** `level:` in the frontmatter admits one value, `epic`. Absent, the composition
+  answers. Any other value is `sp-bad-level` (error). A feature is never declared: that would copy a
+  fact the document already shows.
+- **The verbs.** `cq specs level <id>` reads, `cq specs level <id> epic` declares, `--clear`
+  withdraws, and `cq specs new --level epic` captures a spec already declared; both are on the MCP
+  too. Under the role policy, declaring is a `plan` write.
+- **An epic is not a build unit.** It gathers features and loose stories, takes a new member at any
+  time and may have members in other repositories. It has no tasks of its own (`sp-epic-has-tasks`,
+  warn), no design approval (`sp-epic-level-no-approval`, exit 2) and no ready gate
+  (`ready.applies: false`). `next` never hands over its work and `next --front` does not offer it.
+  A person closes it; `--outcome done` stays refused while a member is open.
+- **A story in two features** is `sp-feature-shared` (warn) in `validate`, counted over the open
+  composites it reads. It blocks nothing, and an epic is never a second feature.
+
+The level reaches the tracker as a projection: the label `spec:feature` / `spec:epic` on the card
+(`spec:story` writes nothing) and a `Level: Feature` line in the card body. `list` and `status` rows
+carry `level`; a lean listing of a backend whose index holds no document (GitHub, Azure) answers
+`level: null`. `workItemTypes` in `plugin-configuration.md` has nothing to configure for it.
+
+The verbs that spell `epic` in their names (`status --epic`, `next --epic`, `epic_progress`,
+`link add <composite>`) serve a feature and an epic alike.
 
 ## State is derived, never ticked
 
@@ -161,8 +178,8 @@ id, so a member is never listed under two spellings.
 
 ## Reading a composite
 
-- `cq specs status --spec <id>` — on a composite the ordinary status payload carries `level` and
-  a `composition` block (`progress`, `groups`, `items`, `blocked`, `criticalPath`, `cycle`); the
+- `cq specs status --spec <id>` — the ordinary status payload carries `level`, and on a composite
+  or a declared epic a `composition` block (`progress`, `groups`, `items`, `blocked`, `criticalPath`, `cycle`); the
   task, records and gates half is untouched, because a composite is also a spec that is developed,
   approved and executed. `cq specs status --epic <id>` returns that same block as the whole payload,
   for a caller that only wants the composition. Any spec id is accepted: a spec with no member

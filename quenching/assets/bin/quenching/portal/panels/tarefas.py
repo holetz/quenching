@@ -177,6 +177,18 @@ def _relevel(keys: list[tuple], moved: int) -> dict[int, int]:
     return {}
 
 
+def _place(spec_id: str, level: object, composites: Mapping[str, list[dict]] | None) -> dict[str, Any]:
+    """Where a spec sits: its level, the features and epics that list it and, for a story with no
+    feature, the word for that: "Sem feature" under an epic, "Avulsa" under neither."""
+    listed = (composites or {}).get(spec_id) or []
+    features = [str(c["epic"]) for c in listed if c["level"] == "feature"]
+    epics = [str(c["epic"]) for c in listed if c["level"] == "epic"]
+    loose = None
+    if composites is not None and level == "story" and not features:
+        loose = "Sem feature" if epics else "Avulsa"
+    return {"level": level, "features": features, "epics": epics, "loose": loose}
+
+
 class Tarefas(Panel):
     """The project's specs: board, spec, epics, epic and decide over the `cq specs` verbs."""
 
@@ -250,14 +262,14 @@ class Tarefas(Panel):
             records = marked(row.get("records"))
             rows.append({**row, "id": str(row["id"]), "stage": stage, "malformed": malformed,
                          "rank": ranked.get("rank"), "priority": ranked.get("priority"),
-                         "is_epic": row.get("workItemType") == "epic",
+                         "is_epic": row.get("level") == "epic",
                          "records": records, "lane": lane(derived, records)})
         return rows
 
     def _waiting(self, ctx: PortalContext, rows: list[dict] | None = None) -> list[dict]:
         found = []
         for s in self._open(ctx) if rows is None else rows:
-            if s["stage"] == "ready" and "approved" not in s["records"]:
+            if s["stage"] == "ready" and "approved" not in s["records"] and not s["is_epic"]:
                 found.append({"spec": s["id"], "title": s["title"], "kind": "approval", "since": str(s.get("date") or ""),
                               "reason": "pronta e sem aprovação"})
             elif s["stage"] == "blocked":
@@ -271,6 +283,13 @@ class Tarefas(Panel):
         """`{key: label}` of the types the store declares: the entry's `name`, else the key."""
         return {key: str(value.get("name") or key)
                 for key, value in (config.get("workItemTypes") or {}).items()}
+
+    def _composites(self, ctx: PortalContext) -> dict[str, list[dict]] | None:
+        """Member id -> the composites that list it, each with its level (`schedule --all`). `None`
+        when the store answers no index: no card then claims to be without a feature or an epic.
+        A dependency cycle still answers the index, under exit 1."""
+        _code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
+        return payload.get("composites")
 
     def _subjects(self, ctx: PortalContext,
                   config: Mapping[str, Any] | None = None) -> tuple[list[dict[str, str]], str]:
@@ -385,10 +404,14 @@ class Tarefas(Panel):
         epic, tag, text = query.get("epic", ""), query.get("tag", ""), query.get("q", "").strip().lower()
         kind = query.get("type", "")
         waiting_on: dict[str, list[str]] = {}
+        composites = self._composites(ctx)
         if epic:
             items = self._composition(ctx, _spec_ref(epic, "epic"))["items"]
             waiting_on = {str(i["spec"]): [str(a) for a in i.get("waitingOn") or ()] for i in items if i.get("spec")}
-            specs = [s for s in specs if s["id"] in waiting_on]
+            # The epic's own members, and the stories of the features among them.
+            inside = set(waiting_on) | {member for member, listed in (composites or {}).items()
+                                        if any(c["epic"] in waiting_on and c["level"] == "feature" for c in listed)}
+            specs = [s for s in specs if s["id"] in inside]
         if tag:
             specs = [s for s in specs if tag in _tags(s)]
         if kind:
@@ -407,13 +430,13 @@ class Tarefas(Panel):
         config = self._verb(ctx, "config")
         labels = self._types(config)
         waits = {w["spec"] for w in self._waiting(ctx, everything)}
-        cards = [self._card(s, waiting_on, epics, waits, labels) for s in ordered]
+        cards = [self._card(s, waiting_on, epics, waits, composites, labels) for s in ordered]
         columns = [{"stage": stage, "cards": [c for c in cards if c["stage"] == stage]} for stage in stages]
         lanes = [{"lane": name, "title": title, "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
         filtered = bool(epic or tag or kind or team or person or text)
         closed = None if filtered else self._archived_since(ctx, DONE_DAYS)
-        done = [self._done_card(ctx, e, epics, labels) for e in (closed or {}).get("events") or ()]
+        done = [self._done_card(ctx, e, epics, composites, labels) for e in (closed or {}).get("events") or ()]
         if closed is not None:
             lanes.append({"lane": "done", "title": dict(LANES)["done"], "cards": [], "count": closed["count"],
                           "days": DONE_DAYS})
@@ -440,13 +463,15 @@ class Tarefas(Panel):
 
     @staticmethod
     def _card(spec: dict, waiting_on: Mapping[str, list[str]], epics: Mapping[str, dict],
-              waits: set[str], labels: Mapping[str, str]) -> dict[str, Any]:
+              waits: set[str], composites: Mapping[str, list[dict]] | None,
+              labels: Mapping[str, str]) -> dict[str, Any]:
         after = list(waiting_on.get(spec["id"], ()))
         kind = spec.get("workItemType")
         return {
             "id": spec["id"], "title": spec["title"], "stage": spec["stage"] or "unknown", "rank": spec["rank"],
             "type": labels.get(kind, kind) if kind else None,
             "complexity": _complexity(spec), "lane": spec["lane"],
+            **_place(spec["id"], spec.get("level"), composites),
             "epic": epics.get(spec["id"]), "tasks": progress(spec.get("tasks")),
             "team": spec.get("team") or None, "age_days": age_days(spec.get("date")),
             "waits": spec["id"] in waits, "due": spec.get("due") or None,
@@ -457,6 +482,7 @@ class Tarefas(Panel):
         }
 
     def _done_card(self, ctx: PortalContext, event: Mapping[str, Any], epics: Mapping[str, dict],
+                   composites: Mapping[str, list[dict]] | None,
                    labels: Mapping[str, str]) -> dict | None:
         """The card of a closed spec, or None when it was abandoned or cannot be read."""
         spec_id = str(event.get("spec") or "")
@@ -467,6 +493,7 @@ class Tarefas(Panel):
         kind = status.get("workItemType")
         return {"id": spec_id, "title": str(status.get("title") or ""), "lane": "done",
                 "type": labels.get(kind, kind) if kind else None,
+                **_place(spec_id, status.get("level"), composites),
                 "epic": epics.get(spec_id), "tasks": progress(status.get("tasks")), "tags": _tags(status),
                 "team": status.get("team") or None, "assignee": person_of(status),
                 "age_days": age_days(event.get("at"))}
@@ -505,6 +532,7 @@ class Tarefas(Panel):
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
             "type": labels.get(kind, kind) if kind else None,
             "assignee": person_of(status), "claimed": _claimed(status.get("claim")),
+            **_place(str(status["id"]), status.get("level"), self._composites(ctx)),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
             "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}
@@ -560,7 +588,7 @@ class Tarefas(Panel):
                 "dependents": [row(i) for i, n in nodes.items() if spec_id in map(str, n.get("dependsOn") or ())]}
 
     def epics(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
-        """The specs that compose others."""
+        """The open declared epics."""
         return {"epics": [{"id": s["id"], "title": s["title"], "stage": s["stage"], "phase": s.get("phase", "plans")}
                           for s in self._open(ctx) if s["is_epic"]],
                 "cli": f"{CQ} list --json"}
@@ -609,6 +637,7 @@ class Tarefas(Panel):
             "groups": [{"wave": int(g.get("group") or 0), "title": wave_title(g.get("title"), int(g.get("group") or 0))}
                        for g in comp.get("groups") or ()],
             "id": epic_id, "title": status.get("title", ""), "stage": status.get("stage"),
+            "level": comp.get("level"),
             "waves": [str(g.get("title", "")) for g in comp.get("groups") or ()], "members": members,
             "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
             "progress": {k: int(counts.get(k, 0)) for k in ("done", "total", "blocked", "ready")},

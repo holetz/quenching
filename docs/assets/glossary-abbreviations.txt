@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 507a8d86883a28e881c6dd48fe1b2c119ec60860d4a5f0d55fa15ceb23fcafa6 -->
+<!-- source_sha256: 5a663bd55c6df85b9207e9027553a61930196cf98313f257585f25fceae35095 -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -75,10 +75,10 @@
 *[empty-response honesty]: the obligation to separate, in an empty payload coming back from a third-party process, the answer that never arrived from the one that legitimately holds nothing: an exit 2 refusal at the reading choke point where a measured structural discriminant exists (for gh.
 *[Entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
 *[entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
-*[Epic]: the derived level of a composite whose spec items span two or more waves; each wave is a feature, and the level is never a work-item type.
-*[epic]: the derived level of a composite whose spec items span two or more waves; each wave is a feature, and the level is never a work-item type.
-*[Feature]: the derived level of a composite whose spec items sit in one wave (or in no wave at all); the middle level between story and epic.
-*[feature]: the derived level of a composite whose spec items sit in one wave (or in no wave at all); the middle level between story and epic.
+*[Epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+*[epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+*[Feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves.
+*[feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves.
 *[Fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.
 *[fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.
 *[Fixture library]: the shared home for fixtures needed by more than one test module, keeping reusable setup from becoming duplicated module definitions.
@@ -223,6 +223,8 @@
 *[shortcut]: an alias entry that stood for another entry to save typing; retired, so the router's table is the one place a flow is named.
 *[Spec backend]: where a repository's specs actually live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by backend in the plugin config.
 *[spec backend]: where a repository's specs actually live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by backend in the plugin config.
+*[Story]: a spec with its tasks and no spec item; the only mandatory level.
+*[story]: a spec with its tasks and no spec item; the only mandatory level.
 *[Test index]: one file per spec in the target's repository listing the tests that prove it, one path per line, at specs.release.testIndex (with {id}); it travels with the code and quenching only reads it.
 *[test index]: one file per spec in the target's repository listing the tests that prove it, one path per line, at specs.release.testIndex (with {id}); it travels with the code and quenching only reads it.
 *[Test-cost gate]: the stop before a release whose tests, estimated by the target's command, cost more in total than specs.release.testCost declares; cq specs test-cost answers pass, stop or unknown, and unknown never passes.
