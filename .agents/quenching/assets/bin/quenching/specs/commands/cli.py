@@ -672,7 +672,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
     for verb in roles.OVERRIDE_VERBS:
         sub.choices[verb].add_argument(
             "--as-role", dest="as_role", metavar="ROLE",
-            help=f"override the role policy as this role ({', '.join(ROLES)}); needs --reason")
+            help=f"role to act as ({', '.join(ROLES)}); needs --reason")
         sub.choices[verb].add_argument(
             "--reason", help="with --as-role: why, one line")
     for verb in ("status", "show", "section"):
