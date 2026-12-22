@@ -38,7 +38,7 @@ class PublishedSchema(unittest.TestCase):
     def test_the_iterations_stay_declared_and_marked_deprecated(self):
         """Spec 2613: nothing emits them any more, and v1 keeps them optional and says so."""
         schema = contract.load_contract()
-        self.assertGreaterEqual(tuple(int(n) for n in schema["x-version"].split(".")), (1, 10, 0))
+        self.assertGreaterEqual(tuple(int(n) for n in schema["x-version"].split(".")), (1, 11, 0))
         defs = schema["$defs"]
         for name in ("iteration", "iterationList", "iterationDetail", "capacity"):
             self.assertIn("DEPRECATED in spec 2613", defs[name]["description"], name)

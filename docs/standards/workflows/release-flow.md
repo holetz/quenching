@@ -65,13 +65,15 @@ An index the gate needs and cannot find refuses `sp-test-index-missing` (exit 2)
 
 - **Execution**: `shlex.split` of the declared command, no shell, the repository root as cwd,
   `timeoutSeconds` as the limit. Stricter than `worktreeSetup`, because here the output decides.
+  The command runs in a process group of its own, and the limit ends its whole process tree.
 - **Input** (stdin): `{"version": 1, "spec": "<id>", "tests": ["<path>", …]}`; the reader of the
   actual cost also gets `"run": "<ref>"`.
 - **Output** (stdout): `{"version": 1, "tests": [{"test": "<path>", "minutes": <number>,
   "cost": <number>, "impact": <text or number, optional>}]}`.
-- **Failure**: exit ≠ 0, timeout, invalid JSON, an unknown `version`, a row without numeric
-  `minutes` and `cost`, or an input test missing from the output → `unknown`, with the command's
-  stderr in `reason`. Never `pass`.
+- **Failure**: exit ≠ 0, timeout, invalid JSON, an unknown `version`, a `minutes` or `cost` that
+  is not a finite number ≥ 0 (in a row or in the total), or an input test missing from the output →
+  `unknown`, with the reason in `reason` (the command's stderr where it failed; the test and the
+  field where a number is refused). Never `pass`.
 - The value compared is the `cost` returned; weighing it by the impact of the table is the
   estimator's job, and `impact` is only a column here.
 
