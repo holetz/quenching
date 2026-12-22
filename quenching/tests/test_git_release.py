@@ -137,6 +137,29 @@ class ReleaseVerbs(unittest.TestCase):
         self.assertEqual((code, got["exists"], got["written"]), (0, True, False))
         self.assertEqual(self.changelog(), text)
 
+    def _commit_files(self, **files):
+        Path(self.repo, "changelog.d").mkdir(exist_ok=True)
+        for name, text in files.items():
+            Path(self.repo, "changelog.d", name).write_text(text, encoding="utf-8")
+        _run(self.repo, "add", "changelog.d")
+        _run(self.repo, "commit", "-q", "-m", "fragments")
+
+    def test_draft_adds_the_fragments_new_since_the_previous_tag(self):
+        self._commit_files(**{"3.md": "- released (3)\n"})
+        _run(self.repo, "tag", "-a", "1.0.1", "-m", "1.0.1")
+        self._commit_files(**{"10.md": "- tenth (10)\n", "9-later.md": "- ninth (9)\n",
+                              "12.feature.md": "towncrier\n", "README.md": "about\n"})
+        code, got = self.cq("draft", "1.1.0", "--write")
+        self.assertEqual(code, 0)
+        self.assertEqual(got["body"], "- a fix\n- ninth (9)\n- tenth (10)")
+        self.assertIn("## 1.1.0\n\n- a fix\n- ninth (9)", self.changelog())
+        self.assertTrue(Path(self.repo, "changelog.d", "10.md").exists())
+
+    def test_draft_without_a_previous_tag_takes_every_fragment(self):
+        _run(self.repo, "tag", "-d", "1.0.0")
+        self._commit_files(**{"3.md": "- third (3)\n"})
+        self.assertIn("- a fix\n- third (3)", self.cq("draft", "1.1.0")[1]["body"])
+
     def test_the_real_cli_drafts_too(self):
         proc = subprocess.run([sys.executable, CQ, "git", "release", "draft", "1.1.0"], cwd=self.repo,
                               capture_output=True, text=True, encoding="utf-8")
