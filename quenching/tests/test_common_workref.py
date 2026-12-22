@@ -39,6 +39,11 @@ class BranchSpec(unittest.TestCase):
         listed = re.search(r"\(\?:plan\|([a-z|]+)\)/", body)
         self.assertEqual(workref.TYPES, tuple(listed[1].split("|")))
 
+    def test_the_opencode_pointer_repeats_the_same_types(self):
+        body = (HOOKS.parents[2] / "integrations" / "opencode-guard" / "src" / "guard.ts").read_text(encoding="utf-8")
+        listed = re.search(r"\(\?:plan\|([a-z|]+)\)\\/", body)
+        self.assertEqual(workref.TYPES, tuple(listed[1].split("|")))
+
 
 class Subjects(unittest.TestCase):
     def test_the_conclude_is_read_in_the_form_the_branch_uses(self):

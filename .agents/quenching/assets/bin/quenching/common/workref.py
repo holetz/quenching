@@ -1,9 +1,10 @@
 """The names a spec's work branch may carry, read in one place.
 
-`plan/<id>-<handle>` is the default; a repository whose `shared.gitConventions` declares the semantic
-commit names it `<type>/<id>-<handle>` and writes `<type>(<scope>): <text>`. A name led by a date
-(`docs/2026-12-17-note`) is no spec's. The `spec-pointer` hook, which imports nothing of `cq`,
-repeats `BRANCH`'s prefix; a test holds the two equal."""
+`plan/<id>-<handle>` is the default; a repository that declares `shared.git.branchNaming: semantic`,
+or the same in `shared.gitConventions`, names it `<type>/<id>-<handle>` and writes
+`<type>(<scope>): <text>`. A name led by a date (`docs/2026-12-17-note`) is no spec's. The
+`spec-pointer` hook and the OpenCode guard, which import nothing of `cq`, repeat `BRANCH`'s prefix; a
+test holds each equal."""
 from __future__ import annotations
 
 import re
