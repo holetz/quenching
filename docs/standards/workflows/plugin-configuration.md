@@ -513,6 +513,10 @@ announces, or dates a typo would silently move.
 | `specs.release.maxAgeDays` | an integer ≥ 1 | absent — no age alert | `cq specs flow`, `context`, `doctor` (`sp-integration-over-age`); see [release-flow.md](release-flow.md) §Age and cadence |
 | `specs.release.cadence` | `{days: integer ≥ 1, anchor: "YYYY-MM-DD"}`, no other key | absent — no reminder | `cq specs flow` and `context` (`nextRelease`, `releaseDue`) |
 | `specs.release.window` | `{open?: command, close?: command}` — an unknown sub-key or a blank value refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is announced | `cq git window show` (`commands`); announced, never run by `cq`: see [release-flow.md](release-flow.md) §The window commands |
+| `specs.release.executorRoot` | a repo-relative path carrying `{id}` (`tests/releases/{id}/`), with no `..` — a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — the flow asks where | `cq git release status` (`settings`); where the flow writes the executor |
+| `specs.release.run` | a command | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
+| `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
+| `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
 
 ## Provider-derived selection
 

@@ -1,25 +1,78 @@
 ---
 type: standard
-title: Release flow, the specs side
-description: "The specs side of the staged release `/quenching-git release` conducts: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
-resource: quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
+title: Release flow — the conductor and the specs side
+description: "The staged release `/quenching-git release` conducts (select, test, promote, publish, return), what turns each stage on and the durable signal `cq git release status` resumes from, the release spec and the loop of a failed test; and its specs side: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
+resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
 tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), decisions D1–D6 of the same day; spec 2698 (the window commands)
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), decisions D1–D6 of the same day; spec 2698 (the window commands); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21
 maintainer: quenching
 ---
 
-# Release flow, the specs side
+# Release flow — the conductor and the specs side
 
 <!-- rules -->
 
 A release is one staged flow, conducted by `/quenching-git release`: the specs it carries, the tests
 they bring, the cost of running those tests in an environment priced like production, and the
-records that keep what was decided. This standard owns the specs side of that flow; the sibling
-specs of epic 2702 extend it with the runner and the window of the same `specs.release` block. The decision sheet, the cuts and the consolidation of tests belong to the
-flow, never to the verbs below.
+records that keep what was decided. This standard owns the conductor and the specs side of that flow;
+the git side (promotion, window, back-merge) is [branching.md](../git/branching.md)'s. The decision
+sheet, the cuts and the consolidation of tests belong to the flow, never to the verbs below.
+
+## The conductor
+
+A **release stage** is one of five steps, always in this order, and the configuration alone turns
+each on:
+
+| Stage | On when | Done when (the durable signal) |
+| --- | --- | --- |
+| `select` | `shared.git.promotion: selective` | the release spec has members, or one spec was given |
+| `test` | `specs.release.testCost` or `run` | `test-cost.json` exists, `testCost` has `by` and `actual` (only `run` declared: `verdict: pass`), and no member is reopened; or the members are already promoted |
+| `promote` | the integration flow | every member has `released.date`; with no spec, the primary holds the integration branch's content |
+| `publish` | `specs.release.publish`, else a `CHANGELOG.md` on the base or the primary | every member's `released.version` is a tag of the remote, or no commit of the primary follows its last version tag |
+| `return` | the integration flow | the integration branch holds the primary, the window of this release is closed and the release spec is archived |
+
+So a trunk repository only publishes, and one with `promotion: merge` and no `specs.release` promotes,
+publishes and returns. `test` needs the integration flow and a store that holds artifacts
+(`backend: git`): asked for without them it stays off, with a finding.
+
+**`cq git release status [--spec <id>]`** (`git_read(verb="release_status")`) answers all of it:
+`stages[] {name, enabled, why, done, signal}`, `next`, `members`, `settings` and `findings`. A stage
+is done only when every enabled stage before it is, so the last release's tag never reads as this
+one's. It fetches and writes nothing else; exit 1 carries `findings`, exit 2 is a refusal. **Nothing
+records the progress of a release**: every session reads this first and goes to `next`. With no spec
+the git alone answers, and what reaches the integration branch after the promote reads as a promote
+still open.
+
+**The release spec.** One spec conducts its own release. Several are carried by a **release spec**: a
+composite ([spec-composition.md](spec-composition.md)) titled `Release <YYYY-MM-DD> — <n>`, its members
+the specs it carries, its `## Out of Scope` what stayed on the integration branch and why, its type
+`specs.release.workItemType`. It holds `testCost`, `test-cost.json` and the promotion PR's `pr` and
+`merge`, and closes `done` at the end of `return`. `released` goes on the members, never on it.
+
+**The selection is closed over `dependsOn`**: a dependency still waiting enters the proposal by name.
+A probable dependency is a warning; the human decides.
+
+**A failed test reopens the member.** The red consolidated test names, by `covers`, the member it
+belongs to. That spec goes back to `plans`, is fixed by a PR into the integration branch, which the
+window lets through, and is concluded again; `promotion-branch --resume` brings the fix, and only the
+rows covering a test of that member run again, the cost gate judging that subset anew. A fault of the
+executor or of the environment is fixed on the branch under test.
+
+**What it announces.** `specs.release.run` is shown to the agent, which runs it under its own
+permissions, as the window commands are; `cq` never executes it
+([extension-points.md](../automation/extension-points.md)). The executor is written under
+`specs.release.executorRoot`, is the last commit of the branch under test, and reaches the integration
+branch with the return.
+
+**The merge into the primary has its own declaration.** `autonomous` pre-answers the selection it was
+given and the publication; without the word `merge` or the human's yes the run stops at the open PR.
+A cost verdict of `stop` or `unknown` is always the human's.
+
+This repository's own `/release` is the same flow under its configuration (promote everything, version
+lockstep, publish, return), kept as a skill of its own.
 
 ## The test index
 
@@ -170,4 +223,12 @@ store. It is a reminder: nothing schedules, opens or runs a release.
   reading it on every `flow` costs git calls and gives one number two sources.
 - **A deferral that expires** (2700 D4): a permanent silence would bring back the spec nobody
   decides; each `defer` stays in the activity feed with who and when.
+- **The conductor is `/quenching-git release`** (2701 D1): it kept its name and its explicit mention,
+  and what it did before became `publish`. A second `release` in the specs router would split one
+  concept over two entry points.
+- **Resuming from signals, not from a progress record** (2701 D3): a record is one more thing a
+  stopped run leaves wrong. The verb is code because reading the signals in prose would cost tokens at
+  every resume and have no test.
+- **Rerunning only what `covers` the fix** (2701 D6): the whole executor again would be safer, at the
+  price of the whole list.
 - **No alert in the session hook**: that hook is a constant pointer that starts no process.
