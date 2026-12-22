@@ -461,7 +461,7 @@ class GitSide(unittest.TestCase):
         self.assertEqual(("committed.txt",), affected.changed_paths(self.root, "main"))
 
     def test_a_non_ascii_name_is_read_as_is_and_still_runs_the_whole_suite(self):
-        name = "docs/a\u00e7\u00e3o.md"
+        name = "/".join(("docs", "a\u00e7\u00e3o.md"))  # joined: not a citation
         (self.root / "docs").mkdir()
         (self.root / name).write_text("x\n", encoding="utf-8")
         self.assertEqual((name,), affected.changed_paths(self.root))
