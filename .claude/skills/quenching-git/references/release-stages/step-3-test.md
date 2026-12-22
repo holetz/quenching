@@ -47,7 +47,7 @@ git_external(verb="window_open", spec=<id>, specs=["<ids>"])   # already-open by
 git_read(verb="window_show")                                   # commands.open
 ```
 While it is open, a PR into `<base>` waits when it changes a file the release also changes;
-`cq git window check` gives a CI step the same answer.
+`git_read(verb="window_check", base=<base>, head=<ref>)` tells beforehand whether one would.
 
 Announce `commands.open` and then `settings.run` verbatim and run each yourself; `cq` never does.
 `run` undeclared → ask how the executor runs.
