@@ -1183,6 +1183,65 @@
    }
   },
   {
+   "name": "shell: a hotfix PR to the release branch is denied where git cannot answer",
+   "body": "guard-shell",
+   "branch": "hotfix/9-z",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --title t"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a hotfix"
+   }
+  },
+  {
+   "name": "shell: a head declared from the integration branch is judged under the merge promotion",
+   "body": "guard-shell",
+   "branch": "develop",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --head plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "a PR from `plan/7-x` targets `develop`"
+   }
+  },
+  {
+   "name": "shell: the promote may name the integration branch as its head",
+   "body": "guard-shell",
+   "branch": "develop",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --head develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
    "name": "shell: under the selective promotion a PR to the integration branch is allowed",
    "body": "guard-shell",
    "branch": "plan/7-x",

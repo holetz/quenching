@@ -453,6 +453,33 @@ class SelectivePromotion(Repository):
         self.assertDenied("gh pr create --base main --head mixed", "a PR from `mixed`")
 
 
+class HotfixUnderMerge(SelectivePromotion):
+    """Without `promotion: selective` the same rule holds: a head cut from the release passes, one
+    cut from the integration does not. The integration branch itself is the promote."""
+    settings = FLOW
+
+    def test_a_head_carrying_integration_commits_is_denied(self):
+        git(self.root, "switch", "-q", "-c", "hotfix/8-y", "develop")
+        self.assertDenied("gh pr create --base main", "a hotfix is cut from `origin/main`")
+        self.assertDenied("az repos pr create -t main", "targets `develop`")
+
+    def test_a_hotfix_branch_passes_through_the_hook_process(self):
+        git(self.root, "switch", "-q", "-c", "hotfix/9-z", "origin/main")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "fix")
+        self.assertSilent("gh pr create --base main --head hotfix/9-z --title t")
+
+    def test_the_promote_names_the_integration_from_its_own_or_a_detached_checkout(self):
+        self.assertSilent("gh pr create --base main --head develop")
+        self.assertSilent("az repos pr create -s refs/heads/develop -t main")
+
+    def test_a_declared_head_is_judged_from_the_integration_and_a_detached_checkout(self):
+        git(self.root, "branch", "plan/8-y", "develop")
+        self.assertDenied("gh pr create --base main --head plan/8-y", "a PR from `plan/8-y`")
+        git(self.root, "switch", "-q", "--detach", "origin/main")
+        self.assertDenied("gh pr create --base main --head plan/8-y", "a PR from `plan/8-y`")
+        self.assertSilent("gh pr create --base main --head develop")
+
+
 class BranchNames(Repository):
     settings = {**FLOW, "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$"}
 

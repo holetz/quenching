@@ -16,10 +16,10 @@ const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
 const shipped = JSON.parse(readFileSync(join(new URL(".", import.meta.url).pathname, "..", "..", "..", RELATIVE), "utf-8"))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 
-function repo(name: string, options: { githooks?: boolean; config?: string; generated?: string[]; git?: Record<string, unknown> } = {}): string {
+function repo(name: string, options: { githooks?: boolean; config?: string; generated?: string[]; git?: Record<string, unknown>; branch?: string } = {}): string {
   const root = join(scratch, name)
   mkdirSync(join(root, ".git"), { recursive: true })
-  writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
+  writeFileSync(join(root, ".git", "HEAD"), `ref: refs/heads/${options.branch ?? "plan/7-x"}\n`)
   writeFileSync(join(root, ".git", "config"), options.config ?? "[core]\n\tbare = false\n")
   mkdirSync(join(root, RELATIVE, ".."), { recursive: true })
   writeFileSync(join(root, RELATIVE), JSON.stringify({
@@ -460,6 +460,25 @@ describe("a promoção seletiva", () => {
       expect(out.decision, command).toBe("deny")
       expect(out.text).toContain("a PR from `develop`")
     }
+  })
+})
+
+describe("o hotfix sob promotion: merge", () => {
+  const flow = { integrationBranch: "develop", releaseBranch: "main" }
+  const judged = (command: string, branch: string) =>
+    verdict(judgeShell(environment(), command, repo(`hotfix-${branch.length}-${command.length}`, { git: flow, branch })))
+
+  it("nega pelo shell o PR para a primária e aponta o cq git pr create", () => {
+    for (const command of ["gh pr create --base main --title t", "az repos pr create --target-branch main"]) {
+      const out = judged(command, "hotfix/9-z")
+      expect(out.decision, command).toBe("deny")
+      expect(out.text).toContain("cq git pr create")
+    }
+  })
+
+  it("julga a head declarada a partir da integração e deixa passar o promote", () => {
+    expect(judged("gh pr create --base main --head plan/7-x", "develop").text).toContain("a PR from `plan/7-x`")
+    expect(judged("gh pr create --base main --head develop", "develop").decision).toBe("allow")
   })
 })
 
