@@ -271,10 +271,50 @@ class Writes(StoreCase):
         done = self.panel.rank(self.ctx, {"spec": moved, "before": anchor, "version": self.board()["version"]})
         self.assertEqual(self.order()[0], moved)
         self.assertEqual(done["order"], self.order())
-        self.assertEqual(self.cli("status", moved)["records"]["priority"]["level"], "1")
+        self.assertEqual(done["changed"], [moved])
+        self.assertEqual(self.cli("status", moved)["records"]["priority"]["level"], "10")
         again = self.panel.rank(self.ctx, {"spec": moved, "before": self.order()[1],
                                            "version": self.board()["version"]})
         self.assertEqual(again["changed"], [])  # the order already stored writes nothing
+
+    def move(self, spec_id, where, anchor):
+        return self.panel.rank(self.ctx, {"spec": spec_id, where: anchor, "version": self.board()["version"]})
+
+    def level(self, **levels):
+        for spec_id, value in levels.items():
+            store_loan.verb(self.root, ["record", getattr(self, spec_id), "priority", f"--set=level={value}"])
+
+    def test_a_move_into_a_free_level_writes_one_spec(self):
+        self.level(alfa=10, beta=20, gama=30)
+        done = self.move(self.gama, "before", self.beta)
+        self.assertEqual(done["changed"], [self.gama])
+        self.assertEqual(self.order()[:3], [self.alfa, self.gama, self.beta])
+
+    def test_a_move_without_a_free_level_writes_only_the_neighbours_it_needs(self):
+        self.level(alfa=1, beta=2, gama=3)
+        self.backend.create_spec("plans", CAPTURED.format(title="Delta"))
+        last = str(self.backend.list_specs("plans")[-1]["id"])
+        store_loan.verb(self.root, ["record", last, "priority", "--set=level=40"])
+        done = self.move(last, "before", self.beta)
+        self.assertEqual(sorted(done["changed"]), sorted([last, self.beta, self.gama]))
+        self.assertEqual(self.order(), done["order"])
+        self.assertEqual(self.cli("status", self.alfa)["records"]["priority"]["level"], "1")
+
+    def test_every_move_leaves_the_order_that_was_asked(self):
+        self.level(alfa=5, beta=5)
+        for spec_id, where, anchor in [(a, w, b) for a in self.order() for b in self.order() if a != b
+                                       for w in ("before", "after")]:
+            with self.subTest(spec=spec_id, where=where, anchor=anchor):
+                done = self.move(spec_id, where, anchor)
+                self.assertEqual(self.order(), done["order"])
+
+    def test_a_move_the_class_of_service_would_undo_is_refused_and_writes_nothing(self):
+        self.cli("service", "--spec", self.gama, "expedite")
+        before = self.order()
+        with self.assertRaises(pm.Refused) as caught:
+            self.move(self.gama, "after", self.alfa)
+        self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-rank-group"))
+        self.assertEqual(self.order(), before)
 
     def test_rank_with_a_stale_version_is_409_and_writes_nothing(self):
         before = self.order()
@@ -299,6 +339,29 @@ class Writes(StoreCase):
         self.assertIn("Falta algo.", self.cli("section", done["spec"], "Problem")["sections"][0]["body"])
         with self.assertRaises(pm.Refused):
             self.panel.capture(self.ctx, {"title": "x", "problem": " "})
+
+    def declare_subjects(self):
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"subjects": {"web": {"name": "Web", "description": "Site.", "tags": ["front:web"]}}}},
+                      handle)
+
+    def test_capture_asks_for_a_declared_subject(self):
+        self.assertEqual(self.board()["subjects"], [])
+        self.declare_subjects()
+        self.assertEqual(self.board()["subjects"], [{"id": "web", "name": "Web"}])
+        done = self.panel.capture(self.ctx, {"title": "Com assunto", "problem": "Falta.", "subject": "web"})
+        self.assertIn("front:web", self.cli("status", done["spec"])["tags"])
+
+    def test_capture_refuses_an_undeclared_subject_with_422_and_creates_nothing(self):
+        for declare in (False, True):
+            if declare:
+                self.declare_subjects()
+            before = len(self.backend.list_specs("plans"))
+            with self.subTest(declared=declare), self.assertRaises(pm.Refused) as caught:
+                self.panel.capture(self.ctx, {"title": "T", "problem": "P.", "subject": "outro"})
+            self.assertEqual(caught.exception.status, 422)
+            self.assertEqual(len(self.backend.list_specs("plans")), before)
 
     def test_note_appends_one_discovery_even_when_it_starts_with_a_dash(self):
         self.panel.note(self.ctx, {"spec": self.alfa, "text": "--json\n não é opção"})

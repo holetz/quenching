@@ -130,6 +130,21 @@ class Portfolio(StoreCase):
         self.assertIn("2 épicos", summary.text)
 
 
+class Checking(StoreCase):
+    def test_the_page_says_when_prs_are_still_being_asked(self):
+        class Asking:
+            verb = staticmethod(store_loan.verb)
+            pending_lookups = staticmethod(lambda: 2)
+
+        panel = portfolio.Portfolio(loan=Asking())
+        self.assertEqual(panel.portfolio(self.ctx, {})["checking"], 2)
+        self.assertIn("consultando 2 PRs", panel.summary(self.ctx).text)
+
+    def test_nothing_pending_says_nothing(self):
+        self.assertEqual(self.panel.portfolio(self.ctx, {})["checking"], 0)
+        self.assertNotIn("consultando", self.panel.summary(self.ctx).text)
+
+
 class Gantt(StoreCase):
     def test_the_bars_edges_and_critical_path_are_the_schedules(self):
         data = self.panel.gantt(self.ctx, {})
