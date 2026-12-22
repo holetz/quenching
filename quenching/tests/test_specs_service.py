@@ -120,11 +120,13 @@ class TheConfig(unittest.TestCase):
 
 class TheDue(unittest.TestCase):
     def test_the_declared_due_wins_over_the_milestone(self):
-        self.assertEqual({"due": "2026-12-01", "dueVia": "declared", "dueMilestone": None},
+        self.assertEqual({"due": "2026-12-01", "dueVia": "declared", "dueMilestone": None,
+                          "dueReason": None},
                          effective_due(info({"due": "2026-12-01", "milestone": "r1"}), CFG))
 
     def test_the_milestone_due_stands_in(self):
-        self.assertEqual({"due": "2026-12-15", "dueVia": "milestone", "dueMilestone": "r1"},
+        self.assertEqual({"due": "2026-12-15", "dueVia": "milestone", "dueMilestone": "r1",
+                          "dueReason": "direct"},
                          effective_due(info({"milestone": "r1", "due": "soon"}), CFG))
 
     def test_nothing_gives_no_due(self):
@@ -163,7 +165,7 @@ class TheCostOfDelay(unittest.TestCase):
                                                  "size": "s"}}), CFG, TODAY)
         self.assertEqual({"classOfService": "fixed-date", "classVia": "declared",
                           "due": "2026-12-15", "dueVia": "milestone", "dueMilestone": "r1",
-                          "dueState": "open", "daysToDue": 16, "business": 8, "time": 13,
+                          "dueReason": "direct", "dueState": "open", "daysToDue": 16, "business": 8, "time": 13,
                           "risk": 5, "costOfDelay": 26, "size": "s", "jobSize": 2,
                           "jobSizeVia": "size", "wsjf": 13.0, "missing": [], "ageDays": 28},
                          svc)

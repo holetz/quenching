@@ -45,13 +45,13 @@ def _actor_block(report: dict, cfg: dict) -> dict:
             "mayNot": [r["action"] for r in report["actions"] if not r["allowed"]]}
 
 
-def _ranked(infos: list[dict], cfg: dict, day: str) -> list[tuple]:
+def _ranked(infos: list[dict], cfg: dict, day: str, reach=None) -> list[tuple]:
     """`(info, service)` in `rank` order."""
     from quenching.specs.service import rank_key, spec_service
     policy = cfg["classesOfService"]
     rows = []
     for info in infos:
-        service = spec_service(info, cfg, day)
+        service = spec_service(info, cfg, day, reach)
         rows.append((rank_key(service, policy, (info.get("frontmatter") or {}).get("priority"),
                               info.get("date"), info["id"]), info, service))
     rows.sort(key=lambda r: r[0])
@@ -117,7 +117,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
         infos, archived = ([i for i in group if person == (s := spec_scope(i, cfg))["owner"]
                             or person in s["assignees"]] for group in (infos, archived))
     seed, trials = getattr(args, "seed", None), trials or policy["trials"]
-    ranked = _ranked(infos, cfg, day)
+    ranked = _ranked(infos, cfg, day, ctx["reach"])
     queue = [{"id": i["id"], "title": (i.get("frontmatter") or {}).get("title", ""),
               "classOfService": sv["classOfService"], "due": sv["due"], "dueVia": sv["dueVia"]}
              for i, sv in ranked]   # the `forecast --dues` queue, in the same `rank` order
