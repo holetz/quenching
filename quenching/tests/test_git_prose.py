@@ -220,6 +220,26 @@ class BranchDirtyCut(unittest.TestCase):
         self.assertIn("`origin/<base>`", steps[1]["body"])
 
 
+class HotfixFlow(unittest.TestCase):
+    """The hotfix's path (spec 2699): the calls each flow makes and the fields it reads. That the
+    prefix alone marks the hotfix, that a branch cut from the wrong base is refused and that the
+    preflight is announced and never run by `cq` are behavior left to evals."""
+
+    EXECUTE = PLUGIN_ROOT / "skills" / "quenching-specs" / "references" / "specs-execute"
+
+    def test_the_cut_takes_the_primary_as_base(self):
+        step = workflow_steps(BranchDirtyCut.FLOW)[3]["body"]
+        for name in ("`hotfix/<id>-<handle>`", "`releaseBranch`", "`branch.base`"):
+            self.assertIn(name, step)
+        isolation = (PLUGIN_ROOT / "references" / "git" / "isolation.md").read_text(encoding="utf-8")
+        self.assertIn("`hotfix/<id>-…`", isolation)
+
+    def test_the_adoption_reads_the_verb_that_tells_the_base_apart(self):
+        text = (self.EXECUTE / "step-2-tree-isolation-state.md").read_text(encoding="utf-8")
+        assert_tool_call(self, text, "git_read", verb="hotfix_checks")
+        self.assertIn("`carriesIntegration: true`", text)
+
+
 class PullRequestPayload(unittest.TestCase):
     """The PR command's spec-id payload: the published reads, the section order, the provider-native
     link formats and the one confirmation step.
