@@ -28,7 +28,8 @@ import sys
 from pathlib import Path
 
 from quenching.common.config import setting
-from quenching.common.output import CQArgumentParser, emit, finding, finding_code, refuse
+from quenching.common.output import (CQArgumentParser, emit, finding, finding_code, fold_positional,
+                                     refuse)
 from quenching.common.version import VERSION
 from quenching.components.commands.bench import add_arguments as add_bench_arguments
 from quenching.components.commands.bench import cmd_bench
@@ -87,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("read", help="read a markdown file by section, or list its heading index")
     sp.add_argument("path", help="a markdown file")
-    sp.add_argument("--sections", action="append", default=[],
+    sp.add_argument("--sections", "--section", action="append", default=[],
                     help="a section name, or several comma-separated; "
                          "repeatable. A value that resolves whole is "
                          "never split, so a heading carrying a comma is "
@@ -306,7 +307,7 @@ def _force_utf8_output() -> None:
 def main(argv: list[str]) -> int:
     _force_utf8_output()
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(fold_positional(argv, parser, ("read",), lambda _: "--sections"))
     if args.version:
         print(f"cq components {VERSION}")
         return 0

@@ -152,21 +152,79 @@ def _suggested(called: list[str], value: str, choices: list[str]) -> str | None:
     return " ".join([*called, close[0]]) if close else None
 
 
-def _positionals(tokens: list[str], parser: argparse.ArgumentParser) -> list[str]:
-    """The positional tokens of `tokens`, skipping each option of `parser` and its value."""
+def _takes_value(parser: argparse.ArgumentParser, token: str) -> bool:
+    """True when `token` is an option of `parser` whose value is the token after it."""
+    action = parser._option_string_actions.get(token.split("=", 1)[0])
+    return action is not None and action.nargs != 0 and "=" not in token
+
+
+def _positional_at(tokens: list[str], parser: argparse.ArgumentParser) -> list[int]:
+    """The indexes of the positional tokens of `tokens` before `--`, skipping each option of
+    `parser` and its value."""
     found, index = [], 0
-    while index < len(tokens):
+    while index < len(tokens) and tokens[index] != "--":
         token = tokens[index]
-        if token == "--":
-            return found + tokens[index + 1:]
         if token.startswith("-") and len(token) > 1:
-            action = parser._option_string_actions.get(token.split("=", 1)[0])
-            if action is not None and action.nargs != 0 and "=" not in token:
-                index += 1
+            index += 1 if _takes_value(parser, token) else 0
         else:
-            found.append(token)
+            found.append(index)
         index += 1
     return found
+
+
+def _positionals(tokens: list[str], parser: argparse.ArgumentParser) -> list[str]:
+    """The positional tokens of `tokens`, those after `--` included."""
+    found = [tokens[at] for at in _positional_at(tokens, parser)]
+    return found + tokens[tokens.index("--") + 1:] if "--" in tokens else found
+
+
+def verb_at(argv: list[str], parser: argparse.ArgumentParser,
+            path: tuple[str, ...]) -> tuple[int, argparse.ArgumentParser] | None:
+    """Where the arguments of the verb `path` start in `argv`, and that verb's parser; None when
+    `argv` calls another verb."""
+    index = 0
+    for word in path:
+        while index < len(argv) and argv[index].startswith("-") and argv[index] != "--":
+            index += 2 if _takes_value(parser, argv[index]) else 1
+        if index >= len(argv) or argv[index] != word:
+            return None
+        parser = next(a for a in parser._actions
+                      if isinstance(a, argparse._SubParsersAction)).choices[word]
+        index += 1
+    return index, parser
+
+
+def fold_positional(argv: list[str], parser: argparse.ArgumentParser, path: tuple[str, ...],
+                    flag_of) -> list[str]:
+    """`argv` with each positional the verb `path` does not declare moved into the option
+    `flag_of(value)` names, so the parser gains no positional. A repeatable option takes each
+    value once; any other refuses two different values as a usage error."""
+    found = verb_at(argv, parser, path)
+    if found is None:
+        return argv
+    start, verb = found
+    tail = argv[start:]
+    slots = sum(1 for a in verb._actions if not a.option_strings)
+    strays = _positional_at(tail, verb)[slots:]
+    if not strays:
+        return argv
+    end = tail.index("--") if "--" in tail else len(tail)
+    head = [token for at, token in enumerate(tail[:end]) if at not in strays]
+    added = []
+    for value in (tail[at] for at in strays):
+        action = verb._option_string_actions[flag_of(value)]
+        given = [token.split("=", 1)[1] if "=" in token else (head + [""])[at + 1]
+                 for at, token in enumerate(head)
+                 if token.split("=", 1)[0] in action.option_strings]
+        given += [one.split("=", 1)[1] for one in added
+                  if one.split("=", 1)[0] == flag_of(value)]
+        if value in given:
+            continue
+        if given and not isinstance(action, argparse._AppendAction):
+            verb.error(f"the {flag_of(value)} was given twice and differs "
+                       f"({', '.join([*given, value])})")
+        added.append(f"{flag_of(value)}={value}")
+    return argv[:start] + head + added + tail[end:]
 
 
 def fold_option(argv: list[str], parser: argparse.ArgumentParser, verbs, flag: str,
@@ -185,6 +243,9 @@ def fold_option(argv: list[str], parser: argparse.ArgumentParser, verbs, flag: s
     verb, tail = verbs[argv[index]], argv[index + 1:]
     values, rest, at = [], [], 0
     while at < len(tail):
+        if tail[at] == "--":
+            rest += tail[at:]
+            break
         if tail[at] == flag and at + 1 < len(tail):
             values.append(tail[at + 1])
             at += 2
