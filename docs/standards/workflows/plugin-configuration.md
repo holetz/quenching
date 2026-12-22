@@ -496,13 +496,14 @@ The internal timeouts of `git` and `gh` stay in code; only the `git` one yields 
 ## The release block
 
 `specs.release` holds the keys of the staged release `/quenching-git release` conducts. Unlike the
-limits above, its test-cost keys are **project** keys read from the repository file only, and a
-wrong shape **refuses** rather than falling back: they name commands that run.
+limits above, its keys are **project** keys read from the repository file only, and a wrong shape
+**refuses** rather than falling back: they name commands that run, or that the flow announces.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
 | `specs.release.testCost` | `{threshold: number ≥ 0, currency: 3-letter code, estimate: command, actual?: command, timeoutSeconds?: integer ≥ 1}` — an unknown sub-key or a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — no gate (`sp-test-cost-undeclared`); `timeoutSeconds` `600` | `cq specs test-cost`; see [release-flow.md](release-flow.md) |
 | `specs.release.testIndex` | a repo-relative path carrying `{id}` (`tests/specs/{id}/tests.txt`) | absent — `--tests <file>` is required (`sp-test-index-missing`) | `cq specs test-cost` |
+| `specs.release.window` | `{open?: command, close?: command}` — an unknown sub-key or a blank value refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is announced | `cq git window show` (`commands`); announced, never run by `cq`: see [release-flow.md](release-flow.md) §The window commands |
 
 ## Provider-derived selection
 
