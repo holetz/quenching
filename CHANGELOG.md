@@ -17,6 +17,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 
 - `cq git promotion-branch` (promoção seletiva): `--resume` refaz a regeneração que falhou e aceita o que foi posto em stage depois de uma recusa por hook; caminhos não ASCII são lidos corretamente; um gerado apagado na primária continua apagado (2730).
 - `cq git inventory` (promoção seletiva): a promoção leva o efeito líquido da spec. O revert viaja com a spec que ele desfaz, a spec revertida que voltou é promovível, e o revert que não dá para copiar por uma spec só sai em `blocked`, com o remédio (2729).
+- Promoção seletiva: os commits são copiados na ordem de develop, intercalados entre specs; o revert de um commit que a primária já tem vai também com a spec que o trouxe; `--resume` não refaz a cópia que saiu vazia e recusa (`git-promotion-state-unknown`) quando não sabe o que foi tratado; o remédio de `reverted` reconhece a cópia já revertida na primária, e a cópia que só a primária reverteu volta a contar como pendente (2732).
 
 ## 9.0.0
 
