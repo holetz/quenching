@@ -217,10 +217,11 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                   + cfg.get("planIssues", []) + cfg.get("serviceIssues", [])
                   + cfg.get("flowIssues", []) + cfg.get("roleIssues", [])
                   + cfg.get("typeIssues", [])):
-        extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
+        extra = {k: v for k, v in issue.items() if k not in ("code", "message", "remedy")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
-                                 remedy=f"fix `specs.{issue['key']}` in the store branch's "
-                                        f"quenching.json (or {name})", **extra))
+                                 remedy=issue.get("remedy") or
+                                 f"fix `specs.{issue['key']}` in the store branch's "
+                                 f"quenching.json (or {name})", **extra))
     for key in RESERVED_TYPES:
         if key in cfg.get("workItemTypes", {}):
             findings.append(_finding(

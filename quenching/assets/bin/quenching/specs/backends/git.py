@@ -991,15 +991,10 @@ class GitBackend(SpecBackend):
                                                   ensure_ascii=False) + "\n"
             return changes, None
 
-        try:
-            self._store(apply, f"element {kind} {ident}", sync=sync)
-        except BackendRefusal as exc:
-            if sync and exc.err.get("code") in ("sp-git-fetch-failed", "sp-git-push-failed",
-                                                "sp-git-push-transport-retried"):
-                exc.err["message"] += (f" — this write is sent at once and is never kept "
-                                       f"pending, so nothing was saved; run it again when "
-                                       f"'{self.remote}' accepts a push")
-            raise
+        if sync:
+            self._send_at_once(apply, f"element {kind} {ident}", "an element write")
+        else:
+            self._store(apply, f"element {kind} {ident}", sync=False)
 
     def author(self) -> str | None:
         """Who an element's history names: the directory person, else git's author name."""
@@ -1062,12 +1057,17 @@ class GitBackend(SpecBackend):
             value = json.loads(held) if held.strip() else {}
             merged = {**value, "specs": apply(dict(value.get("specs") or {}))}
             return ({CONFIG_PATH: json.dumps(merged, indent=2, ensure_ascii=False) + "\n"}, None)
+        self._send_at_once(change, "configure", "a config edit")
+
+    def _send_at_once(self, apply, message: str, what: str) -> None:
+        """`_store` with a sync, saying when the remote could not take it that nothing stays
+        behind."""
         try:
-            self._store(change, "configure")
+            self._store(apply, message)
         except BackendRefusal as exc:
             if exc.err.get("code") in ("sp-git-fetch-failed", "sp-git-push-failed",
                                        "sp-git-push-transport-retried"):
-                exc.err["message"] += (" — a config edit is sent at once and is never kept "
+                exc.err["message"] += (f" — {what} is sent at once and is never kept "
                                        "pending, so nothing was saved; run it again when "
                                        f"'{self.remote}' accepts a push")
             raise

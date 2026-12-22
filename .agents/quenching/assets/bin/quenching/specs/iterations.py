@@ -85,7 +85,9 @@ def with_elements(values: dict, held: list[dict], unreadable: list[str]) -> tupl
     the union itself has to say — an id declared in both places, an element nobody can read."""
     issues = [_issue("sp-element-unreadable", "milestones",
                      f"the element of milestone `{ident}` on the store branch is no JSON "
-                     "object and is not read", id=ident) for ident in unreadable]
+                     "object and is not read", id=ident,
+                     remedy="fix or remove its file under `specs/artifacts/_milestones/` of the "
+                            "store branch") for ident in unreadable]
     for ident in shadowed(values.get("milestones"), held):
         issues.append(_issue("sp-milestone-both", "milestones",
                              f"milestone `{ident}` is an element of the store and also an entry "

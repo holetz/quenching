@@ -414,7 +414,8 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "azurePlacement": {}, "azureColumns": {}, "subjects": {}, "tagCatalog": {},
            "workItemTypes": {}, "people": [], "teams": [], "directoryIssues": [],
            "areas": [], "areaIssues": [],
-           "iterationsDeclared": False, "milestones": [], "planIssues": [],
+           "iterationsDeclared": False, "milestones": [], "declaredMilestones": [],
+           "planIssues": [],
            "classesOfService": read_policy({})[0], "serviceIssues": [],
            "flow": read_flow({})[0], "flowIssues": [],
            "rolePolicy": read_role_policy({})[0], "roleIssues": [],
@@ -456,6 +457,9 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         from quenching.specs.backends.git import branch_elements   # deferred, like branch_config
         held, unreadable = branch_elements(root, "milestone")
     united, element_issues = with_elements(values, held, unreadable)
+    # What `specs.milestones` itself declares, which `milestone-set` rewrites.
+    listed = values.get("milestones")
+    out["declaredMilestones"] = listed if isinstance(listed, list) else []
     out["milestones"], out["planIssues"] = read_milestones(united, out["teams"])
     out["planIssues"] += element_issues
     out["classesOfService"], out["serviceIssues"] = read_policy(values)
