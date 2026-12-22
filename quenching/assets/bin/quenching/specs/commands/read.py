@@ -177,6 +177,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     total = len(specs)
     specs, page = _window(specs, args)
     rows = []
+    snap = claims.snapshot(root) if specs and not no_fetch else None
     # ONE batched read for the whole front: `read_spec` per spec re-lists the store each time.
     if not (flt or pflt):
         batch = backend.read_specs([s["id"] for s in specs])
@@ -202,6 +203,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "legacy": s["legacy"], "date": info["date"],
             "title": info["frontmatter"].get("title", ""),
             "stage": info["stage"],
+            "tags": list(info["frontmatter"].get("tags") or []),
+            "claim": None if snap is None else claims.reading(snap, s["id"], s["phase"] == "archive"),
             "outcome": info["frontmatter"].get("outcome") or None,
             # The seven records, on every row. Without them a caller that wants the front's
             # rankings — `triage` reading `priority`, `status` narrating a spec's history —
