@@ -1,4 +1,4 @@
-"""`cq git window open|close|show` — the release window: while a release is under test, a
+"""`cq git window open|close|show|check` — the release window: while a release is under test, a
 merge into the integration branch that touches what the release touches waits (spec 2698).
 
 The window is the ref `refs/quenching/release-window` on `origin`: a parentless commit whose tree
@@ -14,9 +14,11 @@ taken. A window opened before spec 2739 holds `dirs`, the parent directories, an
 directory until it closes. `merge_refusal` is what
 `cq git pr merge` asks on both providers. Two heads pass: the primary itself (the back-merge that
 ends the release) and the work branch of a member (the fix of what the test found); a fork's
-branch never does, whatever its name.
+branch never does, whatever its name. `check` gives the same answer to a CI step, for the provider
+that completes a merge by itself (spec 2739).
 
-Exit 0 ok · 1 a window already open, another release's, or the swap lost · 2 refusal."""
+Exit 0 ok · 1 a window already open, another release's, the swap lost, or `check` holding the pull
+request · 2 refusal."""
 from __future__ import annotations
 
 import json
@@ -299,7 +301,27 @@ def _show(args, repo: str) -> int:
     return OK
 
 
+def _branch(name: str) -> str:
+    """A branch as `merge_refusal` compares it: a CI variable may carry the full ref."""
+    return name.strip().removeprefix("refs/heads/")
+
+
+def _check(args) -> int:
+    held = merge_refusal(os.getcwd(), _branch(args.base), _branch(args.source), args.head.strip(),
+                         args.fork)
+    if held is None:
+        emit(args.json, {"ok": True, "held": False}, "no release window holds this PR")
+        return OK
+    judged = held["reason"] == REASON
+    message = held["message"] + ("; run this check again then, nothing re-runs it by itself"
+                                 if judged else "")
+    return _finding(args, held["reason"], message, held=judged,
+                    **{k: v for k, v in held.items() if k not in ("reason", "message")})
+
+
 def cmd_window(args) -> int:
+    if args.action == "check":   # what git cannot answer is a held PR (exit 1), never a refusal
+        return _check(args)
     code, top, _err = _git_run(os.getcwd(), "rev-parse", "--show-toplevel")
     if code != 0 or not _has_remote(top.strip()):
         return _refuse(args, "git-window-no-remote",

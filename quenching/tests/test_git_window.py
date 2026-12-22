@@ -430,5 +430,61 @@ class TheMerge(WindowRepo):
         self.assertEqual((1, "release-window-unreadable"), (code, result["reason"]))
 
 
+class TheCheck(WindowRepo):
+    """`window check`: the answer of the merge for a provider that completes it by itself."""
+
+    def check(self, head: str, *argv: str, base: str = "develop") -> tuple[int, dict]:
+        return self.cq("window", "check", "--base", base, "--head", head, *argv)
+
+    def test_free_and_held(self):
+        held = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        self.assertEqual((0, {"ok": True, "held": False}), self.check(held))
+        self.open()
+        code, result = self.check(held, "--source", "plan/20-x")
+        self.assertEqual((1, False, True, "release-window", ["tables/a/model.sql"], "90"),
+                         (code, result["ok"], result["held"], result["reason"], result["files"],
+                          result["window"]["spec"]))
+        self.assertIn("run this check again", result["message"])
+        free = self.branch("plan/21-y", {"tables/a/other.sql": "2\n"})
+        self.assertEqual((0, {"ok": True, "held": False}), self.check(free))
+
+    def test_the_head_may_be_a_ref_of_the_checkout(self):
+        self.open()
+        self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})   # left checked out
+        self.assertEqual("release-window", self.check("HEAD")[1]["reason"])
+
+    def test_the_full_ref_a_ci_variable_carries_is_the_same_branch(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        self.assertEqual("release-window", self.check(head, base="refs/heads/develop")[1]["reason"])
+        self.assertEqual(0, self.check(head, "--source", "refs/heads/plan/11-a",
+                                       base="refs/heads/develop")[0])
+
+    def test_the_back_merge_and_a_member_are_free_and_a_fork_never_is(self):
+        self.open()
+        head = self.branch("tmp", {"tables/a/model.sql": "2\n"})
+        for source in ("main", "plan/11-a", "fix/11-again"):
+            self.assertEqual(0, self.check(head, "--source", source)[0], source)
+            code, result = self.check(head, "--source", source, "--fork")
+            self.assertEqual((1, "release-window"), (code, result["reason"]))
+
+    def test_what_git_cannot_answer_is_held(self):
+        self.open()
+        head = self.branch("plan/20-x", {"tables/b/other.sql": "2\n"})
+        self.assertEqual((1, "release-window-unreadable", False), (
+            lambda c, r: (c, r["reason"], r["held"]))(*self.check("no-such-ref")))
+        self.assertEqual("release-window-unreadable", self.check(head, base="")[1]["reason"])
+        self.assertEqual("release-window-unreadable", self.check("")[1]["reason"])
+        git(self.repo, "remote", "remove", "origin")
+        self.assertEqual((1, "release-window-unreadable"),
+                         (lambda c, r: (c, r["reason"]))(*self.check(head)))
+
+    def test_another_base_is_free_and_nothing_is_read(self):
+        self.open()
+        with mock.patch.object(window, "_git_run") as run:
+            self.assertEqual(0, self.check("HEAD", base="main")[0])
+        run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
