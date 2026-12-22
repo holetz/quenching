@@ -257,6 +257,44 @@ envelope. It does not interpret a front's values. Each adapter validates and res
 namespace. `ops`, `proof`, and `git` consume the common boundary directly; they do not import the
 specs adapter to obtain shared configuration.
 
+## The `specs.workItemTypes` catalogue
+
+The type is the nature of a spec's work, independent of its level: `{"<key>": {description, name,
+classOfService, default, azure, github}}`. Only `description` is required, and an entry without one
+is dropped at the read. Each project declares its own keys; quenching declares none, and treats no
+key name specially.
+
+- `name` is the label the portal shows; the key stands in without it.
+- `classOfService` (`expedite`, `fixed-date`, `standard`, `intangible`) is the class a spec of that
+  type reads when it declares none ([management-model.md](management-model.md) §Classes of service,
+  due dates and the cost of delay). Another value is dropped and `cq specs doctor` warns
+  `sp-type-class-unknown`.
+- `default` marks the entry `cq specs new` records when no `--type` is given.
+- `azure` and `github` name the tracker's own type, applied when the item is created. Changing a
+  spec's type later leaves the item's type as it is.
+
+`cq specs type <id> [type] [--clear]` reads and changes the type of an existing spec (`specs_write
+(verb="type")` over MCP), refusing a key outside the catalogue (`sp-type-unknown`) as `new --type`
+does. `--type` on `cq specs list` and `rank` keeps one type, before any paging, and the portal's
+board filters by it. Specs that carry no type are left without one.
+
+`epic` is a level derived from the document ([spec-composition.md](spec-composition.md)), not a
+type: a catalogue that still declares it keeps specs typed `epic` readable, `new` and `type` refuse
+it (`sp-type-reserved`), and `cq specs doctor` warns `sp-type-epic-reserved`.
+
+A suggested catalogue to copy and adapt:
+
+```json
+"workItemTypes": {
+  "funcionalidade": {"description": "Something the product does not do yet."},
+  "melhoria": {"description": "Something it does, done better.", "default": true},
+  "bug": {"description": "Behavior that contradicts what was specified."},
+  "hotfix": {"description": "A defect hurting users now.", "classOfService": "expedite"},
+  "investigacao": {"name": "investigação", "description": "A question to answer before deciding."},
+  "manutencao": {"name": "manutenção", "description": "Upkeep: dependencies, tooling, debt."}
+}
+```
+
 ## The removed `shared.codex` block
 
 `shared.codex` configured the Codex executor, which was removed ([ADR 0020](../../decisions/0020-remove-the-codex-executor-and-harness.md)).

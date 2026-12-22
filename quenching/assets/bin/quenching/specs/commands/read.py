@@ -91,20 +91,24 @@ def scope_row(scope: dict) -> dict:
     return {k: scope[k] for k in SCOPE_ROW}
 
 
-PLAN_FILTERS = ("milestone",)
+PLAN_FILTERS = ("milestone", "type")
 
 
 def plan_filters(args, cfg: dict) -> dict:
-    """The `--milestone` the caller gave, keyed as `ScopeIndex` reads it,; empty when none narrows.
+    """The `--milestone` and `--type` the caller gave, empty when none narrows.
     `cfg` is kept for the callers' signature."""
     given = {k: getattr(args, k, None) for k in PLAN_FILTERS}
     return {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
 
 
 def _matches(info: dict, cfg: dict, flt: dict, pflt: dict, scope=None) -> bool:
-    """`--milestone` keeps the specs in the milestone's scope, not only the ones citing it."""
+    """`--milestone` keeps the specs in the milestone's scope, not only the ones citing it;
+    `--type` those whose `workItemType` is that key, declared in the catalogue or not."""
     wanted = pflt.get("milestone")
     if wanted is not None and not (scope and scope.holds(wanted, info["id"])):
+        return False
+    kind = pflt.get("type")
+    if kind is not None and str(info["frontmatter"].get("workItemType") or "") != kind:
         return False
     return scope_matches(spec_scope(info, cfg), **flt)
 
@@ -161,6 +165,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **({**scope_row(spec_scope(infos[s["id"]], cfg)), **plan_row(infos[s["id"]], cfg, reach),
                 **service_row(infos[s["id"]], cfg, reach)}
                if infos else {}),
+            **({"workItemType": epic_meta(s["id"], infos[s["id"]]["frontmatter"])["workItemType"]}
+               if infos else {}),
         } for s in listed]
         unavailable = ["date", "stage", "outcome", "verification",
                        "ready", "sections", "tasks", "unreadable"]
@@ -172,8 +178,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
         print(f"specs — {backend.name} lean front ({len(rows)})")
         for row in rows:
             records = ", ".join(row["records"]) or "—"
+            kind = f"  type: {row['workItemType']}" if row["workItemType"] else ""
             print(f"  {row['id']}  {row['title']}  [{row['phase']} · {row['state']}]  "
-                  f"records: {records}\n    {row['path']}")
+                  f"records: {records}{kind}\n    {row['path']}")
         print(f"  unavailable: {', '.join(unavailable)}")
         return 0
     specs = backend.list_specs(phase)
@@ -257,8 +264,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             oc = f" · {r['outcome']}" if r["outcome"] else ""
             un = f" · {r['unreadable']} (nothing derived)" if r["unreadable"] else ""
             team = f" · {r['team']}" if r["team"] else ""
+            kind = f" · {r['workItemType']}" if r["workItemType"] else ""
             print(f"    {r['date']}  {str(r['id']):<8} {r['title'][:44]:<44} "
-                  f"[{r['stage']}]{prog}{blk}{oc}{team}{un}")
+                  f"[{r['stage']}]{prog}{blk}{oc}{kind}{team}{un}")
     return 0
 
 
@@ -465,7 +473,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
                          + (f" (due {plan['milestoneDue']})" if plan["milestoneDue"] else ""))
     if held_plan:
         print(f"  plan: {' · '.join(held_plan)}")
-    if service["classVia"] == "declared" or service["due"] or service["costOfDelay"]:
+    if service["classVia"] != "default" or service["due"] or service["costOfDelay"]:
         held = [service["classOfService"]]
         if service["due"]:
             held.append(f"due {service['due']} ({service['dueVia']}"

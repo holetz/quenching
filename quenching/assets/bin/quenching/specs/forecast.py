@@ -184,7 +184,7 @@ def departures(archived: list[dict], evs: dict[str, list[dict]], cfg: dict,
         scope = _scope(info, cfg)
         rows.append({"spec": info["id"], "title": fm.get("title", ""), "day": day, "via": via,
                      "team": scope["team"], "area": scope["area"],
-                     "classOfService": class_of(fm)[0], "jobSize": job_size(fm)["jobSize"],
+                     "classOfService": class_of(fm, cfg)[0], "jobSize": job_size(fm)["jobSize"],
                      "start": start, "startVia": start_via if cycle else None,
                      "cycleDays": cycle})
     rows.sort(key=lambda r: (r["day"], str(r["spec"])))
@@ -352,7 +352,7 @@ def sle(hist: dict, policy: dict) -> dict:
 
 
 def aging(open_infos: list[dict], evs: dict[str, list[dict]], sle_block: dict, policy: dict,
-          day: str) -> list[dict]:
+          day: str, cfg: dict | None = None) -> list[dict]:
     """Every open spec with a start signal, oldest first: `{id, title, stage, start, startVia,
     ageDays, sleDays, flag, classOfService}` — `flag` is `over-sle` (older than the SLE at
     `slePercentile`), `near-sle` (older than its p50), `ok`, or `insufficient-history`."""
@@ -376,7 +376,7 @@ def aging(open_infos: list[dict], evs: dict[str, list[dict]], sle_block: dict, p
         rows.append({"id": info["id"], "title": fm.get("title", ""), "stage": info.get("stage"),
                      "start": start, "startVia": via, "ageDays": age,
                      "sleDays": sle_block.get("sleDays"), "flag": flag,
-                     "classOfService": class_of(fm)[0]})
+                     "classOfService": class_of(fm, cfg)[0]})
     rows.sort(key=lambda r: (-r["ageDays"], str(r["id"])))
     return rows
 

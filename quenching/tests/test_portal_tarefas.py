@@ -187,6 +187,21 @@ class Reads(StoreCase):
         self.assertEqual(data["tags"], ["infra", "ux"])
         self.assertEqual([c["id"] for col in self.board(tag="ux")["columns"] for c in col["cards"]], [delta])
 
+    def test_the_board_shows_and_filters_the_type_under_its_label(self):
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"workItemTypes": {"urgencia": {"description": "Down.", "name": "Hotfix"},
+                                                   "epic": {"description": "Old."}}}}, handle)
+        text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\nworkItemType: urgencia")
+        self.backend.create_spec("plans", text)
+        delta = str(self.backend.list_specs("plans")[-1]["id"])
+        data = self.board()
+        self.assertEqual(data["types"], [{"id": "urgencia", "name": "Hotfix"}])
+        self.assertEqual((self.cards(data)[delta]["type"], self.cards(data)[self.alfa]["type"]), ("Hotfix", None))
+        self.assertEqual(list(self.cards(self.board(type="urgencia"))), [delta])
+        self.assertEqual(self.panel.spec(self.ctx, {"id": delta})["type"], "Hotfix")
+        self.assertIsNone(self.panel.spec(self.ctx, {"id": self.alfa})["type"])
+
     def test_the_board_groups_open_specs_by_stage_in_the_ranks_order(self):
         data = self.board()
         ranks = {str(r["id"]): r["rank"] for r in self.cli("rank")["specs"]}
@@ -306,6 +321,22 @@ class Reads(StoreCase):
         self.assertEqual([(e.title, e.text) for e in events],
                          [("Spec aprovada", f"#{self.beta} Beta"), ("Spec capturada", f"#{self.alfa} Alfa")])
         self.assertEqual(self.panel.today(self.ctx), [])  # a store with no feed has no events
+
+    def test_a_concluded_card_carries_its_type_and_a_type_filter_leaves_the_step_out(self):
+        text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\nworkItemType: bug")
+        self.backend.create_spec("archive", text)
+        delta = str(self.backend.list_specs("archive")[-1]["id"])
+        feed = {"count": 1, "omitted": 0, "events": [{"at": "2026-12-22T01:00:00Z", "spec": int(delta),
+                                                       "kind": "archive"}]}
+
+        class Feed:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                return (0, feed) if argv[0] == "activity" else store_loan.verb(root, argv, stdin)
+
+        panel = tarefas.Tarefas(loan=Feed())
+        self.assertEqual([(c["id"], c["type"]) for c in panel.board(self.ctx, {})["done"]], [(delta, "bug")])
+        self.assertEqual(panel.board(self.ctx, {"type": "bug"})["done"], [])
 
     def test_the_spec_read_marks_a_live_reservation_and_not_an_expired_one(self):
         with self._snapshot_with(self.alfa, "2026-12-23T00:00:00Z"):

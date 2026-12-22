@@ -163,7 +163,8 @@ runs `cq specs <verb> --json` in this process under one lock on the process's st
 does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
 `cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `epic`,
-`tag`, `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
+`tag`, `type` (the spec's `workItemType`, shown under its
+catalogue `name`), `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
 (`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
 `pr`) and Concluída (archived as done in the last 7 days, from the activity feed, the 10 newest with their
 detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
