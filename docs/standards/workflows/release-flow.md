@@ -1,0 +1,107 @@
+---
+type: standard
+title: Release flow, the specs side
+description: "The specs side of the staged release `/quenching-git release` conducts: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it"
+resource: quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/test_cost.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
+tags: [workflows, specs, release, cost, tests]
+timestamp: 2026-12-21
+audience: both
+authority: current
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21
+maintainer: quenching
+---
+
+# Release flow, the specs side
+
+<!-- rules -->
+
+A release is one staged flow, conducted by `/quenching-git release`: the specs it carries, the tests
+they bring, the cost of running those tests in an environment priced like production, and the
+records that keep what was decided. This standard owns the specs side of that flow; the sibling
+specs of epic 2702 extend it with the cadence, the age, the runner and the window of the same
+`specs.release` block. The decision sheet, the cuts and the consolidation of tests belong to the
+flow, never to the verbs below.
+
+## The test index
+
+A **test index** is one file per spec in the target's repository, listing the tests that prove the
+spec: one repository-relative path per line, blank lines and `#` comments ignored. The test lives
+beside what it tests; the index only lists it. `specs.release.testIndex` declares its path with
+`{id}` (`tests/specs/{id}/tests.txt`), so the index travels with the code in a cherry-pick and the
+spec store keeps only decisions. quenching reads the index and never writes it. A listed path the
+checkout lacks is reported (`notInCheckout`), never a refusal.
+
+## The test-cost gate
+
+The **test-cost gate** stops a release whose tests cost more than the target declared, before any
+of them runs. `specs.release.testCost` declares it, as a project key read from the repository file
+only (never the user or local layer, because it names commands that run):
+
+| Key | Value | Default |
+| --- | --- | --- |
+| `threshold` | a number ≥ 0, compared with the **total** of the list (D2: no per-test limit) | required |
+| `currency` | a 3-letter code (`BRL`) | required |
+| `estimate` | the estimator command | required |
+| `actual` | the reader of the actual cost of one execution | absent — the flow takes the actual from the runner's output |
+| `timeoutSeconds` | an integer ≥ 1 | `600` |
+
+A wrong shape or an unknown sub-key refuses `sp-selective-config-invalid` (exit 2). Without
+`testCost` there is no gate, and the verb refuses `sp-test-cost-undeclared` (exit 2).
+
+`cq specs test-cost <spec>` (MCP `specs_external(verb="test_cost")`, class `external`: the command
+may reach the target's cluster) has three modes and writes nothing:
+
+- `--estimate [--tests <file>]` runs the estimator over the list — the consolidated file the flow
+  passes, else the spec's index — and answers per test `minutes`, `cost` and `impact`, the
+  `total`, `totalMinutes` and the **verdict**: `pass` (total ≤ threshold, exit 0), `stop`
+  (total > threshold, exit 1) or `unknown` (exit 1). **`unknown` never passes.**
+- `--actual --run <ref>` runs the declared reader of the actual cost the same way; without `actual`
+  it refuses `sp-test-cost-actual-undeclared` (exit 2).
+- `--check --specs <ids>` reads this spec's `test-cost.json` and the indexes of the given specs,
+  and lists each original test as `covered`, `cut` or `uncovered`; one uncovered is exit 1.
+
+An index the gate needs and cannot find refuses `sp-test-index-missing` (exit 2).
+
+## The contract of the estimator and the reader
+
+- **Execution**: `shlex.split` of the declared command, no shell, the repository root as cwd,
+  `timeoutSeconds` as the limit. Stricter than `worktreeSetup`, because here the output decides.
+- **Input** (stdin): `{"version": 1, "spec": "<id>", "tests": ["<path>", …]}`; the reader of the
+  actual cost also gets `"run": "<ref>"`.
+- **Output** (stdout): `{"version": 1, "tests": [{"test": "<path>", "minutes": <number>,
+  "cost": <number>, "impact": <text or number, optional>}]}`.
+- **Failure**: exit ≠ 0, timeout, invalid JSON, an unknown `version`, a row without numeric
+  `minutes` and `cost`, or an input test missing from the output → `unknown`, with the command's
+  stderr in `reason`. Never `pass`.
+- The value compared is the `cost` returned; weighing it by the impact of the table is the
+  estimator's job, and `impact` is only a column here.
+
+## The record and the artifact
+
+The spec that conducts the release carries the summary and the table; the verb writes neither, and
+`/quenching-git release` stamps both after the human's answer on the decision sheet (D4):
+
+- **`testCost` record**: `currency`, `threshold`, `estimated`, `actual`, `cuts` (how many),
+  `verdict` (`pass` · `stop` · `unknown`), `by` (`human` · `human-in-context` · `session`) and
+  `date`. Not write-once: the actual cost arrives after the estimate.
+- **`test-cost.json` artifact** (`specs_write(verb="artifact_write")`):
+  `{"version": 1, "currency", "threshold", "tests": [{"test", "minutes", "estimated", "actual",
+  "cut", "covers": [original paths]}]}`. A row covers its `covers` and itself. An original is
+  **covered** when a row not cut covers it, **cut** when only cut rows do, **uncovered** otherwise.
+
+<!-- rationale -->
+
+## Why
+
+- **A deterministic verb** (D1): comparing with the threshold and reading the command's output are
+  code under test; prose in the flow would spend tokens on every release and carry no test.
+- **The total, not each test** (D2): the human approves the whole list or cuts until it fits.
+- **The index in the repository** (D3): a record in the store would not travel with a cherry-pick
+  and would turn the store into a second copy of the code.
+- **A record plus an artifact** (D4): a JSON string inside a record (the `buildCost.measurements`
+  shape) is unreadable for the human who decides.
+- **`specs.release`** (D5): the release is one flow, so `release` names the whole; the block stays
+  in the `specs` namespace, and `estimate` and `cost` stay out of new names, where they collide
+  with `cq specs estimate`, `buildCost`, `costOfDelay` and `proof.cost`.
+- **An optional actual-cost reader**: billing may arrive late and a separate reader collects it;
+  a target that does not need it declares nothing.

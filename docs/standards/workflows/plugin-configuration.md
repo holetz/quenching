@@ -481,6 +481,17 @@ explicit flag wins over the key.
 The internal timeouts of `git` and `gh` stay in code; only the `git` one yields to
 `$QUENCHING_GIT_TIMEOUT_S` (§Settings read outside the file).
 
+## The release block
+
+`specs.release` holds the keys of the staged release `/quenching-git release` conducts. Unlike the
+limits above, its test-cost keys are **project** keys read from the repository file only, and a
+wrong shape **refuses** rather than falling back: they name commands that run.
+
+| Key | Values | Default | Read by |
+| --- | --- | --- | --- |
+| `specs.release.testCost` | `{threshold: number ≥ 0, currency: 3-letter code, estimate: command, actual?: command, timeoutSeconds?: integer ≥ 1}` — an unknown sub-key or a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — no gate (`sp-test-cost-undeclared`); `timeoutSeconds` `600` | `cq specs test-cost`; see [release-flow.md](release-flow.md) |
+| `specs.release.testIndex` | a repo-relative path carrying `{id}` (`tests/specs/{id}/tests.txt`) | absent — `--tests <file>` is required (`sp-test-index-missing`) | `cq specs test-cost` |
+
 ## Provider-derived selection
 
 The provider is derived from the repository's `origin` remote:
