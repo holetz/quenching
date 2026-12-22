@@ -229,6 +229,11 @@ def ready_gate(schema: dict | None = None) -> dict:
 
 def ready_report(info: dict, schema: dict | None = None) -> dict:
     """The ready gate applied to one spec. A FLOOR, not a verdict: nothing refuses on it
-    any more — `execute` reports it and asks for the `approved` stamp inline."""
+    any more — `execute` reports it and asks for the `approved` stamp inline.
+
+    A declared epic is not built, so the gate does not apply to it: `applies: False`, never ok."""
+    if str((info.get("frontmatter") or {}).get("level") or "").strip() == "epic":
+        return {"phase": "ready", "missing": [], "malformed": [], "warn": [], "ok": False,
+                "applies": False}
     g = ready_gate(schema)
     return _gate_over(info["sections"], "ready", g["sections"], g["warnWhenEmpty"])

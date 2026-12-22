@@ -160,7 +160,7 @@ def _candidate(backend: SpecBackend, s: dict, schema: dict, heads: set[str],
     fm, sections, tasks = info["frontmatter"], info["sections"], info["tasks"]
     checked, blocked, total = spec_progress(info)
     stage = derive_stage(s, sections, fm, tasks, schema)
-    ready = ready_report({"sections": sections}, schema)
+    ready = ready_report({"sections": sections, "frontmatter": fm}, schema)
     prank, pwhy = _priority_rank(fm.get("priority"))
     progress = (checked / total) if total else 0.0
     executing = stage == "executing"

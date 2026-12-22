@@ -13,7 +13,8 @@ blocked when one of its tasks is `[!]`. The box written in the composite is neve
 state, which is why `task` refuses a spec item.
 
 Composition is a PROPERTY, not a type: any spec with at least one spec item is a composite,
-may nest, and may belong to several composites. `workItemType: epic` no longer defines it."""
+may nest, and may belong to several composites. `workItemType: epic` does not define it. The
+level is `presentation_level`: `level: epic` declares an epic, composition answers the rest."""
 from __future__ import annotations
 
 import re
@@ -331,17 +332,29 @@ def _critical_path(items: list[dict], by_label: dict[str, dict]) -> list[str]:
     return path
 
 
-def presentation_level(info: dict) -> str:
-    """`story`, `feature` or `epic` — a projection of the document's structure.
+# The one value the `level:` key admits. A feature and a story are read off the document, so
+# declaring either would copy a fact it already shows.
+DECLARED_LEVELS = ("epic",)
 
-    A spec with no member is a story. A composite whose spec items sit in one wave (or in no
-    `###` group at all) is a feature: the middle level, a compact group of stories and tasks.
-    A composite whose spec items span two or more waves is an epic: each wave is a feature, and
-    an epic is more than one of them. Never stored, never a work-item type."""
-    items = parse_items(info)
-    if not items:
-        return "story"
-    return "epic" if len({i["group"] for i in items}) > 1 else "feature"
+
+def declared_level(info: dict) -> str:
+    """The `level:` key as written, stripped; empty when the spec declares none."""
+    return str((info.get("frontmatter") or {}).get("level") or "").strip()
+
+
+def is_declared_epic(info: dict) -> bool:
+    return declared_level(info) in DECLARED_LEVELS
+
+
+def presentation_level(info: dict) -> str:
+    """`story`, `feature` or `epic` — the one place the level is decided.
+
+    `level: epic` is an epic, whatever it lists. Otherwise the composition answers: a spec with
+    at least one spec item is a feature, a spec with none is a story. `###` headings are waves
+    and take no part in the level, and neither does `workItemType`."""
+    if is_declared_epic(info):
+        return "epic"
+    return "feature" if parse_items(info) else "story"
 
 
 def next_label(items: list[dict]) -> str:
