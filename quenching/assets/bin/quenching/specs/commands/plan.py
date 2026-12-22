@@ -15,6 +15,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
+from quenching.common.config import config_name
 from quenching.specs.areas import resolve_person
 from quenching.specs.directory import resolve_actor
 from quenching.specs.iterations import (_day, declared_milestones, done_when, milestone_state,
@@ -276,7 +277,7 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
     if not hasattr(backend, "update_config"):
         return _refuse(args, out, "sp-milestone-unsupported",
                        "only the git store holds a writable config: declare the milestone in "
-                       "`specs.milestones` of `.agents/quenching.json`")
+                       f"`specs.milestones` of {config_name(cfg.get('path'))}")
     if remove:
         listed = backend.list_specs("plans")
         batch = backend.read_specs([i["id"] for i in listed])
