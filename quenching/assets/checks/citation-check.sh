@@ -15,12 +15,12 @@
 #
 #   usage:  ./citation-check.sh [--half 1|2|3] [/path/to/repo]
 #           ./citation-check.sh --paths-stdin < NUL-separated paths   (the task lane)
-#
-# `--paths-stdin` measures only the cited paths and commands of the files named on stdin, with half
-# 2's own rules; a set that cites nothing is a pass. The gate never passes it.
 #   exit :  0 every selected half passed
 #           1 a half failed — a dead name survives, or a citation resolves to nothing
 #           2 nothing could be measured — no verdict, do not read it as a pass
+#
+# `--paths-stdin` measures only the cited paths and commands of the files named on stdin, with half
+# 2's own rules; a set that cites nothing is a pass. The gate never passes it.
 #
 # THE ARGUMENT IS THE REPOSITORY ROOT, AND ANYTHING ELSE EXITS 2. Every pathspec here is written
 # from the root, so a subdirectory does not narrow the sweep — it DISARMS the exclusions. Run from
