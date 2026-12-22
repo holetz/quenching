@@ -1,6 +1,6 @@
-"""One property of the selective promotion over generated histories (spec 2732): it is refused, or
-its tree is the primary plus the net effect the chosen specs have on the integration branch, and a
-second `--resume` changes nothing.
+"""One property of the selective promotion over generated histories (specs 2732 and 2734): a spec
+with a revert in its history is never listed, the tree of what is accepted is the primary plus what
+the chosen specs wrote, and a second `--resume` changes nothing.
 
 `Story` keeps the history as *writes* (one value on one slot: a file, or a line of `app.txt`), each
 alive or not on either branch, and renders every commit's tree from that; it never runs `git revert`
@@ -15,17 +15,17 @@ import random
 import tempfile
 import unittest
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.git.inventory import build_inventory
 from quenching.git.promotion import PromotionStop, promote
 from test_git_inventory import FLOW, SELECTIVE, git
 
-# Seeds picked among 3,000 because each fails when one rule is taken out: the record of empty copies,
-# who carries a revert, what the primary reverted, what blocks. Any range works. A wrong copy order
-# only makes a false conflict, a refusal here: `test_git_promotion_reverts.py` holds that one.
-STORIES = (4, 8, 12, 74, 95, 144)
+# Seeds picked among 152 because each fails when one rule is taken out: the reverts of the primary,
+# those of the integration, the record of empty copies. Any range works. A wrong copy order only
+# makes a false conflict, a refusal here: `test_git_promotion_reverts.py` holds that one.
+STORIES = (26, 28, 43, 82, 85, 105)
 LINES = ("line 0", "line 1")   # the slots of app.txt, too far apart to conflict with each other
 SPECS = ("10", "20", "30")
 
@@ -45,7 +45,7 @@ class Commit:
     sha: str
     before: dict               # the writes it changed on develop -> alive before it
     after: dict
-    acts_on: set = field(default_factory=set)
+    spec: str | None           # whose branch brought it
 
 
 class Story:
@@ -53,11 +53,10 @@ class Story:
         self.repo, self.name, self.rng = repo, name, rng
         self.writes: list[Write] = []
         self.alive: dict[Write, bool] = {}            # on develop
-        self.touched: dict[Write, set[str]] = {}      # the specs that brought a revert acting on it
+        self.reverted: set[str] = set()               # the specs with a revert in their history
         self.commits: list[Commit] = []
         self.primary: dict[str, list[Write]] = {}     # per slot, the live writes, the last on top
-        self.copied: set[Write] = set()               # a trailer or an equal patch there proves it
-        self.brought: set[Write] = set()              # by a promotion, even one reverted since
+        self.brought: set[Write] = set()              # a copy reached the primary, even if undone since
         self.undo_main = None
         self.count = 0
         self.main = self.develop = self.commit(self.render({}), [], "init")
@@ -110,22 +109,12 @@ class Story:
         return Story.render({slot: stack[-1].value for slot, stack in primary.items() if stack})
 
     def expected(self, chosen: set[str]) -> dict[str, list[Write]]:
-        """The primary once `chosen` is promoted: each write they carry ends as develop has it."""
+        """The primary once `chosen` is promoted: each write of theirs ends as develop has it."""
         out = {slot: list(stack) for slot, stack in self.primary.items()}
         for w in self.writes:
-            if w.spec in chosen or (w in self.copied and self.touched[w] & chosen):
-                stack = out.setdefault(w.slot, [])
-                if self.alive[w] and w not in stack:
-                    stack.append(w)
-                elif not self.alive[w] and w in stack:
-                    stack.remove(w)
+            if w.spec in chosen and w not in out.setdefault(w.slot, []):
+                out[w.slot].append(w)
         return out
-
-    def decided(self, chosen: set[str]) -> bool:
-        """Whether git can say who wrote what `chosen` acted on: another spec's write the primary got
-        by hand, among other things, may be the copy or a fix of its own."""
-        return not any(w.spec not in chosen and self.touched[w] & chosen and w not in self.copied
-                       and w in self.primary.get(w.slot, []) for w in self.writes)
 
     # --- the steps ------------------------------------------------------------------------------
     def new_write(self, spec: str | None) -> Write:
@@ -133,7 +122,6 @@ class Story:
         w = Write(spec, slot, f"{spec} wrote {len(self.writes)}\n".strip(), len(self.writes),
                   self.value(slot))
         self.writes.append(w)
-        self.touched[w] = set()
         return w
 
     def revertible(self) -> list[Commit]:
@@ -151,22 +139,19 @@ class Story:
 
     def step(self, spec: str | None, target: Commit | None, parent: str) -> str:
         """One commit on top of `parent`: the revert of `target`, a write of `spec`, or both."""
-        before, acts_on, text = {}, set(), f"plan/{spec}-x: 1.1 work"
+        before, text = {}, f"plan/{spec}-x: 1.1 work"
         if target:
             before = {w: self.alive[w] for w in target.before}
-            acts_on = set(target.acts_on)
+            self.reverted |= {spec, target.spec} - {None}
             text = f'Revert "work"\n\nThis reverts commit {target.sha}.'
             for w in target.before:
                 self.alive[w] = target.before[w]
-            for w in acts_on:
-                self.touched[w] |= {spec} - {None}
         if not target or (spec and self.rng.random() < .2):
             w = self.new_write(spec)
             w.alone = not target
             before[w], self.alive[w] = False, True
-            acts_on.add(w)
         sha = self.commit(self.develop_tree(), [parent], text)
-        self.commits.append(Commit(sha, before, {w: self.alive[w] for w in before}, acts_on))
+        self.commits.append(Commit(sha, before, {w: self.alive[w] for w in before}, spec))
         return sha
 
     def land(self) -> None:
@@ -174,15 +159,14 @@ class Story:
         spec, was, first = self.rng.choice(SPECS), dict(self.alive), len(self.commits)
         tip = self.develop
         for _ in range(self.rng.choice((1, 2, 2))):
-            targets = self.revertible() if self.rng.random() < .4 else []
+            targets = self.revertible() if self.rng.random() < .15 else []
             tip = self.step(spec, self.rng.choice(targets) if targets else None, tip)
         brought = self.commits[first:]
         self.develop = self.commit(self.develop_tree(), [self.develop, tip],
                                    f"Merge pull request #1 from owner/plan/{spec}-x")
         changed = {w for c in brought for w in c.before if was.get(w, False) != self.alive[w]}
         self.commits.append(Commit(self.develop, {w: was.get(w, False) for w in changed},
-                                   {w: self.alive[w] for w in changed},
-                                   {w for c in brought for w in c.acts_on}))
+                                   {w: self.alive[w] for w in changed}, spec))
 
     def revert(self) -> None:
         targets = self.revertible()
@@ -200,7 +184,7 @@ class Story:
             w = self.rng.choice(same)
             self.primary.setdefault(w.slot, []).append(w)
             if w.alone and self.rng.random() < .5:
-                self.copied.add(w)
+                self.brought.add(w)
                 extra = None
         elif self.rng.random() < .5:
             extra.slot, extra.value = self.rng.choice(LINES), f"hot {self.count}"
@@ -214,18 +198,18 @@ class Story:
         return stack[-1].value if stack else None
 
     def merge_promotion(self, chosen: set[str], tip: str) -> None:
-        was = (self.primary, set(self.copied), self.main)
         landed = {w for stack in self.primary.values() for w in stack}
+        new = {w.spec for w in self.writes if w.spec in chosen and w not in landed}
+        was = (self.primary, new, self.main)
         self.primary = self.expected(chosen)
-        new = {w for w in self.writes if w.spec in chosen and w not in landed}
-        self.copied |= new
-        self.brought |= new | self.copied
+        self.brought |= {w for w in self.writes if w.spec in chosen}
         self.main = self.commit(self.primary_tree(self.primary), [self.main, tip], "promotion")
         self.undo_main = was
 
     def revert_promotion(self) -> None:
         if self.undo_main:
-            merge, (self.primary, self.copied, before) = self.main, self.undo_main
+            merge, (self.primary, specs, before) = self.main, self.undo_main
+            self.reverted |= specs
             self.main = self.commit(self.primary_tree(self.primary), [merge], "Revert promotion\n\n"
                                     f"This reverts commit {merge}, reversing\nchanges made to {before}.")
             self.undo_main = None
@@ -277,14 +261,15 @@ class Property(unittest.TestCase):
                 continue
             story.publish()
             listed = [r["spec"] for r in build_inventory(self.repo, SELECTIVE, FLOW, story.name)["specs"]]
+            self.assertFalse(story.reverted.intersection(listed))
             if not listed:
                 continue
             chosen = set(rng.sample(listed, rng.randint(1, len(listed))))
-            tip = story.decided(chosen) and self.check(story, chosen, f"p{seed}-{at}")
+            tip = self.check(story, chosen, f"p{seed}-{at}")
             if tip:
                 accepted += 1
                 story.merge_promotion(chosen, tip)
-                if rng.random() < .3:
+                if rng.random() < .5:
                     story.revert_promotion()
         return accepted
 

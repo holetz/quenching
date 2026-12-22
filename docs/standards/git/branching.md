@@ -84,36 +84,29 @@ subjects. `shared.git.branchPattern` never identifies a spec. A merge none of th
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha, else when `git cherry` finds an equivalent patch;
-the trailer comes first because a resolved conflict or a regeneration changes the patch. A copy the
-primary reverted since no longer counts, until a back-merge takes that revert to the integration. A
+the trailer comes first because a resolved conflict or a regeneration changes the patch. A
 back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
-remote, integrationBranch, releaseBranch, range, specs, unowned, reverted, blocked}`; each spec is
+remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
-at, subject, reverts}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
+at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
 the commit's place in the integration's own order. A probable dependency is another listed spec that
 touched a path before this one's last commit there, so two specs may depend on each other: whoever
 selects decides, and the store (`dependsOn`, decisions) is joined by the consumer, never by the inventory.
 
-**Reverts.** A promotion carries the spec's net effect on the integration branch; what cannot be
-copied for one spec is listed and refused with a remedy.
+**Reverts.** A spec with a revert in its history is never promoted by the verb: the inventory lists
+it in `reverted`, the promotion branch refuses it, and a person promotes it by hand.
 
-- **A revert goes with the spec whose commit or merge it undoes**, wherever it entered (on the
-  integration itself, in the spec's branch, in another spec's merge). When the primary already has
-  that commit, it goes with the spec that brought the revert too, and with it all that later undid or
-  redid the same commit. So a spec reverted and brought back by reverting the revert is promoted with the original
-  content and the fix, and a commit reverted alone never reaches the primary without its revert. git's
-  own line, `This reverts commit <sha>`, is what names the target; a direct revert without it is `unowned`.
-- **A spec with no live commit of its own is `reverted`**, with `promotedCommits` and a `remedy` that
-  says what the primary still carries of it, less the copies reverted there. What its revert added beyond the exact inverse goes to
-  `unowned` as `revert-with-changes`.
-- **A commit that a spec carries only in part blocks it**: one that undoes another spec's commit too,
-  or a revert from outside the spec's own branches (another spec's merge, the integration itself)
-  that is not the exact inverse of what it undoes; a conflict resolved by hand counts, since it
-  cannot be told apart from added content. They go to `blocked[{spec, reason, reverts, commits,
-  remedy}]`, and the promotion branch refuses them; the net change is copied by hand, with one trailer
-  line per listed commit.
-- **From a spec's first revert on, only the trailer proves a copy**: a commit brought back has the
-  original's patch. With one step missing, the later reverts of the same commit are copied again.
+- **What puts a spec there** is a commit saying `This reverts commit <sha>`, git's own line, on the
+  integration or on the primary, before or after a back-merge: the spec that brought it, and each
+  spec whose commit, merge or copy on the primary it undoes, even when a later revert brought the
+  content back. A rollback without that line cannot be told from an edit and is not seen.
+- **Its row** is a spec's row plus `reverts[{sha, subject, on, undoes}]` and the `remedy`; `commits`
+  lists what has no standing copy on the primary, reverts included. There only the trailer proves a
+  copy, and a copy reverted on the primary no longer counts.
+- **By hand**: on a branch cut from the primary, bring what the integration has of the spec, with one
+  `(cherry picked from commit <sha>)` line per sha in `commits`, and open its PR. The merge takes the
+  spec off the list; its next work is listed there again.
+- A revert that reaches no spec stays in `unowned`.
 
 **The promotion branch** (`cq git promotion-branch`, `git_write(verb="promotion_branch")`) is cut
 from `<remote>/<release>` under the name the caller composes (`gitConventions.branchName`), and
