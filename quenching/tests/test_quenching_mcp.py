@@ -283,6 +283,47 @@ class Argv(unittest.TestCase):
             catalog.argv(catalog.CATALOG["git_specs"], {}, "/r")
 
 
+class Synonyms(unittest.TestCase):
+    def built(self, name, args):
+        return catalog.argv(catalog.CATALOG[name], args, "/r")[0]
+
+    def test_a_synonym_reaches_the_verb_as_its_canonical_name(self):
+        for verb in ("acquire", "renew", "release"):
+            name = f"specs_claim_{verb}"
+            self.assertEqual(self.built(name, {"claim_id": 7}), self.built(name, {"spec": 7}), name)
+        self.assertEqual(self.built("git_history_diff", {"revs": ["a..b"]}),
+                         self.built("git_history_diff", {"range": "a..b"}))
+        self.assertEqual(self.built("git_history_log", {"revs": ["a", "b"]}),
+                         self.built("git_history_log", {"range": ["a", "b"]}))
+
+    def test_both_names_pass_when_equal_and_are_refused_when_they_differ(self):
+        self.assertEqual(self.built("specs_claim_renew", {"claim_id": "7"}),
+                         self.built("specs_claim_renew", {"claim_id": "7", "spec": 7}))
+        with self.assertRaises(server.ToolArgs):
+            self.built("specs_claim_renew", {"claim_id": 7, "spec": 8})
+        with self.assertRaises(server.ToolArgs):
+            self.built("git_history_diff", {"revs": ["a"], "range": "b"})
+
+    def test_the_published_schema_names_only_the_canonical_argument(self):
+        tools = {t["name"]: t for t in catalog.surface(present=lambda name: True).list_tools()}
+        for name, synonyms in catalog.SYNONYMS.items():
+            self.assertFalse(set(synonyms) & set(tools[name]["inputSchema"]["properties"]), name)
+
+    def test_history_log_without_revisions_reads_head_and_the_others_still_require_them(self):
+        self.assertEqual(self.built("git_history_log", {"revs": ["HEAD"]}),
+                         self.built("git_history_log", {}))
+        tools = {t["name"]: t for t in catalog.surface(present=lambda name: True).list_tools()}
+        self.assertNotIn("revs", tools["git_history_log"]["inputSchema"].get("required", []))
+        self.assertIn("revs", tools["git_history_diff"]["inputSchema"]["required"])
+        with self.assertRaises(server.ToolArgs):
+            self.built("git_history_diff", {})
+
+    def test_the_branch_marking_takes_an_integer_id(self):
+        for flag in ("add", "remove"):
+            self.assertEqual(self.built("git_specs", {"branch": "b", flag: "7"}),
+                             self.built("git_specs", {"branch": "b", flag: 7}))
+
+
 class Surface(unittest.TestCase):
     def test_initialize_names_the_quenching_server(self):
         reply = server.handle(rpc(1, "initialize", {"protocolVersion": "2025-06-18"}), "/x",
@@ -539,7 +580,7 @@ class Hostile(unittest.TestCase):
 
     def test_a_missing_required_argument_is_refused_for_every_tool_that_has_one(self):
         for name, row in catalog.CATALOG.items():
-            if catalog.schema(catalog.resolve(row)).get("required"):
+            if catalog.describe(name, row)["inputSchema"].get("required"):
                 payload, failed = catalog.call(name, {}, self.root)
                 self.assertTrue(failed, name)
                 self.assertEqual(payload["code"], "mcp-bad-arguments", name)

@@ -19,6 +19,7 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 - Erro de uso do `cq`: argumento desconhecido mostra o uso do verbo chamado, e não o do pilar; verbo inexistente é uma linha com o comando sugerido (inclusive a partir do nome do MCP, como `specs create` ou `git pr-view`) ou com a lista de verbos uma única vez (2747).
 - Tipo da spec: `cq specs type <id>` lê e altera o tipo depois de criada, `list` e `rank` filtram por `--type`, o board do portal mostra e filtra o tipo, uma entrada de `workItemTypes` pode declarar `name` e `classOfService` (a classe padrão da spec daquele tipo), `new` sem `--type` grava o `default` do catálogo e `epic` deixa de ser aceito em spec nova (2757).
 - `cq git release status` deixa de encerrar um release que não terminou: uma spec reaberta com commit na develop reabre `promote`, uma tag sem a versão carimbada nos membros reabre `publish`, e um membro revertido na develop aparece em `reverted` e para o fluxo, em vez de ganhar `released.date` sem ter chegado à main. Um fluxo declarado com tipo errado é recusado (`git-release-config-invalid`), e um clone sem `origin` responde (2772).
+- MCP: a descrição de `verb` de cada tool traz a assinatura compacta dos verbos; `spec`, `range` e `sha` valem como `claim_id`, `revs` e `commit`; `git specs` aceita `add`/`remove` inteiros, `history_log` sem `revs` lê `HEAD`, `specs show` com seção responde com a chamada de `section` e `git history show` aceita `--name-only` (2749).
 
 ## 10.0.0
 
