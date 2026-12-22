@@ -22,7 +22,6 @@ from quenching.config import main as config_main
 from quenching.config import autonomy, host, seed
 from quenching.knowledge import config as knowledge_config
 from quenching.session.commands import context as context_mod
-from quenching.specs import portal
 
 
 class SeedDocument(unittest.TestCase):
@@ -42,16 +41,13 @@ class SeedDocument(unittest.TestCase):
         self.assertEqual({"warnAsError", "ignoreGlobs"}, set(shared["okfValidate"]))
         self.assertEqual({k for k, v in host.DEFAULTS.items() if v is not None},
                          set(shared["workHost"]))
-        self.assertEqual({"model", "budgetUsd", "timeoutSeconds"}, set(doc["specs"]["chat"]))
+        self.assertNotIn("chat", doc["specs"])   # the old portal's chat left (spec 2695)
         self.assertEqual("git", doc["backend"])
         self.assertIn("installed", shared["profiles"])
 
     def test_restated_defaults_equal_their_owners(self):
         self.assertEqual(knowledge_config.DEFAULTS, seed.OKF_VALIDATE)
-        defaults = {"model": "sonnet", "budgetUsd": portal.chat_mod.DEFAULT_BUDGET_USD,
-                    "timeoutSeconds": portal.chat_mod.CHAT_TIMEOUT_SECONDS}
-        self.assertEqual(defaults, portal.chat_settings(None))
-        self.assertEqual(defaults, seed.CHAT)
+        self.assertFalse(hasattr(seed, "CHAT"))
 
     def test_seed_loads_without_a_single_warning(self):
         (self.repo / ".claude").mkdir()
@@ -72,9 +68,8 @@ class SeedDocument(unittest.TestCase):
         self.assertEqual([], seed.missing_keys(doc, str(self.repo)))
         cut = copy.deepcopy(doc)
         del cut["shared"]["autonomy"]["merge"]
-        del cut["specs"]["chat"]
-        self.assertEqual(["shared.autonomy.merge", "specs.chat.budgetUsd",
-                          "specs.chat.model", "specs.chat.timeoutSeconds"],
+        del cut["specs"]["estimate"]
+        self.assertEqual(["shared.autonomy.merge", "specs.estimate.writeOnly"],
                          seed.missing_keys(cut, str(self.repo)))
 
     def test_extra_keys_are_not_reported(self):

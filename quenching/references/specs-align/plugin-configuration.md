@@ -41,7 +41,6 @@ What `.agents/quenching.json` recognises (`.claude/quenching.json` is read as le
 | `delivery.provider` | a provider name, declared explicitly | none — absent declares no provider; it chooses no pipeline policy | the delivery front (`delivery/config.py`) |
 | `specs.artifactLanguage` | a non-empty string | none | `.agents/quenching/bin/cq specs`, on the branch or here |
 | `specs.cardAt` | the sibling spelling of `specs.card.at` | none | the card layer, on the branch or here |
-| `specs.chat` | `{model, budgetUsd, timeoutSeconds}` | `{sonnet, 0.50, 300}` | the portal's `--chat`; `--chat-budget-usd` wins |
 | `specs.estimate.writeOnly` | a list of repo-relative paths, exact or `fnmatch` globs | `[]` — nothing is discounted | `specs_read(verb="estimate")`: a matching task file is `writeOnly: "declared by repo"`, sized but not counted; an Impact standard is always counted |
 | `specs.azureStates` | `{"plans": "<state>", "archive": "<state>"}` | **none, deliberately** — refuses (exit 2, `sp-az-no-states`) rather than guess | the `azure-boards` backend only |
 | `specs.azurePlacement` | `{areaPath, workItemType, discoveryTag, team, iterationPath, boardColumn, defaultSubject}` — `workItemType` retired, see `workItemTypes` below | per sub-key — `areaPath` **none, deliberately**, the rest default | the `azure-boards` backend only |
@@ -86,7 +85,7 @@ git through `.git/info/exclude`. Each key carries a **scope** in the registry
 | Scope | The local layer | Keys |
 | --- | --- | --- |
 | `machine` | wins over every file | `shared.worktreeSlots` (but `setupIdempotent`), `shared.workHost`, `shared.contextBudgets`, `shared.cache.ttlMinutes`, `shared.cache.autoCompactMinutes`, `shared.quota.intervalSeconds` |
-| `either` | fills a key the project leaves out; the project wins | `shared.autonomy`, `shared.components`, the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`, `specs.chat` |
+| `either` | fills a key the project leaves out; the project wins | `shared.autonomy`, `shared.components`, the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate` |
 | `project` | ignored and named in `localConfig.ignored` | everything else — the team's contract |
 
 `config_write(verb="set", key=<key>, value=<value>, layer="project|local")` and `unset <key> --layer …`
