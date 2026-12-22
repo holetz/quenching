@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: deb98c3e49150ce95c89507a4452badbe691876fb65b27c0b6e80534c85361af -->
+<!-- source_sha256: 84452d939d5241327f61ba4e5d0c4b891d3b079a75351eec38c86e2aba47f50d -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -103,6 +103,8 @@
 *[impeccable]: optional screen-craft consumer that reads generated PRODUCT.md, DESIGN.md, and .impeccable/design.json artifacts.
 *[Integration branch]: the branch shared.git.integrationBranch declares (develop in this repository): the base every plan/- is cut from and merges into at conclude, under the light CI and shared.ci.integrationEnforce. A spec is done when it lands here; nothing is published until /quenching-git promote carries it to the Publication branch. Absent, the repository runs the trunk flow and has no such branch.
 *[integration branch]: the branch shared.git.integrationBranch declares (develop in this repository): the base every plan/- is cut from and merges into at conclude, under the light CI and shared.ci.integrationEnforce. A spec is done when it lands here; nothing is published until /quenching-git promote carries it to the Publication branch. Absent, the repository runs the trunk flow and has no such branch.
+*[Inventory]: what cq git inventory reads from git alone under the integration flow: the specs whose commits the integration branch carries and the primary does not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry date and age, commits, paths and probable dependencies, plus the unowned commits no spec names.
+*[inventory]: what cq git inventory reads from git alone under the integration flow: the specs whose commits the integration branch carries and the primary does not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry date and age, commits, paths and probable dependencies, plus the unowned commits no spec names.
 *[Language declaration]: the single line on a repo's
 *[language declaration]: the single line on a repo's
 *[Layer]: a declared, disjoint slice of a test suite whose reach and wall-clock budget describe what kind of verification it provides.
@@ -155,6 +157,8 @@
 *[projection / storage]: the pair that decides whether a backend may map a canonical field onto a native construct.
 *[Promote]: the gated git mv that moves a spec from plans/ to archive/ without renaming it, stamping outcome: done | abandoned.
 *[promote]: the gated git mv that moves a spec from plans/ to archive/ without renaming it, stamping outcome: done | abandoned.
+*[Promotion branch]: the branch cq git promotion-branch cuts from the primary and fills, by cherry-pick -x in entry order, with the chosen specs' pending commits, generated files regenerated in the same commit; the head of the PR a Selective promotion opens into the primary.
+*[promotion branch]: the branch cq git promotion-branch cuts from the primary and fills, by cherry-pick -x in entry order, with the chosen specs' pending commits, generated files regenerated in the same commit; the head of the PR a Selective promotion opens into the primary.
 *[Proof front]: the target repository's verification surface: declared test layers, fixture library, measured source roots, ratchets, and the CI gate that runs them.
 *[proof front]: the target repository's verification surface: declared test layers, fixture library, measured source roots, ratchets, and the CI gate that runs them.
 *[Prose fan-out]: the set of prose sites a fact a tool computes ages the moment it changes — a schema key, a surface's command count — and which every checker in this repo is blind to by construction: the selftest proves the key works.
@@ -195,6 +199,8 @@
 *[section reader]: the verb that resolves the §X address the prose was already writing: cq components read --sections "§A" over free markdown, cq specs section "A,B" over a spec's fourteen canonical headings.
 *[Sediment]: text that outlived the mechanism it described, so it costs context and fires for nobody; the thing tighten removes.
 *[sediment]: text that outlived the mechanism it described, so it costs context and fires for nobody; the thing tighten removes.
+*[Selective promotion]: shared.git.promotion: selective: the promote carries only the chosen specs to the primary through a Promotion branch, read off the Inventory, instead of merging the whole integration branch; it needs shared.git.integrationBranch.
+*[selective promotion]: shared.git.promotion: selective: the promote carries only the chosen specs to the primary through a Promotion branch, read off the Inventory, instead of merging the whole integration branch; it needs shared.git.integrationBranch.
 *[Self-matching guard]: a structural checker whose own finding text names the construct it forbids, so a substring scan reports the checker as the violation.
 *[self-matching guard]: a structural checker whose own finding text names the construct it forbids, so a substring scan reports the checker as the violation.
 *[Shared mold]: a frontmatter key block owned once and cited by several commands, so each mints a doc from the same stamp instead of restating it (docs-add/homes.md §The frontmatter stamp, cited by four).
