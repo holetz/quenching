@@ -61,7 +61,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay"],
+                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -92,6 +92,9 @@ DEFAULT_SCHEMA: dict = {
                       "writtenBy": "git:merge", "writeOnce": True, "label": "spec:merged"},
             "buildCost": {"fields": ["status", "date", "source", "measurements", "reason"],
                           "status": {"levels": ["measured", "unavailable"]},
+                          "writtenBy": "conclude", "writeOnce": False},
+            "agentTime": {"fields": ["total", "elapsed", "sessions", "runtime", "scope", "date"],
+                          "scope": {"levels": ["build"]},
                           "writtenBy": "conclude", "writeOnce": False},
             "run": {"fields": ["state", "verifier", "by", "date"],
                     "state": {"levels": ["done", "continue", "blocked", "failed", "interrupted"]},

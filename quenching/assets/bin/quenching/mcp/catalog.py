@@ -181,6 +181,7 @@ CATALOG: dict[str, Row] = {
     # The test-cost gate (spec 2697) runs the target's estimator, which may reach its cluster;
     # it writes nothing, the record and the artifact are the release flow's.
     **_rows("specs", "external", "test-cost"),
+    "specs_agent_time": Row("specs", ("agent-time",), "write", hidden=frozenset({"opencode_db"})),
 }
 
 

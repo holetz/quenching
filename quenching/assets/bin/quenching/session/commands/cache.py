@@ -22,7 +22,6 @@ from typing import NamedTuple
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session import pricing
 from quenching.session.commands.cost import _agent_type, _n, _requests, parse_instant
-from quenching.session.spec_sessions import claude_spec, opencode_specs
 from quenching.session.transcript import projects_root, ran_here, resolve_project_dirs
 
 COLD_FLOOR = 5000
@@ -87,6 +86,7 @@ def bucket(minutes: float) -> str:
 def _claude_file(path: Path, role: str, agent: str, anomalies: list) -> list:
     out = []
     host = _host(path)
+    from quenching.session.spec_sessions import claude_spec    # keep it off the import path
     spec = claude_spec(path)
     for model, usage, when, _ in _requests(path, anomalies).values():
         if model == SYNTHETIC:
@@ -213,6 +213,7 @@ def opencode_requests(path: Path, directory: Path | None, anomalies: list) -> tu
                               "message": "no OpenCode session tables this reader knows"})
             return [], []
         reqs = []
+        from quenching.session.spec_sessions import opencode_specs
         specs = opencode_specs(db, tables, {sid: row[0] for sid, row in sessions.items()})
         for table in kept:
             for sid, created, model, inp, read, write, output, reasoning in db.execute(QUERIES[table]):

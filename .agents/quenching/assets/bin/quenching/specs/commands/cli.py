@@ -54,7 +54,8 @@ def add_json(sp):
 # Verbs that take the spec id as a positional as well as `--spec`; True = the id is required.
 SPEC_POSITIONAL = {"status": False, "show": True, "parallel": True, "estimate": True,
                    "depends": True, "schedule": False, "delegate": True, "validate": False,
-                   "task": True, "next": False, "activity": False}
+                   "task": True, "next": False, "activity": False,
+                   "agent-time": False}
 
 
 def add_spec(sp, required: bool, flag_help: str | None = None):
@@ -419,6 +420,14 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--task", help="project ONE task's executor context and judge the small-tier "
                                    "conditions (ADR 0014) instead of the section reading")
 
+    sp = add_json(sub.add_parser("agent-time", help="measure the agent's active build time from this "
+                                                    "machine's sessions"))
+    add_spec(sp, False)
+    sp.add_argument("--all", action="store_true", help="every concluded spec")
+    sp.add_argument("--write", action="store_true", help="stamp `agentTime` (default: report only)")
+    sp.add_argument("--replace", action="store_true", help="let --write replace a stored measure")
+    sp.add_argument("--opencode-db", help="the OpenCode database (default: the client's own)")
+
     sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
                                                    "declared estimator or actual-cost reader, or "
                                                    "check coverage; writes nothing"))
@@ -731,6 +740,7 @@ DISPATCH: dict = _LazyDispatch({
     "schedule": "quenching.specs.commands.deps:cmd_schedule",
     "estimate": "quenching.specs.commands.estimate:cmd_estimate",
     "test-cost": "quenching.specs.commands.testcost:cmd_test_cost",
+    "agent-time": "quenching.specs.commands.agent_time:cmd_agent_time",
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
     "new": "quenching.specs.commands.create:cmd_new",
     "list": "quenching.specs.commands.read:cmd_list",
