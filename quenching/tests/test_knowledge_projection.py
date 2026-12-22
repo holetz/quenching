@@ -189,6 +189,15 @@ class ValidateSeesTheSnippet(unittest.TestCase):
             codes = self._validate(Path(tmp))
             self.assertFalse([code for code in codes if code.startswith("glossary-snippet")])
 
+    def test_a_crlf_checkout_of_a_current_snippet_is_not_a_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = self._bundle(tmp)
+            write_projection(source.parent)
+            snippet = source.parent / "assets" / "glossary-abbreviations.txt"
+            for path in (source, snippet):
+                path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+            self.assertNotIn("glossary-snippet-stale", self._validate(Path(tmp)))
+
     def test_only_the_digest_differing_over_no_terms_is_not_a_finding(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = self._bundle(tmp)

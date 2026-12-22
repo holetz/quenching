@@ -113,7 +113,8 @@ def parse_glossary(markdown: str) -> list[GlossaryEntry]:
 
 
 def source_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Digest of the source with CRLF read as LF, so a checkout's line ending is not a change."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _abbr_definition(definition: str) -> str:
