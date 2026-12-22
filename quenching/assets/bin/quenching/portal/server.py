@@ -76,8 +76,8 @@ def _json(status: int, obj) -> tuple[int, dict, bytes]:
     return status, {"Content-Type": "application/json; charset=utf-8", **_HEADERS}, _encoded(obj)
 
 
-def _error(status: int, code: str, message: str) -> tuple[int, dict, bytes]:
-    return _json(status, {"ok": False, "code": code, "error": message, "message": message})
+def _error(status: int, code: str, message: str, extra: dict | None = None) -> tuple[int, dict, bytes]:
+    return _json(status, {**(extra or {}), "ok": False, "code": code, "error": message, "message": message})
 
 
 def _validated(headers: dict, obj) -> tuple[int, dict, bytes]:
@@ -276,7 +276,7 @@ class Portal:
             with self.lock:
                 return _validated(headers, read(self.context(), query))
         except Refused as refused:
-            return _error(refused.status, refused.code, refused.message)
+            return _error(refused.status, refused.code, refused.message, refused.extra)
 
     def _write(self, panel_id: str, name: str, data: dict):
         panel = self.panel(panel_id)
@@ -284,7 +284,7 @@ class Portal:
         if action is None:
             return _error(404, "sp-portal-not-found", f"no write {name} on panel {panel_id}")
         warning = None
-        if self.lender is not None:
+        if self.lender is not None and action.action:
             warning, refusal = self.lender.guard(action.action, self.root)
             if refusal:
                 return _json(403, {"ok": False, **{k: v for k, v in refusal.items() if k != "exit"}})
@@ -292,7 +292,7 @@ class Portal:
             with self.lock:
                 result = action.run(self.context(), data)
         except Refused as refused:
-            return _error(refused.status, refused.code, refused.message)
+            return _error(refused.status, refused.code, refused.message, refused.extra)
         payload = result if isinstance(result, dict) else {"result": result}
         return _json(200, {"ok": True, **payload, **({"roles": warning} if warning else {})})
 

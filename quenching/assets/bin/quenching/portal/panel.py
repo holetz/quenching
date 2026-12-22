@@ -28,11 +28,14 @@ Run = Callable[["PortalContext", Mapping[str, Any]], Any]
 
 
 class Refused(Exception):
-    """A read or write that refuses: the HTTP status, the refusal code and the message the page shows."""
+    """A read or write that refuses: the HTTP status, the refusal code and the message the page shows.
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    `extra` is merged into the error body (a `remedy`, the `plan` that replaces a stale one)."""
+
+    def __init__(self, status: int, code: str, message: str, extra: Mapping[str, Any] | None = None) -> None:
         super().__init__(message)
         self.status, self.code, self.message = status, code, message
+        self.extra = dict(extra or {})
 
 
 def heaviest(states: list[str]) -> str:
@@ -99,14 +102,17 @@ class PortalContext:
 
 @dataclass(frozen=True)
 class Action:
-    """One named write of a panel: what runs on the JSON body and the role-policy action it is."""
+    """One named write of a panel: what runs on the JSON body and the role-policy action it is.
+
+    An empty `action` is a write the role policy does not cover (configuration, deploy): the token, the Origin and
+    `--read-only` still guard it."""
 
     run: Run
     action: str = "capture"
 
     def __post_init__(self) -> None:
-        if self.action not in ACTIONS:
-            raise ValueError(f"a write's action must be one of {', '.join(ACTIONS)}, not {self.action!r}")
+        if self.action and self.action not in ACTIONS:
+            raise ValueError(f"a write's action must be empty or one of {', '.join(ACTIONS)}, not {self.action!r}")
 
 
 class Panel:

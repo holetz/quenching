@@ -39,6 +39,9 @@ class Contract(unittest.TestCase):
         from quenching.specs import roles
         self.assertEqual(pm.ACTIONS, roles.ACTIONS)
 
+    def test_an_empty_action_is_a_write_the_role_policy_does_not_cover(self):
+        self.assertEqual(pm.Action(lambda ctx, body: None, action="").action, "")
+
     def test_describe_lists_reads_and_writes_sorted_and_the_screen_route(self):
         described = Tiny().describe()
         self.assertEqual((described["reads"], described["writes"], described["screen"]),
@@ -62,6 +65,11 @@ class Contract(unittest.TestCase):
     def test_a_refusal_carries_status_code_and_message(self):
         refused = pm.Refused(409, "sp-stale", "the spec changed")
         self.assertEqual((refused.status, refused.code, str(refused)), (409, "sp-stale", "the spec changed"))
+
+    def test_a_refusal_carries_extra_body_fields(self):
+        refused = pm.Refused(409, "sp-x", "no", {"remedy": "do y"})
+        self.assertEqual(refused.extra, {"remedy": "do y"})
+        self.assertEqual(pm.Refused(400, "sp-x", "no").extra, {})
 
     def test_the_contract_never_imports_another_pillar(self):
         source = pm.__file__

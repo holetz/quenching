@@ -70,7 +70,13 @@ class Notes(pm.Panel):
                 "stale": self._stale}
 
     def writes(self):
-        return {"add": pm.Action(self._add, action="capture")}
+        return {"add": pm.Action(self._add, action="capture"),
+                "free": pm.Action(lambda ctx, body: {"free": True}, action=""),
+                "refuse": pm.Action(self._refuse, action="")}
+
+    @staticmethod
+    def _refuse(ctx, body):
+        raise pm.Refused(409, "sp-extra", "no", {"remedy": "do y", "plan": {"id": "p2"}})
 
     def _add(self, ctx, body):
         if not body.get("text"):
@@ -194,6 +200,24 @@ class Writes(Case):
         self.lender.warning = {"why": "unknown actor"}
         self.assertEqual(json.loads(self.post("/api/panels/notes/add", {"text": "a"})[2])["roles"],
                          {"why": "unknown actor"})
+
+    def test_a_write_with_no_role_action_skips_the_role_policy_and_keeps_the_other_gates(self):
+        self.lender.refusal = {"code": "sp-role-forbidden", "exit": 2, "message": "no"}
+        status, _, raw = self.post("/api/panels/notes/free", {})
+        self.assertEqual((status, json.loads(raw)), (200, {"ok": True, "free": True}))
+        self.assertEqual(self.lender.guarded, [])
+        answer = self.post("/api/panels/notes/free", {}, {**AUTH, **ORIGIN})
+        self.assertEqual((answer[0], self.code(answer)), (415, "sp-portal-content-type"))
+        answer = self.post("/api/panels/notes/free", {}, {**HOST, **ORIGIN, "Content-Type": "application/json"})
+        self.assertEqual(answer[0], 401)
+        self.lender.blocked = "read-only"
+        self.assertEqual(self.code(self.post("/api/panels/notes/free", {})), "sp-read-only")
+
+    def test_a_refusal_with_extra_fields_carries_them_in_the_error_body(self):
+        status, _, raw = self.post("/api/panels/notes/refuse", {})
+        body = json.loads(raw)
+        self.assertEqual((status, body["code"], body["remedy"], body["plan"]), (409, "sp-extra", "do y", {"id": "p2"}))
+        self.assertFalse(body["ok"])
 
     def test_a_post_without_json_content_type_is_415(self):
         answer = self.post("/api/panels/notes/add", {"text": "a"}, {**AUTH, **ORIGIN})
