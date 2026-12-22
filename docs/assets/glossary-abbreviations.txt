@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 84452d939d5241327f61ba4e5d0c4b891d3b079a75351eec38c86e2aba47f50d -->
+<!-- source_sha256: af3d1910af39345160b276ad65184471b9a1a941f3872d701ab9d4746e8e48d1 -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -209,6 +209,10 @@
 *[shortcut]: an alias entry that stood for another entry to save typing; retired, so the router's table is the one place a flow is named.
 *[Spec backend]: where a repository's specs actually live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by backend in the plugin config.
 *[spec backend]: where a repository's specs actually live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by backend in the plugin config.
+*[Test index]: one file per spec in the target's repository listing the tests that prove it, one path per line, at specs.release.testIndex (with {id}); it travels with the code and quenching only reads it.
+*[test index]: one file per spec in the target's repository listing the tests that prove it, one path per line, at specs.release.testIndex (with {id}); it travels with the code and quenching only reads it.
+*[Test-cost gate]: the stop before a release whose tests, estimated by the target's command, cost more in total than specs.release.testCost declares; cq specs test-cost answers pass, stop or unknown, and unknown never passes.
+*[test-cost gate]: the stop before a release whose tests, estimated by the target's command, cost more in total than specs.release.testCost declares; cq specs test-cost answers pass, stop or unknown, and unknown never passes.
 *[Typed-only command]: a command carrying disable-model-invocation: true, reached only by a human typing it; its description leaves every session's context.
 *[typed-only command]: a command carrying disable-model-invocation: true, reached only by a human typing it; its description leaves every session's context.
 *[Verification policy]: the per-spec declaration (per-task, per-section, end-of-plan) written at creation that decides when a task's verify: command runs, so execution never guesses and never asks mid-task.

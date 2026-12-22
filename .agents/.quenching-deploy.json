@@ -510,6 +510,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/task.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/testcost.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/config.py": "source",
@@ -559,6 +561,8 @@
     ".agents/quenching/assets/bin/quenching/specs/roles.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/schema.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/selective.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/service.py": "source",
 

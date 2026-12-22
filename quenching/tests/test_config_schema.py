@@ -232,6 +232,19 @@ class UnknownLeaves(unittest.TestCase):
             "proof": {"layers": {"unit": {"x": 1}}},
             "unrelated": {"top": 1}}))
 
+    def test_the_release_test_cost_block_is_read(self):
+        """Spec 2697: `specs.release.testCost` (object) and `testIndex` are project keys the
+        registry knows, so a target declaring them gets no unknown-leaf finding."""
+        self.assertEqual([], unknown_leaves({"specs": {"release": {
+            "testCost": {"threshold": 100, "currency": "BRL", "estimate": "python3 est.py",
+                         "actual": "python3 act.py", "timeoutSeconds": 60},
+            "testIndex": "tests/specs/{id}/tests.txt"}}}))
+        for key in ("specs.release.testCost", "specs.release.testIndex"):
+            self.assertEqual("project", REGISTRY[key]["scope"])
+        self.assertEqual("object", REGISTRY["specs.release.testCost"]["type"])
+        self.assertEqual(["specs.release.testCst"],
+                         unknown_leaves({"specs": {"release": {"testCst": {}}}}))
+
 
 class SchemaVerb(unittest.TestCase):
     def test_schema_json_lists_categories_and_keys(self):

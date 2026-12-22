@@ -405,6 +405,12 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Spec backend**](standards/architecture/spec-backend.md) — where a repository's specs actually
   live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by
   `backend` in [the plugin config](standards/workflows/plugin-configuration.md).
+- [**Test index**](standards/workflows/release-flow.md) — one file per spec in the target's
+  repository listing the tests that prove it, one path per line, at `specs.release.testIndex`
+  (with `{id}`); it travels with the code and quenching only reads it.
+- [**Test-cost gate**](standards/workflows/release-flow.md) — the stop before a release whose
+  tests, estimated by the target's command, cost more in total than `specs.release.testCost`
+  declares; `cq specs test-cost` answers `pass`, `stop` or `unknown`, and `unknown` never passes.
 - [**Typed-only command**](standards/automation/skills.md) — a command carrying
   `disable-model-invocation: true`, reached only by a human typing it; its `description` leaves
   every session's context.
