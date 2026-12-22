@@ -22,7 +22,7 @@ from quenching.common.remote import without_credentials
 from quenching.common.workarea import declared as declared_area
 from quenching.git.audit import SAFE, _branch_ok, _commit, _run, _strip_remote
 from quenching.git.ignored import declared_regenerable, ignored_entries, undeclared
-from quenching.common.links import (_ignore_warning, _is_link, _link_path, _make_link,  # noqa: F401
+from quenching.common.links import (_ignore_warning, _is_link, _link_path, _linked_part, _make_link,  # noqa: F401
                                  _materialise, _remove_link, _store_names)
 from quenching.git.push import remote_probe
 from quenching.git.pull import _Quiet, _spec_vs_head
@@ -86,6 +86,16 @@ def _link(repo: str) -> tuple[list[dict] | None, dict | None]:
             return None, {"code": "git-worktree-no-common-dir", "path": relative,
                           "message": "git could not resolve the repository's common directory"}
         store, legacy = names
+        # A link a branch committed above a shared path would carry the writes below wherever it
+        # points. The user's own links, and the ones made above for an earlier path, are kept.
+        way = _linked_part(repo, os.path.dirname(relative)) if os.path.dirname(relative) else None
+        if way and way not in [item["path"] for item in results] \
+                and _git_run(repo, "ls-files", "--error-unmatch", "--",
+                             f":(literal){way}")[0] == 0:
+            return None, {"code": "git-worktree-link-through-link", "path": relative,
+                          "link": way,
+                          "message": f"'{way}' is a committed symlink on the way to "
+                                     f"'{relative}'; nothing is created through it"}
         try:
             migrated = _migrate_store(store, legacy)
         except FileExistsError:

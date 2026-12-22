@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Iterable
 
 from quenching.specs import schema as _schema
 
@@ -52,8 +53,13 @@ class LeanCache:
             except (OSError, ValueError):
                 pass
 
-    def get(self, key: str) -> dict | None:
-        return self.rows.get(key)
+    def get(self, key: str, fields: Iterable[str]) -> dict | None:
+        """The row under `key` when it carries every one of `fields`, else None.
+
+        The fingerprint does not vouch for a row's shape: it is read from disk, so a process still
+        running older code (a long-lived `cq mcp`) stamps its shorter rows with the newer print."""
+        row = self.rows.get(key)
+        return row if isinstance(row, dict) and all(name in row for name in fields) else None
 
     def put(self, key: str, row: dict) -> None:
         self.rows[key] = row
