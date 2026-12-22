@@ -21,6 +21,7 @@ from quenching.config.seed import flatten, seed_document
 from quenching.git.conventions import GIT_CONVENTION_KEYS
 from quenching.ops.config import OPS_CONFIG_KEYS
 from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_KEYS
+from quenching.specs.selective import resolve_window
 
 TABLE = (pathlib.Path(__file__).resolve().parent.parent / "references" / "specs-align"
          / "plugin-configuration.md").read_text()
@@ -244,6 +245,20 @@ class UnknownLeaves(unittest.TestCase):
         self.assertEqual("object", REGISTRY["specs.release.testCost"]["type"])
         self.assertEqual(["specs.release.testCst"],
                          unknown_leaves({"specs": {"release": {"testCst": {}}}}))
+
+    def test_the_release_window_commands_are_read_and_a_bad_shape_refuses(self):
+        """Spec 2698: `specs.release.window` is a project key; both commands are optional."""
+        self.assertEqual([], unknown_leaves({"specs": {"release": {
+            "window": {"open": "make shadow", "close": "make unshadow"}}}}))
+        self.assertEqual(("object", "project"), (REGISTRY["specs.release.window"]["type"],
+                                                 REGISTRY["specs.release.window"]["scope"]))
+        self.assertEqual((None, {}), resolve_window(None))
+        self.assertEqual(({"open": "make shadow", "close": None}, {}),
+                         resolve_window({"open": " make shadow "}))
+        for raw in ("make shadow", {"opens": "x"}, {"open": ""}, {"close": ["x"]}):
+            value, error = resolve_window(raw)
+            self.assertIsNone(value)
+            self.assertEqual(("sp-selective-config-invalid", 2), (error["code"], error["exit"]))
 
 
 class SchemaVerb(unittest.TestCase):

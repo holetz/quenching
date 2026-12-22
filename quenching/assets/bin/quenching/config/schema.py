@@ -349,6 +349,11 @@ _k("specs.release.testIndex", "string", None, "specs", "project", "cq specs test
    ("Test index", "Repo-relative path, with {id}, of the file listing one spec's tests."),
    ("Índice de testes", "Caminho no repositório, com {id}, do arquivo que lista os testes de "
                         "uma spec."))
+_k("specs.release.window", "object", None, "specs", "project", "cq git window show",
+   ("Release window commands", "The commands the release flow announces when the window opens and "
+                               "closes; cq never runs them. Edit in the file."),
+   ("Comandos da janela do release", "Os comandos que o flow do release anuncia ao abrir e ao "
+                                     "fechar a janela; o cq nunca os executa. Edite no arquivo."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),
