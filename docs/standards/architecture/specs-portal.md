@@ -82,10 +82,38 @@ spec 2691.
 Configuração), `order`, whether it has a screen, its `source` and its equivalent `cli`; it answers
 `summary` (a `Summary` whose `state` is one of `ok`, `unknown`, `running`, `attention`, `critical`),
 `inbox` (`InboxItem`s), named `reads` and named `writes`. A write is an `Action` naming one action of
-the role policy (`specs/roles.py` `ACTIONS`). A read or write refuses by raising `Refused(status,
-code, message)`. `portal/panels/__init__.py` lists the mounted panels; each must pass `check`, or the
+the role policy (`specs/roles.py` `ACTIONS`), or an empty action for a write the policy does not
+cover (the Configuração and Deploy panels below). A read or write refuses by raising `Refused(status,
+code, message, extra)`, whose `extra` fields (`remedy`, `plan`, `conflicts`) are merged into the error body. `portal/panels/__init__.py` lists the mounted panels; each must pass `check`, or the
 server refuses to start. A summary that raises is that panel's `unknown` state with the exception's
 name, never the shell's failure.
+
+**The Configuração and Deploy panels.** Both sit in the `settings` section and move the pages of the
+old portal onto the panel model (spec 2694). Their payloads are the old portal's, moved to
+`quenching/portal/settings_data.py` and `deploy_data.py`; `specs/portal_settings.py` and
+`portal_modules.py` re-export them until epic 2689 removes the old portal. Neither write is covered
+by the role policy (`Action(run, action="")`), as before: the token, `Origin` and `--read-only` guard
+them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the kit and render pt-BR text.
+
+- `configuracao` (`#/configuracao`): the read `schema[?category=&key=]` is the carrier of `cq config schema
+  --values` (an unknown category is `404 cq-config-category-unknown`). The write `set` takes `{key,
+  layer, action, value, confirm}`: only `project` and `local` layers (`sp-settings-bad-layer`), `set` or
+  `unset`, run as `cq config set|unset` in process; without `confirm: true` it answers the preview
+  (`dryRun`, `previous`, `value`, `path`) and writes nothing, with it the key is written. Registry
+  refusals keep their code (`cq-config-key-unknown`, `cq-config-value-invalid`, `cq-config-scope-project`
+  are 400, the rest 409) and their `remedy`. The summary is `ok` with the key count.
+- `deploy` (`#/deploy`): the read `modules` lists the registry's owning modules, the installed set and
+  versions, and `compatible`; the read `plan[?modules=a,b]` is the carrier of `cq deploy --json` plus
+  `planId` (the sha256 of its canonical fields) and `versionJump` (an unknown module is `400
+  sp-deploy-bad-modules`). The write `apply` takes `{modules, planId}`, recomputes the plan and refuses
+  `409 sp-deploy-plan-changed` (the new plan in the body `plan`), `409 ct-deploy-unowned` for conflicts,
+  `400 sp-deploy-bad-plan` without a `planId` and `409 sp-deploy-busy` while another deploy runs; it
+  runs `cq deploy --write` and never `--force`, `--allow-regress`, `--prune-legacy` or `--remove`. The
+  portal has no hot-reload notice: after a deploy the screen tells the person to restart `cq portal
+  serve`. The summary is `attention` (and an inbox item) without a deploy or with an update,
+  `critical` when the installed major differs, `ok` otherwise.
+- Both writes run under the portal's lock and a process-wide stdout lock (`settings_data.STDIO_LOCK`),
+  because the verbs print to the captured stdout.
 
 **Routes.**
 
@@ -97,7 +125,8 @@ name, never the shell's failure.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
 - `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
   policy of its action (`guard_action(..., agent=False)`), whose refusal is a 403 carrying the
-  policy's code (`sp-role-forbidden`) and whose warning rides on the answer as `roles`.
+  policy's code (`sp-role-forbidden`) and whose warning rides on the answer as `roles`. A write with no role action skips that
+  check and keeps every other gate.
 
 `/api/shell` and every panel read carry an `ETag` hashed over the body and answer a matching
 `If-None-Match` with a bodyless 304; the shell polls `/api/shell` every `refresh_seconds` (30) and

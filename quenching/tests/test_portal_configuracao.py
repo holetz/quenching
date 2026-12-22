@@ -1,0 +1,137 @@
+"""The portal's Configuração panel (`quenching.portal.panels.configuracao`, spec 2694): the read is the carrier
+`cq config schema --values` prints, and the write is `cq config set|unset` with a preview before the confirmation.
+Ported from the settings cases of `test_specs_portal.py`."""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.config import schema_payload
+from quenching.portal import server as srv
+from quenching.portal.panels import all_panels, configuracao
+from quenching.specs.backends.memory import MemoryBackend
+
+TOKEN = "t0ken"
+PORT = 4321
+HOST = {"Host": f"127.0.0.1:{PORT}"}
+AUTH = {**HOST, "X-Quenching-Token": TOKEN}
+JSON = {**AUTH, "Origin": f"http://127.0.0.1:{PORT}", "Content-Type": "application/json"}
+KEY = "shared.ci.enforce"
+
+
+class Case(unittest.TestCase):
+    read_only = False
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="quenching-portal-cfg-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        subprocess.run(["git", "init", "-q", self.tmp], check=True)
+        self.project = pathlib.Path(self.tmp, ".agents", "quenching.json")
+        self.local = pathlib.Path(self.tmp, ".agents", "quenching.local.json")
+        self.portal = srv.Portal(self.tmp, TOKEN, store=MemoryBackend(), read_only=self.read_only, port=PORT,
+                                 panels=[configuracao.PANEL])
+
+    def get(self, target):
+        status, _, raw = self.portal.handle("GET", target, AUTH)
+        return status, json.loads(raw)
+
+    def set(self, **data):
+        body = {"key": KEY, "layer": "project", "value": "off", **data}
+        status, _, raw = self.portal.handle("POST", "/api/panels/configuracao/set", JSON, json.dumps(body).encode())
+        return status, json.loads(raw)
+
+
+class Read(Case):
+    def test_the_panel_is_registered_in_the_settings_section_with_its_screen(self):
+        self.assertIn("configuracao", [p.id for p in all_panels()])
+        shell = self.get("/api/shell")[1]
+        row = shell["panels"][0]
+        self.assertEqual((row["id"], row["section"], row["screen"], row["cli"]),
+                         ("configuracao", "settings", "/screens/configuracao.js", "cq config schema --values"))
+        self.assertEqual((row["summary"]["state"], row["reads"], row["writes"]), ("ok", ["schema"], ["set"]))
+        self.assertRegex(row["summary"]["text"], r"^\d+ chaves$")
+
+    def test_the_read_is_the_function_the_terminal_prints(self):
+        want, _ = schema_payload(self.tmp, None, None, values=True)
+        status, body = self.get("/api/panels/configuracao/schema")
+        self.assertEqual((status, body), (200, want))
+        self.assertEqual(set(body["values"][body["keys"][0]["key"]]), {"value", "source", "path"})
+
+    def test_the_filters_narrow_and_an_unknown_category_is_refused(self):
+        status, body = self.get("/api/panels/configuracao/schema?category=autonomy&key=shared.autonomy")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["keys"] and all(k["key"].startswith("shared.autonomy") for k in body["keys"]))
+        status, body = self.get("/api/panels/configuracao/schema?category=zz")
+        self.assertEqual((status, body["code"]), (404, "cq-config-category-unknown"))
+
+    def test_the_read_and_the_write_need_the_token(self):
+        self.assertEqual(self.portal.handle("GET", "/api/panels/configuracao/schema", HOST)[0], 401)
+        headers = {**HOST, "Origin": JSON["Origin"], "Content-Type": "application/json"}
+        self.assertEqual(self.portal.handle("POST", "/api/panels/configuracao/set", headers, b"{}")[0], 401)
+
+
+class Write(Case):
+    def test_without_confirm_it_answers_the_preview_and_writes_nothing(self):
+        status, body = self.set()
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["dryRun"] and body["changed"])
+        self.assertEqual((body["previous"], body["value"]), (None, "off"))
+        self.assertFalse(self.project.exists())
+
+    def test_confirm_writes_the_layer_and_the_read_returns_it(self):
+        status, body = self.set(confirm=True)
+        self.assertEqual(status, 200, body)
+        self.assertNotIn("dryRun", body)
+        self.assertEqual(json.loads(self.project.read_text())["shared"]["ci"]["enforce"], "off")
+        row = self.get(f"/api/panels/configuracao/schema?key={KEY}")[1]["values"][KEY]
+        self.assertEqual((row["value"], row["source"]), ("off", "repository"))
+        status, body = self.set(action="unset", confirm=True)
+        self.assertEqual((status, body["changed"]), (200, True))
+        self.assertNotIn("enforce", self.project.read_text())
+
+    def test_the_local_layer_takes_a_machine_key_and_refuses_a_project_key(self):
+        status, body = self.set(key="shared.cache.costStyle", layer="local", value="times", confirm=True)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(self.local.read_text())["shared"]["cache"]["costStyle"], "times")
+        status, body = self.set(layer="local", confirm=True)
+        self.assertEqual((status, body["code"]), (400, "cq-config-scope-project"))
+
+    def test_bad_requests_are_refused_and_touch_no_file(self):
+        cases = [({"layer": "user"}, "sp-settings-bad-layer"), ({"value": "nope"}, "cq-config-value-invalid"),
+                 ({"key": "no.such.key"}, "cq-config-key-unknown"), ({"key": ""}, "sp-settings-bad-input"),
+                 ({"action": "drop"}, "sp-settings-bad-input")]
+        for extra, code in cases:
+            with self.subTest(extra=extra):
+                status, body = self.set(confirm=True, **extra)
+                self.assertEqual((status, body["code"]), (400, code))
+        self.assertFalse(self.project.exists())
+
+    def test_an_unreadable_layer_file_is_a_conflict_and_stays_as_it_was(self):
+        self.project.parent.mkdir(parents=True)
+        self.project.write_text("[1]")
+        status, body = self.set(confirm=True)
+        self.assertEqual((status, body["code"]), (409, "cq-config-unparseable"))
+        self.assertEqual(self.project.read_text(), "[1]")
+
+    def test_a_refusal_carries_the_remedy_the_screen_shows(self):
+        self.project.parent.mkdir(parents=True)
+        self.project.write_text("[1]")
+        self.assertIn("remedy", self.set(confirm=True)[1])
+
+
+class ReadOnly(Case):
+    read_only = True
+
+    def test_read_only_refuses_the_write_and_still_answers_the_read(self):
+        status, body = self.set(confirm=True)
+        self.assertEqual((status, body["code"]), (403, "sp-read-only"))
+        self.assertFalse(os.path.exists(self.project))
+        self.assertEqual(self.get("/api/panels/configuracao/schema")[0], 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -117,9 +117,10 @@ only writers. The value is JSON when it parses (`6`, `true`, `["a"]`) and text o
 validated against the registry's type, range and choices (`cq-config-value-invalid`), an unknown key
 is refused (`cq-config-key-unknown`), and a `project` key is refused in the local layer
 (`cq-config-scope-project`). Every other key keeps its value and its place; `unset` also removes
-the blocks it leaves empty. The one interactive editor is the Configuração page of `cq specs serve`,
-which runs these same two verbs with a preview and a confirmation
-([specs-portal.md](../architecture/specs-portal.md) §The one interface). A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
+the blocks it leaves empty. The one interactive editor is the Configuração page of the portal (`cq portal serve`, `#/configuracao`;
+`cq specs serve` keeps its own page until epic 2689 retires it), which runs these same two verbs with a
+preview and a confirmation
+([specs-portal.md](../architecture/specs-portal.md) §The project portal). A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
 the file. `cq config schema --values` adds each key's effective value, the source layer and the
 `path` of the file that supplied it (`null` for a default), which is what the OpenCode settings
 page reads. `--category <id>` and `--key <prefix>` narrow the listing, and the values with it, to
