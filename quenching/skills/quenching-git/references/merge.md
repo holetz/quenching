@@ -28,8 +28,12 @@ to merge and `branch.base` the target (falling back to `git_read(verb="base")`'s
 branch name → merge it into `git_read(verb="base")`'s answer. No checkout in the worktree list holds the base
 → **stop without merging**, naming the base and the fix (provide a checkout or add a worktree of it
 outside this command).
-**Done when:** the branch, the base, and the checkout that holds it are all resolved, or the run has
-stopped for lack of one.
+Base = the integration branch (`flow: integration`) → `git_read(verb="window_show")`. `open: true` is the wait
+`git_external(verb="pr_merge")` reports as `reason: release-window`: a release under test holds the directories in
+`window.dirs`. A branch that touches one **waits**: stop, naming the release and `openedAt`. The primary
+and the branch of a spec in `window.members` pass.
+**Done when:** the branch, the base, and the checkout that holds it are all resolved and no window holds
+the branch, or the run has stopped on one of them.
 
 ### 2. Offer the strategy, and the branch's fate under squash
 Show the trade in one line each, from §Merge strategies, and put it on ONE decision sheet ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1) that ends the turn; the options

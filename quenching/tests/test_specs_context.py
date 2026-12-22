@@ -184,6 +184,29 @@ class TheVerb(Fixture):
                          (obj["activity"]["count"], obj["activity"]["byActor"]))
         self.assertEqual("propose-then-confirm", obj["tools"]["confirm"])
 
+    def test_the_open_release_window_is_a_risk_with_its_age(self):
+        """Spec 2698: the release, its members, who opened it and for how many days; the remote is
+        not asked where no integration branch is declared."""
+        from quenching.git import window
+        self.assertNotIn("window", self.call()[1]["risks"])
+        opened = {"spec": "90", "members": ["11", "12"], "dirs": ["tables/a"],
+                  "openedAt": "2026-11-26T10:00:00Z", "openedBy": "abc:-"}
+        at = window.claims._parse("2026-11-29T12:00:00Z")
+        with mock.patch.object(window, "declared_flow", return_value=("develop", "main")), \
+                mock.patch.object(window, "_has_remote", return_value=True), \
+                mock.patch.object(window.claims, "now", return_value=at), \
+                mock.patch.object(window, "read", return_value=("sha", opened)) as read:
+            self.assertEqual(
+                {"status": "open", "release": "90", "members": ["11", "12"], "ageDays": 3,
+                 "openedBy": "abc:-", "openedAt": "2026-11-26T10:00:00Z"},
+                self.call()[1]["risks"]["window"])
+            self.assertEqual([], contract.validate(self.call(contract="management/v1")[1]))
+            self.assertIn("release window: 90 open for 3 day(s)", self.call(as_json=False)[1])
+            read.side_effect = window.WindowError("offline")
+            self.assertEqual({"status": "unreadable", "message": "offline"},
+                             self.call()[1]["risks"]["window"])
+            self.assertIn("unreadable — offline", self.call(as_json=False)[1])
+
     def test_the_release_calendar_adds_its_risks_and_only_when_declared(self):
         self.assertEqual({"dues", "expedite", "aging"}, set(self.call()[1]["risks"]))
         b = self.backend

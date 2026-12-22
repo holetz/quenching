@@ -359,6 +359,11 @@ _k("specs.release.cadence", "object", None, "specs", "project", "cq specs flow, 
                        "date; a reminder, never a release. Edit in the file."),
    ("Cadência do release", "`{days, anchor}`: um release é esperado a cada `days` dias desde a "
                            "data `anchor`; lembrete, nunca um release. Edite no arquivo."))
+_k("specs.release.window", "object", None, "specs", "project", "cq git window show",
+   ("Release window commands", "The commands the release flow announces when the window opens and "
+                               "closes; cq never runs them. Edit in the file."),
+   ("Comandos da janela do release", "Os comandos que o flow do release anuncia ao abrir e ao "
+                                     "fechar a janela; o cq nunca os executa. Edite no arquivo."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),

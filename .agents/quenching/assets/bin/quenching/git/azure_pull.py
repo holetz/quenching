@@ -163,6 +163,13 @@ def merge_azure(args, match: re.Match) -> int:
     if not all(isinstance(pr.get(key), str) and pr[key].startswith("refs/heads/")
                for key in ("sourceRefName", "targetRefName")):
         return finish("merge-state", "source or target branch unreadable")
+    from quenching.git.window import merge_refusal
+
+    held = merge_refusal(os.getcwd(), pr["targetRefName"][len("refs/heads/"):],
+                         pr["sourceRefName"][len("refs/heads/"):], head,
+                         bool(pr.get("forkSource")))
+    if held is not None:   # before the policies: a held PR spends no CI wait
+        return finish(**held)
     deadline = time.monotonic() + args.wait
     while True:
         state, names, message = _checks(number, org)

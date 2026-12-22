@@ -343,6 +343,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Release cadence**](standards/workflows/release-flow.md) — the dates a target expects a release
   on, every `days` days from an `anchor` (`specs.release.cadence`); a reminder (`nextRelease`,
   `releaseDue`), never an automatic release.
+- [**Release window**](standards/git/branching.md) — the ref `refs/quenching/release-window`, open
+  while a release is under test: `cq git pr merge` answers `release-window`, a wait, for a PR into the
+  integration branch that touches a directory the release touches. Only `cq git window close` ends it.
 - [**Remedy**](standards/quality/finding-remedy-applicability.md) — the `remedy` field every
   verifier finding carries, and the contract it takes on: naming an action the surface that emitted
   the finding actually offers. A remedy that describes the desired state, or an action the same CLI

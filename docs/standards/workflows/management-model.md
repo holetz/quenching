@@ -53,7 +53,7 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 `x-version` is the contract's semver (`1.0.0` at the start; `1.8.0` with the chat context;
 `1.9.0` with the activity feed's `omitted` and `hint`; `1.10.0` with the iterations marked
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
-cadence keys of `flow` and `chatContext`).
+cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -433,7 +433,8 @@ tools every other client uses — no tool of its own, no file read, no derivatio
   actions it `may` and `mayNot` take, from `roles`), `teams`, the `demand` (the top of `rank`, each row with its tier, class, due, WSJF and
   reason), the `risks` — `dues` (the `forecast --dues` rows not on track), `expedite` (open
   expedite specs against `classesOfService.expedite.wipLimit`, `over` when above) and `aging` (the
-  WIP over or near the SLE), plus `overAge`, `nextRelease` and `releaseDue` where the target
+  WIP over or near the SLE), plus `window` while a release window is open (its release, members, opener
+  and age in days; `status: unreadable` when git cannot answer), plus `overAge`, `nextRelease` and `releaseDue` where the target
   declares them ([release-flow.md](release-flow.md) §Age and cadence) — the `activity` of the last seven days (counts by kind and by actor,
   the newest events), and the `tools` a chat may call. The `iterations` and `capacity` blocks left
   with spec 2613. Below the minimum history a block says `insufficient-history` and carries no number.
@@ -588,7 +589,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
 | `flow`, `forecast`, `capacity` | the throughput window (`flowHistory`), the SLE, the aging WIP, `production` (with `overAge?`, `nextRelease?`, `releaseDue?`) and the Monte Carlo percentiles (`percentiles`) against the due — never hours; `capacity`, the load of an iteration, deprecated and no longer emitted | spec 754 (built), spec 2613 (`capacity` deprecated) |
 | `epic` | `{id, title, level?, progress?, members?}` — `status --epic --contract`, `specs_read(verb="epic_progress", contract=…)` | the forecast (754) and the MCP management tools (757, built) |
-| `chatContext` | `{day, scope?, actor, teams, demand, risks {dues, expedite, aging, overAge?, nextRelease?, releaseDue?}, activity, tools, budget {tokens, used, truncated, over?}}` — the chat's bounded snapshot (`iterations` and `capacity` deprecated, spec 2613) | spec 757 (built) |
+| `chatContext` | `{day, scope?, actor, teams, demand, risks {dues, expedite, aging, window?, overAge?, nextRelease?, releaseDue?}, activity, tools, budget {tokens, used, truncated, over?}}` — the chat's bounded snapshot (`iterations` and `capacity` deprecated, spec 2613) | spec 757 (built) |
 
 A person is resolved from the git identity against the directory (`resolve_actor`); a role is a guard against
 mistakes, not access control. The digital PO agent (759, built) reads only through this contract and

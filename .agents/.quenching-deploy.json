@@ -262,6 +262,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/state.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/window.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/workarea.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/worktree.py": "source",

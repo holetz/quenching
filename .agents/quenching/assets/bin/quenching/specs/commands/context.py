@@ -104,6 +104,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
     ctx, code = fcmd._read(args, root, out)
     if ctx is None:
         return code
+    from quenching.git.window import risk as window_risk
     from quenching.specs.areas import spec_scope
     from quenching.specs.roles import role_report
     cfg, day, policy, scope = ctx["cfg"], ctx["day"], ctx["policy"], ctx["scope"]
@@ -123,6 +124,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
     dues = fc.due_risk(ctx["hist"], queue, day, seed=seed, trials=trials)
     sle = fc.sle(ctx["hist"], policy)
     aged = fc.aging(infos, ctx["store"]["events"], sle, policy, day)
+    window = window_risk(root)
     teams = [t for t in cfg["teams"] if (not scope.get("team") or t["id"] == scope["team"])
              and (not person or person in t["members"])]
     obj = {"ok": True, "day": day, **({"scope": {**scope, **({"person": person} if person
@@ -137,6 +139,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
                                                  cfg["classesOfService"]["expedite"]
                                                  ["wipLimit"]),
                      "aging": cx.aging_alerts(aged, sle["status"]),
+                     **({"window": window} if window else {}),
                      **cx.integration_risks(fc.integration_alert(
                          calendar, archived, ctx["store"], policy, day))},
            "activity": _activity(root, scope, person, day),
@@ -165,6 +168,12 @@ def _text(obj: dict) -> str:
                     if "overAge" in risks else "")
                  + (f" · release due (next {risks['nextRelease']})"
                     if risks.get("releaseDue") else ""))
+    window = risks.get("window")
+    if window:
+        lines.append(f"  release window: {window['release']} open for {window['ageDays']} day(s), "
+                     f"by {window['openedBy']}, members {', '.join(window['members'])}"
+                     if window["status"] == "open" else
+                     f"  release window: unreadable — {window['message']}")
     lines.append(f"  activity since {obj['activity']['since'] or '—'}: "
                  f"{obj['activity']['count']} event(s)")
     b = obj["budget"]
