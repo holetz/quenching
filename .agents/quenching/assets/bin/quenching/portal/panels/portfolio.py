@@ -4,8 +4,8 @@ Ported from bricksmith (`src/bricksmith/portal/panels/portfolio.py`). Bricksmith
 that ran `cq specs ... --json` per request; here the reads are the same verbs (`list`, `status <epic>`, `schedule`)
 run in this process through the `portal.store` loan, so a panel read answers what the verb answers. The panel is
 read-only and invents nothing: a date is the schedule's own `start`, `target` or `end`, a spec with none of them is
-listed apart and never placed on the calendar, and the critical path and the slip are the schedule's, not derived here. There is no tag filter: neither `list` nor
-`status` carries a spec's tags, and one `tags` call per spec would cost a store read each.
+listed apart and never placed on the calendar, and the critical path and the slip are the schedule's, not derived here. There is no tag filter: although `list --full`
+and `status` carry a spec's tags, the panel does not offer one.
 """
 from __future__ import annotations
 
