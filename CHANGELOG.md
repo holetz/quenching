@@ -16,9 +16,11 @@ spec's own conclude — and `cq --version` is what answers which one you are run
 ## Unreleased
 
 - A spec de release deixa de contar como feature: a composta titulada `Release <AAAA-MM-DD> …` tem o nível `release`, e um release comum não levanta mais `sp-feature-shared` (2779).
+- `cq specs list` deixa de sair com `KeyError` sobre o cache enxuto compartilhado: uma linha sem algum campo que o código em execução monta (gravada, por exemplo, por um `cq mcp` ainda no código anterior) é derivada de novo (2782).
 - O `spec-runner` corta a worktree como corte autorizado; o gate de fechamento segue o escopo que o alvo declara para fechar spec; e o execute declara um caminho novo por uma task acrescentada, sem ampliar o `files:` (2742).
 - Erro de uso do `cq`: argumento desconhecido mostra o uso do verbo chamado, e não o do pilar; verbo inexistente é uma linha com o comando sugerido (inclusive a partir do nome do MCP, como `specs create` ou `git pr-view`) ou com a lista de verbos uma única vez (2747).
 - Tipo da spec: `cq specs type <id>` lê e altera o tipo depois de criada, `list` e `rank` filtram por `--type`, o board do portal mostra e filtra o tipo, uma entrada de `workItemTypes` pode declarar `name` e `classOfService` (a classe padrão da spec daquele tipo), `new` sem `--type` grava o `default` do catálogo e `epic` deixa de ser aceito em spec nova (2757).
+- MCP: a descrição de `verb` de cada tool traz a assinatura compacta dos verbos; `spec`, `range` e `sha` valem como `claim_id`, `revs` e `commit`; `git specs` aceita `add`/`remove` inteiros, `history_log` sem `revs` lê `HEAD`, `specs show` com seção responde com a chamada de `section` e `git history show` aceita `--name-only` (2749).
 
 ## 10.0.0
 
