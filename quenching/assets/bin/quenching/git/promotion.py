@@ -1,9 +1,9 @@
 """`cq git promotion-branch` — the branch a selective promotion opens its PR from (spec 2696).
 
 Cuts `--name` from `<remote>/<releaseBranch>` and copies, with `cherry-pick -x`, the pending commits
-of the chosen specs in the order they entered the integration branch (the inventory's order, never
-the order they were typed in: a wrong order makes a false conflict). It never fetches and never
-pushes: the caller fetches `<remote>` first and pushes through `cq git push`.
+of the chosen specs in the integration branch's own order (`at` in the inventory), interleaved between
+specs: any other order makes a false conflict. It never fetches and never pushes: the caller fetches
+`<remote>` first and pushes through `cq git push`.
 
 Generated files (`shared.git.generated`, globs) and their command (`shared.git.regenerate`, run
 without a shell at the repository root, with a timeout): on a conflict touching only generated
@@ -12,20 +12,24 @@ the result entering that same commit. Those commits — the one that concludes a
 the amend of a regeneration — run with the repository's hooks on; a hook that refuses stops the run
 (`git-promotion-hook-refused`) with its output, the branch as it stands.
 
-A clean copy whose commit is being completed is marked inside the git directory until it is whole.
-`--resume` rewrites a commit only when that marker names HEAD, HEAD carries the copy's trailer and no
-remote-tracking ref contains it; an unfinished copy that fails this refuses
-(`git-promotion-regenerate-unfinished`), and without a marker nothing is rewritten. After a refused
-amend, `--resume` takes the fix staged in files of that commit.
+A record inside the git directory keeps what the branch cannot say: the commit it was `cut` from, the
+copies that came out `empty` and the one `unfinished`, a clean copy whose commit is being completed.
+A commit is handled once: the trailers since the cut and `empty` say which are. With one still to
+copy, `--resume` refuses (`git-promotion-state-unknown`) without the record, or when the integration
+branch has it before one already copied. It rewrites a commit only when `unfinished` names HEAD, HEAD
+carries the copy's trailer and no remote-tracking ref contains it, else refuses
+(`git-promotion-regenerate-unfinished`). After a refused amend, it takes the fix staged in files of
+that commit.
 
 A conflict on a source file stops the run (`git-promotion-conflict`) with the files and the original
 commit's diff; the person promoting resolves it — the primary prevails, so a hotfix already there is
-kept — stages it and reruns with `--resume`, which skips what the branch's trailers show applied.
+kept — stages it and reruns with `--resume`.
 
 Exit 0 ok · 2 refusal or a stop the caller resolves."""
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import shlex
 import subprocess
@@ -118,35 +122,39 @@ def _applied_sources(repo: str, base: str, tip: str = "HEAD") -> set[str]:
     return set(TRAILER_RE.findall(_out(repo, "log", "--format=%B", f"{base}..{tip}")))
 
 
-def _marker(repo: str, branch: str) -> str:
-    """The file that says a clean copy on `branch` is not whole yet, shared by every worktree."""
+def _record_path(repo: str, branch: str) -> str:
+    """The record of `branch`, shared by every worktree of the clone."""
     common = _out(repo, "rev-parse", "--git-common-dir").strip()
     return os.path.join(repo, common, "quenching-promotion", branch.replace("/", "%2F"))
 
 
-def _unmark(repo: str, branch: str) -> None:
-    if os.path.exists(_marker(repo, branch)):
-        os.remove(_marker(repo, branch))
+def _record(repo: str, branch: str) -> dict | None:
+    """`{cut, empty, unfinished}`, None when this clone holds no readable record of the branch."""
+    try:
+        with open(_record_path(repo, branch), encoding="utf-8") as fh:
+            return {"cut": None, "empty": [], "unfinished": None, **json.load(fh)}
+    except (OSError, ValueError, TypeError):
+        return None
 
 
-def _mark(repo: str, branch: str, source: str) -> None:
-    path = _marker(repo, branch)
+def _note(repo: str, branch: str, **changes) -> None:
+    path = _record_path(repo, branch)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(f"{_out(repo, 'rev-parse', 'HEAD').strip()} {source}\n")
+    with open(f"{path}.tmp", "w", encoding="utf-8") as fh:
+        json.dump({**(_record(repo, branch) or {}), **changes}, fh)
+    os.replace(f"{path}.tmp", path)
 
 
 def _unfinished(repo: str, base: str, branch: str, globs: list[str]) -> str | None:
     """The source of the copy on `branch` whose commit is not whole, None when there is none.
     Raises when that copy may not be rewritten."""
-    try:
-        with open(_marker(repo, branch), encoding="utf-8") as fh:
-            sha, source = fh.read().split()
-    except (OSError, ValueError):
+    record = _record(repo, branch)
+    if not record or not record["unfinished"]:
         return None
+    sha, source = record["unfinished"]
     tip = _out(repo, "rev-parse", f"refs/heads/{branch}").strip()
-    if source not in _applied_sources(repo, base, tip):
-        _unmark(repo, branch)   # the copy left the branch
+    if source not in _applied_sources(repo, record["cut"] or base, tip):
+        _note(repo, branch, unfinished=None)   # the copy left the branch
         return None
     if tip == sha and source in TRAILER_RE.findall(_out(repo, "log", "-1", "--format=%B", tip)):
         remote = _run(repo, "for-each-ref", "--contains", sha, "--format=%(refname)", "refs/remotes")
@@ -154,13 +162,13 @@ def _unfinished(repo: str, base: str, branch: str, globs: list[str]) -> str | No
             return source
     later = _paths(repo, "log", "--no-renames", "--name-only", "-z", "--format=", f"{sha}..{tip}")
     if any(is_generated(p, globs) for p in later):
-        _unmark(repo, branch)   # the person committed the generator's output on top
+        _note(repo, branch, unfinished=None)   # the person committed the generator's output on top
         return None
     raise _stop("git-promotion-regenerate-unfinished",
                 "a copy was never completed and its commit can no longer be rewritten (pushed, or "
                 "not HEAD)", source=source, commit=sha,
                 remedy="run the generator, commit the result on top, then rerun with --resume; if "
-                       f"it changes nothing, delete {_marker(repo, branch)}")
+                       f"it changes nothing, set `unfinished` to null in {_record_path(repo, branch)}")
 
 
 def _regenerate(repo: str, command: str | None, globs: list[str]) -> None:
@@ -213,16 +221,19 @@ def _finish(repo: str, source: str, spec: str, globs: list[str], command: str | 
             picking: bool, resuming: bool = False) -> bool | None:
     """Regenerate when the copy touches a generated file, then conclude the commit: the pick's
     own when one is in progress, else an amend of the clean copy. True when the command ran; None
-    when the copy ended empty and was dropped (skipped, or the clean copy just made taken back;
-    `resuming` never drops a commit)."""
+    when the copy ended empty, was recorded and dropped (skipped, or the clean copy just made taken
+    back; `resuming` never drops a commit)."""
     touches = any(is_generated(p, globs) for p in _touched(repo, source)) if globs else False
     branch = _out(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    record = _record(repo, branch) or {"empty": []}
+    empty = [*record["empty"], source]
     if touches:
         if not picking:
-            _mark(repo, branch, source)
+            _note(repo, branch, unfinished=[_out(repo, "rev-parse", "HEAD").strip(), source])
         _regenerate(repo, command, globs)
     if picking:
         if _run(repo, "diff", "--cached", "--quiet").returncode == 0:
+            _note(repo, branch, empty=empty)
             _run(repo, "cherry-pick", "--skip")
             return None
         _commit(repo, ["--cleanup=verbatim", "-F", "-"], source, spec,
@@ -233,12 +244,12 @@ def _finish(repo: str, source: str, spec: str, globs: list[str], command: str | 
             # regenerated back to the branch's own content: the copy carries nothing
             if not resuming:
                 _run(repo, "reset", "-q", "--soft", "HEAD~1")
-                _unmark(repo, branch)
+                _note(repo, branch, empty=empty, unfinished=None)
                 return None
             amend.append("--allow-empty")
         _commit(repo, amend, source, spec)
-    if not picking:
-        _unmark(repo, branch)
+    if touches and not picking:
+        _note(repo, branch, unfinished=None)
     return touches and command is not None
 
 
@@ -284,11 +295,10 @@ def _settle(repo: str, source: str, spec: str, globs: list[str], command: str | 
             "regenerated": regenerated}
 
 
-def _complete(repo: str, source: str, owner: dict, globs: list[str],
+def _complete(repo: str, source: str, spec: str, globs: list[str],
               command: str | None) -> dict | None:
     """HEAD is the unfinished copy of `source` (a regeneration that failed, a hook that refused the
     amend): regenerate it again and amend only when something differs."""
-    spec = owner.get(source, "?")
     unstaged = [path for xy, path in _status(repo, "no") if xy[1] != " "]
     if unstaged:
         _run(repo, "add", "-A", "--", *unstaged)
@@ -298,6 +308,28 @@ def _complete(repo: str, source: str, owner: dict, globs: list[str],
     if after == before:
         return None
     return {"spec": spec, "source": source, "sha": after, "regenerated": bool(regenerated)}
+
+
+def _left(repo: str, name: str, base: str, todo: dict[str, str], listed: set[str],
+          picking: str | None) -> tuple[list[str], dict[str, str]]:
+    """`(sources still to copy, {source handled: why})` of an existing branch, `todo` in the
+    integration's order. Raises when the branch is not a run this clone recorded over that order."""
+    record = _record(repo, name)
+    cut = (record or {}).get("cut") or base
+    handled = dict.fromkeys(_applied_sources(repo, cut, f"refs/heads/{name}"), "already-applied")
+    handled.update(dict.fromkeys((record or {}).get("empty", []), "empty"))
+    current = {picking} if picking else set()
+    left = [s for s in todo if s not in handled and s not in current]
+    strange = [s for s in (*handled, *current) if s in listed | current and s not in todo]
+    late = [s for s in list(todo)[list(todo).index(left[0]):] if s not in left] if left else []
+    if strange or late or (left and record is None):
+        why = ("it carries commits the chosen specs do not" if strange else
+               "the integration branch has what is left before what was copied" if late else
+               "this clone has no record of what was already handled")
+        raise _stop("git-promotion-state-unknown", f"`{name}` cannot be continued: {why}",
+                    branch=name, sources=strange or late or left,
+                    remedy="build the promotion again under another --name, without --resume")
+    return left, handled
 
 
 def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
@@ -342,38 +374,37 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
         raise _stop("git-promotion-unknown-spec",
                     "every --specs id must be listed by `cq git inventory`",
                     unknown=unknown, listed=list(listed), **({"remedy": "; ".join(held)} if held else {}))
-    if not exists:
-        _unmark(repo, name)
-        proc = _run(repo, "switch", "--no-track", "-c", name, base)
+    rows = [row for row in inventory["specs"] if row["spec"] in wanted]
+    order = sorted((c["at"], c["sha"], row["spec"]) for row in reversed(rows) for c in row["commits"])
+    todo = {sha: spec for _, sha, spec in order}
+    left, handled = list(todo), {}
+    if exists:
+        left, handled = _left(repo, name, base, todo,
+                              {c["sha"] for row in inventory["specs"] for c in row["commits"]}, picking)
+    else:
+        _note(repo, name, cut=_out(repo, "rev-parse", base).strip(), empty=[], unfinished=None)
+    if current != name:
+        proc = _run(repo, "switch", *([] if exists else ["--no-track", "-c"]), name,
+                    *([] if exists else [base]))
         if proc.returncode != 0:
-            raise _stop("git-promotion-cut-failed", f"could not cut `{name}` from `{base}`",
+            raise _stop("git-promotion-cut-failed", f"could not switch to `{name}` from `{base}`",
                         output=proc.stdout + proc.stderr)
-    elif current != name:
-        proc = _run(repo, "switch", name)
-        if proc.returncode != 0:
-            raise _stop("git-promotion-cut-failed", f"could not switch to `{name}`",
-                        output=proc.stdout + proc.stderr)
-    order = [row["spec"] for row in inventory["specs"] if row["spec"] in wanted]
-    owner = {c["sha"]: row["spec"] for row in inventory["specs"] for c in row["commits"]}
-    applied, skipped = [], []
+    applied = []
     if picking:
         if _unmerged(repo):
             raise _stop("git-promotion-conflict", "the pick in progress still has unmerged files",
                         source=picking, files=_unmerged(repo),
                         remedy="resolve and stage them, then rerun with --resume")
-        applied.append(_settle(repo, picking, owner.get(picking, "?"), globs, command))
+        applied.append(_settle(repo, picking, todo[picking], globs, command))
     elif unfinished:
-        completed = _complete(repo, unfinished, owner, globs, command)
+        completed = _complete(repo, unfinished, todo.get(unfinished, "?"), globs, command)
         if completed:
             applied.append(completed)
-    done = _applied_sources(repo, base)
-    for spec in order:
-        for commit in listed[spec]["commits"]:
-            if commit["sha"] in done or any(a["source"] == commit["sha"] for a in applied):
-                skipped.append({"spec": spec, "source": commit["sha"], "reason": "already-applied"})
-                continue
-            applied.append(_pick(repo, commit["sha"], spec, globs, command))
-    return {"branch": name, "base": base, "specs": order, "resumed": bool(resume and exists),
+    applied += [_pick(repo, sha, todo[sha], globs, command) for sha in left]
+    skipped = [{"spec": spec, "source": sha, "reason": handled[sha]} for sha, spec in todo.items()
+               if sha in handled and all(a["source"] != sha for a in applied)]
+    return {"branch": name, "base": base, "specs": [row["spec"] for row in rows],
+            "resumed": bool(resume and exists),
             "applied": [a for a in applied if a.get("sha")],
             "skipped": skipped + [{"spec": a["spec"], "source": a["source"], "reason": "empty"}
                                   for a in applied if not a.get("sha")]}
