@@ -129,6 +129,8 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "milestones"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
+    # What kind of work a spec is (spec 2757): a key of `workItemTypes`.
+    **_rows("specs", "write", "type"),
     **_rows("specs", "read", "rank"),
     # Flow metrics and the probabilistic forecast over the store's history (spec 754).
     **_rows("specs", "read", "flow", "forecast"),

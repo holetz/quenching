@@ -21,6 +21,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import create as create_mod
 from quenching.specs.commands import doctor as doctor_mod
+from quenching.specs.commands import fields as fields_mod
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import default_type_key, load_config, resolve_type_key
 from quenching.specs.service import class_of, rank_key, spec_service
@@ -124,6 +125,36 @@ class TheEffectiveClass(Repo):
         for kind in ("melhoria", "hotfix", None):
             self.assertEqual(("standard", "default"), class_of(
                 {"workItemType": kind}, load_config(self.root)), kind)
+
+class TheVerb(Repo):
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(fields_mod, "open_backend", lambda _root: (self.store, None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.spec = self.new("melhoria")[1]["id"]
+
+    def type_of(self, value=None, clear=False) -> tuple[int, dict]:
+        return run_verb(fields_mod.cmd_type, self.root, spec=self.spec, value=value,
+                        clear=clear)
+
+    def test_it_reads_sets_and_clears(self):
+        self.assertEqual("melhoria", self.type_of()[1]["workItemType"])
+        code, payload = self.type_of("urgencia")
+        self.assertEqual((0, "urgencia", "melhoria"),
+                         (code, payload["workItemType"], payload["previous"]))
+        self.assertEqual("urgencia", self.type_of()[1]["workItemType"])
+        self.assertIsNone(self.type_of(clear=True)[1]["workItemType"])
+        self.assertIsNone(self.type_of()[1]["workItemType"])
+
+    def test_a_value_out_of_the_catalogue_is_refused_and_nothing_changes(self):
+        for value, refused in (("hotfix", "sp-type-unknown"), ("epic", "sp-type-reserved")):
+            code, payload = self.type_of(value)
+            self.assertEqual((2, refused), (code, payload["code"]))
+        self.assertEqual("melhoria", self.type_of()[1]["workItemType"])
+
+    def test_a_value_beside_clear_is_refused(self):
+        self.assertEqual("sp-scope-conflict", self.type_of("urgencia", clear=True)[1]["code"])
 
 
 if __name__ == "__main__":

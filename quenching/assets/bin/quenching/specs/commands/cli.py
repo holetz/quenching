@@ -285,6 +285,12 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("--clear", action="store_true", help=f"remove `{key}:` from the spec")
         sp.set_defaults(field=verb)
 
+    sp = add_json(sub.add_parser("type", help="read or set ONE spec's `workItemType` — a key of "
+                                              "`workItemTypes`"))
+    sp.add_argument("spec")
+    sp.add_argument("value", nargs="?", help="omit to read; a declared type to set")
+    sp.add_argument("--clear", action="store_true", help="remove the type")
+
 
 def _add_record_promote_task(sub) -> None:
     sp = add_json(sub.add_parser("record", help="read or merge ONE frontmatter record"))
@@ -672,7 +678,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
     for verb in roles.OVERRIDE_VERBS:
         sub.choices[verb].add_argument(
             "--as-role", dest="as_role", metavar="ROLE",
-            help=f"override the role policy as this role ({', '.join(ROLES)}); needs --reason")
+            help=f"override as role ({', '.join(ROLES)}); needs --reason")
         sub.choices[verb].add_argument(
             "--reason", help="with --as-role: why, one line")
     for verb in ("status", "show", "section"):
@@ -730,6 +736,7 @@ DISPATCH: dict = _LazyDispatch({
     "milestone": "quenching.specs.commands.plan:cmd_plan_field",
     "service": "quenching.specs.commands.service:cmd_service_field",
     "due": "quenching.specs.commands.service:cmd_service_field",
+    "type": "quenching.specs.commands.fields:cmd_type",
     "start": "quenching.specs.commands.fields:cmd_field",
     "target": "quenching.specs.commands.fields:cmd_field",
     "end": "quenching.specs.commands.fields:cmd_field",
