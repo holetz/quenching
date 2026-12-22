@@ -283,6 +283,25 @@ class Reverts(History):
                 self.flow.push()
                 self.assertEqual(ids(self.inventory()), [])
 
+    def test_a_promotion_of_several_specs_may_carry_the_name_of_one(self):
+        """`gitConventions.branchName` composes `plan/<id>-…` for it; the patch of 20 changed on the
+        way. The same branch with only part of the commit of 20 promotes nothing of 20."""
+        for paths, left in ((("b.txt", "c.txt"), []), (("b.txt",), ["20"])):
+            with self.subTest(paths=paths):
+                self.setUp()
+                self.flow.hotfix({"h.txt": "h\n"})
+                (ten,), _ = self.land("plan/10-w", self.put({"a.txt": "a\n"}))
+                (twenty,), _ = self.land("plan/20-x", self.put({"b.txt": "b\n", "c.txt": "c\n"}))
+                git(self.repo, "checkout", "-q", "-b", "plan/10-promo", "main")
+                git(self.repo, "cherry-pick", "-x", ten)
+                self.write_as(f"plan/20-x: 1.1 work\n\n(cherry picked from commit {twenty})",
+                              dict.fromkeys(paths, "resolved\n"))
+                git(self.repo, "checkout", "-q", "main")
+                git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+                    "Merge pull request #9 from owner/plan/10-promo", "plan/10-promo")
+                self.flow.push()
+                self.assertEqual(ids(self.inventory()), left)
+
     def test_a_copy_of_several_commits_counts_them_all_but_the_doubtful(self):
         shas, _ = self.land("plan/20-x", self.put({"a.txt": "a\n"}), self.put({"b.txt": "b\n"}))
         said = [f"(cherry picked from commit {sha})" for sha in shas]

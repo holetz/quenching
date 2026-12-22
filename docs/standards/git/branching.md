@@ -88,8 +88,9 @@ the trailer comes first because a resolved conflict or a regeneration changes th
 inherited from the message of the commit copied proves nothing about the sha it names. Neither does one
 on the own commit of another spec, which took part of the commit it names with `cherry-pick -x`, nor
 on a copy of that commit with the same subject: the merge that brought it says whose it is (its branch,
-else every id in its `Related work items`), else its subject. The spec named stays on the list with
-what is missing, so the branch of a promotion, by the verb or by hand, carries the id of no other spec.
+else every id in its `Related work items`), else its subject. A promotion of several specs may carry
+the id of one: beside a copy of that spec, a copy with the source's subject and all its paths counts.
+In doubt the spec stays on the list, so a branch that promotes by hand carries the id of no other spec.
 An equivalent patch still counts. A
 back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
 remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is

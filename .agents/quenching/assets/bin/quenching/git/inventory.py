@@ -205,14 +205,14 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[dict[str, list]
 
 
 def _bringers(repo: str, tips: tuple[str, str], shas: set[str],
-              subjects: bool = True) -> dict[str, set[frozenset[str]]]:
-    """Of each of `shas`, the specs each merge that brought it to either tip names: on each line of
+              subjects: bool = True) -> dict[str, dict[str, frozenset[str]]]:
+    """Of each of `shas`, the merges that brought it to either tip, each with the specs it names: on each line of
     history the first one that names a spec, read as `identify` reads the integration's own merges; by
     its commits' subjects only when they agree. Without `subjects` the merge speaks alone, and one with
     several work items names them all, as the PR of a promotion does."""
     bit = {sha: 1 << at for at, sha in enumerate(sorted(shas))}
     holds: dict[str, tuple[int, int]] = {}   # which of `shas` a commit reaches, and which no merge named yet
-    found: dict[str, set[frozenset[str]]] = {sha: set() for sha in shas}
+    found: dict[str, dict[str, frozenset[str]]] = {sha: {} for sha in shas}
     for line in _read(repo, "rev-list", "--topo-order", "--reverse", "--parents", *tips, "--").splitlines():
         sha, *parents = line.split()
         reached = unnamed = bit.get(sha, 0)
@@ -231,7 +231,7 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str],
                 unnamed &= ~brought
                 for hit in shas:
                     if bit[hit] & brought:
-                        found[hit].add(specs)
+                        found[hit][sha] = specs
         holds[sha] = reached, unnamed
     return found
 
@@ -240,7 +240,8 @@ def _borrowed(repo: str, tips: tuple[str, str], standing: dict[str, list],
               owner: dict[str, str | None]) -> set[str]:
     """The shas of `standing` that only another spec's work names: it took part of the commit with
     `cherry-pick -x`, and that commit of its own, or a copy with the same subject, is what the primary
-    has. Whose a commit is, the merges that brought it say, else its subject."""
+    has. Whose a commit is, the merges that brought it say, else its subject; a promotion of several
+    specs may carry the name of one of them (`promotion`)."""
     said = [(name, *copy) for name in standing if name in owner for copy in standing[name]]
     if not said:
         return set()
@@ -250,10 +251,20 @@ def _borrowed(repo: str, tips: tuple[str, str], standing: dict[str, list],
              for name in names & copied_from(repo, body)]
     brought = _bringers(repo, tips, {sha for _, sha, _ in said + ahead}, subjects=False)
 
+    def promotion(name: str, sha: str, merge: str) -> bool:
+        """`merge` also brings a copy of the spec it names, and `sha` copies the whole of `name`."""
+        if not any(owner[other] in brought[copy][merge] for other, copy, _ in said if merge in brought[copy]):
+            return False
+        source, copied = (_commits(repo, "--no-walk", which)[0] for which in (name, sha))
+        return bool(source and copied and source[0]["subject"] == copied[0]["subject"]
+                    and set(source[0]["paths"]) <= set(copied[0]["paths"]))
+
     def foreign(name: str, sha: str, subject: str) -> bool:
         own = _spec_of_subjects([{"subject": subject}])
-        return any(owner[name] not in specs
-                   for specs in brought[sha] or ({frozenset((own,))} if own else ()))
+        if not brought[sha]:
+            return own not in (None, owner[name])
+        return any(owner[name] not in specs and not promotion(name, sha, merge)
+                   for merge, specs in brought[sha].items())
 
     lent = {(name, subject) for name, sha, subject in ahead if foreign(name, sha, subject)}
     return names - {name for name, sha, subject in said
@@ -313,7 +324,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     for revert in reverts:
         revert["undone"] = in_range & revert["specs"].union(
             (owner.get(sha) for sha in revert["hits"]),
-            *(specs for sha in revert["hits"] for specs in named[sha]))
+            *(specs for sha in revert["hits"] for specs in named[sha].values()))
         revert["specs"] = revert["undone"] | in_range & {owner.get(revert["sha"])}
         for spec in revert["specs"]:
             why.setdefault(spec, []).append(revert)
