@@ -1,0 +1,226 @@
+"""`cq specs test-cost <spec>` — the test-cost gate before a release (spec 2697).
+
+Three modes, one per call, none of which writes:
+
+- `--estimate [--tests <file>]` runs the declared estimator over a test list (the file given, else
+  the spec's test index) and answers per test minutes, cost and impact, the total and the verdict:
+  `pass` (total ≤ threshold, exit 0), `stop` (total > threshold, exit 1) or `unknown` (the command
+  failed, timed out, answered invalid JSON or left a test out; exit 1). `unknown` never passes.
+- `--actual --run <ref>` runs the declared reader of the actual cost of one execution the same way.
+- `--check --specs <ids>` reads this spec's `test-cost.json` artifact and the test indexes of the
+  given specs, and lists each original test no kept test covers and no cut removed (exit 1).
+
+The contract (`docs/standards/workflows/release-flow.md`): the command is `shlex.split`, run with
+no shell, with the repository root as cwd and `timeoutSeconds` as its limit; stdin carries
+`{"version": 1, "spec", "tests", "run"?}` and stdout must answer
+`{"version": 1, "tests": [{"test", "minutes", "cost", "impact"?}]}`. `/quenching-git release`
+stamps the `testCost` record and the artifact after the human's answer; this verb never does.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import subprocess
+
+from quenching.specs.commands.output import Emitter
+from quenching.specs.selective import load_release_test_config
+
+CONTRACT_VERSION = 1
+ARTIFACT = "test-cost.json"
+STDERR_LIMIT = 4000
+
+
+def _err(code: str, message: str, **extra) -> dict:
+    return {"code": code, "exit": 2, "message": message, **extra}
+
+
+def read_list(path: str) -> list[str]:
+    """One repository-relative test path per line; blank lines and `#` comments are skipped."""
+    with open(path, encoding="utf-8") as fh:
+        lines = (line.strip() for line in fh)
+        return [line for line in lines if line and not line.startswith("#")]
+
+
+def index_path(root: str, pattern: str, spec_id: str) -> str:
+    return os.path.join(root, pattern.replace("{id}", str(spec_id)))
+
+
+def _index(root: str, pattern: str | None, spec_id: str) -> tuple[list[str] | None, dict]:
+    if pattern is None:
+        return None, _err("sp-test-index-missing",
+                          "`specs.release.testIndex` is not declared: pass --tests <file> or "
+                          "declare the index path")
+    path = index_path(root, pattern, spec_id)
+    if not os.path.isfile(path):
+        return None, _err("sp-test-index-missing",
+                          f"spec {spec_id} has no test index at "
+                          f"{os.path.relpath(path, root)}", spec=str(spec_id))
+    return read_list(path), {}
+
+
+def run_contract(command: str, request: dict, root: str, timeout: int) -> tuple[list | None, str]:
+    """The command's per-test rows in the input's order, or `(None, why)` for an unknown answer."""
+    try:
+        done = subprocess.run(shlex.split(command), input=json.dumps(request), text=True,
+                              capture_output=True, cwd=root, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        return None, f"timed out after {timeout}s"
+    except (OSError, ValueError) as exc:
+        return None, f"could not run: {exc}"
+    stderr = (done.stderr or "").strip()[-STDERR_LIMIT:]
+    suffix = f": {stderr}" if stderr else ""
+    if done.returncode != 0:
+        return None, f"exited {done.returncode}{suffix}"
+    try:
+        answer = json.loads(done.stdout)
+    except json.JSONDecodeError:
+        return None, f"stdout is not JSON{suffix}"
+    if not isinstance(answer, dict) or answer.get("version") != CONTRACT_VERSION \
+            or not isinstance(answer.get("tests"), list):
+        return None, f"stdout is not a version {CONTRACT_VERSION} answer{suffix}"
+    by_test: dict[str, dict] = {}
+    for row in answer["tests"]:
+        if not isinstance(row, dict) or not isinstance(row.get("test"), str):
+            return None, "a row carries no `test` path"
+        if not all(isinstance(row.get(k), (int, float)) and not isinstance(row.get(k), bool)
+                   for k in ("minutes", "cost")):
+            return None, f"`{row['test']}` lacks a numeric `minutes` or `cost`"
+        by_test.setdefault(row["test"], row)
+    missing = [test for test in request["tests"] if test not in by_test]
+    if missing:
+        return None, f"no answer for {len(missing)} test(s): {', '.join(missing[:5])}"
+    return [{"test": test, "minutes": by_test[test]["minutes"], "cost": by_test[test]["cost"],
+             "impact": by_test[test].get("impact")} for test in request["tests"]], ""
+
+
+def _gate(args, root: str, out: Emitter, test_cost: dict, pattern: str | None) -> int:
+    command = test_cost["estimate"] if args.estimate else test_cost["actual"]
+    if args.tests:
+        path = os.path.abspath(args.tests)
+        if not os.path.isfile(path):
+            return out.emit_err(args.json, _err("sp-test-list-missing",
+                                                f"--tests {args.tests} is not a file"))
+        tests, source = read_list(path), "tests"
+    else:
+        tests, error = _index(root, pattern, args.spec)
+        if error:
+            return out.emit_err(args.json, error)
+        source = "index"
+    request = {"version": CONTRACT_VERSION, "spec": str(args.spec), "tests": tests}
+    if args.actual:
+        request["run"] = args.run
+    rows, why = run_contract(command, request, root, test_cost["timeoutSeconds"])
+    total = sum(row["cost"] for row in rows) if rows is not None else None
+    verdict = ("unknown" if rows is None else
+               "pass" if total <= test_cost["threshold"] else "stop")
+    payload = {"ok": True, "id": str(args.spec), "mode": "estimate" if args.estimate else "actual",
+               "source": source, "currency": test_cost["currency"],
+               "threshold": test_cost["threshold"], "tests": rows or [],
+               "total": total,
+               "totalMinutes": sum(row["minutes"] for row in rows) if rows is not None else None,
+               "verdict": verdict, "reason": why or None,
+               "notInCheckout": [t for t in tests if not os.path.exists(os.path.join(root, t))]}
+    if args.actual:
+        payload["run"] = args.run
+    human = [f"{args.spec} — test cost ({payload['mode']}, {len(tests)} tests): {verdict}"]
+    for row in rows or []:
+        human.append(f"  {row['test']}: {row['minutes']} min, {row['cost']} "
+                     f"{test_cost['currency']}")
+    human.append(f"  total: {total} / threshold {test_cost['threshold']} {test_cost['currency']}"
+                 if rows is not None else f"  unknown: {why}")
+    for path in payload["notInCheckout"]:
+        human.append(f"  not in checkout: {path}")
+    out.emit(args.json, payload, "\n".join(human))
+    return 0 if verdict == "pass" else 1
+
+
+def _specs(values: list[str]) -> list[str]:
+    return [part.strip() for value in values for part in value.split(",") if part.strip()]
+
+
+def _artifact(root: str, spec: str) -> tuple[dict | None, dict]:
+    from quenching.specs.backends import open_backend
+    backend, err = open_backend(root)
+    if err:
+        return None, err
+    if not any(row["name"] == ARTIFACT for row in backend.list_artifacts(spec)):
+        return None, _err("sp-test-cost-artifact-missing",
+                          f"spec {spec} carries no {ARTIFACT} artifact")
+    try:
+        document = json.loads(backend.read_artifact(spec, ARTIFACT))
+    except json.JSONDecodeError:
+        document = None
+    if not isinstance(document, dict) or not isinstance(document.get("tests"), list) \
+            or not all(isinstance(row, dict) and isinstance(row.get("test"), str)
+                       for row in document["tests"]):
+        return None, _err("sp-test-cost-artifact-invalid",
+                          f"{ARTIFACT} of spec {spec} is not a version 1 table of tests")
+    return document, {}
+
+
+def coverage(tests: list[dict], originals: dict[str, list[str]]) -> dict:
+    """Each original test of each spec as covered, cut or uncovered by the artifact's table.
+
+    A row covers its `covers` and itself. An original is covered when a row not cut covers it;
+    cut when only cut rows cover it; uncovered when no row does."""
+    kept: set[str] = set()
+    removed: set[str] = set()
+    for row in tests:
+        reached = {row["test"], *[c for c in row.get("covers") or [] if isinstance(c, str)]}
+        (removed if row.get("cut") is True else kept).update(reached)
+    result = {"covered": [], "cut": [], "uncovered": []}
+    for spec, paths in originals.items():
+        for path in paths:
+            bucket = "covered" if path in kept else "cut" if path in removed else "uncovered"
+            result[bucket].append({"spec": spec, "test": path})
+    return result
+
+
+def _check(args, root: str, out: Emitter, pattern: str | None) -> int:
+    specs = _specs(args.specs or [])
+    if not specs:
+        return out.emit_err(args.json, _err("sp-test-cost-no-specs",
+                                            "--check needs --specs <id>[,<id>…]"))
+    originals: dict[str, list[str]] = {}
+    for spec in specs:
+        tests, error = _index(root, pattern, spec)
+        if error:
+            return out.emit_err(args.json, error)
+        originals[spec] = tests
+    document, error = _artifact(root, str(args.spec))
+    if error:
+        return out.emit_err(args.json, error)
+    result = coverage(document["tests"], originals)
+    payload = {"ok": True, "id": str(args.spec), "mode": "check", "specs": specs,
+               "originals": sum(len(v) for v in originals.values()), **result}
+    human = [f"{args.spec} — coverage of {payload['originals']} original tests: "
+             f"{len(result['covered'])} covered, {len(result['cut'])} cut, "
+             f"{len(result['uncovered'])} uncovered"]
+    human += [f"  uncovered: {row['test']} (spec {row['spec']})" for row in result["uncovered"]]
+    out.emit(args.json, payload, "\n".join(human))
+    return 1 if result["uncovered"] else 0
+
+
+def cmd_test_cost(args, root: str, out: Emitter) -> int:
+    config, error = load_release_test_config(root)
+    if error:
+        return out.emit_err(args.json, error)
+    if args.check:
+        return _check(args, root, out, config["testIndex"])
+    test_cost = config["testCost"]
+    if test_cost is None:
+        return out.emit_err(args.json, _err(
+            "sp-test-cost-undeclared",
+            "`specs.release.testCost` is not declared in .agents/quenching.json: there is no "
+            "test-cost gate"))
+    if args.actual:
+        if test_cost["actual"] is None:
+            return out.emit_err(args.json, _err(
+                "sp-test-cost-actual-undeclared",
+                "`specs.release.testCost.actual` is not declared: the actual cost comes from "
+                "the runner's output"))
+        if not args.run:
+            return out.emit_err(args.json, _err("sp-test-cost-no-run",
+                                                "--actual needs --run <ref>"))
+    return _gate(args, root, out, test_cost, config["testIndex"])

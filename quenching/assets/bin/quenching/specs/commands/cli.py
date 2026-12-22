@@ -390,6 +390,26 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--task", help="project ONE task's executor context and judge the small-tier "
                                    "conditions (ADR 0014) instead of the section reading")
 
+    sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
+                                                   "declared estimator or actual-cost reader, or "
+                                                   "check coverage; writes nothing"))
+    add_spec(sp, True)
+    mode = sp.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--estimate", action="store_true",
+                      help="estimate the list and answer pass, stop or unknown against the "
+                           "threshold")
+    mode.add_argument("--actual", action="store_true",
+                      help="read the actual cost of the run named by --run")
+    mode.add_argument("--check", action="store_true",
+                      help="list the original tests of --specs the test-cost.json artifact "
+                           "neither covers nor cuts")
+    sp.add_argument("--tests", metavar="FILE",
+                    help="the test list, one path per line (default: the spec's test index)")
+    sp.add_argument("--run", metavar="REF", help="with --actual: the execution to read")
+    sp.add_argument("--specs", action="append", metavar="IDS",
+                    help="with --check: the specs whose indexes are the originals (comma-"
+                         "separated or repeated)")
+
     sp = add_json(sub.add_parser("scrub", help="list the specs the leak gate flags; --apply "
                                                "normalizes their paths only"))
     sp.add_argument("--apply", action="store_true",
@@ -682,6 +702,7 @@ DISPATCH: dict = _LazyDispatch({
     "depends": "quenching.specs.commands.deps:cmd_depends",
     "schedule": "quenching.specs.commands.deps:cmd_schedule",
     "estimate": "quenching.specs.commands.estimate:cmd_estimate",
+    "test-cost": "quenching.specs.commands.test_cost:cmd_test_cost",
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
     "new": "quenching.specs.commands.create:cmd_new",
     "list": "quenching.specs.commands.read:cmd_list",
