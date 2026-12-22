@@ -382,6 +382,13 @@ def _merge(args) -> int:
         payload.update(held)
         emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
         return FINDINGS
+    judged = pr_base or base   # the base `ci_refusal` judged; an unreadable one is not a move
+    if judged and now_base and now_base != judged:
+        if _is_merged(args.url):
+            return already_merged()
+        payload.update(reason="merge-state", message=f"base {judged} -> {now_base}")
+        emit(args.json, payload, f"not merged: {payload['message']}")
+        return FINDINGS
     code, out, err = _gh("pr", "merge", args.url, "--merge", f"--match-head-commit={head}")
     if code != 0:
         if _is_merged(args.url):
