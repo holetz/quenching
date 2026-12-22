@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -62,6 +63,22 @@ class BranchNaming(unittest.TestCase):
     def test_an_unknown_value_is_reported_and_keeps_the_default(self):
         found = self.ask({"branchNaming": "ticket"})
         self.assertEqual((["shared.git.branchNaming"], {}), (found["configBad"], found["config"]))
+
+    def test_this_repository_adopts_it_and_open_plan_branches_still_pass(self):
+        repo = pathlib.Path(__file__).resolve().parents[2]
+        found = json.loads(conventions(str(repo), "--json"))
+        self.assertEqual(("semantic", []), (found["branchNaming"], found["namingRefusedBy"]))
+        declared = json.loads((repo / ".agents" / "quenching.json").read_text(encoding="utf-8"))["shared"]["git"]
+        accepts = [re.compile(p) for p in declared["subjectPatterns"]]
+        for subject, want in (("plan/12-x: 1.1 Faz x", True), ("plan/12-x: conclude docs: x", True),
+                              ("plan/12-x: merge (squash)", True), ("feat(git): 1.1 Faz x", True),
+                              ("feat(git): adiciona x", False), ("fix: thing", False)):
+            with self.subTest(subject=subject):
+                self.assertEqual(want, any(p.search(subject) for p in accepts))
+        for branch, want in (("plan/12-x", True), ("hotfix/12-x", True), ("develop", True),
+                             ("feat/sem-id", False), ("estudo/12-x", False)):
+            with self.subTest(branch=branch):
+                self.assertEqual(want, re.search(declared["branchPattern"], branch) is not None)
 
 
 if __name__ == "__main__":
