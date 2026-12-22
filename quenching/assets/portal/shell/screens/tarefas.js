@@ -6,7 +6,7 @@
 import { html, useState, useResource, ResourceView } from "/static/js/kit.js";
 import {
   read, write, viewHref, StageChip, STAGE_WORD, Notice, toNotice, Dialog, Confirm, Command, SpecView, EpicsView,
-  EpicView, DecideView,
+  EpicView, DecideView, LEVEL_WORD,
 } from "/static/screens/tarefas/detail.js";
 
 const TABS = [["board", "Board"], ["epics", "Épicos"], ["decide", "Decidir"]];
@@ -26,7 +26,10 @@ function Card({ card, index, count, writable, onMove, drag }) {
     <a class="card-title" href=${viewHref("spec:" + card.id)}><span class="muted">#${card.id}</span> ${card.title}</a>
     <div class="card-meta">
       ${card.complexity ? html`<span class="chip" title="complexidade">${card.complexity}</span>` : null}
-      ${card.epic ? html`<span class="chip" title="épico">épico #${card.epic}</span>` : null}
+      ${card.level ? html`<span class="chip" title="nível" data-test="level">${LEVEL_WORD[card.level] || card.level}</span>` : null}
+      ${card.features.map((id) => html`<span class="chip" title="feature">feature #${id}</span>`)}
+      ${card.epics.map((id) => html`<span class="chip" title="épico">épico #${id}</span>`)}
+      ${card.loose ? html`<span class="chip" data-test="loose">${card.loose}</span>` : null}
       ${card.assignee ? html`<span class="chip" title="responsável">@${card.assignee}</span>` : null}
       ${card.blocked ? html`<span class="chip marker-blocked" data-test="blocked">■ bloqueada${card.waiting_on.length ? ` por ${card.waiting_on.join(", ")}` : ""}</span>` : null}
       ${card.malformed.length ? html`<span class="chip marker-blocked" data-test="malformed"

@@ -125,7 +125,7 @@ class Portfolio(Panel):
 
     def _open_epics(self, ctx: PortalContext) -> list[dict]:
         return [r for r in self._verb(ctx, "list", "--full")["specs"]
-                if r.get("workItemType") == "epic" and r.get("phase", "plans") == "plans"]
+                if r.get("level") == "epic" and r.get("phase", "plans") == "plans"]
 
     def _epic(self, ctx: PortalContext, epic_id: str) -> dict[str, Any]:
         status = self._verb(ctx, "status", epic_id)

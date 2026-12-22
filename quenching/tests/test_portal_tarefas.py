@@ -45,7 +45,7 @@ BLOCKED = CAPTURED + "\n## Tasks\n\n- [x] 1. first\n- [!] 2. second — blocked:
 EPIC = """---
 title: Programa
 date: 2026-01-01
-workItemType: epic
+level: epic
 ---
 
 ## Tasks
@@ -92,6 +92,28 @@ class StoreCase(unittest.TestCase):
 
     def cards(self, data):
         return {c["id"]: c for col in data["columns"] for c in col["cards"]}
+
+
+class Levels(StoreCase):
+    def test_a_story_says_what_it_is_missing_and_a_feature_is_a_card(self):
+        def add(text):
+            self.backend.create_spec("plans", text)
+            return str(self.backend.list_specs("plans")[-1]["id"])
+
+        alone = add(CAPTURED.format(title="Sozinha"))
+        only_epic = add(CAPTURED.format(title="Direta"))
+        kept = add(CAPTURED.format(title="Contida"))
+        listed = "\n## Tasks\n\n- [ ] S1 Um — spec: #{}\n"
+        feature = add(CAPTURED.format(title="Frente") + listed.format(kept))
+        epic = add(EPIC.split("## Tasks")[0].format() + listed.format(only_epic)
+                   + f"- [ ] S2 Dois — spec: #{feature}\n")
+        cards = self.cards(self.board())
+        self.assertEqual((cards[alone]["level"], cards[alone]["loose"]), ("story", "Avulsa"))
+        self.assertEqual((cards[only_epic]["epics"], cards[only_epic]["loose"]), ([epic], "Sem feature"))
+        self.assertEqual((cards[kept]["features"], cards[kept]["loose"]), ([feature], None))
+        self.assertEqual((cards[feature]["level"], cards[feature]["epics"]), ("feature", [epic]))
+        self.assertNotIn(epic, cards)
+        self.assertEqual(set(self.cards(self.board(epic=epic))), {only_epic, feature, kept})
 
 
 class Contract(StoreCase):
