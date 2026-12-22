@@ -11,7 +11,7 @@ Denies:
   `--source-branch`), else the checked-out branch, passes when every merge base it has with
   `origin/<integration>` is in `origin/<release>` (git calls of 5 s, asked only for such a PR; a
   head that does not resolve, or git that does not answer, denies).
-  There the integration branch is never the declared head, nothing but a plain `git push` may run
+  There the integration branch is never the head, nor is a detached checkout with none declared, nothing but a plain `git push` may run
   before the PR in the same command (`plain_push`) and bash may expand nothing in it (`expands`):
   the head is judged before the command runs, from its text.
 
@@ -1108,9 +1108,9 @@ def judge_selective_pr(bases, heads, directory, found: dict, settled: bool) -> N
     declared head the checked-out branch is the head, and a detached checkout, which names none, is
     denied.
 
-    The integration branch is never the head, declared or checked out, even when the local refs say the release
-    already has it (they may be stale), and the PR passes only when it is `settled` and nothing in
-    the command `expands`: what was judged here is then what runs."""
+    The integration branch is never the head, declared or checked out, even when the local refs say
+    the release already has it (they may be stale), and the PR passes only when it is `settled` and
+    nothing in the command `expands`: what was judged here is then what runs."""
     settings = git_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
@@ -1145,8 +1145,8 @@ OWN_COMMAND = ("is judged before the command runs, and this one may change the b
 
 
 def judge_braces(words: list[str], directory, found: dict) -> None:
-    """Under `promotion: selective`, a `pr create` or `pr new` with a brace expansion among its words: the
-    options, the base included, are not the ones the text shows."""
+    """Under `promotion: selective`, a `pr create` or `pr new` with a brace expansion among its
+    words: the options, the base included, are not the ones the text shows."""
     if not words or not any("{" in word for word in words) or not selective(directory):
         return
     text = " ".join(words)

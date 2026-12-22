@@ -479,7 +479,7 @@ quote anywhere. Inside double quotes only the `$` and the backtick count. A long
 the value of another option (`--title -R --head develop`) hides neither the head nor the base.
 **What this rule does not see**: under `merge`, the declared head of a PR opened from the integration branch or from a detached checkout; refs that are all stale, since it never fetches; a `cd` in an
 earlier command to a directory the event does not carry; the repository named by `-R`/`--repo` or `--repository`, whose head is
-judged by the local refs; a base that is a variable or is not declared; a `git push` whose configuration (`remote.<x>.push`) or `pre-push` hook does more than send the branch;
+judged by the local refs; a base that is a variable, is not declared or, in `gh pr edit`, hides in a brace expansion; a `git push` whose configuration (`remote.<x>.push`) or `pre-push` hook does more than send the branch;
 what runs after or beside the PR in the same command; an alias, a script or `gh api` that opens the PR; a PR opened
 clean whose branch receives integration commits later; and, in the OpenCode guard, a base hidden by a brace expansion or by a `-R` that is an option's value. The server's branch policy is the block for those. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside
