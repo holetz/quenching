@@ -14,6 +14,7 @@ class Inicio(Panel):
     title = "Início"
     section = "overview"
     order = 0
+    icon = "home"
     screen = True
     source = "o resumo e a caixa de entrada de cada painel montado"
     cli = "cq specs rank --json"

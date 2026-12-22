@@ -48,6 +48,19 @@ class Contract(unittest.TestCase):
                          (["a", "b"], ["note"], "/screens/tiny.js"))
         self.assertEqual(pm.check(Tiny()), None)
 
+    def test_a_panel_without_links_is_one_entry_of_the_navigation(self):
+        self.assertEqual(Tiny().describe()["links"], [{"view": "", "title": "Tiny", "icon": "panel"}])
+
+        class Two(Tiny):
+            links = (pm.Link("", "Um", "board"), pm.Link("b", "Dois", "gantt"))
+        self.assertEqual([link["view"] for link in Two().describe()["links"]], ["", "b"])
+
+    def test_the_metrics_and_the_events_are_plain_json(self):
+        metric = pm.Metric("Specs", "4", "decisões suas", source="cq specs rank", bar=(("ok", 2),), waits=True)
+        self.assertEqual(pm.Summary("ok", metrics=(metric,)).payload()["metrics"][0]["value"], "4")
+        self.assertEqual(pm.Event("2026-01-01T00:00:00Z", "Spec aprovada").payload()["state"], "unknown")
+        self.assertEqual(Tiny().today(pm.PortalContext("/tmp", "p")), [])
+
     def test_check_names_what_breaks_the_contract(self):
         class Bad(pm.Panel):
             id, title, section = "Bad", "Bad", "work"

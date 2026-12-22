@@ -10,6 +10,7 @@ import subprocess
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common import brand
 from quenching.portal import server as srv
 
 SHELL = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell"
@@ -87,10 +88,42 @@ class Page(unittest.TestCase):
         for view in ('"portfolio"', '"gantt"'):
             self.assertIn(view, text)
 
-    def test_the_gantt_sets_widths_through_style_objects_never_a_style_string(self):
-        text = (SHELL / "screens" / "portfolio.js").read_text("utf-8")
-        self.assertNotIn("style=${`", text)
-        self.assertIn("style=${{ width:", text)
+    def test_a_measure_reaches_the_page_as_a_style_object_never_as_a_style_string(self):
+        texts = {p.name: p.read_text("utf-8") for p in OWN_JS}
+        for name, text in texts.items():
+            with self.subTest(file=name):
+                self.assertIsNone(re.search(r"style=(\"|'|\$\{[`\"'])", text))
+        self.assertIn("style=${{ width:", texts["gantt.js"])
+        self.assertIn("style=${{", texts["kit.js"])
+
+    def test_the_brand_replaces_the_default_tokens_after_the_portals_own_sheet(self):
+        page = (SHELL / "index.html").read_text("utf-8")
+        self.assertLess(page.index('href="/static/portal.css"'), page.index('href="/brand/brand.css"'))
+        tokens = set(re.findall(r"(--[a-z-]+):", (SHELL / "portal.css").read_text("utf-8")))
+        self.assertLessEqual(set(re.findall(r"(--[a-z-]+):", brand.css("#2456d6"))), tokens)
+
+    def test_every_entry_of_the_navigation_has_an_icon_of_the_set(self):
+        kit = (SHELL / "js" / "kit.js").read_text("utf-8")
+        icons = set(re.findall(r"^  ([a-z]+): \"M", kit, re.M))
+        for panel in srv.Portal("/tmp", "t").panels:
+            for link in panel.describe()["links"]:
+                self.assertIn(link["icon"], icons, panel.id)
+
+    def test_the_text_of_each_theme_reads_over_its_surfaces(self):
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        light = dict(re.findall(r"(--[a-z0-9-]+): (#[0-9a-f]{6});", sheet[:sheet.index(':root[data-theme="dark"]')]))
+        dark = {**light, **dict(re.findall(r"(--[a-z0-9-]+): (#[0-9a-f]{6});",
+                                           sheet[sheet.index(':root[data-theme="dark"]'):sheet.index("* {")]))}
+        pairs = [("--text", s) for s in ("--bg", "--surface", "--surface-2", "--sunken")]
+        pairs += [("--muted", s) for s in ("--bg", "--surface", "--surface-2")]
+        pairs += [(f"--{t}-fg", f"--{t}-bg") for t in ("ok", "attention", "critical")]
+        pairs += [("--on-primary", "--primary"), ("--on-accent-soft", "--accent-soft"), ("--accent-ink", "--surface"),
+                  ("--on-pressed", "--pressed"), ("--chrome-text", "--chrome"), ("--chrome-muted", "--chrome-field"),
+                  ("--chrome-faint", "--chrome"), ("--on-accent-chrome", "--accent-chrome")]
+        for theme, tokens in (("light", light), ("dark", dark)):
+            for ink, under in pairs:
+                with self.subTest(theme=theme, ink=ink, under=under):
+                    self.assertGreaterEqual(brand.contrast(tokens[ink], tokens[under]), 4.5)
 
     def test_the_markdown_renderer_keeps_only_safe_links(self):
         text = (SHELL / "screens" / "tarefas" / "markdown.js").read_text("utf-8")
@@ -110,7 +143,7 @@ class Page(unittest.TestCase):
     def test_the_shell_drops_the_assistant_and_names_the_sections_in_pt_br(self):
         shell = (SHELL / "js" / "shell.js").read_text("utf-8")
         self.assertNotIn("assistant", shell.lower())
-        for title in ("Início", "Trabalho", "Configuração"):
+        for title in ("Início", "Specs", "Suporte"):
             self.assertIn(title, shell)
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")

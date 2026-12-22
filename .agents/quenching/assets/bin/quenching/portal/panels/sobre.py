@@ -12,7 +12,8 @@ from quenching.portal.panel import Panel, PortalContext, Summary
 class Sobre(Panel):
     id = "sobre"
     title = "Sobre"
-    section = "overview"
+    section = "settings"
+    icon = "help"
     order = 900
     screen = True
     source = "o store de specs deste projeto"

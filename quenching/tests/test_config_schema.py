@@ -116,6 +116,13 @@ class Validation(unittest.TestCase):
         self.assertIsNotNone(validate("nope.key", 1)[1])
         self.assertEqual(validate("shared.sharedPaths", ["a"]), (["a"], None))
 
+    def test_the_portal_accent_is_a_six_digit_hex_color(self):
+        key = "shared.portal.brand.accent"
+        self.assertEqual(validate(key, "#1A7f5c"), ("#1A7f5c", None))
+        for bad in ("1a7f5c", "#fff", "#1a7f5c;}", "red", "url(x)", "#1a7f5c\n", ""):
+            with self.subTest(value=bad):
+                self.assertIsNotNone(validate(key, bad)[1])
+
     def test_the_branch_flow_keys_are_project_keys(self):
         for key in ("shared.git.integrationBranch", "shared.git.releaseBranch",
                     "shared.ci.integrationEnforce"):
