@@ -24,6 +24,7 @@ from quenching.git.conventions import cmd_conventions
 from quenching.git.history import cmd_history
 from quenching.git.hooks import cmd_hooks
 from quenching.git.identity import cmd_identity
+from quenching.git.inventory import cmd_inventory
 from quenching.git.preflight import cmd_preflight
 from quenching.git.prune import cmd_prune
 from quenching.git.pull import cmd_pr
@@ -42,11 +43,11 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "push": cmd_push, "prune": cmd_prune, "pr": cmd_pr,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
             "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
-            "release": cmd_release}
+            "release": cmd_release, "inventory": cmd_inventory}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
-              "identity")
+              "identity", "inventory")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -57,6 +58,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("base", help="the base branch a spec merges into, and whether it is "
                                       "the host's own default")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("inventory", help="the specs the integration branch carries and the "
+                                           "primary does not yet: entry date and age, commits, "
+                                           "paths, probable dependencies, unowned commits")
+    sp.add_argument("--remote", default="origin", metavar="REMOTE",
+                    help="the remote whose fetched branches are compared (default: origin)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("specs", help="read, add or remove native spec IDs in a branch's own "
