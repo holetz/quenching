@@ -91,7 +91,7 @@ class EffectiveConfig(unittest.TestCase):
         layer = next(x for x in payload["layers"] if x["name"] == "user")
         self.assertTrue(layer["unparseable"])
 
-    def test_cli_json_and_required_flag(self):
+    def test_cli_json_and_bare_show_succeeds(self):
         self._repo({"shared": {"worktreeSetup": "make"}})
         with mock.patch("sys.stdout") as out:
             code = main(["--root", str(self.repo), "show", "--effective", "--json"])
@@ -100,8 +100,8 @@ class EffectiveConfig(unittest.TestCase):
         self.assertEqual("repository", next(
             row for row in json.loads(printed)["values"]
             if row["key"] == "shared.worktreeSetup")["source"])
-        with mock.patch("sys.stderr"):
-            self.assertEqual(3, main(["--root", str(self.repo), "show"]))
+        with mock.patch("sys.stdout"):
+            self.assertEqual(0, main(["--root", str(self.repo), "show"]))
 
 
 

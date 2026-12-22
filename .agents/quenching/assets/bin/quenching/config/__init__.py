@@ -47,9 +47,6 @@ def _render(payload: dict) -> str:
 
 
 def cmd_show(args) -> int:
-    if not args.effective:
-        print("cq config show: --effective is required", file=sys.stderr)
-        return 3
     payload = {"ok": True, **effective(resolve_root(args.root))}
     emit(args.json, payload, _render(payload))
     return 0
