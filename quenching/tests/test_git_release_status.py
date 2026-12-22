@@ -119,6 +119,11 @@ class WhatIsOn(Release):
         self.assertEqual("sp-selective-config-invalid", self.status(code=2)["code"])
         self.configure({"releaseBranch": "main", "promotion": "selective"})
         self.assertEqual("git-promotion-needs-integration", self.status(code=2)["code"])
+        for wrong in ({"integrationBranch": ["develop"]}, {"integrationBranch": ""},
+                      {**INTEGRATION, "releaseBranch": ["main"]}, ["develop"]):
+            with self.subTest(git=wrong):
+                self.configure(wrong)
+                self.assertEqual("git-release-config-invalid", self.status(code=2)["code"])
         self.configure(INTEGRATION)
         self.assertEqual("git-release-spec-unknown", self.status("99", code=2)["code"])
         self.assertEqual("git-release-remote-unknown", self.cq("release", "status", "--remote", "no")[1]["code"])
@@ -359,6 +364,16 @@ class WhatGitDoesNotAnswer(ReleaseOfTwo):
         with failing_git("ls-remote", release_status.window.REF):
             self.assertEqual(2, self.cq("release", "status", "--spec", "90",
                                         "--remote", "upstream")[0])
+
+
+class AnotherRemote(Release):
+    def test_a_clone_without_origin_has_no_window_and_still_answers(self):
+        self.configure(INTEGRATION)
+        self.flow.direct({"CHANGELOG.md": "# Changelog\n"}, "log")
+        git(self.repo, "remote", "rename", "origin", "upstream")
+        code, payload = self.cq("release", "status", "--remote", "upstream")
+        self.assertEqual((0, "promote"), (code, payload.get("next")), payload)
+        self.assertIsNone(self.signal(payload, "return")["window"])
 
 
 class WithoutASpec(Release):

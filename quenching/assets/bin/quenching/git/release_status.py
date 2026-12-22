@@ -21,9 +21,10 @@ A stage counts as done only when every enabled stage before it is, so the previo
 never reads as this one's; `signal` keeps what was seen either way. `next` is the first enabled
 stage not done, None when the release is over.
 
-It fetches `<remote>` and reads its refs, the window (always on `origin`, where it lives) and the
-store; it writes nothing else. A git call that fails is a refusal, never an answer: an empty output
-read as "no commit after the tag" would call a release over.
+It fetches `<remote>` and reads its refs, the window (always on `origin`, where it lives; a clone
+without that remote has none) and the store; it writes nothing else. A branch flow declared with a
+wrong type is refused, never read as the trunk flow. A git call that fails is a refusal, never an
+answer: an empty output read as "no commit after the tag" would call a release over.
 
 Exit 0 ok · 1 the configuration asks for a stage that cannot run (`findings`) · 2 refusal."""
 from __future__ import annotations
@@ -181,11 +182,11 @@ def _enabled(repo: str, remote: str, flow: dict, promotion: str,
 
 
 def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg: dict, flow: dict,
-             config: dict, conductor: dict | None) -> dict[str, tuple[bool, dict]]:
+             config: dict, conductor: dict | None, windowed: bool) -> dict[str, tuple[bool, dict]]:
     """`{stage: (its own signal is there, what was seen)}`, whatever is enabled."""
     heads, tags = refs
     release, base = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
-    opened = window.read(repo)[1] if flow["flow"] == "integration" else None
+    opened = window.read(repo)[1] if windowed and flow["flow"] == "integration" else None
     holder = opened["spec"] if opened else None
     members = conductor["members"] if conductor else []
     ids = [row["spec"] for row in members]
@@ -242,13 +243,18 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
     config, error = load_release_stages(repo)
     if config is None:
         raise StatusRefusal(**{k: v for k, v in error.items() if k != "exit"})
-    if remote not in _ask(repo, "remote")[1].split():
+    cfg = load_config(repo, detect_provider_info=False)
+    malformed = window._malformed_flow(cfg)
+    if malformed:
+        raise StatusRefusal("git-release-config-invalid", f"{cfg['path']}: {malformed}",
+                            remedy="fix the declaration; the branch flow cannot be told from it")
+    remotes = _ask(repo, "remote")[1].split()
+    if remote not in remotes:
         raise StatusRefusal("git-release-remote-unknown", f"no remote named {remote!r}")
     refs = _remote_refs(repo, remote)   # before the fetch, so every branch read here is fetched
     code, _out, err = _git_run(repo, "fetch", "--quiet", "--no-tags", "--", remote)
     if code != 0:
         raise StatusRefusal("git-release-fetch-failed", f"could not fetch {remote}: {err.strip()}")
-    cfg = load_config(repo, detect_provider_info=False)
     flow = branch_flow(repo, cfg, remote=remote)
     promotion = resolve_promotion(cfg, flow)
     if not _git(repo, "rev-parse", "--verify", "--quiet",
@@ -258,7 +264,7 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
                             remedy="declare shared.git.releaseBranch")
     enabled, findings = _enabled(repo, remote, flow, promotion, config)
     conductor = _conductor(repo, spec) if spec else None
-    signals = _signals(repo, remote, refs, cfg, flow, config, conductor)
+    signals = _signals(repo, remote, refs, cfg, flow, config, conductor, window.REMOTE in remotes)
     stages, reached = [], True
     for name, (on, why) in enabled.items():
         own, seen = signals[name]
