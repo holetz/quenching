@@ -154,6 +154,23 @@ class LeanListCache(GitStoreFixture):
             warm = GitBackend(clone).list_specs(lean=True)
         self.assertEqual(cold, warm)
 
+    def test_a_cached_row_missing_a_field_is_derived_again(self):
+        # A process still running older code writes rows without a newer field, under this print.
+        clone = self.clone("a")
+        backend = GitBackend(clone)
+        backend.create_spec("plans", canonical._case_doc())
+        cold = backend.list_specs(lean=True)
+        path = os.path.join(backend._lean_cache_dir(), "quenching-specs-lean-cache.json")
+        for name in git_mod._LEAN_FIELDS:
+            with self.subTest(missing=name):
+                data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+                for row in data["rows"].values():
+                    del row[name]
+                pathlib.Path(path).write_text(json.dumps(data), encoding="utf-8")
+                self.assertEqual(cold, GitBackend(clone).list_specs(lean=True))
+                saved = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))["rows"]
+                self.assertTrue(all(name in row for row in saved.values()), saved)
+
     def test_an_edited_document_is_derived_again(self):
         backend = GitBackend(self.clone("a"))
         backend.create_spec("plans", canonical._case_doc())
