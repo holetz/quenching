@@ -156,11 +156,6 @@ def spec_plan(info: dict, cfg: dict, day: str | None = None, scope=None) -> dict
             "milestoneDue": nearest["due"] if nearest else None}
 
 
-def plan_matches(plan: dict, *, milestone: str | None = None) -> bool:
-    """Whether the spec DECLARES `milestone`; the scope-aware filter is `ScopeIndex.holds`."""
-    return milestone is None or milestone in plan["milestones"]
-
-
 def iterations_leftover(values: dict) -> bool:
     """Whether the merged specs-axis values still declare `specs.iterations` (spec 2613)."""
     return values.get("iterations") is not None

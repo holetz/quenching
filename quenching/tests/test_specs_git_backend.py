@@ -1073,7 +1073,9 @@ class Configuration(GitStoreFixture):
         GitBackend(a).write_config({"milestones": [{"id": "r1", "due": "2027-01-01"}]})
         backend = GitBackend(a)
         backend.update_config(lambda s: {**s, "milestones": [*s["milestones"], {"id": "mine"}]})
-        ids = lambda path: [m["id"] for m in config_mod.load_config(path)["milestones"]]
+        def ids(path):
+            return [m["id"] for m in config_mod.load_config(path)["milestones"]]
+
         self.assertEqual(["r1", "mine"], ids(a))
         self.assertIsNotNone(backend.pending_state())
         GitBackend(b).write_config({"milestones": [{"id": "r1", "due": "2027-02-02"}]})

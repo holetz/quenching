@@ -31,7 +31,7 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs import contract
 from quenching.specs.config import load_config
 from quenching.specs.iterations import (declared_milestones, github_milestone_numbers, milestone_state,
-                                        native_milestone, plan_matches, read_milestones,
+                                        native_milestone, read_milestones,
                                         spec_plan)
 
 CORE = {"id": "core", "name": "Core", "members": []}
@@ -146,12 +146,6 @@ class ThePlan(unittest.TestCase):
         plan = spec_plan({"frontmatter": {"milestone": "ghost"}}, self.CFG, TODAY)
         self.assertEqual(("ghost", None), (plan["milestone"], plan["milestoneDue"]))
         self.assertEqual(([], None, None), tuple(spec_plan({}, self.CFG).values()))
-
-    def test_the_filter_rule(self):
-        plan = spec_plan({"frontmatter": {"milestone": "r1"}}, self.CFG, TODAY)
-        self.assertTrue(plan_matches(plan))
-        self.assertTrue(plan_matches(plan, milestone="r1"))
-        self.assertFalse(plan_matches(plan, milestone="r2"))
 
     def test_the_native_handles(self):
         numbers = github_milestone_numbers([R1, {"id": "y", "handles": {"github": "4"}},

@@ -94,7 +94,7 @@ PLAN_FILTERS = ("milestone",)
 
 
 def plan_filters(args, cfg: dict) -> dict:
-    """The `--milestone` the caller gave, as `plan_matches` keywords; empty when none narrows.
+    """The `--milestone` the caller gave, keyed as `ScopeIndex` reads it,; empty when none narrows.
     `cfg` is kept for the callers' signature."""
     given = {k: getattr(args, k, None) for k in PLAN_FILTERS}
     return {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
