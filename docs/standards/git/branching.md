@@ -7,7 +7,7 @@ tags: [git, branching, release, workflow, main, develop]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); spec 2696 (selective promotion); spec 2700 (cadence as a reminder); specs 2698, 2739 (release window); spec 2699 (hotfix, back-merge); lineage in ADR 0004
+source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); specs 2696, 2698, 2699, 2700, 2701 and 2739 (the staged release of epic 2702); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -290,6 +290,11 @@ habit: one question only, at the single moment where it fits.
   release: a GitHub Release with the entry as notes, or on Azure DevOps the tag itself
   ([versioning-release.md](../ci-cd/versioning-release.md) §The changelog entry travels with the tag).
 
+In a target both halves are the **publish** stage of `/quenching-git release`, which conducts the whole
+release; the stages, what turns each on and how a session resumes one are
+[release-flow.md](../workflows/release-flow.md) §The conductor. `/quenching-git promote` is its promote
+stage, run alone.
+
 ## Publication is always local
 
 `/release` runs the promote, then the bump, the commit and the tag on `main` with no release PR,
@@ -298,7 +303,7 @@ pushes `main` and the tag, publishes the GitHub Release from the changelog entry
 `git merge-base --is-ancestor origin/main origin/develop` — so the next promote never conflicts on
 the version artifacts. Each spec's review already happened in its entry PR; the release only
 chooses when the accumulation becomes a version. A target repository runs the same sequence through
-`/quenching-git release`, after `/quenching-git promote` under the integration flow.
+`/quenching-git release`, whose stages promote, publish and return.
 
 ## The consumer changes nothing
 
