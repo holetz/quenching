@@ -396,7 +396,7 @@ class Tarefas(Panel):
         kind = query.get("type", "")
         wanted = query.get("milestone", "")
         config = self._verb(ctx, "config")
-        milestones = marcos.Milestones(partial(self._verb), ctx, config)
+        milestones = marcos.Milestones(self._verb, ctx, config)
         waiting_on: dict[str, list[str]] = {}
         composites = self._composites(ctx)
         if epic:

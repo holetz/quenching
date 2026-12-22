@@ -25,7 +25,7 @@ function Cards({ list, current, onPick }) {
     <span class="marco-count">${countText(m)}</span></button>`)}</div>`;
 }
 
-function Selected({ m, writable, today, onDate, onLink, onRun }) {
+function Selected({ m, writable, onDate, onLink, onRun }) {
   const forecast = m.forecast;
   const chance = forecast && forecast.chance !== null && m.due ? ` Chance de cumprir ${dayMonth(m.due)}: ${forecast.chance}%.` : "";
   return html`<${Card} class="card marco-sel" aria-label="Marco selecionado"><div class="marco-head">
@@ -90,7 +90,7 @@ export function MarcosView({ tick }) {
       lead="Datas de entrega combinadas e o que falta para cada uma. Uma story pode servir a vários marcos, de épicos diferentes. As dependências entram sozinhas.">
     <${ResourceView} resource=${{ ...res, data }}>${(d) => (d.milestones.length ? html`
       <${Cards} list=${d.milestones} current=${m && m.id} onPick=${setId} />
-      ${m ? html`<${Selected} m=${m} writable=${d.writable} today=${d.today} onDate=${() => setAsking("date")} onLink=${() => setAsking("link")} onRun=${() => setAsking("run")} />
+      ${m ? html`<${Selected} m=${m} writable=${d.writable} onDate=${() => setAsking("date")} onLink=${() => setAsking("link")} onRun=${() => setAsking("run")} />
         <${Stories} m=${m} key=${m.id} />` : null}`
       : html`<${Card} data-test="no-milestone"><h2>Nenhum marco declarado</h2>
           <p>Um marco é uma data de entrega combinada, com o que precisa estar pronto até ela. Ligue specs, features ou épicos a ele: as dependências entram sozinhas.</p>

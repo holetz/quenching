@@ -49,7 +49,6 @@ function groupsOf(data, mode, filters) {
   const items = data.items;
   const keep = (i) => (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team)
     && (!filters.missing || mode !== "marcos" || i.state !== "done");
-  const featureTitle = (id) => (items[id] ? items[id].title : "#" + id);
   if (mode === "marcos") {
     return data.milestones.map((m) => {
       const rows = m.stories.map((id) => items[id]).filter((i) => i && keep(i))
