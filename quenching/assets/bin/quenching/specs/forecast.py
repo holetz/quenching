@@ -438,6 +438,52 @@ def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, d
                          "specs": specs}}
 
 
+# -- the age on the integration branch and the release cadence (spec 2700) ---------- #
+def _over_age(waiting: list[dict], infos: list[dict], max_age: int, day: str) -> dict:
+    """The `awaiting` rows older than `max_age` days, less the ones decided `revert` and the ones
+    a `defer` still covers (through its `until`, that day included); each carries its decision."""
+    decisions = {str(i["id"]): (i.get("frontmatter") or {}).get("integrationDecision")
+                 for i in infos}
+    rows = []
+    for row in waiting:
+        if row["waitDays"] <= max_age:
+            continue
+        rec = decisions.get(str(row["id"]))
+        rec = rec if isinstance(rec, dict) else {}
+        decision, until = rec.get("decision"), _day(rec.get("until"))
+        if decision == "revert" or (decision == "defer" and until and until >= day):
+            continue
+        rows.append({**row, "decision": decision, "decided": _day(rec.get("date"))})
+    return {"maxAgeDays": max_age, "count": len(rows), "specs": rows}
+
+
+def _release_dates(cadence: dict, infos: list[dict], day: str) -> dict:
+    """`{nextRelease, releaseDue}` of the dates `anchor + k·days`: the first one from `day` on,
+    and whether the last one up to `day` is later than the newest `released` of the store."""
+    past = days_between(cadence["anchor"], day)
+    if past < 0:
+        return {"nextRelease": cadence["anchor"], "releaseDue": False}
+    last = add_days(day, -(past % cadence["days"]))
+    newest = max((d for i in infos if (d := _record_day(i.get("frontmatter") or {}, "released"))),
+                 default=None)
+    return {"nextRelease": last if last == day else add_days(last, cadence["days"]),
+            "releaseDue": newest is None or last > newest}
+
+
+def integration_alert(calendar: dict, archived: list[dict], store: dict, policy: dict,
+                      day: str) -> dict:
+    """What `specs.release` adds to `production`: `overAge` over the `archived` in scope when
+    `maxAgeDays` is declared, `nextRelease` and `releaseDue` over the whole store when `cadence`
+    is. Empty when neither is, so nothing changes for a target that declares none."""
+    out: dict = {}
+    if calendar["maxAgeDays"] is not None:
+        waiting = production(archived, store["events"], policy, day)["awaiting"]["specs"]
+        out["overAge"] = _over_age(waiting, archived, calendar["maxAgeDays"], day)
+    if calendar["cadence"] is not None:
+        out.update(_release_dates(calendar["cadence"], store["archived"], day))
+    return out
+
+
 # -- reading the store once -------------------------------------------------------- #
 def read_store(backend) -> dict:
     """`{open, archived, events, feed}`: every spec document of both phases in one batch each

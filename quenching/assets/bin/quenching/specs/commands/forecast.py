@@ -17,6 +17,7 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.parse.tasks import malformed_field, malformed_lines
+from quenching.specs.selective import load_release_calendar
 
 
 def _scope_args(args) -> dict:
@@ -99,12 +100,26 @@ def _production_lines(prod: dict) -> list[str]:
                  + (f"; {prod['unreleased']} older without a stamp" if prod["unreleased"] else ""))
     lines += [f"    {str(r['id']):<8} {r['waitDays']:>4}d  {r['title'][:48]}"
               for r in waiting["specs"]]
+    if "overAge" in prod:
+        over = prod["overAge"]
+        lines.append(f"  over age on integration: {over['count']} past {over['maxAgeDays']}d "
+                     f"without `released`")
+        lines += [f"    {str(r['id']):<8} {r['waitDays']:>4}d  {r['title'][:48]} — "
+                  + (f"{r['decision']} ({r['decided'] or 'undated'})" if r["decision"]
+                     else "undecided: include, revert or defer") for r in over["specs"]]
+    if "nextRelease" in prod:
+        lines.append(f"  next release: {prod['nextRelease']}"
+                     + (" — due: no `released` since the last date of the cadence"
+                        if prod["releaseDue"] else ""))
     return lines
 
 
 def cmd_flow(args, root: str, out: Emitter) -> int:
     """Throughput of the window, the SLE (cycle-time percentiles from the configured start
     signal to the archive) and every open spec in progress aged against it."""
+    calendar, err = load_release_calendar(root)
+    if calendar is None:
+        return out.emit_err(args.json, err)
     ctx, code = _read(args, root, out)
     if ctx is None:
         return code
@@ -117,7 +132,8 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
                                          for p in fc.PERCENTILES}
     sle = fc.sle(hist, policy)
     aged = fc.aging(ctx["open"], ctx["store"]["events"], sle, policy, ctx["day"])
-    prod = fc.production(ctx["archived"], ctx["store"]["events"], policy, ctx["day"])
+    prod = {**fc.production(ctx["archived"], ctx["store"]["events"], policy, ctx["day"]),
+            **fc.integration_alert(calendar, ctx["archived"], ctx["store"], policy, ctx["day"])}
     obj = {**_head(ctx), "throughput": throughput, "sle": sle, "production": prod,
            "aging": {"count": len(aged),
                      "overSle": sum(1 for r in aged if r["flag"] == "over-sle"),

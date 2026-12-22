@@ -13,9 +13,12 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import
+from quenching.specs import forecast as fc
+from quenching.specs import iterations
 from quenching.specs.activity import RECORD_KEYS
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import fields as fields_module
+from quenching.specs.commands import forecast as forecast_cmd
 from quenching.specs.commands.output import Emitter
 from quenching.specs.mcp import FREE_RECORDS
 from quenching.specs.schema import DEFAULT_SCHEMA
@@ -108,6 +111,96 @@ class TheCalendarKeys(unittest.TestCase):
         root = write_repo(self, {"maxAgeDays": 0, "testIndex": "t/{id}.txt"})
         self.assertEqual({}, load_release_test_config(root)[1])
         self.assertEqual(CODE_INVALID, load_release_calendar(root)[1]["code"])
+
+
+TODAY = "2026-12-22"
+
+
+def shipped(title: str, waited: int, *, released: str | None = None,
+            decision: str | None = None, team: str = "core") -> str:
+    """A spec done `waited` days before `TODAY`, so on the integration branch since then."""
+    lines = [f"title: {title}", "date: 2026-09-01", "outcome: done", f"team: {team}",
+             f"reviewed: {{date: {fc.add_days(TODAY, -waited)}}}"]
+    lines += [f"released: {{date: {released}}}"] if released else []
+    lines += [f"integrationDecision: {{{decision}}}"] if decision else []
+    return "---\n" + "\n".join(lines) + f"\n---\n\n# {title}\n\n## Problem\n\nx\n"
+
+
+class TheAlert(unittest.TestCase):
+    """A store whose first `released` is 80 days old, so the age rule counts every spec below."""
+
+    RELEASED = "2026-12-05"
+    DOCS = (("base", 90, {"released": "2026-10-03"}),
+            ("last", 60, {"released": RELEASED}),
+            ("old", 50, {}),
+            ("edge", 45, {}),
+            ("kept", 51, {"decision": "decision: include, date: 2026-12-20"}),
+            ("undone", 52, {"decision": "decision: revert, date: 2026-12-20"}),
+            ("later", 53, {"decision": "decision: defer, until: 2026-12-23"}),
+            ("lastday", 54, {"decision": "decision: defer, until: 2026-12-22"}),
+            ("expired", 55, {"decision": "decision: defer, until: 2026-12-21"}))
+
+    def setUp(self):
+        self.backend = MemoryBackend()
+        for title, waited, extra in self.DOCS:
+            self.backend.create_spec("archive", shipped(title, waited, **extra))
+        for patcher in (mock.patch.object(forecast_cmd, "open_backend",
+                                          return_value=(self.backend, None)),
+                        mock.patch.object(iterations, "today", return_value=TODAY)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def flow(self, release, as_json: bool = True, team: str | None = None):
+        args = argparse.Namespace(json=as_json, contract=None, team=team, area=None)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = forecast_cmd.cmd_flow(args, write_repo(self, release), Emitter())
+        return code, (json.loads(buf.getvalue()) if as_json else buf.getvalue())
+
+    def test_the_specs_past_the_max_age_come_out_unless_reverted_or_deferred(self):
+        code, obj = self.flow({"maxAgeDays": 45})
+        over = obj["production"]["overAge"]
+        self.assertEqual((0, 45, 3), (code, over["maxAgeDays"], over["count"]))
+        self.assertEqual([("expired", 55, "defer"), ("kept", 51, "include"), ("old", 50, None)],
+                         [(r["title"], r["waitDays"], r["decision"]) for r in over["specs"]])
+        self.assertNotIn("nextRelease", obj["production"])
+
+    def test_nothing_declared_changes_nothing(self):
+        plain = self.flow(None)[1]
+        self.assertEqual({"leadTime", "firstReleased", "unreleased", "awaiting"},
+                         set(plain["production"]))
+        self.assertEqual(plain, self.flow({"testIndex": "t/{id}.txt"})[1])
+
+    def test_the_cadence_gives_the_next_date_and_whether_one_is_owed(self):
+        for anchor, days, expected in (
+                ("2026-12-01", 14, ("2026-12-29", True)),    # 12-15 is after the last release
+                ("2026-12-01", 30, ("2026-12-31", False)),   # 12-01 is before it
+                ("2026-12-05", 30, ("2027-01-04", False)),   # released on the date itself
+                ("2026-12-08", 14, ("2026-12-22", True)),    # today is a date
+                ("2027-01-10", 14, ("2027-01-10", False))):  # not started
+            with self.subTest(anchor=anchor, days=days):
+                prod = self.flow({"cadence": {"days": days, "anchor": anchor}})[1]["production"]
+                self.assertEqual(expected, (prod["nextRelease"], prod["releaseDue"]))
+                self.assertNotIn("overAge", prod)
+
+    def test_the_cadence_reads_the_whole_store_and_the_age_the_scope(self):
+        self.backend.create_spec("archive", shipped("docs one", 70, team="docs",
+                                                    released="2026-12-21"))
+        prod = self.flow({"maxAgeDays": 45, "cadence": {"days": 14, "anchor": "2026-12-01"}},
+                         team="core")[1]["production"]
+        self.assertEqual((False, 3), (prod["releaseDue"], prod["overAge"]["count"]))
+
+    def test_the_text_says_what_is_missing(self):
+        text = self.flow({"maxAgeDays": 45, "cadence": {"days": 14, "anchor": "2026-12-01"}},
+                         as_json=False)[1]
+        self.assertIn("over age on integration: 3 past 45d without `released`", text)
+        self.assertIn("undecided: include, revert or defer", text)
+        self.assertIn("include (2026-12-20)", text)
+        self.assertIn("next release: 2026-12-29 — due", text)
+
+    def test_a_bad_shape_refuses(self):
+        code, obj = self.flow({"maxAgeDays": "45"})
+        self.assertEqual((2, CODE_INVALID), (code, obj["code"]))
 
 
 if __name__ == "__main__":
