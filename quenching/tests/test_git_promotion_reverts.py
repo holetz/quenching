@@ -103,6 +103,9 @@ class Reverts(unittest.TestCase):
         self.assertEqual([(r["spec"], r["merge"], r["revertedBy"], r["promotedCommits"])
                           for r in out["reverted"]], [("20", merge, [undo], [])])
         self.assertIn("revert the revert", out["reverted"][0]["remedy"])
+        code, err = self.cq("promotion-branch", "--specs", "20", "--name", "promo/1")
+        self.assertEqual((code, err["code"]), (2, "git-promotion-unknown-spec"))
+        self.assertIn("spec 20 is reverted: to bring it back, revert the revert", err["remedy"])
 
     def test_the_way_back_revert_md_prescribes(self):
         """The first case reported: the whole-spec revert by PR, then its revert plus a fix."""
@@ -225,6 +228,7 @@ class Reverts(unittest.TestCase):
         for spec in specs:
             code, err = self.cq("promotion-branch", "--specs", spec, "--name", "promo/no")
             self.assertEqual((code, err["code"]), (2, "git-promotion-unknown-spec"))
+            self.assertIn(f"spec {spec} is blocked: copy the net change of", err["remedy"])
         self.assertEqual(git(self.repo, "branch", "--list", "promo/no"), "")
         return out
 

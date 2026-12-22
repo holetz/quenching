@@ -128,7 +128,8 @@ reverted or adapted, and this flow never adds one on its own.
 git_write(verb="worktree_acquire", branch=<branch>, base=<base>, session=<session>)   # no spec=: its `branch` record is the delivery's
 ```
 In the returned `path`, for each target, newest first: `git revert -m 1 <merge> --no-edit`. A
-conflict stops as in step 5.
+conflict stops as in step 5; `nothing to commit` on a spec that came back means an earlier revert
+already undid that merge: go on to the next.
 
 **Record, then publish.** Record the decision before the PR, with
 `specs_write(verb="record", spec=<id>, name="integrationDecision", fields={"decision": "revert", "by": "human", "date": "<today>"})`,
