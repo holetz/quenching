@@ -365,6 +365,41 @@ class AzurePullRequests(Repository):
         self.assertSilent("az repos pr create --target-branch main")
 
 
+class SelectivePromotion(Repository):
+    """Under `promotion: selective` a PR into the release branch passes from a head that carries
+    nothing only the integration branch has; anything else, git silent included, is denied."""
+    settings = {**FLOW, "promotion": "selective"}
+
+    def setUp(self):
+        super().setUp()
+        (self.root / "a.txt").write_text("a\n", encoding="utf-8")
+        git(self.root, "add", "a.txt")
+        git(self.root, "commit", "-q", "-m", "init")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.root, "switch", "-q", "-c", "develop")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "plan/7-x: 1.1 work")
+        git(self.root, "update-ref", "refs/remotes/origin/develop", "HEAD")
+
+    def test_a_promotion_branch_cut_from_the_release_passes(self):
+        git(self.root, "switch", "-q", "-c", "promo/1", "origin/main")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "copy")
+        self.assertSilent("gh pr create --base main --title t")
+        self.assertSilent("az repos pr create --target-branch refs/heads/main --title t")
+
+    def test_a_head_carrying_integration_commits_is_denied(self):
+        git(self.root, "switch", "-q", "-c", "plan/8-y", "develop")
+        self.assertDenied("gh pr create --base main", "cq git promotion-branch")
+        self.assertDenied("az repos pr create -t main", "cq git promotion-branch")
+
+    def test_git_that_cannot_answer_denies(self):
+        git(self.root, "switch", "-q", "-c", "promo/2", "origin/main")
+        git(self.root, "update-ref", "-d", "refs/remotes/origin/develop")
+        self.assertDenied("gh pr create --base main", "could not tell")
+
+    def test_the_integration_branch_still_promotes(self):
+        self.assertSilent("gh pr create --base main")
+
+
 class BranchNames(Repository):
     settings = {**FLOW, "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$"}
 

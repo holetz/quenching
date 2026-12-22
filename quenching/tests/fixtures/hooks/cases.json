@@ -973,6 +973,68 @@
    }
   },
   {
+   "name": "shell: under the selective promotion a PR to the release branch is denied where git cannot answer",
+   "body": "guard-shell",
+   "branch": "promo/1",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main --title t"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "promotion"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion an az PR to the release branch is denied where git cannot answer",
+   "body": "guard-shell",
+   "branch": "promo/1",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "az repos pr create --target-branch refs/heads/main --title t"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "promotion"
+   }
+  },
+  {
+   "name": "shell: under the selective promotion a PR to the integration branch is allowed",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selective"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base develop --title t"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
    "name": "shell: a branch outside the pattern is warned",
    "body": "guard-shell",
    "branch": "plan/7-x",
