@@ -16,6 +16,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
+from quenching.specs.milestone_scope import ScopeIndex
 from quenching.specs.parse.tasks import malformed_field, malformed_lines
 from quenching.specs.selective import load_release_calendar
 
@@ -43,7 +44,9 @@ def _read(args, root: str, out: Emitter):
     archived = [i for i in store["archived"]
                 if fc.in_scope(i, cfg, scope.get("team"), scope.get("area"))]
     rows, counts = fc.departures(archived, store["events"], cfg, policy["cycleStart"])
+    infos = {str(i["id"]): i for i in store["open"] + store["archived"]}
     return {"cfg": cfg, "scope": scope, "store": store, "policy": policy, "day": day,
+            "reach": ScopeIndex(infos, cfg) if cfg.get("milestones") else None,
             "rows": rows, "hist": fc.history(rows, day, policy, counts),
             "archived": archived,
             "open": [i for i in store["open"]
@@ -202,7 +205,7 @@ def _queue(ctx: dict) -> list[dict]:
     policy = ctx["cfg"]["classesOfService"]
     ranked = []
     for info in ctx["open"]:
-        service = spec_service(info, ctx["cfg"], ctx["day"])
+        service = spec_service(info, ctx["cfg"], ctx["day"], ctx["reach"])
         key = rank_key(service, policy, (info.get("frontmatter") or {}).get("priority"),
                        info.get("date"), info["id"])
         ranked.append((key, info, service))
@@ -253,8 +256,9 @@ def _target(args, ctx: dict, out: Emitter):
             return None, _refuse(args, out, "sp-unknown-milestone",
                                  f"`{args.milestone}` is no milestone of `specs.milestones`",
                                  given=args.milestone)
-        from quenching.specs.iterations import spec_plan
-        specs = [i["id"] for i in ctx["open"] if spec_plan(i, cfg, day)["milestone"] == ms["id"]]
+        reach = ctx["reach"]
+        left = {k for k in reach.stories(ms["id"]) if not reach.done(k)}
+        specs = [i["id"] for i in ctx["open"] if str(i["id"]) in left]
         return {"kind": "milestone", "id": ms["id"], "items": len(specs), "specs": specs,
                 "due": due or ms.get("due"),
                 "dueVia": "given" if due else "milestone" if ms.get("due") else None}, 0
@@ -267,7 +271,7 @@ def _target(args, ctx: dict, out: Emitter):
     via = "given" if due else None
     if not due:
         from quenching.specs.service import effective_due
-        found = effective_due(epic, cfg, day)
+        found = effective_due(epic, cfg, day, ctx["reach"])
         due, via = found["due"], found["dueVia"]
     # A malformed line may name a member nobody can read: it is one more item to do.
     unread = malformed_field(epic)
