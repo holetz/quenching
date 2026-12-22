@@ -17,7 +17,9 @@ no policy bypass). On GitHub it reads `gh pr checks`
 first and merges only with every check green — a `skipping` check the gate requires is not
 green — and the PR's `mergeStateStatus` clean, pinning the head it read with
 `--match-head-commit`, always with `--merge` — never `--squash`,
-`--rebase`, `--delete-branch`, `--admin` or `--auto`.
+`--rebase`, `--delete-branch`, `--admin` or `--auto`. On both providers a PR into the integration
+branch that touches what an open release window holds is refused before its checks are read
+(`reason: release-window`, `git/window.py`), and the PR stays open.
 
 Exit 0 done · 1 findings (`gh`/`az` refused, or a check red, pending or absent — `reason` names
 which) · 2 refusal (a malformed name or URL)."""
@@ -197,14 +199,18 @@ def _required_skipped(url: str, checks: list[dict]) -> set[str]:
     return skipping if required is None else skipping & required
 
 
-def _view(url: str) -> tuple[str, str]:
-    """The PR's head sha and `mergeStateStatus`, `("", "")` when gh cannot say."""
-    _, out, _ = _gh("pr", "view", url, "--json", "headRefOid,mergeStateStatus")
+def _view(url: str) -> tuple[str, str, str, str, bool]:
+    """The PR's head sha, `mergeStateStatus`, base branch, head branch and whether the head lives
+    in a fork; empty strings when gh cannot say."""
+    _, out, _ = _gh("pr", "view", url, "--json",
+                    "headRefOid,mergeStateStatus,baseRefName,headRefName,isCrossRepository")
     try:
         data = json.loads(out)
-        return str(data["headRefOid"]), str(data["mergeStateStatus"])
+        return (str(data["headRefOid"]), str(data["mergeStateStatus"]),
+                str(data.get("baseRefName") or ""), str(data.get("headRefName") or ""),
+                data.get("isCrossRepository") is not False)
     except (json.JSONDecodeError, KeyError, TypeError):
-        return "", ""
+        return "", "", "", "", True
 
 
 def _base_ref(url: str) -> str | None:
@@ -328,7 +334,15 @@ def _merge(args) -> int:
     if _is_merged(args.url):
         return already_merged()
     deadline = time.monotonic() + args.wait
-    head, _ = _view(args.url)
+    head, _, *refs = _view(args.url)
+    pr_base, source, fork = refs or ("", "", True)
+    from quenching.git.window import merge_refusal
+
+    held = merge_refusal(os.getcwd(), pr_base, source, head, fork) if head else None
+    if held is not None:   # before the checks: a held PR spends no CI wait
+        payload = {"ok": False, "url": args.url, "number": int(match.group(1)), **held}
+        emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
+        return FINDINGS
     while True:
         state, checks, message = _checks(args.url)
         if state != "pending" or time.monotonic() + POLL_S > deadline:
@@ -340,7 +354,7 @@ def _merge(args) -> int:
     payload = {"ok": False, "url": args.url, "number": int(match.group(1)), "checks": state,
                "notGreen": names}
     # The base decides only what a non-green state may do; a green PR costs no extra read.
-    base = _base_ref(args.url) if state != "green" else None
+    base = pr_base or (_base_ref(args.url) if state != "green" else None)
     refusal = ci_refusal(args, payload, state, head, base)
     if refusal is not None:
         payload["reason"] = refusal[0] or {"red": "failed", "pending": "pending",
@@ -354,7 +368,7 @@ def _merge(args) -> int:
             payload["message"] = message
         emit(args.json, payload, f"not merged: {payload['reason']} {' '.join(names)}".rstrip())
         return FINDINGS
-    now, merge_state = _view(args.url)
+    now, merge_state, *_ = _view(args.url)
     if not head or now != head or merge_state not in MERGEABLE:
         if _is_merged(args.url):
             return already_merged()
