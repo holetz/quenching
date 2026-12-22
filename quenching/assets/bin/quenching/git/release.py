@@ -2,8 +2,8 @@
 reaches the provider's own release surface (spec 2630).
 
 * `draft` builds the `## <version>` entry from what accumulated since the previous tag: the body of
-  `## Unreleased`, when the repository keeps one, and one line per merge of `<from>..<to>` with its
-  PR number and spec id. Without `--write` it only prints; with it, it writes `CHANGELOG.md`.
+  `## Unreleased`, when the repository keeps one, the `changelog.d/<id>.md` fragments `<to>` has and
+  `<from>` lacks, and one line per merge of `<from>..<to>` with its PR number and spec id. Without `--write` it only prints; with it, it writes `CHANGELOG.md`.
 * `tag` commits `CHANGELOG.md` alone on the primary branch (`QUENCHING_RELEASE=1`, the only direct
   write the branch-protection githooks let through) and creates the annotated tag whose message is
   the entry. It never pushes: publishing is the caller's, after it.
@@ -31,6 +31,9 @@ from quenching.common.workref import branch_spec, merged_spec
 
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 CHANGELOG = "CHANGELOG.md"
+FRAGMENTS = "changelog.d"
+# `<id>.md` or `<id>-<slug>.md` only: a target's towncrier (`12.feature.md`) or scriv fragments are not ours.
+_FRAGMENT_RE = re.compile(rf"^{re.escape(FRAGMENTS)}/(\d+)(?:-[\w-]+)?\.md$")
 _PR_RES = (re.compile(r"^Merge pull request #(\d+)"), re.compile(r"^Merged PR (\d+):"),
            re.compile(r"\(#(\d+)\)\s*$"))
 _SPEC_RE = re.compile(r"(?:^|[\s/:])plan/(\d+)[-:]")
@@ -89,6 +92,18 @@ def _render(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def fragments(repo: str, start: str | None, end: str) -> list[str]:
+    """The text of each changelog fragment `end` added since `start`, in id order. Read from git's
+    trees and never deleted: a released fragment is in the previous tag, so it is not new again."""
+    args = (("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", start, end) if start
+            else ("ls-tree", "-r", "--name-only", "-z", end))
+    code, out, _ = _git_run(repo, *args, "--", FRAGMENTS, raw=True)
+    found = [(int(m.group(1)), m.group(0)) for path in (out.split("\0") if code == 0 else [])
+             for m in [_FRAGMENT_RE.match(path)] if m]
+    texts = (_git(repo, "show", f"{end}:{path}").strip() for _, path in sorted(found))
+    return [t for t in texts if t]
+
+
 def draft_body(unreleased: str, rows: list[dict]) -> str:
     listed = _render(rows)
     if unreleased and listed:
@@ -112,7 +127,8 @@ def cmd_draft(args) -> int:
     text = read_text(path) or ""
     exists = has_entry(text, version)
     rows = merges(repo, start, end)
-    body = entry_body(text, version) if exists else draft_body(unreleased_body(text), rows)
+    pending = [unreleased_body(text), *fragments(repo, start, end)]
+    body = entry_body(text, version) if exists else draft_body("\n".join(filter(None, pending)), rows)
     written = False
     if args.write and not exists:
         write_text(path, insert_entry(text, version, body))
@@ -278,8 +294,8 @@ def add_parser(sub) -> None:
     sp = sub.add_parser("release", help="the stages of a release: where it stands, the changelog entry, the "
                                           "annotated tag and the provider's release")
     rel = sp.add_subparsers(dest="action", required=True)
-    pp = rel.add_parser("draft", help="the ## <version> entry from ## Unreleased and the merges since the "
-                                      "previous tag; --write puts it in CHANGELOG.md")
+    pp = rel.add_parser("draft", help="the ## <version> entry from ## Unreleased, the changelog.d fragments and the "
+                                      "merges since the previous tag; --write puts it in CHANGELOG.md")
     pp.add_argument("release_version", metavar="X.Y.Z", help="the version the entry is for")
     pp.add_argument("--since", metavar="REF", help="the previous release (default: the last tag before --to)")
     pp.add_argument("--to", metavar="REF", help="the tip to tag (default: HEAD)")
