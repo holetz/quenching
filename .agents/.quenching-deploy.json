@@ -350,6 +350,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/portfolio.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/reading.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/tarefas.py": "source",

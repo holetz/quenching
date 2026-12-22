@@ -21,7 +21,7 @@ from quenching.specs.commands.epic import defer_lookups, deferred_lookups
 # stdin, stdout and stderr belong to the process: one verb at a time redirects them.
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
-_READS = frozenset({"list", "rank", "schedule", "section", "show", "status"})
+_READS = frozenset({"activity", "flow", "list", "rank", "schedule", "section", "show", "status"})
 _ANSWERS: dict = {}    # (root, argv) -> (signature, payload as JSON)
 MAX_ANSWERS = 512
 REFRESH_SECONDS = 30.0
