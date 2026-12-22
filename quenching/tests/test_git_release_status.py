@@ -271,6 +271,17 @@ class WhatGitDoesNotAnswer(ReleaseOfTwo):
         self.configure({**INTEGRATION, "promotion": "selective"})
         self.refused("CHANGELOG.md")
 
+    def test_the_window_is_read_on_origin_whatever_the_remote(self):
+        git(self.repo, "remote", "add", "upstream", self.flow.bare)
+        self.assertEqual(0, self.cq("window", "open", "--spec", "90", "--specs", "11")[0])
+        self.over()
+        code, payload = self.cq("release", "status", "--spec", "90", "--remote", "upstream")
+        self.assertEqual((0, "return", "90"), (code, payload["next"],
+                                               self.signal(payload, "return")["window"]))
+        with failing_git("ls-remote", release_status.window.REF):
+            self.assertEqual(2, self.cq("release", "status", "--spec", "90",
+                                        "--remote", "upstream")[0])
+
 
 class WithoutASpec(Release):
     """The whole integration branch goes: the git alone says where the release stands."""

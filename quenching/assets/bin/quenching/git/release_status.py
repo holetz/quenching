@@ -20,7 +20,7 @@ A stage counts as done only when every enabled stage before it is, so the previo
 never reads as this one's; `signal` keeps what was seen either way. `next` is the first enabled
 stage not done, None when the release is over.
 
-It fetches `<remote>` and reads its refs, the window and the
+It fetches `<remote>` and reads its refs, the window (always on `origin`, where it lives) and the
 store; it writes nothing else. A git call that fails is a refusal, never an answer: an empty output
 read as "no commit after the tag" would call a release over.
 
@@ -184,8 +184,7 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
     """`{stage: (its own signal is there, what was seen)}`, whatever is enabled."""
     heads, tags = refs
     release, base = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
-    opened = (window.read(repo)[1] if flow["flow"] == "integration" and remote == window.REMOTE
-              else None)
+    opened = window.read(repo)[1] if flow["flow"] == "integration" else None
     holder = opened["spec"] if opened else None
     members = conductor["members"] if conductor else []
     ids = [row["spec"] for row in members]
