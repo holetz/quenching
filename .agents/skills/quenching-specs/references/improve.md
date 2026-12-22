@@ -101,8 +101,8 @@ Composition is a property of the document, not a type: create the composite with
    - Run `specs_write(verb="link_add", epic=<composite>, spec=<spec>, after=<labels>, group=<wave>)`.
 
 Write members one at a time. Every write is checked with `specs_read(verb="status")` and `validate`. The
-level is derived: one wave of members is a `feature`, two or more waves are an `epic` — there is
-nothing to declare.
+composite reads as a `feature` in any number of waves; an epic is only the one declared, with
+`specs_write(verb="level", spec=<id>, value="epic")`.
 **Done when:** `specs_read(verb="epic_progress", epic=<id>)` lists every approved item with its wave and
 dependencies, and `specs_read(verb="validate")` raises no `sp-link-*` finding.
 

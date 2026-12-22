@@ -15,6 +15,7 @@ export const viewHref = (view) => "#/tarefas" + (view ? "/" + encodeURIComponent
 const STAGE_SYMBOL = {
   captured: "○", proposed: "◔", designed: "◑", ready: "◕", approved: "●", executing: "↻", blocked: "■",
 };
+export const LEVEL_WORD = { story: "Story", feature: "Feature", epic: "Épico" };
 export const STAGE_WORD = {
   captured: "capturada", proposed: "proposta", designed: "desenhada", ready: "pronta", approved: "aprovada",
   executing: "em execução", blocked: "bloqueada", unknown: "desconhecido",
@@ -117,6 +118,8 @@ export function SpecView({ id, tick }) {
         ${s.approved ? html`<span class="chip">✓ aprovada</span>` : null}
       </header>
       <dl class="facts">
+        <dt>Nível</dt><dd data-test="spec-level">${[LEVEL_WORD[s.level] || s.level, ...(s.features || []).map((id) => `feature #${id}`),
+          ...(s.epics || []).map((id) => `épico #${id}`), s.loose].filter(Boolean).join(" · ")}</dd>
         <dt>Complexidade</dt><dd>${s.complexity || "não definida"}</dd>
         <dt>Responsável</dt><dd>${s.assignee || "ninguém"}</dd>
         ${s.claimed ? html`<dt>Reservada</dt><dd data-test="claimed">◆ reservada por ${s.claimed}</dd>` : null}
@@ -182,7 +185,7 @@ function EpicGraph({ epic }) {
   const waves = Math.max(epic.waves.length, columns.size);
   const critical = new Set(epic.critical_path);
   return html`<svg class="epic-graph" data-test="epic-graph" viewBox=${`0 0 ${width} ${height}`} width=${width} height=${height}
-      role="img" aria-label=${`Grafo de dependências do épico ${epic.id}`}>
+      role="img" aria-label=${`Grafo de dependências da spec ${epic.id}`}>
     <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" class="edge-head" /></marker></defs>
     ${Array.from({ length: waves }, (_, i) => html`<text class="wave-title" x=${i * (NODE.w + NODE.gx) + 8} y="18">
@@ -215,7 +218,8 @@ export function EpicView({ id, tick }) {
   return html`<section class="tasks-epic" data-test="epic-view">
     <p><a href=${viewHref("epics")}>← Épicos</a></p>
     <${ResourceView} resource=${epic}>${(e) => html`
-      <header class="spec-head"><h2 data-test="epic-title">#${e.id} ${e.title}</h2><${StageChip} stage=${e.stage} /></header>
+      <header class="spec-head"><h2 data-test="epic-title">#${e.id} ${e.title}</h2>
+        ${e.level ? html`<span class="chip" data-test="epic-level">${LEVEL_WORD[e.level] || e.level}</span>` : null}<${StageChip} stage=${e.stage} /></header>
       <p data-test="progress">${e.progress.done}/${e.progress.total} feitos · ${e.progress.blocked} bloqueados · ${e.progress.ready} prontos
         ${e.critical_path.length ? html` · caminho crítico ${e.critical_path.join(" → ")}` : null}</p>
       <div class="graph-scroll"><${EpicGraph} epic=${e} /></div>
