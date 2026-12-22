@@ -1,0 +1,213 @@
+"""The milestones as the portal's screens read them, over `cq specs milestones` and `forecast`.
+
+The scope of a milestone has one computation (`specs/milestone_scope.py`), which `cq specs milestones <id>`
+answers; every screen that counts what is missing (Marcos, Gantt, board, portfolio, spec) reads that verb and counts
+nothing on its own. The forecast is `cq specs forecast --milestone`; a store with too little history answers no date
+and no chance, and no screen then invents one. No panel of its own: the `portfolio` and `tarefas` panels use it.
+Every function takes the panel's `verb` (`verb(ctx, *argv)`)."""
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import datetime, timezone
+from typing import Any, Callable, Mapping
+
+from quenching.portal.panel import PortalContext, Refused
+
+Verb = Callable[..., dict]
+
+#: The words of a milestone's situation, with the tone of the seal.
+SITUATION = {"delivered": ("Entregue", "ok"), "late": ("Atrasado", "critical"),
+             "risk": ("Em risco", "attention"), "on-time": ("No prazo", "ok")}
+#: A forecast is asked with one seed, so two screens never disagree.
+SEED = "1"
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,59}$")
+
+
+def today() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def people_names(config: Mapping[str, Any]) -> dict[str, str]:
+    return {str(p["id"]): str(p.get("name") or p["id"]) for p in config.get("people") or ()}
+
+
+def team_names(config: Mapping[str, Any]) -> dict[str, str]:
+    return {str(t["id"]): str(t.get("name") or t["id"]) for t in config.get("teams") or ()}
+
+
+def type_names(config: Mapping[str, Any]) -> dict[str, str]:
+    return {key: str(value.get("name") or key) for key, value in (config.get("workItemTypes") or {}).items()}
+
+
+def forecast(verb: Verb, ctx: PortalContext, ident: str) -> dict[str, Any] | None:
+    """`{date, chance}` of the milestone at 85%, or None when the store cannot forecast it."""
+    try:
+        block = verb(ctx, "forecast", "--milestone", ident, "--seed", SEED).get("forecast") or {}
+    except Refused:
+        return None
+    if block.get("status") != "ok":
+        return None
+    chance = block.get("probabilityByDue")
+    return {"date": str(block["percentiles"]["85"]["date"]), "risk": block.get("risk"),
+            "chance": None if chance is None else round(float(chance) * 100)}
+
+
+def situation(meta: Mapping[str, Any], totals: Mapping[str, int], seen: Mapping[str, Any] | None) -> str | None:
+    """`delivered`, `late`, `risk`, `on-time`, or None when nothing tells: no story, or no history."""
+    if meta.get("delivered") or (totals["total"] and not totals["remaining"]):
+        return "delivered"
+    if not totals["remaining"]:
+        return None
+    due = meta.get("due")
+    if due and str(due) < today():
+        return "late"
+    if totals["blocked"] or (seen and seen.get("risk") not in (None, "on-track")):
+        return "risk"
+    return "on-time" if seen and seen.get("risk") == "on-track" else None
+
+
+class Milestones:
+    """Every declared milestone with its scope, read once per request."""
+
+    def __init__(self, verb: Verb, ctx: PortalContext, config: Mapping[str, Any]) -> None:
+        self.people = people_names(config)
+        declared = verb(ctx, "milestones").get("milestones") or []
+        self.list: list[dict[str, Any]] = []
+        self.by_spec: dict[str, list[str]] = {}
+        for meta in declared:
+            ident = str(meta["id"])
+            view = verb(ctx, "milestones", ident)
+            totals = {k: int((view.get("totals") or {}).get(k, 0)) for k in ("total", "done", "remaining", "blocked")}
+            open_due = not meta.get("delivered") and totals["remaining"] and meta.get("due")
+            seen = forecast(verb, ctx, ident) if open_due else None
+            word = situation(meta, totals, seen)
+            rows = {str(r["id"]): r for r in view.get("specs") or ()}
+            self.list.append({
+                "id": ident, "name": str(meta.get("name") or ident), "due": meta.get("due") or None,
+                "delivered": meta.get("delivered") or None, "totals": totals, "forecast": seen,
+                "situation": None if word is None else {"key": word, "word": SITUATION[word][0],
+                                                        "tone": SITUATION[word][1]},
+                "owner": self.people.get(str(meta.get("owner")), meta.get("owner")) if meta.get("owner") else None,
+                "done_when": list(meta.get("doneWhen") or ()), "rows": rows,
+            })
+            for spec in rows:
+                self.by_spec.setdefault(spec, []).append(ident)
+        self.list.sort(key=lambda m: (m["due"] is None, m["due"] or "", m["id"]))
+        self.index = {m["id"]: m for m in self.list}
+        for held in self.by_spec.values():
+            held.sort(key=lambda i: (self.index[i]["due"] is None, self.index[i]["due"] or "", i))
+
+    def chip(self, ident: str) -> dict[str, Any]:
+        m = self.index[ident]
+        return {"id": ident, "name": m["name"], "due": m["due"]}
+
+    def of(self, spec: str) -> list[dict[str, Any]]:
+        """The milestones the spec serves, the nearest date first."""
+        return [self.chip(i) for i in self.by_spec.get(spec, ())]
+
+    def next_of(self, specs: list[str]) -> dict[str, Any] | None:
+        """The nearest open milestone any of `specs` serves, with how many more there are."""
+        found = {i for s in specs for i in self.by_spec.get(s, ())}
+        open_ones = [m for m in self.list if m["id"] in found and not m["delivered"]]
+        return {**self.chip(open_ones[0]["id"]), "more": len(open_ones) - 1} if open_ones else None
+
+    def current(self, wanted: str) -> dict[str, Any] | None:
+        """The one asked for, else the first still open with a date from today on, else the first."""
+        if wanted:
+            if wanted not in self.index:
+                raise Refused(404, "sp-unknown-milestone", f"não há marco `{wanted}`")
+            return self.index[wanted]
+        ahead = [m for m in self.list if not m["delivered"] and m["totals"]["remaining"]]
+        return next((m for m in ahead if (m["due"] or "") >= today()), ahead[0] if ahead else
+                    (self.list[0] if self.list else None))
+
+
+def card(m: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: m[k] for k in ("id", "name", "due", "situation", "totals")}
+
+
+def why(row: Mapping[str, Any]) -> str:
+    """Why a story is in the milestone, in words, from the scope's `via` and `because`."""
+    via = row.get("via")
+    if via == "feature":
+        return "Pela feature"
+    if via == "epic":
+        return "Pelo épico"
+    if via == "dependency":
+        return f"Dependência: {row.get('because')} precisa dela"
+    return "Ligada direto"
+
+
+def shared(milestones: Milestones, ident: str) -> list[dict[str, Any]]:
+    """The open stories of `ident` that also serve another open milestone, with the one whose date holds."""
+    here = milestones.index[ident]
+    found = []
+    for spec, row in here["rows"].items():
+        others = [milestones.index[i] for i in milestones.by_spec.get(spec, ())
+                  if i != ident and not milestones.index[i]["delivered"]]
+        if not others or not row.get("story") or row.get("done"):
+            continue
+        first = others[0]
+        mine = here["due"] is not None and (first["due"] is None or here["due"] <= first["due"])
+        found.append({"spec": spec, "title": str(row.get("title") or ""),
+                      "others": [milestones.chip(m["id"]) for m in others],
+                      "holds": "Vale o prazo deste marco, que vem antes." if mine else
+                               "Vale o prazo do outro, que vem antes."})
+    return found
+
+
+def ready_command(rows: list[Mapping[str, Any]]) -> str:
+    """The command that runs what is ready among `rows` (`{id, stage, blocked, done}`): shown to copy, the
+    portal starts no process."""
+    ready = [str(r["id"]) for r in rows
+             if r.get("stage") in ("ready", "approved", "executing") and not r.get("blocked") and not r.get("done")]
+    return f"/quenching-specs orchestrate {' '.join(ready)}" if ready else ""
+
+
+def _value(body: Mapping[str, Any], name: str) -> str:
+    value = body.get(name)
+    text = " ".join(value.split()) if isinstance(value, str) else ""
+    if not text:
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` é obrigatório")
+    if len(text) > 200:
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` passa de 200 caracteres")
+    return text
+
+
+def _due(body: Mapping[str, Any]) -> str:
+    text = _value(body, "due")
+    if not _DAY.match(text):
+        raise Refused(422, "sp-portal-bad-input", "`due` é uma data AAAA-MM-DD")
+    return text
+
+
+def milestone_id(value: object) -> str:
+    text = str(value or "").strip()
+    if not _ID.match(text):
+        raise Refused(422, "sp-portal-bad-input", "id de marco inválido")
+    return text
+
+
+def slug(name: str) -> str:
+    plain = unicodedata.normalize("NFD", name.lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:60]
+
+
+def create(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+    """Declare a new milestone from its name and date; a name already declared refuses."""
+    name, due = _value(body, "name"), _due(body)
+    ident = milestone_id(slug(name))
+    if any(str(m["id"]) == ident for m in verb(ctx, "milestones").get("milestones") or ()):
+        raise Refused(422, "sp-portal-bad-input", f"já existe o marco `{ident}`")
+    verb(ctx, "milestone-set", ident, f"--name={name}", f"--due={due}")
+    return {"milestone": ident}
+
+
+def move(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+    ident, due = milestone_id(body.get("milestone")), _due(body)
+    if not any(str(m["id"]) == ident for m in verb(ctx, "milestones").get("milestones") or ()):
+        raise Refused(404, "sp-unknown-milestone", f"não há marco `{ident}`")
+    verb(ctx, "milestone-set", ident, f"--due={due}")
+    return {"milestone": ident}

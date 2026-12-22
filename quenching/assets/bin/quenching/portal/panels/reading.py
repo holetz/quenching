@@ -16,7 +16,19 @@ _LANE = {"captured": "triage", "proposed": "design", "designed": "design", "read
          "approved": "build", "executing": "build", "archive": "done"}
 _NUMBER = re.compile(r"^\s*(?:\d+[.)]\s*)?(?:Onda\s+\d+\s*[—–:-]\s*)?", re.IGNORECASE)
 
+_SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,18})$")
+
 Verb = Callable[..., dict]
+
+
+def spec_ref(value: object, name: str = "id") -> str:
+    """A spec id (digits, or `owner/repo#digits`); anything that could read as a CLI option refuses."""
+    text = str(value).strip().lstrip("#") if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
+    if not text:
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` is required")
+    if not _SPEC_REF.match(text):
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` is not a valid spec id")
+    return text
 
 
 def marked(records: object) -> set[str]:

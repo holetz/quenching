@@ -2,8 +2,8 @@
 
 Ported from bricksmith (`src/bricksmith/portal/panels/portfolio.py`). Bricksmith read the store through a work source
 that ran `cq specs ... --json` per request; here the reads are the same verbs (`list`, `status <epic>`, `schedule`)
-run in this process through the `portal.store` loan, so a panel read answers what the verb answers. The panel is
-read-only and invents nothing: a date is the schedule's own `start`, `target` or `end`, a spec with none of them is
+run in this process through the `portal.store` loan, so a panel read answers what the verb answers. The panel writes only
+the milestones and the links of the Marcos screen and of Fora de épico, each one verb (`marcos.py`), and invents nothing: a date is the schedule's own `start`, `target` or `end`, a spec with none of them is
 listed apart and never placed on the calendar, and the critical path and the slip are the schedule's, not derived here. There is no tag filter: although `list --full`
 and `status` carry a spec's tags, the panel does not offer one.
 """
@@ -14,8 +14,9 @@ from datetime import date, datetime, timezone
 from typing import Any, Mapping
 
 from quenching.common.lent import borrow
-from quenching.portal.panel import Link, Metric, Panel, PortalContext, Refused, Summary
-from quenching.portal.panels.reading import lane, marked, membership, person_of, progress, wave_title
+from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
+from quenching.portal.panels import marcos
+from quenching.portal.panels.reading import lane, marked, membership, person_of, progress, spec_ref, wave_title
 
 STORE = "portal.store"
 CQ = "cq specs"
@@ -134,7 +135,7 @@ class Portfolio(Panel):
     section = "work"
     order = 10
     icon = "portfolio"
-    links = (Link("", "Portfólio", "portfolio"), Link("gantt", "Gantt", "gantt"))
+    links = (Link("", "Portfólio", "portfolio"), Link("marcos", "Marcos", "marcos"), Link("gantt", "Gantt", "gantt"))
     screen = True
     source = "o store de specs deste projeto (cronograma e épicos, só leitura)"
     cli = f"{CQ} schedule --all --json"
@@ -204,6 +205,9 @@ class Portfolio(Panel):
         pending = getattr(self.loan(), "pending_lookups", None)
         return int(pending()) if pending else 0
 
+    def _milestones(self, ctx: PortalContext) -> marcos.Milestones:
+        return marcos.Milestones(self._verb, ctx, self._verb(ctx, "config"))
+
     def _row(self, ctx: PortalContext, summary: Mapping[str, Any], spans: Mapping[str, dict],
              slips: Mapping[str, int], specs: Mapping[str, dict], position: int) -> dict[str, Any]:
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
@@ -263,23 +267,144 @@ class Portfolio(Panel):
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
-        return {"portfolio": self.portfolio, "gantt": self.gantt}
+        return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos}
+
+    def writes(self):
+        return {"milestone-new": Action(self.milestone_new, action="prioritize"),
+                "milestone-date": Action(self.milestone_date, action="prioritize"),
+                "milestone-link": Action(self.milestone_link, action="plan"),
+                "epic-link": Action(self.epic_link, action="plan")}
 
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """Every open epic as a row in the ranking's order, the indicators and the open specs outside every epic."""
+        """Every open epic as a row in the ranking's order, the indicators and the open specs outside every epic, with
+        level, type and the milestones each serves."""
         specs, rows = self._rows(ctx)
-        members = {m["spec"] for r in rows for m in r["members"]}
+        config = self._verb(ctx, "config")
+        labels = marcos.type_names(config)
+        milestones = self._milestones(ctx)
         composites = self._schedule(ctx).get("composites") or {}
+        members = {m["spec"] for r in rows for m in r["members"]}
         # The epics' own members, and the stories of the features among them.
         inside = members | {spec for spec, listed in composites.items()
                             if any(c["level"] == "feature" and str(c["epic"]) in members for c in listed)}
-        loose = [{"id": s["id"], "title": str(s.get("title") or ""),
-                  "lane": "blocked" if (s.get("tasks") or {}).get("blocked")
-                  else lane(s.get("stage"), marked(s.get("records"))),
-                  "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
-                  "due": _day(s.get("due"))}
-                 for s in specs.values() if s.get("level") != "epic" and s["id"] not in inside]
-        return {"rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs), "checking": self._checking(), "cli": f"{CQ} status <épico> --json"}
+        stories_of: dict[str, list[str]] = {}
+        for spec, listed in composites.items():
+            for c in listed:
+                if c["level"] == "feature":
+                    stories_of.setdefault(str(c["epic"]), []).append(spec)
+        for row in rows:
+            own = [m["spec"] for m in row["members"] if m["spec"]]
+            below = [s for f in own for s in stories_of.get(f, ())]
+            kinds = [specs[s].get("workItemType") for s in {*own, *below} if s in specs]
+            row["size"] = {"features": sum(1 for s in own if (specs.get(s) or {}).get("level") == "feature"),
+                           "stories": len({*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")})}
+            row["types"] = [{"id": k, "name": labels.get(k, k), "count": kinds.count(k)}
+                            for k in sorted({k for k in kinds if k})]
+            row["next_milestone"] = milestones.next_of([row["id"], *own, *below])
+            row["milestones"] = sorted({i for s in [row["id"], *own, *below] for i in milestones.by_spec.get(s, ())})
+        # A story of a feature that is itself outside every epic is counted inside its feature.
+        outside = [s for s in specs.values() if s.get("level") != "epic" and s["id"] not in inside]
+        ids = {s["id"] for s in outside}
+        shown = [s for s in outside
+                 if not any(c["level"] == "feature" and str(c["epic"]) in ids for c in composites.get(s["id"], ()))]
+        loose = []
+        for s in shown:
+            kind = s.get("workItemType")
+            below = stories_of.get(s["id"], ())
+            loose.append({
+                "id": s["id"], "title": str(s.get("title") or ""), "level": s.get("level") or "story",
+                "type": labels.get(kind, kind) if kind else None, "type_id": kind,
+                "lane": "blocked" if (s.get("tasks") or {}).get("blocked")
+                else lane(s.get("stage"), marked(s.get("records"))),
+                "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
+                "due": _day(s.get("due")), "milestone": milestones.next_of([s["id"]]),
+                "stories": len(below) if s.get("level") == "feature" else None,
+            })
+        return {"rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs),
+                "checking": self._checking(), "milestones": [milestones.chip(m["id"]) for m in milestones.list],
+                "epics": [{"id": r["id"], "title": r["title"]} for r in rows],
+                "writable": not ctx.read_only, "cli": f"{CQ} status <épico> --json"}
+
+    def marcos(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """The milestones by date, and the one asked for: its forecast, "pronto quando", what it shares and every
+        story of its scope with why it is there."""
+        config = self._verb(ctx, "config")
+        labels, people = marcos.type_names(config), marcos.people_names(config)
+        milestones = marcos.Milestones(self._verb, ctx, config)
+        current = milestones.current(query.get("id", ""))
+        cards = [marcos.card(m) for m in milestones.list]
+        base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
+                "specs": [], "cli": f"{CQ} milestones --json"}
+        specs = self._open_specs(ctx)
+        base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
+        if current is None:
+            return base
+        everything = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
+        composites = self._schedule(ctx).get("composites") or {}
+        titles = {i: str(r.get("title") or "") for i, r in everything.items()}
+        rows, epics = [], set()
+        for spec, row in current["rows"].items():
+            listed = composites.get(spec) or []
+            epics |= {str(c["epic"]) for c in listed if c["level"] == "epic"}
+            if not row.get("story"):
+                continue
+            features = [str(c["epic"]) for c in listed if c["level"] == "feature"]
+            for feature in features:
+                epics |= {str(c["epic"]) for c in composites.get(feature) or () if c["level"] == "epic"}
+            own = [str(c["epic"]) for c in listed if c["level"] == "epic"] or \
+                  [str(c["epic"]) for f in features for c in composites.get(f) or () if c["level"] == "epic"]
+            full = everything.get(spec) or {}
+            kind = full.get("workItemType")
+            records = marked(full.get("records"))
+            step = "done" if row.get("done") else "blocked" if row.get("blocked") else lane(row.get("stage"), records)
+            waits = step != "blocked" and row.get("stage") == "ready" and "approved" not in records
+            who = person_of(full)
+            place = [f"Feature · {titles.get(features[0], '#' + features[0])}" if features else "Sem feature"]
+            if own:
+                place.append(titles.get(own[0], "#" + own[0]))
+            rows.append({
+                "id": spec, "title": str(row.get("title") or ""), "type": labels.get(kind, kind) if kind else None,
+                "type_id": kind, "place": " · ".join(place), "step": step, "waits": waits,
+                "tasks": {"done": row["tasks"]["checked"], "total": row["tasks"]["total"]},
+                "who": people.get(who, who) if who else None, "why": marcos.why(row), "done": bool(row.get("done")),
+                "stage": row.get("stage"), "blocked": bool(row.get("blocked")),
+                "also": [milestones.chip(i) for i in row.get("otherMilestones") or () if i in milestones.index],
+            })
+        order = {"blocked": 0, "build": 2, "review": 2, "design": 3, "triage": 4, "done": 5}
+        rows.sort(key=lambda r: (order.get(r["step"], 3) if not r["waits"] else 1, r["id"]))
+        base["selected"] = {
+            **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
+            "done_when": current["done_when"], "epics": len(epics), "rows": rows,
+            "shared": marcos.shared(milestones, current["id"]),
+            "waiting": sum(1 for r in rows if r["waits"]), "command": marcos.ready_command(rows),
+        }
+        return base
+
+    def milestone_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return marcos.create(self._verb, ctx, body)
+
+    def milestone_date(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return marcos.move(self._verb, ctx, body)
+
+    def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        ident = marcos.milestone_id(body.get("milestone"))
+        spec = spec_ref(body.get("spec"), "spec")
+        self._verb(ctx, "milestone", spec, "--add", ident)
+        return {"spec": spec, "milestone": ident}
+
+    def epic_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        epic, spec = spec_ref(body.get("epic"), "epic"), spec_ref(body.get("spec"), "spec")
+        self._verb(ctx, "link", "add", epic, spec)
+        return {"spec": spec, "epic": epic}
+
+    @staticmethod
+    def _writable(ctx: PortalContext) -> None:
+        if ctx.read_only:
+            raise Refused(403, "sp-read-only", "as escritas estão desligadas neste portal")
 
     def _rows(self, ctx: PortalContext) -> tuple[dict[str, dict], list[dict]]:
         nodes = self._nodes(ctx)
@@ -376,8 +501,15 @@ class Portfolio(Panel):
             if own:
                 groups.append({**epic, "position": position, "start": min(b["start"] for b in own),
                                "end": max(b["end"] for b in own), "progress": lists[epic["id"]]["progress"]})
+        milestones = self._milestones(ctx)
+        config = self._verb(ctx, "config")
         return {
             "groups": groups,
+            "items": self._items(ctx, specs, nodes_all, states, milestones, config),
+            "milestones": [{**marcos.card(m), "stories": sorted(k for k, r in m["rows"].items() if r.get("story")),
+                            "done": m["delivered"]} for m in milestones.list],
+            "teams": sorted({str(s["team"]) for s in specs.values() if s.get("team")}),
+            "types": [{"id": k, "name": v} for k, v in marcos.type_names(config).items() if k != "epic"],
             "bars": bars,
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
@@ -386,6 +518,33 @@ class Portfolio(Panel):
             "cli": f"{CQ} schedule --all --json",
         }
 
+
+    def _items(self, ctx: PortalContext, specs: Mapping[str, dict], nodes: list[dict], states: Mapping[str, str],
+               milestones: marcos.Milestones, config: Mapping[str, Any]) -> dict[str, dict]:
+        """Every spec a row of the Gantt can name, dated or not: what it is, who has it and where it sits."""
+        labels, people, teams = (marcos.type_names(config), marcos.people_names(config),
+                                 marcos.team_names(config))
+        composites = self._schedule(ctx).get("composites") or {}
+        rows = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
+        dated = {str(n["id"]): (n, span) for n in nodes if (span := _span(n)) is not None}
+        found = {}
+        for node in nodes:
+            spec = str(node["id"])
+            row = rows.get(spec) or {}
+            listed = composites.get(spec) or []
+            kind, who = row.get("workItemType"), person_of(row)
+            span = dated.get(spec, (None, None))[1]
+            found[spec] = {
+                "id": spec, "title": str(row.get("title") or node.get("title") or ""),
+                "level": row.get("level") or "story", "type": labels.get(kind, kind) if kind else None,
+                "type_id": kind, "team": teams.get(str(row.get("team")), row.get("team")) if row.get("team") else None,
+                "team_id": row.get("team") or None, "person": people.get(who, who) if who else None,
+                "state": self._bar_state(node, states, specs), "tasks": progress(row.get("tasks")),
+                "features": [str(c["epic"]) for c in listed if c["level"] == "feature"],
+                "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
+                "start": span["start"] if span else None, "end": span["end"] if span else None,
+            }
+        return found
 
     @staticmethod
     def _bar_state(node: Mapping[str, Any], states: Mapping[str, str], specs: Mapping[str, dict]) -> str:

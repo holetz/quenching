@@ -90,9 +90,11 @@ class Contract(StoreCase):
         ids = [p.id for p in all_panels()]
         self.assertLess(ids.index("tarefas"), ids.index("portfolio"))
 
-    def test_the_panel_is_read_only(self):
-        self.assertEqual(self.panel.writes(), {})
-        self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt"})
+    def test_the_panel_writes_only_milestones_and_links_each_under_its_role_action(self):
+        self.assertEqual({k: a.action for k, a in self.panel.writes().items()},
+                         {"milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
+                          "epic-link": "plan"})
+        self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos"})
 
     def test_without_the_store_loan_the_panel_is_unavailable(self):
         self.assertTrue(portfolio.Portfolio(loan=object()).available(self.ctx))
