@@ -88,6 +88,9 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "external", "release publish"),
     # The selective promotion (spec 2696): the inventory reads the fetched refs, nothing remote.
     **_rows("git", "read", "inventory"),
+    # A hotfix's preflight commands, listed for the agent; the primary brought back by PR (spec 2699).
+    **_rows("git", "read", "hotfix-checks"),
+    **_rows("git", "external", "back-merge"),
     # Cuts and fills the promotion branch in the checkout; the push stays `git_external`'s.
     **_rows("git", "write", "promotion-branch"),
     # The release window (spec 2698) is a ref of the `origin`: opening and closing it are pushes.

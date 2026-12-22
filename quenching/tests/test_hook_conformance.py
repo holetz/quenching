@@ -1,16 +1,20 @@
 """The shared conformance corpus: every case of `fixtures/hooks/cases.json` (an input event and the
 `rules.json` it runs under, the files it finds already written, then the expected decision) runs through the Python hook body. The
-TypeScript engine runs the same file, so the two cannot diverge."""
+TypeScript engine runs the same file, so the two cannot diverge. A case with a `history` gets a real repository in
+the Python run (`write_history`), so the hook decides by the command and not because git cannot answer; the
+TypeScript engine runs no git and ignores the key."""
 
 import importlib.util
 import json
 import os
 import pathlib
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 from _hook_rules import install, rules
+import _paths  # noqa: F401  (temp root and git isolation)
 
 TESTS = pathlib.Path(__file__).resolve().parent
 HOOKS = TESTS.parent / "assets" / "hooks"
@@ -52,6 +56,26 @@ def run(case: dict, root: pathlib.Path) -> tuple[str, str]:
     return of_output(load(body).decide(json.dumps(event)))
 
 
+def write_history(root: pathlib.Path, branch: str, history: str) -> None:
+    """`branch` checked out over an `origin/main` and a `develop` one commit ahead of it. `clean`:
+    cut from `origin/main`; `promoted`: the same, with `origin/main` already at `develop`;
+    `unfetched`: cut from `develop`, whose `origin/develop` is still at `origin/main`."""
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                       cwd=root, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "develop")
+    git("commit", "-q", "--allow-empty", "-m", "init")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("update-ref", "refs/remotes/origin/develop", "HEAD")
+    git("commit", "-q", "--allow-empty", "-m", "work")
+    if history != "unfetched":
+        git("update-ref", "refs/remotes/origin/develop", "HEAD")
+    if history == "promoted":
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("switch", "-q", "-c", branch, "develop" if history == "unfetched" else "origin/main")
+
+
 class Corpus(unittest.TestCase):
     def test_the_corpus_is_well_formed(self):
         document = json.loads(CORPUS.read_text(encoding="utf-8"))
@@ -62,6 +86,7 @@ class Corpus(unittest.TestCase):
             with self.subTest(case=case["name"]):
                 self.assertIn(case["expect"]["decision"], DECISIONS)
                 self.assertTrue((HOOKS / f"{case['body']}.py").is_file())
+                self.assertIn(case.get("history", "clean"), ("clean", "promoted", "unfetched"))
 
     def test_every_case_decides_as_expected(self):
         cases = json.loads(CORPUS.read_text(encoding="utf-8"))["cases"]
@@ -71,8 +96,11 @@ class Corpus(unittest.TestCase):
                     root = pathlib.Path(tmp)
                     env = {key: value.replace("$ROOT", str(root))
                            for key, value in case.get("env", {}).items()}
-                    (root / ".git").mkdir()
-                    (root / ".git" / "HEAD").write_text(f"ref: refs/heads/{case['branch']}\n")
+                    if "history" in case:
+                        write_history(root, case["branch"], case["history"])
+                    else:
+                        (root / ".git").mkdir()
+                        (root / ".git" / "HEAD").write_text(f"ref: refs/heads/{case['branch']}\n")
                     install(root, git=case.get("git"))
                     for rel, content in case.get("files", {}).items():
                         (root / rel).parent.mkdir(parents=True, exist_ok=True)
