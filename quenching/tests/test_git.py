@@ -2477,6 +2477,26 @@ class CommitVerb(RepoCase):
         self.assertEqual(out["subject"], "plan/1-x: 1.1 Do it")
         self.assertTrue(out["subjectMatches"])
 
+    def test_body_file_becomes_the_body_and_the_subject_check_stays(self):
+        self._stage()
+        body = os.path.join(self.repo, "msg.txt")
+        with open(body, "w", encoding="utf-8") as f:
+            f.write("copied from x @ abc123\n")
+        proc = self._commit("--subject", "plan/1-x: 1.1 Do it", "--body-file", body)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        self.assertTrue(out["subjectMatches"])
+        full = subprocess.run(["git", "log", "-1", "--format=%B"], cwd=self.repo,
+                              capture_output=True, text=True).stdout
+        self.assertEqual(full.strip(), "plan/1-x: 1.1 Do it\n\ncopied from x @ abc123")
+
+    def test_an_unreadable_body_file_is_a_refusal_with_head_unchanged(self):
+        self._stage()
+        before = self._head()
+        proc = self._commit("--subject", "s", "--body-file", os.path.join(self.repo, "nope.txt"))
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertEqual(self._head(), before)
+
     def test_refuses_an_empty_index_and_a_blank_subject(self):
         before = self._head()
         self.assertEqual(self._commit("--subject", "s").returncode, 2)

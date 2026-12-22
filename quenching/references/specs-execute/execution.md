@@ -220,7 +220,7 @@ specs_write(verb="task", spec=<spec-id>, action="check", task=<task-id>, subject
 commit before the spec tick, and a broken link short-circuits every link after it. When the
 spec's declared policy says this task is not a gate, the chain starts at `git add`.
 
-Stage the task's declared `files:` by path, never `git add -A`. `git_write(verb="commit")` commits the existing index; the subject and sha it reports go to the spec write.
+Stage the task's declared `files:` by path, never `git add -A`. `git_write(verb="commit")` commits the existing index; the subject and sha it reports go to the spec write. A body the task requires (provenance, co-authors, an ADR reference) goes in a file passed as `body_file=<path>`; the verb keeps the subject check and a commit outside it is never the route.
 
 If verification, staging or the commit **fails** (a rejecting hook, nothing staged), no spec
 tick has happened: report the failure and leave the task unchecked. If the commit succeeds but the

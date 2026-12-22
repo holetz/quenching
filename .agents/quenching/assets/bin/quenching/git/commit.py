@@ -7,7 +7,11 @@ derive a generic one, refuses an empty index, and reports the subject git actual
 caller can compare it with what it will write onto the spec task.
 
 Exit 0 committed · 1 git refused the commit (a hook, a failing identity) with HEAD unchanged ·
-2 refusal: a present `index.lock` (`git-index-lock`), blank subject or nothing staged."""
+2 refusal: a present `index.lock` (`git-index-lock`), blank subject, nothing staged or an unreadable
+`--body-file`.
+
+`--body-file <path>` adds a body (provenance, co-authors, an ADR reference) after a blank line; the
+subject check stays: `subjectMatches` compares the recorded first line with the subject passed."""
 from __future__ import annotations
 
 import os
@@ -46,7 +50,18 @@ def cmd_commit(args) -> int:
         return emit_err(args.json, {"message": "nothing is staged; this verb commits the "
                                                "existing index and never stages",
                                     "exit": REFUSAL})
-    done = _git("commit", "-m", subject)
+    message = subject
+    if args.body_file:
+        try:
+            with open(args.body_file, encoding="utf-8") as handle:
+                body = handle.read().strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            return emit_err(args.json, {"message": f"--body-file is unreadable: {exc}",
+                                        "exit": REFUSAL})
+        if body:
+            message = f"{subject}\n\n{body}"
+    done = subprocess.run(["git", "commit", "-F", "-"], input=message + "\n", capture_output=True,
+                          text=True, encoding="utf-8", errors="replace")
     if done.returncode != 0:
         detail = without_credentials(done.stderr or done.stdout).strip()
         return emit_err(args.json, {"message": f"git commit failed: {detail}",
