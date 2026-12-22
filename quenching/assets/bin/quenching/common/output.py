@@ -68,9 +68,29 @@ class NoAbbrevParser(argparse.ArgumentParser):
     command text never sees the flag that runs. `add_subparsers` builds each subparser with
     `type(self)`, so the default reaches the whole tree from its root."""
 
+    usage_exit = 2  # argparse's own; `cq` turns it into USAGE at the door
+
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("allow_abbrev", False)
         super().__init__(*args, **kwargs)
+
+    def parse_args(self, args=None, namespace=None):
+        """A leftover argument is refused by the parser of the verb that was called: argparse lets
+        it rise to the root, whose usage lists every verb and none of this one's arguments."""
+        namespace, extra = self.parse_known_args(args, namespace)
+        if extra:
+            _called(self, namespace).error(f"unrecognized arguments: {' '.join(extra)}")
+        return namespace
+
+    def _check_value(self, action, value):
+        """An unknown verb is one line with the command to type. argparse's refusal lists every verb
+        twice, in the usage and in `choose from`, and suggests none."""
+        if not isinstance(action, argparse._SubParsersAction) or value in action.choices:
+            return super()._check_value(action, value)
+        command = _suggested(self.prog.split()[1:], value, list(action.choices))
+        hint = (f"did you mean `cq {command}`?" if command
+                else f"choose from {', '.join(action.choices)}")
+        self.exit(self.usage_exit, f"{self.prog}: error: unknown verb {value!r}; {hint}\n")
 
 
 class CQArgumentParser(NoAbbrevParser):
@@ -81,9 +101,55 @@ class CQArgumentParser(NoAbbrevParser):
     only the exit door lets callers distinguish those cases without making a second parser.
     """
 
+    usage_exit = USAGE
+
     def error(self, message: str) -> None:
         self.print_usage(sys.stderr)
         self.exit(USAGE, f"{self.prog}: error: {message}\n")
+
+
+def _called(parser: argparse.ArgumentParser, namespace) -> argparse.ArgumentParser:
+    """The deepest subparser `namespace` chose, from `parser` down."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            chosen = action.choices.get(getattr(namespace, action.dest, None))
+            if chosen is not None:
+                return _called(chosen, namespace)
+    return parser
+
+
+# The names tried that no tool carries.
+_NOT_TOOL_NAMES = {("specs", "read"): "specs show", ("specs", "check"): "specs task --check",
+                   ("git", "branch"): "git worktree acquire"}
+
+
+def _tool_paths() -> dict[str, tuple[str, ...]]:
+    """MCP verb name -> the `cq` path it runs. Imported here, on the error path alone; a target
+    deployed without a module simply has fewer names."""
+    paths = {}
+    try:
+        from quenching.mcp.catalog import CATALOG
+        paths.update({name: (row.pillar, *row.path) for name, row in CATALOG.items()})
+        from quenching.specs.mcp import COVERS
+        paths.update({name: ("specs", *path) for name, path in COVERS.items()})
+    except ImportError:
+        pass
+    return paths
+
+
+def _suggested(called: list[str], value: str, choices: list[str]) -> str | None:
+    """The command (without `cq`) meant by `value` after `cq <called…>`, or None."""
+    tools = _tool_paths()
+    for words in ([*called, value], [value]):  # `pr-view` under `git`; `specs_create` whole
+        path = tools.get("_".join(words).replace("-", "_"))
+        if path:
+            return " ".join(path)
+    known = _NOT_TOOL_NAMES.get((*called, value))
+    if known:
+        return known
+    import difflib
+    close = difflib.get_close_matches(value, choices, n=1, cutoff=0.6)
+    return " ".join([*called, close[0]]) if close else None
 
 
 def _positionals(tokens: list[str], parser: argparse.ArgumentParser) -> list[str]:
