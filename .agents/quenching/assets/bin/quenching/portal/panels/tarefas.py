@@ -108,10 +108,11 @@ def _tags(row: Mapping[str, Any]) -> list[str]:
 
 
 def _claimed(claim: object) -> str | None:
-    """Who holds the spec's reservation: the lease's label or holder (`claims.reading`), else None."""
-    if isinstance(claim, Mapping):
-        return str(claim.get("label") or claim.get("holder") or "") or None
-    return None if claim is None else str(claim)
+    """Who holds the spec's live reservation (`claims.reading`): the lease's label or holder. An
+    expired or terminal lease is still read, with `live` false, and marks nothing."""
+    if not isinstance(claim, Mapping) or not claim.get("live"):
+        return None
+    return str(claim.get("label") or claim.get("holder") or "") or None
 
 
 def _level(priority: object) -> str:

@@ -4,6 +4,7 @@
 Every read and write runs the real `cq specs` verb in process (`quenching.specs.store_loan`) over a
 memory store, so each panel read is checked for parity with the verb it stands for."""
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -19,7 +20,7 @@ from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels, tarefas
 from quenching.specs import backends as backends_mod
-from quenching.specs import roles, store_loan
+from quenching.specs import claims, roles, store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
@@ -110,6 +111,40 @@ class Contract(StoreCase):
 
 
 class Reads(StoreCase):
+    def _snapshot_with(self, spec_id, expires):
+        lease = {"spec": spec_id, "holder": "m1:-", "label": "maria", "stage": "execute", "expires": expires}
+        at = datetime.datetime(2026, 12, 22, tzinfo=datetime.timezone.utc)
+        snap = {"available": True, "scope": "remote", "me": "m1", "at": at, "leases": {spec_id: lease}}
+        return mock.patch("quenching.specs.commands.read.claims.snapshot", return_value=snap)
+
+    def test_an_expired_reservation_leaves_no_marker(self):
+        with self._snapshot_with(self.alfa, "2026-12-21T00:00:00Z"):
+            self.assertIsNone(self.cards(self.board())[self.alfa]["claimed"])
+        with self._snapshot_with(self.alfa, "2026-12-23T00:00:00Z"):
+            self.assertEqual(self.cards(self.board())[self.alfa]["claimed"], "maria")
+
+    def test_a_scalar_tag_is_one_tag_not_its_letters(self):
+        text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\ntags: infra")
+        self.backend.create_spec("plans", text)
+        delta = str(self.backend.list_specs("plans")[-1]["id"])
+        data = self.board()
+        self.assertEqual(self.cards(data)[delta]["tags"], ["infra"])
+        self.assertEqual(data["tags"], ["infra"])
+
+    def test_the_full_list_reuses_the_reservations_across_polls(self):
+        claims.invalidate()
+        self.addCleanup(claims.invalidate)
+        clock = [1000.0]
+        with mock.patch.object(claims.time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(claims, "Store", wraps=claims.Store) as store:
+            for _ in range(4):  # the shell polls every 30 s
+                self.board()
+                clock[0] += 30
+            self.assertEqual(store.call_count, 1)
+            clock[0] += claims.LIST_TTL
+            self.board()
+            self.assertEqual(store.call_count, 2)
+
     def test_the_board_carries_the_tags_and_the_reservation_of_a_spec(self):
         text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\ntags: [infra, ux]")
         self.backend.create_spec("plans", text)
