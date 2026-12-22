@@ -5,10 +5,11 @@ Denies:
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr create --base <release>`
-  and `az repos pr create --target-branch <release>` from any branch but the integration one; the
-  head the command declares (`--head`, `--source-branch`), else the checked-out branch, passes when
-  every merge base it has with `origin/<integration>` is in `origin/<release>` (git calls of 5 s,
-  asked only for such a PR; a head that does not resolve, or git that does not answer, denies).
+  and `az repos pr create --target-branch <release>` from any branch but the integration one;
+  under `shared.git.promotion: selective` the head the command declares (`--head`,
+  `--source-branch`), else the checked-out branch, passes when every merge base it has with
+  `origin/<integration>` is in `origin/<release>` (git calls of 5 s, asked only for such a PR; a
+  head that does not resolve, or git that does not answer, denies).
   From a named branch that is not the integration one, the head is never the integration branch,
   and nothing but a plain `git push` may run before the PR in the same command (`plain_push`,
   `substitutes`): the head is judged before the command runs.
@@ -1063,28 +1064,32 @@ def tracks(directory, branch: str, integration: str) -> bool:
 
 def judge_release_pr(base: str, head: str | None, directory, found: dict,
                      settled: bool = True) -> None:
-    """A PR into the release branch in the integration flow passes from a head that carries nothing
-    only the integration has: a hotfix or a promotion branch, cut from the release. `head` is the
-    one the command declares, None when it declares none and the checked-out branch is the head.
-    Under `promotion: merge` the integration branch itself also passes from its own checkout or a
-    detached one: that PR is the promote.
+    """A PR into the release branch in the integration flow: only the promote reaches it. Under
+    `promotion: selective` a head that carries nothing only the integration has (a promotion or a
+    hotfix branch) passes; `head` is the one the command declares, None when it declares none and
+    the checked-out branch is the head.
 
-    From any other named branch the integration branch is never the head, even when the local refs
-    say the release already has it (they may be stale), and the head passes only when `settled`:
-    nothing that runs before the PR in the same command can change what was judged here."""
+    From a named branch that is not the integration one, the integration branch is never the head,
+    even when the local refs say the release already has it (they may be stale), and the head
+    passes only when `settled`: nothing that runs before the PR in the same command can change
+    what was judged here."""
     settings = git_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     if not (integration and base == release):
         return
     branch = current_branch(directory)
-    selective = settings.get("promotion") == "selective"
-    declared = None if head is None else head.removeprefix("refs/heads/")
-    if (not branch or branch == integration) and (
-            declared is None or (not selective and declared == integration)):
-        return
-    head = branch if declared is None else declared
     elsewhere = bool(branch) and branch != integration
+    if settings.get("promotion") != "selective":
+        if elsewhere:
+            found["deny"].append(f"a PR from `{branch}` targets `{integration}`, not `{release}`: "
+                                 f"only `/quenching-git promote` carries `{integration}` to "
+                                 f"`{release}`.")
+        return
+    if head is None and not elsewhere:
+        return
+    declared = None if head is None else head.removeprefix("refs/heads/")
+    head = branch if declared is None else declared
     promotes = elsewhere and (head == integration or (
         declared is None and tracks(directory, branch, integration)))
     if not promotes and carries_only_release(directory, head, integration, release):
@@ -1095,16 +1100,10 @@ def judge_release_pr(base: str, head: str | None, directory, found: dict,
                                  "(only a plain `git push` may come before it; pass a text with "
                                  "`--body-file` or `$(cat <file>)`, never another substitution).")
         return
-    if selective:
-        found["deny"].append(f"a PR from `{head}` into `{release}` carries commits only "
-                             f"`{integration}` has (or git could not tell): under the selective "
-                             f"promotion build the head with `cq git promotion-branch` from "
-                             f"`origin/{release}` (`/quenching-git promote`).")
-    else:
-        found["deny"].append(f"a PR from `{head}` targets `{integration}`, not `{release}`: only "
-                             f"`/quenching-git promote` carries `{integration}` to `{release}`, and "
-                             f"a hotfix is cut from `origin/{release}` (this head carries commits "
-                             f"only `{integration}` has, or git could not tell).")
+    found["deny"].append(f"a PR from `{head}` into `{release}` carries commits only "
+                         f"`{integration}` has (or git could not tell): under the selective "
+                         f"promotion build the head with `cq git promotion-branch` from "
+                         f"`origin/{release}` (`/quenching-git promote`).")
 
 
 # The options of `gh pr create` that take a value: what follows one is text, never an option.

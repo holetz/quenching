@@ -543,31 +543,35 @@ class SelectivePromotion(Repository):
                     self.assertSilent(f'{create} --title "$(git log -1 --format=%s)"')
 
 
-class HotfixUnderMerge(SelectivePromotion):
-    """Without `promotion: selective` the same rule holds: a head cut from the release passes, one
-    cut from the integration does not. The integration branch itself is the promote."""
-    settings = FLOW
+class HotfixUnderMerge(Repository):
+    """Without `promotion: selective` the hook never judges the head: a named branch that is not the
+    integration one is denied, a hotfix cut from the release included, and it opens its PR with
+    `cq git pr create`."""
 
-    def test_a_head_carrying_integration_commits_is_denied(self):
-        git(self.root, "switch", "-q", "-c", "hotfix/8-y", "develop")
-        self.assertDenied("gh pr create --base main", "a hotfix is cut from `origin/main`")
-        self.assertDenied("az repos pr create -t main", "targets `develop`")
+    def setUp(self):
+        super().setUp()
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "init")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.root, "switch", "-q", "-c", "develop")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "work")
+        git(self.root, "update-ref", "refs/remotes/origin/develop", "HEAD")
 
-    def test_a_hotfix_branch_passes_through_the_hook_process(self):
+    def test_a_clean_hotfix_branch_is_denied(self):
         git(self.root, "switch", "-q", "-c", "hotfix/9-z", "origin/main")
         git(self.root, "commit", "-q", "--allow-empty", "-m", "fix")
-        self.assertSilent("gh pr create --base main --head hotfix/9-z --title t")
+        for command in ("gh pr create --base main", "gh pr create --base main --head hotfix/9-z",
+                        "gh pr create --base main --head develop",
+                        "az repos pr create -t main", "az repos pr create -t main -s hotfix/9-z"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "a PR from `hotfix/9-z` targets `develop`, not `main`")
 
-    def test_the_promote_names_the_integration_from_its_own_or_a_detached_checkout(self):
-        self.assertSilent("gh pr create --base main --head develop")
-        self.assertSilent("az repos pr create -s refs/heads/develop -t main")
-
-    def test_a_declared_head_is_judged_from_the_integration_and_a_detached_checkout(self):
-        git(self.root, "branch", "plan/8-y", "develop")
-        self.assertDenied("gh pr create --base main --head plan/8-y", "a PR from `plan/8-y`")
-        git(self.root, "switch", "-q", "--detach", "origin/main")
-        self.assertDenied("gh pr create --base main --head plan/8-y", "a PR from `plan/8-y`")
-        self.assertSilent("gh pr create --base main --head develop")
+    def test_the_integration_and_a_detached_checkout_are_not_judged(self):
+        for checkout in (("develop",), ("--detach", "origin/main")):
+            git(self.root, "switch", "-q", *checkout)
+            for command in ("gh pr create --base main", "gh pr create --base main --head develop",
+                            "az repos pr create -s refs/heads/develop -t main"):
+                with self.subTest(checkout=checkout, command=command):
+                    self.assertSilent(command)
 
 
 class BranchNames(Repository):
