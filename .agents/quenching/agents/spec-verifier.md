@@ -37,7 +37,7 @@ check that reads a field named in `errors` is `unread`, the verdict is FAIL with
 
 Run it from the base checkout (when the audited repository is not the session's, the prompt names it); it refuses (exit 2) a path the repository does not register as a
 worktree and any ref that does not resolve to a commit. Your grants are this tool,
-`specs_read(verb="status")`/`specs_read(verb="show")` and `git_read(verb="pr_view")`; `git`, `bash` and `cd <wt> && …` match none. Without a worktree, `--worktree` is the base checkout itself.
+`specs_read(verb="status"/"show"/"section")` and `git_read(verb="pr_view")`; `git`, `bash` and `cd <wt> && …` match none. Without a worktree, `--worktree` is the base checkout itself.
 
 1. Tasks: `specs_read(verb="status", spec=<id>)` shows checked == total. A spec of another repository is read by naming that repository in the prompt.
    Counts: the payload's `tasks.checked` and `tasks.total`. Does not count: the worker's `TASKS:` line.
@@ -91,8 +91,8 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    `ancestry` is the only proof of no rewrite. An empty `reflog` list marks that half `n/a`; a `false`
    ancestry is FAIL.
 8. Conclusion: `specs_read(verb="status", spec=<id>)` shows `## Outcome` filled, and its body
-   (`verb="section"`) is about this spec. Before the
-   merge the spec stays in `plans/` (the archive waits for the merge), and that is PASS. A spec
+   (`verb="section", heading="Outcome"`; CLI: `specs show <id> --full`) is about this spec. Before the
+   merge the spec stays in `plans/`, and that is PASS. A spec
    without a filled `## Outcome` is FAIL: the worker's `conclude` did not run, whatever its report
    says; so is an Outcome about another spec's work. Counts: the `Outcome` entry of the payload's `sections` (`state: filled`). Does not count
    for a pre-merge spec: the `outcome` record (absent or empty is no FAIL by itself), the `run` record
