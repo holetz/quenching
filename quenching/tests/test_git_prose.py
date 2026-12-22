@@ -258,7 +258,7 @@ class HotfixFlow(unittest.TestCase):
         assert_contract(self, text, "`back-merge-conflict`", reader="the conclude, from the verb's `reason`")
 
     def test_the_promote_and_the_release_call_the_verb(self):
-        for flow in ("promote.md", "release.md"):
+        for flow in ("promote.md", "release-stages/step-6-return.md"):
             with self.subTest(flow=flow):
                 text = (GIT_FLOWS / flow).read_text(encoding="utf-8")
                 assert_tool_call(self, text, "git_external", verb="back_merge")
