@@ -246,6 +246,90 @@ class PromotionBranch(unittest.TestCase):
         self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "")
 
 
+class ResumeKeepsHistory(unittest.TestCase):
+    """`--resume` rewrites only its own unpushed, unfinished copy at HEAD."""
+    setUp = PromotionBranch.setUp
+    promote = PromotionBranch.promote
+    _generator = PromotionBranch._generator
+    BROKEN = {"shared": {"git": {**GEN["shared"]["git"],
+                                 "regenerate": f"{sys.executable} -c exit(3)"}}}
+
+    def resume(self, cfg=GEN) -> dict:
+        return promote(self.repo, cfg, FLOW, ["101"], "promo/1", resume=True)
+
+    def build(self, cfg=GEN, files=None) -> None:
+        self._generator()
+        self.flow.spec("plan/101-a", files or {"src/a.txt": "alpha\n", "gen/all.txt": "stale\n"})
+        if cfg is GEN:
+            self.promote(["101"], cfg)
+        else:
+            with self.assertRaises(PromotionStop):
+                self.promote(["101"], cfg)
+
+    def on_top(self, path: str, text: str) -> str:
+        self.flow.write(path, text)
+        return self.flow.commit("human work")
+
+    def push(self) -> None:
+        git(self.repo, "push", "-q", "origin", "promo/1")
+
+    def assert_untouched(self, head: str, cfg=GEN) -> None:
+        self.assertEqual(self.resume(cfg)["applied"], [])
+        self.assertEqual(self.flow.head(), head)
+
+    def assert_refused(self) -> None:
+        head = self.flow.head()
+        with self.assertRaises(PromotionStop) as ctx:
+            self.resume()
+        self.assertEqual(ctx.exception.err["code"], "git-promotion-regenerate-unfinished")
+        self.assertEqual((self.flow.head(), git(self.repo, "status", "--porcelain")), (head, ""))
+
+    def test_a_finished_copy_survives_a_non_deterministic_generator(self):
+        random = {"shared": {"git": {**GEN["shared"]["git"], "regenerate":
+                  f"{sys.executable} -c \"import uuid;open('gen/all.txt','w').write(uuid.uuid4().hex)\""}}}
+        self._generator()
+        self.flow.spec("plan/101-a", {"src/a.txt": "alpha\n", "gen/all.txt": "stale\n"})
+        self.promote(["101"], random)
+        self.push()
+        self.assert_untouched(self.flow.head(), random)
+
+    def test_human_commits_on_a_finished_copy_stay(self):
+        for path, pushed in (("src/human.txt", True), ("gen/all.txt", True), ("gen/all.txt", False)):
+            with self.subTest(path=path, pushed=pushed):
+                self.setUp()
+                self.build()
+                if pushed:
+                    self.push()
+                head = self.on_top(path, "by hand\n")
+                self.assert_untouched(head)
+                self.assertEqual(git(self.repo, "show", f"HEAD:{path}"), "by hand\n")
+
+    def test_an_unfinished_copy_under_a_human_commit_refuses_until_output_is_on_top(self):
+        self.build(self.BROKEN)
+        head = self.on_top("src/human.txt", "by hand\n")
+        self.assert_refused()
+        subprocess.run([sys.executable, "regen.py"], cwd=self.repo, check=True)
+        git(self.repo, "add", "gen")
+        self.flow.commit("regenerate")
+        self.assert_untouched(self.flow.head())
+        git(self.repo, "merge-base", "--is-ancestor", head, "HEAD")
+
+    def test_a_pushed_unfinished_copy_refuses(self):
+        self.build(self.BROKEN)
+        self.push()
+        self.assert_refused()
+
+    def test_without_the_marker_nothing_is_rewritten(self):
+        self.build(self.BROKEN)
+        pathlib.Path(self.repo, ".git", "quenching-promotion", "promo%2F1").unlink()
+        self.assert_untouched(self.flow.head())
+
+    def test_resume_never_drops_a_copy_that_regenerates_to_nothing(self):
+        self.build(self.BROKEN, {"gen/all.txt": "hand edit\n"})
+        self.resume()
+        self.assertEqual(git(self.repo, "rev-list", "--count", "origin/main..HEAD").strip(), "1")
+
+
 class Command(unittest.TestCase):
     def test_the_cli_builds_the_branch_and_refuses_with_exit_2(self):
         flow = Flow(self)
