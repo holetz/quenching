@@ -252,7 +252,9 @@ whose build-only scope is still never inferred from a prompt.
 
 **Active time** is the union of the agent's messages and tool calls. A wait for a person (a question,
 a plan approval) and a wait for a subagent, which is counted in the child session, are cut out; a
-test or a gate running counts. The pause between a finished answer and the next prompt is in neither.
+test or a gate running counts. The pause between a finished answer and the next prompt is in neither,
+and an OpenCode message or call that was aborted counts nothing, since its end is when somebody
+interrupted it.
 
 **A session's spec** comes from three signals, always within one repository:
 

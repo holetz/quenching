@@ -44,7 +44,11 @@ class TimelineTests(unittest.TestCase):
         db.executemany("INSERT INTO session_part VALUES ('s', ?)", [
             (json.dumps({"type": "tool", "name": "question", "time": {"created": 10000, "completed": 12000}}),),
             (json.dumps({"type": "tool", "name": "read", "time": {"created": 13000}}),),
-            (json.dumps({"type": "text"}),)])
+            (json.dumps({"type": "text"}),),
+            (json.dumps({"type": "tool", "name": "execute", "time": {"ran": 20000, "completed": 90000},
+                         "state": {"status": "error", "error": {"type": "aborted"}}}),)])
+        db.execute("INSERT INTO session_message VALUES ('c', 's', 'assistant', ?)", (json.dumps(
+            {"time": {"created": 20000, "completed": 90000}, "error": {"type": "aborted"}}),))
         messages, tools = opencode_timeline(db, {"session_message", "session_part"}, "s")
         self.assertEqual(messages, [(1.0, 2.0)])
         self.assertEqual(sorted(tools), [("question", 10.0, 12.0), ("shell", 5.0, 9.0)])

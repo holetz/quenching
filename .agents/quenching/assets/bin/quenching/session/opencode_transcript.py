@@ -151,24 +151,28 @@ def _seconds(ms) -> float | None:
 
 def opencode_timeline(db: sqlite3.Connection, tables: set, sid: str) -> tuple[list, list]:
     """`(messages, tools)` of one session as `active_time` reads them: only names and instants leave
-    the database. A message or a call that never finished has no end and contributes nothing."""
+    the database. A message or a call that never finished has no end and contributes nothing, and
+    neither does an aborted one: its end is when somebody interrupted it, hours or days later."""
     messages, tools = [], []
     for created, completed in db.execute(
             "SELECT json_extract(data, '$.time.created'), json_extract(data, '$.time.completed') "
-            "FROM session_message WHERE session_id = ? AND type IN ('assistant', 'compaction')", (sid,)):
+            "FROM session_message WHERE session_id = ? AND type IN ('assistant', 'compaction') "
+            "AND json_extract(data, '$.error.type') IS NOT 'aborted'", (sid,)):
         start, end = _seconds(created), _seconds(completed)
         if start is not None and end is not None:
             messages.append((start, end))
     calls = ("json_extract({0}, '$.name'), coalesce(json_extract({0}, '$.time.ran'), "
              "json_extract({0}, '$.time.created')), json_extract({0}, '$.time.completed')")
+    whole = "json_extract({0}, '$.state.error.type') IS NOT 'aborted'"
     rows = list(db.execute(
         f"SELECT {calls.format('block.value')} FROM session_message AS m, "  # noqa: S608 — fixed text
         "json_each(CASE WHEN json_type(m.data, '$.content') = 'array' THEN json_extract(m.data, '$.content') "
         "ELSE '[]' END) AS block WHERE m.session_id = ? AND m.type = 'assistant' "
-        "AND json_extract(block.value, '$.type') = 'tool'", (sid,)))
+        f"AND json_extract(block.value, '$.type') = 'tool' AND {whole.format('block.value')}", (sid,)))
     if "session_part" in tables:
         rows += db.execute(f"SELECT {calls.format('data')} FROM session_part "  # noqa: S608
-                           "WHERE session_id = ? AND json_extract(data, '$.type') = 'tool'", (sid,))
+                           "WHERE session_id = ? AND json_extract(data, '$.type') = 'tool' "
+                           f"AND {whole.format('data')}", (sid,))
     for name, ran, completed in rows:
         start, end = _seconds(ran), _seconds(completed)
         if start is not None and end is not None:
