@@ -14,7 +14,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.git import main as git_main, release_status
 from quenching.specs.backends.base import SpecBackend
 from quenching.specs.backends.memory import MemoryBackend
-from test_git_inventory import Flow, git
+from test_git_inventory import Flow, failing_git, git
 
 COST = {"threshold": 100, "currency": "BRL", "estimate": "make estimate"}
 INTEGRATION = {"integrationBranch": "develop", "releaseBranch": "main"}
@@ -124,7 +124,7 @@ class WhatIsOn(Release):
         self.assertEqual("git-release-remote-unknown", self.cq("release", "status", "--remote", "no")[1]["code"])
 
 
-class TheWay(Release):
+class ReleaseOfTwo(Release):
     """Release 90 carries 11 and 12; 13 stays on the integration branch."""
 
     def setUp(self):
@@ -155,6 +155,12 @@ class TheWay(Release):
         self.store.artifacts[("90", "test-cost.json")] = '{"version": 1, "tests": []}'
         self.release("testCost: {verdict: pass, by: human, actual: 40}\n")
 
+    def tested_and_archived(self) -> None:
+        self.release("outcome: done\ntestCost: {verdict: pass, by: human, actual: 40}\n",
+                     phase="archive")
+
+
+class TheWay(ReleaseOfTwo):
     def test_a_release_spec_with_no_member_is_still_selecting(self):
         self.release(members=())
         self.assertEqual("select", self.status("90")["next"])
@@ -210,10 +216,6 @@ class TheWay(Release):
         self.tested_and_archived()
         self.assertIsNone(self.status("90")["next"])
 
-    def tested_and_archived(self) -> None:
-        self.release("outcome: done\ntestCost: {verdict: pass, by: human, actual: 40}\n",
-                     phase="archive")
-
     def test_a_reopened_member_goes_back_to_the_test_and_its_fix_is_missing(self):
         self.promotion_branch(11, 12)
         self.tested()
@@ -236,6 +238,38 @@ class TheWay(Release):
         self.assertEqual("return", self.status("90")["next"])
         self.cq("window", "close", "--spec", "90")
         self.assertIsNone(self.status("90")["next"])
+
+
+class WhatGitDoesNotAnswer(ReleaseOfTwo):
+    """A git call that fails is exit 2, never a stage done."""
+
+    def over(self) -> None:
+        for n in (11, 12):
+            self.member(n, released="{date: 2026-12-22, version: 1.0.0}")
+        self.tested_and_archived()
+
+    def refused(self, *needles: str, spec: str | None = "90") -> None:
+        with self.subTest(git=needles), failing_git(*needles):
+            payload = self.status(spec, code=2)
+            self.assertEqual("git-release-git-failed", payload["code"])
+
+    def test_a_failed_count_never_ends_a_release(self):
+        self.member(11, released="{date: 2026-12-22}")
+        self.member(12, released="{date: 2026-12-22}")
+        self.tested_and_archived()
+        self.flow.hotfix({"new.txt": "1\n"})
+        self.flow.back_merge()
+        self.assertEqual("publish", self.status("90")["next"])
+        self.refused("rev-list", "--count")
+
+    def test_every_other_read_refuses_too(self):
+        self.promotion_branch(11, 12)
+        self.refused("rev-list", "--topo-order")
+        self.refused("log", "--format=%B")
+        self.refused("merge-base", "--is-ancestor")
+        self.refused("diff", "--quiet", spec=None)
+        self.configure({**INTEGRATION, "promotion": "selective"})
+        self.refused("CHANGELOG.md")
 
 
 class WithoutASpec(Release):

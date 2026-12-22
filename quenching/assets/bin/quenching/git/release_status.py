@@ -20,7 +20,9 @@ A stage counts as done only when every enabled stage before it is, so the previo
 never reads as this one's; `signal` keeps what was seen either way. `next` is the first enabled
 stage not done, None when the release is over.
 
-It fetches `<remote>` and reads its refs, the window and the store; it writes nothing else.
+It fetches `<remote>` and reads its refs, the window and the
+store; it writes nothing else. A git call that fails is a refusal, never an answer: an empty output
+read as "no commit after the tag" would call a release over.
 
 Exit 0 ok · 1 the configuration asks for a stage that cannot run (`findings`) · 2 refusal."""
 from __future__ import annotations
@@ -32,7 +34,6 @@ from quenching.common.config import GitFlowRefusal, load_config, resolve_promoti
 from quenching.common.git import _git, _git_run
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.git import window
-from quenching.git.backmerge import contained
 from quenching.git.base import branch_flow
 from quenching.git.inventory import TRAILER_RE, InventoryRefusal, build_inventory
 from quenching.git.release import CHANGELOG, VERSION_RE
@@ -51,6 +52,20 @@ class StatusRefusal(Exception):
     def __init__(self, code: str, message: str, **extra) -> None:
         super().__init__(message)
         self.err = {"code": code, "exit": REFUSAL, "message": message, **extra}
+
+
+def _ask(repo: str, *argv: str, answers: tuple[int, ...] = (0,)) -> tuple[int, str]:
+    """`(exit code, stdout)` of a git call whose exit code is one of `answers`; any other, a missing
+    git and a timeout included, raises: git did not answer."""
+    code, out, err = _git_run(repo, *argv)
+    if code not in answers:
+        raise StatusRefusal("git-release-git-failed",
+                            f"git {argv[0]} failed: {(err or out).strip() or f'exit {code}'}")
+    return code, out
+
+
+def _contained(repo: str, inner: str, outer: str) -> bool:
+    return _ask(repo, "merge-base", "--is-ancestor", inner, outer, answers=(0, 1))[0] == 0
 
 
 def _remote_refs(repo: str, remote: str) -> tuple[set[str], dict[str, str]]:
@@ -75,9 +90,9 @@ def _remote_refs(repo: str, remote: str) -> tuple[set[str], dict[str, str]]:
 def _last_tag(repo: str, release: str, tags: dict[str, str]) -> tuple[str | None, int | None]:
     """The version tag nearest to the tip of `release`, and how many commits follow it there."""
     by_sha = {sha: name for name, sha in sorted(tags.items())}
-    for sha in _git(repo, "rev-list", "--topo-order", release).split():
+    for sha in _ask(repo, "rev-list", "--topo-order", release)[1].split():
         if sha in by_sha:
-            return by_sha[sha], int(_git(repo, "rev-list", "--count", f"{sha}..{release}") or 0)
+            return by_sha[sha], int(_ask(repo, "rev-list", "--count", f"{sha}..{release}")[1])
     return None, None
 
 
@@ -90,8 +105,8 @@ def _promotion_branch(repo: str, remote: str, flow: dict, heads: set[str],
     refs = [f"^refs/remotes/{remote}/{flow[key]}" for key in ("releaseBranch", "base")]
     found = []
     for head in sorted(heads - {flow["releaseBranch"], flow["base"]}):
-        out = _git(repo, "log", "--grep=cherry picked from commit", "--format=%B",
-                   f"refs/remotes/{remote}/{head}", *refs, "--")
+        _code, out = _ask(repo, "log", "--grep=cherry picked from commit", "--format=%B",
+                          f"refs/remotes/{remote}/{head}", *refs, "--")
         copied = set(TRAILER_RE.findall(out))
         if all(copied & shas for shas in wanted.values()):
             found.append((sorted(set().union(*wanted.values()) - copied), head))
@@ -155,7 +170,7 @@ def _enabled(repo: str, remote: str, flow: dict, promotion: str,
     if config["publish"] is not None:
         publish = (config["publish"], f"specs.release.publish is {str(config['publish']).lower()}")
     else:
-        holds = any(_git_run(repo, "cat-file", "-e", f"{remote}/{branch}:{CHANGELOG}")[0] == 0
+        holds = any(_ask(repo, "ls-tree", "--name-only", f"{remote}/{branch}", "--", CHANGELOG)[1].strip()
                     for branch in (flow["base"], flow["releaseBranch"]))
         publish = (holds, f"{CHANGELOG} {'exists' if holds else 'does not exist'}")
     return {"select": (promotion == "selective", f"shared.git.promotion is {promotion}"
@@ -164,10 +179,10 @@ def _enabled(repo: str, remote: str, flow: dict, promotion: str,
             "return": (integration, flow_why)}, findings
 
 
-def _signals(repo: str, remote: str, cfg: dict, flow: dict, config: dict,
-             conductor: dict | None) -> dict[str, tuple[bool, dict]]:
+def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg: dict, flow: dict,
+             config: dict, conductor: dict | None) -> dict[str, tuple[bool, dict]]:
     """`{stage: (its own signal is there, what was seen)}`, whatever is enabled."""
-    heads, tags = _remote_refs(repo, remote)
+    heads, tags = refs
     release, base = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
     opened = (window.read(repo)[1] if flow["flow"] == "integration" and remote == window.REMOTE
               else None)
@@ -186,8 +201,8 @@ def _signals(repo: str, remote: str, cfg: dict, flow: dict, config: dict,
                 "pr": record_of(conductor["info"], "pr").get("url") if conductor["composite"] else None,
                 "unreleased": [row["spec"] for row in members if not row["date"]]}
     else:
-        same = _git_run(repo, "diff", "--quiet", release, base, "--")[0] == 0
-        promoted = not conductor and (same or contained(repo, base, release))
+        same = _ask(repo, "diff", "--quiet", release, base, "--", answers=(0, 1))[0] == 0
+        promoted = not conductor and (same or _contained(repo, base, release))
         seen = {"ahead": not promoted}
     signals["promote"] = (promoted, seen)
 
@@ -214,7 +229,7 @@ def _signals(repo: str, remote: str, cfg: dict, flow: dict, config: dict,
 
     held = holder == str(conductor["info"]["id"]) if conductor else holder is not None
     closed = not (conductor and conductor["composite"]) or conductor["info"]["phase"] == "archive"
-    holds = contained(repo, release, base)
+    holds = _contained(repo, release, base)
     signals["return"] = (holds and not held and closed,
                          {"contained": holds, "window": holder, "specClosed": closed})
     return signals
@@ -225,8 +240,9 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
     config, error = load_release_stages(repo)
     if config is None:
         raise StatusRefusal(**{k: v for k, v in error.items() if k != "exit"})
-    if remote not in _git(repo, "remote").split():
+    if remote not in _ask(repo, "remote")[1].split():
         raise StatusRefusal("git-release-remote-unknown", f"no remote named {remote!r}")
+    refs = _remote_refs(repo, remote)   # before the fetch, so every branch read here is fetched
     code, _out, err = _git_run(repo, "fetch", "--quiet", "--no-tags", "--", remote)
     if code != 0:
         raise StatusRefusal("git-release-fetch-failed", f"could not fetch {remote}: {err.strip()}")
@@ -240,7 +256,7 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
                             remedy="declare shared.git.releaseBranch")
     enabled, findings = _enabled(repo, remote, flow, promotion, config)
     conductor = _conductor(repo, spec) if spec else None
-    signals = _signals(repo, remote, cfg, flow, config, conductor)
+    signals = _signals(repo, remote, refs, cfg, flow, config, conductor)
     stages, reached = [], True
     for name, (on, why) in enabled.items():
         own, seen = signals[name]

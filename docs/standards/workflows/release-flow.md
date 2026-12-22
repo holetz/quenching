@@ -41,8 +41,9 @@ publishes and returns. `test` needs the integration flow and a store that holds 
 **`cq git release status [--spec <id>]`** (`git_read(verb="release_status")`) answers all of it:
 `stages[] {name, enabled, why, done, signal}`, `next`, `members`, `settings` and `findings`. A stage
 is done only when every enabled stage before it is, so the last release's tag never reads as this
-one's. It fetches and writes nothing else; exit 1 carries `findings`, exit 2 is a refusal. **Nothing
-records the progress of a release**: every session reads this first and goes to `next`. With no spec
+one's. It fetches and writes nothing else; exit 1 carries `findings`, exit 2 is a refusal, a git call
+that failed included: an empty answer is never read as a stage done. The window is read on `origin`,
+whichever remote the release uses. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
 the git alone answers, and what reaches the integration branch after the promote reads as a promote
 still open.
 
@@ -59,13 +60,14 @@ A probable dependency is a warning; the human decides.
 belongs to. That spec goes back to `plans`, is fixed by a PR into the integration branch, which the
 window lets through, and is concluded again; `promotion-branch --resume` brings the fix, and only the
 rows covering a test of that member run again, the cost gate judging that subset anew. A fault of the
-executor or of the environment is fixed on the branch under test.
+executor or of the environment is fixed by the route that brought the executor in.
 
 **What it announces.** `specs.release.run` is shown to the agent, which runs it under its own
 permissions, as the window commands are; `cq` never executes it
 ([extension-points.md](../automation/extension-points.md)). The executor is written under
-`specs.release.executorRoot`, is the last commit of the branch under test, and reaches the integration
-branch with the return.
+`specs.release.executorRoot`. Under `selective` it is the last commit of the promotion branch and
+reaches the integration branch with the return; under `merge` it enters the integration branch by a PR
+of its own before the window opens, and nothing is pushed there directly.
 
 **The merge into the primary has its own declaration.** `autonomous` pre-answers the selection it was
 given and the publication; without the word `merge` or the human's yes the run stops at the open PR.
