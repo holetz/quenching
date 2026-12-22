@@ -45,11 +45,14 @@ _SYNC_STUBS = [mock.patch(target, return_value={"ok": True, "skipped": "test"})
                for target in ("quenching.git.pull.sync_store",
                               "quenching.git.azure_pull.sync_store",
                               "quenching.specs.commands.push.sync_store")]
+# A PR into `develop` would read the release window from this checkout's real `origin`.
+_SYNC_STUBS.append(mock.patch("quenching.git.window.read", return_value=(None, None)))
 
 
 def setUpModule():
     """The code-side sync points would send this checkout's own pending store writes; every
-    test here stubs them (`test_specs_push.py` proves the sync itself on a fixture remote)."""
+    test here stubs them (`test_specs_push.py` proves the sync itself on a fixture remote).
+    The window read is stubbed too (`test_git_window.py` proves it on a fixture remote)."""
     for patcher in _SYNC_STUBS:
         patcher.start()
 
@@ -96,10 +99,11 @@ class GithubRetargetTests(unittest.TestCase):
         code, result = run_github(view=[self.DEV, self.MAIN], merged_after=["OPEN", "MERGED"])
         self.assertEqual((code, result.get("alreadyMerged")), (0, True), result)
 
-    def test_an_unreadable_base_is_not_a_change(self):
+    def test_an_unreadable_base_is_not_a_change_with_the_window_simulated(self):
         no_base = {k: v for k, v in CLEAN.items() if k != "baseRefName"}
         for view in ([self.DEV, no_base], [no_base, self.MAIN]):
-            # The release window (spec 2726) holds a PR with no base; this judges the comparison.
+            # Only holds with the window simulated: under a declared integration flow the real code
+            # refuses a PR with no base (`release-window-unreadable`). This judges the comparison.
             with mock.patch("quenching.git.window.merge_refusal", return_value=None):
                 code, result = run_github(view=view, merged_after=["OPEN"])
             self.assertEqual((code, result["ok"]), (0, True), (view, result))
