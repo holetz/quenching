@@ -53,6 +53,7 @@
         "records": {"type": ["object", "array"]},
         "tasks": {"$ref": "#/$defs/taskCount"},
         "claim": {"type": ["object", "null"]},
+        "tags": {"type": "array", "items": {"type": "string"}},
         "epic": {"type": ["string", "integer", "null"]},
         "workItemType": {"type": ["string", "null"]},
         "unreadable": {"type": ["string", "null"]},

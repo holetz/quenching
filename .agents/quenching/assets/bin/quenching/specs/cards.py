@@ -49,8 +49,12 @@ def card_refusal(spec_id, verb: str, cause: dict) -> BackendRefusal:
 
 
 # -- what a card says ----------------------------------------------------------------- #
-def _tags(info: dict) -> list[str]:
-    return declared_tags(list((info.get("frontmatter") or {}).get("tags") or []))
+def spec_tags(info: dict) -> list[str]:
+    """The tags the spec declares. A scalar `tags: a, b` is split on commas, never into letters."""
+    tags = (info.get("frontmatter") or {}).get("tags") or []
+    if isinstance(tags, str):
+        tags = [t.strip() for t in tags.split(",") if t.strip()]
+    return declared_tags(list(tags))
 
 
 def summary_of(info: dict) -> str:
@@ -76,7 +80,7 @@ def lifecycle_key(info: dict, members: list[dict] | None = None) -> tuple:
     plain document answer, which is what every non-composite caller passes."""
     fm = info.get("frontmatter") or {}
     return (str(fm.get("title") or ""), board_state_of(info, members), info["phase"],
-            tuple(sorted(derive_labels(info))), tuple(sorted(_tags(info))),
+            tuple(sorted(derive_labels(info))), tuple(sorted(spec_tags(info))),
             presentation_level(info),
             tuple((str(m.get("id")), str(m.get("status"))) for m in (members or [])))
 
@@ -90,7 +94,7 @@ def card_state(info: dict, members: list[dict] | None = None) -> dict:
             "malformed": len(info.get("malformed") or []),
             "phase": info["phase"], "stage": info.get("stage") or "",
             "board": board_state_of(info, rows), "closed": info["phase"] == "archive",
-            "labels": reconcile_label_set(_tags(info), derive_labels(info)),
+            "labels": reconcile_label_set(spec_tags(info), derive_labels(info)),
             "typeKey": fm.get("workItemType"),
             "level": presentation_level(info), "members": rows,
             "specs": {"done": sum(1 for m in rows if m.get("status") == "done"),
