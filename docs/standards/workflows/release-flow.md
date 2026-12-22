@@ -7,7 +7,7 @@ tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), decisions D1–D6 of the same day; spec 2698 (the window commands); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21; spec 2772 (what reopens a promotion and a publication)
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21; spec 2772
 maintainer: quenching
 ---
 
