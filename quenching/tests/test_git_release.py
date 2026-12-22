@@ -73,12 +73,12 @@ class MergeLine(unittest.TestCase):
         self.assertEqual(merge_line("Merge pull request #12 from o/plan/2630-x", "Release nativo\n"),
                          {"pr": 12, "spec": "2630", "title": "Release nativo"})
 
-    def test_a_typed_branch_carries_the_spec_and_a_path_in_the_body_does_not(self):
+    def test_a_typed_branch_carries_the_spec_and_a_mention_in_the_body_does_not(self):
         self.assertEqual(merge_line("Merge pull request #12 from o/feat/2630-x", "feat(git): Release\n"),
                          {"pr": 12, "spec": "2630", "title": "feat(git): Release"})
         self.assertEqual(merge_line("fix/2630-x: merge (merge)", ""),
                          {"pr": None, "spec": "2630", "title": "merge (merge)"})
-        self.assertIsNone(merge_line("Merge pull request #12 from o/topic", "Ver docs/7-guia")["spec"])
+        self.assertIsNone(merge_line("Merge pull request #12 from o/topic", "Ver fix/7-guia")["spec"])
 
     def test_squash_and_azure_subjects(self):
         self.assertEqual(merge_line("plan/2630-x: 1.1 Fazer y (#13)", ""),
