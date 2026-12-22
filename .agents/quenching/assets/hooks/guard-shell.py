@@ -985,30 +985,35 @@ def carries_only_release(directory, head: str, integration: str, release: str) -
 
 
 def judge_release_pr(base: str, head: str | None, directory, found: dict) -> None:
-    """A PR into the release branch in the integration flow: only the promote reaches it. Under
-    `promotion: selective` a head that carries nothing only the integration has (a promotion or a
-    hotfix branch) passes; `head` is the one the command declares, None when it declares none and
-    the checked-out branch is the head."""
+    """A PR into the release branch in the integration flow passes from a head that carries nothing
+    only the integration has: a hotfix or a promotion branch, cut from the release. `head` is the
+    one the command declares, None when it declares none and the checked-out branch is the head.
+    Under `promotion: merge` the integration branch itself also passes from its own checkout or a
+    detached one: that PR is the promote."""
     settings = git_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
-    branch = current_branch(directory)
     if not (integration and base == release):
         return
+    branch = current_branch(directory)
     selective = settings.get("promotion") == "selective"
-    if not (selective and head is not None) and (not branch or branch == integration):
+    declared = None if head is None else head.removeprefix("refs/heads/")
+    if (not branch or branch == integration) and (
+            declared is None or (not selective and declared == integration)):
         return
-    if not selective:
-        found["deny"].append(f"a PR from `{branch}` targets `{integration}`, not `{release}`: "
-                             f"only `/quenching-git promote` carries `{integration}` to "
-                             f"`{release}`.")
+    head = branch if declared is None else declared
+    if carries_only_release(directory, head, integration, release):
         return
-    head = branch if head is None else head.removeprefix("refs/heads/")
-    if not carries_only_release(directory, head, integration, release):
+    if selective:
         found["deny"].append(f"a PR from `{head}` into `{release}` carries commits only "
                              f"`{integration}` has (or git could not tell): under the selective "
                              f"promotion build the head with `cq git promotion-branch` from "
                              f"`origin/{release}` (`/quenching-git promote`).")
+    else:
+        found["deny"].append(f"a PR from `{head}` targets `{integration}`, not `{release}`: only "
+                             f"`/quenching-git promote` carries `{integration}` to `{release}`, and "
+                             f"a hotfix is cut from `origin/{release}` (this head carries commits "
+                             f"only `{integration}` has, or git could not tell).")
 
 
 # The options of `gh pr create` that take a value: what follows one is text, never an option.

@@ -220,6 +220,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/azure_pull.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/backmerge.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/base.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/commit.py": "source",
@@ -231,6 +233,8 @@
     ".agents/quenching/assets/bin/quenching/git/history.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/hooks.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/hotfix.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/identity.py": "source",
 

@@ -34,8 +34,9 @@ here and stop, with the key the probe's `message` names.
 `git_read(verb="base")` supplies the base and `isDefault`: the integration branch when
 `shared.git.integrationBranch` is declared (`flow: integration`), else the primary. With a spec id,
 the spec's own `branch.base` record wins over it — write-once, so a spec cut before a flow change
-still targets the branch it was cut from; a PR into `releaseBranch` from anything but the
-integration branch is `/quenching-git promote`'s, never this flow's. **Done when:** the provider route, the base
+still targets the branch it was cut from. Under `flow: integration` a PR into `releaseBranch` is this
+flow's only when `branch.base` names it (a `hotfix/` branch, cut from the primary); from any other
+branch it is `/quenching-git promote`'s, never this flow's. **Done when:** the provider route, the base
 branch, and which layer governs `prTitle` and `prBody` are all resolved.
 
 ### 2. Resolve title, body and the provider link

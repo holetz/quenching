@@ -103,22 +103,20 @@ promotion PR merged and the promoted specs carry `released`, or the stop is repo
 resumes it.
 
 ### 4. Back-merge, when the primary carries what the integration branch lacks
-```bash
-git fetch <remote> <base> <releaseBranch>
-git merge-base --is-ancestor <remote>/<releaseBranch> <remote>/<base>
-```
-Exit 0 → the integration branch already holds the primary; nothing to do. Otherwise (a release bump,
-a hotfix, the promote's own merge commit) open the back-merge under the same confirmation:
+Under the same confirmation, one call:
 ```text
-git_external(verb="pr_create", base=<base>, head=<releaseBranch>, title="Back-merge <releaseBranch> → <base> (<YYYY-MM-DD>)", body="<the commits the primary carries>")
-git_external(verb="pr_merge", url=<url>, wait=<seconds>)
+git_external(verb="back_merge", remote=<remote>, wait=<seconds>)
 ```
-It merges under `integrationEnforce`, because its base is the integration branch. **Done when:**
-`git merge-base --is-ancestor <remote>/<releaseBranch> <remote>/<base>` exits 0 after a fresh fetch,
-or the back-merge PR's refusal is reported with its URL.
+It fetches, answers `action: none` when the integration branch already holds the primary, and
+otherwise (a release bump, a hotfix, the promote's own merge commit) opens the PR, merges it under
+`integrationEnforce`, because its base is the integration branch, and proves the ancestry after a
+fresh fetch. Exit 1 leaves the PR open with its `url` and `reason`; `back-merge-conflict` adds the
+`files` and the `recipe` (a branch cut from the primary, the integration merged into it, a PR into the
+integration), which the human follows. **Done when:** the payload's `action` is `none` or `merged`
+with exit 0, or the pending back-merge is reported with its URL and reason.
 
 ### 5. Report
-The two PRs (URL, merged or open and why), the specs promoted, and the ancestry check's result.
+The two PRs (URL, merged or open and why), the specs promoted, and the back-merge payload's `action`.
 **Done when:** every fact steps 2–4 produced is named.
 
 ## Invariants

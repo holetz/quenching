@@ -58,7 +58,8 @@ Anything short of being on the ref falls through to the branches below.
 else the `base` that `git_read(verb="base")` returned above — the declared
 `shared.git.integrationBranch`, else `origin/HEAD → init.defaultBranch → main`. Its exit 2
 (`git-flow-collision`, `git-flow-branch-missing`) stops the build before any cut, with the
-payload's `remedy`.
+payload's `remedy`. A work ref named `hotfix/<id>-…` under `flow: integration` resolves to
+`releaseBranch` instead: the prefix marks the hotfix, cut from the primary and merged into it.
 
 **Under the integration flow (`flow: integration`), `releaseBranch` counts as the base** for
 isolation: a checkout standing on it is never adopted and takes the two routes below, cut from the
@@ -71,6 +72,18 @@ question at checkout. Show the inference before stamping (`base: main — inferr
 ```text
 specs_write(verb="record", spec=<id>, name="branch", fields={"base": "<resolved base>", "work": "<current branch>"})
 ```
+
+**A `hotfix/` branch is checked before it is adopted**, under `flow: integration`:
+
+```text
+git_read(verb="hotfix_checks", root="<this checkout>")   # `branchType`, `carriesIntegration`
+```
+
+`carriesIntegration: true` → it was cut from the integration branch, and its PR would carry that
+branch to the primary: **refuse**, stamp nothing, and name the remedy, a `hotfix/` branch cut again
+from `origin/<releaseBranch>` with only the fix's commits. `null` (git could not tell) → fetch the
+two branches and ask again; still `null` is the same refusal. `false` → stamp `base` as
+`<releaseBranch>`.
 
 **On the base (or release branch) with the work ref alive and unclaimed → take a slot over it, unasked, never a
 second branch.** `git_write(verb="worktree_acquire", branch=<work ref>, base=<base>)`

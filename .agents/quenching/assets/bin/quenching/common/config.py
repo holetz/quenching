@@ -328,6 +328,28 @@ def declared_generated(cfg: dict) -> tuple[list[str], str | None]:
     return globs, (command.strip() if isinstance(command, str) and command.strip() else None)
 
 
+def declared_hotfix_preflight(cfg: dict) -> tuple[list[dict], list[str]]:
+    """`shared.git.hotfix.preflight` as `([{paths, run}], malformed)`: an entry that cannot judge
+    is named in `malformed`, never dropped in silence."""
+    key = "shared.git.hotfix"
+    block = _git_block(cfg).get("hotfix")
+    if block is None:
+        return [], []
+    listed = block.get("preflight", []) if isinstance(block, dict) else None
+    if not isinstance(listed, list):
+        return [], [f"{key} is not an object with a `preflight` list"]
+    entries, malformed = [], []
+    for index, item in enumerate(listed):
+        paths = item.get("paths") if isinstance(item, dict) else None
+        run = item.get("run") if isinstance(item, dict) else None
+        if (isinstance(paths, list) and paths and all(isinstance(g, str) and g.strip() for g in paths)
+                and isinstance(run, str) and run.strip()):
+            entries.append({"paths": [g.strip() for g in paths], "run": run.strip()})
+        else:
+            malformed.append(f"{key}.preflight[{index}] needs `paths` (globs) and `run` (a command)")
+    return entries, malformed
+
+
 def resolve_promotion(cfg: dict, flow: dict) -> str:
     """The promotion mode under the resolved `flow`; `selective` under trunk raises
     `GitFlowRefusal` (`git-promotion-needs-integration`)."""
