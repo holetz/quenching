@@ -129,6 +129,14 @@ For "setting deadlines is hard":
 - **A fixed date the human brings** is checked before it is written:
   `specs_read(verb="forecast", epic=<id>, due=<date>)` gives its `probabilityByDue`, and the row
   says it.
+- **Simulate before proposing a date or a swap.** "Can we deliver by D?", a new demand, a new
+  due or a new milestone order runs first as
+  `specs_read(verb="forecast", what_if=["new=5@2027-01-20"])`, which writes nothing. The items,
+  repeatable, are `new=N@D` (a demand of N specs due D), `add:M=N`, `due:M=D` and `order=A,B`
+  (the whole order: a milestone left out loses its place; name `new` in it to put the demand
+  first). The row quotes, per milestone, `probabilityByDue` before and after and `moved`, and
+  names every id of `worse`. N is the human's hypothesis and is said as one; the `assumption`
+  goes beside it. The human confirms and the normal verbs write.
 - `status: "insufficient-history"` → no date is proposed; the agent says how many departures the
   store has against `minSamples` and proposes a `due` only if the human states one.
 

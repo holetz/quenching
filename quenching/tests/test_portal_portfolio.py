@@ -17,7 +17,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
-from quenching.portal.panels import all_panels, portfolio, reading
+from quenching.portal.panels import all_panels, portfolio, reading, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
@@ -45,6 +45,22 @@ level: epic
 BROKEN_EPIC = "---\ntitle: Vazio\ndate: 2026-01-01\nlevel: epic\n---\n\n## Problem\n\nSem membros.\n"
 TOKEN, PORT = "t0ken", 4321
 AUTH = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN}
+
+
+EPIC_OF_ANOTHER = """---
+title: Longe
+date: 2026-01-01
+level: epic
+---
+
+## Problem
+
+x
+
+## Tasks
+
+- [ ] S1 Fora — spec: owner/other#5
+"""
 
 
 class StoreCase(unittest.TestCase):
@@ -165,6 +181,20 @@ class Portfolio(StoreCase):
         risk = sum(len(r["at_risk"]) for r in self.panel.portfolio(self.ctx, {})["rows"])
         self.assertEqual((summary.state, summary.waiting), ("attention", risk))
         self.assertIn("2 épicos", summary.text)
+
+
+class Unread(StoreCase):
+    """A member of a store that does not answer is said to be unread, never a story to define."""
+
+    def test_the_row_and_the_epic_say_the_member_was_not_read(self):
+        self.backend.create_spec("plans", EPIC_OF_ANOTHER)
+        epic = str(self.backend.list_specs("plans")[-1]["id"])
+        self.assertEqual("unreadable", self.cli("status", epic)["composition"]["items"][0]["status"])
+        row = next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == epic)
+        self.assertEqual((1, 0), (row["segments"].get("unread"), row["segments"]["design"]))
+        self.assertEqual({"text": "Sem leitura: Fora", "spec": ""}, row["next"])
+        seen = tarefas.Tarefas(loan=store_loan).epic(self.ctx, {"id": epic})
+        self.assertEqual(["unread"], [s["lane"] for s in seen["loose_stories"]])
 
 
 class Checking(StoreCase):

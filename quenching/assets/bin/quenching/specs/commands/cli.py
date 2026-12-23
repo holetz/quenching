@@ -749,7 +749,8 @@ def _add_inspection(sub) -> None:
 
     sp = add_json(sub.add_parser("forecast", help="Monte Carlo over the store's throughput: when "
                                                   "N items, an epic, milestone or project are done, "
-                                                  "how many by a date, or the dues at risk"))
+                                                  "how many by a date, the dues at risk, or what a "
+                                                  "change would do"))
     sp.add_argument("--items", type=int, help="when will N items be done")
     sp.add_argument("--epic", help="when will this epic's open members be done")
     sp.add_argument("--milestone", help="its missing stories")
@@ -757,6 +758,9 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--by", help="how many items by this YYYY-MM-DD day")
     sp.add_argument("--dues", action="store_true",
                     help="each open spec with a due, forecast at its place in the rank queue")
+    sp.add_argument("--what-if", action="append", metavar="ITEM",
+                    help="each milestone before and after a change, nothing written: order=A,B, "
+                         "due:M=D, add:M=N or new=N@D; repeatable")
     sp.add_argument("--due", help="compare against this YYYY-MM-DD due")
     sp.add_argument("--team", help="only the history and items of this effective team id")
     sp.add_argument("--area", help="only the history and items of this effective area id")

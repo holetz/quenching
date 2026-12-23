@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 
 from quenching.specs import iterations
+from quenching.specs.iterations import unread_milestone
 from quenching.specs.commands.epic import pr_states
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
@@ -226,9 +227,12 @@ def cmd_next_milestone(args, root: str, out: Emitter) -> int:
     from quenching.specs.commands.read import _window
     cfg = load_config(root)
     if not any(m["id"] == args.milestone for m in cfg.get("milestones") or []):
-        return out.emit_err(args.json, {
-            "code": "sp-unknown-milestone", "exit": 2, "given": args.milestone,
-            "message": f"`{args.milestone}` is no milestone of `specs.milestones`"})
+        from quenching.specs.commands.plan import unknown
+        message = unknown("milestone", args.milestone, cfg)["message"] \
+            if unread_milestone(args.milestone, cfg) else \
+            f"`{args.milestone}` is no milestone of `specs.milestones`"
+        return out.emit_err(args.json, {"code": "sp-unknown-milestone", "exit": 2,
+                                        "given": args.milestone, "message": message})
     if (getattr(args, "limit", None) or 1) < 1:
         return out.emit_err(args.json, {"code": "sp-bad-limit", "exit": 2,
                                         "message": "--limit takes a positive number"})

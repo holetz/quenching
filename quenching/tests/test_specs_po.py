@@ -62,6 +62,12 @@ class Playbooks(unittest.TestCase):
                 for needle in needles:
                     self.assertIn(needle, body)
 
+    def test_a_date_or_a_swap_is_simulated_before_it_is_proposed(self):
+        body = section(PLAYBOOKS, "Deadlines")
+        self.assertIn('specs_read(verb="forecast", what_if=', body)
+        for item in ("new=N@D", "add:M=N", "due:M=D", "order=A,B", "`worse`"):
+            self.assertIn(item, body)
+
     def test_every_proposed_write_is_in_the_chat_tool_contract(self):
         table = section(PLAYBOOKS, "The proposal")
         verbs = set(re.findall(r'specs_write\(verb="([a-z_]+)"', table))

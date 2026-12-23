@@ -9,6 +9,9 @@ reason.
 """
 from __future__ import annotations
 
+import argparse
+import importlib
+import inspect
 import os
 import re
 from typing import Iterable
@@ -189,6 +192,10 @@ _NO_FETCH = ("sets an environment variable of the whole process, which would out
 # about the CLI; any other option of a covered verb must be a parameter of a tool that runs it.
 OMITTED = {
     ("git", "commit", "renew"): "pushes the reservation to the remote from a write tool",
+    ("git", "worktree", "acquire", "remote"): "a slot is cut from `origin`; another remote is the "
+                                              "CLI's",
+    ("git", "worktree", "release", "remote"): "a slot is given back at `origin`'s base; another "
+                                              "remote is the CLI's",
     ("git", "preflight", "probe-claims"): "writes a ref to the remote from a read tool",
     ("security", "leak", "pre-push"): "reads the commits from stdin, which a call does not have",
     ("specs", "agent-time", "opencode-db"): "reads whatever database file the caller names",
@@ -209,6 +216,23 @@ OMITTED = {
     ("specs", "section", "fold"): "repairs a malformed spec by hand, on the CLI",
     ("specs", "status", "no-fetch"): _NO_FETCH,
 }
+# Options a body may not cite even as prose: each was reported as a parameter the tool refuses.
+REFUSED = {("specs", "list", "no-fetch"), ("specs", "status", "no-fetch")}
+# A verb of a shared parser loses every option whose help is scoped to other verbs. Where the verb
+# has a function of its own, one it reads anyway still needs a parameter or a reason.
+HANDLERS = {("git", "worktree", action): handler for action, handler in (
+    ("acquire", "slots:acquire"), ("release", "slots:release"), ("slots", "slots:slots"),
+    ("add", "worktree:_add"), ("retire", "worktree:_retire"), ("link", "worktree:_link"))}
+# Verbs that share one function with their siblings, where reading it proves nothing: the help
+# scope is taken as written.
+SHARED = {
+    ("git", "history", "show"): "`max_count` is read in the `log` branch alone",
+    ("git", "history", "diff"): "`max_count` is read in the `log` branch alone",
+    ("security", "audit"): "the `leak` options are read only to refuse them",
+    ("security", "status"): "the `leak` options are read only to refuse them",
+}
+ARGS_READ = re.compile(r"""\bargs\.(\w+)|getattr\(args, ["'](\w+)["']""")
+QUOTED = re.compile(r""""[^"\n]*"|'[^'\n]*'""")
 TOOL_CALL = re.compile(r"\b([a-z]+_[a-z_]+)\(([^)\n]*)\)")
 OPTION = re.compile(r"(?<![\w-])--([a-z][a-z0-9-]*)")
 
@@ -269,7 +293,8 @@ def uncited_options(texts: Iterable[tuple[str, str]]) -> list[tuple[str, str, st
             dests = _options(path, tool) if cited else {}
             for opt in sorted(cited):
                 key = (*path, opt)
-                if opt in OPTION_FREE or key in OMITTED or specs_mcp.SELECTS.get(tool) == opt:
+                if (opt in OPTION_FREE or (key in OMITTED and key not in REFUSED)
+                        or specs_mcp.SELECTS.get(tool) == opt):
                     continue
                 if OPTION_PARAM.get(key, dests.get(opt, opt.replace("-", "_"))) not in params[tool]:
                     add(label, tool, opt)
@@ -280,32 +305,60 @@ def uncited_options(texts: Iterable[tuple[str, str]]) -> list[tuple[str, str, st
                 # A published `<pillar>_<class>(verb="…", …)`: check the verb's own schema.
                 tool = grouped.logical(tool, verb.group(1)) or tool
                 args = args[verb.end():]
-            if tool in params and tool in specs_mcp.TOOLS:
-                for param in re.findall(r"(\w+)\s*=", args):
+            if tool in params:
+                # A `=` inside a quoted value names no parameter.
+                for param in re.findall(r"(\w+)\s*=", QUOTED.sub('""', args)):
                     if param not in params[tool]:
                         add(label, tool, param)
     return out
 
 
+def _handler_reads(path: tuple[str, ...]) -> set[str] | None:
+    """The `args.<dest>` the verb's own function reads, or None when it has none declared."""
+    if path not in HANDLERS:
+        return None
+    module, name = HANDLERS[path].split(":")
+    handler = getattr(importlib.import_module(f"quenching.git.{module}"), name)
+    return {a or b for a, b in ARGS_READ.findall(inspect.getsource(handler))}
+
+
 def unpublished_options() -> list[tuple[tuple[str, ...], str]]:
-    """`(verb path, option)` for every CLI option of a covered verb that no tool running the verb
-    takes and `OMITTED` does not name. A catalogued verb derives its schema from the parser, so
-    only what its row hides can be missing."""
+    """`(verb path, argument)` for every CLI argument of a covered verb that no tool running the
+    verb takes and `OMITTED` does not name. A catalogued verb derives its schema from the parser,
+    so only what its row hides or its option's help scopes away can be missing; a positional is
+    checked against each tool, since a sibling's parameter of the same name does not serve it."""
     from quenching.specs import mcp as specs_mcp
     params, out = _tool_params(), []
     for path, names in serving().items():
         taken = set().union(*(params.get(n, set()) for n in names))
         selects = {specs_mcp.SELECTS.get(n) for n in names}
-        options: dict[str, str] = {}
+        missing: list[str] = []
         for name in names:
-            row, found = catalog.CATALOG.get(name), _options(path, name)
-            if row is not None:
-                found = {o: d for o, d in found.items() if d in row.hidden}
-            options.update(found)
-        for opt, dest in options.items():
-            key = (*path, opt)
-            if dest in catalog.SERVER_OWNED or opt in selects or key in OMITTED:
-                continue
-            if OPTION_PARAM.get(key, dest) not in taken:
-                out.append((path, opt))
+            row = catalog.CATALOG.get(name)
+            verb = catalog.resolve(row or catalog.Row(path[0], path[1:], "read"))
+            reads = _handler_reads(path)
+            for action in verb.parser._actions:
+                dest = action.dest
+                if (isinstance(action, argparse._SubParsersAction) or dest in verb.fixed
+                        or dest in catalog.SERVER_OWNED):
+                    continue
+                if not action.option_strings:
+                    # The positional `spec_id` is the CLI's alias of `--spec`.
+                    if dest == "spec_id" and catalog._declares(verb.parser, "--spec"):
+                        continue
+                    if (*path, dest) not in OMITTED and (
+                            OPTION_PARAM.get((*path, dest), dest) not in params.get(name, set())):
+                        missing.append(dest)
+                    continue
+                scoped = not catalog._serves(action, verb.fixed)
+                if scoped and (path in SHARED or (reads is not None and dest not in reads)):
+                    continue
+                if row is not None and not scoped and dest not in row.hidden:
+                    continue
+                for flag in action.option_strings:
+                    opt = flag[2:]
+                    if (flag.startswith("--") and opt not in selects and (*path, opt) not in OMITTED
+                            and OPTION_PARAM.get((*path, opt), dest) not in taken):
+                        missing.append(opt)
+        out.extend((path, opt) for opt in dict.fromkeys(missing))
     return out
