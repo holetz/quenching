@@ -24,6 +24,7 @@ import json
 import os
 import random
 import subprocess
+import sys
 import tempfile
 import time
 import zlib
@@ -39,7 +40,7 @@ from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
-from quenching.specs import activity
+from quenching.specs import activity, elements
 from quenching.specs.parse.epics import presentation_level
 from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
 from quenching.specs.parse.fields import set_frontmatter_record
@@ -214,6 +215,7 @@ class GitBackend(SpecBackend):
         self._card_client = card
         self.last_sync: dict | None = None
         self._writer_id: str | None = None
+        self._element_conflicts: list[dict] = []
         self._actor_memo: tuple[str | None, dict] | None = None
 
     # -- the card -------------------------------------------------------------- #
@@ -535,6 +537,14 @@ class GitBackend(SpecBackend):
             merged = self._merged_events(before.get(path), local[path], remote.get(path))
             if merged is not None:
                 changes[path] = merged
+        # An element both sides wrote is merged field by field instead of taken whole.
+        element_conflicts: list[dict] = []
+        for path in sorted(p for p in touched if elements.is_element_path(p)):
+            merged, found = self._merged_element(path, before.get(path), local.get(path),
+                                                 remote.get(path))
+            element_conflicts += found
+            if merged is not None:
+                changes[path] = merged
         if CONFIG_PATH in touched and CONFIG_PATH in local:
             merged = self._merged_config(before.get(CONFIG_PATH), local[CONFIG_PATH],
                                          remote.get(CONFIG_PATH))
@@ -554,7 +564,8 @@ class GitBackend(SpecBackend):
                 view.pop(path, None)
             else:
                 view[path] = str(blob)
-        return {"view": view, "changes": changes, "conflicts": conflicts, "remote": remote_ids}
+        return {"view": view, "changes": changes, "conflicts": conflicts, "remote": remote_ids,
+                "elements": element_conflicts}
 
     def _texts(self, blobs: list[str]) -> dict[str, str]:
         """`blob -> text` through one `cat-file --batch` for whatever is not cached yet.
@@ -937,6 +948,63 @@ class GitBackend(SpecBackend):
         self._store(lambda view: ({path: None}, None), f"artifact {owner} {name}", sync=False)
         return LOCATOR_PREFIX + path
 
+    # -- elements -------------------------------------------------------------- #
+    def list_elements(self, kind: str) -> tuple[list[dict], list[str]]:
+        """`(elements, unreadable ids)` of one kind, by id, read in one batch."""
+        snapshot = self._view()
+        found = sorted((ident, snapshot.blobs[path]) for path in snapshot
+                       if (ident := elements.ident_of(kind, path)))
+        texts = self._texts([blob for _, blob in found])
+        rows = [(ident, elements.parse(texts[blob], ident)) for ident, blob in found]
+        return ([row for _, row in rows if row is not None],
+                [ident for ident, row in rows if row is None])
+
+    def update_element(self, kind: str, ident: str, change, sync: bool = True) -> None:
+        """Write one element, and the `specs` configuration with it, in ONE commit.
+
+        `change(element, specs)` gets the element (None when there is none) and the `specs`
+        namespace of the branch's `quenching.json`, and returns `(element, specs)`: an element
+        of None removes the file, a `specs` of None leaves the configuration alone. It runs
+        again on a lost push, over the newer view, so it must derive everything from its
+        arguments. `sync=False` leaves the write pending, like a spec's."""
+        path = elements.element_path(kind, ident)
+
+        def apply(snapshot):
+            previous = snapshot[path][1] if path in snapshot else None
+            current = elements.parse(previous, ident)
+            if previous is not None and current is None:
+                raise _refusal("sp-element-unreadable", f"{path} on branch '{self.branch}' is "
+                               "no JSON object; nothing was written")
+            held = snapshot[CONFIG_PATH][1] if CONFIG_PATH in snapshot else ""
+            document = json.loads(held) if held.strip() else {}
+            element, specs = change(current, dict(document.get("specs") or {}))
+            changes: dict[str, str | None] = {}
+            if element is None and previous is not None:
+                changes[path] = None
+            elif element is not None and element != current:
+                text = guard_store_write(elements.render(element), self.repo_root, previous,
+                                         BackendRefusal)
+                check_artifact(ident + ".json", text)
+                changes[path] = text
+            if specs is not None and specs != (document.get("specs") or {}):
+                changes[CONFIG_PATH] = json.dumps({**document, "specs": specs}, indent=2,
+                                                  ensure_ascii=False) + "\n"
+            return changes, None
+
+        if sync:
+            self._send_at_once(apply, f"element {kind} {ident}", "an element write")
+        else:
+            self._store(apply, f"element {kind} {ident}", sync=False)
+
+    def author(self) -> str | None:
+        """Who an element's history names: the directory person, else git's author name."""
+        person = self._event_actor().get("actor") or {}
+        if person.get("id"):
+            return person["id"]
+        code, out = self._idents["GIT_AUTHOR_IDENT"]
+        name = out.partition("<")[0].strip() if code == 0 else ""
+        return name if name and "@" not in name else None
+
     # -- configuration on the branch ------------------------------------------ #
     def read_config(self) -> dict:
         """The `specs` namespace of the branch's `quenching.json`, or {} when absent."""
@@ -989,12 +1057,17 @@ class GitBackend(SpecBackend):
             value = json.loads(held) if held.strip() else {}
             merged = {**value, "specs": apply(dict(value.get("specs") or {}))}
             return ({CONFIG_PATH: json.dumps(merged, indent=2, ensure_ascii=False) + "\n"}, None)
+        self._send_at_once(change, "configure", "a config edit")
+
+    def _send_at_once(self, apply, message: str, what: str) -> None:
+        """`_store` with a sync, saying when the remote could not take it that nothing stays
+        behind."""
         try:
-            self._store(change, "configure")
+            self._store(apply, message)
         except BackendRefusal as exc:
             if exc.err.get("code") in ("sp-git-fetch-failed", "sp-git-push-failed",
                                        "sp-git-push-transport-retried"):
-                exc.err["message"] += (" — a config edit is sent at once and is never kept "
+                exc.err["message"] += (f" — {what} is sent at once and is never kept "
                                        "pending, so nothing was saved; run it again when "
                                        f"'{self.remote}' accepts a push")
             raise
@@ -1172,6 +1245,27 @@ class GitBackend(SpecBackend):
         blob = self._put("blob", text.encode("utf-8"))
         self._blob_text[blob] = text
         return _Blob(blob)
+
+    def _merged_element(self, path: str, base: str | None, mine: str | None,
+                        theirs: str | None) -> "tuple[_Blob | None, list[dict]]":
+        """`(blob, conflicts)` for an element the local write and the remote both changed; the
+        blob is None when the local side (its removal included) is what the replay carries."""
+        if theirs == base or theirs == mine or theirs is None:
+            return None, []
+        if mine is None:
+            return None, [{"path": path, "field": None, "kept": "removed", "replaced": "edited"}]
+        texts = self._texts([b for b in (base, mine, theirs) if b])
+        ident = path.rsplit("/", 1)[1].rsplit(".", 1)[0]
+        was, held, now = (elements.parse(texts[b], ident) if b else None
+                          for b in (base, mine, theirs))
+        if held is None or now is None:
+            return None, []             # a hand-broken file: the local one, whole
+        merged, conflicts = elements.merge(was, held, now)
+        text = elements.render(merged)
+        self._algo(mine)
+        blob = self._put("blob", text.encode("utf-8"))
+        self._blob_text[blob] = text
+        return _Blob(blob), [{"path": path, **c} for c in conflicts]
 
     def _blob_id(self, value: str, sample: str | None) -> str:
         """The id git gives `value` (a text, or a `_Blob` already in the store), unwritten."""
@@ -1371,6 +1465,7 @@ class GitBackend(SpecBackend):
                            "read-only; nothing was written")
         self._guard_identity()
         self.last_sync = None
+        self._element_conflicts = []
         tip, fetched = self._sync_tip()
         for attempt in range(MAX_ATTEMPTS):
             if attempt:
@@ -1416,6 +1511,7 @@ class GitBackend(SpecBackend):
                 self._close(pending, commit, tip)
                 self.last_sync = {"commit": commit, "previous": tip, "history": history,
                                   "attempts": attempt + 1}
+                self._report_element_conflicts(replay.get("elements") or [])
                 failures = self._sync_cards(tip, commit)
                 if failures:
                     self.last_sync["cardFailures"] = failures
@@ -1431,6 +1527,15 @@ class GitBackend(SpecBackend):
         raise _refusal("sp-git-cas-exhausted",
                        f"branch '{self.branch}' kept moving — {MAX_ATTEMPTS} attempts were "
                        "rejected; nothing was written", attempts=MAX_ATTEMPTS)
+
+    def _report_element_conflicts(self, conflicts: list[dict]) -> None:
+        """Say which values of the remote an element write of this clone replaced."""
+        if not conflicts:
+            return
+        self.last_sync["elementConflicts"] = conflicts
+        for c in conflicts:
+            print(f"warning: {c['path']}: {c['field'] or 'element'} changed on both sides — kept "
+                  f"{c['kept']!r}, replaced {c['replaced']!r}", file=sys.stderr)
 
     def _push(self, lease: str | None, commit: str) -> tuple[int, str]:
         argv = ["push", "--quiet", "--porcelain", "--no-verify",
@@ -1535,6 +1640,12 @@ class GitBackend(SpecBackend):
             if local.get(path) != sent_tree.get(path) and \
                     (base.get(path) != local.get(path) or path in sent_changed):
                 changes[path] = _Blob(local[path]) if path in local else None
+                if elements.is_element_path(path):
+                    read = sent_tree if path in sent_changed else base
+                    merged, _ = self._merged_element(path, read.get(path), local.get(path),
+                                                     pushed_tree.get(path))
+                    if merged is not None:
+                        changes[path] = merged
         return changes, held
 
     def _sync_cards(self, before: str | None, after: str) -> list[dict]:
@@ -1838,6 +1949,17 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
     backend = GitBackend(repo, mirror_dir=mirror_dir, remote_url=url)
     _STORES[key] = backend
     return backend, {}
+
+
+def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
+    """`(elements, unreadable ids)` for the config loader; empty when unreadable."""
+    backend, err = open_git_backend(root)
+    if err or backend is None:
+        return [], []
+    try:
+        return backend.list_elements(kind)                 # type: ignore[union-attr]
+    except BackendRefusal:
+        return [], []
 
 
 def branch_config(root: str) -> dict:

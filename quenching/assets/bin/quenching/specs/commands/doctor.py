@@ -169,7 +169,9 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  rolePolicy: " + _role_line(cfg["rolePolicy"])]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
-    out.emit(args.json, {"ok": True, **front_fields(root), **cfg}, "\n".join(lines))
+    # `declaredMilestones` is `milestone-set`'s working copy, no part of the answer.
+    shown = {k: v for k, v in cfg.items() if k != "declaredMilestones"}
+    out.emit(args.json, {"ok": True, **front_fields(root), **shown}, "\n".join(lines))
     return 0
 
 
@@ -217,10 +219,11 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                   + cfg.get("planIssues", []) + cfg.get("serviceIssues", [])
                   + cfg.get("flowIssues", []) + cfg.get("roleIssues", [])
                   + cfg.get("typeIssues", [])):
-        extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
+        extra = {k: v for k, v in issue.items() if k not in ("code", "message", "remedy")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
-                                 remedy=f"fix `specs.{issue['key']}` in the store branch's "
-                                        f"quenching.json (or {name})", **extra))
+                                 remedy=issue.get("remedy") or
+                                 f"fix `specs.{issue['key']}` in the store branch's "
+                                 f"quenching.json (or {name})", **extra))
     for key in RESERVED_TYPES:
         if key in cfg.get("workItemTypes", {}):
             findings.append(_finding(
