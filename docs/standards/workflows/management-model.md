@@ -564,8 +564,11 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 - **Free text the store keeps carries no e-mail.** One check, `has_email`, serves `effort --why`, the
   role override's `--reason`, `milestone-set`, `okr-set`, `project-set`, `task --reason` and
   `discover --text` (the last two answer `sp-email-in-text`). A refusal writes nothing and never
-  repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts only when
-  its domain ends in a label of letters, so `react@18.2.0` and `deploy@10.0.0.1` pass. A git remote
+  repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts when its
+  domain ends in a label of letters, or does not start with a version and has, after the first dot, a
+  label opening in two letters (`ana@example.com-2026`), so `react@18.2.0` and `deploy@10.0.0.1` pass,
+  as do the version forms `18.x`, `1.0.0-alpha.beta` (`alpha`, `beta`, `rc`) and `1.0.0.tar.gz`.
+  Invisible characters in a domain are read through. A git remote
   is set aside only as the user exactly `git`, at the start of a term (text, blank, opening quote,
   bracket or backtick), followed by a path: `git@host:path`; `ssh://git@host:22/path` is refused.
   Section bodies are not checked: an address can be part of their text.
