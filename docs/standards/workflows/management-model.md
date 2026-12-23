@@ -2,12 +2,12 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-12-23
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, the management data contract
 maintainer: quenching
 ---
 
@@ -53,7 +53,7 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 `x-version` is the contract's semver (`1.0.0` at the start; `1.8.0` with the chat context;
 `1.9.0` with the activity feed's `omitted` and `hint`; `1.10.0` with the iterations marked
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
-cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.15.0` with `classVia: type` and the
+cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
 `workItemType` of rank rows).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
@@ -342,6 +342,68 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   checked again when it is sent.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
+
+## Objectives and key results
+
+An **objective** has a name, a period, an owner and a state (`active`, `closed`), and its own **key
+results**. A key result says what it expects from a spec that contributes to it, of one of two
+kinds. An objective is linked to no project and no milestone: the contribution comes from specs.
+There are no weights between key results and no score for the objective, and `cq` converts no unit.
+
+| Field | `measure` | `participation` |
+| --- | --- | --- |
+| `id`, `name`, `kind` | required | required |
+| `when` | required: when a spec counts | required |
+| `how` | how to measure it | does not apply |
+| `unit` (one line, up to 40 characters), `direction` (`up`, `down`) | required | do not apply |
+| `combine` (`sum`, `average`, `latest`) | required | does not apply: it counts specs |
+| `baseline`, `target` | optional numbers | `target` is an optional number of specs |
+
+`when` and `how` are **instructions read by the agent that concludes a spec**: write them so the
+agent does not have to guess. `combine` has no default, because the three give different numbers.
+Two invented examples:
+
+```json
+{"id": "espera", "name": "Menos tempo de espera no cadastro", "kind": "measure",
+ "unit": "min/mês", "direction": "down", "combine": "sum", "baseline": 400, "target": 100,
+ "when": "the spec removes or shortens a step a person waits on during registration",
+ "how": "minutes of the step before minus after, times its runs in a month"}
+{"id": "autoatendimento", "name": "Pedidos resolvidos sem atendente", "kind": "participation",
+ "target": 3, "when": "the spec lets a customer finish a request alone"}
+```
+
+**Objective names are store content.** On a public repository the store branch is public too:
+write no client, person or confidential goal in them.
+
+- **The element.** One JSON file per objective, `specs/artifacts/_okrs/<id>.json`, on the same base
+  as the milestone element (§The milestone element): `id`, `name`, `period` (`{start, end}`),
+  `owner`, `state`, `text`, `keyResults` and `history`.
+- **Writing.** `cq specs okr-set <id> [--name] [--start] [--end] [--owner] [--state] [--text]
+  [--kr <json>] [--why]` creates or edits one objective and, with `--kr`, ONE key result, joined by
+  its `id`: the fields given replace those, `null` clears one. A new objective needs `--name` and is
+  born `active`. A refusal (`sp-okr-invalid`) names what is missing and writes nothing. Nothing
+  removes an objective or a key result; an objective ends with `--state closed`. The role is the
+  prioritizing one (§Roles and the write policy).
+- **Reading.** `cq specs okrs [id]` (kinds `okrList`, `okrDetail`); MCP
+  `specs_write(verb="okr_set")` and `specs_read(verb="okrs")`.
+- **Two writers.** `keyResults` is joined by the `id` of each result and, inside one, field by field,
+  so two clones editing different results keep both; the same field of the same result keeps the
+  local value and warns. History names the result and the field (`keyResults.espera.target`).
+- **Nothing is dropped in silence.** A write that finds entries of the objective in `specs.okrs`
+  removes them in the same commit: the element wins, each differing value goes to `history` and is
+  answered in `discarded` and `replaced`. A second creation of one id in another clone is an edit of
+  the first, or a merge at sync, and says what it replaced.
+- **A failed read is said.** One objective git cannot give is left out and named in `storeRead`, the
+  others are answered, and a write over it is refused; one whose file is no JSON object is listed in
+  `unreadable`. The read-only lock (`sp-read-only`) and an unread role policy
+  (`sp-role-policy-unread`) refuse `okr-set` as any write.
+- **Only the git store writes.** The others refuse `okr-set` (`sp-element-unsupported`) and save
+  nothing. `specs.okrs`, a list of objectives, is what they can carry: it is read together with the
+  elements, the element winning by id, and the first `okr-set` of a listed objective moves it into
+  an element. A move from the git store to a tracker prints the objectives there, beside the
+  milestones; a move to git copies back no entry an element holds.
+- **The doctor** reports `sp-okr-invalid`, `sp-okr-measure-without-how`, `sp-okr-both` (element and
+  list entry), `sp-okr-duplicate-id`, `sp-okr-malformed` and `sp-element-unreadable`.
 
 ## Classes of service, due dates and the cost of delay
 
@@ -677,6 +739,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `specRow` fields | `team`, `teamVia`, `area`, `areaVia`, `owner`, `assignees` (also on `specStatus`, with `areaCandidates`) | spec 752 (built) |
 | `iteration` | `{id, name, team, start, end, state, handles}`; `iterationList`, `iterationDetail`; `specRow.iteration` — deprecated, no longer emitted | spec 753 (built), spec 2613 (deprecated) |
 | `milestone` | `{id, name, due, team?, owner?, doneWhen?, delivered?, state, handles}`; `milestoneList`, `milestoneDetail`; `specRow.milestone`; the plan on `specStatus` | spec 753 (built) |
+| `okr` | `{id, name, period?, owner?, state, text?, keyResults?, history?}`; `okrList`, `okrDetail` | spec 2796 (built) |
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, override?, data?}` — append-only feed; `activity`; `override` is `{role, reason}` (spec 756) | spec 755 (built) |
 | `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues}` — the role policy and what the current actor may do | spec 756 (built) |
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |

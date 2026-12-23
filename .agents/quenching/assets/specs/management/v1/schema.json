@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.15.0",
+  "x-version": "1.16.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context), `okrList`/`okrDetail` (cq specs okrs); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -670,6 +670,67 @@
         "motive": {"type": "string", "description": "why the milestone matters (spec 2787)"},
         "text": {"type": "string", "description": "free text (spec 2787)"},
         "history": {"type": "array", "items": {"type": "object"}, "description": "one `{at, actor, agent, field, from, to, why}` per changed field (spec 2787)"}
+      },
+      "additionalProperties": true
+    },
+    "keyResult": {
+      "type": "object",
+      "description": "What an objective expects from a spec that contributes to it (spec 2796).",
+      "required": ["id", "name", "kind", "when"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "kind": {"type": "string", "enum": ["measure", "participation"]},
+        "when": {"type": "string", "description": "when a spec counts, read by the agent that concludes it"},
+        "how": {"type": "string", "description": "how to measure it (measure only)"},
+        "unit": {"type": "string", "description": "fixed per result; nothing is converted"},
+        "direction": {"type": "string", "enum": ["up", "down"]},
+        "combine": {"type": "string", "enum": ["sum", "average", "latest"]},
+        "baseline": {"type": "number"},
+        "target": {"type": "number", "description": "of a participation: a number of specs"}
+      },
+      "additionalProperties": true
+    },
+    "okr": {
+      "type": "object",
+      "description": "An objective and its key results (spec 2796).",
+      "required": ["id", "name", "state"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "period": {"type": "object", "description": "`{start, end}` days, either optional"},
+        "owner": {"type": ["string", "null"]},
+        "state": {"type": "string", "enum": ["active", "closed"]},
+        "text": {"type": "string"},
+        "keyResults": {"type": "array", "items": {"$ref": "#/$defs/keyResult"}},
+        "history": {"type": "array", "items": {"type": "object"}, "description": "one `{at, actor, agent, field, from, to, why}` per changed field"}
+      },
+      "additionalProperties": true
+    },
+    "okrList": {
+      "type": "object",
+      "description": "The store's objectives (`cq specs okrs`, spec 2796).",
+      "required": ["schema", "version", "kind", "ok", "count", "okrs"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "okrList"},
+        "ok": {"type": "boolean"},
+        "count": {"type": "integer"},
+        "okrs": {"type": "array", "items": {"$ref": "#/$defs/okr"}}
+      },
+      "additionalProperties": true
+    },
+    "okrDetail": {
+      "type": "object",
+      "description": "One objective (`cq specs okrs <id>`, spec 2796).",
+      "required": ["schema", "version", "kind", "ok", "okr"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "okrDetail"},
+        "ok": {"type": "boolean"},
+        "okr": {"$ref": "#/$defs/okr"}
       },
       "additionalProperties": true
     },

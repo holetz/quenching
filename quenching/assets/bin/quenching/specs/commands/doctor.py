@@ -24,6 +24,7 @@ from quenching.specs.config import (RESERVED_TYPES, BACKENDS, CONFIG_FILE, CONFI
 from quenching.specs.parse import derive_info
 from quenching.specs.selective import load_release_calendar
 from quenching.specs.milestone_scope import load_scope
+from quenching.specs.okrs import issues
 from quenching.specs.service import spec_service
 
 
@@ -139,6 +140,20 @@ def _integration_findings(root: str, cfg: dict) -> list[dict]:
                    f"(leaves the integration), or `--set decision=defer --set "
                    f"until=<YYYY-MM-DD>`; already in production → stamp `released`"))
     return findings
+
+
+def _okr_findings(root: str, cfg: dict) -> list[dict]:
+    """What is wrong with the objectives (`quenching.specs.okrs`): the configured list, and the
+    store's elements where the store holds them."""
+    held, unreadable = [], []
+    if cfg["backend"] == "git":
+        backend, err = open_backend(root)
+        if not err:                   # what is left out is said by `read_notice`
+            held, unreadable = backend.read_elements("okr")
+    return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
+                     remedy=f"`cq specs okr-set {issue['id'] or '<id>'}` (git store), or edit "
+                            "`specs.okrs` / the file under `specs/artifacts/_okrs/`")
+            for issue in issues(cfg.get("okrs"), held, unreadable)]
 
 
 def cmd_config(args, root: str, out: Emitter) -> int:
@@ -400,6 +415,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                              remedy=GH_LISTING_SUSPECT_REMEDY))
     findings.extend(_service_findings(root, cfg))
     findings.extend(_integration_findings(root, cfg))
+    findings.extend(_okr_findings(root, cfg))
     return _emit_doctor(args, root, findings)
 
 
