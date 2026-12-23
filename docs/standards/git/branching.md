@@ -128,7 +128,7 @@ removal is listed as missing.
   holds every path as that commit left it, else it is refused with that reason.
 - `release status` keeps the promote stage open; `window open` refuses a spec in `doubtful`
   (`git-window-doubtful-spec`).
-- The limits: a trailer naming the wrong commit is trusted; a copy without the trailer whose patch differs from the original (a resolved conflict,
+- The limits: a trailer naming a commit whose lines the copy happens to carry is trusted; a copy without the trailer whose patch differs from the original (a resolved conflict,
   commits squashed into one, a changed context) is listed as plainly missing, and promoting it can
   bring back what the primary removed since: read the promotion PR's diff.
 
