@@ -66,6 +66,28 @@ _SCRATCHPAD = re.compile(
 _SLUG_LEFT = r"(?<![\w.-])"
 
 
+# Secrets a tool may echo back with no URL around them. A message keeps every other word, shas and
+# ids included, so these need a provider prefix or a word that names the value.
+_BARE_TOKENS = {
+    "github": re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}(?:\.[A-Za-z0-9_-]+)*"),
+    **{label: GENERIC_PATTERNS[label] for label in (
+        "aws-access-key-id", "anthropic-api-key", "openai-project-key", "slack-token",
+        "gitlab-token")},
+}
+# No two neighbours of a pattern below may take the same blanks: that is quadratic on a run of them.
+_NAMED_SECRETS = (
+    # `Authorization: <scheme> <value>`: the scheme stays.
+    re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?(?!see\b)[a-z][\w-]*[ \t]+)[A-Za-z0-9+/_=.~-]{16,}"),
+    # With no scheme the value needs a digit, so a long error name after the colon stays.
+    re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?)(?=[a-z+/_=.~-]*[0-9])[a-z0-9+/_=.~-]{16,}"),
+    # `password=<value>` or `password:<value>`; a placeholder (`<...>`, `$VAR`, `{...}`, `***`) stays.
+    re.compile(r"(?i)(password[=:][\"']?)(?![<$*{\"'])[^\s\"'&;]+"),
+    # An Azure DevOps PAT (52 or 84 letters and digits) after `PAT` or `token`.
+    re.compile(r"(?i)(\b(?:[a-z_]*_)?(?:pat|token)\b[\"']?(?:[ \t]+is\b)?(?:[ \t]*[:=])?[ \t]*[\"']?)"
+               r"(?:[a-z0-9]{84}|[a-z0-9]{52})\b"),
+)
+
+
 class DenylistMissing(Exception):
     """The denylist the caller requires is not on disk."""
 
@@ -199,6 +221,14 @@ def normalize_paths(text: str, root: str | None = None) -> str:
     for home in _homes():
         text = re.sub(re.escape(home) + r"(?![\w.-])", "~", text)
         text = re.sub(_SLUG_LEFT + _home_slug(home) + r"(?:-[^/\s`'\")\]]*)?(?![\w.])", "<project>", text)
+    return text
+
+
+def masked_secrets(text: str) -> str:
+    """`text` with every secret that stands outside a URL replaced by `***`."""
+    text = _masked(text, _BARE_TOKENS)
+    for pattern in _NAMED_SECRETS:
+        text = pattern.sub(r"\1***", text)
     return text
 
 

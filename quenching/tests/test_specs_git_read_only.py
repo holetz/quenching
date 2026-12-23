@@ -48,6 +48,7 @@ WRITES = {
     ("okr-set",): ["okr-set", "o2", "--name", "Two"],
     ("service",): ["service", "1", "expedite"],
     ("due",): ["due", "1", "2026-02-01"],
+    ("milestone-order",): ["milestone-order", "m1"],
     ("effort",): ["effort", "1", "--agent", "5", "--why", "w"],
     ("type",): ["type", "1", "incidente"],
     ("record",): ["record", "1", "priority", "--set", "complexity=low"],

@@ -206,6 +206,102 @@ class Store(store.GitStoreFixture):
         self.assertIsNone(a.pending_state())
 
 
+class Order(store.GitStoreFixture):
+    """`milestone-order` over elements and the entries still in `specs.milestones`."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.clone("a")
+        os.makedirs(os.path.join(self.path, ".agents"), exist_ok=True)
+        with open(os.path.join(self.path, ".agents", "quenching.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"backend": "git"}, fh)
+        a = GitBackend(self.path)
+        _set(a, ident="a", due="2027-02-01")
+        a.write_config({"milestones": [{"id": "b", "due": "2027-03-01"}, {"id": "c"}]})
+        a.push()
+
+    def run_cli(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--root", self.path, *argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def orders(self) -> dict:
+        git_mod._STORES.clear()
+        return {m["id"]: m.get("order") for m in load_config(self.path)["milestones"]}
+
+    def test_the_whole_list_is_one_push_and_a_declared_milestone_becomes_an_element(self):
+        real, pushes = GitBackend._push, []
+
+        def counted(backend, lease, commit):
+            pushes.append(commit)
+            return real(backend, lease, commit)
+        with mock.patch.object(GitBackend, "_push", counted):
+            code, said = self.run_cli("milestone-order", "b,a", "--why", "regulatory")
+        self.assertEqual((0, 1), (code, len(pushes)), said)
+        self.assertEqual({"a": 2, "b": 1, "c": None}, self.orders())
+        backend = GitBackend(self.path)
+        self.assertEqual([{"id": "c"}], backend.read_config()["milestones"])
+        self.assertEqual(("2027-03-01", "regulatory"),
+                         (_read(backend, "b")["due"], _read(backend, "b")["history"][-1]["why"]))
+
+    def test_a_milestone_left_out_of_the_list_loses_its_place(self):
+        self.run_cli("milestone-order", "b,a")
+        code, said = self.run_cli("milestone-order", "a")
+        self.assertEqual((0, ["b"]), (code, said["cleared"]))
+        self.assertEqual({"a": 1, "b": None, "c": None}, self.orders())
+
+    def test_an_unknown_id_or_an_unreadable_element_writes_nothing(self):
+        code, said = self.run_cli("milestone-order", "a,ghost")
+        self.assertEqual((2, "sp-unknown-milestone"), (code, said["code"]))
+        backend = GitBackend(self.path)
+        backend._store(lambda view: ({"specs/artifacts/_milestones/d.json": "[]"}, None), "break")
+        git_mod._STORES.clear()
+        code, said = self.run_cli("milestone-order", "b,a")
+        self.assertEqual((2, "sp-element-unreadable", ["d"]), (code, said["code"], said["ids"]))
+        self.assertEqual({"a": None, "b": None, "c": None}, self.orders())
+
+    def elsewhere(self, value) -> None:
+        """Another clone writes `specs.milestones`, while this one's read cache is fresh."""
+        other = GitBackend(self.clone("other"))
+        other.update_config(lambda specs: {**specs, "milestones": value})
+        other.push()
+
+    def declared(self):
+        fresh = GitBackend(self.clone("fresh"))
+        return fresh.read_config()["milestones"]
+
+    def test_a_declared_value_that_is_no_list_is_never_written_over(self):
+        self.assertEqual({"a", "b", "c"}, set(self.orders()))
+        self.elsewhere({"note": "typed by hand"})
+        code, said = self.run_cli("milestone-order", "b")
+        self.assertEqual((2, "sp-milestone-malformed"), (code, said.get("code")), said)
+        self.assertEqual({"note": "typed by hand"}, self.declared())
+
+    def test_elements_are_ordered_beside_a_value_that_is_left_and_said(self):
+        self.assertEqual({"a", "b", "c"}, set(self.orders()))
+        self.elsewhere("soon")
+        code, said = self.run_cli("milestone-order", "a")
+        self.assertEqual(0, code, said)
+        self.assertIn("a string, not a list", said["declared"])
+        self.assertEqual("soon", self.declared())
+
+    def test_entries_another_clone_added_to_the_list_stay(self):
+        self.assertEqual({"a", "b", "c"}, set(self.orders()))
+        self.elsewhere([{"id": "b"}, {"id": "c"}, {"id": "new", "name": "theirs"}, "odd"])
+        code, said = self.run_cli("milestone-order", "b")
+        self.assertEqual(0, code, said)
+        self.assertEqual([{"id": "c"}, {"id": "new", "name": "theirs"}, "odd"], self.declared())
+
+    def test_a_store_without_elements_says_why_it_refuses(self):
+        with mock.patch.object(GitBackend, "update_elements",
+                               backends_mod.base.SpecBackend.update_elements):
+            code, said = self.run_cli("milestone-order", "a")
+        self.assertEqual((2, "sp-milestone-unsupported"), (code, said["code"]))
+        self.assertIn("git store", said["message"])
+
+
 class Reads(store.GitStoreFixture):
     def _repo(self, name: str, specs: dict | None = None) -> str:
         path = self.clone(name)
@@ -379,10 +475,16 @@ class Reads(store.GitStoreFixture):
                 self.assertNotIn("storeRead", said, sha)
                 self.assertEqual(["r1"], [m["id"] for m in said["milestones"]])
 
-    def test_a_git_without_refetch_is_sent_to_a_new_clone(self):
+    def _said_by_an_old_git(self, sync: bool) -> tuple[str, str]:
         path = self._repo("a")
-        _set(GitBackend(path), due="2027-01-01")
-        self._lose(path, PATH)
+        _set(GitBackend(path), due="2027-01-01", sync=sync)
+        if sync:
+            self._lose(path, PATH)
+        else:
+            sha = store._sh(path, "rev-parse", f"{GitBackend(path).pending_ref}:{PATH}").strip()
+            os.remove(os.path.join(path, ".git", "objects", sha[:2], sha[2:]))
+            git_mod._STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
         real = GitBackend._git
 
         def old(backend, *argv, **kw):
@@ -390,9 +492,35 @@ class Reads(store.GitStoreFixture):
                 return 0, b"git version 2.30.2\n", ""
             return real(backend, *argv, **kw)
         with mock.patch.object(GitBackend, "_git", old):
-            _, said = self._cli(path, "milestones")
-        self.assertIn("clone the repository again", said["storeRead"]["message"])
-        self.assertNotIn("git fetch --refetch origin", said["storeRead"]["message"])
+            return GitBackend(path)._recovery(), GitBackend(path).pending_ref
+
+    def test_a_git_without_refetch_is_sent_to_a_new_clone(self):
+        message, _ = self._said_by_an_old_git(sync=True)
+        self.assertIn("clone the repository again", message)
+        self.assertNotIn("git fetch --refetch origin", message)
+        self.assertNotIn("cq specs push", message)          # nothing is held: nothing to send
+
+    def test_a_git_without_refetch_keeps_the_clone_that_holds_a_write(self):
+        message, ref = self._said_by_an_old_git(sync=False)
+        self.assertLess(message.index("`cq specs push`"), message.index("clone the repository"))
+        for why in ("rejected", "offline", "tree is missing"):
+            self.assertIn(why, message)
+        self.assertIn(f"keep this clone: the unsent write is held in `{ref}`", message)
+
+    def test_a_refused_push_shows_no_token_the_remote_said(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01", sync=False)
+        token = "ghp_" + "a1B2" * 9
+        hook = os.path.join(self.remote, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(f"#!/bin/sh\necho 'used {token}' >&2\n"
+                     f"echo 'Authorization: Bearer {token}' >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        code, said = self._cli(path, "push")
+        self.assertEqual((2, "sp-git-push-failed"), (code, said["code"]))
+        self.assertIn("used ***", said["message"])
+        self.assertIn("Authorization: Bearer ***", said["message"])
+        self.assertNotIn(token, json.dumps(said))
 
     def test_no_message_contradicts_the_notice_of_an_unreadable_milestone(self):
         path = self._repo("a")
@@ -404,7 +532,10 @@ class Reads(store.GitStoreFixture):
         self._lose(path, PATH)
         code, said = self._cli(path, "forecast", "--milestone", "r1")
         self.assertEqual((2, "sp-unknown-milestone"), (code, said["code"]))
-        self.assertIn("could not be read", said["message"])
+        self.assertIn("none of the milestones read", said["message"])
+        _, said = self._cli(path, "forecast", "--milestone", "never-existed")
+        self.assertIn("whether it exists is unknown", said["message"])
+        self.assertNotIn("may exist", said["message"])
         _, said = self._cli(path, "rank")
         row = said["specs"][0]
         self.assertEqual("milestone-unread", row["service"]["dueReason"])

@@ -201,15 +201,8 @@ def _epic_items(epic: dict, ctx: dict) -> dict:
 
 def _queue(ctx: dict) -> list[dict]:
     """The scope's open front in `rank` order, each with its effective due (spec 758)."""
-    from quenching.specs.service import rank_key, spec_service
-    policy = ctx["cfg"]["classesOfService"]
-    ranked = []
-    for info in ctx["open"]:
-        service = spec_service(info, ctx["cfg"], ctx["day"], ctx["reach"])
-        key = rank_key(service, policy, (info.get("frontmatter") or {}).get("priority"),
-                       info.get("date"), info["id"])
-        ranked.append((key, info, service))
-    ranked.sort(key=lambda r: r[0])
+    from quenching.specs.service import order_front
+    ranked = order_front(ctx["open"], ctx["cfg"], ctx["day"], ctx["reach"])
     return [{"id": info["id"], "title": (info.get("frontmatter") or {}).get("title", ""),
              "classOfService": service["classOfService"], "due": service["due"],
              "dueVia": service["dueVia"]} for _, info, service in ranked]

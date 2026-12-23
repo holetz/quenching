@@ -23,6 +23,11 @@ class ForecastProse(unittest.TestCase):
         self.assertIn("the `rank` call carries each spec's current `priority`", text)
         self.assertNotIn("The `list` call carries each spec's current `priority`", text)
 
+    def test_triage_explains_a_place_that_comes_from_a_milestone(self):
+        text = (REFS / "triage.md").read_text(encoding="utf-8")
+        self.assertIn("A place that comes from a milestone is explained", text)
+        self.assertIn("`milestone-order`", text)
+
 
 if __name__ == "__main__":
     unittest.main()

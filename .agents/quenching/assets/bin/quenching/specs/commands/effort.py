@@ -81,6 +81,11 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
                        "--why and --by go with a value or with --clear")
     if why and scalar_break(why):
         return _refuse(args, out, "sp-bad-scalar", "`--why` is one line")
+    # The check of the role override's `--reason`; the address is never repeated back.
+    if roles._EMAIL.search(why):
+        return _refuse(args, out, "sp-effort-bad-why",
+                       "`--why` carries no e-mail: it is stored in the spec and is public where "
+                       "the store is")
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
@@ -135,6 +140,10 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
             if minutes is None:
                 return _refuse(args, out, "sp-effort-bad-value",
                                f"`--agent` takes whole minutes — got '{args.agent}'")
+            if minutes > effort.AGENT_MAX:
+                return _refuse(args, out, "sp-effort-bad-value",
+                               f"`--agent` takes at most {effort.AGENT_MAX} minutes, a week of "
+                               "work without a pause: past it this is not one spec, split it")
             text = set_frontmatter_record(text, effort.AGENT_RECORD,
                                           {"minutes": minutes, **stamp})
         if parts:

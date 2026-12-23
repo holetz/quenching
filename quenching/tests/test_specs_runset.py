@@ -1,6 +1,7 @@
 """What a run executes (spec 2759): `next --milestone` and `next --epic` over a declared epic."""
 from __future__ import annotations
 
+import json
 import pathlib
 import sys
 import unittest
@@ -82,6 +83,31 @@ class Milestone(Runs):
     def test_it_is_its_own_question(self):
         self.assertEqual("sp-milestone-conflict",
                          self.next(milestone="near", spec="1")["code"])
+
+
+class MilestoneOrder(Runs):
+    """An epic over 8 (cites `far`), 9 (cites `near`, depends on 10) and 10, which cites nothing."""
+
+    def setUp(self):
+        super().setUp()
+        b = self.backend
+        b.create_spec("plans", doc("in far", f"{APPROVED}\nmilestone: far"))
+        b.create_spec("plans", doc("in near", f"{APPROVED}\nmilestone: near\ndependsOn: [10]"))
+        b.create_spec("plans", doc("needed", APPROVED))
+        b.create_spec("plans", doc("epic", "level: epic",
+                                   "- [ ] S1 A — spec: #8\n- [ ] S2 B — spec: #9\n- [ ] S3 C — spec: #10"))
+
+    def order(self, *ranked: str) -> list[str]:
+        config = pathlib.Path(self.root) / ".agents" / "quenching.json"
+        document = json.loads(config.read_text(encoding="utf-8"))
+        for milestone in document["specs"]["milestones"]:
+            milestone["order"] = ranked.index(milestone["id"]) + 1
+        config.write_text(json.dumps(document), encoding="utf-8")
+        return self.next(epic="11")["order"]
+
+    def test_the_run_follows_the_milestones_with_the_dependency_ahead(self):
+        self.assertEqual(["10", "9", "8"], self.order("near", "far"))
+        self.assertEqual(["8", "10", "9"], self.order("far", "near"))
 
 
 class DeclaredEpic(Runs):

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import pathlib
+import random
+import re
 import subprocess
 import sys
 import unittest
@@ -73,6 +75,52 @@ class TheFunction(unittest.TestCase):
     def test_two_urls_in_one_text(self):
         self.assertEqual(f"{HTTPS_SHOWN} and {HTTPS_SHOWN}, x@y.test",
                          remotes.without_credentials(f"{HTTPS} and {HTTPS}, x@y.test"))
+
+
+# The two patterns the scan replaced, kept as the oracle: same answer on every input.
+_OLD_USERINFO = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9+.-]{0,30})://"
+    r"([^\s/]*|[^\s/@:\[]*:(?!\d+(?:[/\s]|$))[^\s@]*)@")
+_OLD_SSH = re.compile(r"(?<![^\s'\"(])([^\s/:@'\"(]+:[^\s/]+)@(?=[\w.-]+:)")
+
+
+def _old(text):
+    if "@" not in text:
+        return text
+
+    def shown(match):
+        scheme, userinfo = match.groups()
+        if scheme.lower() not in remotes._SSH_SCHEMES:
+            return f"{scheme}://"
+        if ":" not in userinfo and "%3a" not in userinfo.lower():
+            return match.group(0)
+        return f"{scheme}://{remotes._shown_login(userinfo)}"
+
+    text = _OLD_USERINFO.sub(shown, text)
+    return _OLD_SSH.sub(lambda match: remotes._shown_login(match.group(1)), text)
+
+
+class LongCredentials(unittest.TestCase):
+    def test_the_scan_answers_what_the_patterns_answered(self):
+        pieces = ("a", "git", "1", "22", ":", "@", "/", "//", "://", "ssh://", "https://", " ", "\n",
+                  "\t", "'", '"', "(", ")", "[", "]", ".", "-", "+", "%3A", "é", "٣", "_", "#", "?")
+        rng = random.Random(2836)
+        for _ in range(40000):
+            text = "".join(rng.choices(pieces, k=rng.randint(1, 16)))
+            self.assertEqual(_old(text), remotes.without_credentials(text), repr(text))
+
+    def test_a_credential_of_any_length_is_removed(self):
+        long = "x9" * 5000
+        for text, want in (
+                (f"https://{long}@h.test/r", "https://h.test/r"),
+                (f"https://u:{long}@h.test/r", "https://h.test/r"),
+                (f"https://{long}:p@h.test/r", "https://h.test/r"),
+                (f"https://u:p/{long}@h.test/r", "https://h.test/r"),
+                (f"ssh://git:{long}@h.test/r", "ssh://git@h.test/r"),
+                (f"u:{long}@h.test: denied", "h.test: denied"),
+                (f"{long}:p@h.test: denied", "h.test: denied")):
+            with self.subTest(text=text[:20]):
+                self.assertEqual(want, remotes.without_credentials(text))
 
 
 class Machine(_Machine):

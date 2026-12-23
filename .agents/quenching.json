@@ -95,7 +95,8 @@
       ".ruff_cache",
       ".pytest_cache",
       "__pycache__",
-      ".quenching/coverage"
+      ".quenching/coverage",
+      "quenching/uv.lock"
     ],
     "workspace": {
       "vscode": true
