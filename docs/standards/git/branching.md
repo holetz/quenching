@@ -90,12 +90,19 @@ subjects. `shared.git.branchPattern` never identifies a spec. A merge none of th
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha; in `merge` mode also when `git cherry` finds an
-equivalent patch. A trailer inherited from the message of the commit copied proves nothing about the
-sha it names. Any other trailer counts for the whole commit it names, with no warning when the copy
-brought only part of it: another spec's commit that took part with `cherry-pick -x`, a hotfix PR merged
-by squash, a hotfix branch with no id, a file left out over a conflict. A spec of which only part of a
-commit reached the primary is checked by hand. A back-merge brings the copies, which the range no
-longer lists.
+equivalent patch. A trailer proves nothing about the sha it names when the same message also carries
+the trailer of a copy made from it: that one was inherited. A copy made without `-x` carries only
+what it inherited, which nothing tells apart from its own, so it counts. A back-merge brings the
+copies, which the range no longer lists.
+
+**A copy in part** (`selective` only; `merge` mode trusts the trailer, whole or not). A trailer proves
+a commit promoted when some copy naming it is **whole**: path by path, it adds and removes all the
+lines the source does. Context and line numbers do not count, more than the source did is not a part
+left out, a `shared.git.generated` path is not compared, one copy of several commits counts their net
+effect, several copies of one commit add up, and an empty commit is a person's declaration. Otherwise
+the commit is in doubt: `doubts[{sha, primary[], paths[]}]` names the copies and the paths left out,
+and nothing promotes it again by itself. The remedy declares it, or a person brings what is missing
+with the same trailer line.
 
 **A doubt.** Under `selective` an equal patch alone proves nothing. A pending commit is in doubt when a
 primary commit that it does not descend from has the same diff, compared byte for byte, whitespace
@@ -112,7 +119,8 @@ removal is listed as missing.
   cut). When it changes nothing, the run goes on, the copy comes out empty and `doubts` reports it.
 - The two ways out, both a person's, printed in the `remedy` as commands: **already promoted** is
   declared by a commit on the primary, through a PR, empty is enough, with one trailer line per sha
-  **in doubt**, never a pending one that is not; **promote it on purpose** is `git cherry-pick -x
+  **in doubt**, never a pending one that is not, and a sha that the message of another of them already
+  cites goes in a commit of its own, else it does not count; **promote it on purpose** is `git cherry-pick -x
   --allow-empty --keep-redundant-commits` of every pending sha on a branch cut from the primary, then
   its PR, and it may restore what the primary deleted. `cq git inventory --doubts` lists the commits in
   doubt, one trailer line each.
@@ -149,15 +157,19 @@ it in `reverted`, the promotion branch refuses it, and a person promotes it by h
 - **What puts a spec there** is a commit saying `This reverts commit <sha>`, git's own line, on the
   integration or on the primary, before or after a back-merge: the spec that brought it, and each
   spec whose commit, merge or copy on the primary it undoes, known also by the merge that brought the
-  commit to either branch, even when a later revert brought the content back. A rollback without that
+  commit to either branch, even when a later revert brought the content back. Under `selective` a
+  reverted copy also undoes each commit it brought whole under an inherited trailer. A rollback without that
   line cannot be told from an edit and is not seen.
 - **Its row** is a spec's row plus `reverts[{sha, subject, on, undoes, undoesSpec}]` (`undoesSpec`
   false: the spec only brought the revert) and the `remedy`; `commits` lists what has no standing copy
   on the primary, reverts included. There only the trailer proves a copy, and a copy reverted on the
   primary no longer counts.
 - **By hand**: on a branch cut from the primary, bring what the integration has of the spec, with one
-  `(cherry picked from commit <sha>)` line per sha in `commits`, and open its PR. The merge takes the
-  spec off the list; its next work is listed there again.
+  `(cherry picked from commit <sha>)` line per sha in `commits`, and open its PR. A sha that another
+  listed commit's message already cites goes in a commit of its own, an empty one is enough: beside
+  it, it does not count, and promoting again can duplicate code. The merge takes the spec off the
+  list, unless the copy brought it in part, and then the row carries `doubts`; its next work is
+  listed there again.
 - A revert that reaches no spec stays in `unowned`.
 
 **The promotion branch** (`cq git promotion-branch`, `git_write(verb="promotion_branch")`) is cut
