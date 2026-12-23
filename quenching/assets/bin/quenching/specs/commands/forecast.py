@@ -192,14 +192,9 @@ def _epic_items(epic: dict, ctx: dict) -> dict:
     """The stories left in an epic's scope, the one a project that links it counts
     (`ScopeIndex.of_epic`); a member of another repository is `foreign`, one the store lacks
     `missing`."""
-    from quenching.specs.parse.epics import parse_items
-    from quenching.specs.parse.refs import is_remote
     reach = _reach(ctx)
     scope = reach.of_epic(epic["id"])
-    foreign = {str(item["spec"]) for key in {str(epic["id"]), *scope} if key in reach.infos
-               for item in parse_items(reach.infos[key])
-               if item.get("spec") and is_remote(str(item["spec"]).removeprefix("#"))}
-    return {"specs": _left(ctx, scope), "foreign": sorted(foreign),
+    return {"specs": _left(ctx, scope), "foreign": reach.foreign({str(epic["id"]), *scope}),
             "missing": sorted(reach.unresolved.get(f"epic:{epic['id']}", set()))}
 
 
@@ -267,8 +262,10 @@ def _target(args, ctx: dict, out: Emitter):
         if item is None:
             return None, _refuse(args, out, refusal["code"], refusal["message"],
                                  given=refusal["given"], known=refusal["known"])
-        specs = _left(ctx, _reach(ctx).of_project(item))
+        scope = _reach(ctx).of_project(item)
+        specs = _left(ctx, scope)
         return {"kind": "project", "id": item["id"], "items": len(specs), "specs": specs,
+                "foreign": _reach(ctx).foreign(scope),
                 "due": due, "dueVia": "given" if due else None}, 0
     epic = next((i for i in ctx["store"]["open"] + ctx["store"]["archived"]
                  if str(i["id"]) == str(args.epic).lstrip("#")), None)

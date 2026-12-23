@@ -149,6 +149,13 @@ class ScopeIndex:
         """The scope of one composite, walked like a project's that links it alone."""
         return self._walk(f"epic:{_sid(epic)}", [_sid(epic)])
 
+    def foreign(self, keys) -> list[str]:
+        """The members of another repository the composites among `keys` list: no scope walks
+        into them, so whoever answers a scope says them."""
+        return sorted({str(item["spec"]) for key in keys if key in self.infos
+                       for item in parse_items(self.infos[key])
+                       if item["spec"] and is_remote(_sid(item["spec"]))})
+
     def unresolved_of(self, project: dict) -> set[str]:
         """The specs a project's scope asks for that the store does not hold."""
         from quenching.specs.projects import links

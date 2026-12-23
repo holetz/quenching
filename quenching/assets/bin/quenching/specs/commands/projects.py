@@ -87,14 +87,15 @@ def cmd_projects(args, root: str, out: Emitter) -> int:
                             unknown_project(ident, items, short or ident in unreadable))
     infos = read_infos(backend)
     index = ScopeIndex(infos, cfg)
-    view = scope_view(backend, root, cfg, infos, index, index.of_project(item))
+    scope = index.of_project(item)
+    view = scope_view(backend, root, cfg, infos, index, scope)
     declared = {m["id"] for m in cfg["milestones"]}
     reasons: dict[str, int] = {}
     for row in view["specs"]:
         if row["story"]:
             reasons[row["via"]] = reasons.get(row["via"], 0) + 1
     obj = {"ok": True, "project": item, **view, "reasons": reasons,
-           "unresolved": sorted(index.unresolved_of(item)),
+           "unresolved": sorted(index.unresolved_of(item)), "foreign": index.foreign(scope),
            "unresolvedMilestones": [m for m in links(item, "milestones") if m not in declared],
            **extra}
     if args.json:
@@ -108,6 +109,7 @@ def cmd_projects(args, root: str, out: Emitter) -> int:
               f"({r['via'] + (' of ' + str(r['because']) if r['because'] else '')})"
               + (" · done" if r["done"] else "") for r in view["specs"]]
     for key, label in (("unresolved", "not in the store"),
+                       ("foreign", "in another repository, not counted"),
                        ("unresolvedMilestones", "milestones not read or not declared")):
         if obj[key]:
             lines.append(f"  {label}: {', '.join(obj[key])}")

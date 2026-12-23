@@ -819,6 +819,7 @@
         "missing": {"type": "array", "items": {"type": "object"}},
         "reasons": {"type": "object", "description": "stories per `via`: direct, feature, epic, dependency, milestone"},
         "unresolved": {"type": "array", "items": {"type": "string"}},
+        "foreign": {"type": "array", "items": {"type": "string"}, "description": "members of another repository the scope lists and does not count"},
         "unresolvedMilestones": {"type": "array", "items": {"type": "string"}}
       },
       "additionalProperties": true

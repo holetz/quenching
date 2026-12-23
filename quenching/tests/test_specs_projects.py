@@ -23,7 +23,9 @@ from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import build_parser
-from quenching.specs.commands.migrate import migrate, migrate_to_github
+from quenching.specs.commands.migrate import (migrate,
+                                               migrate_to_azure, migrate_to_github,
+                                               migrate_to_tracker, GITHUB_PROFILE)
 
 
 def _write(backend, sync=True, ident="p1", **changes):
@@ -81,6 +83,68 @@ class Store(store.GitStoreFixture):
         self.assertEqual([{"id": "p2"}], report["branchConfig"]["projects"])
 
 
+class Renumbering(MemoryBackend):
+    """A tracker whose first id is 3: the store's ids 3 and 4 name other specs there."""
+
+    def __init__(self):
+        super().__init__()
+        self._next_id = 3
+
+
+def _spec(title: str, extra: str = "") -> str:
+    return canonical._case_doc(title).replace("\n---\n", f"\n{extra}---\n", 1)
+
+
+class Migration(store.GitStoreFixture):
+    def source(self, **links):
+        backend = GitBackend(self.clone("a"))
+        for title, extra in (("um", ""), ("dois", ""), ("tres", ""),
+                             ("quatro", "outcome: abandoned\n")):
+            backend.create_spec("archive" if extra else "plans", _spec(title, extra))
+        _write(backend, name="Portal", **links)
+        return backend
+
+    def test_the_links_of_a_project_follow_the_new_ids(self):
+        backend = self.source(epics=["3"], specs=["1", "4", "99"], milestones=["m1"])
+        for move in (migrate_to_github, migrate_to_azure):
+            target = Renumbering()
+            report = move(backend, target, write=True)
+            self.assertTrue(report["ok"], report)
+            idmap = report["idMap"]
+            moved = report["configChange"]["specs"]["projects"][0]
+            self.assertEqual(([str(idmap[3])], [str(idmap[1]), str(idmap[4])], ["m1"]),
+                             (moved["epics"], moved["specs"], moved["milestones"]), report)
+            self.assertEqual([{"project": "p1", "field": "specs", "ref": "99"}],
+                             report["projectLinks"]["dropped"])
+
+    def test_the_dry_run_says_the_links_will_be_renumbered(self):
+        report = migrate_to_github(self.source(specs=["1", "99"]), Renumbering(), write=False)
+        self.assertIn("renumber", report["projectLinks"]["note"])
+        self.assertEqual(["99"], [d["ref"] for d in report["projectLinks"]["dropped"]])
+        self.assertEqual(["1"], report["configChange"]["specs"]["projects"][0]["specs"])
+
+    def test_a_list_declared_with_no_element_is_renumbered_too(self):
+        backend = GitBackend(self.clone("a"))
+        backend.create_spec("plans", _spec("um"))
+        declared = [{"id": "p1", "name": "n", "specs": ["1"]}]
+        report = migrate_to_tracker(backend, Renumbering(), GITHUB_PROFILE, write=True,
+                                    declared=declared)
+        self.assertEqual(["3"], report["configChange"]["specs"]["projects"][0]["specs"])
+
+    def test_the_way_back_into_git_keeps_the_links(self):
+        tracker = Renumbering()
+        moved = migrate_to_github(self.source(specs=["1", "2"]), tracker,
+                                  write=True)["configChange"]["specs"]
+
+        class Empty(MemoryBackend):
+            def read_config(self):
+                return {}
+        report = migrate(tracker, Empty(), moved, write=False)
+        self.assertEqual(moved["projects"], report["branchConfig"]["projects"])
+        held = {str(row["id"]) for row in tracker.list_specs()}
+        self.assertLessEqual(set(moved["projects"][0]["specs"]), held)
+
+
 class VerbFixture(okrs.VerbFixture):
     def fresh(self, *argv, root=None):
         git_mod._STORES.clear()
@@ -132,6 +196,25 @@ class Scope(VerbFixture):
         _, forecast = self.cli("forecast", "--project", "p1")
         self.assertEqual(sorted([inside, dated, loose, later]),
                          sorted(str(i) for i in forecast["target"]["specs"]), forecast)
+
+    def test_a_member_of_another_repository_is_said_by_the_project_and_its_forecast(self):
+        epic, one = self.spec("epico"), self.spec("um")
+        for argv in (["level", epic, "epic"], ["link", "add", epic, one],
+                     ["project-set", "p1", "--name", "n", "--add", epic]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        backend = GitBackend(self.path)
+        info = backend.read_spec(int(epic))[0]
+        backend.write_spec(info, info["text"].replace(
+            "\n## Tasks\n", "\n## Tasks\n\n- [ ] S9 longe — spec: outro/repo#7\n", 1))
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        _, by_epic = self.cli("forecast", "--epic", epic)
+        _, by_project = self.cli("forecast", "--project", "p1")
+        self.assertEqual((["outro/repo#7"],) * 3,
+                         (by_epic["target"]["foreign"], by_project["target"]["foreign"],
+                          self.shown()["foreign"]))
+        self.assertEqual(1, self.shown()["totals"]["total"])
+        self.assertEqual([epic, one], self.ids("list", "--project", "p1"))
 
     def test_the_total_of_an_epic_is_the_same_in_the_project_and_in_the_forecast(self):
         epic, one, two, needed = (self.spec(n) for n in ("epico", "um", "dois", "preciso"))
