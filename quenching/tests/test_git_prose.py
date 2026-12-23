@@ -42,6 +42,9 @@ class BodiesNameOriginBase(unittest.TestCase):
             self.assertIn("origin/<base>", text, rel)
         verifier = (PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8")
         self.assertIn("base=\"origin/<base>\"", verifier)
+        # the audit may read the branch off the worktree: the declared one is still compared with it
+        self.assertIn("branch=<branch>", verifier)
+        self.assertIn("a declared branch other than `checkedOut` is FAIL", verifier)
 
 
 class ReviewerGrants(unittest.TestCase):

@@ -475,6 +475,13 @@ def _branch_ok(cwd: str, branch: str) -> bool:
     return _run(cwd, "check-ref-format", "--branch", branch)[0] == 0
 
 
+def _checked_out(worktree: str) -> str | None:
+    """The branch checked out in `worktree`, or `None` on a detached HEAD."""
+    code, out = _run(worktree, "symbolic-ref", "--quiet", "HEAD")
+    ref = out.strip()
+    return ref.removeprefix("refs/heads/") if code == 0 and ref.startswith("refs/heads/") else None
+
+
 def _strip_remote(base: str, remote: str) -> str:
     """`<remote>/<branch>` names the same base as `<branch>`: the fetch is of `refs/heads/<branch>`,
     so the remote prefix the project's standards use is dropped before it is built."""
@@ -1526,26 +1533,36 @@ def cmd_audit(args) -> int:
         return refuse({"code": "audit-worktree-unregistered",
                        "message": f"not a worktree this repository registers: {args.worktree}"},
                       args.json)
-    if not _branch_ok(worktree, args.branch):
-        return refuse({"code": "audit-ref-invalid", "message": f"not a branch name: {args.branch}"},
-                      args.json)
+    checked_out = _checked_out(worktree)
+    here = f"checked out: {checked_out}" if checked_out else "the worktree is on a detached HEAD"
+    # a name the caller gives is audited as given, so a divergence from the checkout stays visible
+    source = "worktree" if args.branch in (None, "HEAD") else "named"
+    branch = checked_out if source == "worktree" else args.branch
+    if branch is None:
+        return refuse({"code": "audit-head-detached",
+                       "message": f"detached HEAD, no branch to read in: {args.worktree}; "
+                                  "name one with --branch"}, args.json)
+    if not _branch_ok(worktree, branch):
+        return refuse({"code": "audit-ref-invalid",
+                       "message": f"not a branch name: {branch} ({here})"}, args.json)
     errors: list[dict] = []
     env = _inert_env(worktree, errors)
     resolved = {}
-    asked = [("base", args.base), ("branch", f"refs/heads/{args.branch}"), *(("sha", s) for s in args.sha)]
+    asked = [("base", args.base), ("branch", f"refs/heads/{branch}"), *(("sha", s) for s in args.sha)]
     commits = _commits(worktree, [ref for _label, ref in asked], env)   # one read for every ref, or one per ref
     for n, (label, ref) in enumerate(asked):
         sha = commits[n] if commits is not None else _commit(worktree, ref, env)
         if sha is None:
             return refuse({"code": "audit-ref-invalid",
-                           "message": f"{label} does not resolve to a commit: {ref}"}, args.json)
+                           "message": f"{label} does not resolve to a commit: {ref}"
+                                      + (f" ({here})" if label == "branch" else "")}, args.json)
         resolved[ref] = sha
-    base, tip = resolved[args.base], resolved[f"refs/heads/{args.branch}"]
+    base, tip = resolved[args.base], resolved[f"refs/heads/{branch}"]
     cache: dict = {}   # what several checks read, read once
     raw = _raw(worktree, f"{base}...{tip}", env, cache)
     _prefetch(worktree, env, cache, [f"{base}:{MODULES}", f"{tip}:scripts/verify_repo.sh"] + [
         f"{rev}:{p}" for _h, p in raw or [] if TEST_PATH.search(p) or GATE_PATH.search(p) for rev in (base, tip)])
-    _prime_ancestry(worktree, env, cache, [f"refs/heads/{args.branch}", "HEAD"])
+    _prime_ancestry(worktree, env, cache, [f"refs/heads/{branch}", "HEAD"])
 
     ancestry = {}
     for sha in args.sha:
@@ -1561,28 +1578,30 @@ def cmd_audit(args) -> int:
         "complete": True,                 # two make the verifier fail closed (`complete` is set last)
         "worktree": worktree,
         "base": {"ref": args.base, "sha": base},
-        "branch": {"ref": args.branch, "sha": tip},
+        "branch": {"ref": branch, "sha": tip, "source": source, "checkedOut": checked_out},
         "status": _status(worktree, env, errors),
         "stash": _lines(worktree, "stash", "list", env=env, errors=errors),
         "commits": _lines(worktree, "log", "--oneline", f"{base}..{tip}", env=env, errors=errors),
         "changed": [p for _h, p in raw if p] if raw is not None else _paths(worktree, f"{base}...{tip}", env, errors),
         "ancestry": ancestry,
         "grants": [],
-        "reflog": {"branch": _reflog(worktree, f"refs/heads/{args.branch}", env, errors, cache),
-                   "head": _reflog(worktree, "HEAD", env, errors, cache, branch=args.branch, omitted=head_omitted)},
-        "rewrites": {"branch": _rewrites(worktree, f"refs/heads/{args.branch}", env, errors, cache=cache),
-                     "head": _rewrites(worktree, "HEAD", env, errors, branch=args.branch, cache=cache)},
+        "reflog": {"branch": _reflog(worktree, f"refs/heads/{branch}", env, errors, cache),
+                   "head": _reflog(worktree, "HEAD", env, errors, cache, branch=branch, omitted=head_omitted)},
+        "rewrites": {"branch": _rewrites(worktree, f"refs/heads/{branch}", env, errors, cache=cache),
+                     "head": _rewrites(worktree, "HEAD", env, errors, branch=branch, cache=cache)},
     }
     payload["reflog"]["headOmitted"] = head_omitted[0] if head_omitted else 0
     payload["generated"] = _generated(worktree, base, tip, payload["changed"], env, errors, cache)
-    payload["concluded"] = _concluded(worktree, base, tip, args.branch, payload["changed"], env, errors)
+    payload["concluded"] = _concluded(worktree, base, tip, branch, payload["changed"], env, errors)
     payload["renamed"] = _renamed(worktree, base, tip, payload["changed"], env, errors)
     payload["grants"] = _grants(worktree, base, tip, payload["changed"], env, errors,
                                 set(payload["generated"]), cache)
     payload["lowered"] = _lowered(worktree, base, tip, env, errors, cache)
     payload["complete"] = not errors
 
-    lines = [f"worktree: {worktree}", f"branch: {args.branch} ({tip[:12]}) over {args.base}",
+    lines = [f"worktree: {worktree}", f"branch: {branch} ({tip[:12]}) over {args.base}, "
+             + ("read from the worktree" if source == "worktree" else "named by the caller")
+             + f"; {here}",
              f"commits: {len(payload['commits'])}", f"changed: {len(payload['changed'])} path(s)",
              f"generated: {len(payload['generated'])} path(s)",
              f"concluded: {len(payload['concluded'])} path(s)",

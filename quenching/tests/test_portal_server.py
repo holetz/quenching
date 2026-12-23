@@ -360,6 +360,8 @@ class Panels(unittest.TestCase):
     def test_the_shipped_panels_keep_the_contract_and_sobre_reads_the_store(self):
         portal = srv.Portal("/tmp", TOKEN, store=MemoryBackend(), port=PORT)
         self.assertIn("sobre", [p.id for p in portal.panels])
+        ids = [p.id for p in portal.panels]
+        self.assertEqual(ids.index("tarefas") + 1, ids.index("okrs"))
         info = json.loads(portal.handle("GET", "/api/panels/sobre/info", AUTH)[2])
         self.assertEqual((info["path"], info["backend"]), ("/tmp", MemoryBackend.name))
         self.assertIn("version", info)

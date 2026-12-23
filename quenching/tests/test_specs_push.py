@@ -174,6 +174,10 @@ class PushVerb(GitStoreFixture):
 
     def test_a_pr_create_syncs_the_store_after_opening_the_pr(self):
         self.write(2, "with the pr")
+        _sh(self.path, "checkout", "--quiet", "-b", "plan/2-x")
+        _sh(self.path, "-c", "user.name=f", "-c", "user.email=f@example.test", "commit",
+            "--quiet", "--allow-empty", "-m", "work")
+        _sh(self.path, "push", "--quiet", "origin", "plan/2-x")
 
         def gh(*argv, stdin=None):
             return 0, "https://github.com/o/r/pull/7\n", ""

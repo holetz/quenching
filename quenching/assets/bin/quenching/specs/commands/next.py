@@ -28,10 +28,11 @@ from quenching.specs.config import load_config
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.commands import promote
 from quenching.specs.members import read_members
+from quenching.specs.completeness import derive
 from quenching.specs.parse import derive_info, spec_handle
 from quenching.specs.parse.derive import derive_stage
-from quenching.specs.parse.epics import (derive_composition, given_up, has_links, is_declared_epic,
-                                         parse_items, task_after_problems)
+from quenching.specs.parse.epics import (given_up, has_links, is_declared_epic,
+                                         parse_items, task_after_problems, still_open)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
@@ -504,7 +505,7 @@ def cmd_next(args, root: str, out: Emitter) -> int:
         if has_links(info) or epic:
             ids = [i["spec"] for i in parse_items(info) if i["spec"]]
             members, unreadable = read_members(backend, ids, root)
-            derived = derive_composition(info, members, pr_states(members, root), unreadable)
+            derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
         done = {t["id"] for t in info["tasks"] if t["checked"]}
         done |= {i["label"] for i in (derived["items"] if derived else [])
                  if i["status"] == "done"}
@@ -548,9 +549,9 @@ def cmd_next(args, root: str, out: Emitter) -> int:
             # the next question: a ready member goes to the orchestrator, everything else is
             # reported with the member state that holds it.
             ready = derived["ready"]
-            # An epic is closed over its given-up members: they are not what keeps it open.
-            remaining = [i for i in derived["items"]
-                         if i["status"] != "done" and not (epic and given_up(i))]
+            # A composite is closed over its given-up members: they are not what keeps it open.
+            remaining = still_open(derived)
+            gone = any(map(given_up, derived["items"]))
             if ready:
                 obj = {"ok": True, "action": "orchestrate", **base,
                        "ready": [_composition_row(i) for i in ready],
@@ -567,7 +568,7 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                     f"\n  [{i['status']}] {i['label']} spec {i['spec']}" for i in remaining))
                 return 0
             if epic:
-                settled = "done or abandoned" if any(map(given_up, derived["items"])) else "done"
+                settled = "done or abandoned" if gone else "done"
                 message = (f"epic — every member is {settled}; the autopilot closes it" if derived["items"]
                            else "epic — no member yet; add one with `cq specs link add`")
                 obj = {"ok": True, "action": "blocked", "members": [], **base,
@@ -575,8 +576,8 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                 out.emit(args.json, obj, message)
                 return 0
             obj = {"ok": True, "action": "promote", "to": "archive", **base,
-                   "message": "every task and every member is done — write ## Outcome and "
-                              "open the PR; after the merge, `cq specs reconcile --write` "
+                   "message": f"every task and every member is done{' or abandoned' if gone else ''}"
+                              " — write ## Outcome and open the PR; after the merge, `cq specs reconcile --write` "
                               "archives it"}
             out.emit(args.json, obj, obj["message"])
             return 0
