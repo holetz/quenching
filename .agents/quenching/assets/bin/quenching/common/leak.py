@@ -86,6 +86,18 @@ _NAMED_SECRETS = (
     re.compile(r"(?i)(\b(?:[a-z_]*_)?(?:pat|token)\b[\"']?(?:[ \t]+is\b)?(?:[ \t]*[:=])?[ \t]*[\"']?)"
                r"(?:[a-z0-9]{84}|[a-z0-9]{52})\b"),
 )
+# The whole of a password the patterns above cut at a blank or a quote. Read on the text as it
+# came: run after them, or before them, one match would take the word another needs.
+_QUOTED_PASSWORDS = (
+    # Between quotes, to the closing one or the end of the line. One that opens with a blank and
+    # never closes is the closing quote of `'password='`.
+    re.compile(r"""(?i)(password[=:][ \t]*")(?![<$*{])(?![ \t][^"\n]*$)(?:\\.|[^"\\\n])+""", re.M),
+    re.compile(r"""(?i)(password[=:][ \t]*')(?![<$*{])(?![ \t][^'\n]*$)(?:\\.|[^'\\\n])+""", re.M),
+)
+# After a blank with no quote, the value needs a digit or a symbol, so prose stays.
+_SPACED_PASSWORD = re.compile(
+    r"""(?i)(password[=:][ \t]+)(?![<$*{"'])"""
+    r"""(?=(?:[^\W\d_]|[.,:!?()\[\]-])*(?![^\W\d_])[^.,:!?()\[\]\s"'&;-])[^\s"'&;]+""")
 
 
 class DenylistMissing(Exception):
@@ -224,12 +236,53 @@ def normalize_paths(text: str, root: str | None = None) -> str:
     return text
 
 
-def masked_secrets(text: str) -> str:
-    """`text` with every secret that stands outside a URL replaced by `***`."""
-    text = _masked(text, _BARE_TOKENS)
+def secret_mask(text: str) -> tuple[str, bytearray]:
+    """The secrets of `text` that stand outside a URL: `text` with each one filled with `*`, its
+    length kept so a position in it is a position in `text`, and a 1 at each position to hide."""
+    hidden = bytearray(len(text))
+
+    def fill(match: re.Match[str]) -> str:
+        start = match.end(1) if match.re.groups else match.start()
+        hidden[start:match.end()] = b"\1" * (match.end() - start)
+        return match.string[match.start():start] + "*" * (match.end() - start)
+
+    # Every token is read on the text as it came: filling one first takes the start of the next
+    # when the two are glued.
+    chars = list(text)
+    for pattern in _BARE_TOKENS.values():
+        for match in pattern.finditer(text):
+            start, end = match.span()
+            hidden[start:end] = b"\1" * (end - start)
+            chars[start:end] = "*" * (end - start)
+    filled = "".join(chars)
     for pattern in _NAMED_SECRETS:
-        text = pattern.sub(r"\1***", text)
-    return text
+        filled = pattern.sub(fill, filled)
+    for pattern in _QUOTED_PASSWORDS:
+        _quoted(pattern, text, hidden)
+    for match in _SPACED_PASSWORD.finditer(text):
+        fill(match)     # only `hidden` is wanted
+    return filled, hidden
+
+
+def _quoted(pattern: re.Pattern[str], text: str, hidden: bytearray) -> None:
+    """Hide the value of each match of `pattern` whose quote, the last of its first group, opens
+    one. A quote that closes a name quoted before it, as in `'password=' is not set`, opens none."""
+    position, read, inside = 0, 0, False
+    while match := pattern.search(text, position):
+        at = match.end(1) - 1
+        quote = text[at]
+        # Whether a `quote` is open on this line before `at`; an apostrophe after a letter opens none.
+        for index in range(read, at):
+            if text[index] == "\n":
+                inside = False
+            elif text[index] == quote:
+                inside = not inside and (index == 0 or not text[index - 1].isalnum())
+        read = at
+        if inside:
+            position = match.start() + 1    # what follows may hold a real one
+        else:
+            hidden[match.end(1):match.end()] = b"\1" * (match.end() - match.end(1))
+            position = match.end()
 
 
 def shown_error(text: str) -> str:
