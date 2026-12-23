@@ -165,7 +165,8 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
 - `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
-  policy of its action (`guard_action(..., agent=False)`), whose refusal is a 403 carrying the
+  policy of its action (`guard_action(..., agent=False)`), a person's rule even where the server runs inside an
+  agent, since the agent's rule is never stricter; its refusal is a 403 carrying the
   policy's code (`sp-role-forbidden`) and whose warning rides on the answer as `roles`. A write with no role action skips that
   check and keeps every other gate.
 
@@ -227,7 +228,11 @@ nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
 undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
-holds, then `record <id> approved` with `by: human`). A spec id must be digits or `owner/repo#digits`
+holds, then `record <id> approved` with `by: human`). Where the server runs inside an agent, `approve` answers
+`403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
+home queue offers no action and the screen says how a person approves: the portal they open themselves, or
+`cq specs record <id> approved --set=by=human`. Nothing in a request chooses the author. Known limit: a process that
+clears or denies its own agent markers before serving is not detected. A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
 Board (opens on **Fila**, one list of the open specs in rank order, each with its position and the reason of it; the other
 groupings are by step, feature, milestone and team, and the choice persists in `localStorage` as `portal-board-group`;

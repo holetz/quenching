@@ -98,6 +98,15 @@ class BareTokens(unittest.TestCase):
             self.assertEqual(named + "***", shown_error(named + self.PAT))
             self.assertEqual(named + "***", shown_error(named + self.PAT + "ab" * 16))
 
+    def test_the_other_provider_prefixes_are_masked_and_slugs_stay(self):
+        for prefix in ("sk-", "sk-proj-", "sk-svcacct-"):
+            self.assertEqual("bad key *** here", shown_error(f"bad key {prefix}{self.BODY} here"))
+        for text in ("task-" + self.BODY, "a disk-sk-" + self.BODY,
+                     "branch sk-proj-rename-the-long-module-of-the-store",
+                     "branch sk-proj-migrate-the-store-v2-layout",
+                     "sk-learn-pipeline-with-a-very-long-descriptive-name-2024"):
+            self.assertEqual(text, shown_error(text))
+
     def test_ordinary_text_is_left_as_it_came(self):
         for text in ("commit " + "0f" * 20 + " not found", "token " + "0f" * 20 + " is a sha",
                      "tree " + "ab" * 32, "run 12345678-90ab-cdef-1234-567890abcdef failed",

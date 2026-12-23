@@ -30,7 +30,7 @@ from types import SimpleNamespace
 from quenching.common.config import (GitFlowRefusal, declared_flow, declared_generated,
                                      find_repo_root, load_config)
 from quenching.common.git import _git_run, path_text, quote_path
-from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
+from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, flag_value, shell_line
 from quenching.common.workref import branch_spec
 from quenching.git.base import branch_flow
 from quenching.git.inventory import InventoryRefusal, build_inventory, doubt_text
@@ -224,6 +224,11 @@ def proven_note(payload: dict) -> str:
             f"{', '.join(names) or 'none'}")
 
 
+def _close_command(spec: object) -> str:
+    """The window ref is shared: its `spec` is text another clone wrote."""
+    return shell_line(["cq", "git", "window", "close", *flag_value("--spec", spec)])
+
+
 def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
                   note: dict | None = None) -> dict | None:
     """`{reason, message, …}` when an open window holds this pull request, else None. Outside the
@@ -281,7 +286,7 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
                        f"until the window closes. A back-merge of {release} passes when its head "
                        f"holds the tip of {release} and, beyond {release} and {base}, only the merge "
                        "that resolves the conflict; one that cannot be proven so goes through by "
-                       f"hand: cq git window close --spec {window['spec']}"
+                       f"hand: {_close_command(window['spec'])}"
                        + (". This checkout is shallow, where nothing can be proven: fetch the "
                           "full history (git fetch --unshallow) and check again"
                           if shallow else "")}

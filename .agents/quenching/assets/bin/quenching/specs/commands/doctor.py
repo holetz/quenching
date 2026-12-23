@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from quenching.common.config import config_name, repository_document
+from quenching.common.output import flag_value, shell_line
 from quenching.config.schema import unknown_leaves
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import open_azure_backend
@@ -27,6 +28,7 @@ from quenching.specs.iterations import declared_milestones, unread_milestone
 from quenching.specs.milestone_scope import load_scope
 from quenching.specs.okrs import issues
 from quenching.specs import projects
+from quenching.specs.elements import valid_id
 from quenching.specs.service import spec_service
 
 
@@ -39,6 +41,34 @@ def _iterations_removed(message: str, remedy: str, **extra) -> dict:
     """`sp-iterations-removed` (spec 2613): iterations left quenching, and what remains of them
     is ignored, never refused."""
     return _finding("sp-iterations-removed", "warn", message, remedy=remedy, **extra)
+
+
+def _milestone_remedy(spec_id: object, ident: str) -> str:
+    off = shell_line(["cq", "specs", "milestone", spec_id, *flag_value("--remove", ident)])
+    if not valid_id(ident):     # no milestone can be created under it
+        return f"`{off}`"
+    return f"`{off}`, or create it (`{shell_line(['cq', 'specs', 'milestone-set', ident])}`)"
+
+
+def _element_command(verb: str, ident: str | None) -> str:
+    if not ident:
+        return f"cq specs {verb} <id>"
+    return shell_line(["cq", "specs", verb, *(["--"] if ident.startswith("-") else []), ident])
+
+
+def _queue_findings(root: str) -> list[dict]:
+    """The unsent writes the next push would refuse, by the push's own judgement (spec 2862)."""
+    backend, err = open_backend(root)
+    if err or not hasattr(backend, "stuck_queue"):
+        return []
+    try:
+        stuck = backend.stuck_queue()
+    except BackendRefusal:      # an unreadable store is said by the checks that read it
+        return []
+    if not stuck:
+        return []
+    return [_finding(stuck["code"], "warn", stuck["message"], ids=stuck["ids"],
+                     remedy=stuck["remedy"])]
 
 
 def _service_findings(root: str, cfg: dict) -> list[dict]:
@@ -66,8 +96,7 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
                     "sp-milestone-unknown", "warn",
                     f"spec {s['id']} is linked to milestone `{ident}`, which does not exist",
                     path=str(s["id"]), spec=s["id"], milestone=ident,
-                    remedy=f"`cq specs milestone {s['id']} --remove {ident}`, or create it "
-                           f"(`cq specs milestone-set {ident}`)"))
+                    remedy=_milestone_remedy(s["id"], ident)))
         if (info.get("frontmatter") or {}).get("iteration") not in (None, ""):
             leftover.append(s["id"])
         service = spec_service(info, cfg, scope=reach)
@@ -162,7 +191,7 @@ def _okr_findings(root: str, cfg: dict) -> list[dict]:
         if not err:                   # what is left out is said by `read_notice`
             held, unreadable = backend.read_elements("okr")
     return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
-                     remedy=f"`cq specs okr-set {issue['id'] or '<id>'}` (git store), or edit "
+                     remedy=f"`{_element_command('okr-set', issue['id'])}` (git store), or edit "
                             "`specs.okrs` / the file under `specs/artifacts/_okrs/`")
             for issue in issues(cfg.get("okrs"), held, unreadable)]
 
@@ -175,7 +204,7 @@ def _project_findings(root: str, cfg: dict) -> list[dict]:
         if not err:
             held, unreadable = backend.read_elements("project")
     return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
-                     remedy=f"`cq specs project-set {issue['id'] or '<id>'}` (git store), or edit "
+                     remedy=f"`{_element_command('project-set', issue['id'])}` (git store), or edit "
                             "`specs.projects` / the file under `specs/artifacts/_projects/`")
             for issue in projects.issues(cfg.get("projects"), held, unreadable)]
 
@@ -437,6 +466,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                              listing_suspect_message(gh.repo, gh.open_issues),
                                              openIssues=gh.open_issues,
                                              remedy=GH_LISTING_SUSPECT_REMEDY))
+    findings.extend(_queue_findings(root))
     findings.extend(_service_findings(root, cfg))
     findings.extend(_integration_findings(root, cfg))
     findings.extend(_okr_findings(root, cfg))
