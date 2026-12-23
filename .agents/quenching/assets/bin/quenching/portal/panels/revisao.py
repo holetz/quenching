@@ -15,7 +15,7 @@ from typing import Any, Mapping
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, tarefas
-from quenching.portal.panels.reading import spec_ref
+from quenching.portal.panels.reading import LANES, lane, marked, spec_ref
 
 STORE = "portal.store"
 CQ = "cq specs"
@@ -220,7 +220,7 @@ class Revisao(Panel):
             sections = {s["heading"]: s["body"] for s in read.get("sections") or () if s["state"] == "filled"}
             out.update(title=status.get("title", ""), text=sections.get("Proposal") or sections.get("Problem") or "",
                        href=f"#/tarefas/spec:{ident}",
-                       facts=[f"etapa: {status.get('stage')}",
+                       facts=[f"etapa: {dict(LANES)[lane(status.get('stage'), marked(status.get('records')))]}",
                               f"{tasks.get('checked', 0)} de {tasks.get('total', 0)} tasks"])
         elif kind == "milestone":
             found = self._verb(ctx, "milestones", ident)
