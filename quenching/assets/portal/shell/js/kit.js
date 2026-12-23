@@ -72,7 +72,7 @@ export const REFUSALS = {
   "sp-git-stale-write": "O store mudou depois da leitura: recarregue e tente de novo.",
   "sp-git-cas-exhausted": "O store mudou várias vezes durante a escrita: tente de novo.",
   "sp-git-fetch-failed": "O remoto não respondeu.",
-  "sp-git-push-failed": "O remoto recusou o envio ou não respondeu.",
+  "sp-git-push-failed": "O remoto recusou o envio ou não respondeu; veja o motivo com `cq specs push` no terminal.",
   "sp-git-push-transport-retried": "A conexão com o remoto caiu durante o envio.",
   "sp-portal-auth": "O remoto pede uma credencial, e o envio em segundo plano não pergunta: guarde-a num credential helper ou no agente ssh, ou envie com `cq specs push`.",
   "sp-portal-refused": "Um hook do remoto recusou o envio.",
@@ -536,7 +536,7 @@ export function NoteItem({ note, writable, readable, agent, onDone, tick, showTa
       fields=${[{ name: "text", label: "Resposta", type: "textarea" }]}
       onSubmit=${async (v) => {
         const sent = await writeNote("message", { kind: note.target.kind, id: note.target.id, subject: note.subject, text: v.text, reply: note.id });
-        onDone(sent.agent ? "Resposta enviada como nota de agente: nada foi encerrado." : "Resposta enviada.");
+        onDone(sent.agent ? "Resposta gravada como nota de agente: nada foi encerrado." : "Resposta gravada.");
       }} />` : null}
   </li>`;
 }

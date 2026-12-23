@@ -1998,7 +1998,7 @@ class GitBackend(SpecBackend):
             # The author date stays the first unsent write's, so `status` can say since when.
             since = self._show("reading the pending date", "%aI", live).decode().strip() \
                 if live else None
-            said = f"{COMMIT_PREFIX} {'; '.join(ops)}\n\n{_WRITES_LINE}{self.pending_writes(live) + 1}"
+            said = f"{COMMIT_PREFIX} {'; '.join(ops)}\n\n{_WRITES_LINE}{self.pending_writes(live) + (0 if live and subject == 'reads append' else 1)}"
             commit, blobs = self._commit(base, changes, said, [parent] if parent else [], author_date=since)
             landed = pending
             if pending is None and self._empty(commit):

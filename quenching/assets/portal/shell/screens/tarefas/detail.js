@@ -54,7 +54,7 @@ export function NoteForm({ spec, wait, label, prefix = "", action, onDone }) {
       if (note) {
         const kind = ["spec", "milestone", "project"].find((k) => wait[k]);
         const sent = await writeNote("message", { kind, id: wait[kind], subject: wait.subject, text, reply: note });
-        said = sent.agent ? "Resposta enviada como nota de agente: nada foi encerrado." : "Resposta enviada.";
+        said = sent.agent ? "Resposta gravada como nota de agente: nada foi encerrado." : "Resposta gravada.";
       } else {
         await write("note", { spec, text: prefix + text });
       }

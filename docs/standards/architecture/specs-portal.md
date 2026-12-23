@@ -96,7 +96,8 @@ other clones without `cq specs push`.
   message}`) and the shell says they are only in this clone, why in one line, and offers to try again
   (`POST /api/send`, same token, Origin, content type and read-only gates). What is pending is read from the store,
   so it survives a restart; the reason of the last failure lives in the process.
-- **The background git asks nobody** (`common.git.unattended`): the push and the background fetches run with no
+- **The portal's git asks nobody** (`common.git.unattended`): every request (`Portal.handle`), the background push
+  and the background fetches run with no
   terminal prompt, no askpass, no interactive credential manager and ssh in batch mode over the person's own ssh
   command. A credential helper or an ssh agent that answers alone keeps working.
 - **What the banner says.** How many writes wait, "Enviando ao remoto…" once a push runs past `SLOW_AFTER` (5 s), and

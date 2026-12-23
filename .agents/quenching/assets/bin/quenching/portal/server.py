@@ -43,6 +43,7 @@ from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from quenching.common.git import unattended
 from quenching.common import brand
 from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
@@ -173,6 +174,12 @@ class Portal:
     # ── request entry ────────────────────────────────────────────────────────────────────
     def handle(self, method: str, target: str, headers: dict[str, str],
                body: bytes = b"") -> tuple[int, dict, bytes]:
+        # Every request, so no route can forget it: a push or fetch made while answering asks nobody.
+        with unattended():
+            return self._handle(method, target, headers, body)
+
+    def _handle(self, method: str, target: str, headers: dict[str, str],
+                body: bytes) -> tuple[int, dict, bytes]:
         headers = {k.lower(): v for k, v in headers.items()}
         if not self.check_host(headers):
             return _error(403, "sp-portal-bad-host", "Host header is not this server")
@@ -438,7 +445,8 @@ def cmd_serve(args) -> int:
                                   "module is not enabled here"}, as_json)
     from quenching.common.config import find_repo_root
     root = find_repo_root(os.getcwd())
-    store, err = lender.open_store(root)
+    with unattended():
+        store, err = lender.open_store(root)
     if err:
         return refuse({"exit": 2, **err}, as_json)
     try:

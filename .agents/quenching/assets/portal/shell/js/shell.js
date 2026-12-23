@@ -305,7 +305,9 @@ function Unsent({ state, stamp, main }) {
   };
   // o motivo vem do `code`: o texto do remoto não vai para a tela
   const why = state.sending && state.slow ? "Enviando ao remoto…"
-    : state.code ? refusalText(state.code, "") || "O envio falhou." : "O envio não foi feito.";
+    : state.code === "sp-git-stale-write"
+    ? "A mesma spec mudou aqui e no remoto. No terminal, `cq specs push` diz como recuperar o texto local; descarte com `cq specs push --drop <id>` e reaplique a mudança."
+    : state.code ? refusalText(state.code, "") || "O envio falhou; veja o motivo com `cq specs push` no terminal." : "O envio não foi feito.";
   return html`<div class="notice notice-unsent" role="status" data-test="unsent">
     <p><strong>Escritas só neste clone:</strong> ${plural(state.writes, "escrita ainda não chegou", "escritas ainda não chegaram")} ao remoto. <span data-test="unsent-why">${error || why}</span></p>
     <button type="button" class="btn btn-small" aria-disabled=${sending} data-test="unsent-retry"

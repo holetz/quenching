@@ -17,6 +17,9 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from test_specs_git_backend import _sh
 from test_portal_send import SendCase
+from test_portal_revisao import PORT, TOKEN
+from quenching.portal import server as srv
+from quenching.portal.panels import portfolio
 from quenching.common import git as common_git
 from quenching.common.remote import without_credentials
 from quenching.specs import store_loan
@@ -138,6 +141,29 @@ class Unattended(SendCase):
             self.settle()
         unsent = self.shell()["unsent"]
         self.assertEqual((3, "sp-portal-refused"), (unsent["writes"], unsent["code"]))
+
+    def test_a_click_that_pushes_inside_the_request_asks_nobody(self):
+        self.portal = srv.Portal(self.a, TOKEN, lender=store_loan, port=PORT,
+                                 panels=[self.panel, portfolio.Portfolio(loan=store_loan)])
+        self.over_http("git-receive-pack")
+        with mock.patch.object(store_loan, "send_soon"):
+            self.say("pending, so there is something to push")
+            for route, body in (("portfolio/milestone-new", {"name": "Um", "due": "2099-01-01"}),
+                                ("revisao/place", {"specs": ["1"], "milestone": "m1"})):
+                status, data = self.call("POST", f"/api/panels/{route}", body)
+                self.assertLess(status, 500, data)
+        self.assertFalse(os.path.exists(self.mark), "a click ran the askpass")
+
+    def test_one_answer_is_one_write_waiting(self):
+        self.refuse_pushes()
+        status, data = self.post("message", {"kind": "spec", "id": "1", "subject": "question", "text": "qual?"})
+        self.assertEqual(200, status, data)
+        self.settle()
+        status, data = self.post("message", {"kind": "spec", "id": "1", "subject": "question", "text": "sexta",
+                                             "reply": data["note"]}, actor="bruno")
+        self.assertEqual(200, status, data)
+        self.settle()
+        self.assertEqual(2, self.shell()["unsent"]["writes"])
 
     def test_a_long_push_says_it_is_sending(self):
         gate, real = threading.Event(), GitBackend.push
