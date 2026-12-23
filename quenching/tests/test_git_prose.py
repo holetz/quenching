@@ -331,13 +331,13 @@ class PullRequestPayload(unittest.TestCase):
         assert_tool_call(self, step, "git_external", verb="pr_create")
         self.assertIn("work_item=<n>", fenced_code(workflow_steps(PR_CREATE)[4]["body"]))
 
-    def test_the_declared_pr_body_does_not_ask_for_closes_unconditionally(self):
+    def test_the_declared_pr_body_names_the_spec_and_closes_no_tracker_item(self):
         root = pathlib.Path(__file__).resolve().parents[2]
         body = json.loads((root / ".agents" / "quenching.json").read_text(encoding="utf-8")
                           )["shared"]["gitConventions"]["prBody"]
-        self.assertIn("`Closes #<n>` only when the status `item` is a GitHub item and the PR is on GitHub", body)
-        self.assertIn("`card` record", body)
-        self.assertIn("no closing keyword", body)
+        self.assertIn("`Spec <id>` with no closing keyword", body)
+        self.assertNotIn("Closes", body)
+        self.assertNotIn("GitHub", body)
 
     def test_payload_is_fixed_before_the_single_external_write_confirmation(self):
         assert_step_order(self, PR_CREATE, 2, 3, 4)

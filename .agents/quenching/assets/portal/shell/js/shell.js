@@ -12,7 +12,7 @@ const FOOT = "settings";
 
 function parse() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-  return { panel: parts[0] || "", view: parts[1] || "" };
+  return { panel: parts[0] || "", view: parts[1] || "", item: parts[2] || "" };
 }
 const link = (panel, view) => "#/" + [panel, view].filter(Boolean).map(encodeURIComponent).join("/");
 
@@ -21,7 +21,7 @@ function useRoute() {
   useEffect(() => {
     const change = () => setRoute((old) => {
       const now = parse();
-      return now.panel === old.panel && now.view === old.view ? old : now;
+      return now.panel === old.panel && now.view === old.view && now.item === old.item ? old : now;
     });
     window.addEventListener("hashchange", change);
     change(); // um hash que mudou entre o primeiro render e este efeito não disparou evento que ouvimos
@@ -231,7 +231,7 @@ function Palette({ data, close }) {
 
 const modules = new Map();
 
-function Screen({ panel, view, tick, data }) {
+function Screen({ panel, view, item, tick, data }) {
   const [loaded, setLoaded] = useState({ id: "", component: null, error: null });
   useEffect(() => {
     if (!panel.screen) return undefined;
@@ -255,7 +255,7 @@ function Screen({ panel, view, tick, data }) {
     body = html`<div class="alone"><${ErrorState} error=${"A tela não carregou: " + (loaded.error ? loaded.error.message : "sem export default")} /></div>`;
   } else {
     const Component = loaded.component;
-    body = html`<${Component} panel=${panel} view=${view} tick=${tick} project=${data.project} />`;
+    body = html`<${Component} panel=${panel} view=${view} item=${item} tick=${tick} project=${data.project} />`;
   }
   return html`<article class="screen" data-test="screen" data-panel=${panel.id}>
     ${body}
@@ -324,7 +324,7 @@ function App() {
   } else if (route.panel && route.panel !== current.id) {
     main = html`<div class="alone"><${ErrorState} error=${`Não há painel chamado "${route.panel}".`} /></div>`;
   } else {
-    main = html`<${Screen} panel=${current} view=${route.view} tick=${tick} data=${data} key=${current.id} />`;
+    main = html`<${Screen} panel=${current} view=${route.view} item=${route.item} tick=${tick} data=${data} key=${current.id} />`;
   }
 
   return html`

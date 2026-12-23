@@ -5,6 +5,7 @@ import { html, useState, api, Dialog } from "/static/js/kit.js";
 export const BASE = "/api/panels/portfolio";
 export const write = (name, body) => api(`${BASE}/${name}`, { method: "POST", body });
 export const specHref = (id) => "#/tarefas/" + encodeURIComponent("spec:" + id);
+export const milestoneHref = (id) => "#/portfolio/marcos/" + encodeURIComponent(id);
 
 // `fields`: `[{name, label, type, options?, value?}]`. Uma recusa fica escrita no diálogo.
 export function FormDialog({ title, fields, action, onClose, onSubmit, note }) {
