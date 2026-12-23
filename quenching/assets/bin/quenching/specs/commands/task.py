@@ -119,9 +119,10 @@ def _add_files(args, out: Emitter, backend, info: dict, t: dict, ident: str, roo
     entry = (f"files-added: task {ident} + {', '.join(entries)} — {args.reason.strip()} "
              f"({', '.join(filter(None, (activity.stamp(activity.now_utc()), who)))})")
     backend.write_spec(info, "".join(_record_discovery(info, lines, entry)))
+    hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"])
     out.emit(args.json,
              {"ok": True, "id": info["id"], "task": ident, "action": "files-added",
-              "added": entries, "files": after["files"]}, entry)
+              "added": entries, "files": after["files"], **hint}, entry + hint_line(hint))
     return 0
 
 

@@ -110,6 +110,13 @@ class Hints(notes_suite.Store):
         self.assert_hint(self.verb("task", "1", "--block", "1.1", "--reason", "no key"), 1,
                          "risk")
 
+    def test_a_file_added_to_a_task_carries_the_call(self):
+        self.linked()
+        self.verb("section", "1", "Tasks", "--write",
+                  stdin="### 1. A\n\n- [ ] 1.1 One\n      files: a.py\n      verify: true\n")
+        self.assert_hint(self.verb("task", "1", "--add-files", "1.1", "--file", "b.py",
+                                   "--reason", "the change needs it"), 1)
+
     def test_no_milestone_at_stake_means_no_hint(self):
         self.assertNotIn("noteHint", self.capture("The usage line has a typo."))
         self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
