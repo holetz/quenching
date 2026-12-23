@@ -7,7 +7,7 @@ tags: [architecture, mcp, distribution, tooling]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: specs 2110, 1020213, 309, 417, 429 and 2366 and 2749; protocol, catalog, resources and installed-launcher tests
+source: specs 2110, 1020213, 309, 417, 429 and 2366, 2749 and 2751; protocol, catalog, resources and installed-launcher tests
 maintainer: quenching
 ---
 
@@ -155,6 +155,23 @@ of the clone with one push of the store branch, exactly like `cq specs push`, an
 the publish. It takes no arguments and a repository without a git store gets a `sp-push-no-store`
 tool error. `cq mcp` and `cq specs serve` start with `GIT_TERMINAL_PROMPT=0` so git can never block
 the stdio loop on a credential prompt.
+
+## When a reply is an error
+
+`isError` throws in a client that scripts the tools and ends the script, so it marks a call that did
+not answer, never the answer itself. The rule follows the class, in both halves of the server:
+
+- **`read`** is an error only above exit 1. Exit 1 is findings (`specs_read(verb="validate")`): the
+  payload arrives with them.
+- **`write` and `external`** are also errors on `ok: false`: a commit with an empty index, a red
+  check, a moved base, an open window.
+- **A wait is not an error.** A catalog row names in `waits` the `reason`s that only say "not yet";
+  today that is `git_external(verb="pr_merge")` with `pending`, checks still running or a
+  completion still queued.
+
+A refused argument (`mcp-bad-arguments`), a refusal or a transport failure (exit 2) and a core that
+crashed or answered no JSON are always errors. The payload and the exit codes are the CLI's,
+unchanged: `ok: false` stays in the payload, and the caller branches on it.
 
 ## Bounded resources
 

@@ -259,6 +259,8 @@ def _add_read(sub) -> None:
     sp.add_argument("--epic", help="force the composition view for a spec ID")
     sp.add_argument("--specs", help="comma-separated spec IDs (at most 20): one brief row each — "
                                     "stage, stamped records, ready, task counts — from one read")
+    sp.add_argument("--fields", help="comma-separated dotted paths of the payload (stage,"
+                                     "tasks.checked): one line of JSON with `id` and only those")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present; never fetch "
                          "(git store only — other backends refuse)")
@@ -377,13 +379,16 @@ def _add_section_and_fields(sub) -> None:
         sp.set_defaults(field=field)
 
     sp = add_json(sub.add_parser("milestone-set", help="create, edit, deliver or remove one "
-                                                        "milestone of the store's config"))
+                                                        "milestone of the store"))
     sp.add_argument("milestone")
     sp.add_argument("--name")
     sp.add_argument("--due", help="YYYY-MM-DD")
     sp.add_argument("--owner", help="a person id")
     sp.add_argument("--done-when", action="append", metavar="TEXT", help="`[x] `: done")
     sp.add_argument("--delivered", metavar="DAY", help="YYYY-MM-DD")
+    sp.add_argument("--motive", help="why it matters")
+    sp.add_argument("--text", help="free text")
+    sp.add_argument("--why", help="why this change, kept in its history")
     sp.add_argument("--remove", action="store_true")
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
@@ -423,7 +428,8 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("spec")
     sp.add_argument("--to", choices=list(PHASES), help="force the destination phase")
     sp.add_argument("--outcome", choices=list(OUTCOMES),
-                    help="archive hop only (default: done)")
+                    help="the archive hop (default: done), or alone on an archived "
+                         "spec that has none")
     sp.add_argument("--force", action="store_true",
                     help="archive as done despite open tasks, or despite a merge record or "
                          "a merged PR the git does not back")

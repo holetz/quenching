@@ -514,6 +514,34 @@ class Calls(unittest.TestCase):
         self.assertEqual(os.getcwd(), held)
 
 
+class ErrorRule(unittest.TestCase):
+    """A read's findings and a pending merge are answers; every other `ok: false` is an error."""
+
+    def failed(self, name, code, payload, args=None):
+        answer = (code, json.dumps(payload), "")
+        with mock.patch.object(server, "dispatch", return_value=answer):
+            got, failed = catalog.call(name, args or {}, str(PLUGIN))
+        self.assertEqual(got, payload)
+        return failed
+
+    def test_a_read_is_an_error_only_above_findings(self):
+        self.assertFalse(self.failed("knowledge_validate", 1, {"ok": False, "findings": [1]}))
+        self.assertTrue(self.failed("knowledge_validate", 2, {"ok": False}))
+
+    def test_a_pending_merge_is_an_answer_and_any_other_reason_is_not(self):
+        args = {"url": "https://github.com/o/r/pull/1"}
+        for reason, expected in (("pending", False), ("failed", True), ("base-moved", True),
+                                 ("window-open", True)):
+            with self.subTest(reason):
+                self.assertIs(self.failed("git_pr_merge", 1, {"ok": False, "reason": reason}, args),
+                              expected)
+        self.assertTrue(self.failed("git_pr_merge", 2, {"ok": False, "reason": "pending"}, args))
+
+    def test_a_write_with_findings_stays_an_error(self):
+        self.assertTrue(self.failed("git_commit", 1, {"ok": False, "reason": "pending"},
+                                    {"subject": "x"}))
+
+
 class CallRoot(unittest.TestCase):
     """`root` names the tree one call acts on: the verb's `--root` and the dispatch's cwd."""
 

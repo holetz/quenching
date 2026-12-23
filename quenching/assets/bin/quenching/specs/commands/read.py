@@ -297,10 +297,9 @@ def _no_fetch_refusal(args, root: str, backend) -> dict | None:
     return None
 
 
-def _claim(info: dict, root: str) -> dict | None:
+def _claim(info: dict, root: str, snap: dict) -> dict | None:
     from quenching.specs.commands.promote import closed  # `promote` imports this module
 
-    snap = claims.snapshot(root)
     return claims.reading(snap, info["id"],
                           str(info["id"]) in snap["leases"] and closed(info, root))
 
@@ -320,7 +319,45 @@ def _brief_row(info: dict) -> dict:
             "tasks": {"checked": checked, "blocked": blocked, "total": total}}
 
 
-def _cmd_status_brief(args, root: str, out: Emitter) -> int:
+# Every top-level key of the `status` payload, so `--fields` refuses a typo even when no spec
+# of the batch was found (`composition` exists only on a composite).
+STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
+                 "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
+                 "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
+                 "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "path", "pending",
+                 "claim", "composition")
+
+
+def _project(obj: dict, fields: list[str]) -> dict:
+    """`id` and each dotted path as its own key; a path that leaves the objects reads null."""
+    row = {"id": obj["id"]}
+    for path in fields:
+        value = obj
+        for part in path.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        row[path] = value
+    return row
+
+
+def _parse_fields(args) -> tuple[list[str] | None, dict | None]:
+    fields = list(dict.fromkeys(f.strip() for f in args.fields.split(",") if f.strip()))
+    unknown = [f for f in fields if f.split(".")[0] not in STATUS_FIELDS]
+    if unknown or not fields:
+        return None, {"code": "sp-unknown-field", "exit": 2,
+                      "message": f"unknown field(s) {', '.join(unknown) or '(none given)'}; the "
+                                 f"top-level fields are {', '.join(STATUS_FIELDS)}",
+                      "fields": list(STATUS_FIELDS)}
+    if getattr(args, "epic", None) or getattr(args, "contract", None):
+        return None, {"code": "sp-fields-conflict", "exit": 2,
+                      "message": "pass --fields without --epic or --contract"}
+    return fields, None
+
+
+def _line(obj: dict) -> str:
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def _cmd_status_brief(args, root: str, out: Emitter, fields: list[str] | None) -> int:
     """`status --specs a,b,…` — one summary row per spec from ONE store read; an id the store
     lacks is a row with `found: false`, never a refusal of the others."""
     ids = list(dict.fromkeys(s.strip().lstrip("#") for s in args.specs.split(",") if s.strip()))
@@ -334,6 +371,15 @@ def _cmd_status_brief(args, root: str, out: Emitter) -> int:
     if err:
         return out.emit_err(args.json, err)
     got = backend.read_specs(ids)
+    if fields:
+        no_fetch = getattr(args, "no_fetch", False)
+        snap = None if no_fetch or not any(f.split(".")[0] == "claim" for f in fields) \
+            else claims.snapshot(root)
+        rows = [_project(_status_object(got[i], backend, root, snap), fields) if got.get(i)
+                else {"id": i, "found": False} for i in ids]
+        # one JSON document, one spec per line
+        print('{"ok":true,"specs":[\n' + ",\n".join(map(_line, rows)) + "\n]}")
+        return 0
     rows = [_brief_row(got[i]) if got.get(i) else {"id": i, "found": False} for i in ids]
     obj = {"ok": True, "specs": rows}
     if args.json:
@@ -350,30 +396,8 @@ def _cmd_status_brief(args, root: str, out: Emitter) -> int:
     return 0
 
 
-def cmd_status(args, root: str, out: Emitter) -> int:
-    if getattr(args, "specs", None):
-        return _cmd_status_brief(args, root, out)
-    if getattr(args, "epic", None):
-        if args.spec:
-            return out.emit_err(args.json, {"code": "sp-epic-conflict", "exit": 2,
-                                            "message": "pass --epic or --spec, not both"})
-        return cmd_epic_status(args, root, out)
-    if not args.spec:
-        return out.emit_err(args.json, {"code": "sp-no-target", "exit": 2,
-                                        "message": "pass --spec <id>, or --epic <id>"})
-    no_fetch = getattr(args, "no_fetch", False)
-    refusal = _no_fetch_refusal(args, root, None)
-    if refusal:
-        return out.emit_err(args.json, refusal)
-    backend, err = open_backend(root)
-    if err:
-        return out.emit_err(args.json, err)
-    refusal = _no_fetch_refusal(args, root, backend)
-    if refusal:
-        return out.emit_err(args.json, refusal)
-    info, err = read_one(backend, args.spec, out)
-    if err:
-        return out.emit_err(args.json, err)
+def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
+    """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
     comp = None
     if has_links(info) or is_declared_epic(info):
         # `status` answers the composition question when the document asks it, without
@@ -446,15 +470,57 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         "path": display_locator(info["path"], root),
         "pending": _pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
-        "claim": None if no_fetch else _claim(info, root),
+        "claim": None if snap is None else _claim(info, root, snap),
     }
     if comp:
         obj["level"] = comp.pop("level")
         obj["composition"] = comp
+    return obj
+
+
+def cmd_status(args, root: str, out: Emitter) -> int:
+    fields = None
+    if getattr(args, "fields", None) is not None:
+        args.json = True  # who asks for fields wants the values
+        fields, refusal = _parse_fields(args)
+        if refusal:
+            return out.emit_err(args.json, refusal)
+    if getattr(args, "specs", None):
+        return _cmd_status_brief(args, root, out, fields)
+    if getattr(args, "epic", None):
+        if args.spec:
+            return out.emit_err(args.json, {"code": "sp-epic-conflict", "exit": 2,
+                                            "message": "pass --epic or --spec, not both"})
+        return cmd_epic_status(args, root, out)
+    if not args.spec:
+        return out.emit_err(args.json, {"code": "sp-no-target", "exit": 2,
+                                        "message": "pass --spec <id>, or --epic <id>"})
+    no_fetch = getattr(args, "no_fetch", False)
+    refusal = _no_fetch_refusal(args, root, None)
+    if refusal:
+        return out.emit_err(args.json, refusal)
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    refusal = _no_fetch_refusal(args, root, backend)
+    if refusal:
+        return out.emit_err(args.json, refusal)
+    info, err = read_one(backend, args.spec, out)
+    if err:
+        return out.emit_err(args.json, err)
+    obj = _status_object(info, backend, root, None if no_fetch else claims.snapshot(root))
+    if fields:
+        print(_line(_project(out.announced(obj), fields)))
+        return 0
     if args.json:
         print(json.dumps(_contracted(out.announced(obj), "specStatus", args), indent=2,
                          ensure_ascii=False))
         return 0
+    scope = plan = obj
+    service, sections, records, ready = (obj["service"], obj["sections"], obj["records"],
+                                         obj["ready"])
+    checked, blocked, total = (obj["tasks"][k] for k in ("checked", "blocked", "total"))
+    comp, gates, dest = obj.get("composition"), obj["promote"], _next_phase(info["phase"])
     print(out.receipt_line(), end="")
     print(f"{info['id']} — {obj['title']}")
     print(f"  {obj['path']}  [{info['stage']}]  "

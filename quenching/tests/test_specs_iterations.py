@@ -31,7 +31,7 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs import contract
 from quenching.specs.config import load_config
 from quenching.specs.iterations import (declared_milestones, github_milestone_numbers, milestone_state,
-                                        native_milestone, read_milestones,
+                                        native_milestone, read_milestones, with_elements,
                                         spec_plan)
 
 CORE = {"id": "core", "name": "Core", "members": []}
@@ -76,6 +76,18 @@ class TheRead(unittest.TestCase):
     def test_a_bad_due_is_dropped_and_reported(self):
         milestones, issues = read_milestones({"milestones": [{**R1, "due": "2026-02-30"}]}, [])
         self.assertEqual((["sp-milestone-bad-date"], None), (codes(issues), milestones[0]["due"]))
+
+
+class TheUnion(unittest.TestCase):
+    def test_an_element_wins_over_the_entry_and_both_places_are_reported(self):
+        values, issues = with_elements({"milestones": [R1, R0]},
+                                       [{"id": "r1", "due": "2027-02-02"}], ["broken"])
+        self.assertEqual(["2027-02-02", R0["due"]], [m["due"] for m in values["milestones"]])
+        self.assertEqual(["sp-element-unreadable", "sp-milestone-both"], codes(issues))
+
+    def test_no_element_leaves_the_declared_values_as_they_are(self):
+        values = {"milestones": {}}
+        self.assertEqual((values, []), with_elements(values, [], []))
 
 
 class TheConfig(unittest.TestCase):

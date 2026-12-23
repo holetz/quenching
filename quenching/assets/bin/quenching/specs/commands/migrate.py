@@ -31,6 +31,7 @@ from quenching.specs.backends.github import GH_DEPENDENCY_LIMIT, open_github_bac
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_FILE, load_config
 from quenching.specs.commands.deps import _flow
+from quenching.specs.elements import unite
 from quenching.specs.parse import FIELD_KEYS, derive_info, strip_frontmatter_keys
 from quenching.specs.parse.deps import deps_of
 from quenching.specs.parse.fields import set_frontmatter_key
@@ -109,6 +110,16 @@ def migration_config(source_namespace: dict, held: dict, provider: str) -> dict:
     return config
 
 
+def held_milestones(backend) -> list[dict]:
+    """The milestone elements of a store, or none for one that holds no elements."""
+    try:
+        return backend.list_elements("milestone")[0]
+    except BackendRefusal as exc:
+        if exc.err.get("code") != "sp-element-unsupported":
+            raise
+        return []
+
+
 def migrate(source, target, source_namespace: dict, *, write: bool,
             thin_cards: bool = False, card_client=None) -> dict:
     """Run (or preview) the move; returns the report `cmd_migrate` prints."""
@@ -117,6 +128,11 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     items = [(int(i["id"]), i["phase"], reassemble(i)) for i in infos]
     provider = {"github": "github", "azure-boards": "azure-boards"}.get(source.name, "none")
     config = migration_config(source_namespace, target.read_config(), provider)
+    # A milestone the branch already holds as an element is not copied back as an entry.
+    held = {e["id"] for e in held_milestones(target)}
+    if held and isinstance(config.get("milestones"), list):
+        config["milestones"] = [m for m in config["milestones"]
+                                if not (isinstance(m, dict) and str(m.get("id")).strip() in held)]
     open_ids = [i for i, phase, _ in items if phase == "plans"]
     report = {"ok": True, "from": source.name, "to": "git", "dryRun": not write,
               "count": len(items), "open": len(open_ids),
@@ -302,6 +318,12 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool) 
                                        "record of the old ids"}}
     if profile.link_limit is not None:
         report["overlinked"] = overlinked
+    # A tracker holds no elements: the milestones move into the configuration file the human
+    # edits, their `motive`, `text` and `history` with them.
+    held = held_milestones(source)
+    if held:
+        report["configChange"]["specs"] = {
+            "milestones": unite(source.read_config().get("milestones"), held)}
     blocked = bool(unreadable or unresolved or oversize or overlinked or occupied)
     if not write:
         report["diffs"] = []
@@ -419,6 +441,9 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
         lines.append("equality: " + ("every item read back equals its source modulo id"
                                      if report["ok"] else "not proved"))
     lines.append(f"apply in {report['configChange']['file']}: " + json.dumps(report["configChange"]["set"]))
+    if report["configChange"].get("specs"):
+        lines.append("  and under `specs`: " + json.dumps(report["configChange"]["specs"],
+                                                         ensure_ascii=False))
     if not args.write:
         lines.append("nothing was written — pass --write to create the work items")
     out.emit(False, report, "\n".join(lines))
