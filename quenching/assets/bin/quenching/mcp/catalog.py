@@ -163,6 +163,7 @@ CATALOG: dict[str, Row] = {
     # What kind of work a spec is (spec 2757): a key of `workItemTypes`.
     **_rows("specs", "write", "type"),
     **_rows("specs", "read", "rank"),
+    **_rows("specs", "read", "waiting"),
     # Flow metrics and the probabilistic forecast over the store's history (spec 754).
     **_rows("specs", "read", "flow", "forecast"),
     # The chat context: one bounded snapshot over the reads above (spec 757).

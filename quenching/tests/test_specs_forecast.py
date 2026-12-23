@@ -174,6 +174,13 @@ class TheCycleStart(unittest.TestCase):
 
 
 class TheHistory(unittest.TestCase):
+    def test_a_departure_keeps_the_size_from_before_attention(self):
+        infos = daily(1, 1)
+        infos[0]["frontmatter"]["humanEffort"] = {"decide": 120, "review": 0, "act": 0,
+                                                  "via": "human"}
+        row = fc.departures(infos, {}, CFG, "commitment")[0][0]
+        self.assertNotEqual("attention", row["jobSizeVia"])
+
     def test_the_window_is_cut_at_the_first_departure(self):
         rows, counts = fc.departures(daily(5, 2), {}, CFG, "commitment")
         hist = fc.history(rows, TODAY, POLICY, counts)
@@ -463,6 +470,25 @@ class Fixture(unittest.TestCase):
         return code, json.loads(raw)
 
 
+# develop's answer to the what-if of `TheForecastVerb`.
+GOLDEN = (
+    '{"day": "2026-11-29", "feed": "events", "forecast": {"assumption": "the scope pulls its '
+    'open front in `rank` order, one queue", "milestones": [{"after": {"daysToDue": 21, "due": '
+    '"2026-12-20", "items": 2, "p50": "2026-12-03", "p85": "2026-12-03", "position": 4, '
+    '"probabilityByDue": 1.0, "risk": "on-track"}, "before": {"daysToDue": 21, "due": '
+    '"2026-12-20", "items": 2, "p50": "2026-12-01", "p85": "2026-12-01", "position": 2, '
+    '"probabilityByDue": 1.0, "risk": "on-track"}, "delta": 0.0, "id": "r1", "moved": 2, '
+    '"riskChanged": false, "worse": true}, {"after": {"daysToDue": 11, "due": "2026-12-10", '
+    '"items": 2, "p50": "2026-12-01", "p85": "2026-12-01", "position": 2, "probabilityByDue": '
+    '1.0, "risk": "on-track"}, "before": null, "id": "new", "moved": null, "new": true, '
+    '"riskChanged": false, "worse": false}], "scenario": ["new=2@2026-12-10"], "seed": 3, '
+    '"status": "ok", "trials": 200, "worse": ["r1"]}, "history": {"abandoned": 1, "days": 12, '
+    '"departures": 12, "minSamples": 10, "perDay": 1.0, "since": "2026-11-18", "source": '
+    '"records", "status": "ok", "undated": 0, "until": "2026-11-29"}, "ok": true, "target": '
+    '{"kind": "what-if", "scenario": ["new=2@2026-12-10"]}}'
+)
+
+
 class TheFlowVerb(Fixture):
     def test_flow_reads_throughput_sle_and_aging(self):
         code, obj = self.call(self.cmd.cmd_flow)
@@ -553,6 +579,23 @@ class TheForecastVerb(Fixture):
         rows = obj["forecast"]["specs"]
         self.assertEqual([("old", "2026-12-01")], [(r["title"], r["due"]) for r in rows[:1]])
         self.assertIn(rows[0]["risk"], ("on-track", "at-risk", "off-track"))
+
+    def test_a_what_if_with_agent_time_and_no_attention_answers_as_before_effort(self):
+        # The expected block is what develop, which knows no effort in the order, answers here.
+        for spec_id in [s["id"] for s in self.backend.list_specs("archive")][:12]:
+            info = self.backend.read_spec(spec_id)[0]
+            self.backend.write_spec(info, info["text"].replace("\n---\n", "\nagentTime: {total: 30}\n---\n", 1))
+        for n, ident in enumerate(self.open_ids):
+            info = self.backend.read_spec(ident.rsplit("/", 1)[1])[0]
+            self.backend.write_spec(info, info["text"].replace(
+                "\n---\n", f"\nagentEffort: {{minutes: {90 - n}, via: human}}\n"
+                             "costOfDelay: {business: 8, time: 8, risk: 8}\n---\n", 1))
+        with mock.patch.object(self.cmd.iterations, "today", return_value=TODAY):
+            code, obj = self.call(self.cmd.cmd_forecast, what_if=["new=2@2026-12-10"], seed=3,
+                                  trials=200)
+        self.assertEqual(0, code, obj)
+        got = {k: v for k, v in obj.items() if k not in ("policy",)}
+        self.assertEqual(json.loads(GOLDEN), got)
 
     def test_one_question_at_a_time_and_a_thin_history_says_so(self):
         self.assertEqual(2, self.call(self.cmd.cmd_forecast)[0])

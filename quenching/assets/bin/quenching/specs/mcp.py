@@ -260,7 +260,8 @@ def _next(args: dict) -> list[str]:
 
 
 def _epic(args: dict) -> list[str]:
-    return ["status", "--epic", _id(args, "epic", True)] + _contract(args)
+    effort = ["--effort"] if _flag(args, "effort") else []
+    return ["status", "--epic", _id(args, "epic", True), *effort] + _contract(args)
 
 
 def _schema(props: dict, required: list[str] | None = None) -> dict:
@@ -358,7 +359,10 @@ TOOLS: dict[str, tuple] = {
         _next, None),
     "specs_epic_progress": (
         "One spec's composition: progress per wave, its blocked members and critical path.",
-        _schema({"epic": SPEC, **CONTRACT}, ["epic"]), _epic, None),
+        _schema({"epic": SPEC, **CONTRACT,
+                 "effort": {"type": "boolean", "description":
+                            "also the effort totals (reads the whole store)"}}, ["epic"]),
+        _epic, None),
 }
 
 

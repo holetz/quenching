@@ -24,6 +24,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
 from quenching.specs import activity
 from quenching.specs import iterations as iterations_mod
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import effort as effort_cmd
 from quenching.specs.commands import doctor as doctor_mod
 from quenching.specs.commands import fields as fields_mod
 from quenching.specs.commands import read as read_mod
@@ -33,8 +34,8 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.milestone_scope import ScopeIndex
 from quenching.specs.service import (POLICY, cost_of_delay, due_state, effective_due,
-                                     job_size, order_front, rank_key, rank_reason, read_policy,
-                                     spec_service, tier_of)
+                                     job_size, order_front, rank_group, rank_key,
+                                     rank_reason, read_policy, spec_service, tier_of)
 
 TODAY = "2026-11-29"
 R1 = {"id": "r1", "due": "2026-12-15"}
@@ -229,6 +230,64 @@ def svc(fm: dict, date: str = "2026-11-01") -> dict:
 
 
 COD = {"business": "8", "time": "5", "risk": "3"}
+
+
+def human(total: int, via: str = "human") -> dict:
+    return {"decide": total, "review": 0, "act": 0, "via": via, "by": "ana", "why": "x",
+            "date": "2026-11-20"}
+
+
+class TheAttention(unittest.TestCase):
+    COD = {"business": "8", "time": "8", "risk": "8"}
+
+    def spec(self, ident: str, fm: dict) -> dict:
+        return {**info({"costOfDelay": self.COD, **fm}), "id": ident}
+
+    def ids(self, infos: list[dict], **kwargs) -> list[str]:
+        return [i["id"] for _, i, _ in order_front(infos, CFG, TODAY, **kwargs)]
+
+    def test_the_scale_and_the_precedence(self):
+        sizes = [job_size({"humanEffort": human(m)})["jobSize"] for m in (0, 5, 15, 30, 60, 120)]
+        self.assertEqual([1, 1, 2, 3, 5, 8], sizes)
+        fm = {"priority": {"complexity": "xhigh"}, "humanEffort": human(15)}
+        self.assertEqual("attention", job_size(fm)["jobSizeVia"])
+        self.assertEqual("size", job_size({**fm, "costOfDelay": {"size": "xl"}})["jobSizeVia"])
+        self.assertEqual("complexity", job_size(fm, attention=False)["jobSizeVia"])
+        partial = {"humanEffort": {"decide": 5, "via": "human"}}
+        self.assertEqual("default", job_size(partial)["jobSizeVia"])
+
+    def test_less_attention_first_then_less_agent_time(self):
+        def agent(minutes):
+            return {"minutes": minutes, "via": "agent", "by": "agent", "why": "#1",
+                    "date": "2026-11-20"}
+        infos = [self.spec("1", {"humanEffort": human(60)}),
+                 self.spec("2", {"humanEffort": human(5), "agentEffort": agent(90)}),
+                 self.spec("3", {"humanEffort": human(5), "agentEffort": agent(20)})]
+        self.assertEqual(["3", "2", "1"], self.ids(infos))
+
+    def test_agent_time_alone_changes_nothing_and_asks_no_history(self):
+        asked = []
+        infos = [self.spec(str(n), {"agentEffort": {"minutes": 100 - n, "via": "human"}})
+                 for n in (1, 2, 3)]
+        plain = [self.spec(str(n), {}) for n in (1, 2, 3)]
+        def history(i):
+            return asked.append(i) or {"minutes": 1}
+        self.assertEqual(self.ids(plain), self.ids(infos, history=history))
+        self.assertEqual([], asked)
+        key = order_front(infos, CFG, TODAY)[0][0]
+        self.assertEqual(5, len(rank_group(key)))
+        self.assertNotIn("agentMinutes", order_front(infos, CFG, TODAY)[0][2])
+
+    def test_the_history_breaks_the_tie_and_the_reason_names_it(self):
+        infos = [self.spec(n, {"humanEffort": human(5)}) for n in ("1", "2")]
+        def history(i):
+            return {"minutes": {"1": 50, "2": 7}[i["id"]], "method": "median"}
+        key, first, service = order_front(infos, CFG, TODAY, history=history)[0]
+        self.assertEqual("2", first["id"])
+        self.assertEqual(7, rank_group(key)[-1])
+        reason = rank_reason(service, POLICY)
+        self.assertIn("24/1 (attention); attention 5 min (human), agent 7 min "
+                      "(history, method median)", reason)
 
 
 class TheOrder(unittest.TestCase):
@@ -526,6 +585,60 @@ class TheRank(FiveSpecs):
     def test_the_verb_is_a_published_read_with_the_filters(self):
         from quenching.mcp.catalog import CATALOG
         self.assertEqual("read", CATALOG["specs_rank"].cls)
+
+
+class OneReading(Fixture):
+    """Spec 1 with recorded attention and no fixed agent time, and a history to estimate from."""
+
+    def setUp(self):
+        super().setUp()
+        for n in range(12):
+            self.backend.create_spec("archive", _with(
+                DOC, f"outcome: done\nagentTime: {{total: {20 + n}}}\n"
+                     f"reviewed: {{date: 2026-11-{n + 1:02}}}"))
+        patcher = mock.patch.object(effort_cmd, "open_backend", return_value=(self.backend, None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        info = self.backend.read_spec(1)[0]
+        self.backend.write_spec(info, _with(
+            info["text"], "humanEffort: {decide: 5, review: 0, act: 0, via: human}\n"
+                          "costOfDelay: {business: 8, time: 8, risk: 8}"))
+
+    def test_rank_status_list_and_the_setter_say_the_same_agent_time(self):
+        _, raw = run_verb(service_mod.cmd_rank, self.root, as_json=True, team=None, area=None,
+                          owner=None, assignee=None, milestone=None, service=None, limit=None)
+        ranked = json.loads(raw)["specs"][0]["service"]["agentMinutes"]
+        self.assertIsNotNone(ranked)
+        _, raw = run_verb(read_mod.cmd_status, self.root, as_json=True, spec="1", epic=None,
+                          no_fetch=False)
+        status = json.loads(raw)["service"]["agentMinutes"]
+        _, raw = run_verb(read_mod.cmd_list, self.root, as_json=True, phase="plans", lean=False,
+                          full=True, limit=None, offset=None, team=None, area=None,
+                          owner=None, assignee=None, milestone=None)
+        listed = json.loads(raw)["specs"][0]["agentMinutes"]
+        shown = self.run_field("service")[1]["service"]["agentMinutes"]
+        self.assertEqual([ranked] * 3, [status, listed, shown])
+
+    def status_of_one(self, as_json: bool) -> str:
+        return run_verb(read_mod.cmd_status, self.root, as_json=as_json, spec="1", epic=None,
+                        no_fetch=False)[1]
+
+    def test_the_effort_block_of_status_agrees_with_its_service_and_with_effort(self):
+        said = json.loads(self.status_of_one(True))
+        args = dict(spec="1", agent=None, decide=None, review=None, act=None, clear=False,
+                    only=None, why=None, by=None)
+        shown = json.loads(run_verb(effort_cmd.cmd_effort, self.root, as_json=True, **args)[1])
+        self.assertIsNotNone(said["service"]["agentMinutes"])
+        self.assertEqual([said["service"]["agentMinutes"]] * 2,
+                         [said["effort"]["agent"]["minutes"], shown["effort"]["agent"]["minutes"]])
+        self.assertNotIn("agent no basis", self.status_of_one(False))
+
+    def test_status_reads_no_history_without_recorded_attention(self):
+        info = self.backend.read_spec(1)[0]
+        self.backend.write_spec(info, info["text"].replace("humanEffort:", "heldBack:"))
+        with mock.patch.object(effort_cmd, "agent_history") as history:
+            self.status_of_one(True)
+        history.assert_not_called()
 
 
 class TheDoctor(FiveSpecs):
