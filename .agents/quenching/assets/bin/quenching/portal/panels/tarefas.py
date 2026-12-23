@@ -1073,6 +1073,10 @@ class Tarefas(Panel):
         if check is not None and (line := check(problem)):
             raise Refused(422, "sp-write-nested-heading",
                           f"o problema tem a linha `{line.strip()}`, que abriria outra seção: use `###` ou tire os `#`")
+        notice = getattr(self.loan(), "omitted_line", None)
+        if notice is not None and (line := notice(problem)):
+            raise Refused(422, "sp-write-omitted-notice",
+                          f"o problema tem a linha `{line}`, o aviso de uma leitura cortada: cole o texto inteiro")
         flags = [f"--title={title}"]
         subject = str(body.get("subject") or "").strip()
         if subject:

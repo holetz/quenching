@@ -4,11 +4,13 @@ import ast
 import json
 import os
 import pathlib
+import random
 import re
 import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 try:
@@ -19,6 +21,10 @@ except ModuleNotFoundError:
 from quenching.mcp import catalog, server, shorten
 from quenching.specs import backends, mcp
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.parse.sections import parse_sections, section_spans
+from quenching.specs.parse.text import body_after_frontmatter, split_lines
+
+DROPPABLE_NAMES = shorten.DROPPABLE
 
 CHUNK = re.compile(r"(?m)^(?=diff --(?:git|cc) |commit [0-9a-f]{40})")
 
@@ -82,6 +88,88 @@ class Sections(unittest.TestCase):
         text = f"# T\n\n## Problem\n\n```\n## Outcome\n```\n{'x' * 11000}\n"
         payload = {"ok": True, "id": 1, "document": text}
         self.assertEqual(payload, shorten.document(payload, None))
+
+
+class SectionsAreTheStores(unittest.TestCase):
+    """Where `show` cuts is where the store says a section starts (spec 2883)."""
+
+    def generated(self, rng):
+        eol = rng.choice(["\n", "\r\n"])
+        names = [*DROPPABLE_NAMES, "Problem", "Design", "Tasks", "Stray"]
+        lines = ["---", "t: 1", "---", "", "# T"]
+        for name in rng.choices(names, k=rng.randint(3, 9)):
+            lines += ["", f"## {name}", ""]
+            for _ in range(rng.randint(1, 4)):
+                if rng.random() < 0.5:
+                    mark = rng.choice("`~") * rng.randint(3, 5)
+                    closer = mark[0] * (len(mark) + rng.randint(0, 2))
+                    short = mark[0] * (len(mark) - 1)
+                    lines += [mark, f"## {rng.choice(names)}", short, "y" * rng.randint(1, 900), closer]
+                else:
+                    lines += ["x" * rng.randint(1, 2500)]
+        if rng.random() < 0.2:
+            lines += ["````", f"## {rng.choice(names)}", "z" * 3000]   # never closed
+        return eol.join(lines) + eol
+
+    def test_what_show_keeps_plus_what_rest_returns_is_the_whole_document(self):
+        rng = random.Random(2883)
+        cuts = 0
+        for _ in range(300):
+            text = self.generated(rng)
+            out = shorten.document({"ok": True, "id": 1, "document": text}, None)
+            if not out.get("truncated"):
+                self.assertEqual(text, out["document"])
+                continue
+            cuts += 1
+            stored = parse_sections(body_after_frontmatter(text), compute_filled=False)
+            asked = [h for call in out["rest"]
+                     for h in ast.literal_eval(call[call.index("headings=") + 9:call.rindex("]") + 1])]
+            unread = [u["heading"] for u in out.get("unreadable", ())]
+            start = len(text) - len(body_after_frontmatter(text))
+            lines = split_lines(text[start:], keepends=True)
+            spans = [(h, "".join(lines[a:b])) for h, a, b in section_spans(text[start:])]
+            head = text[:start] + "".join(lines[:section_spans(text[start:])[0][1]])
+            self.assertEqual(head, out["document"][:len(head)])
+            shown, rebuilt = out["document"][len(head):], head
+            for heading, block in spans:
+                notice = f"## {heading}\n\n(omitted: {len(block)} chars, see `"
+                if block in shown and not shown.startswith(notice):
+                    rebuilt += block
+                    shown = shown.split(block, 1)[1]
+                    continue
+                self.assertTrue(shown.startswith(notice), (heading, shown[:80]))
+                where = shown[len(notice):].split("`", 1)[0]
+                shown = shown.split("`)\n\n", 1)[1]
+                if where == "rest":
+                    self.assertEqual(heading, asked.pop(0))
+                    got = "\n".join(stored[heading]["lines"]).strip()
+                    self.assertEqual("\n".join(split_lines(block)[1:]).strip(), got)
+                else:
+                    self.assertEqual(heading, unread.pop(0))
+                rebuilt += block
+            self.assertEqual(("", [], []), (shown, asked, unread))
+            self.assertEqual(text, rebuilt)
+        self.assertGreater(cuts, 100)
+
+    def test_a_repeated_copy_says_that_no_mcp_call_returns_it(self):
+        text = _doc(Problem=3000, Outcome=9000) + f"\n## Outcome\n\n{'y' * 9000}\n"
+        (again,) = shorten.document({"ok": True, "id": 7, "document": text}, None)["unreadable"]
+        self.assertIn("no MCP call", again["note"])
+        self.assertEqual("cq specs show 7 --full", again["cli"])
+
+    def test_a_longer_closing_fence_loses_no_text(self):
+        text = f"# T\n\n## Problem\n\n```\n## Risks\n````\n\n{'x' * 11000}\n"
+        payload = {"ok": True, "id": 1, "document": text}
+        self.assertEqual(payload, shorten.document(payload, None))
+
+    def test_many_open_fences_take_linear_time(self):
+        def seconds(size):
+            text = "## Problem\n" + "```x\n" * (size // 5)
+            began = time.perf_counter()
+            shorten.document({"ok": True, "id": 1, "document": text}, None)
+            return time.perf_counter() - began
+
+        self.assertLess(seconds(80_000), 0.5)
 
 
 class Repo(unittest.TestCase):
@@ -319,3 +407,7 @@ class LoneCarriageReturn(unittest.TestCase):
         for line in lines:
             self.assertIn(line, got)
         self.assertIn("\n+tail\n", got)          # a CRLF ending still reads as one line break
+
+
+if __name__ == "__main__":
+    unittest.main()
