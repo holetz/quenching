@@ -118,6 +118,11 @@ def effective(root: str) -> dict:
     for key, (value, layer) in declared.items():
         for leaf, given in registry_leaves({key: value}):
             rows[leaf] = {"key": leaf, "value": given, "source": layer}
+    if branch_info["applies"]:
+        from quenching.specs.backends.git import refused_read
+        refused = refused_read(root)
+        if refused:
+            warnings.append(refused["message"])
     local = _load_local_layer(find_repo_root(root))
     local_info = {"name": "local", "path": local["path"], "present": local["present"],
                   "unparseable": local["unparseable"]}
