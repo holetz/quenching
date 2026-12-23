@@ -66,6 +66,17 @@ class Migration(unittest.TestCase):
         self.assertEqual({"backend": "github"}, report["configChange"]["set"])
         self.assertEqual((0, {}), (target.created, report["idMap"]))
 
+    def test_the_configuration_the_branch_holds_is_listed_to_be_copied(self):
+        declared = {"people": [{"id": "ana"}], "teams": [{"id": "forja"}],
+                    "rolePolicy": {"mode": "enforce"}, "flow": {"minSamples": 3}}
+        for write in (False, True):
+            with self.subTest(write=write):
+                source = front()
+                source.read_config = lambda: dict(declared)
+                report = migrate_mod.migrate_to_github(source, GitHubDouble(), write=write)
+                copied = report["configChange"].get("specs") or {}
+                self.assertEqual(declared, {k: copied.get(k) for k in declared})
+
     def test_github_has_no_description_ceiling(self):
         source = front()
         source.docs[20] = ("plans", doc("Two") + "x" * migrate_mod.AZ_DESCRIPTION_MAX)
