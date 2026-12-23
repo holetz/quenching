@@ -768,3 +768,9 @@ details.card[open] > summary { margin-bottom: 10px; }
 
 /* A tela Projeto e o Gantt numa tela estreita: a coluna de nomes encolhe (o mesmo corte do `gantt.js`). */
 @media (max-width: 600px) { .gantt-left { width: 190px; padding-left: 12px; } }
+
+/* Esforço (spec 2803): agente e você lado a lado, um embaixo do outro onde não cabem. */
+.effort { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
+.effort-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.effort-value strong { font-size: 22px; line-height: 1.2; }
+.effort-warning { font-size: 12px; padding: 4px 8px; border-radius: 6px; background: var(--attention-bg); color: var(--attention-fg); }

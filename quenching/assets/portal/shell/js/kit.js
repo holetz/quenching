@@ -357,6 +357,46 @@ export function Offline({ retry }) {
     ${retry ? html`<button type="button" class="btn" onClick=${retry}>Tentar de novo</button>` : null}</div>`;
 }
 
+// ---- esforço (spec 2803) -------------------------------------------------------------------------------------
+
+export const NO_BASIS = "sem base";
+// Minutos como o verbo os responde; sem base é uma palavra, nunca zero.
+export const minutesText = (n) => (n === null || n === undefined ? NO_BASIS : `${n.toLocaleString("pt-BR")} min`);
+
+// Agente e você lado a lado, nunca somados. Cada lado: `{minutes, kind?, lines, warnings?}`; `kind` diz o que o número
+// é ("medido", "registrado"…) quando há um.
+export function Effort({ agent, human }) {
+  return html`<div class="effort" data-test="effort">${[["agent", "Agente", agent], ["human", "Você", human]].map(([key, name, side]) => html`
+    <div class="effort-side" data-side=${key} key=${key}>
+      <span class="kicker">${name}</span>
+      <span class="effort-value"><strong class="num">${minutesText(side.minutes)}</strong>${side.kind && side.minutes !== null ? html` <span class="note">${side.kind}</span>` : null}</span>
+      ${side.lines.filter(Boolean).map((line) => html`<span class="note">${line}</span>`)}
+      ${(side.warnings || []).map((w) => html`<span class="effort-warning" data-test="effort-warning"><strong>Aviso:</strong> ${w}</span>`)}
+    </div>`)}</div>`;
+}
+
+const scopeLines = (side, total, done, ahead) => [
+  side.minutes === null ? "" : `concluídas: ${minutesText(side.done)}${side.done === null ? "" : " " + done}`,
+  side.minutes === null ? "" : `a fazer: ${minutesText(side.ahead)}${side.ahead === null ? "" : " " + ahead}`,
+  `${NO_BASIS} em ${side.noBasis} de ${plural(total, "story", "stories")}`,
+];
+
+// Os totais de um épico, marco ou projeto, lidos depois da tela: `path` responde `{effort}`, como o verbo do escopo.
+export function EffortTotals({ path, tick }) {
+  const res = useResource(path, tick);
+  return html`<${Card} title="Esforço" data-test="effort-totals">
+    <${ResourceView} resource=${res} isEmpty=${(d) => !d.effort || !d.effort.specs} empty="Nenhuma story neste escopo: não há esforço para somar.">${(d) => {
+      const { specs, agent, human } = d.effort;
+      const wide = agent.largestRange;
+      return html`<${Effort}
+          agent=${{ minutes: agent.minutes, lines: [...scopeLines(agent, specs, "medidos", "previstos (fixados ou p50 do histórico)"),
+            wide ? `maior faixa: p50 ${wide.p50} · p85 ${wide.p85} min (#${wide.id}), método ${agent.method}; os p85 não se somam` : ""],
+            warnings: agent.warnings }}
+          human=${{ minutes: human.minutes, lines: scopeLines(human, specs, "registrados", "registrados") }} />
+        <p class="note sub-head">Agente e atenção humana são recursos diferentes e não se somam.</p>`;
+    }}<//><//>`;
+}
+
 // Escolhe o estado de um recurso: carregando, offline, erro, vazio, ou os filhos (uma função do dado).
 export function ResourceView({ resource, isEmpty, empty, children }) {
   if (resource.loading && !resource.data) return html`<${Loading} />`;

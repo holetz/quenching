@@ -2,7 +2,7 @@
 // as features que abrem as stories, o detalhe da feature escolhida ao lado e o grafo das dependências por onda.
 import {
   html, useState, useResource, ResourceView, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
-  ago, plural, shortDate, dayMonth, waveName,
+  ago, plural, shortDate, dayMonth, waveName, EffortTotals,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
 import { read, write, viewHref, Notice, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
@@ -193,6 +193,7 @@ export function EpicView({ id, tick }) {
         <span class="kpi-value">${plural(e.waiting.length, "decisão", "decisões")}</span>
         <span class="kpi-text">${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.kind === "approval" ? "para aprovar" : "bloqueada"}`).join(", ") : "nada espera por você"}</span></div>
     </div>
+    <${EffortTotals} path=${read("effort-epic", { id: e.id })} tick=${tick} />
     <div class="columns-2">
       <div class="wide stack">
         ${e.objective || e.done_when ? html`<${Card}><div class="split">

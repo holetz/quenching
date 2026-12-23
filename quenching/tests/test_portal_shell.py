@@ -7,6 +7,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -121,6 +122,53 @@ class Page(unittest.TestCase):
         self.assertIsNone(out["hints"][3])
         self.assertEqual(["falta a meta", "falta a linha de base", "a meta é igual à linha de base",
                           "a meta é zero e não há linha de base"], out["why"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_effort_card_shows_no_basis_as_such_and_compares_only_with_the_range_of_before(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for source in OWN_JS + [SHELL / "vendor" / "htm-preact-standalone.module.js"]:
+                target = pathlib.Path(tmp, source.relative_to(SHELL)).with_suffix(".mjs")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(re.sub(r'"/static/([^"]+)\.js"', lambda m: f'"{pathlib.Path(tmp).as_uri()}/{m[1]}.mjs"',
+                                         source.read_text("utf-8")), "utf-8")
+            script = """
+            const { effortSides } = await import(%s);
+            const none = { minutes: null, origin: null };
+            const human = { decide: null, review: null, act: null, total: null, origin: null };
+            const range = { p50: 30, p85: 50, samples: 12, method: "median", warnings: [] };
+            const ask = (data, dropped) => effortSides(data, dropped);
+            console.log(JSON.stringify([
+              ask({ effort: { agent: none, human }, concluded: null }),
+              ask({ effort: { agent: { minutes: 300, origin: "history", ...range, p50: 300, p85: 400 }, human },
+                    concluded: { measured: 60, times: 2, before: { ...range, asOf: "2026-03-01" } } }),
+              ask({ effort: { agent: none, human }, concluded: { measured: 60, times: null,
+                    before: { p50: null, asOf: "2026-03-01" } } }),
+              ask({ effort: { agent: { minutes: 9, origin: "history", ...range }, human }, concluded: null }, true),
+              ask({ effort: { agent: { minutes: 40, origin: "human", by: "ana", why: "seen", date: "2026-02-02" }, human },
+                    names: { ana: "Ana" }, concluded: null }),
+            ]));""" % json.dumps(pathlib.Path(tmp, "screens", "tarefas", "detail.mjs").as_uri())
+            run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
+                                 encoding="utf-8", check=True)
+        empty, compared, unbased, dropped, pinned = json.loads(run.stdout)
+        self.assertEqual((None, None), (empty["agent"]["minutes"], empty["human"]["minutes"]))
+        said = " ".join(compared["agent"]["lines"])
+        self.assertEqual((60, "medido"), (compared["agent"]["minutes"], compared["agent"]["kind"]))
+        self.assertIn("p50 30 · p85 50", said)
+        self.assertIn("2x", said)
+        self.assertNotIn("300", said)     # today's range knows the result
+        self.assertIn("não tinha base", " ".join(unbased["agent"]["lines"]))
+        self.assertIsNone(dropped["agent"]["minutes"])
+        self.assertIn("por Ana", " ".join(pinned["agent"]["lines"]))
+        self.assertIn(": seen", " ".join(pinned["agent"]["lines"]))
+
+    def test_the_effort_is_asked_apart_from_each_screen_and_the_two_sides_are_never_added(self):
+        screens = SHELL / "screens"
+        for name, read in (("tarefas/detail.js", 'read("effort"'), ("tarefas/epic.js", 'read("effort-epic"'),
+                           ("portfolio/marcos.js", "/effort-milestone?"), ("portfolio/projeto.js", "/effort-project?")):
+            self.assertIn(read, (screens / name).read_text("utf-8"), name)
+        for source in OWN_JS:
+            self.assertIsNone(re.search(r"agent\.minutes\s*\+|human\.(minutes|total)\s*\+", source.read_text("utf-8")),
+                              source.name)
 
     def test_an_address_names_one_milestone(self):
         shell = (SHELL / "js" / "shell.js").read_text("utf-8")

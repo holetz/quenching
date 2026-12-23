@@ -2,7 +2,7 @@
 // de confirmação, a linha de aviso e o auxiliar de escrita.
 import {
   html, useState, api, useResource, ResourceView, Page, Card, Pill, Tag, TypeTag, LevelTag, StepPill, Dialog, LEVEL_WORD, ago,
-  plural, shortDate, dayMonth, longDate, daysSince,
+  plural, shortDate, dayMonth, longDate, daysSince, Effort, minutesText, NO_BASIS, FormDialog,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
 
@@ -160,7 +160,95 @@ function Okrs({ spec }) {
     <span class="sub">${"value" in r ? `${String(r.value).replace(".", ",")} ${r.unit || ""} ${OKR_BASIS[r.basis] || ""}` : OKR_WORD[r.status] || r.status}${r.left ? ` · não contado: ${OKR_LEFT[r.left]}` : ""}</span></li>`)}</ul><//>`;
 }
 
-function Overview({ spec, onDone, open, onLink }) {
+// ---- esforço ---------------------------------------------------------------------------------------------------
+
+const PART = { decide: "decidir", review: "revisar", act: "agir fora" };
+
+function fixedLine(side, names) {
+  const who = side.by === "human-in-context" ? "uma pessoa, na conversa" : names[side.by] || side.by || "autor não registrado";
+  const by = side.origin === "agent" ? `por um agente${side.by && side.by !== "agent" ? ` (${who})` : ""}` : `por ${side.by === "human" ? "uma pessoa" : who}`;
+  return `fixado ${by}${side.date ? ` em ${shortDate(side.date)}` : ""}${side.why ? `: ${side.why}` : ""}`;
+}
+
+const rangeLine = (label, r) => `${label}: p50 ${r.p50} · p85 ${r.p85} min, ${plural(r.samples, "spec medida", "specs medidas")} (método ${r.method}${
+  r.group && r.group.complexity ? `, complexidade ${r.group.complexity}` : ""}${r.group && r.group.tasks ? `, ${r.group.tasks} tasks` : ""})`;
+
+// Os dois lados do cartão. Numa spec concluída o agente é o tempo medido contra a faixa de antes; a faixa de hoje, que
+// já conhece o resultado, não aparece. Numa abandonada só vale o que alguém fixou.
+export function effortSides(data, dropped) {
+  const { agent, human } = data.effort;
+  const names = data.names || {};
+  const pinned = agent.origin === "human" || agent.origin === "agent";
+  const unbased = agent.basis === "none" ? "fixado sem base de comparação no histórico" : "";
+  let left;
+  if (data.concluded) {
+    const { measured, before, times } = data.concluded;
+    left = {
+      minutes: measured, kind: "medido",
+      lines: [
+        measured === null ? "esta spec não guarda o tempo medido" : "",
+        before && before.p50 !== null ? rangeLine(`estimado antes, com o que estava concluído até ${shortDate(before.asOf)}`, before)
+          : before ? `sem comparação: em ${shortDate(before.asOf)}, quando a spec foi escrita, o store não tinha base`
+            : "sem comparação: o store não diz quando a spec foi escrita",
+        times !== null ? `levou ${String(times).replace(".", ",")}x o p50 previsto` : "",
+        pinned ? `valor ${minutesText(agent.minutes)} ${fixedLine(agent, names)}; fora da comparação` : "",
+      ],
+      warnings: before && before.warnings,
+    };
+  } else {
+    const history = !dropped && agent.p50 !== null && agent.p50 !== undefined;
+    const minutes = dropped && !pinned ? null : agent.minutes;
+    left = {
+      minutes, kind: pinned ? "fixado" : "estimado",
+      lines: [
+        pinned ? fixedLine(agent, names) : "",
+        history ? rangeLine(pinned ? "o histórico estima" : "estimado pelo histórico", agent) : "",
+        !pinned && !history && !dropped ? `nada fixado, e o histórico não tem base${agent.samples ? ` (${plural(agent.samples, "spec medida", "specs medidas")})` : ""}` : "",
+        unbased,
+      ],
+      warnings: history ? agent.warnings : [],
+    };
+  }
+  const parts = Object.entries(PART).map(([key, word]) => `${word} ${human[key] === null ? "?" : human[key]}`).join(" · ");
+  return {
+    agent: left,
+    human: {
+      minutes: human.total, kind: "registrado",
+      lines: human.origin === null ? ["nenhuma atenção registrada"]
+        : [`${parts} (minutos, teto de cada faixa)`, fixedLine(human, names),
+          data.concluded ? "a atenção não é medida: não há real para comparar" : ""],
+    },
+  };
+}
+
+function PinDialog({ spec, bands, onClose, onDone }) {
+  const options = bands.map((b) => [String(b), `${b} min`]);
+  const fields = [
+    { name: "agent", label: "Agente, em minutos", type: "number", optional: true },
+    { name: "decide", label: "Você: decidir", options, optional: true },
+    { name: "review", label: "Você: revisar", options, optional: true },
+    { name: "act", label: "Você: agir fora do sistema", options, optional: true },
+    { name: "why", label: "Motivo" },
+  ];
+  return html`<${FormDialog} title=${`Fixar o esforço da #${spec}`} action="Fixar" fields=${fields} onClose=${onClose}
+    note="Preencha o que quer fixar. A primeira atenção sua pede as três partes (0 é um valor). O motivo fica gravado na spec, sem e-mail."
+    onSubmit=${async (values) => { await write("effort", { spec, ...values }); onDone(); }} />`;
+}
+
+function EffortCard({ spec, tick }) {
+  const [pinning, setPinning] = useState(false);
+  const res = useResource(read("effort", { id: spec.id }), tick);
+  const done = () => res.reload();
+  return html`<${Card} class="card" data-test="spec-effort">
+    <header class="card-head"><h2>Esforço</h2>
+      ${res.data && res.data.writable && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(true)}>Fixar valor</button>` : null}</header>
+    <${ResourceView} resource=${res}>${(d) => html`
+      <${Effort} ...${effortSides(d, spec.lane === "dropped")} />
+      <p class="note sub-head">Os dois não se somam.</p>
+      ${pinning ? html`<${PinDialog} spec=${spec.id} bands=${d.bands} onClose=${() => setPinning(false)} onDone=${done} />` : null}`}<//><//>`;
+}
+
+function Overview({ spec, onDone, open, onLink, tick }) {
   const body = (heading) => (spec.sections.find((s) => s.heading === heading) || {}).body;
   const claim = spec.claimed;
   return html`<div class="columns-2">
@@ -174,6 +262,7 @@ function Overview({ spec, onDone, open, onLink }) {
       <${Tasks} spec=${spec} limit=${FIRST_TASKS} more=${() => open("tasks")} />
     </div>
     <aside class="narrow stack">
+      <${EffortCard} spec=${spec} tick=${tick} />
       ${claim ? html`<${Card} title="Sessão do agente" note=${html`<${Pill} tone="accent">Ativa<//>`}><p data-test="claimed">Reservada por <strong>${claim}</strong>.</p><//>` : null}
       <${Card} title="Decisões e descobertas" data-test="findings"><${Findings} spec=${spec} limit=${FIRST_FINDINGS} />
         ${spec.decisions.length + spec.discoveries.length > FIRST_FINDINGS ? html`<p class="sub-head"><button type="button" class="link-btn" onClick=${() => open("decisions")}>Ver todas</button></p>` : null}<//>
@@ -270,7 +359,7 @@ export function SpecView({ id, tick }) {
       <div class="tabs" role="tablist" aria-label="Seções da spec">${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
         aria-selected=${tab === key} aria-controls="tab-panel" data-tab=${key} onClick=${() => setTab(key)}>${label}</button>`)}</div>
       <div class="stack" role="tabpanel" id="tab-panel" aria-labelledby=${"tab-" + tab}>
-        ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} open=${setTab} onLink=${() => setAsking("link")} />` : null}
+        ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} open=${setTab} onLink=${() => setAsking("link")} tick=${tick} />` : null}
         ${tab === "tasks" ? html`<${Tasks} spec=${s} />` : null}
         ${tab === "impact" ? html`<${Sections} sections=${of("impact")} empty="O impacto ainda não foi escrito." />` : null}
         ${tab === "design" ? html`<${Sections} sections=${of("design")} empty="O desenho ainda não foi escrito." />` : null}

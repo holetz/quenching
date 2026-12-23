@@ -1,7 +1,7 @@
 // A tela "Projeto": os épicos, marcos e specs de um projeto numa linha do tempo construída sobre os marcos. Cada marco é
 // um losango na sua data, com as specs que faltam abaixo; só uma spec com data ganha barra; as sem marco ficam num grupo
 // à parte. O endereço é "#/portfolio/projeto/<id>". As contagens são as do `cq specs projects` e `milestones`.
-import { html, useState, useResource, ResourceView, Page, Card, Kpi, Select, plural, dayMonth } from "/static/js/kit.js";
+import { html, useState, useResource, ResourceView, Page, Card, Kpi, Select, plural, dayMonth, EffortTotals } from "/static/js/kit.js";
 import { BASE } from "/static/screens/portfolio/common.js";
 import { scale, Frame, GroupRow, SpecRow, Keys, STATE } from "/static/screens/portfolio/gantt.js";
 
@@ -55,7 +55,7 @@ function Timeline({ project, today }) {
     <div class="legend"><${Keys} group="Marco" /></div></section>`;
 }
 
-function Project({ p, today }) {
+function Project({ p, today, tick }) {
   return html`<${Card} data-test="project-head"><h2>${p.name}</h2>
       ${p.goal ? html`<p>${p.goal}</p>` : null}
       <span class="note">${[p.owner ? `Dono ${p.owner}` : "", p.state === "paused" ? "Pausado" : p.state === "done" ? "Concluído" : "Ativo"].filter(Boolean).join(" · ")}</span><//>
@@ -63,6 +63,7 @@ function Project({ p, today }) {
       <${Kpi} label="Stories" value=${p.totals.total} text=${`${p.totals.done} concluídas`} bar=${[["done", p.totals.done], ["blocked", p.totals.blocked], ["design", p.totals.remaining - p.totals.blocked]]} />
       <${Kpi} label="Falta" value=${p.totals.remaining} text=${plural(p.totals.blocked, "bloqueada", "bloqueadas")} />
       <${Kpi} label="Avanço" value=${p.totals.total ? `${Math.round((p.totals.done / p.totals.total) * 100)}%` : "—"} /></div>
+    <${EffortTotals} path=${`${BASE}/effort-project?id=${encodeURIComponent(p.id)}`} tick=${tick} key=${"effort-" + p.id} />
     <${Timeline} project=${p} today=${today} key=${p.id} />
     ${p.unresolved.length ? html`<p class="notice" role="status">Não estão no store: ${p.unresolved.join(", ")}</p>` : null}
     ${p.foreign.length ? html`<p class="notice" role="status">De outro repositório, fora das contagens: ${p.foreign.join(", ")}</p>` : null}`;
@@ -78,7 +79,7 @@ export function ProjetoView({ tick, item }) {
       lead="Os épicos, marcos e specs de um projeto numa linha do tempo, com o que já foi feito e o que falta."
       actions=${data && data.projects.length > 1 && data.selected
         ? html`<${Select} label="Projeto" value=${data.selected.id} options=${data.projects.map((p) => [p.id, p.name])} onPick=${pick} test="project-pick" />` : null}>
-    <${ResourceView} resource=${{ ...res, data }}>${(d) => (d.selected ? html`<${Project} p=${d.selected} today=${d.today} />`
+    <${ResourceView} resource=${{ ...res, data }}>${(d) => (d.selected ? html`<${Project} p=${d.selected} today=${d.today} tick=${tick} />`
       : html`<${Card} data-test="no-project"><h2>Nenhum projeto declarado</h2>
           <p>Um projeto liga épicos, features, marcos e specs. Crie um com <code>cq specs project-set</code>.</p><//>`)}<//><//>`;
 }
