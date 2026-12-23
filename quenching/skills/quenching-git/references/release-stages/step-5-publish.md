@@ -3,6 +3,9 @@
 Runs from a checkout standing on `releaseBranch`, clean and up to date with
 `<remote>/<releaseBranch>` (`git_read(verb="state")`); none → stop and name it.
 
+**`signal.commitsAfter` is 0 and `unstamped` lists members** → an earlier run pushed the tag and stopped
+before the end. Skip a and b: call part c's `release_publish` with `signal.tag`, then part d.
+
 **a. Draft the entry.**
 ```text
 git_write(verb="release_draft", release_version="<X.Y.Z>")
@@ -36,8 +39,8 @@ git_external(verb="release_publish", release_version="<X.Y.Z>", remote="<remote>
 absent entry or an existing tag, and writes nothing; its `partial: true` names a release commit left
 untagged — report it and stop. A refused push stops before the publish. `release_publish` exit 2
 `git-release-no-provider` → the tag is the release; say so. Exit 1 (`gh` refused) → the tag stands on
-the remote: report **provider release pending** with `gh`'s message; a re-run of `release_publish`
-is idempotent (`action: edit`).
+the remote: report **provider release pending** with `gh`'s message and stop before part d, whose stamp
+says the publication is done; a re-run of `release_publish` is idempotent (`action: edit`).
 
 **d. Stamp the version** on each member, or with no conducting spec on each spec id the draft's
 `merges` named, whose `released` record has a date and no version, keeping its date:
