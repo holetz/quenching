@@ -187,7 +187,11 @@ class BareTokens(unittest.TestCase):
                            ("https://a:password:", "a"),
                            ("password:", " "), ("password: ", "a"), ("", "password: a "), ("", "password=\""),
                            ("", "password: 'x "), ("password=\"", "\\"), ("", "password=\" "), ("", "authorization:"),
-                           ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
+                           ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/"),
+                           ("", "\x1b"), ("", "\x1b["), ("", "\x1b]"), ("\x1b", " "), ("\x1b[", "1;"),
+                           ("", "TOKEN"), ("", "A_KEY"), ("key=", "A"), ("", "SECRET=\""),
+                           ("-----BEGIN " + "PRIVATE KEY-----", "\n"), ("-----BEGIN " + "PRIVATE KEY-----", "\n \t"),
+                           ("-----BEGIN " + "PRIVATE KEY-----", "\nAbc: "), ("", "-----BEGIN " + "PRIVATE KEY-----\n")):
             with self.subTest(head=head, unit=unit):
                 assert_linear(self, shown_error,
                               lambda size: head + unit * (size // len(unit)), 4000)
@@ -201,6 +205,58 @@ class BareTokens(unittest.TestCase):
             got = github.resolve_github_repo(".")[2]
         self.assertEqual(("sp-gh-repo-unresolved", "~/work/origin.git"), (got["code"], got["remote"]))
         self.assertNotIn(home, got["message"])
+
+
+class ControlSequences(unittest.TestCase):
+    TOKEN = "ghp_" + "a1B2" * 9
+
+    def test_a_token_wrapped_in_any_escape_or_control_is_masked(self):
+        esc, bel = "\x1b", "\x07"
+        for text in (f"{esc}[31m{self.TOKEN}{esc}[0m", f"{esc}[1;38;5;196m{self.TOKEN}",
+                     f"\x9b31m{self.TOKEN}", f"{esc}]0;title{bel}{self.TOKEN}",
+                     f"{esc}]8;;x{esc}\\{self.TOKEN}", f"{esc}(B{self.TOKEN}", f"{esc}c{self.TOKEN}",
+                     f"{self.TOKEN[:10]}{esc}[0m{self.TOKEN[10:]}", f"{self.TOKEN[:10]}\x00{self.TOKEN[10:]}"):
+            with self.subTest(text=ascii(text)):
+                self.assertEqual("***", shown_error(text))
+
+    def test_lines_tabs_and_accents_are_kept(self):
+        text = "! [rejected]\tmain\r\nerro: não é possível\n"
+        self.assertEqual(text, remotes.without_credentials(text))
+
+    def test_an_unclosed_title_sequence_eats_one_line_only(self):
+        self.assertEqual("\nfatal: x", remotes.without_credentials("\x1b]0;title\nfatal: x"))
+
+
+class KeysAndVariables(unittest.TestCase):
+    BEGIN = "-----BEGIN " + "RSA PRIVATE KEY-----"
+    END = "-----END " + "RSA PRIVATE KEY-----"
+    BODY = "MIIEowIBAAKCAQEA0x1y2z3+4/5\nQ29udGVudCBvZiBhIGtleQ=="
+
+    def test_a_private_key_block_whole_or_cut_is_masked(self):
+        for text in (f"a\n{self.BEGIN}\n{self.BODY}\n{self.END}\nfatal: x",
+                     f"a\n{self.BEGIN}\n{self.BODY}",
+                     f'"{self.BEGIN}\\nMIIEowIBAAKCAQEA\\n{self.END}"'):
+            with self.subTest(text=text):
+                shown = shown_error(text)
+                self.assertNotIn("MIIE", shown)
+                self.assertNotIn("Q29u", shown)
+        self.assertTrue(shown_error(f"{self.BEGIN}\n{self.BODY}\n{self.END}\nfatal: x")
+                        .endswith("\nfatal: x"))
+
+    def test_the_value_of_a_secret_variable_is_masked(self):
+        for name in ("TOKEN", "GH_TOKEN", "CLIENT_SECRET", "DB_PASSWORD", "AWS_SECRET_ACCESS_KEY"):
+            for value in ("hunter2value", '"hunter2value here"', "'hunter2value"):
+                with self.subTest(name=name, value=value):
+                    shown = shown_error(f"env {name}={value}")
+                    self.assertNotIn("hunter2value", shown)
+                    self.assertRegex(shown, name + r"""=["']?\*\*\*""")
+
+    def test_ordinary_text_about_keys_is_left_as_it_came(self):
+        for text in (f"{self.BEGIN} not found in the file", "sort_key=name cache key=abc",
+                     "set GH_TOKEN=$TOKEN or API_KEY=<key>", "'API_KEY=' is not set",
+                     "TOKEN= is empty", "KEYS=2 TOKEN_COUNT=3"):
+            with self.subTest(text=text):
+                self.assertEqual(text, shown_error(text))
 
 
 class OtherQuotedOutput(unittest.TestCase):

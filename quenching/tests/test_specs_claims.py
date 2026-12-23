@@ -405,6 +405,14 @@ class RefusedByAHook(ClaimFixture):
         self.assertIn("out *** <e-mail>", message)
         self.assertIn("err *** <e-mail>", message)
 
+    def test_a_coloured_token_is_masked(self):
+        for token in (TOKEN, "github_" + "pat_" + "a1B2" * 9):
+            with self.subTest(token=token[:4]):
+                self.pre_push(f"printf '\\033[31m%s\\033[0m\\n' '{token}' >&2\nexit 1")
+                message = self.refused()
+                self.assertNotIn(token, message)
+                self.assertNotIn("\x1b", message)
+
     def test_a_refusal_of_the_server_is_not_laid_on_pre_push(self):
         self.hook(os.path.join(self.remote, "hooks"), "pre-receive",
                   "echo 'the server says no' >&2\nexit 1")

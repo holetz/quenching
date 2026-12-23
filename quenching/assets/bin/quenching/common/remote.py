@@ -21,9 +21,18 @@ _PASSWORD_END_RE = re.compile(r"[\s@]")
 _SSH_USER_RE = re.compile(r"(?<![^\s'\"(])([^\s/:@'\"(]+):")
 _SSH_HOST_RE = re.compile(r"[\w.-]+:")
 _SSH_SCHEMES = ("ssh", "git+ssh", "ssh+git")
+# What a terminal obeys rather than shows: CSI (`ESC[31m`), OSC (`ESC]0;title BEL`, one line at
+# most), any other escape, and every control character but tab, LF and CR. A colour code glued to a
+# token would otherwise take the word boundary the mask reads it by.
+_CONTROL_RE = re.compile(
+    "(?:\\x1b\\[|\\x9b)[0-?]*[ -/]*[@-~]"
+    "|(?:\\x1b\\]|\\x9d)[^\\x07\\x1b\\x9c\\n]*(?:\\x07|\\x9c|\\x1b\\\\)?"
+    "|\\x1b[ -/]*[0-~]"
+    "|[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]")
 # Only a text with one of these can hold a secret with no URL around it (`leak.secret_mask`).
 _SECRET_HINT = re.compile(
-    r"(?i)gh[pousr]_|github_pat_|akia|asia|sk-|xox|glpat-|authorization|pat\b|token|password")
+    r"(?i)gh[pousr]_|github_pat_|akia|asia|sk-|xox|glpat-|authorization|pat\b|token|password"
+    r"|secret|key=|private key")
 
 
 def _shown_login(userinfo: str) -> str:
@@ -99,11 +108,12 @@ def _logins(text: str, hidden: bytearray) -> None:
 
 
 def without_credentials(text: str) -> str:
-    """`text`, a remote URL or a message that quotes one, with no embedded credential and no token a
-    tool or a server echoed. Host, port and path stay. An SSH user with no password stays too: it is the login the command needs.
+    """`text`, a remote URL or a message that quotes one, with no terminal control sequence, no
+    embedded credential and no token a tool or a server echoed. Host, port and path stay. An SSH user with no password stays too: it is the login the command needs.
 
     For what is shown or written to a file only: a command, a comparison or the choice of a provider
     reads the real URL."""
+    text = _CONTROL_RE.sub("", text)
     # A login is read on the text as it came, where the mask has not taken its `@` yet, and on the
     # filled one. What either reading or the mask hides stays hidden.
     filled, masked = text, bytearray(len(text))
