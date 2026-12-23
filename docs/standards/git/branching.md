@@ -89,13 +89,20 @@ spec's entry, identified in a chain: the branch its subject names, a local
 subjects. `shared.git.branchPattern` never identifies a spec. A merge none of them names, and a
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
-`(cherry picked from commit <sha>)` with its sha, else when `git cherry` finds an equivalent patch;
+`(cherry picked from commit <sha>)` with its sha, else when a commit there that it
+does not descend from has an equal patch — `git cherry` before a back-merge, and under `selective` the same answer
+after one, unless that commit's trailer names another commit of the range;
 the trailer comes first because a resolved conflict or a regeneration changes the patch. A trailer
 inherited from the message of the commit copied proves nothing about the sha it names. Any other
 trailer counts for the whole commit it names, with no warning when the copy brought only part of it:
 another spec's commit that took part with `cherry-pick -x`, a hotfix PR merged by squash, a hotfix
 branch with no id, a file left out over a conflict. A spec of which only part of a commit reached the
-primary is checked by hand. A
+primary is checked by hand. The patch proof has two limits git alone cannot lift. A copy without the
+trailer whose patch differs from the original (a resolved conflict, commits squashed into one) stays
+listed, and promoting it can bring back what the primary has since removed: read the promotion PR's
+diff. An equal patch counts even when the primary undid it since, or when it was written apart and
+never copied: the spec is off the list, and whoever wants it there cherry-picks it on a branch cut
+from the primary and opens its PR. A
 back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
 remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
@@ -133,7 +140,8 @@ branch as it stands. A conflict on a source file stops with `git-promotion-confl
 the original diff: **the primary prevails**, so a hotfix already there is kept, and the person
 promoting resolves, stages and reruns with `--resume`. Each commit is handled once: the branch's
 trailers say what was copied, and a record in the git directory (`quenching-promotion/<branch>`) which
-copies came out empty. With something left to copy and no record (another clone), specs that do not
+copies came out empty. A run that leaves the branch with no commit over the primary exits 2
+(`git-promotion-nothing-to-apply`): there is no PR to open. With something left to copy and no record (another clone), specs that do not
 match what the branch carries, or a missing commit the integration has before one already copied,
 `--resume` changes nothing and refuses `git-promotion-state-unknown`: the promotion is built again
 under another name. The shipped `commit-msg` lets a message carrying the trailer keep its own spec's `plan/`
