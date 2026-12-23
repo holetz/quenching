@@ -12,8 +12,8 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
 from quenching.specs.parse.edit import upsert_section
-from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, redact_email, scalar_break,
-                                          set_frontmatter_record)
+from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, redact_email,
+                                          scalar_break, set_frontmatter_record)
 from quenching.specs.parse.records import unreadable_reason
 
 FIELDS = {"agent": effort.AGENT_RECORD, "human": effort.HUMAN_RECORD}
@@ -59,8 +59,8 @@ def _removal(name: str, held: dict, by: str, why: str) -> str:
     fields = ("minutes",) if name == effort.AGENT_RECORD else effort.PARTS
     value = ", ".join(f"{k} {held.get(k)}" for k in fields)
     return (f"- effort: withdrew `{name}` ({value}; fixed via {held.get('via')} by "
-            f"{_shown(held.get('by'))} on {held.get('date')}: {_shown(held.get('why'))}) — by {by} on "
-            f"{iterations.today()}: {why}")
+            f"{_shown(held.get('by'))} on {held.get('date')}: {_shown(held.get('why'))}) — "
+            f"by {by} on {iterations.today()}: {why}")
 
 
 def _with_discoveries(info: dict, lines: list[str]) -> str:
