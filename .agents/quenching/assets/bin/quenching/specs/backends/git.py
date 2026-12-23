@@ -80,6 +80,16 @@ def _refusal(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
 
 
+def _specs_namespace(text: str | None) -> dict:
+    """The `specs` object of a `quenching.json` text, or {}."""
+    try:
+        value = json.loads(text) if text is not None else {}
+    except ValueError:
+        return {}
+    specs = value.get("specs") if isinstance(value, dict) else None
+    return specs if isinstance(specs, dict) else {}
+
+
 def stale_write_refusal(spec_id: int, expected: str, actual: str | None) -> BackendRefusal:
     """The document changed on the branch after the caller read it."""
     return _refusal(
@@ -392,15 +402,51 @@ class GitBackend(SpecBackend):
         return found.get(self.tracking_ref)
 
     def has_local_ref(self) -> bool:
-        return self._local_tip() is not None or self._pending() is not None
+        return self._local_tip() is not None or self._pending_for_read() is not None
 
     def _pending(self) -> str | None:
-        """The clone's pending commit, or None; a read-only mirror never has one."""
+        """The clone's pending commit, or None; a read-only mirror never has one. Refuses when git
+        does not answer: read as None, a push would report `unchanged` and send nothing."""
         if self.read_only:
             return None
-        code, out, _ = self._git("rev-parse", "--verify", "--quiet",
-                                 f"{self.pending_ref}^{{commit}}")
+        code, out, err = self._git("rev-parse", "--verify", "--quiet",
+                                   f"{self.pending_ref}^{{commit}}")
+        if code not in (0, 1):                  # 1 is `--quiet` saying the ref does not exist
+            raise _refusal("sp-git-pending-unread",
+                           f"git did not say whether '{self.pending_ref}' holds unsent writes "
+                           f"({err.strip() or code}); any that it holds stay local to this clone "
+                           "— run `cq specs push` to send them")
         return (out.decode().strip() or None) if code == 0 else None
+
+    pending_unread: str | None = None    # why the last read could not tell what is pending
+    _config_warned = False
+
+    def _pending_for_read(self) -> str | None:
+        """`_pending` for a read: one that git leaves unanswered goes on from the pushed tip and
+        says so. A push, a sync and a write ask `_pending`, which refuses."""
+        self.pending_unread = None
+        try:
+            return self._pending()
+        except BackendRefusal as refused:
+            self.pending_unread = refused.err["message"]
+            print(f"warning: {self.pending_unread}", file=sys.stderr)
+            return None
+
+    def held_config(self) -> dict:
+        """The `specs` namespace of the pushed tip (of the pending commit where nothing was ever
+        pushed), from the local refs. Refuses when git does not answer, so {} means the store
+        declares nothing."""
+        for ref in (self.tracking_ref, self.pending_ref):
+            code, out, err = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+            if code == 0:
+                break
+            if code != 1:
+                raise _refusal("sp-git-failed", f"git did not answer for '{ref}': "
+                               f"{err.strip() or code}")
+        else:
+            return {}
+        blob = self._snapshot(out.decode().strip()).blobs.get(CONFIG_PATH)
+        return _specs_namespace(self._texts([blob])[blob] if blob else None)
 
     def _parent(self, commit: str) -> str | None:
         """A commit's first parent, memoized: a commit never changes, so it is asked once."""
@@ -477,10 +523,11 @@ class GitBackend(SpecBackend):
         if not (self._fetched_fresh() or os.environ.get(NO_FETCH_ENV, "") not in ("", "0")
                 or self._cache_fresh() or not self.fetch_on_read):
             self._fetch(resolve=False)
-        self._seen_pending = None
+        self._seen_pending, self.pending_unread = None, None
         tip = self._local_tip()
-        pending = self._seen_pending[0] if self._seen_pending else self._pending()
-        self._tip_memo = (time.monotonic(), tip, pending)
+        pending = self._seen_pending[0] if self._seen_pending else self._pending_for_read()
+        # An unanswered read is never memoized: a write inside the window would trust the None.
+        self._tip_memo = None if self.pending_unread else (time.monotonic(), tip, pending)
         self._memo_own = False
         return tip, pending
 
@@ -592,7 +639,11 @@ class GitBackend(SpecBackend):
             pos = 0
             for blob in missing:
                 newline = out.index(b"\n", pos)
-                size = int(out[pos:newline].split(b" ")[2])
+                header = out[pos:newline].split(b" ")
+                if len(header) != 3:            # `<oid> missing`: one line, no content
+                    raise _refusal("sp-git-object-missing", f"object {blob} of branch "
+                                   f"'{self.branch}' is not in this clone; fetch it again")
+                size = int(header[2])
                 self._blob_text[blob] = out[newline + 1:newline + 1 + size].decode("utf-8")
                 pos = newline + 1 + size + 1
         return {blob: self._blob_text[blob] for blob in blobs}
@@ -1023,15 +1074,14 @@ class GitBackend(SpecBackend):
     # -- configuration on the branch ------------------------------------------ #
     def read_config(self) -> dict:
         """The `specs` namespace of the branch's `quenching.json`, or {} when absent."""
-        text = self._config_at(self._tip(), self._pending())
-        if text is None:
-            return {}
         try:
-            value = json.loads(text)
-        except ValueError:
-            return {}
-        specs = value.get("specs") if isinstance(value, dict) else None
-        return specs if isinstance(specs, dict) else {}
+            return _specs_namespace(self._config_at(self._tip(), self._pending_for_read()))
+        except BackendRefusal as refused:
+            if not self._config_warned:             # one command asks several times
+                self._config_warned = True
+                print("warning: the store's quenching.json could not be read, so what it sets is "
+                      f"not applied: {refused.err['message']}", file=sys.stderr)
+            raise
 
     def _config_text(self, _snapshot=None) -> str | None:
         """The raw `quenching.json` at the current tracking tip, an unsent local edit laid over
@@ -1042,7 +1092,7 @@ class GitBackend(SpecBackend):
         else:
             self._seen_pending = None
             tip = self._local_tip()
-            pending = self._seen_pending[0] if self._seen_pending else self._pending()
+            pending = self._seen_pending[0] if self._seen_pending else self._pending_for_read()
         return self._config_at(tip, pending)
 
     def _config_at(self, tip: str | None, pending: str | None) -> str | None:
@@ -1053,10 +1103,8 @@ class GitBackend(SpecBackend):
                 theirs = self._snapshot(tip).blobs.get(CONFIG_PATH)
                 held = str(self._merged_config(was, mine, theirs) or theirs)
                 return self._texts([held])[held]
-        if tip is None:
-            return None
-        code, out, _ = self._git("cat-file", "blob", f"{tip}:{CONFIG_PATH}")
-        return out.decode("utf-8") if code == 0 else None
+        blob = self._snapshot(tip).blobs.get(CONFIG_PATH)
+        return self._texts([blob])[blob] if blob else None
 
     def write_config(self, specs_namespace: dict) -> None:
         """Replace the branch's `quenching.json` with `{"specs": specs_namespace}`."""
@@ -1586,7 +1634,10 @@ class GitBackend(SpecBackend):
             code, _, _ = self._git("update-ref", "-d", self.pending_ref, sent)
             if code == 0:
                 return
-            current = self._pending()
+            try:
+                current = self._pending()
+            except BackendRefusal:
+                return              # the push landed; the next sync retires the ref
             if current is None:
                 # Only a sync deletes the pending ref (a local write keeps it, empty if need be),
                 # so another sync already retired what this one sent.
@@ -1964,6 +2015,20 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
     backend = GitBackend(repo, mirror_dir=mirror_dir, remote_url=url)
     _STORES[key] = backend
     return backend, {}
+
+
+def held_config(root: str) -> tuple[dict, dict | None]:
+    """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
+    for a configuration that could not be read, which a write must not take for an empty one."""
+    backend, err = open_git_backend(root)
+    if err or backend is None:
+        return {}, err
+    try:
+        return backend.held_config(), None                 # type: ignore[union-attr]
+    except BackendRefusal as refused:
+        return {}, {"code": "sp-role-policy-unread", "exit": 2,
+                    "message": "the role policy could not be read from the store branch, so "
+                               f"nothing was written; run it again: {refused.err['message']}"}
 
 
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
