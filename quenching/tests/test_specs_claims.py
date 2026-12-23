@@ -413,6 +413,13 @@ class RefusedByAHook(ClaimFixture):
                 self.assertNotIn(token, message)
                 self.assertNotIn("\x1b", message)
 
+    def test_only_a_tail_of_a_huge_output_is_masked_and_a_key_is_not_cut_in_two(self):
+        begin = "-----BEGIN " + "PRIVATE KEY-----"
+        key = "\n".join([begin, *("MIIEowIBAAKCAQEA" * 4,) * 40])
+        for text in ("x\n" * 100000 + key, key + "\n" + "y" * 70000 + "\n" + "z\n" * 3):
+            self.assertNotIn("MIIE", " ".join(claims._tail(text)))
+        self.assertLess(len(claims._last("line\n" * 100000)), 100000)
+
     def test_a_refusal_of_the_server_is_not_laid_on_pre_push(self):
         self.hook(os.path.join(self.remote, "hooks"), "pre-receive",
                   "echo 'the server says no' >&2\nexit 1")

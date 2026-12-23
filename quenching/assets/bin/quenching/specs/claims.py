@@ -37,6 +37,8 @@ LIST_TTL = 120.0
 # How much of each stream of a refused push a message carries: its last lines, each cut short.
 TAIL_LINES = 10
 LINE_MAX = 300
+# What is masked of a stream, taken from its end: far more than the lines a message carries.
+WINDOW_CHARS, WINDOW_LINES = 65536, 200
 # The lease travels to the remote: its commit never carries the user's identity. The allowlist
 # exempts this one address on the claims namespace (`common/identity.py`).
 IDENTITY = {"GIT_AUTHOR_NAME": "quenching", "GIT_AUTHOR_EMAIL": LEASE_EMAIL,
@@ -76,6 +78,21 @@ def claim_minutes(root: str) -> int:
     return coerce_autonomy(block)[0]["claimMinutes"]
 
 
+def _last(text: str) -> str:
+    """The end of a stream, cut at a line boundary before it is masked: a huge one costs the mask
+    only this. A private key the cut would leave with no `BEGIN` comes whole."""
+    start, lines = len(text) - WINDOW_CHARS, len(text)
+    for _ in range(WINDOW_LINES):
+        lines = text.rfind("\n", 0, lines) if lines > 0 else -1
+    if start <= 0 or lines < 0:
+        return text
+    start = min(text.rfind("\n", 0, start) + 1, lines + 1)
+    begin = text.rfind("-----BEGIN ", max(start - WINDOW_CHARS, 0), start)
+    if begin >= 0 and text.find("-----END ", begin, start) < 0:
+        start = text.rfind("\n", 0, begin) + 1
+    return text[start:]
+
+
 def _tail(text: str) -> list[str]:
     """The last lines of a stream of a refused push, masked before the cut, which would otherwise
     leave half a secret or half an address standing."""
@@ -83,7 +100,7 @@ def _tail(text: str) -> list[str]:
     from quenching.common.leak import shown_error
     from quenching.specs.parse.fields import redact_email
 
-    lines = [line.strip() for line in redact_email(shown_error(text)).splitlines()]
+    lines = [line.strip() for line in redact_email(shown_error(_last(text))).splitlines()]
     return [line[:LINE_MAX] for line in lines if line and line != "Done"][-TAIL_LINES:]
 
 
@@ -234,7 +251,8 @@ class Store:
                 trace = os.path.join(tmp, "trace2.json")
                 code, out, err = _git_run(self.root, "push", "--quiet", "--porcelain", lease,
                                           "--", self.remote, f"{new or ''}:{ref}",
-                                          env={**os.environ, "GIT_TRACE2_EVENT": trace})
+                                          env={**os.environ, "GIT_TRACE2_EVENT": trace},
+                                          cut=_last)
                 refused_by = _pre_push_exit(trace) if code != 0 else None
         if code == 0:
             return True

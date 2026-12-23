@@ -85,15 +85,14 @@ _NAMED_SECRETS = (
     # An Azure DevOps PAT (52 or 84 letters and digits) after `PAT` or `token`.
     re.compile(r"(?i)(\b(?:[a-z_]*_)?(?:pat|token)\b[\"']?(?:[ \t]+is\b)?(?:[ \t]*[:=])?[ \t]*[\"']?)"
                r"(?:[a-z0-9]{84}|[a-z0-9]{52})\b"),
-    # A PEM private key: the lines after BEGIN that a key holds (base64, a header, blank), with or
-    # without its END; a line break may be the two characters `\n` of a quoted string.
+    # A PEM private key: what follows BEGIN and a key holds (base64, a header, a blank line), on
+    # its own lines or on one, with or without its END; a line break may be the two characters `\n`
+    # of a quoted string.
     re.compile(r"(-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----)"
-               r"(?:(?:\r?\n|\\n)[ \t]*(?:[A-Za-z][A-Za-z-]*: [^\n]*|[A-Za-z0-9+/=]*)(?=\r?$|\\n|[\"']))+"
-               r"(?:(?:\r?\n|\\n)[ \t]*-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----)?", re.M),
-    # `NAME=<value>` of an environment variable; upper case only, so `sort_key=name` stays.
-    re.compile(r"(?<![A-Za-z0-9_])((?:[A-Z0-9_]*)(?:TOKEN|SECRET|PASSWORD|KEY)=)"
-               r"(?:\"(?![<$*{ \t])(?:\\.|[^\"\\\n])+|'(?![<$*{ \t])(?:\\.|[^'\\\n])+"
-               r"|(?![<$*{\"'])[^\s\"'&;]+)"),
+               r"(?:[ \t\r]*(?:\n|\\n)[ \t]*(?![ \t])(?:[A-Za-z][A-Za-z-]*: [^\n]*|[A-Za-z0-9+/=]*)"
+               r"(?=[ \t\r]*$|\\n|[\"'])|[ \t]*[A-Za-z0-9+/=]{16,})+"
+               r"(?:(?:[ \t\r]*(?:\n|\\n))?[ \t]*(?:[A-Za-z0-9+/=]+[ \t]*)?"
+               r"-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----)?", re.M),
 )
 # The whole of a password the patterns above cut at a blank or a quote. Read on the text as it
 # came: run after them, or before them, one match would take the word another needs.
