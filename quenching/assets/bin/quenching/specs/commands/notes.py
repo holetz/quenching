@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 
 from quenching.common.leak import guard_store_write
+from quenching.mcp import server
 from quenching.specs import notes as model
 from quenching.specs.activity import now_utc, parse_when, stamp
 from quenching.specs.areas import resolve_person
@@ -20,6 +21,11 @@ from quenching.specs.directory import resolve_actor
 from quenching.specs.okrs import printable, writable
 from quenching.specs.parse.fields import has_email
 from quenching.specs.roles import is_agent_run
+
+
+def _agent() -> bool:
+    """A tool call is an agent run whatever the server's environment says."""
+    return server.in_tool_call() or is_agent_run()
 
 
 def _refusal(code: str, message: str, **extra) -> dict:
@@ -97,6 +103,9 @@ def cmd_note(args, root: str, out: Emitter) -> int:
     if any(len(r) > model.MAX_REF or r.split() != [r] for r in refs):
         return out.emit_err(args.json, _refusal("sp-note-invalid", f"each of `--refs` is one "
                             f"item id of at most {model.MAX_REF} characters"))
+    if len(",".join(refs)) > model.MAX_LINE // 2:
+        return out.emit_err(args.json, _refusal("sp-note-invalid", "too many `--refs` for one "
+                            "note"))
     cfg = load_config(root)
     backend, err = _store(root)
     if err:
@@ -122,7 +131,7 @@ def cmd_note(args, root: str, out: Emitter) -> int:
 
     def rows(writer: str) -> list[dict]:
         return [{"id": f"{prefix}-{writer}", "at": at,
-                 "author": person["id"] if person else None, "agent": is_agent_run(),
+                 "author": person["id"] if person else None, "agent": _agent(),
                  "subject": args.subject, "target": target, "refs": refs, "text": text,
                  "replyTo": reply}]
 
@@ -154,8 +163,9 @@ def cmd_notes(args, root: str, out: Emitter) -> int:
         if author is None:
             return out.emit_err(args.json, _refusal("sp-unknown-person", "`--author @me` needs a "
                                 "current actor: no person of the directory matches this identity"))
-    every = model.parse_notes(backend.read_log("notes"))
-    marks = model.read_marks(backend.read_log("reads"), reader)
+    logged, reads = backend.read_log("notes"), backend.read_log("reads")
+    every = model.parse_notes(logged)
+    marks = model.read_marks(reads, reader)
     unanswered = model.open_ids(every)
     wanted = [(kind, value.removeprefix("#")) for kind in model.TARGETS
               if (value := getattr(args, kind, None))]
@@ -167,12 +177,14 @@ def cmd_notes(args, root: str, out: Emitter) -> int:
             and all(model.is_target(n, kind, value) for kind, value in wanted)]
     rows = [r for r in rows if (r["unread"] or not args.unread) and (r["open"] or not args.open)]
     obj = {"ok": True, "reader": {"id": reader, "single": single}, "count": len(rows),
-           "notes": rows}
+           "skipped": model.skipped_lines(logged, reads), "notes": rows}
     if args.json:
         return _emit_json(out.announced(obj), "noteList", args)
     who = "the store's one reader (no `specs.people`)" if single else \
         reader or "unknown — nothing is marked read"
     lines = [f"notes ({len(rows)}) — reader: {who}"]
+    if obj["skipped"]:
+        lines.append(f"  ({obj['skipped']} stored line(s) could not be read and were skipped)")
     lines += [f"  {'*' if r['unread'] else ' '} {r['target']['kind']} {r['target']['id']}  "
               f"{model.line_of(r)}{'  [open]' if r['open'] else ''}" for r in rows]
     print("\n".join(lines))
@@ -204,8 +216,8 @@ def cmd_note_read(args, root: str, out: Emitter) -> int:
     new = [i for i in ids if i not in seen]
 
     def rows(writer: str) -> list[dict]:
-        return [{"id": f"{prefix}-{writer}-{n:03d}", "at": at, "note": note, "reader": reader}
-                for n, note in enumerate(new)]
+        return [{"id": f"{prefix}-{writer}-{n:03d}", "at": at, "note": note, "reader": reader,
+                 "agent": _agent()} for n, note in enumerate(new)]
 
     marked = [m["note"] for m in backend.append_log("reads", at, rows)]
     obj = {"ok": True, "reader": {"id": reader, "single": single}, "marked": marked,

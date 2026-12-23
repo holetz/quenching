@@ -628,6 +628,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         print(f"  strays: {', '.join(obj['strays'])}")
     if obj.get("notes"):
         from quenching.specs.notes import line_of
+        if obj["notes"].get("skipped"):
+            print(f"  notes: {obj['notes']['skipped']} stored line(s) could not be read")
         for key, label in (("open", "open question"), ("answers", "answer")):
             for note in obj["notes"][key]:
                 print(f"  {label}: {line_of(note)}")

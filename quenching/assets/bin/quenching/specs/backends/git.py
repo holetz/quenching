@@ -138,6 +138,15 @@ def _is_log(path: str) -> bool:
     return path.startswith(tuple(d + "/" for d in LOG_DIRS.values()))
 
 
+def _line_id(line: str) -> str | None:
+    """The `id` of a log line, or None for a line that carries none: such a line is kept as is."""
+    try:
+        row = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    return row["id"] if isinstance(row, dict) and isinstance(row.get("id"), str) else None
+
+
 def _spec_id(path: str) -> int | None:
     """The spec a store path belongs to: `specs/<id>.md` and `specs/archive/<id>.md` are one."""
     for phase_dir in PHASE_DIRS.values():
@@ -865,10 +874,22 @@ class GitBackend(SpecBackend):
         return {"view": view, "changes": changes, "conflicts": conflicts, "remote": remote_ids,
                 "elements": element_conflicts}
 
-    def _texts(self, blobs: list[str]) -> dict[str, str]:
+    def _log_texts(self, blobs: list[str]) -> dict[str, str]:
+        """`blob -> text` of log files. A hand edit may leave bytes that are not UTF-8: they
+        come as surrogates and are written back as they were. Never cached with the documents,
+        which decode strictly."""
+        return self._texts(blobs, "surrogateescape", {})
+
+    def _put_log(self, text: str, sample: str | None) -> "_Blob":
+        self._algo(sample)
+        return _Blob(self._put("blob", text.encode("utf-8", "surrogateescape")))
+
+    def _texts(self, blobs: list[str], errors: str = "strict",
+               cache: dict | None = None) -> dict[str, str]:
         """`blob -> text` through one `cat-file --batch` for whatever is not cached yet.
         Blobs are immutable, so the cache never needs invalidating."""
-        missing = list(dict.fromkeys(b for b in blobs if b not in self._blob_text))
+        cache = self._blob_text if cache is None else cache
+        missing = list(dict.fromkeys(b for b in blobs if b not in cache))
         if missing:
             out = self._git_ok("reading the store blobs", "cat-file", "--batch",
                                stdin="".join(f"{blob}\n" for blob in missing).encode())
@@ -880,9 +901,9 @@ class GitBackend(SpecBackend):
                     raise self._lost("sp-git-object-missing", f"object {blob} of branch "
                                      f"'{self.branch}' is not in this clone")
                 size = int(header[2])
-                self._blob_text[blob] = out[newline + 1:newline + 1 + size].decode("utf-8")
+                cache[blob] = out[newline + 1:newline + 1 + size].decode("utf-8", errors)
                 pos = newline + 1 + size + 1
-        return {blob: self._blob_text[blob] for blob in blobs}
+        return {blob: cache[blob] for blob in blobs}
 
     @staticmethod
     def _path(phase: str, spec_id: int) -> str:
@@ -1256,7 +1277,7 @@ class GitBackend(SpecBackend):
         snapshot = self._view()
         prefix = LOG_DIRS[kind] + "/"
         blobs = [snapshot.blobs[p] for p in sorted(snapshot) if p.startswith(prefix)]
-        texts = self._texts(blobs) if blobs else {}
+        texts = self._log_texts(blobs) if blobs else {}
         return [texts[blob] for blob in blobs]
 
     def append_log(self, kind: str, at: str, rows) -> list[dict]:
@@ -1270,11 +1291,13 @@ class GitBackend(SpecBackend):
             written[:] = rows(self._writer())
             if not written:
                 return {}, None
-            held = snapshot[path][1] if path in snapshot else ""
-            text = held if not held or held.endswith("\n") else held + "\n"
-            text = guard_store_write(text + activity.render_lines(written), self.repo_root,
-                                     held, BackendRefusal)
-            return {path: text}, None
+            blob = snapshot.blobs.get(path)
+            held = self._log_texts([blob])[blob] if blob else ""
+            held = held if not held or held.endswith("\n") else held + "\n"
+            # Only the new lines are judged and normalized: what the file held stays as it is.
+            new = guard_store_write(activity.render_lines(written), self.repo_root, None,
+                                    BackendRefusal)
+            return {path: self._put_log(held + new, blob)}, None
 
         self._store(apply, f"{kind} append", sync=False)
         return written
@@ -1630,18 +1653,16 @@ class GitBackend(SpecBackend):
             return _Blob(mine)
         if theirs == mine:
             return None
-        texts = self._texts([mine, theirs])
-        held = set(texts[theirs].splitlines())
-        ids = {row["id"] for _, row in activity._rows(texts[theirs]) if row is not None}
-        extra = [line for line, row in activity._rows(texts[mine])
-                 if line not in held and (row is None or row["id"] not in ids)]
+        texts = self._log_texts([mine, theirs])
+        # `\n` alone ends a line: a text may carry U+2028, which `splitlines` breaks at.
+        held = texts[theirs].split("\n")
+        ids = {_line_id(line) for line in held} - {None}
+        lines = set(held)
+        extra = [line for line in texts[mine].split("\n")
+                 if line and line not in lines and _line_id(line) not in ids]
         if not extra:
             return None
-        merged = activity._joined(texts[theirs], extra)
-        self._algo(mine)
-        blob = self._put("blob", merged.encode("utf-8"))
-        self._blob_text[blob] = merged
-        return _Blob(blob)
+        return self._put_log(activity._joined(texts[theirs], extra), mine)
 
     def _merged_config(self, base: str | None, mine: str, theirs: str | None) -> "_Blob | None":
         """The `quenching.json` a replay carries: the local blob while the remote did not touch

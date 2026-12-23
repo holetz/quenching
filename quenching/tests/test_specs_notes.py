@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import unittest
 from unittest import mock
 
@@ -190,6 +191,45 @@ class Writing(Store):
 
 
 class Mcp(Store):
+    def test_a_tool_call_is_an_agent_whatever_the_environment_says(self):
+        from quenching.mcp import cli as mcp_cli, server
+        surface = mcp_cli.surface()
+        asked = self.note(self.a, "1", "which one?", "question")
+        for declared in (None, "0"):
+            with self.subTest(QUENCHING_AGENT=declared), mock.patch.dict(os.environ):
+                for name in ("CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID", "QUENCHING_AGENT"):
+                    os.environ.pop(name, None)
+                if declared:
+                    os.environ["QUENCHING_AGENT"] = declared
+
+                def call(verb, **args):
+                    git_mod._STORES.clear()
+                    backends_mod._BACKEND_CACHE.clear()
+                    payload, failed = surface.call_tool(
+                        "specs_write", {"verb": verb, "root": self.a, **args}, self.a,
+                        server.Session())
+                    self.assertFalse(failed, payload)
+                    return payload
+
+                reply = call("note", target=1, subject="decision", text="mine",
+                             reply=asked["id"])["note"]
+                self.assertIs(True, reply["agent"])
+                call("note_read", ids=[reply["id"]])
+                self.assertIn(asked["id"], [n["id"] for n in self.run_cli(
+                    self.a, "notes", "--open", "--json")[1]["notes"]])
+        marks = [json.loads(line) for text in GitBackend(self.a).read_log("reads")
+                 for line in text.splitlines()]
+        self.assertEqual([True, True], [m["agent"] for m in marks])
+
+    def test_a_mark_says_whether_an_agent_made_it(self):
+        ids = [self.note(self.a, "1", t)["id"] for t in ("one", "two")]
+        for ident, agent in zip(ids, (True, False)):
+            self.assertEqual(0, self.run_cli(self.a, "note-read", ident, "--json",
+                                             agent=agent)[0])
+        marks = [json.loads(line) for text in GitBackend(self.a).read_log("reads")
+                 for line in text.splitlines()]
+        self.assertEqual({ids[0]: True, ids[1]: False}, {m["note"]: m["agent"] for m in marks})
+
     def test_the_three_verbs_answer_over_mcp(self):
         from quenching.mcp import cli as mcp_cli, server
         surface = mcp_cli.surface()
@@ -203,10 +243,97 @@ class Mcp(Store):
             return payload
 
         note = call("specs_write", "note", target=1, subject="risk", text="from a tool")["note"]
+        self.assertIs(True, note["agent"])
         self.assertEqual([note["id"]], [n["id"] for n in
                                         call("specs_read", "notes", unread=True)["notes"]])
         self.assertEqual([note["id"]], call("specs_write", "note_read",
                                             ids=[note["id"]])["marked"])
+
+
+def _good(ident: str, **over) -> dict:
+    row = {"id": ident, "at": "2026-01-02T00:00:00Z", "author": None, "agent": False,
+           "subject": "question", "target": {"kind": "spec", "id": 1}, "refs": [],
+           "text": ident, "replyTo": None}
+    row.update(over)
+    return row
+
+
+# One line each that no reader can take for a note or a mark.
+BAD_LINES = [json.dumps(_good("bad", **over)).encode() for over in (
+    {"replyTo": ["x"]}, {"replyTo": {"a": 1}}, {"id": ["x"]}, {"id": 7}, {"at": 5},
+    {"author": ["ana"]}, {"agent": "no"}, {"subject": {"a": 1}}, {"target": "1"},
+    {"target": {"kind": "spec", "id": [1]}}, {"target": {"kind": ["spec"], "id": 1}},
+    {"refs": "1"}, {"refs": [{"a": 1}]}, {"text": 9}, {"text": "x" * 200_000},
+    {"text": "\ud800"})] + [
+    b"[" * 200_000, b'{"a":' * 100_000, b"\xff\xfe not text", b'{"id": "\xff"}', b"null",
+    b"[1, 2]", b"9" * 10_000,
+    b'{"id": "mark", "note": ["x"], "reader": "ana"}']
+TRUNCATED = b'{"id": "cut", "at": "2026-'
+
+
+class BadFiles(Store):
+    """A hand-broken log: each bad line is counted, never stops a verb and never leaves the
+    stored file."""
+
+    NOTES = "specs/artifacts/_notes/2026-01-02.ffffffffffff.jsonl"
+    READS = "specs/artifacts/_reads/ffffffffffff.jsonl"
+
+    def plant(self, path, store_path, data: bytes):
+        backend = GitBackend(path)
+        backend._algo(backend._local_tip())
+        blob = git_mod._Blob(backend._put("blob", data))
+        backend._store(lambda view: ({store_path: blob}, None), "plant", sync=False)
+        backend.push()
+
+    def stored(self, store_path) -> bytes:
+        return subprocess.run(["git", "cat-file", "blob", f"quenching:{store_path}"],
+                              cwd=self.remote, capture_output=True, check=True).stdout
+
+    def data(self):
+        first = json.dumps(_good("kept")).encode()
+        return b"\n".join([first, *BAD_LINES, TRUNCATED])
+
+    def check(self, path, texts):
+        code, got = self.run_cli(path, "notes", "--json")
+        self.assertEqual(0, code, got)
+        self.assertEqual(texts, sorted(n["text"] for n in got["notes"]))
+        self.assertGreaterEqual(got["skipped"], len(BAD_LINES))
+        code, status = self.run_cli(path, "status", "1", "--json")
+        self.assertEqual(0, code, status)
+        self.assertGreaterEqual(status["notes"]["skipped"], len(BAD_LINES))
+        for argv in (("notes",), ("status", "1"), ("list", "--json")):
+            code, out = self.run_cli(path, *argv)
+            self.assertEqual(0, code, out)
+
+    def test_bad_lines_are_skipped_counted_and_kept(self):
+        self.plant(self.a, self.NOTES, self.data())
+        self.plant(self.a, self.READS, self.data())
+        self.check(self.a, ["kept"])
+        code, got = self.run_cli(self.a, "note-read", "kept", "--json")
+        self.assertEqual(0, code, got)
+        self.push(self.a)
+        self.assertEqual(self.data(), self.stored(self.NOTES))
+        self.assertEqual(self.data(), self.stored(self.READS))
+
+    def test_a_push_over_a_bad_remote_file_and_a_write_to_it(self):
+        self.same_writer()
+        b = self.repo("b", PEOPLE)
+        day = stamp(now_utc())[:10]
+        store_path = f"specs/artifacts/_notes/{day}.{'0' * 12}.jsonl"
+        self.note(self.a, "1", "local", "question")          # pending on the file b breaks
+        self.plant(b, store_path, self.data())
+        GitBackend(self.a)._fetch()
+        self.check(self.a, ["kept", "local"])                # the replay a read sees
+        self.note(self.a, "1", "over the bad file", "question")
+        self.push(self.a)
+        held = self.stored(store_path)
+        self.assertTrue(held.startswith(self.data() + b"\n"), "a stored line was lost")
+        self.check(self.a, ["kept", "local", "over the bad file"])
+
+    def test_a_line_separator_inside_a_text_is_one_note(self):
+        note = self.note(self.a, "1", "one\u2028two")
+        self.push(self.a)
+        self.assertEqual([note["text"]], self.texts(self.a))
 
 
 class Status(Store):
@@ -294,9 +421,8 @@ class Sync(Store):
                 late = GitBackend(self.a)
                 with mock.patch.object(late, "_local_tip", return_value=old_tip):
                     at = stamp(now_utc())                   # the day file of the others
-                    late.append_log("notes", at, lambda w: [
-                        {"id": "late", "at": at, "subject": "risk",
-                         "target": {"kind": "spec", "id": 1}, "text": "late"}])
+                    late.append_log("notes", at,
+                                    lambda w: [_good("late", at=at, subject="risk")])
             return result
         with mock.patch.object(GitBackend, "_push", push_then_write):
             backend.push()
@@ -336,9 +462,8 @@ class Sync(Store):
 
 
 def _row(text: str):
-    return lambda writer: [{"id": f"{text}-{writer}", "at": "2026-01-02T00:00:00Z",
-                            "subject": "risk", "target": {"kind": "milestone", "id": "m1"},
-                            "text": text}]
+    return lambda writer: [_good(f"{text}-{writer}", subject="risk", text=text,
+                                 target={"kind": "milestone", "id": "m1"})]
 
 
 class Union(GitStoreFixture):

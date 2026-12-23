@@ -471,7 +471,8 @@ read mark per person.
 - **The note.** `{id, at, author, agent, subject, target, refs, text, replyTo}`. `target` is
   `{kind, id}`: a spec, a milestone or a project. `subject` is `milestone`, `dependency`, `effort`,
   `risk`, `question` or `decision`. `author` is a directory person id or null, `agent` says an agent
-  run wrote it (`is_agent_run`), `refs` are the item ids it cites. `text` takes at most 600
+  run wrote it (every MCP call is one, whatever the server's environment says; on the CLI,
+  `is_agent_run`), `refs` are the item ids it cites. `text` takes at most 600
   characters: the detail lives in the spec. A note is never edited or deleted.
 - **Public where the store is.** The text and each ref pass the leak gate and take no e-mail
   (`sp-leak`, `sp-email-in-text`); a refused note writes nothing.
@@ -481,13 +482,17 @@ read mark per person.
 - **Never lost in a race.** At every point of the sync (the replay of the pending commit and a write
   landing during a push) a log is united by line id with what the remote holds, so no side's line
   is dropped. A `cq` that knows no notes carries the files as standalone artifacts.
-- **Reading, per person.** A mark `{id, at, note, reader}` per note and person, in
+- **A broken line.** A line that is no note or mark (bad JSON, too deep or over 100,000 characters,
+  bytes that are not UTF-8, a field of the wrong type) is skipped and counted (`skipped`), stays
+  in its file and never stops a read or a push.
+- **Reading, per person.** A mark `{id, at, note, reader, agent}` per note and person, in
   `specs/artifacts/_reads/<clone>.jsonl`. Unread is the absence of a mark, with no cut-off date, so
   a note pushed late is still new. The reader is the person `resolve_actor` finds in `specs.people`;
   with no people the store has one reader (`store`), and the payload says `single`. With people and
   an unknown identity, reading works and marking is refused (`sp-note-no-reader`). Reading never
   marks: an agent reading the answers of its spec reads nothing for a person. The review flow marks,
-  with the ids it showed.
+  with the ids it showed. An agent is not refused, since that flow is run by one on the person's
+  behalf; the mark records `agent: true`.
 - **Open questions.** A `question` or a `decision` stays open until a person replies to it
   (`agent: false`); being read does not close it, nor does an agent's reply. A reply goes to the
   target of its note.

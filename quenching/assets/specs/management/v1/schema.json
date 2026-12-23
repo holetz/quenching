@@ -153,7 +153,7 @@
         },
         "tasks": {"$ref": "#/$defs/taskCount"},
         "promote": {"type": ["object", "null"]},
-        "notes": {"type": "object", "description": "present when the spec has any: `open`, its questions and decisions no person replied to, and `answers`, the replies on it (spec 2792)", "properties": {"open": {"type": "array", "items": {"$ref": "#/$defs/note"}}, "answers": {"type": "array", "items": {"$ref": "#/$defs/note"}}}},
+        "notes": {"type": "object", "description": "present when the spec has any: `open`, its questions and decisions no person replied to, and `answers`, the replies on it (spec 2792); `skipped` counts the unreadable lines of the log", "properties": {"skipped": {"type": "integer"}, "open": {"type": "array", "items": {"$ref": "#/$defs/note"}}, "answers": {"type": "array", "items": {"$ref": "#/$defs/note"}}}},
         "path": {"type": "string"},
         "claim": {"type": ["object", "null"]},
         "tags": {"type": "array", "items": {"type": "string"}},
@@ -858,6 +858,7 @@
         "ok": {"type": "boolean"},
         "reader": {"type": "object", "required": ["id", "single"], "properties": {"id": {"type": ["string", "null"]}, "single": {"type": "boolean"}}},
         "count": {"type": "integer"},
+        "skipped": {"type": "integer", "description": "stored lines of the two logs that are no note or mark, left in their files"},
         "notes": {"type": "array", "items": {"$ref": "#/$defs/note"}}
       },
       "additionalProperties": true
