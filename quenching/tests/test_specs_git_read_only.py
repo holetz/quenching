@@ -54,6 +54,8 @@ WRITES = {
     ("effort",): ["effort", "1", "--agent", "5", "--why", "w"],
     ("type",): ["type", "1", "incidente"],
     ("record",): ["record", "1", "priority", "--set", "complexity=low"],
+    ("note",): ["note", "1", "--subject", "risk", "a note"],
+    ("note-read",): ["note-read", "{note}"],
     ("depends",): ["depends", "1", "--add", "2"],
     ("discover",): ["discover", "1", "a finding"],
     ("task",): ["task", "1", "--check", "1.1"],
@@ -92,7 +94,7 @@ READS = [
     ["list"], ["status", "1"], ["show", "1"], ["section", "1", "Problem"], ["next"],
     ["validate"], ["config"], ["parallel", "1"], ["estimate", "1"], ["schedule"],
     ["artifact", "list", "1"], ["artifact", "read", "1", "--name", "note.md"],
-    ["milestones"], ["okrs"], ["projects"], ["rank"], ["activity"], ["context"], ["doctor"], ["find", "--branch", "x"],
+    ["milestones"], ["okrs"], ["projects"], ["notes"], ["rank"], ["activity"], ["context"], ["doctor"], ["find", "--branch", "x"],
     ["effort", "1"], ["people"], ["teams"], ["whoami"], ["roles"], ["areas"], ["flow"], ["forecast", "--items", "1"],
     ["handoff", "facts"], ["claim", "list"],
 ]
@@ -204,6 +206,9 @@ class ReadOnlyStore(GitStoreFixture):
         self.run_cq(["claim", "acquire", "2"])
         self.run_cq(["claim", "acquire", "4"])
         self.run_cq(["promote", "4", "--to", "archive", "--outcome", "abandoned", "--force"])
+        code, said = self.run_cq(["note", "1", "--subject", "risk", "seeded"])
+        self.assertEqual(0, code, said)
+        note = json.loads(said)["note"]["id"]
         GitBackend(self.path).push()
         with mock.patch.object(git_mod, "guard_store_write", lambda text, *_: text):
             info, _ = GitBackend(self.path).read_spec(2)
@@ -237,6 +242,7 @@ class ReadOnlyStore(GitStoreFixture):
             with open(path, "w") as handle:
                 handle.write(text)
             self.files[key] = path
+        self.files["{note}"] = note
         self.files["{out}"] = os.path.join(self.tmp, "export")
         self.files["{wt}"] = os.path.join(self.tmp, "wt")
 
@@ -347,7 +353,7 @@ class ReadOnlyStore(GitStoreFixture):
     def test_every_write_verb_refuses_and_no_ref_moves(self):
         before = self.refs()
         code_before = self.code_state()
-        with mock.patch.dict(os.environ, ENV):
+        with mock.patch.dict(os.environ, {**ENV, "QUENCHING_ACTOR": "ana"}):   # who `note-read` marks
             for verb, argv in WRITES.items():
                 with self.subTest(verb=" ".join(verb)):
                     code, said = self.run_cq([self.files.get(a, a) for a in argv])

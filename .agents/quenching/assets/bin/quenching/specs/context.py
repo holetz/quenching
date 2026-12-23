@@ -26,11 +26,11 @@ CONFIRM = "propose-then-confirm"
 # confirmed the proposal. Every write goes through the role guard of `cli.main`.
 CHAT_TOOLS = {
     "read": ["context", "status", "list", "rank", "flow", "forecast", "activity",
-             "milestones", "okrs", "projects", "areas", "people", "teams", "whoami", "roles",
+             "milestones", "okrs", "projects", "notes", "areas", "people", "teams", "whoami", "roles",
              "epic_progress", "section"],
     "write": ["create", "record", "team", "area", "owner", "assignees",
-              "milestone", "milestone_order", "okr_link",
-              "project_set", "service", "due", "effort", "discover"],
+              "milestone", "milestone_order", "okr_link", "project_set", "service", "due", "effort",
+              "discover", "note", "note_read"],
     "confirm": CONFIRM,
 }
 DEMAND_KEYS = ("rank", "tier", "id", "title", "stage", "classOfService", "due", "wsjf", "team",

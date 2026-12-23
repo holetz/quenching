@@ -24,7 +24,7 @@ specs_write(verb="okr_link", spec=<id>, okr=<objective>, kr=<result>, value="<nu
 - **The unit is the result's**: convert in the open, with the conversion in `evidence`, or leave it
   `pending`. A shared gain of an epic is split, and `why` says this spec's share.
 - **A doubtful fit is not recorded**: leave the PO a note,
-  `specs_write(verb="discover", spec=<id>, text="note to the PO: <result> — <the doubt>")`.
+  `specs_write(verb="note", target=<id>, subject="question", text="<objective>/<result>: <the doubt>")`.
 - The values are public text: no name, e-mail or secret.
 - A refusal is read and reported; it never stops the conclude. `--outcome abandoned` records nothing
   and retires what was `planned` (`remove=true`).
