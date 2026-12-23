@@ -46,11 +46,26 @@ INSTRUCTIONS = ("Every tool takes an optional `root`: act on that directory inst
 ROOT = {"type": "string", "description": "Directory this call acts on"}
 
 
-def call_root(args: dict, root: str) -> str:
+def _in_repository(path: str) -> bool:
+    """Whether `path` or a folder above it is a repository, read from disk: a `.git` or a bare
+    layout."""
+    while True:
+        if os.path.lexists(os.path.join(path, ".git")) or (
+                os.path.isfile(os.path.join(path, "HEAD"))
+                and os.path.isdir(os.path.join(path, "objects"))):
+            return True
+        up = os.path.dirname(path)
+        if up == path:
+            return False
+        path = up
+
+
+def call_root(args: dict, root: str, repository: bool = False) -> str:
     """The directory one call acts on: `args["root"]` when given, else the server's workspace.
 
     The same reach as the CLI's `--root`: any existing directory, a relative one resolved against
-    the workspace. A value that is not one line, starts with `-` or names no directory is refused."""
+    the workspace. A value that is not one line, starts with `-` or names no directory is refused,
+    and, with `repository` (a write of git or specs), one that is in no repository."""
     value = args.get("root")
     if value is None:
         return root
@@ -60,6 +75,8 @@ def call_root(args: dict, root: str) -> str:
     path = os.path.realpath(os.path.join(root, os.path.expanduser(value.strip())))
     if not os.path.isdir(path):
         raise ToolArgs(f"`root` is not a directory: {value.strip()}")
+    if repository and not _in_repository(path):
+        raise ToolArgs(f"`root` is not in a git repository: {value.strip()}")
     return path
 
 

@@ -97,6 +97,23 @@ class Checkouts(unittest.TestCase):
         self.assertEqual(git(self.main, "log", "-1", "--format=%s"), "here")
         self.assertEqual(git(path, "log", "-1", "--format=%s"), "seed")
 
+    def test_a_root_that_is_missing_or_no_repository_refuses_every_write(self):
+        self.stage(self.main, "staged.txt")
+        plain = os.path.join(self.base, "plain")
+        os.mkdir(plain)
+        head = git(self.main, "rev-parse", "HEAD")
+        calls = [("git_write", {"verb": "commit", "subject": "s"}),
+                 ("git_external", {"verb": "push", "branch": "develop"}),
+                 ("specs_write", {"verb": "discover", "spec": "1", "text": "t"}),
+                 ("specs_external", {"verb": "claim_acquire", "claim_id": "1"})]
+        for root in (plain, os.path.join(self.base, "missing")):
+            for tool, arguments in calls:
+                with self.subTest(tool=tool, root=os.path.basename(root)):
+                    payload = call(self.main, {}, tool, {**arguments, "root": root})
+                    self.assertEqual(payload.get("code"), "mcp-bad-arguments", payload)
+                    self.assertIn("`root`", payload["message"])
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), head)
+
 
 class Dispatch(unittest.TestCase):
     def test_the_variables_are_gone_during_the_verb_and_back_after_it(self):
