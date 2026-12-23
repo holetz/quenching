@@ -125,6 +125,17 @@ class Screen(MarcosCase):
         self.assertEqual(marcos.situation({}, {**totals, "remaining": 0}, None), "delivered")
 
 
+class Effort(MarcosCase):
+    def test_the_totals_of_a_milestone_are_the_ones_the_verb_answers_and_are_read_apart(self):
+        got = self.panel.reads()["effort-milestone"](self.ctx, {"id": "primeiro"})
+        self.assertEqual(got["effort"], self.cli("milestones", "primeiro")["effort"])
+        self.assertIsNone(got["effort"]["agent"]["minutes"])
+        self.assertNotIn("effort", self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"])
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.reads()["effort-milestone"](self.ctx, {"id": "nenhum"})
+        self.assertEqual(caught.exception.status, 404)
+
+
 class Seals(MarcosCase):
     def test_the_portfolio_shows_the_next_milestone_and_the_level_of_what_is_outside_epics(self):
         data = self.panel.portfolio(self.ctx, {})

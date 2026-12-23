@@ -20,6 +20,7 @@ from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, redact_email,
                                           scalar_break, set_frontmatter_record)
 from quenching.specs.parse.records import unreadable_reason
+from quenching.specs.schema import is_done
 
 FIELDS = {"agent": effort.AGENT_RECORD, "human": effort.HUMAN_RECORD}
 
@@ -112,8 +113,18 @@ def scope_effort(backend, infos: dict, stories: list[str]) -> tuple[dict, dict]:
     return effort.totals(list(held.items())), held
 
 
-def _with_history(backend, info: dict) -> dict:
-    return effort.effort_of(info, {"agent": effort.estimate(_history(backend), info)})
+def _read(backend, info: dict) -> tuple[dict, dict | None]:
+    """`(effort, concluded)` of one spec, over one reading of the history."""
+    rows = _history(backend)
+    held = effort.effort_of(info, {"agent": effort.estimate(rows, info)})
+    if info.get("phase") != "archive" or not is_done(info.get("frontmatter") or {}):
+        return held, None
+    try:
+        events, _ = backend.list_events(None, None)
+    except BackendRefusal:
+        events = []
+    mine = forecast.events_by_spec(events).get(str(info["id"]), [])
+    return held, effort.concluded(rows, info, mine)
 
 
 def _basis(args, out: Emitter, backend, info: dict, why: str) -> tuple[dict, int | None]:
@@ -131,6 +142,17 @@ def _basis(args, out: Emitter, backend, info: dict, why: str) -> tuple[dict, int
                        f"an agent's minutes cite in --why, as #<id>, a spec with a measured time. "
                        f"The range here is method {got['method']}; its latest specs: {latest}",
                        id=info["id"], examples=got["examples"])
+
+
+def _concluded_line(done: dict | None) -> str:
+    if not done:
+        return ""
+    got = effort.NO_BASIS if done["measured"] is None else f"{done['measured']} min"
+    before = done["before"]
+    said = effort.NO_BASIS if not before or before["p50"] is None \
+        else f"p50 {before['p50']} · p85 {before['p85']} min as of {before['asOf']}"
+    times = "" if done["times"] is None else f" ({done['times']}x)"
+    return f"\n  measured {got}{times}; before it was written: {said}"
 
 
 def cmd_effort(args, root: str, out: Emitter) -> int:
@@ -162,9 +184,10 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     writes = args.agent is not None or bool(parts)
     if not writes and not args.clear:
-        held = _with_history(backend, info)
-        out.emit(args.json, {"ok": True, "id": info["id"], "effort": held},
-                 f"{info['id']} — {effort.effort_line(held)}")
+        held, done = _read(backend, info)
+        out.emit(args.json, {"ok": True, "id": info["id"], "effort": held, "concluded": done,
+                             "bands": list(effort.BANDS)},
+                 f"{info['id']} — {effort.effort_line(held)}{_concluded_line(done)}")
         return 0
 
     if args.clear:

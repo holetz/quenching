@@ -76,6 +76,16 @@ class Screen(ProjectCase):
         self.assertLess(time.monotonic() - started, 10.0)
 
 
+class Effort(ProjectCase):
+    def test_the_totals_of_a_project_are_the_ones_the_verb_answers_and_are_read_apart(self):
+        got = self.panel.reads()["effort-project"](self.ctx, {"id": "programa"})
+        self.assertEqual(got["effort"], self.cli("projects", "programa")["effort"])
+        self.assertNotIn("effort", self.read())
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.reads()["effort-project"](self.ctx, {"id": "nenhum"})
+        self.assertEqual(caught.exception.status, 404)
+
+
 class Abandoned(ProjectCase):
     def test_a_project_keeps_the_stories_of_an_abandoned_feature_in_their_epic(self):
         store_loan.verb(self.root, ["section", self.feature, "Outcome", "--write"], "x\n")
