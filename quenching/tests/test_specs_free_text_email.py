@@ -1,0 +1,155 @@
+"""Free text the store keeps refuses an e-mail through one check, and a git remote is none
+(spec 2845)."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.mcp import cli as mcp_cli
+from quenching.specs import okrs, roles
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import task as task_mod
+from quenching.specs.parse.fields import has_email, redact_email
+
+ADDRESS = "ana.souza@example.test"
+REMOTE = "git@github.com:acme/site.git"
+SPEC = ("---\ntitle: One\ndate: 2026-12-01\n---\n\n## Problem\n\nx\n\n## Tasks\n\n### 1. A\n\n"
+        "- [ ] 1.1 Do it\n      files: a.py\n- [x] 1.2 Done\n      files: b.py\n")
+
+
+class TheSharedCheck(unittest.TestCase):
+    def test_a_git_remote_is_no_e_mail(self):
+        for text in (REMOTE, f"cloned from {REMOTE}", f"({REMOTE})", f"`{REMOTE}`",
+                     "git@ssh.dev.azure.com:v3/org/project/repo"):
+            with self.subTest(text=text):
+                self.assertFalse(okrs.has_email(text))
+                self.assertIsNone(roles.check_override(
+                    "po", text, "plan", {"actions": {"plan": ["po"]}}))
+
+    def test_an_address_is_still_one(self):
+        for text in (ADDRESS, f"ask {ADDRESS}: today", f"{ADDRESS}:x", "git@example.test",
+                     "git@example.test: hello", f"{REMOTE} by {ADDRESS}", f"{REMOTE}/{ADDRESS}",
+                     "x.git@example.test:path"):
+            with self.subTest(text=text):
+                self.assertTrue(okrs.has_email(text))
+
+
+class TheExemption(unittest.TestCase):
+    def test_only_the_user_git_at_the_start_of_a_term_is_set_aside(self):
+        for text in ("ana%git@example.com:x", "ana=git@example.com:x", "ana!git@example.com:x",
+                     "ana'git@example.com:x", "ana/git@example.com:x", "ana@git@example.com:x",
+                     'ana"git@example.com:x', "ssh://git@example.com:22/x",
+                     "url=git@example.com:x"):
+            with self.subTest(text=text):
+                self.assertTrue(has_email(text))
+
+    def test_a_remote_needs_a_path_after_the_colon(self):
+        for tail in (",", ".", ")", '"', "`", "..", "/", ",x"):
+            with self.subTest(tail=tail):
+                self.assertTrue(has_email(f"git@example.com:{tail}"))
+
+    def test_the_forms_a_remote_is_written_in_pass(self):
+        for text in (REMOTE, f"'{REMOTE}'", f'"{REMOTE}"', f"[{REMOTE}]", f"<{REMOTE}>",
+                     f"(`{REMOTE}`)", f'url="{REMOTE}"', f"de\n{REMOTE}",
+                     "git@example.com:/srv/repo", "git@example.com:~ana/repo",
+                     "git@example.com:./repo"):
+            with self.subTest(text=text):
+                self.assertFalse(has_email(text))
+
+
+class TheLinearTime(unittest.TestCase):
+    SIZE = 1_000_000
+
+    def test_a_megabyte_is_checked_at_once(self):
+        half = self.SIZE // 2
+        for name, text in (("no-at", "a" * self.SIZE), ("domain", "a@" + "a" * self.SIZE),
+                           ("local", "a" * self.SIZE + "@a"), ("labels", "a@" + "a." * half),
+                           ("ats", "a@" * half), ("remotes", " git@a:" * (self.SIZE // 8)),
+                           ("dots", "git@a:" + "." * self.SIZE)):
+            with self.subTest(name=name):
+                started = time.monotonic()
+                has_email(text)
+                redact_email(text)
+                self.assertLess(time.monotonic() - started, 10)
+
+
+class TheDomain(unittest.TestCase):
+    def test_a_version_or_a_number_is_no_address(self):
+        for text in ("react@18.2.0", "@types/node@18.0.1", "actions/checkout@v4.1.1",
+                     "deploy@10.0.0.1", "pkg@1.0.0-beta", "bump react@18.2.0."):
+            with self.subTest(text=text):
+                self.assertFalse(has_email(text))
+                self.assertEqual(text, redact_email(text))
+                self.assertIsNone(roles.check_override(
+                    "po", text, "plan", {"actions": {"plan": ["po"]}}))
+
+    def test_a_domain_ending_in_letters_is_one(self):
+        for text in ("ssh ana@example.com", "u:p@db.example.com", "_ana@example.com_",
+                     "\u201cana@example.com\u201d", "ana@example.com\u2014hoje",
+                     "ana@b_c.example.com", "ana@exemplo.com.br.", "ana@example.xn--p1ai",
+                     "react@18.2.0 ana@example.com"):
+            with self.subTest(text=text):
+                self.assertTrue(has_email(text))
+
+
+class TheVerbs(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        os.makedirs(os.path.join(self.root, ".agents"))
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"specs": {}}, fh)
+        self.backend = MemoryBackend()
+        self.backend.create_spec("plans", SPEC)
+        patcher = mock.patch.object(task_mod, "open_backend", return_value=(self.backend, None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def call(self, verb: str, **args):
+        return mcp_cli.surface().call_tool(
+            "specs_write", {"verb": verb, "spec": "1", **args}, self.root, None)
+
+    def text(self) -> str:
+        return self.backend.read_specs(["1"])["1"]["text"]
+
+    def assert_refused(self, payload, failed):
+        self.assertEqual((True, "sp-email-in-text"), (failed, payload["code"]))
+        self.assertNotIn("ana", json.dumps(payload))
+        self.assertEqual(SPEC, self.text())
+
+    def test_task_reason_with_an_e_mail_writes_nothing_and_is_not_repeated(self):
+        for action, task in (("block", "1.1"), ("descope", "1.1"), ("uncheck", "1.2"),
+                             ("check", "1.1")):
+            with self.subTest(action=action):
+                self.assert_refused(*self.call("task", action=action, task=task,
+                                               reason=f"ask {ADDRESS}"))
+
+    def test_discover_with_an_e_mail_writes_nothing_and_is_not_repeated(self):
+        for text in (f"ask {ADDRESS}", f"## owner {ADDRESS}"):
+            with self.subTest(text=text):
+                self.assert_refused(*self.call("discover", text=text))
+
+    def test_a_git_remote_goes_through_both(self):
+        payload, failed = self.call("discover", text=f"mirror at {REMOTE}")
+        self.assertFalse(failed, payload)
+        payload, failed = self.call("task", action="block", task="1.1",
+                                    reason=f"no access to {REMOTE}")
+        self.assertFalse(failed, payload)
+        self.assertEqual(2, self.text().count(REMOTE))
+
+
+if __name__ == "__main__":
+    unittest.main()

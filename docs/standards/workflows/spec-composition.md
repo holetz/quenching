@@ -87,7 +87,7 @@ decides; cards, `list`, `status`, the contract and the portal read it.
   time and may have members in other repositories. It has no tasks of its own (`sp-epic-has-tasks`,
   warn), no design approval (`sp-epic-level-no-approval`, exit 2) and no ready gate
   (`ready.applies: false`). `next` never hands over its work and `next --front` does not offer it.
-  A person closes it; `--outcome done` stays refused while a member is open.
+  The autopilot closes it once all members are terminal; `done` is refused with a member open or none.
 - **A story in two features** is `sp-feature-shared` (warn) in `validate`, counted over the open
   composites it reads. It blocks nothing, and an epic is never a second feature.
 

@@ -150,14 +150,13 @@ it is still relevant against the current code and the `shared.guidance.autopilot
 `specs_read(verb="next", epic=<id>|milestone=<id>, autonomous=true)`, in that order; its `leftOut`
 rows go to the final report with their reason, and the map of step 3 is skipped.
 
-**Open epics.** A declared epic (`level: epic`) is never closed by this flow: it stays open for new
-items. For each open epic, `specs_read(verb="epic_progress", epic=<id>)` decides:
+**Open epics.** For each open epic, declared (`level: epic`) or not, `specs_read(verb="epic_progress", epic=<id>)` decides:
 
-- every member terminal (`done` or `dropped`) → close an epic that declares no level: `## Outcome` with the progress read, then `specs_write(verb="promote", spec=<epic>, outcome="done")` when any member is `done`, `outcome="abandoned"` when all are `dropped`;
+- every member terminal (`done` or `dropped`) → close it: `## Outcome` listing the members, then `specs_write(verb="promote", spec=<epic>, outcome="done")` when any member is `done`, `outcome="abandoned"` when all are `dropped`; a declared epic with no member is never closed;
 - a "decide with the human" epic with an open member → stays open, its members are not queued;
 - otherwise its open members join the queue **through the epic**: the epic keeps its waves and steps 4–5 reuse it as is.
 
-**Done when:** every loose spec and every open member of an open epic (a scoped run: every `order` and `leftOut` row) is queued, abandoned with evidence, reported or in the human epic, and every undeclared epic with only terminal members is closed.
+**Done when:** every loose spec and every open member of an open epic (a scoped run: every `order` and `leftOut` row) is queued, abandoned with evidence, reported or in the human epic, and every epic with members, all terminal, is closed.
 
 ### 3. Map
 When the queue is short (fewer than three specs): run the mapping of
