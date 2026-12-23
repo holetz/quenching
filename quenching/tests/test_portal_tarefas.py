@@ -521,8 +521,9 @@ class Effort(StoreCase):
 
     def test_a_spec_with_nothing_recorded_has_no_basis_never_zero(self):
         got = self.read(self.alfa)
-        for side, key in (("agent", "minutes"), ("human", "total")):
-            self.assertEqual((None, None), (got["effort"][side][key], got["effort"][side]["origin"]))
+        agent, human = got["effort"]["agent"], got["effort"]["human"]
+        self.assertEqual((None, None), (agent["minutes"], agent["origin"]))
+        self.assertEqual("default", human["origin"])      # an automatic ceiling, nobody's value
         self.assertIsNone(got["concluded"])
         self.assertEqual(got["bands"], [0, 5, 15, 30, 60, 120])
         self.assertNotIn("backtest", got["effort"]["agent"])

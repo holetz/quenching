@@ -20,7 +20,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.mcp import server
-from quenching.specs import effort, iterations, roles
+from quenching.specs import effort, iterations, roles, service, waiting
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
 from quenching.specs.commands import effort as effort_mod
@@ -51,7 +51,7 @@ class TheViews(unittest.TestCase):
         self.assertEqual("history", effort.agent_view(None, {"minutes": 90})["origin"])
         self.assertEqual("no basis", effort.agent_text(effort.agent_view(None)))
         self.assertEqual("no basis", effort.human_text(effort.human_view(None)))
-        self.assertEqual("history",
+        self.assertEqual("default",
                          effort.human_view(None, {"decide": 5, "review": 5, "act": 0})["origin"])
 
     def test_the_attention_total_is_the_sum_of_the_ceilings(self):
@@ -552,10 +552,49 @@ class TheVerb(unittest.TestCase):
         text = SPEC.replace("title: One\n", "title: One\nagentTime: {total: 90, elapsed: 60, "
                             "sessions: 2, runtime: opencode, scope: build, date: 2026-12-22}\n")
         self.backend.write_spec(self.backend.read_specs(["1"])["1"], text)
-        self.assertEqual((None, None), (self.effort()[1]["effort"]["agent"]["minutes"],
-                                        self.effort()[1]["effort"]["human"]["total"]))
+        read = self.effort()[1]["effort"]
+        self.assertEqual((None, "default"), (read["agent"]["minutes"], read["human"]["origin"]))
         code, obj = self.effort(agent=40, why="w")
         self.assertEqual((0, 40), (code, obj["effort"]["agent"]["minutes"]))
+
+    def tasks(self, count: int):
+        tail = "".join(f"- [ ] 1.{n} t\n" for n in range(1, count + 1))
+        self.backend.write_spec(self.backend.read_specs(["1"])["1"],
+                                SPEC + (f"\n## Tasks\n\n{tail}" if count else ""))
+
+    def attention(self):
+        view = self.effort()[1]["effort"]["human"]
+        return view["decide"], view["review"], view["act"], view["total"], view["origin"]
+
+    def test_the_attention_with_no_record_is_a_default_by_the_task_count(self):
+        for count, part in ((1, 15), (3, 15), (4, 30), (0, 30)):
+            with self.subTest(tasks=count):
+                self.tasks(count)
+                before = self.backend.read_specs(["1"])["1"]["text"]
+                self.assertEqual((part, part, 0, 2 * part, "default"), self.attention())
+                self.assertEqual(before, self.backend.read_specs(["1"])["1"]["text"])
+
+    def test_a_fixed_attention_hides_the_default_until_it_is_withdrawn(self):
+        self.tasks(2)
+        self.person_fixes()
+        self.assertEqual((15, 30, 0, 45, "human"), self.attention())
+        self.effort(clear=True, why="redo")
+        self.assertEqual("default", self.attention()[-1])
+        with self.as_agent():
+            self.effort(decide="5", review="5", act="5", why="a credential")
+        self.assertEqual((5, 5, 5, 15, "agent"), self.attention())
+
+    def test_the_default_attention_is_never_counted_outside_the_read(self):
+        self.tasks(2)
+        self.assertEqual("default", self.attention()[-1])
+        info = self.backend.read_specs(["1"])["1"]
+        row = effort.spec_minutes(info)
+        self.assertEqual((None, 1), (row["human"],
+                                     effort.totals([("1", row)])["human"]["noBasis"]))
+        self.assertIsNone(effort.totals([("1", row)])["human"]["minutes"])
+        self.assertIsNone(service.attention_of(info["frontmatter"]))
+        self.assertNotEqual("attention", service.job_size(info["frontmatter"])["jobSizeVia"])
+        self.assertIsNone(waiting._minutes(info))
 
     def test_the_date_forecast_does_not_read_the_minutes(self):
         def forecast():
