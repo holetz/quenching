@@ -12,7 +12,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
 from quenching.specs.parse.edit import upsert_section
-from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
+from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, scalar_break,
                                           set_frontmatter_record)
 from quenching.specs.parse.records import unreadable_reason
 
@@ -81,8 +81,8 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
                        "--why and --by go with a value or with --clear")
     if why and scalar_break(why):
         return _refuse(args, out, "sp-bad-scalar", "`--why` is one line")
-    # The check of the role override's `--reason`; the address is never repeated back.
-    if roles._EMAIL.search(why):
+    # The address is never repeated back.
+    if has_email(why):
         return _refuse(args, out, "sp-effort-bad-why",
                        "`--why` carries no e-mail: it is stored in the spec and is public where "
                        "the store is")

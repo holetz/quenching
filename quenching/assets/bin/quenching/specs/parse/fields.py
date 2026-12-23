@@ -31,6 +31,23 @@ def scalar_break(value: str) -> str | None:
     return None
 
 
+# The one e-mail check of every free text the store keeps. A git remote written `git@host:path`
+# has the shape and is none: it is set aside before the address is looked for.
+_GIT_REMOTE = re.compile(r"((?<![\w.+-])git@[A-Za-z0-9.-]+:(?=[^\s:]))")
+_EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]*")
+
+
+def redact_email(value: str) -> str:
+    """`value` with `<e-mail>` where an address stands."""
+    parts = _GIT_REMOTE.split(value)
+    return "".join(part if i % 2 else _EMAIL.sub("<e-mail>", part)
+                   for i, part in enumerate(parts))
+
+
+def has_email(value) -> bool:
+    return isinstance(value, str) and redact_email(value) != value
+
+
 class UnclosedFence(ValueError):
     """The document opens a `---` frontmatter fence that never closes: a writer cannot land a
     key in it, and returning the text unchanged would let the caller report a write that did

@@ -14,9 +14,9 @@ from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
-from quenching.specs.okrs import has_email, printable, writable
+from quenching.specs.okrs import printable, writable
 from quenching.specs.parse.epics import presentation_level
-from quenching.specs.parse.fields import scalar_break
+from quenching.specs.parse.fields import has_email, scalar_break
 from quenching.specs.projects import LINKS, STATES, links, problems, with_elements
 from quenching.specs.roles import is_agent_run
 
