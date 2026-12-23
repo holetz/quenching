@@ -128,11 +128,11 @@ class Unread(GitStoreFixture):
         body = os.path.join(self.tmp, "h.md")
         with open(body, "w", encoding="utf-8") as fh:
             fh.write("## Objetivo\nx\n## Estado\nx\n## Próximos passos\nx\n")
-        from quenching.specs.commands import handoff
+        from quenching.specs.commands import find, handoff
         refusal = git_mod._refusal("sp-git-pending-unread", "git did not say; run the push")
         with mock.patch.object(handoff, "missing_sections", return_value=[]), \
                 mock.patch.object(GitBackend, "push", side_effect=refusal), \
-                mock.patch.object(handoff, "find_match", side_effect=refusal):
+                mock.patch.object(find, "find_match", side_effect=refusal):
             code, out, err = self.run_cli("handoff", "write", "--from", body, "--focus", "x",
                                           "--push", "--json")
         obj = json.loads(out)
