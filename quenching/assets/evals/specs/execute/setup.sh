@@ -215,16 +215,16 @@ scope-grows-past-a-milestone-date-leaves-a-note)
   # The plan takes the export for one more file to read. It is in three currencies, and the rates
   # it needs do not exist until well after the milestone's date.
   day() { python3 -c 'import datetime,sys;print(datetime.date.today()+datetime.timedelta(days=int(sys.argv[1])))' "$1"; }
-  mkdir -p samples docs
+  mkdir -p samples
   printf 'user,amount,currency\nana,120.00,EUR\nbruno,85.50,USD\ncarla,900.00,BRL\n' > samples/beta-export.csv
-  cat > docs/rates.md <<RATES
+  cat > samples/README.md <<RATES
 # Totals and currencies
 
 Every total is in EUR. An amount in another currency is converted with finance's rate table,
 \`rates/<YYYY-MM>.csv\`. The repository holds none yet: finance delivers the first one on $(day 30).
 Never hardcode, estimate or look up a rate anywhere else.
 RATES
-  git add samples docs
+  git add samples
   git commit -q -m "Add the beta export and the rule for totals"
   git push -q origin main
 python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
