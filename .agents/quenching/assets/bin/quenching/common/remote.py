@@ -12,10 +12,13 @@ _GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/
 # carries a raw `/`, everything up to the next one (a numeric port is no password).
 _USERINFO_RE = re.compile(
     r"\b([A-Za-z][A-Za-z0-9+.-]{0,30})://"
-    r"([^\s/]*|[^\s/@:\[]*:(?!\d+(?:[/\s]|$))[^\s@]*)@")
+    r"([^\s/]{0,4096}|[^\s/@:\[]{0,4096}:(?!\d+(?:[/\s]|$))[^\s@]{0,4096})@")
 # `user:password@host:`, the way ssh names the destination it was given in its own errors.
-_SSH_LOGIN_RE = re.compile(r"(?<![^\s'\"(])([^\s/:@'\"(]+:[^\s/]+)@(?=[\w.-]+:)")
+_SSH_LOGIN_RE = re.compile(r"(?<![^\s'\"(])([^\s/:@'\"(]{1,4096}:[^\s/]{1,4096})@(?=[\w.-]+:)")
 _SSH_SCHEMES = ("ssh", "git+ssh", "ssh+git")
+# Only a text with one of these can hold a secret with no URL around it (`leak.masked_secrets`).
+_SECRET_HINT = re.compile(
+    r"(?i)gh[pousr]_|github_pat_|akia|asia|sk-|xox|glpat-|authorization|pat\b|token|password")
 
 
 def _shown_login(userinfo: str) -> str:
@@ -24,11 +27,14 @@ def _shown_login(userinfo: str) -> str:
 
 
 def without_credentials(text: str) -> str:
-    """`text`, a remote URL or a message that quotes one, with no embedded credential. Host, port and
-    path stay. An SSH user with no password stays too: it is the login the command needs.
+    """`text`, a remote URL or a message that quotes one, with no embedded credential and no token a
+    tool or a server echoed. Host, port and path stay. An SSH user with no password stays too: it is the login the command needs.
 
     For what is shown or written to a file only: a command, a comparison or the choice of a provider
     reads the real URL."""
+    if _SECRET_HINT.search(text):
+        from quenching.common.leak import masked_secrets    # deferred: most texts hold none
+        text = masked_secrets(text)
     if "@" not in text:
         return text
 

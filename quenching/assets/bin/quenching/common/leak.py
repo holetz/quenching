@@ -74,11 +74,16 @@ _BARE_TOKENS = {
         "aws-access-key-id", "anthropic-api-key", "openai-project-key", "slack-token",
         "gitlab-token")},
 }
+# No two neighbours of a pattern below may take the same blanks: that is quadratic on a run of them.
 _NAMED_SECRETS = (
     # `Authorization: <scheme> <value>`: the scheme stays.
     re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?[a-z][\w-]*[ \t]+)[A-Za-z0-9+/_=.~-]{16,}"),
+    # With no scheme the value needs a digit, so a long error name after the colon stays.
+    re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?)(?=[a-z+/_=.~-]*[0-9])[a-z0-9+/_=.~-]{16,}"),
+    # `password=<value>`; a placeholder (`<...>`, `$VAR`, `{...}`, `***`) stays.
+    re.compile(r"(?i)(password=[\"']?)(?![<$*{\"'])[^\s\"'&;]+"),
     # An Azure DevOps PAT (52 or 84 letters and digits) after `PAT` or `token`.
-    re.compile(r"(?i)(\b(?:[a-z_]*_)?(?:pat|token)\b[\"']?(?:[ \t]+is\b)?[ \t]*[:=]?[ \t]*[\"']?)"
+    re.compile(r"(?i)(\b(?:[a-z_]*_)?(?:pat|token)\b[\"']?(?:[ \t]+is\b)?(?:[ \t]*[:=])?[ \t]*[\"']?)"
                r"(?:[a-z0-9]{84}|[a-z0-9]{52})\b"),
 )
 
@@ -219,12 +224,17 @@ def normalize_paths(text: str, root: str | None = None) -> str:
     return text
 
 
-def shown_error(text: str) -> str:
-    """A tool's own words as a message may carry them: no credential and no whole home path."""
-    text = _masked(without_credentials(text), _BARE_TOKENS)
+def masked_secrets(text: str) -> str:
+    """`text` with every secret that stands outside a URL replaced by `***`."""
+    text = _masked(text, _BARE_TOKENS)
     for pattern in _NAMED_SECRETS:
         text = pattern.sub(r"\1***", text)
-    return normalize_paths(text)
+    return text
+
+
+def shown_error(text: str) -> str:
+    """A tool's own words as a message may carry them: no credential and no whole home path."""
+    return normalize_paths(without_credentials(text))
 
 
 def guard_text(text: str, root: str | None = None,

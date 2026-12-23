@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -100,6 +101,35 @@ class BareTokens(unittest.TestCase):
                      "cannot read cXVlbmNoaW5nLWEtbG9uZy1maWxlLW5hbWUtaW4tYmFzZTY0.json",
                      "Authorization: token expired", "set GH_TOKEN or run `gh auth login`"):
             self.assertEqual(text, shown_error(text))
+
+    def test_a_password_and_an_authorization_with_no_scheme(self):
+        value = "a1B2" * 6
+        self.assertEqual("password=*** rest", shown_error(f"password={value} rest"))
+        self.assertEqual("https://h/?PGPASSWORD='***'", shown_error("https://h/?PGPASSWORD='hunter2'"))
+        self.assertEqual("Authorization: ***", shown_error(f"Authorization: {value}"))
+
+    def test_ordinary_words_about_passwords_and_authorization_stay(self):
+        for text in ("set password=<value> and retry", "password=$DB_PASSWORD", "the password = prompt",
+                     "Authorization: AuthorizationFailedForThisUser", "Authorization: required"):
+            self.assertEqual(text, shown_error(text))
+
+    def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
+        def took(text):
+            best = float("inf")
+            for _ in range(3):
+                start = time.perf_counter()
+                shown_error(text)
+                best = min(best, time.perf_counter() - start)
+            return best
+
+        for head, unit in (("the pat", " "), ("token", " "), ("token", "\t"), ("authorization", " "),
+                           ("authorization:", " "), ("password=", " "), ("", "a"), ("", "1"), ("", ":"),
+                           ("", "a_"), ("", "ghp_-"), ("", "password="), ("", "authorization:"),
+                           ("@ ", "'a:"), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
+            with self.subTest(head=head, unit=unit):
+                short, long = (took(head + unit * (size // len(unit))) for size in (4000, 32000))
+                # 8 times the text: a linear pass takes about 8 times as long, a quadratic one 64.
+                self.assertLess(long, max(24 * short, 0.05))
 
     def test_the_local_origin_of_a_failed_repo_view_is_shortened(self):
         home = "/home/quenching-fixture"
