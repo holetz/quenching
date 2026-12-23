@@ -1,7 +1,8 @@
 """`effort` — read, fix or withdraw a spec's agent time and human attention.
 
 A read carries the history's range (spec 2801) beside what stands. A value is fixed with a
-reason; an agent's minutes also cite, as `#<id>`, comparable specs that have a measured time.
+reason; where the history has a base, an agent's minutes also cite, as `#<id>`, a spec with a
+measured time, and where it has none they are recorded with `basis: none`.
 One a person fixed is not replaced by an agent run, unless the
 person said it in the conversation (`--by human-in-context`), and it is withdrawn only with a
 reason, leaving in `## Discoveries` who, when, why and the value removed."""
@@ -13,6 +14,7 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.mcp import server
 from quenching.specs import effort, forecast, iterations, roles
 from quenching.specs.backends import open_backend
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
 from quenching.specs.parse.edit import upsert_section
@@ -75,27 +77,34 @@ def _with_discoveries(info: dict, lines: list[str]) -> str:
 
 
 def _history(backend) -> list[dict]:
-    store = forecast.read_store(backend)
-    return effort.measured(store["archived"], store["events"])
+    """The measured specs, parsing only the archived documents that carry a measure."""
+    try:
+        events, _ = backend.list_events(None, None)
+    except BackendRefusal:
+        events = []
+    return effort.measured(backend.read_archived_marked("agentTime"),
+                           forecast.events_by_spec(events))
 
 
 def _with_history(backend, info: dict) -> dict:
     return effort.effort_of(info, {"agent": effort.estimate(_history(backend), info)})
 
 
-def _uncited_refusal(args, out: Emitter, backend, info: dict, why: str) -> int | None:
-    """An agent that fixes the minutes names measured specs it compared with."""
+def _basis(args, out: Emitter, backend, info: dict, why: str) -> tuple[dict, int | None]:
+    """`(fields, refusal)` of an agent's minutes: a measured spec cited passes; with none, a
+    history with a base refuses, and one without records that there was none."""
     rows = _history(backend)
     known = {str(r["spec"]) for r in rows} - {str(info["id"])}
-    cited = re.findall(r"#(\d+)", why)
-    if cited and all(ident in known for ident in cited):
-        return None
-    examples = effort.estimate(rows, info)["examples"]
-    like = ", ".join(f"#{e['id']} ({e['minutes']} min)" for e in examples) or effort.NO_BASIS
-    return _refuse(args, out, "sp-effort-no-comparables",
-                   f"an agent's minutes cite in --why, as #<id>, comparable specs with a measured "
-                   f"time, and nothing else as #<id>. Similar here: {like}", id=info["id"],
-                   examples=examples)
+    if known.intersection(re.findall(r"#(\d+)", why)):
+        return {}, None
+    if not effort.has_base(rows, info):
+        return {"basis": "none"}, None
+    got = effort.estimate(rows, info)
+    latest = ", ".join(f"#{e['id']} ({e['minutes']} min)" for e in got["examples"])
+    return {}, _refuse(args, out, "sp-effort-no-comparables",
+                       f"an agent's minutes cite in --why, as #<id>, a spec with a measured time. "
+                       f"The range here is method {got['method']}; its latest specs: {latest}",
+                       id=info["id"], examples=got["examples"])
 
 
 def cmd_effort(args, root: str, out: Emitter) -> int:
@@ -177,12 +186,13 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
                 return _refuse(args, out, "sp-effort-bad-value",
                                f"`--agent` takes at most {effort.AGENT_MAX} minutes, a week of "
                                "work without a pause: past it this is not one spec, split it")
+            basis = {}
             if stamp["via"] == "agent":
-                refused = _uncited_refusal(args, out, backend, info, why)
+                basis, refused = _basis(args, out, backend, info, why)
                 if refused is not None:
                     return refused
             text = set_frontmatter_record(text, effort.AGENT_RECORD,
-                                          {"minutes": minutes, **stamp})
+                                          {"minutes": minutes, **stamp, **basis})
         if parts:
             held = effort.fixed(info["frontmatter"].get(effort.HUMAN_RECORD))
             # A part is kept only from the same hand: a person's stamp never adopts an agent's.

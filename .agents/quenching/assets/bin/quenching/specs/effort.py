@@ -7,15 +7,16 @@ fixed one (a person's, which no agent replaces, else an agent's), else the histo
 else none ("no basis").
 
 The history's estimate (spec 2801) is the agent's time only: a p50/p85 range from the latest
-measured specs of the same complexity and task count, each end scaled by the error its own
-backtest observed. Human attention has no measure and no history. Pure and stdlib only; nothing
-here reads the store."""
+measured specs, by a method a replay of the history picks (`METHODS`), each end scaled by the error
+that replay observed on specs that had already finished. Human attention has no measure and no
+history. Pure and stdlib only; nothing here reads the store."""
 from __future__ import annotations
 
 import bisect
 import math
 
 from quenching.specs.forecast import departure_of, percentile
+from quenching.specs.iterations import _day
 from quenching.specs.schema import is_done
 
 AGENT_RECORD, HUMAN_RECORD = "agentEffort", "humanEffort"
@@ -27,17 +28,25 @@ AGENT_MAX = 7 * 24 * 60
 # The one authority an agent may claim: a person said the value in the conversation.
 SPOKEN_BY = "human-in-context"
 NO_BASIS = "no basis"
-# The history: the latest measured specs, and the fewest of them that make a group.
+# The history: the latest measured specs, and the fewest of them that give a number.
 RECENT, MIN_GROUP = 200, 10
 BUCKETS = ((1, 3, "1-3"), (4, 7, "4-7"), (8, None, "8+"))
+# A build under six seconds or over a week is a broken record, not a measure.
+MEASURED_MIN = 0.1
+# Where the range comes from: all specs, those of the same task band, or of the same complexity
+# and band; `-scaled` calibrates each task band by its own error. Simplest first, for ties.
+METHODS = ("median", "median-scaled", "tasks", "tasks-scaled", "similar", "similar-scaled")
+# The share of a band's specs its p85 should cover, and the middle of it.
+COVERED, TARGET = (0.75, 0.92), 0.85
 # What an estimate adds to the agent's view, beside `minutes`.
-RANGE = ("p50", "p85", "method", "group", "samples", "examples", "backtest")
+RANGE = ("p50", "p85", "method", "group", "scaledFor", "samples", "examples", "warnings",
+         "backtest")
 
 
 def minutes_of(value) -> int | None:
     """A whole number of minutes, or None."""
     text = str(value).strip() if value is not None else ""
-    return int(text) if text.isascii() and text.isdigit() else None
+    return int(text) if len(text) <= 9 and text.isascii() and text.isdigit() else None
 
 
 def band_of(value) -> int | None:
@@ -78,16 +87,17 @@ def bucket_of(info: dict) -> str | None:
 
 def measured(archived: list[dict], events: dict) -> list[dict]:
     """The history: one row per `done` spec with a measured agent time and a departure, oldest
-    first. `start`/`end` bound the instant it left, a bare day covering the whole day."""
+    first. `start`/`end` bound the instant it left, a bare day covering the whole day, and
+    `captured` is the day the spec was written. A time off the scale is left out."""
     rows = []
     for info in archived:
         fm = info.get("frontmatter") or {}
         rec = fm.get("agentTime")
         try:
             minutes = float(rec.get("total")) if isinstance(rec, dict) else 0.0
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             continue
-        if not (is_done(fm) and 0 < minutes < math.inf):
+        if not (is_done(fm) and MEASURED_MIN <= minutes <= AGENT_MAX):
             continue
         mine = events.get(str(info["id"]), [])
         day, via = departure_of(info, mine)
@@ -96,7 +106,8 @@ def measured(archived: list[dict], events: dict) -> list[dict]:
         at = [e["at"] for e in mine if e["kind"] == "archive"]
         rows.append({"spec": info["id"], "minutes": minutes, "complexity": complexity_of(info),
                      "tasks": bucket_of(info), "start": at[-1] if via == "event" else day,
-                     "end": at[-1] if via == "event" else f"{day}T~"})
+                     "end": at[-1] if via == "event" else f"{day}T~",
+                     "captured": _day(info.get("date") or fm.get("date"))})
     rows.sort(key=lambda r: (r["end"], str(r["spec"])))
     return rows
 
@@ -118,79 +129,174 @@ def _quantiles(rows: list[dict]) -> tuple:
     return percentile(values, 50), percentile(values, 85)
 
 
-def _scaled(quantiles: tuple, factors: tuple = (1.0, 1.0)) -> tuple[int, int]:
+def _scaled(quantiles: tuple, factors: tuple) -> tuple[int, int]:
     """`(p50, p85)` in whole minutes, each multiplied by its factor."""
     low = max(1, round(quantiles[0] * factors[0]))
     return low, max(low, math.ceil(quantiles[1] * factors[1] - 1e-9))
 
 
-def _factors(ratios: list[tuple]) -> tuple:
-    """What the p50 and the p85 are multiplied by so that half and 85% of the recent cases fall
-    under them; 1 with fewer than `MIN_GROUP` cases."""
-    recent = ratios[-RECENT:]
+def _peers(method: str, pool: list[dict], complexity: str | None, tasks: str | None) -> tuple:
+    """`(group, rows, fell back)`: what the method reads for one spec, all of the pool where it
+    has no group of `MIN_GROUP` for it."""
+    everyone = {"complexity": None, "tasks": None}
+    kind = method.removesuffix("-scaled")
+    if kind == "tasks":
+        band = [r for r in pool if tasks and r["tasks"] == tasks]
+        if len(band) >= MIN_GROUP:
+            return {**everyone, "tasks": tasks}, band, False
+    elif kind == "similar":
+        group, rows = similar(pool, complexity, tasks)
+        if group:
+            return group, rows, False
+    return everyone, pool, kind != "median"
+
+
+def _factors(method: str, finished: list[tuple], tasks: str | None) -> tuple:
+    """What the p50 and the p85 are multiplied by so that half and 85% of the finished cases
+    fall under them: of the spec's own task band for a `-scaled` method with enough of them."""
+    if method.endswith("-scaled"):
+        band = [f for f in finished if tasks and f[0] == tasks]
+        finished = band if len(band) >= MIN_GROUP else finished
+    recent = finished[-RECENT:]
     if len(recent) < MIN_GROUP:
         return 1.0, 1.0
-    return tuple(percentile([r[n] for r in recent], p) for n, p in enumerate((50, 85)))
+    return percentile([f[1] for f in recent], 50), percentile([f[2] for f in recent], 85)
+
+
+def _cases(rows: list[dict], cut: str) -> list[tuple]:
+    """`(row, key, prior)`: each of the latest specs with what had certainly finished before
+    `key`, the instant it left (`departure`) or the day it was written (`capture`)."""
+    ends = [r["end"] for r in rows]
+    cases = []
+    for row in rows[-2 * RECENT:]:
+        key = row["start"]
+        if cut == "capture":
+            key = min(row["captured"], key) if row.get("captured") else None
+        prior = rows[:bisect.bisect_left(ends, key)][-RECENT:] if key else []
+        if len(prior) >= MIN_GROUP:
+            cases.append((row, key, prior))
+    return cases
+
+
+def _ratios(cases: list[tuple], method: str) -> list[tuple]:
+    out = []
+    for row, _, prior in cases:
+        p50, p85 = _quantiles(_peers(method, prior, row["complexity"], row["tasks"])[1])
+        out.append((row["tasks"], row["minutes"] / p50, row["minutes"] / p85, p50, p85))
+    return out
+
+
+def _replay(cases: list[tuple], method: str) -> list[tuple]:
+    """`(row, under p50, under p85, within 2x)` of each case, oldest first, calibrated only on
+    the cases that had finished before its key."""
+    ratios = _ratios(cases, method)
+    ends = [row["end"] for row, _, _ in cases]
+    out = []
+    for (row, key, _), ratio in zip(cases, ratios):
+        finished = ratios[:bisect.bisect_left(ends, key)]
+        low, high = _scaled(ratio[3:], _factors(method, finished, row["tasks"]))
+        actual = row["minutes"]
+        out.append((row, actual <= low, actual <= high, low / 2 <= actual <= low * 2))
+    return out
 
 
 def _share(hits: list[bool]) -> float | None:
     return round(sum(hits) / len(hits), 3) if hits else None
 
 
-def _replay(cases: list[tuple]) -> dict:
-    """One method over the cases `(actual, (p50, p85))`, oldest first, each scaled by the factors
-    the earlier cases gave."""
-    ratios, p50, p85, raw50, raw85, near = [], [], [], [], [], []
-    for actual, quantiles in cases:
-        low, high = _scaled(quantiles, _factors(ratios))
-        plain = _scaled(quantiles)
-        p50.append(actual <= low)
-        p85.append(actual <= high)
-        raw50.append(actual <= plain[0])
-        raw85.append(actual <= plain[1])
-        near.append(low / 2 <= actual <= low * 2)
-        ratios.append((actual / quantiles[0], actual / quantiles[1]))
-    return {"factors": _factors(ratios), "p50Coverage": _share(p50), "p85Coverage": _share(p85),
-            "p50RawCoverage": _share(raw50), "p85RawCoverage": _share(raw85),
-            "within2x": _share(near)}
+def _score(results: list[tuple]) -> dict:
+    bands = {}
+    for _, _, name in BUCKETS:
+        mine = [r for r in results if r[0]["tasks"] == name]
+        if mine:
+            bands[name] = {"samples": len(mine), "p50Coverage": _share([r[1] for r in mine]),
+                           "p85Coverage": _share([r[2] for r in mine])}
+    return {"samples": len(results), "p50Coverage": _share([r[1] for r in results]),
+            "p85Coverage": _share([r[2] for r in results]),
+            "within2x": _share([r[3] for r in results]), "bands": bands}
+
+
+def _rank(results: list[tuple]) -> tuple:
+    """Lower is better: the bands off `COVERED`, then the worst band's distance from `TARGET`,
+    then fewer specs within 2x. Only a band with `MIN_GROUP` cases is judged."""
+    score = _score(results)
+    judged = [b["p85Coverage"] for b in score["bands"].values() if b["samples"] >= MIN_GROUP]
+    if not judged:
+        return 1, 0, 0
+    return (sum(not COVERED[0] <= c <= COVERED[1] for c in judged),
+            max(abs(c - TARGET) for c in judged), -score["within2x"])
 
 
 def backtest(rows: list[dict]) -> dict:
-    """Each spec predicted from the ones that left before it. The similar group stands only if
-    more specs fall within 2x of its p50 than of the median of all; a tie keeps the median."""
-    ends = [r["end"] for r in rows]
-    similar_cases, median_cases = [], []
-    for row in rows:
-        prior = rows[:bisect.bisect_left(ends, row["start"])][-RECENT:]
-        group, peers = similar(prior, row["complexity"], row["tasks"])
-        if group:
-            similar_cases.append((row["minutes"], _quantiles(peers)))
-            median_cases.append((row["minutes"], _quantiles(prior)))
-    own, general = _replay(similar_cases), _replay(median_cases)
-    method = "similar" if (own["within2x"] or 0) > (general["within2x"] or 0) else "median"
-    chosen = own if method == "similar" else general
-    factors = chosen.pop("factors")
-    return {"method": method, "samples": len(similar_cases),
-            "calibration": {"p50": round(factors[0], 3), "p85": round(factors[1], 3)},
-            **chosen, "similarWithin2x": own["within2x"], "medianWithin2x": general["within2x"]}
+    """Each spec predicted from the ones that had left before it. The method is chosen on the
+    earlier half of the cases, by coverage per task band, and both cuts are scored on the later
+    half alone, so no figure comes from the cases that picked it."""
+    cases = _cases(rows, "departure")
+    half = len(cases) // 2
+    ranked = [(_rank(_replay(cases, m)[:half]), n, m) for n, m in enumerate(METHODS)]
+    method = min(ranked)[2]
+    later = {str(row["spec"]) for row, _, _ in cases[half:]}
+    captured = _replay(_cases(rows, "capture"), method)
+    return {"method": method, "chosenOn": half, "scoredOn": len(cases) - half,
+            "departure": _score(_replay(cases, method)[half:]),
+            "capture": _score([r for r in captured if str(r[0]["spec"]) in later])}
+
+
+def _others(rows: list[dict], info: dict) -> list[dict]:
+    return [r for r in rows if str(r["spec"]) != str(info.get("id"))]
+
+
+def has_base(rows: list[dict], info: dict) -> bool:
+    """Whether the history measured enough to question a value: `MIN_GROUP` specs, and as many
+    of the spec's task band where it has one."""
+    pool = _others(rows, info)[-RECENT:]
+    tasks = bucket_of(info)
+    return len(pool) >= MIN_GROUP \
+        and (not tasks or sum(r["tasks"] == tasks for r in pool) >= MIN_GROUP)
+
+
+def _warnings(pool: list[dict], complexity: str | None, tasks: str | None, method: str,
+              fell_back: bool, test: dict) -> list[str]:
+    found = []
+    if sum(bool(complexity) and r["complexity"] == complexity for r in pool) < MIN_GROUP:
+        found.append(f"fewer than {MIN_GROUP} measured specs of complexity "
+                     f"{complexity or 'unknown'}: the range says nothing about that complexity")
+    if fell_back:
+        found.append(f"method {method} has no group of {MIN_GROUP} for this spec: the range comes "
+                     f"from all measured specs")
+    if not tasks:
+        found.append("no task count: the range is not adjusted for size")
+    short = []
+    for cut in ("departure", "capture"):
+        band = test[cut]["bands"].get(tasks)
+        if band and band["samples"] >= MIN_GROUP and band["p85Coverage"] < COVERED[0]:
+            short.append(f"{band['p85Coverage']:.0%} of {band['samples']} at {cut}")
+    if short:
+        found.append(f"the range is known to underestimate {tasks} tasks: the p85 covered only "
+                     f"{' and '.join(short)}")
+    return found
 
 
 def estimate(rows: list[dict], info: dict) -> dict:
-    """The agent history of one spec. `minutes` is the p50; with fewer than `MIN_GROUP` similar
+    """The agent history of one spec. `minutes` is the p50; with fewer than `MIN_GROUP` measured
     specs every number is None."""
-    others = [r for r in rows if str(r["spec"]) != str(info.get("id"))]
+    others = _others(rows, info)
     pool = others[-RECENT:]
-    group, peers = similar(pool, complexity_of(info), bucket_of(info))
-    if not group:
-        return {"minutes": None, **dict.fromkeys(RANGE), "samples": 0, "examples": []}
+    if len(pool) < MIN_GROUP:
+        return {"minutes": None, **dict.fromkeys(RANGE), "samples": len(pool), "examples": [],
+                "warnings": []}
+    complexity, tasks = complexity_of(info), bucket_of(info)
     test = backtest(others)
-    if test["method"] == "median":
-        group, peers = {"complexity": None, "tasks": None}, pool
-    p50, p85 = _scaled(_quantiles(peers),
-                       (test["calibration"]["p50"], test["calibration"]["p85"]))
+    method = test["method"]
+    group, peers, fell_back = _peers(method, pool, complexity, tasks)
+    factors = _factors(method, _ratios(_cases(others, "departure"), method), tasks)
+    p50, p85 = _scaled(_quantiles(peers), factors)
     examples = [{"id": r["spec"], "minutes": round(r["minutes"])} for r in peers[-3:][::-1]]
-    return {"minutes": p50, "p50": p50, "p85": p85, "method": test["method"], "group": group,
-            "samples": len(peers), "examples": examples, "backtest": test}
+    return {"minutes": p50, "p50": p50, "p85": p85, "method": method, "group": group,
+            "scaledFor": tasks if method.endswith("-scaled") else None, "samples": len(peers),
+            "examples": examples,
+            "warnings": _warnings(pool, complexity, tasks, method, fell_back, test),
+            "backtest": test}
 
 
 def agent_view(rec, history: dict | None = None) -> dict:
@@ -198,9 +304,10 @@ def agent_view(rec, history: dict | None = None) -> dict:
     `RANGE`, also beside a fixed value."""
     held = fixed(rec)
     spread = {k: history.get(k) for k in RANGE} if history else {}
-    if minutes_of(held.get("minutes")) is not None:
-        return {"minutes": minutes_of(held["minutes"]), **_provenance(held, held["via"]),
-                **spread}
+    minutes = minutes_of(held.get("minutes"))
+    if minutes is not None and minutes <= AGENT_MAX:
+        base = {"basis": "none"} if held.get("basis") == "none" else {}
+        return {"minutes": minutes, **_provenance(held, held["via"]), **base, **spread}
     if history and history.get("minutes") is not None:
         return {"minutes": history["minutes"], **_provenance({}, "history"), **spread}
     return {"minutes": None, **_provenance({}, None), **spread}
@@ -231,13 +338,17 @@ def effort_of(info: dict, history: dict | None = None) -> dict:
 
 
 def range_text(view: dict) -> str:
-    """The history's range with what it came from; empty without one."""
+    """The history's range with its method and warnings; empty without one."""
     if view.get("p50") is None:
         return ""
-    group = view["group"]
-    named = " ".join(f"{k} {v}" for k, v in group.items() if v) or "median of all"
+    named = [f"method {view['method']}"]
+    named += [f"{k} {v}" for k, v in view["group"].items() if v]
+    if view["scaledFor"]:
+        named.append(f"scaled for {view['scaledFor']} tasks")
     like = ", ".join(f"#{e['id']} {e['minutes']}" for e in view["examples"])
-    return f"p50 {view['p50']} · p85 {view['p85']} min, {view['samples']} specs ({named}): {like}"
+    warned = "".join(f"; warning: {w}" for w in view["warnings"])
+    return (f"p50 {view['p50']} · p85 {view['p85']} min, {view['samples']} specs "
+            f"({', '.join(named)}): {like}{warned}")
 
 
 def agent_text(view: dict) -> str:
@@ -245,7 +356,8 @@ def agent_text(view: dict) -> str:
     tail = f" [{spread}]" if spread else ""
     if view["origin"] is None:
         return NO_BASIS
-    return f"{view['minutes']} min ({view['origin']}){tail}"
+    unbased = ", no base" if view.get("basis") == "none" else ""
+    return f"{view['minutes']} min ({view['origin']}{unbased}){tail}"
 
 
 def human_text(view: dict) -> str:
