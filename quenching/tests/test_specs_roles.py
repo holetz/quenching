@@ -135,6 +135,8 @@ class TheAction(unittest.TestCase):
         self.assertLessEqual({"capture", "approve", "rank", "note"}, set(roles.PORTAL_ACTIONS))
         self.assertEqual(("prioritize", "capture"),
                          (roles.PORTAL_ACTIONS["rank"], roles.PORTAL_ACTIONS["note"]))
+        self.assertEqual(("prioritize", "prioritize", "assign"),
+                         tuple(roles.PORTAL_ACTIONS[r] for r in ("objective", "result", "contribution")))
         for route, action in roles.PORTAL_ACTIONS.items():
             with self.subTest(route=route):
                 self.assertIn(action, ACTIONS)
