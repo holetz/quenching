@@ -4,7 +4,8 @@ It starts from the specs that cite the milestone, goes down the composition of f
 epics to the stories, and follows `dependsOn` and the composites' `after:` transitively. Every
 node reached carries why it is there: `via` (`direct`, `feature`, `epic` or `dependency`, in
 that precedence) and `because` (the id of the feature, epic or spec that asks for it, empty when
-direct). A spec abandoned is outside the scope: it can no longer be delivered. Only stories are
+direct). A project is walked from its epics and
+loose specs the same way, then takes what its milestones ask for. A spec abandoned is outside the scope: it can no longer be delivered. Only stories are
 counted; a feature or an epic is a reason. Pure derivation over the documents the caller read,
 with a `visited` set, so a cycle never stops a read."""
 from __future__ import annotations
@@ -132,6 +133,27 @@ class ScopeIndex:
                     seen.add(member)
                     queue.append(member)
         return stories
+
+    def of_project(self, project: dict) -> dict[str, dict]:
+        """`{spec id: {via, because}}` of a project: from its epics and loose specs, plus what
+        only a linked milestone asks for (`via: milestone`, `because` the milestone)."""
+        from quenching.specs.projects import links     # deferred: the import budget
+        seeds = [*links(project, "epics"), *links(project, "specs")]
+        scope = self._walk(f"project:{project['id']}", seeds)
+        for milestone in links(project, "milestones"):
+            for key in self.of(milestone):
+                scope.setdefault(key, {"via": "milestone", "because": milestone})
+        return scope
+
+    def of_epic(self, epic) -> dict[str, dict]:
+        """The scope of one composite, walked like a project's that links it alone."""
+        return self._walk(f"epic:{_sid(epic)}", [_sid(epic)])
+
+    def unresolved_of(self, project: dict) -> set[str]:
+        """The specs a project's scope asks for that the store does not hold."""
+        from quenching.specs.projects import links
+        keys = [f"project:{project['id']}", *links(project, "milestones")]
+        return set().union(*(self.unresolved.get(k, set()) for k in keys))
 
     def of(self, milestone: str) -> dict[str, dict]:
         return self._scopes.get(milestone, {})
