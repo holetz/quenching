@@ -121,6 +121,9 @@ after the merge — detached at the remote base and re-locked as free under `que
   accepts that passes `--allow-open-deps --reason <text>`; the payload's `openDependencies` carries
   the reason, `--allow-open-deps` without a reason is refused, and the orchestrator never passes
   it. Without `--spec`, or with no `dependsOn`, nothing changes.
+- With `--spec`, an open human step that holds the spec refuses the same way
+  (`git-worktree-open-steps`, each step in `steps`), and the same two flags are the human's
+  escape; the payload's `openSteps` carries the reason.
 - **A live session keeps its slot.** At the ceiling a merged, clean slot is reused only when the
   session its lock names is not alive, the reading `release`, `stale` and `prune` use.
 - `shared.worktreeSlots.max` (default 12) is a **ceiling**: at it, `acquire` refuses, or with
