@@ -110,6 +110,17 @@ class Page(unittest.TestCase):
         self.assertIn('api("/api/send", { method: "POST"', shell)
         self.assertIn("Escritas só neste clone", shell)
 
+    def test_marking_the_shown_notes_leaves_the_focus_on_the_result(self):
+        screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
+        self.assertIn("result.current.focus()", screen)
+        self.assertIn('tabindex="-1" ref=${result}', screen)
+
+    def test_the_refusals_of_the_verbs_read_in_portuguese_by_code(self):
+        kit = (SHELL / "js" / "kit.js").read_text("utf-8")
+        for code in ("sp-email-in-text", "sp-store-secret", "sp-role-forbidden", "sp-unknown-milestone"):
+            self.assertIn(f'"{code}":', kit)
+        self.assertIn("refusalText(data && data.code, data && (data.message || data.error))", kit)
+
     def test_the_okrs_screen_talks_only_to_its_panel_and_tells_measured_from_estimated_without_colour(self):
         text = (SHELL / "screens" / "okrs.js").read_text("utf-8")
         self.assertIn('const BASE = "/api/panels/okrs"', text)
