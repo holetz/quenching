@@ -25,7 +25,8 @@ A conflict on a source file stops the run (`git-promotion-conflict`) with the fi
 commit's diff; the person promoting resolves it — the primary prevails, so a hotfix already there is
 kept — stages it and reruns with `--resume`.
 
-A chosen spec in doubt (an equal patch on the primary, no trailer) refuses
+A chosen spec in doubt (an equal patch on the primary with no trailer, or a trailer on a copy that
+brought only part of the commit) refuses
 (`git-promotion-doubtful-spec`) before anything is cut; a spec with only some commits in doubt goes
 on only when each of those changes nothing on the primary, and the payload's `doubts` says so.
 
@@ -35,7 +36,6 @@ A run that leaves the branch with no commit over the primary is refused by the c
 Exit 0 ok · 2 refusal or a stop the caller resolves."""
 from __future__ import annotations
 
-import fnmatch
 import json
 import os
 import shlex
@@ -43,6 +43,7 @@ import subprocess
 
 from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.output import OK, REFUSAL, emit, emit_err, refuse
+from quenching.git.copies import is_generated
 from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, copied_from,
                                      doubt_text, reverted_text)
 
@@ -115,22 +116,13 @@ def _resumable(repo: str, source: str, globs: list[str]) -> bool:
                         for xy, path in _status(repo, "all")))
 
 
-def is_generated(path: str, globs: list[str]) -> bool:
-    for glob in globs:
-        if fnmatch.fnmatchcase(path, glob):
-            return True
-        if glob.endswith("/**") and (path == glob[:-3] or path.startswith(glob[:-2])):
-            return True
-    return False
-
-
 def _touched(repo: str, sha: str) -> list[str]:
     return _paths(repo, "show", "--no-renames", "--name-only", "-z", "--format=", sha)
 
 
 def _applied_sources(repo: str, base: str, tip: str = "HEAD") -> set[str]:
     """The integration shas the promotion branch already carries, by trailer."""
-    return set().union(*(copied_from(repo, body) for body in _out(
+    return set().union(*(copied_from(repo, body, strict=True) for body in _out(
         repo, "log", "--format=%B%x1e", f"{base}..{tip}").split("\x1e")))
 
 
@@ -350,7 +342,7 @@ def _refuse_doubts(repo: str, release: str, inventory: dict, wanted: list[str]) 
         reason = (f"this git cannot tell whether applying {', '.join(unsure)} would change the primary "
                   "(`git merge-tree --merge-base` needs git 2.40), so it is a doubt. ") if unsure else ""
         raise _stop("git-promotion-doubtful-spec",
-                    "an equal patch on the primary is a doubt, not a proof; a person decides",
+                    "what the primary has of it is a doubt, not a proof; a person decides",
                     doubtful=[{"spec": r["spec"], "doubts": r["doubts"]} for r in held],
                     remedy=reason + "; ".join(doubt_text(row) for row in held))
 
