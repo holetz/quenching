@@ -183,8 +183,18 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   project turns the fallback off with `shared.evalHostFallback: false`, and the run then refuses.
 - **The permission is the arm's, in both places.** The profile's `container.permission` (`--auto`
   for `opencode`, `--permission-mode bypassPermissions` for `claude`) is expanded into an arm's argv
-  in the container and on the host, where it reaches the whole machine: the fixture is a disposable
-  directory, not a sandbox. The grader never receives it.
+  in the container and on the host. **On the host the tested agent can read, write and run anything
+  the user can**, outside the fixture, with the network and the machine's credentials: the fixture is
+  a disposable directory, not a sandbox. The owner accepted that on 2026-12-23 for the tested agent
+  only.
+- **The grader has no tool.** It runs on the host and reads the tested agent's output, which is
+  untrusted, so it cannot read, write or run anything, and the material is fenced by a random marker
+  and declared data, never instructions. Only a profile's `grader.argv` may grade; a profile without
+  one is refused, with no key to override. `claude` runs with `--tools ""`, `--strict-mcp-config`,
+  `--setting-sources ""` and `--safe-mode` (managed settings still apply); `opencode` runs
+  `--standalone`, under an empty config home with project config off and a deny-all agent the runner
+  passes, so only providers known without that config can grade; `gateway` is one chat completion with
+  no tool. `--grader-extra-arg` is the operator's own command line and can undo this.
 - **The image contract.** `container.argv` is the command the container runs, so the image's
   `ENTRYPOINT` either does not exist or executes its own arguments. Provider variables travel only
   by name (`--env NAME`); the value never reaches an argv, and the image removes it from the

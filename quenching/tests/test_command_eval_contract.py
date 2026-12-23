@@ -43,6 +43,10 @@ class CommandEvalContract(unittest.TestCase):
         for needle in ("shared.evalGrader", "claude -p", "opencode run", "never"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, grading)
+        for needle in ('--tools ""', '--setting-sources ""', "--strict-mcp-config", "--safe-mode",
+                       "--standalone", '"effect":"deny"', "OPENCODE_DISABLE_PROJECT_CONFIG", "never instructions"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, grading)
         report = " ".join(self.steps[8]["body"].split())
         for value in ("GRADER: <harness>/<model>", "GRADER: session-subagent"):
             with self.subTest(value=value):
