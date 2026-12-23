@@ -207,6 +207,15 @@ class StringArguments(unittest.TestCase):
             with self.subTest(verb=verb, key=key, text=text):
                 self.assertEqual(expected, self.sent(group, {"verb": verb, key: text})[key])
 
+    def test_a_text_where_a_list_of_texts_is_asked_is_a_list_of_one(self):
+        for group, verb, key, text, expected in (
+                ("git_read", "history_log", "revs", "develop..HEAD", ["develop..HEAD"]),
+                ("git_read", "history_log", "range", "HEAD", ["HEAD"]),
+                ("git_read", "history_diff", "path", "my dir/a b.txt", ["my dir/a b.txt"]),
+                ("specs_read", "status", "specs", "2865", ["2865"])):
+            with self.subTest(verb=verb, key=key):
+                self.assertEqual(expected, self.sent(group, {"verb": verb, key: text})[key])
+
     def test_a_string_inside_a_list_is_read_by_the_item_schema(self):
         args = {"verb": "link_add", "epic": "1",
                 "members": '[{"spec": "2", "after": "[\\"a\\"]"}]'}
@@ -235,7 +244,10 @@ class StringArguments(unittest.TestCase):
                 ("specs_write", "record", "fields", '{"a": NaN}'),
                 ("specs_write", "record", "fields", '["a"]'),
                 ("specs_write", "section_write", "sections", '{"heading": "Problem"}'),
-                ("git_read", "history_log", "revs", "HEAD")):
+                ("git_read", "history_log", "revs", "a,b"),
+                ("git_read", "history_log", "revs", '["HEAD"'),
+                ("git_read", "history_log", "path", ""),
+                ("specs_read", "status", "specs", "1,2")):
             args = {"verb": verb, key: text}
             if verb == "record":
                 args.update(spec="1", name="refined")
@@ -253,7 +265,7 @@ class EveryTypedArgument(unittest.TestCase):
     GOOD = {"boolean": ("false", False), "integer": ("3", 3), "number": ("3", 3),
             "array": ('["1"]', ["1"]), "object": ('{"a": "b"}', {"a": "b"})}
     BAD = {"boolean": ("0", "False", "yes", ""), "integer": ("1.5", "abc", "9" * 5000, ""),
-           "number": ("abc", "9" * 5000, ""), "array": ("x", '{"a": 1}', ""),
+           "number": ("abc", "9" * 5000, ""), "array": ("x,y", '{"a": 1}', ""),
            "object": ("x", "[1]", "")}
 
     def setUp(self):
@@ -296,6 +308,8 @@ class EveryTypedArgument(unittest.TestCase):
         for name, schema, key, kind in self.typed_arguments():
             group, verb = grouped.group_of(name), grouped.split(name)[1]
             for bad in self.BAD[kind]:
+                if (name, key, bad) == ("specs_status", "fields", "x,y"):
+                    bad = "x,,y"   # `status` splits `fields` on commas, as the CLI does
                 args = {"verb": verb, **self.others(name, schema, key), key: bad}
                 with self.subTest(name=name, key=key, bad=bad[:12]), \
                         mock.patch.object(server, "dispatch") as run:

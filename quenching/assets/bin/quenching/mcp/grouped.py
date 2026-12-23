@@ -13,7 +13,7 @@ them and publishes only `<pillar>_<class>` (`git_read`, `specs_write`, `git_exte
   returned with a refused argument or on `verb="help"`, so the list stays small while every call is
   still checked.
 * Types: the list names no argument's type, so a client may hand any of them over as a string.
-  `decode` reads it back off the verb's schema, only where that schema leaves one reading.
+  `decode` reads it back off the verb's schema, only where the value leaves one reading.
 * Annotations hold for the whole tool: read-only and idempotent only when every verb is, destructive
   and open-world when any verb is.
 * Dispatch: the call goes to the wrapped surface under the logical name, so validation, the
@@ -65,6 +65,15 @@ def _parse(text: str, kind: str):
     return text
 
 
+def _one_item(text: str, items: dict) -> bool:
+    """Whether `text`, sent where a list of texts is asked, can only mean a list of it alone: a
+    comma may separate two, and a `[`, `{` or quote opens JSON that did not convert."""
+    kind = items.get("type")
+    texts = kind == "string" or (isinstance(kind, list) and "string" in kind)
+    return texts and bool(text.strip()) and "," not in text \
+        and not text.lstrip().startswith(("[", "{", '"'))
+
+
 def decode(value, schema: dict):
     """`value` with every string the schema types as something else converted, `items` and
     `properties` included. A string field, a union (`["string", "integer"]`) and an untyped one
@@ -74,6 +83,8 @@ def decode(value, schema: dict):
         return value
     if isinstance(value, str):
         value = _parse(value, kind)
+    if kind == "array" and isinstance(value, str) and _one_item(value, schema.get("items", {})):
+        value = [value]
     if isinstance(value, list):
         return [decode(item, schema.get("items", {})) for item in value]
     if isinstance(value, dict):

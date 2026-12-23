@@ -71,9 +71,17 @@ names every verb with its summary cut to 60 characters (`SUMMARY_CHARS`).
 **A string is read by the verb's schema.** The grouped schema types no argument, so a client may send
 an object, a list, a boolean or a number as a string. `grouped.decode` converts it, inside lists and
 objects too, only where the declared type leaves one reading: `true` or `false` for a boolean, plain
-digits (18 at most) for a number, JSON of that very type with no repeated key for an array or an object. A field
+digits (18 at most) for a number, JSON of that very type with no repeated key for an array or an object.
+A text where a list of texts is asked, with no comma and not opening with `[`, `{` or a quote, is a list
+of that one item; `status` splits a `fields` text on commas, as the CLI does, and `section` takes a list
+in `heading` as in `headings`. A field
 typed `string`, a union that admits `string` (a spec id) and an untyped one are never converted.
 Anything else stays as sent and the verb's validation refuses it, naming the argument.
+
+**`record` reads `by` in either place.** Beside `name`, on a free record, it is `fields.by`. On
+`approved`, `fields` may carry only `by`, read as `by` (same confirmation, same role check), and
+today's `date`, which the server writes anyway. Two differing `by` values, another date or another
+field are refused.
 
 **The list says the arguments.** The description of the `verb` property carries each verb's compact
 signature, `history_diff(revs, path?, name_only?)`, `?` marking the optional ones. `grouped.signature`
@@ -85,7 +93,8 @@ descriptions stay with `verb="help"`. The plumbing in `grouped.PLUMBING` (`root`
 
 **A name that varies is a synonym, never a second published name.** A small table per verb
 (`catalog.SYNONYMS`, and `specs/mcp.py`'s `SYNONYMS`) reads `spec` as `claim_id` on the claim verbs,
-`range` as `revs` on the history verbs and `sha` as `commit` on `task`, before validation. The
+`range` as `revs` on the history verbs, `sha` as `commit` on `task` and `spec` as `epic` on
+`epic_progress`, before validation. The
 published schema does not carry them, so the list and the prose teach one name; both names with
 different values are refused. `add` and `remove` accept an integer id, `history_log` without `revs`
 reads `HEAD` (`catalog.DEFAULTS`), and `specs_show` asked for a section refuses with the
