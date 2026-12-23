@@ -43,6 +43,12 @@ def scope(verb: marcos.Verb, ctx: PortalContext, ident: str) -> set[str] | None:
     return {str(r["id"]) for r in _detail(verb, ctx, ident).get("specs") or ()}
 
 
+def effort_totals(verb: marcos.Verb, ctx: PortalContext, ident: str) -> dict[str, Any]:
+    """The effort totals `cq specs projects <id>` answers, asked apart from the screen."""
+    found = _detail(verb, ctx, ident)
+    return {"effort": found.get("effort"), "cli": f"cq specs projects {found['project']['id']} --json"}
+
+
 def _state(row: Mapping[str, Any], full: Mapping[str, Any]) -> str:
     if row.get("done"):
         return "done"

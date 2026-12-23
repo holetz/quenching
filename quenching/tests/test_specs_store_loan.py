@@ -203,6 +203,18 @@ class ReadCache(Signed):
         self.assertEqual(self.main.call_count, 2)
 
 
+class EffortCache(Signed):
+    def test_a_read_of_the_effort_is_kept_and_a_write_of_it_never(self):
+        read = ["effort", self.ids[0]]
+        write = [*read, "--agent=5", "--why=seen"]
+        with mock.patch.object(store_loan, "_signature", return_value=("same",)) as signed:
+            store_loan.verb(self.root, write)
+            store_loan.verb(self.root, write)
+            self.assertEqual(signed.call_count, 0)
+            store_loan.verb(self.root, read)
+            self.assertEqual(signed.call_count, 1)
+
+
 class SlowRemote(Signed):
     def test_no_read_waits_for_the_fetch(self):
         release, fetched = threading.Event(), threading.Event()

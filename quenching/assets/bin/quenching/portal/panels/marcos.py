@@ -30,6 +30,18 @@ _FIELD = {"due": "Data", "name": "Nome", "motive": "Motivo", "text": "Texto", "o
           "delivered": "Entregue em", "doneWhen": "Pronto quando", "history": "Histórico"}
 
 
+def effort_totals(verb: Verb, ctx: PortalContext, ident: object) -> dict[str, Any]:
+    """The effort totals `cq specs milestones <id>` answers, asked apart from the screen."""
+    wanted = element_id(ident)
+    try:
+        found = verb(ctx, "milestones", wanted)
+    except Refused as error:
+        if error.code == "sp-unknown-milestone":
+            raise Refused(404, error.code, f"não há marco `{wanted}`") from None
+        raise
+    return {"effort": found.get("effort"), "cli": f"cq specs milestones {wanted} --json"}
+
+
 def today() -> str:
     return datetime.now(timezone.utc).date().isoformat()
 

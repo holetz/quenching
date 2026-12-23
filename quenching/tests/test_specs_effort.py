@@ -385,6 +385,33 @@ class TheVerb(unittest.TestCase):
         agent = self.effort()[1]["effort"]["agent"]
         self.assertEqual((90, 30, "human"), (agent["minutes"], agent["p50"], agent["origin"]))
 
+    def done(self, minutes: int, written: str, left: str) -> str:
+        """A done spec written on `written` that left on `left`."""
+        text = SPEC.replace("2026-12-01", written).replace(
+            "title: One\n", f"title: Done\nagentTime: {{total: {minutes}}}\noutcome: done\n"
+                            f"reviewed: {{date: {left}}}\n")
+        return self.backend.create_spec("archive", text).rsplit("/", 1)[1]
+
+    def test_a_concluded_spec_compares_with_the_range_as_it_stood_before_it_was_written(self):
+        for _ in range(10):
+            self.done(30, "2026-01-01", "2026-01-05")
+        for _ in range(30):
+            self.done(300, "2026-02-01", "2026-03-20")     # finished after it was written
+        mine = self.done(60, "2026-03-01", "2026-03-10")
+        _, obj = self.effort(spec=mine)
+        held = obj["concluded"]
+        self.assertEqual((60, 30, 30, 2.0), (held["measured"], held["before"]["p50"],
+                                             held["before"]["p85"], held["times"]))
+        self.assertEqual(("2026-03-01", 10), (held["before"]["asOf"], held["before"]["samples"]))
+
+    def test_a_concluded_spec_with_no_base_back_then_says_so_and_never_zero(self):
+        for _ in range(9):
+            self.done(30, "2026-01-01", "2026-01-05")
+        mine = self.done(60, "2026-03-01", "2026-03-10")
+        held = self.effort(spec=mine)[1]["concluded"]
+        self.assertEqual((60, None, None), (held["measured"], held["before"]["p50"], held["times"]))
+        self.assertIsNone(self.effort()[1]["concluded"])     # an open spec concludes nothing
+
     def test_an_agent_replaces_its_own_value(self):
         like = f"like #{self.measure(1)[0]}"
         with self.as_agent():
