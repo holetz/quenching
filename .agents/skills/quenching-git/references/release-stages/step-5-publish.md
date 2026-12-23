@@ -35,7 +35,7 @@ QUENCHING_RELEASE=1 git push <remote> <releaseBranch> <X.Y.Z>
 ```text
 git_external(verb="release_publish", release_version="<X.Y.Z>", remote="<remote>")   # draft=true on request
 ```
-`release_tag` refuses (exit 2) a checkout off the primary, a tree dirty beyond `CHANGELOG.md`, an
+The push has no `cq` verb, so it is typed and `guard-shell` asks before it runs; where it denies instead (no one to ask, or OpenCode), report the publication pending and hand the command to the human to run in their terminal. `release_tag` refuses (exit 2) a checkout off the primary, a tree dirty beyond `CHANGELOG.md`, an
 absent entry or an existing tag, and writes nothing; its `partial: true` names a release commit left
 untagged — report it and stop. A refused push stops before the publish. `release_publish` exit 2
 `git-release-no-provider` → the tag is the release; say so. Exit 1 (`gh` refused) → the tag stands on

@@ -15,6 +15,14 @@ Denies:
   before the PR in the same command (`plain_push`) and bash may expand nothing in it (`expands`):
   the head is judged before the command runs, from its text.
 
+Asks before (`ask`; denied where no one can answer, `can_ask`):
+
+* `git push` that publishes, a `--force-with-lease` one and a remote branch deletion included;
+* `git branch -d`/`-D`/`--delete`.
+
+These two are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xargs`, `sudo`
+and their like, where a forced push is denied.
+
 Warns on:
 
 * a raw `gh pr merge`, and a raw `az repos pr update --status completed` or `--auto-complete true`;
@@ -923,14 +931,19 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
                          "applies to a slot.")
 
 
-PUSH_WARNING = ("`git push` runs only when the request names it: use `/quenching-git push`, "
-                "or `/quenching-git pr-create` to open a PR.")
-BRANCH_DELETE_WARNING = ("deleting a branch is `/quenching-git cleanup`, run only when the request "
-                         "names it; never `-D`.")
-COMMIT_ALL_WARNING = ("a commit takes only what is in the index: use `/quenching-git commit`, "
-                      "not `-a`/`--all`.")
-COMMIT_VALUE_OPTIONS = ("--message", "--file", "--author", "--date", "--reuse-message",
-                        "--reedit-message", "--fixup", "--squash", "--template", "--cleanup")
+class Ask(str):
+    """A reason that needs a person's confirmation: it travels with the warnings, apart from them."""
+
+
+PUSH_ASK = ("`git push` publishes and needs a person's confirmation: `/quenching-git push` "
+            "(`/quenching-git pr-create` to open a PR) publishes with `cq git push --branch <branch>`.")
+DELETE_ASK = ("deleting a branch needs a person's confirmation: `/quenching-git cleanup` deletes with "
+              "`cq git prune --branch <branch>` (`--remote-branch <branch>` for the remote one); "
+              "never `-D`.")
+NOBODY = ("No one can be asked in this session, so it is denied: use that flow, or a person runs the "
+          "command in their own terminal.")
+FORCE_REASON = ("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the remote branch "
+                "without checking what is there: use `git push --force-with-lease` alone.")
 
 
 PUSH_VALUE_OPTIONS = ("--push-option", "--receive-pack", "--exec", "--repo", "--recurse-submodules")
@@ -969,17 +982,6 @@ def publishes_nothing(args: list[str]) -> bool:
     return dry
 
 
-def unleased_push(args: list[str]) -> bool:
-    """A push with no force-with-lease form: the call the request must have named."""
-    for arg in args:
-        if arg == "--":
-            break
-        name = arg.partition("=")[0]
-        if len(name) >= 9 and "--force-with-lease".startswith(name):
-            return False
-    return True
-
-
 def deletes_branch(args: list[str]) -> bool:
     """`git branch -d`, `-D`, `--delete` (also grouped, as `-fd`, or abbreviated)."""
     for arg in args:
@@ -997,49 +999,88 @@ def deletes_branch(args: list[str]) -> bool:
     return False
 
 
-def commits_all(args: list[str]) -> bool:
-    """`git commit -a`, `--all`, or a short cluster holding `a` before a value letter."""
-    skip = False
+def deletes_remote(args: list[str]) -> bool:
+    """`git push --delete`, `-d` or a `:branch` refspec."""
     for arg in args:
-        if skip:
-            skip = False
-        elif arg == "--":
-            break
-        elif arg.startswith("--"):
-            name = arg.partition("=")[0]
-            if len(name) >= 4 and "--all".startswith(name):
+        if len(arg) > 1 and arg.startswith(":"):
+            return True
+        if arg.startswith("--"):
+            if len(arg) >= 4 and "--delete".startswith(arg):
                 return True
-            skip = arg in COMMIT_VALUE_OPTIONS
-        elif arg.startswith("-") and len(arg) > 1:
-            for index, letter in enumerate(arg[1:], 1):
-                if letter == "a":
-                    return True
-                if letter in "mFCctSu":
-                    skip = letter in "mFCct" and index == len(arg) - 1
-                    break
+        elif arg.startswith("-") and "d" in arg.partition("o")[0]:
+            return True
     return False
 
 
-def judge_git(call, found: dict, release: bool = False) -> None:
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "ash")
+POWERSHELLS = ("pwsh", "powershell")
+# Run another program named later in their words; `env`, `sudo` and the rest of `PREFIXES` are
+# already skipped by `command_words`, which leaves their options at the head.
+RUNNERS = ("xargs", "nice", "stdbuf", "setsid", "ionice", "doas")
+NESTING = 4  # how deep `sh -c` inside `sh -c` is read
+
+
+def program(word: str) -> str:
+    return os.path.basename(word).lower().removesuffix(".exe")
+
+
+def inner_text(name: str, args: list[str]) -> str | None:
+    """The command line a shell, PowerShell, `cmd` or `eval` call runs, else None."""
+    if name == "eval":
+        return " ".join(args)
+    for index, arg in enumerate(args):
+        if name in SHELLS and re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", arg):
+            return next((word for word in args[index + 1:] if not word.startswith("-")), None)
+        if (name in POWERSHELLS and arg.lower() in ("-c", "-command")) \
+                or (name == "cmd" and arg.lower() == "/c"):
+            return " ".join(args[index + 1:])
+    return None
+
+
+def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
+    """What one segment publishes or deletes, through the wrappers that run it."""
+    words = command_words(words)
+    if words and (words[0].startswith("-") or program(words[0]) in RUNNERS):
+        runs = ("git", "eval", "cmd", *SHELLS, *POWERSHELLS)
+        words = next((words[index:] for index in range(1, len(words))
+                      if program(words[index]) in runs), [])
+    if not words:
+        return
+    name = program(words[0])
+    if name != "git":
+        text = inner_text(name, words[1:]) if depth < NESTING else None
+        if text:
+            try:
+                tokens = tokens_of(text)
+            except ValueError:
+                tokens = tolerant_tokens(text)
+            for segment in segments(tokens):
+                judge_consent(without_redirects(segment), found, depth + 1)
+        return
+    call = git_call(["git", *words[1:]], None)
+    if not call:
+        return
+    subcommand, args, _ = call
+    if subcommand == "push":
+        if forces_push(args):
+            found["deny"].append(FORCE_REASON)
+        elif not publishes_nothing(args):
+            found["warn"].append(Ask(DELETE_ASK if deletes_remote(args) else PUSH_ASK))
+    elif subcommand == "branch" and deletes_branch(args):
+        found["warn"].append(Ask(DELETE_ASK))
+
+
+def judge_git(call, found: dict) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
         judge_worktree(args, directory, found)
     if subcommand == "push" and forces_push(args):
-        found["deny"].append("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites "
-                             "the remote branch without checking what is there: use `git push "
-                             "--force-with-lease` alone.")
+        found["deny"].append(FORCE_REASON)
     if mirrors_remote(subcommand, args):
         found["deny"].append("a push-mirrored remote makes every `git push` to it force-update "
                              "every ref, which `git push --mirror` is denied for: add the remote "
                              "without `--mirror` (or `--mirror=fetch`) and push with "
                              "`--force-with-lease`.")
-    if (subcommand == "push" and not release and not forces_push(args) and unleased_push(args)
-            and not publishes_nothing(args)):
-        found["warn"].append(PUSH_WARNING)
-    if subcommand == "branch" and deletes_branch(args):
-        found["warn"].append(BRANCH_DELETE_WARNING)
-    if subcommand == "commit" and commits_all(args):
-        found["warn"].append(COMMIT_ALL_WARNING)
     name = new_branch(subcommand, args)
     if name and "$" not in name:
         pattern = git_settings(directory).get("branchPattern")
@@ -1720,7 +1761,7 @@ def judge_tolerant(command: str, split: bool, directory, ansi: bool = False, **m
     adds a denial where that reading used to be dropped, and changes nothing else."""
     found: dict = {"deny": [], "warn": []}
     judge_reading(tolerant_tokens(command, split, ansi, **mode), directory, found)
-    return {"deny": found["deny"], "warn": []}
+    return {"deny": found["deny"], "warn": [w for w in found["warn"] if isinstance(w, Ask)]}
 
 
 def judge_prefix(command: str, split: bool, directory, ansi: bool = False, **mode) -> dict:
@@ -1728,7 +1769,7 @@ def judge_prefix(command: str, split: bool, directory, ansi: bool = False, **mod
     `deny`, the backup of `judge_tolerant` for a command before an unclosed quote."""
     found: dict = {"deny": [], "warn": []}
     judge_reading(prefix_tokens(command, split, ansi, **mode), directory, found)
-    return {"deny": found["deny"], "warn": []}
+    return {"deny": found["deny"], "warn": [w for w in found["warn"] if isinstance(w, Ask)]}
 
 
 def judge_reading(tokens: list[str], directory, found: dict) -> None:
@@ -1750,10 +1791,8 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         copies_secret(words, directory, found)
         call = git_call(words, directory)
         if call:
-            # the publish step of `/quenching-git release`: a flow's own push
-            exported = [word for word in stripped[:len(stripped) - len(words)]
-                        if word.startswith("QUENCHING_RELEASE=")]
-            judge_git(call, found, release=exported[-1:] == ["QUENCHING_RELEASE=1"])
+            judge_git(call, found)
+        judge_consent(stripped, found)
         judge_braces(words, directory, found)
         args = gh_call(words)
         if args:
@@ -1777,6 +1816,14 @@ def event_of(raw: str) -> tuple[str | None, str | None]:
             directory if isinstance(directory, str) and directory else os.getcwd())
 
 
+def can_ask(raw: str) -> bool:
+    """Whether an `ask` reaches a person: the interactive Claude Code terminal, outside a subagent and
+    in a mode that does not approve on its own. Anything else, another client included, is no."""
+    event = json.loads(raw)
+    return (event.get("permission_mode") in ("default", "acceptEdits") and not event.get("agent_id")
+            and os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "cli")
+
+
 def decide(raw: str) -> dict:
     try:
         command, directory = event_of(raw)
@@ -1788,14 +1835,20 @@ def decide(raw: str) -> dict:
         found = judge(command, directory)
     except (ValueError, AttributeError):
         return {}
-    denies, warns = list(dict.fromkeys(found["deny"])), list(dict.fromkeys(found["warn"]))
-    if not (denies or warns):
+    denies, notes = list(dict.fromkeys(found["deny"])), list(dict.fromkeys(found["warn"]))
+    asks = [note for note in notes if isinstance(note, Ask)]
+    warns = [note for note in notes if not isinstance(note, Ask)]
+    if not (denies or asks or warns):
         return {}
     specific: dict = {"hookEventName": "PreToolUse"}
     out: dict = {"hookSpecificOutput": specific}
     if denies:
         specific["permissionDecision"] = "deny"
         specific["permissionDecisionReason"] = " ".join(denies)
+    elif asks:
+        answered = can_ask(raw)
+        specific["permissionDecision"] = "ask" if answered else "deny"
+        specific["permissionDecisionReason"] = " ".join(asks if answered else [*asks, NOBODY])
     if warns:
         out["systemMessage"] = "; ".join(warns)
         specific["additionalContext"] = " ".join(warns)
