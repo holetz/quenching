@@ -1119,6 +1119,14 @@ def remote_default(directory) -> str | None:
     return head[len(prefix):] if head.startswith(prefix) else None
 
 
+def unreadable_reason(wrong: list[str], what: str) -> str:
+    """The denial of a PR under a flow that cannot be read; `what` names what is denied."""
+    return (f"the branch flow cannot be read ({'; '.join(wrong)}), so {what} is "
+            "denied: correct the key in `.agents/quenching.json`, run `cq deploy "
+            "--write` (the guard reads `rules.json`) and open it again; a PR into "
+            "another branch, a commit and a push are not affected.")
+
+
 def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
     """The rule of a flow that cannot be read, which stands in for the ones that read it: a PR into
     the primary is denied from any head. The primary may be the remote's default branch (`main` and
@@ -1144,10 +1152,7 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
     if hit is None and not implicit:
         return True
     target = f"into `{hit}`" if hit else "with no base, which goes into the remote's default branch,"
-    found["deny"].append(f"the branch flow cannot be read ({'; '.join(wrong)}), so a PR {target} is "
-                         "denied: correct the key in `.agents/quenching.json`, run `cq deploy "
-                         "--write` (the guard reads `rules.json`) and open it again; a PR into "
-                         "another branch, a commit and a push are not affected.")
+    found["deny"].append(unreadable_reason(wrong, f"a PR {target}"))
     return True
 
 
@@ -1229,6 +1234,11 @@ def judge_braces(words: list[str], directory, found: dict) -> None:
             and (re.search(r"\bpr\b.*\bcreate\b|\bpr[\s,{}]+new\b", text, re.S)
                  or (gh_call(words) or [])[:2] == ["pr", "new"]) \
             and expands(_command)[1]:
+        wrong = unreadable_keys(git_settings(directory))
+        if wrong:
+            found["deny"].append(unreadable_reason(
+                wrong, "a PR with a brace expansion, which hides its base,"))
+            return
         branch = current_branch(directory) or "HEAD"
         release = git_settings(directory).get("releaseBranch") or "main"
         found["deny"].append(f"a PR from `{branch}` into `{release}` {OWN_COMMAND}")

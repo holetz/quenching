@@ -234,5 +234,21 @@ class Verbs(unittest.TestCase):
                     with self.subTest(key=key, value=value, mode=mode, argv=argv, stdin=stdin[-90:]):
                         self.assertEqual(denied(argv, stdin), want)
 
+    def test_the_brace_denial_of_an_unreadable_flow_names_the_key(self):
+        self.declare({**INTEGRATION, "releaseBranch": 5, "promotion": "selective"})
+        rules = self.repo / ".agents" / "quenching" / "assets" / "hooks"
+        rules.mkdir(parents=True, exist_ok=True)
+        (rules / "rules.json").write_text(json.dumps(
+            {"version": 1, "constants": CONSTANTS, "git": git_settings(self.repo)}), encoding="utf-8")
+        event = {"tool_name": "Bash", "cwd": str(self.repo),
+                 "tool_input": {"command": "gh pr create {--base,main}"}}
+        done = subprocess.run([sys.executable, str(ASSETS / "hooks" / "guard-shell.py")],
+                              input=json.dumps(event), capture_output=True, text=True,
+                              encoding="utf-8", timeout=60)
+        reason = json.loads(done.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("`shared.git.releaseBranch` must be a branch name", reason)
+        self.assertIn(".agents/quenching.json", reason)
+        self.assertNotIn("into `5`", reason)
+
 if __name__ == "__main__":
     unittest.main()
