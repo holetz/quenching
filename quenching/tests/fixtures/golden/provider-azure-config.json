@@ -32,6 +32,7 @@
   "iterationsDeclared": false,
   "milestones": [],
   "planIssues": [],
+  "okrs": [],
   "classesOfService": {
     "expedite": {
       "wipLimit": 1

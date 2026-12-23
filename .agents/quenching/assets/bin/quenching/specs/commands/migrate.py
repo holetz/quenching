@@ -110,10 +110,14 @@ def migration_config(source_namespace: dict, held: dict, provider: str) -> dict:
     return config
 
 
-def held_milestones(backend) -> list[dict]:
-    """The milestone elements of a store, or none for one that holds no elements."""
+# Each specs-axis list whose entries are elements on the git store: `(key, element kind)`.
+ELEMENT_LISTS = (("milestones", "milestone"), ("okrs", "okr"))
+
+
+def held_elements(backend, kind: str) -> list[dict]:
+    """The elements of one kind of a store, or none for one that holds no elements."""
     try:
-        return backend.list_elements("milestone")[0]
+        return backend.list_elements(kind)[0]
     except BackendRefusal as exc:
         if exc.err.get("code") != "sp-element-unsupported":
             raise
@@ -128,11 +132,13 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     items = [(int(i["id"]), i["phase"], reassemble(i)) for i in infos]
     provider = {"github": "github", "azure-boards": "azure-boards"}.get(source.name, "none")
     config = migration_config(source_namespace, target.read_config(), provider)
-    # A milestone the branch already holds as an element is not copied back as an entry.
-    held = {e["id"] for e in held_milestones(target)}
-    if held and isinstance(config.get("milestones"), list):
-        config["milestones"] = [m for m in config["milestones"]
-                                if not (isinstance(m, dict) and str(m.get("id")).strip() in held)]
+    # A milestone or an objective the branch already holds as an element is not copied back as
+    # an entry.
+    for key, kind in ELEMENT_LISTS:
+        held = {e["id"] for e in held_elements(target, kind)}
+        if held and isinstance(config.get(key), list):
+            config[key] = [m for m in config[key]
+                           if not (isinstance(m, dict) and str(m.get("id")).strip() in held)]
     open_ids = [i for i, phase, _ in items if phase == "plans"]
     report = {"ok": True, "from": source.name, "to": "git", "dryRun": not write,
               "count": len(items), "open": len(open_ids),
@@ -318,12 +324,13 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool) 
                                        "record of the old ids"}}
     if profile.link_limit is not None:
         report["overlinked"] = overlinked
-    # A tracker holds no elements: the milestones move into the configuration file the human
-    # edits, their `motive`, `text` and `history` with them.
-    held = held_milestones(source)
-    if held:
-        report["configChange"]["specs"] = {
-            "milestones": unite(source.read_config().get("milestones"), held)}
+    # A tracker holds no elements: the milestones and the objectives move into the configuration
+    # file the human edits, their text and `history` with them.
+    for key, kind in ELEMENT_LISTS:
+        held = held_elements(source, kind)
+        if held:
+            report["configChange"].setdefault("specs", {})[key] = unite(
+                source.read_config().get(key), held)
     blocked = bool(unreadable or unresolved or oversize or overlinked or occupied)
     if not write:
         report["diffs"] = []
