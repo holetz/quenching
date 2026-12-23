@@ -67,10 +67,16 @@ class Selection(unittest.TestCase):
                 self.assertTrue(got.complete)
                 self.assertIn("fail-open", got.reasons[0])
 
-    def test_a_changed_test_selects_itself(self):
-        got = self.selected("quenching/tests/test_deploy.py")
-        self.assertEqual(("quenching/tests/test_deploy.py",), got.tests)
+    def test_a_changed_test_selects_itself_and_the_guard_of_the_test_files(self):
+        got = self.selected(f"{TESTS}/test_deploy.py")
+        self.assertEqual((f"{TESTS}/test_deploy.py", f"{TESTS}/test_run_as_script.py"), got.tests)
         self.assertFalse(got.complete)
+
+    def test_a_change_under_bin_or_hooks_selects_the_scan_of_suggested_commands(self):
+        for path in ("quenching/assets/bin/quenching/knowledge/cli.py",
+                     "quenching/assets/hooks/guard.py"):
+            with self.subTest(path=path):
+                self.assertIn(f"{TESTS}/test_suggested_commands.py", self.selected(path).tests)
 
     def test_a_path_no_rule_covers_fails_open(self):
         got = self.selected("mystery/thing.txt")
@@ -166,7 +172,8 @@ class Selection(unittest.TestCase):
     def test_a_changed_test_selects_the_tests_that_import_it(self):
         root = self._fixture({f"{TESTS}/test_base_case.py": "",
                               f"{TESTS}/test_importer.py": "import test_base_case\n",
-                              f"{TESTS}/test_loner.py": "import unittest\n"})
+                              f"{TESTS}/test_loner.py": "import unittest\n",
+                              f"{TESTS}/test_run_as_script.py": ""})
         got = affected.select(root, files=[f"{TESTS}/test_base_case.py"])
         self.assertFalse(got.complete)
         self.assertIn(f"{TESTS}/test_importer.py", got.tests)
