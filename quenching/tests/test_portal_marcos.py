@@ -321,5 +321,52 @@ class Releases(MarcosCase):
         self.assertIn(release, data["command"].split())
         self.assertEqual([(t["name"], t["total"], t["releases"]) for t in data["teams"]], [("Time", 0, 1)])
 
+class Abandoned(MarcosCase):
+    """An abandoned spec was not delivered and is no longer to be (spec 2840): it leaves the totals."""
+
+    def close(self, spec_id, outcome):
+        store_loan.verb(self.root, ["section", spec_id, "Outcome", "--write"], "x\n")
+        answer = self.cli("promote", spec_id, "--to", "archive", "--outcome", outcome, "--force")
+        self.assertTrue(answer.get("ok"), answer)
+
+    def test_a_feature_with_one_delivered_and_one_abandoned_story_is_complete(self):
+        gone = self.add(spec("Desistida", "milestones: [primeiro]\n"))
+        self.cli("link", "add", self.feature, gone)
+        direct = self.add(spec("Direta"))
+        self.cli("link", "add", self.epic, direct)
+        self.close(self.story, "done")
+        self.close(gone, "abandoned")
+        self.close(direct, "abandoned")
+
+        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        self.assertEqual(row["segments"], {"done": 1, "build": 0, "design": 1, "blocked": 0})
+        self.assertEqual([w["total"] for w in row["waves"]], [2])
+        self.assertEqual((row["size"]["features"], row["size"]["stories"]), (1, 2))
+
+        epic = self.tasks.epic(self.ctx, {"id": self.epic})
+        (feature,) = epic["features"]
+        self.assertEqual(feature["progress"], {"done": 1, "total": 1})
+        self.assertEqual({s["spec"]: s["dropped"] for s in feature["stories"]}, {self.story: False, gone: True})
+        self.assertEqual({s["spec"]: s["dropped"] for s in epic["loose_stories"]},
+                         {self.both: False, direct: True})
+
+        gantt = self.panel.gantt(self.ctx, {})["items"]
+        states = {i: gantt[i]["state"] for i in (self.story, gone, direct) if i in gantt}
+        self.assertEqual(states.pop(self.story), "done")
+        self.assertEqual(set(states.values()), {"dropped"})
+
+        totals = self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]["totals"]
+        self.assertEqual(totals, self.cli("milestones", "primeiro")["totals"])
+        left = self.cli("forecast", "--milestone", "primeiro", "--seed", "1")["target"]["items"]
+        self.assertEqual(left, totals["remaining"])
+
+    def test_a_loose_feature_does_not_count_its_abandoned_story(self):
+        gone = self.add(spec("Desistida"))
+        other = self.add(spec("Solta", tasks=f"\n## Tasks\n\n- [ ] S1 Um — spec: #{gone}\n"))
+        self.close(gone, "abandoned")
+        loose = {s["id"]: s for s in self.panel.portfolio(self.ctx, {})["loose"]}
+        self.assertEqual(loose[other]["stories"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

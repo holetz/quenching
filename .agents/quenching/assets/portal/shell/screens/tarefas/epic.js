@@ -41,7 +41,7 @@ function EpicGraph({ epic }) {
     })}
     ${epic.members.filter((m) => place[m.label]).map((m) => {
       const p = place[m.label];
-      const state = m.waiting_on.length ? "■ espera " + m.waiting_on.join(", ") : m.done ? "✓ concluída" : STEP_WORD[m.lane] || "Sem spec";
+      const state = m.waiting_on.length ? "■ espera " + m.waiting_on.join(", ") : m.done ? "✓ concluída" : m.dropped ? "abandonada" : STEP_WORD[m.lane] || "Sem spec";
       const box = html`<g class=${"node" + (m.lane === "blocked" ? " blocked" : "") + (m.done ? " done" : "") + (critical.has(m.label) ? " critical" : "")}
           data-member=${m.label}><title>${m.title}</title>
         <rect x=${p.x} y=${p.y} width=${NODE.w} height=${NODE.h} rx="8" />
@@ -58,8 +58,8 @@ function Member({ m, plain }) {
   return html`<div class="member" data-member=${m.label}>
     <span><span class="marco-id"><code>${m.spec || m.label}</code>${m.level === "release" ? html`<${LevelTag} level="release" />` : null}<${TypeTag} id=${m.type_id} name=${m.type} /></span>${m.spec ? html`<a href=${viewHref("spec:" + m.spec)}>${m.title}</a>` : html`<strong>${m.title}</strong>`}
       ${(m.milestones || []).length ? html`<span class="card-marcos">${m.milestones.map((x) => html`<${MilestoneChip} milestone=${x} />`)}</span>` : null}</span>
-    <span data-test="member-state"><${StepPill} step=${m.lane} /></span>
-    <span class="note">${m.team ? html`<strong>${m.team}</strong><br />` : null}${m.assignee || (m.done ? "" : "Sem responsável")}</span>
+    <span data-test="member-state">${m.dropped ? html`<${Tag} tone="outline">Abandonada<//>` : html`<${StepPill} step=${m.lane} />`}</span>
+    <span class="note">${m.team ? html`<strong>${m.team}</strong><br />` : null}${m.assignee || (m.done || m.dropped ? "" : "Sem responsável")}</span>
     <span>${m.tasks ? html`<${Progress} ...${m.tasks} tone=${m.lane === "blocked" ? "blocked" : m.done ? "done" : "build"} unit="tasks" />` : m.done ? html`<${SegBar} parts=${[["done", 1]]} thin label="concluída" />` : null}</span>
     <span class="age">${ago(m.age_days)}</span></div>`;
 }
@@ -72,14 +72,14 @@ const range = (a, b) => (a ? (a === b ? dayMonth(a) : `${dayMonth(a)} a ${dayMon
 
 // Uma feature (ou o grupo das stories sem feature) que abre as suas stories.
 function Feature({ id, kicker, title, lane, stories, team, dates, open, selected, onToggle, onPick, onAdd }) {
-  const work = stories.filter((s) => s.level !== "release");
+  const work = stories.filter((s) => s.level !== "release" && !s.dropped);
   const done = work.filter((s) => s.done).length;
   const share = work.length ? Math.round((done / work.length) * 100) : 0;
   return html`<div class=${"wave" + (selected ? " selected" : "")} data-feature=${id}>
       <button type="button" class="fold" aria-expanded=${open} aria-label=${`${open ? "Recolher" : "Abrir"} ${title}`} onClick=${onToggle}>${open ? "▾" : "▸"}</button>
       <button type="button" class="wave-pick" aria-pressed=${selected} onClick=${onPick}>
         <span><span class="kicker">${kicker}</span><strong>${title}</strong></span>
-        <${StepPill} step=${lane} />
+        ${lane === "dropped" ? html`<${Tag} tone="outline">Abandonada<//>` : html`<${StepPill} step=${lane} />`}
         <span><${SegBar} parts=${parts(work)} thin /><span class="sub">${done} de ${plural(work.length, "story", "stories")} · ${share}%</span></span>
         <span class="sub">${team ? html`<strong>${team}</strong><br />` : null}${dates}</span></button>
       ${onAdd ? html`<button type="button" class="btn btn-small" onClick=${onAdd}>+ story</button>` : null}</div>
@@ -88,7 +88,7 @@ function Feature({ id, kicker, title, lane, stories, team, dates, open, selected
 
 function FeatureDetail({ feature, number }) {
   return html`<${Card} data-test="feature-detail"><div class="stack">
-    <div><span class="kicker">FEATURE ${String(number).padStart(2, "0")} · ${STEP_WORD[feature.lane] || "Sem etapa"}</span><h2>${feature.title}</h2>
+    <div><span class="kicker">FEATURE ${String(number).padStart(2, "0")} · ${feature.dropped ? "Abandonada" : STEP_WORD[feature.lane] || "Sem etapa"}</span><h2>${feature.title}</h2>
       <span class="note">${[feature.team, feature.assignee, range(feature.start, feature.end)].filter(Boolean).join(" · ")}</span></div>
     ${feature.about ? html`<${Markdown} text=${feature.about} />` : null}
     ${feature.criteria.length || feature.criteria_text ? html`<div><h3>Critérios de aceite</h3>${feature.criteria.length
@@ -161,29 +161,30 @@ export function EpicView({ id, tick }) {
     const members = e.members.filter((m) => (m.group || 0) === g.wave);
     return { ...g, members, due: members.map((m) => m.due).filter(Boolean).sort().pop() || "" };
   });
-  const isDone = (w) => w.members.length > 0 && w.members.every((m) => m.done);
+  const isDone = (w) => w.members.length > 0 && w.members.every((m) => m.done || m.dropped);
   const health = EPIC_HEALTH(e);
   const groups = [...e.features.map((f, n) => ({ id: f.spec, kicker: `FEATURE ${String(n + 1).padStart(2, "0")}`, title: f.title, lane: f.lane, stories: f.stories, team: f.team, dates: range(f.start, f.end), feature: f })),
-    ...(e.loose_stories.length ? [{ id: "none", kicker: "SEM FEATURE", title: "Stories soltas do épico", lane: stepOf(e.loose_stories), stories: e.loose_stories, team: "", dates: "" }] : [])];
-  const picked = e.features.find((f) => f.spec === chosen) || e.features.find((f) => f.lane !== "done") || e.features[0];
+    ...(e.loose_stories.length ? [{ id: "none", kicker: "SEM FEATURE", title: "Stories soltas do épico", lane: stepOf(e.loose_stories.filter((s) => !s.dropped)), stories: e.loose_stories, team: "", dates: "" }] : [])];
+  const picked = e.features.find((f) => f.spec === chosen) || e.features.find((f) => f.lane !== "done" && !f.dropped) || e.features[0];
   const listed = groups.flatMap((g) => g.stories);
-  const stories = listed.filter((s) => s.level !== "release");
+  const stories = listed.filter((s) => s.level !== "release" && !s.dropped);
+  const features = e.features.filter((f) => !f.dropped);
   const releases = new Set([...e.releases, ...listed.filter((s) => s.level === "release")].map((s) => s.spec)).size;
   const byDue = [...listed, ...e.releases].filter((s) => !s.done).flatMap((s) => s.milestones).filter((m) => m.due).sort((x, y) => x.due.localeCompare(y.due))[0];
-  const doneFeatures = e.features.filter((f) => f.done).length;
+  const doneFeatures = features.filter((f) => f.done).length;
   return html`<div class="page" data-test="epic-view"><${Page} crumbs=${crumbs} title=${e.title}
       badges=${html`<${Tag} tone="dark" data-test="epic-level">${(LEVEL_WORD[e.level] || "Épico").toUpperCase()}${e.position ? ` · ${String(e.position).padStart(2, "0")}` : ""}<//>
         ${health ? html`<${Pill} tone=${health[1]}>${health[0]}<//>` : null}
         ${e.tags.map((t) => html`<${Tag}>${t}<//>`)}${e.team ? html`<${Tag} tone="dark">${e.team} lidera<//>` : null}
         ${e.teams.filter((t) => !t.lead).map((t) => html`<${Tag} tone="outline">${t.name}<//>`)}`}
-      lead=${[e.assignee ? `Responsável ${e.assignee}` : "", plural(e.features.length, "feature", "features"), plural(stories.length, "story", "stories"), releases ? plural(releases, "release", "releases") : "", e.created ? `criado em ${shortDate(e.created)}` : "", "aberto a novas features e stories"].filter(Boolean).join(" · ")}
+      lead=${[e.assignee ? `Responsável ${e.assignee}` : "", plural(features.length, "feature", "features"), plural(stories.length, "story", "stories"), releases ? plural(releases, "release", "releases") : "", e.created ? `criado em ${shortDate(e.created)}` : "", "aberto a novas features e stories"].filter(Boolean).join(" · ")}
       actions=${html`<a class="btn" href="#/portfolio/gantt">Abrir no Gantt</a>${e.writable ? html`<button type="button" class="btn" onClick=${() => setAsk({ kind: "feature", parent: e.id })}>Nova feature</button>
           <button type="button" class="btn" onClick=${() => setAsk({ kind: "story", parent: e.id, title: e.title })}>Nova story</button>` : null}
         ${e.command ? html`<button type="button" class="btn primary" onClick=${() => setRunning(true)}>Executar o que está pronto</button>` : null}`}>
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <div class="kpis" data-test="progress">
       <${Kpi} label="Stories concluídas" value=${`${stories.filter((s) => s.done).length} de ${stories.length}`} bar=${parts(stories)} />
-      ${e.features.length ? html`<${Kpi} label="Features" value=${`${doneFeatures} de ${e.features.length}`} text=${doneFeatures === e.features.length ? "todas concluídas" : ["build", "review", "design", "triage", "blocked"].map((step) => [step, e.features.filter((f) => !f.done && f.lane === step).length])
+      ${features.length ? html`<${Kpi} label="Features" value=${`${doneFeatures} de ${features.length}`} text=${doneFeatures === features.length ? "todas concluídas" : ["build", "review", "design", "triage", "blocked"].map((step) => [step, features.filter((f) => !f.done && f.lane === step).length])
         .filter(([, n]) => n).map(([step, n]) => `${n} em ${STEP_WORD[step].toLowerCase()}`).join(" · ")} />` : null}
       ${byDue ? html`<${Kpi} label="Próximo marco" value=${dayMonth(byDue.due)} text=${`${byDue.name}${daysLeft(byDue.due)}`} href="#/portfolio/marcos" />` : null}
       <div class=${"kpi" + (e.waiting.length ? " kpi-marked" : "")}><span class="kpi-label">Esperando você</span>
