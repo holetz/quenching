@@ -5,6 +5,11 @@ belongs to an epic, ask the human once whether the epic's `## Design` authorizes
 returns `needs-human:`), and write the dated bullet naming the spec id or the path to that
 `## Design` before `execute`.
 
+**Only when step 1's `status` carries `objectives`**, read `specs_read(verb="okrs")`: a spec that clearly
+targets an active `measure` result gets a `files: (operational)` task, ordered first, that measures the
+baseline before the change, and after the sections the link
+`specs_write(verb="okr_link", spec=<id>, okr=<objective>, kr=<result>, status="planned", why="<one line>")`.
+
 Then send the whole application in one turn, in this order.
 
 **1. The sections**, all in one write, which creates or replaces each heading in canonical position:
