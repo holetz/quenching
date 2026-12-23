@@ -8,6 +8,14 @@ import pathlib
 import unittest
 
 
+def _runs(line: ast.stmt, mains: set[str]) -> bool:
+    """Whether this statement of the block calls `main` itself, bare or handed to `sys.exit`."""
+    call = line.value if isinstance(line, ast.Expr) else None
+    if isinstance(call, ast.Call) and ast.unparse(call.func) == "sys.exit" and len(call.args) == 1:
+        call = call.args[0]
+    return isinstance(call, ast.Call) and ast.unparse(call.func) in mains
+
+
 def fault(source: str) -> str | None:
     """Why running this file as a script would not run all of it, or None."""
     body = ast.parse(source).body
@@ -16,8 +24,7 @@ def fault(source: str) -> str | None:
                                  for name in node.names if name.name == "main"}
     guards = [node for node in body if isinstance(node, ast.If)
               and ast.unparse(node.test) == "__name__ == '__main__'"
-              and any(isinstance(call, ast.Call) and ast.unparse(call.func) in mains
-                      for line in node.body for call in ast.walk(line))]
+              and any(_runs(line, mains) for line in node.body)]
     if not guards:
         return "no `unittest.main()` under `if __name__ == \"__main__\":`"
     if body[-1] is not guards[-1]:
@@ -38,6 +45,13 @@ class EveryTestFileRunsAsAScript(unittest.TestCase):
         self.assertIsNone(fault(guard + "sys.exit(unittest.main())\n"))
         self.assertIsNone(fault("from unittest import main\n" + guard + "main()\n"))
         self.assertIsNotNone(fault(guard + "main()\n"))       # some other `main`
+
+    def test_the_guard_refuses_a_main_that_the_block_does_not_run(self):
+        guard = 'if __name__ == "__main__":\n    '
+        for line in ("if False: unittest.main()", "def f(): unittest.main()", "lambda: unittest.main()",
+                     "False and unittest.main()"):
+            with self.subTest(line=line):
+                self.assertIsNotNone(fault(guard + line + "\n"))
 
     def test_the_tests(self):
         found = {path.name: said for path in sorted(pathlib.Path(__file__).parent.glob("test_*.py"))
