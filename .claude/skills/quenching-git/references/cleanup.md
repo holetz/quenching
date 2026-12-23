@@ -53,7 +53,7 @@ What the blockers do not see, and the human must know before confirming:
 - "pushed" is what the remote-tracking refs on this machine say; nothing is fetched;
 - a tag on a pushed commit does not block: the commits are safe, the tag's name and message may be lost;
 - a worktree moved by hand, and not locked, reads as deleted: the clone goes and `git` stops working
-  where the worktree now is (`git worktree repair` before listing);
+  where the worktree now is (`git worktree repair <path>` before listing);
 - regenerable folders (`node_modules`, `.venv`, `.cache` and the like) go with any edit made in them;
 - a change made between the last check and the removal is not seen.
 Where processes or mounts cannot be read (no `/proc`, as on macOS), every entry is kept.

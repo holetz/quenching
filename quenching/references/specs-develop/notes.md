@@ -16,7 +16,7 @@ summary. A note carries the one thing of that context they can act on.
 | `question`, `decision` | needs something only a person knows, to unblock a task too |
 
 **No note** for: what the spec, the progress or the ranking already says; a guess; an item left out
-and already captured as a spec; grown scope with no date or milestone affected.
+and captured as a spec; grown scope with no date or milestone affected.
 
 **Count first**, only when there is one to write: `specs_read(verb="notes", spec=<id>)`. Repeat none.
 At most two per pass (one flow invocation; resuming a stage is the same pass), and three on the spec
