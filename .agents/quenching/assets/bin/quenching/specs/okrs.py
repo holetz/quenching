@@ -365,12 +365,15 @@ def totals(result: dict, held: dict) -> dict:
     return out
 
 
-def locked_change(stored, patched: dict, specs: list) -> str | None:
+def locked_change(stored, patched: dict, specs: list, units=()) -> str | None:
     """Why the edit of one key result is refused while the `specs` given contribute to it: the
-    kind or the unit would change under numbers already recorded."""
+    kind or the unit would change under numbers already recorded. `units` are those the
+    contributions carry: going back to the one they all use is no such change."""
     before = next((r for r in stored or [] if isinstance(r, dict)
                    and r.get("id") == patched.get("id")), None)
     moved = [k for k in LOCKED if before and before.get(k) != patched.get(k)]
+    if units and all(unit == patched.get("unit") for unit in units):
+        moved = [k for k in moved if k != "unit"]
     if not moved or not specs:
         return None
     named = ", ".join(f"#{i}" for i in specs)

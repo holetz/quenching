@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 
 from quenching.common.leak import guard_store_write
-from quenching.mcp import server
 from quenching.specs import notes as model
 from quenching.specs.activity import now_utc, parse_when, stamp
 from quenching.specs.areas import resolve_person
@@ -21,11 +20,6 @@ from quenching.specs.directory import resolve_actor
 from quenching.specs.okrs import printable, writable
 from quenching.specs.parse.fields import has_email
 from quenching.specs.roles import is_agent_run
-
-
-def _agent() -> bool:
-    """A tool call is an agent run whatever the server's environment says."""
-    return server.in_tool_call() or is_agent_run()
 
 
 def _refusal(code: str, message: str, **extra) -> dict:
@@ -131,7 +125,7 @@ def cmd_note(args, root: str, out: Emitter) -> int:
 
     def rows(writer: str) -> list[dict]:
         return [{"id": f"{prefix}-{writer}", "at": at,
-                 "author": person["id"] if person else None, "agent": _agent(),
+                 "author": person["id"] if person else None, "agent": is_agent_run(),
                  "subject": args.subject, "target": target, "refs": refs, "text": text,
                  "replyTo": reply}]
 
@@ -217,7 +211,7 @@ def cmd_note_read(args, root: str, out: Emitter) -> int:
 
     def rows(writer: str) -> list[dict]:
         return [{"id": f"{prefix}-{writer}-{n:03d}", "at": at, "note": note, "reader": reader,
-                 "agent": _agent()} for n, note in enumerate(new)]
+                 "agent": is_agent_run()} for n, note in enumerate(new)]
 
     marked = [m["note"] for m in backend.append_log("reads", at, rows)]
     obj = {"ok": True, "reader": {"id": reader, "single": single}, "marked": marked,

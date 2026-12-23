@@ -158,7 +158,7 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, _refusal("sp-bad-scalar", "an objective id is one word "
                             "of letters, digits, `.`, `_` and `-`: it names a file"))
     bad = [k for k in ("name", "owner") if k in given and scalar_break(given[k])]
-    if bad or (why and scalar_break(why)) or "@" in (why or ""):
+    if bad or (why and (scalar_break(why) or has_email(why))):
         return out.emit_err(args.json, _refusal("sp-bad-scalar", "`--name`, `--owner` and "
                             "`--why` take one line, `--why` with no e-mail"))
     if given.get("state") not in (None, *STATES):
@@ -273,9 +273,13 @@ def _refuse_locked(ident: str, stored, result: dict, linked: dict | None) -> Non
     if linked is None:
         return
     docs = {spec: contributions(text) for spec, text in linked.items()}
-    held = sorted(spec for spec, doc in docs.items() if doc and any(
-        is_contribution(row, ident, result.get("id")) for row in doc["contributions"]))
-    message = locked_change(stored, result, held)
+    rows = {spec: [row for row in doc["contributions"]
+                   if is_contribution(row, ident, result.get("id"))]
+            for spec, doc in docs.items() if doc}
+    held = sorted(spec for spec, found in rows.items() if found)
+    units = [row["unit"] for found in rows.values() for row in found
+             if row.get("unit") is not None]
+    message = locked_change(stored, result, held, units)
     broken = sorted(spec for spec, doc in docs.items() if doc is None)
     if not message and broken and locked_change(stored, result, broken):
         message = (f"the `{ARTIFACT}` of spec(s) {', '.join(f'#{s}' for s in broken)} cannot be "
