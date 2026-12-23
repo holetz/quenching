@@ -48,15 +48,37 @@ class Outcome(okrs_suite.VerbFixture):
         self.assertEqual(0, code, got)
         return got
 
-    def test_the_line_names_the_count_the_read_the_rule_and_none(self):
+    def test_the_line_is_an_open_step_that_names_the_reads_and_the_write(self):
         self.objective()
         self.objective("o2")
         hint = self.write()["okrHint"]
         self.assertNotIn("\n", hint)
-        for part in ("2 active objectives", 'specs_read(verb="okrs"',
-                     "specs-conclude/contribution.md", '"none"'):
+        for part in ("2 active objective", "NOT settled", 'specs_read(verb="okrs"', "`when`",
+                     'specs_write(verb="okr_link", spec="1"', 'status="pending"',
+                     "only after that comparison", "the report says why", "`planned` (remove=true)",
+                     "specs-conclude/contribution.md"):
             self.assertIn(part, hint)
+        self.assertNotIn("valid answer", hint)
         self.assertNotIn(NAME, hint)
+
+    def test_an_abandoned_spec_with_a_planned_one_is_told_to_retire_it(self):
+        self.objective()
+        self.link("--status", "planned")
+        self.write("section", "1", "Problem", "--write", stdin="x\n")
+        self.write()
+        code, got = self.cli("promote", "1", "--to", "archive", "--outcome", "abandoned")
+        self.assertEqual(0, code, got)
+        hint = self.write(stdin="Not built.\n")["okrHint"]
+        self.assertIn("remove=true", hint)
+        self.assertNotIn('status="pending"', hint)
+
+    def test_a_configuration_the_hint_cannot_load_leaves_the_write_as_it_was(self):
+        self.objective()
+        broken = OSError("unreadable")
+        with mock.patch("quenching.specs.commands.granular.load_config", side_effect=broken), \
+                mock.patch("quenching.specs.okrhint.load_config", side_effect=broken,
+                           create=True):
+            self.assertNotIn("okrHint", self.write())
 
     def test_the_human_answer_carries_it(self):
         self.objective()
@@ -64,7 +86,7 @@ class Outcome(okrs_suite.VerbFixture):
         with mock.patch("sys.stdin", io.StringIO("Shipped.\n")), contextlib.redirect_stdout(out):
             code = main(["--root", self.path, "section", "1", "Outcome", "--write"])
         self.assertEqual(0, code)
-        self.assertIn("\n1 active objective ", out.getvalue())
+        self.assertIn("\n`## Outcome` is saved", out.getvalue())
 
     def test_the_mcp_answer_carries_root_only_when_the_call_did(self):
         self.objective()
@@ -72,7 +94,8 @@ class Outcome(okrs_suite.VerbFixture):
             failed, got = self.mcp("specs_write", "section_write", spec="1", heading="Outcome",
                                    body="Shipped.", **extra)
             self.assertFalse(failed, got)
-            self.assertEqual(expected, f"root={json.dumps(self.path)}" in got["okrHint"], got)
+            self.assertEqual(2 if expected else 0,
+                             got["okrHint"].count(f"root={json.dumps(self.path)}"), got)
 
     def test_a_cli_call_with_a_root_carries_it(self):
         self.objective()

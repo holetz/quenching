@@ -403,7 +403,7 @@ def cmd_task(args, root: str, out: Emitter) -> int:
                     or ([] if args.commit or args.subject else _no_commit_warning(t, ident)))
     hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"],
                      subject="risk") if args.block else {}
-    okr = okr_hint(args, backend, load_config(root), info) if args.descope else {}
+    okr = okr_hint(args, backend, root, info) if args.descope else {}
     out.emit(args.json,
              {"ok": True, "id": info["id"], "task": ident, "action": verb,
               "state": mark, "text": body, "subject": subject, "commit": commit,

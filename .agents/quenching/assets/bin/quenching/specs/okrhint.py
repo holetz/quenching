@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.config import load_config
 from quenching.specs.roles import is_agent_run
 from quenching.specs.schema import is_abandoned
 
@@ -39,31 +40,44 @@ def _root_of_call(args) -> str | None:
     return CALLER_ROOT.get(args.root)
 
 
-def okr_hint(args, backend, cfg: dict, info: dict) -> dict:
+def okr_hint(args, backend, root: str, info: dict) -> dict:
     """`{"okrHint": …}` for the answer of a write of `## Outcome`, or `{}`. The write already
     landed, so nothing here may fail it."""
-    # Only the git store holds contributions.
-    if backend.name != "git" or not is_agent_run():
-        return {}
-    spec = str(info["id"])
     try:
+        # Only the git store holds contributions.
+        if backend.name != "git" or not is_agent_run():
+            return {}
         from quenching.specs.okrs import with_elements   # only an agent's close pays for it
         held, _ = backend.read_elements("okr")
-        active = sum(o["state"] == "active" for o in with_elements(cfg["okrs"], held))
+        objectives = with_elements(load_config(root)["okrs"], held)
+        active = sum(o["state"] == "active" for o in objectives)
         if not active:
             return {}
+        spec = str(info["id"])
         planned = _planned(backend, spec)
-        outcome = (info.get("frontmatter") or {}).get("outcome")
-        if planned is None or (not planned and is_abandoned(info.get("phase"), outcome)):
+        abandoned = is_abandoned(info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))
+        if planned is None or (abandoned and not planned):
             return {}
-        root = _root_of_call(args)
+        caller = _root_of_call(args)
+        where = f", root={json.dumps(caller, ensure_ascii=False)}" if caller else ""
     except Exception:  # noqa: BLE001
         return {}
-    where = f", root={json.dumps(root)}" if root else ""
-    left = f" ({planned} `planned`, still unsettled)" if planned else ""
-    return {"okrHint": f"{active} active objective{'s' if active > 1 else ''} and spec {spec} has "
-                       f'no settled contribution{left}: read specs_read(verb="okrs"{where}) and '
-                       f'follow {RULE}. "none" is a valid answer; report it either way.'}
+    link = f'specs_write(verb="okr_link", spec="{spec}", okr="<objective>", kr="<result>"'
+    if abandoned:
+        return {"okrHint": f"`## Outcome` is saved, and abandoned spec {spec} still holds {planned} "
+                           f'`planned` contribution(s), NOT retired: read specs_read(verb='
+                           f'"artifact_read", spec="{spec}", name="okr.json"{where}) and retire each '
+                           f'with {link}, remove=true, why="<why>"{where}). Rule: {RULE}.'}
+    left = f" ({planned} `planned`)" if planned else ""
+    return {"okrHint": f"`## Outcome` is saved, and the contribution of spec {spec} to {active} "
+                       f"active objective{'s' if active > 1 else ''} is NOT settled{left}: now read "
+                       f'specs_read(verb="okrs"{where}), compare each key result\'s `when` with what '
+                       f'the spec delivered, and write {link}, why="<this spec\'s share>"{where}) for '
+                       "each one it serves, with its value and evidence, or "
+                       'status="pending" on a measure when nothing was measured. "None" is a '
+                       "conclusion only after that comparison, and the report says why. Abandoning "
+                       "the spec instead: record nothing, only retire what is `planned` "
+                       f"(remove=true). Rule: {RULE}."}
 
 
 def okr_line(hint: dict) -> str:

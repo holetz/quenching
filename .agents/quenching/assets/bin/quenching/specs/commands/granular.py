@@ -126,7 +126,7 @@ def _fold_stray(args, backend, info: dict, root: str, out: Emitter) -> int:
         return 2
 
     backend.write_spec(info, new_text)
-    okr = okr_hint(args, backend, load_config(root), info) if host == "Outcome" else {}
+    okr = okr_hint(args, backend, root, info) if host == "Outcome" else {}
     out.emit(args.json,
              {"ok": True, "id": info["id"], "heading": hit, "action": "folded",
               "host": host, "path": display_locator(info["path"], root), **okr},
@@ -489,7 +489,7 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         if grew else {}
     closing = any(r["heading"] == "Outcome" for r in results) \
         and section_state(derive_info(info, new_text)["sections"], "Outcome") == "filled"
-    okr = okr_hint(args, backend, load_config(root), info) if closing else {}
+    okr = okr_hint(args, backend, root, info) if closing else {}
     # ONE heading answers in the shape it always answered — `heading` and `action`, flat —
     # so no caller written against the singular write has to learn a second reading of it.
     # `sections` is what the plural form ADDS, and only it.

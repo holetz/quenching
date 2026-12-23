@@ -281,7 +281,7 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \
         if spec_id is not None else {}
-    okr = okr_hint(args, backend, cfg, {"id": spec_id}) \
+    okr = okr_hint(args, backend, root, {"id": spec_id}) \
         if spec_id is not None and section_state(sections, "Outcome") == "filled" else {}
     out.emit(args.json,
              {"ok": True, "id": spec_id, "title": title, "verification": policy,

@@ -1172,11 +1172,7 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
                             "(no `elicitation` capability); a person does it, by CLI or portal")
         if not answer:
             return _refusal("mcp-confirmation-refused", "the human did not confirm; nothing changed")
-    held = server.CALLER_ROOT.set(args.get("root"))
-    try:
-        code, payload, stderr = run_core(argv, root, body)
-    finally:
-        server.CALLER_ROOT.reset(held)
+    code, payload, stderr = run_core(argv, root, body)
     if payload is None:
         return {"ok": False, "code": "mcp-core-failure", "exit": code,
                 "message": stderr or "the core answered with no JSON"}, True
