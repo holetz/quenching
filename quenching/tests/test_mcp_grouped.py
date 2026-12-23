@@ -241,6 +241,12 @@ class TheCall(unittest.TestCase):
         self.assertNotIn("call", payload)
         self.assertIn('specs_read(verb="read")', payload["message"])
 
+    def test_a_suggested_call_carries_the_whole_root_however_long(self):
+        root = "/r/" + "d" * 200
+        payload = self.suggested("specs_write", "artifact_read", spec=1, name="a", root=root)
+        self.assertIn(f'root="{root}"', payload["call"])
+        self.assertNotIn("fill in", payload["message"])
+
     def test_a_bad_argument_comes_back_with_the_verbs_schema(self):
         payload, failed = self.surface.call_tool(
             "git_read", {"verb": "state", "nope": 1}, "/x", None)
