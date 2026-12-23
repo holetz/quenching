@@ -381,8 +381,8 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   credential, an access, a test on a device, a conversation with another area).
 - **Closed bands.** Each part is `0`, `5`, `15`, `30`, `60` or `120` minutes, the ceiling of its
   band, and the total is the sum of the ceilings. Past two hours in one part, split the spec, or
-  record `120` and say so in the reason. The first value carries the three parts; a later one keeps
-  the part it omits.
+  record `120` and say so in the reason. A first value carries the three parts; a later one by the
+  same `via` keeps the part it omits.
 - **Origin and precedence.** A value a person fixed (`via: human`) stands over an agent's
   (`via: agent`), which stands over the estimate of the history (spec 2801); with none of them it is
   **no basis**, never zero. Every fixed value carries its author and reason.

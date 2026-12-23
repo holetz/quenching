@@ -128,6 +128,12 @@ class TheVerb(unittest.TestCase):
         code, obj = self.effort(decide="5", why="decided already")
         self.assertEqual((0, 35), (code, obj["effort"]["human"]["total"]))
 
+    def test_a_person_does_not_adopt_the_parts_an_agent_fixed(self):
+        with self.as_agent():
+            self.effort(decide="60", review="60", act="0", why="guess")
+        code, obj = self.effort(decide="5", why="only this one is mine")
+        self.assertEqual((2, "sp-effort-incomplete"), (code, obj["code"]))
+
     def test_an_agent_does_not_replace_or_withdraw_a_persons_value(self):
         self.person_fixes()
         with self.as_agent():

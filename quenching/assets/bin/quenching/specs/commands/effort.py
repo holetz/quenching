@@ -4,6 +4,7 @@ A value is fixed with a reason. One a person fixed is not replaced by an agent r
 person said it in the conversation (`--by human-in-context`)."""
 from __future__ import annotations
 
+from quenching.common.frontmatter import parse_frontmatter
 from quenching.mcp import server
 from quenching.specs import effort, iterations, roles
 from quenching.specs.backends import open_backend
@@ -111,12 +112,15 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
                                           {"minutes": minutes, **stamp})
         if parts:
             held = effort.fixed(info["frontmatter"].get(effort.HUMAN_RECORD))
+            # A part is kept only from the same hand: a person's stamp never adopts an agent's.
+            if held.get("via") != stamp["via"]:
+                held = {}
             merged = {}
             for part in effort.PARTS:
                 given = parts.get(part, held.get(part))
                 if given is None:
                     return _refuse(args, out, "sp-effort-incomplete",
-                                   f"the first attention value carries --decide, --review and "
+                                   f"a first value of yours carries --decide, --review and "
                                    f"--act (0 is a value) — `{part}` is missing")
                 merged[part] = effort.band_of(given)
                 if merged[part] is None:
@@ -130,7 +134,6 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
 
     if text != info["text"]:
         backend.write_spec(info, text)
-    from quenching.common.frontmatter import parse_frontmatter
     after = effort.effort_of({"frontmatter": parse_frontmatter(text)})
     out.emit(args.json, {"ok": True, "id": info["id"], "effort": after},
              f"{info['id']} — {effort.effort_line(after)}")

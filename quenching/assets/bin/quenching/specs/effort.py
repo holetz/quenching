@@ -11,7 +11,6 @@ AGENT_RECORD, HUMAN_RECORD = "agentEffort", "humanEffort"
 RECORDS = (AGENT_RECORD, HUMAN_RECORD)
 PARTS = ("decide", "review", "act")
 BANDS = (0, 5, 15, 30, 60, 120)
-ORIGINS = ("human", "agent", "history")
 # The one authority an agent may claim: a person said the value in the conversation.
 SPOKEN_BY = "human-in-context"
 NO_BASIS = "no basis"
