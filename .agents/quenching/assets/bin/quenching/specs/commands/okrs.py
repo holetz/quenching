@@ -17,7 +17,7 @@ from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
-from quenching.specs.okrs import (ARTIFACT, BASES, MAX_PER_SPEC, STATUSES, apply_result,
+from quenching.specs.okrs import (ARTIFACT, BASES, MAX_PER_SPEC, STATUSES, TEXT_FIELDS, apply_result,
                                   contribution_problem, contributions, corrected, described,
                                   has_email, is_contribution, locked_change, objective_problems,
                                   printable, result_problems, results_of, STATES, summary,
@@ -279,7 +279,7 @@ def _refuse_locked(ident: str, stored, result: dict, linked: dict | None) -> Non
     broken = sorted(spec for spec, doc in docs.items() if doc is None)
     if not message and broken and locked_change(stored, result, broken):
         message = (f"the `{ARTIFACT}` of spec(s) {', '.join(f'#{s}' for s in broken)} cannot be "
-                   "read, so whether they contribute to this key result is unknown: fix it first")
+                   "read, so whether they contribute to this key result is unknown: repair it on the store branch")
         held = broken
     if message:
         raise BackendRefusal(_refusal("sp-okr-locked", f"objective `{ident}` was not written: "
@@ -293,6 +293,9 @@ def _given(args) -> tuple[dict, str | None]:
     """`(fields, problem)` of one `okr-link` call: the flags given, `value` read as a number."""
     given = {k: getattr(args, k, None) for k in _GIVEN}
     given = {k: str(v).strip() for k, v in given.items() if v is not None and str(v).strip()}
+    # A blank `--value` is a value that was meant: dropped, the old number would stay.
+    if getattr(args, "value", None) is not None:
+        given.setdefault("value", "")
     bad = [k for k, v in given.items() if not writable(v)]
     if bad:
         return given, f"`--{bad[0]}` holds a lone surrogate, which is no text"
@@ -303,7 +306,10 @@ def _given(args) -> tuple[dict, str | None]:
         try:
             given["value"] = json.loads(given["value"])
         except (ValueError, RecursionError):
-            return given, "`--value` is a number, with `.` for decimals"
+            given["value"] = None
+        if isinstance(given["value"], bool) or not isinstance(given["value"], (int, float)):
+            return given, ("`--value` is a number, with `.` for decimals; to drop a recorded one, "
+                           "`--status pending`")
     return given, None
 
 
@@ -319,6 +325,9 @@ def cmd_okr_link(args, root: str, out: Emitter) -> int:
     if remove and set(given) - {"why"}:
         return out.emit_err(args.json, _refusal("sp-scope-conflict",
                             "`--remove` retires the contribution: give only `--why` with it"))
+    if remove and len(given.get("why", "")) > TEXT_FIELDS["why"]:
+        return out.emit_err(args.json, _refusal("sp-okr-invalid",
+                            f"`why` is one line of at most {TEXT_FIELDS['why']} characters"))
     cfg = load_config(root)
     backend, err = open_backend(root)
     if err:
@@ -342,7 +351,8 @@ def cmd_okr_link(args, root: str, out: Emitter) -> int:
         doc = contributions(artifact)
         if doc is None:
             refuse("sp-okr-invalid", f"the `{ARTIFACT}` of spec {ident} is not "
-                   "`{contributions, history}`: fix or remove it first")
+                   "`{contributions, history}`: it was written outside `okr-link`, so repair it "
+                   "on the store branch")
         rows = doc["contributions"]
         row = next((r for r in rows if is_contribution(r, okr, kr)), None)
         if remove:

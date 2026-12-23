@@ -1,6 +1,6 @@
 # /quenching-specs conclude — the contribution to key results
 
-Loaded only when the store holds an objective, from
+Loaded only when `status` carries `objectives`, from
 [step-4-outcome.md](.agents/skills/quenching-specs/references/specs-conclude/step-4-outcome.md).
 
 Read the objectives whose `state` is `active` in `specs_read(verb="okrs")` and set each key result's
@@ -13,6 +13,9 @@ are settled here, or retired when the work did not deliver them.
 | `measure` | a number you measured or were given, or a calculation from one | `value`, `unit`, `basis`, `evidence`, `why` |
 | `measure` | no measurement | `status="pending"` and `why`, no number |
 | `participation` | the delivery meets `when` | `why` alone |
+
+A call without `status` concludes a `planned` contribution: `linked` on a participation, and on a
+measure `valued` with a `value`, else `pending`.
 
 ```text
 specs_write(verb="okr_link", spec=<id>, okr=<objective>, kr=<result>, value="<number>", unit="<the result's unit>", basis="<measured|estimated>", evidence="<command, report or calculation>", why="<this spec's share, one line>")

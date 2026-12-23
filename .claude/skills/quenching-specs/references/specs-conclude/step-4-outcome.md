@@ -74,8 +74,8 @@ The verb adds this machine's sessions to what the record holds, never erasing an
 `buildCost`'s. It writes nothing for a spec with no measurable session: report the `unmeasured` or
 `unavailable` reason and go on, also on a refusal, and never type the record by hand.
 
-**Then the contribution**, for `done` or `abandoned` alike: `specs_read(verb="okrs")` with `count` 0
-ends it here; otherwise run [contribution.md](.agents/skills/quenching-specs/references/specs-conclude/contribution.md), read whole.
+**Then the contribution**, for `done` or `abandoned` alike, only when step 1's `status` carries
+`objectives`: run [contribution.md](.agents/skills/quenching-specs/references/specs-conclude/contribution.md), read whole.
 
 `## Outcome` is the archive gate — the post-merge close cannot archive without it, so it is written
 now, while the run still knows what shipped. Draft it, confirm it (under `autonomous`, the `autonomous` answer of this step), write it:

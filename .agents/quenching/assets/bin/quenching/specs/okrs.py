@@ -39,6 +39,8 @@ BASES = ("measured", "estimated")
 NUMBER_FIELDS = ("value", "unit", "basis", "evidence")   # what only a `valued` one has
 TEXT_FIELDS = {"unit": MAX_UNIT, "evidence": 500, "why": 200}
 MAX_PER_SPEC = 3
+# Far past any count of minutes or money, and small enough that no sum of values overflows.
+MAX_VALUE = 10**15
 # A result that has a contribution keeps these: its stored numbers are read in them.
 LOCKED = ("kind", "unit")
 
@@ -50,6 +52,20 @@ def _number(value) -> bool:
         return math.isfinite(value)
     except OverflowError:                # an integer no float holds
         return False
+
+
+def _countable(value) -> bool:
+    return _number(value) and abs(value) <= MAX_VALUE
+
+
+def _backed(row: dict) -> bool:
+    evidence = row.get("evidence")
+    return isinstance(evidence, str) and bool(evidence.strip())
+
+
+def _finite(text: str):
+    number = float(text)
+    return number if math.isfinite(number) else text
 
 
 def writable(value: str) -> bool:
@@ -231,7 +247,9 @@ def contributions(text: str | None) -> dict | None:
     if text is None:
         return {"contributions": [], "history": []}
     try:
-        held = json.loads(text)
+        # `Infinity`, `NaN` and `1e999` are read as their text: nothing read here is ever
+        # written or answered as a number JSON does not have.
+        held = json.loads(text, parse_constant=str, parse_float=_finite)
     except (ValueError, RecursionError):
         return None
     if not isinstance(held, dict):
@@ -248,10 +266,13 @@ def is_contribution(row: dict, okr: str, kr: str) -> bool:
 
 def corrected(row: dict | None, okr: str, kr: str, given: dict, result: dict) -> dict:
     """The contribution `row` (None: a new one) with the fields `given`. A value makes it
-    `valued`; a new one with no value is `pending` on a measure and `linked` on a participation;
-    any status but `valued` drops the number and what backed it."""
+    `valued`; with no value and no status, a new or `planned` one is concluded as `pending` on a
+    measure and `linked` on a participation, and any other keeps its status; any status but
+    `valued` drops the number and what backed it."""
     out = dict(row) if row else {"okr": okr, "kr": kr}
-    status = given.get("status") or ("valued" if "value" in given else out.get("status")) \
+    kept = out.get("status")
+    status = given.get("status") or ("valued" if "value" in given else None) \
+        or (kept if kept != "planned" else None) \
         or ("pending" if result.get("kind") == "measure" else "linked")
     if status != "valued":
         for key in NUMBER_FIELDS:
@@ -287,8 +308,9 @@ def contribution_problem(row: dict, result: dict) -> tuple[str, str] | None:
         extra = [k for k in NUMBER_FIELDS if row.get(k) is not None]
         return ("sp-okr-invalid", f"`{status}` carries no {', '.join(f'`{k}`' for k in extra)}: "
                 "a number comes with `valued`") if extra else None
-    if not _number(row.get("value")):
-        return "sp-okr-invalid", "`value` is a number"
+    if not _countable(row.get("value")):
+        return "sp-okr-invalid", ("`value` is a number of at most 10^15 in size "
+                                  f"(±{MAX_VALUE})")
     if not row.get("evidence"):
         return "sp-okr-no-evidence", ("a value takes its `evidence`: the command, the report or "
                                       "the calculation behind it")
@@ -302,7 +324,8 @@ def contribution_problem(row: dict, result: dict) -> tuple[str, str] | None:
 
 def summary(rows: list[dict]) -> dict:
     """The counts of the `okr` record: no value, as units do not add up."""
-    by = [(r.get("status"), r.get("basis")) for r in rows]
+    by = [(r.get("status"), r.get("basis")
+           if _backed(r) and _countable(r.get("value")) else None) for r in rows]
     return {"linked": len(rows),
             "measured": sum(s == "valued" and b == "measured" for s, b in by),
             "estimated": sum(s == "valued" and b == "estimated" for s, b in by),
@@ -321,20 +344,24 @@ def _combined(rows: list[dict], how) -> float | int | None:
 
 def totals(result: dict, held: dict) -> dict:
     """What the contributions of `held` (`{spec id: row}`) add up to for one key result, measured
-    and estimated always apart. A `planned` one is listed and counts nowhere; a value in another
-    unit is listed in `otherUnit` and left out."""
+    and estimated always apart. A `planned` one is listed and counts nowhere. A value with no
+    evidence (`noEvidence`), past the limit or no number (`outOfRange`), or in another unit
+    (`otherUnit`) is listed and left out."""
     ids = sorted(held, key=lambda i: (len(str(i)), str(i)))
-    valued = [i for i in ids if held[i].get("status") == "valued" and _number(held[i].get("value"))]
-    other = [i for i in valued if held[i].get("unit") != result.get("unit")]
+    valued = [i for i in ids if held[i].get("status") == "valued"]
+    bare = [i for i in valued if not _backed(held[i])]
+    wild = [i for i in valued if not _countable(held[i].get("value"))]
+    sound = [i for i in valued if i not in bare and i not in wild]
+    other = [i for i in sound if held[i].get("unit") != result.get("unit")]
     out = {"specs": [i for i in ids if held[i].get("status") != "planned"],
            "planned": [i for i in ids if held[i].get("status") == "planned"],
            "pending": [i for i in ids if held[i].get("status") == "pending"]}
     if result.get("kind") == "measure":
         for basis in BASES:
-            rows = [held[i] for i in valued if i not in other and held[i].get("basis") == basis]
+            rows = [held[i] for i in sound if i not in other and held[i].get("basis") == basis]
             out[basis] = _combined(rows, result.get("combine"))
-        if other:
-            out["otherUnit"] = other
+        out.update({key: left for key, left in (("noEvidence", bare), ("outOfRange", wild),
+                                                ("otherUnit", other)) if left})
     return out
 
 

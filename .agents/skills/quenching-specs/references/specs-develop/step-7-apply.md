@@ -5,7 +5,7 @@ belongs to an epic, ask the human once whether the epic's `## Design` authorizes
 returns `needs-human:`), and write the dated bullet naming the spec id or the path to that
 `## Design` before `execute`.
 
-**Where the store holds objectives** (`specs_read(verb="okrs")`, `count` above 0): a spec that clearly
+**Only when step 1's `status` carries `objectives`**, read `specs_read(verb="okrs")`: a spec that clearly
 targets an active `measure` result gets a `files: (operational)` task, ordered first, that measures the
 baseline before the change, and after the sections the link
 `specs_write(verb="okr_link", spec=<id>, okr=<objective>, kr=<result>, status="planned", why="<one line>")`.
