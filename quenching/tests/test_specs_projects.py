@@ -1,6 +1,7 @@
 """Projects (`quenching.specs.projects`): the element's rules, the join of the link lists, the
 scope, and the verbs over a temporary git store. Every project here is invented."""
 
+import io
 import json
 import os
 import pathlib
@@ -87,7 +88,8 @@ class VerbFixture(okrs.VerbFixture):
         return self.cli(*argv, root=root)
 
     def spec(self, name: str) -> str:
-        code, said = self.cli("new", name)
+        with mock.patch("sys.stdin", io.StringIO("")):     # `new` reads a body from stdin
+            code, said = self.cli("new", name)
         self.assertEqual(0, code, said)
         return str(said["id"])
 
