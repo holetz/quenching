@@ -182,6 +182,21 @@ class ConductorTests(unittest.TestCase):
         got = self.specs()
         self.assertEqual((got["merges"], got["records"], got["own"]), ("", "", "1"))
 
+    def test_reading_a_record_of_another_spec_is_not_recording_it(self):
+        self.session("reads")
+        self.claim("reads", "1")
+        self.call("reads", "shell", command="cq specs record 2 branch --json && cq specs record 2 pr")
+        for sid, command in (("set", "cq specs record 2 run --set state=done"),
+                             ("by", "cq specs record 2 approved --by human"),
+                             ("loose", "cq specs record 2 run state=done"),
+                             ("wrapped", "cq specs record 2 run \\\n  --field state=done")):
+            self.session(sid)
+            self.claim(sid, "1")
+            self.call(sid, "shell", command=command)
+        got = self.specs()
+        self.assertEqual((got["reads"], got["set"], got["by"], got["loose"], got["wrapped"]),
+                         ("1", "", "", "", ""))
+
     def test_a_call_aimed_at_another_repository_is_no_evidence(self):
         aimed = {
             "root": ("quenching_specs_external",

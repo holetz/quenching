@@ -51,7 +51,10 @@ _SHELL = tuple((acts, re.compile(_CQ + tail, re.MULTILINE)) for acts, tail in (
     (False, r"specs[ \t]+claim[ \t]+acquire[ \t]+(?P<id>\d+)\b"),
     (False, r"git[ \t]+worktree[ \t]+(?:acquire|add)\b[^\n;&|]*?--spec[ \t=]+(?P<id>\d+)\b"),
     (False, r"specs[ \t]+task[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"),
-    (True, r"specs[ \t]+(?:record|promote)[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"),
+    (True, r"specs[ \t]+promote[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"),
+    # A `record` with no field reads it: only one that carries a value records.
+    (True, r"specs[ \t]+record[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"
+           r"(?=(?:\\\n|[^\n;&|])*?(?:--(?:set|supersede|by|field)\b|[ \t][A-Za-z_]\w*=))"),
     (True, r"git[ \t]+pr[ \t]+(?:merge|record)\b[^\n;&|]*?--spec[ \t=]+(?P<id>\d+)\b")))
 _CD = re.compile(r"(?:^|&&|;)[ \t]*cd[ \t]+(\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+)", re.MULTILINE)
 _SHELL_VAR = re.compile(r"(?:^|;|&&)[ \t]*(?:export[ \t]+)?(\w+)=(\"[^\"\n$]*\"|'[^'\n]*'|[^\s;&|$\"']+)",
