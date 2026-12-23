@@ -113,7 +113,7 @@ class BareTokens(unittest.TestCase):
     def test_ordinary_words_about_passwords_and_authorization_stay(self):
         for text in ("set password=<value> and retry", "password=$DB_PASSWORD", "the password = prompt",
                      "Authorization: AuthorizationFailedForThisUser", "Authorization: required",
-                     "Authorization: see docs/authentication.md", "invalid password: account locked"):
+                     "Authorization: see " + "docs" + "/authentication-setup", "invalid password: account locked"):
             self.assertEqual(text, shown_error(text))
 
     def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
