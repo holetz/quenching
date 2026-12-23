@@ -253,11 +253,16 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
 
     # `trigger: none` turns off CI only: an Azure pipeline still runs by a branch policy, a schedule,
     # another pipeline or by hand (learn.microsoft.com/azure/devops/pipelines/build/triggers).
+    # A file that may be only a template needs neither a trigger nor its own checkout: say so, softer.
+    soft = "warning" if workflow.maybe_template_of else None
+    note = (f"; it may be only a template, included by a `${{{{ }}}}` path of "
+            f"{', '.join(workflow.maybe_template_of)}" if soft else "")
     if not workflow.jobs or not workflow.triggers and workflow.kind != "azure-pipelines":
         findings.append(_finding(
             "delivery-trigger-unreachable",
-            "workflow does not expose a trigger-to-job path",
+            "workflow does not expose a trigger-to-job path" + note,
             workflow.path,
+            severity=soft,
         ))
     elif not jobs and unread:
         findings.append(_finding(
@@ -296,8 +301,9 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
                 or any(action.startswith("./") for action in job.actions)):
             findings.append(_finding(
                 "delivery-checkout-missing",
-                f"job `{job.name}` runs commands without checkout provenance",
+                f"job `{job.name}` runs commands without checkout provenance" + note,
                 workflow.path,
+                severity=soft,
             ))
         if job.active and _needs_runtime(job.commands) and not job.setup:
             findings.append(_finding(

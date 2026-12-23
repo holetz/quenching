@@ -360,13 +360,18 @@ class DeliveryResults(unittest.TestCase):
                          [(w["path"], w["jobs"]) for w in payload["inventory"]["workflows"]])
         self.assertEqual(([], 0), (payload["findings"], code))
 
-    def test_a_template_reached_only_by_an_expression_is_not_listed_as_a_workflow(self):
-        payload, code = self._run({
+    def test_a_file_a_dynamic_path_may_name_stays_listed_and_only_checkout_drops_to_a_warning(self):
+        payload, _code = self._run({
             "ci/p.yml": "trigger: [main]\njobs:\n- template: jobs/${{ parameters.os }}.yml\n",
-            "ci/jobs/linux.yml": "jobs:\n- job: a\n  steps:\n  - checkout: none\n  - script: make\n",
+            "ci/jobs/linux.yml": ("jobs:\n- job: a\n  dependsOn: typo\n  steps:\n"
+                                  "  - checkout: none\n  - script: make\n"),
         })
-        self.assertEqual(["ci/p.yml"], [w["path"] for w in payload["inventory"]["workflows"]])
-        self.assertNotIn("delivery-checkout-missing", [f["code"] for f in payload["findings"]])
+        rows = {w["path"]: w.get("mayBeTemplateOf") for w in payload["inventory"]["workflows"]}
+        self.assertEqual({"ci/p.yml": None, "ci/jobs/linux.yml": ["ci/p.yml"]}, rows)
+        severities = {f["code"]: f["severity"] for f in payload["findings"]
+                      if f["path"] == "ci/jobs/linux.yml"}
+        self.assertEqual("warning", severities["delivery-checkout-missing"])
+        self.assertEqual("error", severities["delivery-stage-unreachable"])
 
     def _azure(self, body, **templates):
         files = {"ci/p.yml": "trigger: [main]\n" + body}

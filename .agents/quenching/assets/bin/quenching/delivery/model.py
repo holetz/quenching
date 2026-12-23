@@ -82,9 +82,13 @@ class Workflow:
     # The stage and job names its templates declare: evidence for a `needs`, not part of the payload.
     included: tuple[str, ...] = ()
     unread_templates: tuple[str, ...] = ()
+    # Files whose `${{ }}` path may include this one: it may be only a template.
+    maybe_template_of: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         unread = {"unreadTemplates": list(self.unread_templates)} if self.unread_templates else {}
+        if self.maybe_template_of:
+            unread["mayBeTemplateOf"] = list(self.maybe_template_of)
         return {
             "path": self.path,
             "provider": self.provider,

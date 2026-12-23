@@ -308,6 +308,48 @@ def may_name(pattern: str, path: str) -> bool:
         re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), path, re.S))
 
 
+def _segments(path: str, value: str) -> str | None:
+    """A regex for the files a `${{ }}` path of `path` may name, matched by whole segments: an
+    expression that is a whole segment stands for any folders or file, one inside a segment never
+    crosses a `/`. `None` when the path has no text of its own past the folder of `path`."""
+    value, _at, repository = re.sub(r"\$\{\{.*?(?:\}\}|$)", "*", value).partition("@")
+    if repository and repository != "self" or "*" not in value:
+        return None
+    parts = value.lstrip("/").split("/")
+    first = next(i for i, part in enumerate(parts) if "*" in part)
+    if ".." in parts[first:] or not re.sub(r"\.ya?ml$", "", "".join(parts), flags=re.I).replace("*", "").strip("."):
+        return None
+    here = "" if value.startswith("/") else posixpath.dirname(path)
+    head = posixpath.normpath(posixpath.join(here, *parts[:first])) if here or first else "."
+    if head == ".." or head.startswith("../"):
+        return None
+    regex = "" if head == "." else re.escape(head) + "/"
+    if not first and parts[0] == "*":
+        regex = ""                      # a leading expression may also start at the root
+    for position, part in enumerate(parts[first:], first):
+        last = position == len(parts) - 1
+        if part == "*":
+            regex += ".+" if last else "(?:[^/]+/)*"
+        else:
+            regex += "[^/]*".join(map(re.escape, part.split("*"))) + ("" if last else "/")
+    return regex
+
+
+def templates_by_expression(root: Path, pipelines: dict[str, list[str]]) -> dict[str, list[str]]:
+    """`{pipeline: files whose `${{ }}` path may include it}`, for the listed pipelines that may be
+    only a template: no trigger of their own and not the default name. Nothing leaves the list."""
+    candidates = [name for name in pipelines
+                  if name not in _ROOT_NAMES and not _top(_text(root / name))[0] & _TRIGGERS]
+    found: dict[str, list[str]] = {}
+    for source in sorted({*pipelines, *(ref for refs in pipelines.values() for ref in refs)}):
+        for value in filter(is_dynamic, _values(_text(root / source))):
+            if regex := _segments(source, value):
+                for name in candidates:
+                    if name != source and re.fullmatch(regex, name) and source not in found.get(name, []):
+                        found.setdefault(name, []).append(source)
+    return found
+
+
 def _defines(text: str) -> bool:
     """Positive evidence: only keys Azure accepts, a body, and an item or an `extends` of its own."""
     keys, _unread, _templated = _top(text)
@@ -336,16 +378,6 @@ def _yaml_files(root: Path) -> list[str]:
     return sorted(listed)
 
 
-def _reached(name: str, text: str, candidates: list[str]) -> list[str]:
-    """The files a `${{ }}` path of `name` may include. A pattern counts only with text of its own past
-    the folder of `name`: `${{ x }}.yml` could be any neighbour, another pipeline included."""
-    here = posixpath.dirname(name)
-    patterns = [p for p in dynamic_refs(name, text)
-                if re.sub(r"\.ya?ml$", "", p.removeprefix(here), flags=re.I).replace("*", "").strip("/.")]
-    return [other for other in candidates
-            if other != name and any(may_name(pattern, other) for pattern in patterns)]
-
-
 def find_pipelines(root: Path) -> dict[str, list[str]]:
     """`{pipeline: templates it includes, transitively}` of a checkout, as relative paths. A file
     others include is a pipeline too only when it has a trigger. The default name at the root is
@@ -359,13 +391,11 @@ def find_pipelines(root: Path) -> dict[str, list[str]]:
             texts[name] = _text(root / name)
         return [ref for ref in template_refs(name, texts[name]) if ref != name and (root / ref).is_file()]
 
-    reached = {name: _reached(name, texts[name], shaped) for name in shaped + named}
-    included = {ref for name in shaped + named for ref in refs(name) + reached[name]}
+    included = {ref for name in shaped + named for ref in refs(name)}
     found = {}
     for name in sorted(named + [n for n in shaped if n not in included or _top(texts[n])[0] & _TRIGGERS]):
         templates: set[str] = set()
-        # What only an expression reaches is still read with its pipeline: `proof` looks for tests there.
-        queue = refs(name) + [n for n in reached[name] if not _top(texts[n])[0] & _TRIGGERS]
+        queue = refs(name)
         while queue:
             ref = queue.pop()
             if ref != name and ref not in templates:

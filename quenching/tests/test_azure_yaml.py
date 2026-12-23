@@ -12,7 +12,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.common.azure_yaml import (PIPELINE, UNKNOWN, classify, dynamic_refs, find_pipelines,
-                                         may_name, template_refs)
+                                         may_name, template_refs, templates_by_expression)
 
 
 class Classify(unittest.TestCase):
@@ -147,20 +147,37 @@ class FindPipelines(unittest.TestCase):
         self.assertEqual({"a.yml": ["b.yml"], "b.yml": []}, self._find({
             "a.yml": "steps:\n- template: b.yml\n", "b.yml": "trigger: [main]\nsteps:\n- script: x\n"}))
 
-    def test_a_template_reached_only_by_an_expression_is_not_a_pipeline_of_its_own(self):
-        steps = "steps:\n- script: pytest\n"
-        files = {"ci/p.yml": "trigger: [main]\nsteps:\n- template: steps/${{ parameters.os }}.yml\n",
-                 "ci/steps/linux.yml": steps, "ci/steps/own.yml": "trigger: [main]\n" + steps,
-                 "other/linux.yml": steps}
-        self.assertEqual({"ci/p.yml": ["ci/steps/linux.yml"], "ci/steps/own.yml": [], "other/linux.yml": []},
-                         self._find(files))
-
-    def test_an_expression_that_names_no_folder_or_file_hides_no_neighbour(self):
+    def test_a_dynamic_path_removes_no_file_and_marks_whole_segments_only(self):
         steps = "steps:\n- script: x\n"
-        for ref in ("${{ parameters.path }}", "${{ parameters.name }}.yml"):
-            with self.subTest(ref=ref):
-                self.assertEqual(["ci/a.yml", "ci/b.yml"], list(self._find(
-                    {"ci/a.yml": f"steps:\n- template: {ref}\n", "ci/b.yml": steps})))
+        each = "steps:\n- template: ${{ parameters.x }}/build.yml\n"
+        files = {"ci/p.yml": "trigger: [main]\n" + each, "a/build.yml": each, "b/build.yml": each,
+                 "build.yml": steps, "other/nightly-build.yml": steps, "services/api/prebuild.yml": steps,
+                 "own/build.yml": "trigger: [main]\n" + steps}
+        with tempfile.TemporaryDirectory() as raw:
+            root = pathlib.Path(raw)
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+            found = find_pipelines(root)
+            marked = templates_by_expression(root, found)
+        self.assertEqual(sorted(files), sorted(found))
+        self.assertEqual({"a/build.yml": ["b/build.yml", "ci/p.yml"], "b/build.yml": ["a/build.yml", "ci/p.yml"],
+                          "build.yml": ["a/build.yml", "b/build.yml", "ci/p.yml"]}, marked)
+
+    def test_a_dynamic_path_with_no_text_of_its_own_marks_nothing(self):
+        steps = "steps:\n- script: x\n"
+        for ref, marked in (("${{ parameters.path }}", []), ("${{ parameters.name }}.yml", []),
+                            ("steps/${{ parameters.os }}.yml", ["ci/steps/linux.yml"]),
+                            ("${{ parameters.os }}-run.yml", ["ci/linux-run.yml"]),
+                            ("run.yml@${{ parameters.r }}", []), ("../../${{ x }}/a.yml", [])):
+            files = {"ci/p.yml": f"steps:\n- template: {ref}\n", "ci/steps/linux.yml": steps,
+                     "ci/linux-run.yml": steps, "ci/steps/linux/deep.yml": steps}
+            with self.subTest(ref=ref), tempfile.TemporaryDirectory() as raw:
+                root = pathlib.Path(raw)
+                for name, text in files.items():
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text(text, encoding="utf-8")
+                self.assertEqual(marked, list(templates_by_expression(root, find_pipelines(root))))
 
 
 if __name__ == "__main__":

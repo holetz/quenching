@@ -7,7 +7,8 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
-from quenching.common.azure_yaml import UNKNOWN, classify, is_dynamic, line_templates, local_ref
+from quenching.common.azure_yaml import (UNKNOWN, classify, find_pipelines, is_dynamic, line_templates,
+                                         local_ref, templates_by_expression)
 from quenching.delivery.model import DeliveryInventory, Job, Workflow
 from quenching.delivery.probe import probe_delivery, workflow_artifacts
 
@@ -540,6 +541,9 @@ def build_inventory(root: str) -> tuple[DeliveryInventory | None, dict]:
         return None, {}
     workflows = tuple(_workflow(repo_root, relative, provider, kind)
                       for relative, provider, kind in workflow_artifacts(repo_root))
+    maybe = templates_by_expression(repo_root, find_pipelines(repo_root))
+    workflows = tuple(replace(workflow, maybe_template_of=tuple(maybe.get(workflow.path, ())))
+                      if workflow.kind == "azure-pipelines" else workflow for workflow in workflows)
     unreadable = next((workflow for workflow in workflows if workflow.parse != "ok"), None)
     if unreadable:
         return None, {
