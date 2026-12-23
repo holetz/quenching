@@ -89,22 +89,39 @@ spec's entry, identified in a chain: the branch its subject names, a local
 subjects. `shared.git.branchPattern` never identifies a spec. A merge none of them names, and a
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
-`(cherry picked from commit <sha>)` with its sha, else when a commit there that it
-does not descend from has an equal patch — `git cherry` before a back-merge, and under `selective` the same answer
-after one, unless that commit's trailer names another commit of the range;
-the trailer comes first because a resolved conflict or a regeneration changes the patch. A trailer
-inherited from the message of the commit copied proves nothing about the sha it names. Any other
-trailer counts for the whole commit it names, with no warning when the copy brought only part of it:
-another spec's commit that took part with `cherry-pick -x`, a hotfix PR merged by squash, a hotfix
-branch with no id, a file left out over a conflict. A spec of which only part of a commit reached the
-primary is checked by hand. The patch proof has two limits git alone cannot lift. A copy without the
-trailer whose patch differs from the original (a resolved conflict, commits squashed into one) stays
-listed, and promoting it can bring back what the primary has since removed: read the promotion PR's
-diff. An equal patch counts even when the primary undid it since, or when it was written apart and
-never copied: the spec is off the list, and whoever wants it there cherry-picks it on a branch cut
-from the primary and opens its PR. A
-back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
-remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is
+`(cherry picked from commit <sha>)` with its sha; in `merge` mode also when `git cherry` finds an
+equivalent patch. A trailer inherited from the message of the commit copied proves nothing about the
+sha it names. Any other trailer counts for the whole commit it names, with no warning when the copy
+brought only part of it: another spec's commit that took part with `cherry-pick -x`, a hotfix PR merged
+by squash, a hotfix branch with no id, a file left out over a conflict. A spec of which only part of a
+commit reached the primary is checked by hand. A back-merge brings the copies, which the range no
+longer lists.
+
+**A doubt.** Under `selective` an equal patch alone proves nothing. A pending commit is in doubt when a
+primary commit that it does not descend from has the same patch, compared byte for byte, whitespace
+included; a primary commit whose trailer names another commit of the range is that one's copy and puts
+no other in doubt. What a commit was built on cannot be its copy, so a spec written over a back-merged
+removal is listed as missing.
+
+- A spec with every pending commit in doubt goes to `doubtful`; one with only some stays in `specs`,
+  and the text says how many are already on the primary or in doubt. Both carry
+  `doubts[{sha, primary[]}]` and the `remedy`. A commit no spec owns goes to `unownedDoubtful`,
+  whatever trailer the equal commit carries. "Nothing is missing" is never said with any of them left.
+- `promotion-branch` refuses a chosen spec in `doubtful`, and one with some commits in doubt when
+  applying such a commit would change the primary (`git-promotion-doubtful-spec`, before anything is
+  cut). When it changes nothing, the run goes on, the copy comes out empty and `doubts` reports it.
+- The two ways out, both a person's: **already promoted** is declared by a commit on the primary,
+  through a PR, empty is enough, with one trailer line per sha; **promote it on purpose** is
+  `git cherry-pick -x --allow-empty --keep-redundant-commits` on a branch cut from the primary, then
+  its PR, and it may restore what the primary deleted.
+- `release status` keeps the promote stage open and `window open` accepts the spec as waiting.
+- The limit: a copy without the trailer whose patch differs from the original (a resolved conflict,
+  commits squashed into one, a changed context) is listed as plainly missing, and promoting it can
+  bring back what the primary removed since: read the promotion PR's diff.
+
+The payload is `{promotion, flow,
+remote, integrationBranch, releaseBranch, range, specs, doubtful, unowned, unownedDoubtful,
+reverted}`; each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
 at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
 the commit's place in the integration's own order. A probable dependency is another listed spec that
