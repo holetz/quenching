@@ -79,7 +79,7 @@ CONFIG_KEYS = ("backend", "worktreeSetup", "sharedPaths", "azureStates",
                "hooks", "profiles",
                "azurePlacement", "azureColumns", "subjects", "tagCatalog",
                "workItemTypes", "people", "teams", "areas", "milestones",
-               "classesOfService", "flow", "rolePolicy")
+               "classesOfService", "flow", "rolePolicy", "okrs")
 BACKENDS = ("github", "azure-boards", "git")
 # The specs-axis keys the `git` store's branch `quenching.json` may declare. With `"backend":
 # "git"`, each one present on the branch replaces the same key from `.agents/quenching.json`;
@@ -87,7 +87,7 @@ BACKENDS = ("github", "azure-boards", "git")
 BRANCH_CONFIG_KEYS = ("subjects", "tagCatalog", "workItemTypes", "azurePlacement",
                       "azureColumns", "azureStates", "artifactLanguage", "card", "cardAt",
                       "people", "teams", "areas", "milestones", "classesOfService",
-                      "flow", "rolePolicy")
+                      "flow", "rolePolicy", "okrs")
 # Specs-axis keys quenching removed and no longer reads (spec 2613: `iterations`). Copied from the
 # store branch like the keys above so `doctor` can warn `sp-iterations-removed`; nothing else
 # reads them, and `unknown_leaves` leaves them to that warning.
@@ -416,6 +416,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "areas": [], "areaIssues": [],
            "iterationsDeclared": False, "milestones": [], "declaredMilestones": [],
            "planIssues": [],
+           "okrs": [],
            "classesOfService": read_policy({})[0], "serviceIssues": [],
            "flow": read_flow({})[0], "flowIssues": [],
            "rolePolicy": read_role_policy({})[0], "roleIssues": [],
@@ -462,6 +463,8 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     out["declaredMilestones"] = listed if isinstance(listed, list) else []
     out["milestones"], out["planIssues"] = read_milestones(united, out["teams"])
     out["planIssues"] += element_issues
+    # What `specs.okrs` declares, as is: the elements are read by the verbs that need them.
+    out["okrs"] = values["okrs"] if values.get("okrs") is not None else []
     out["classesOfService"], out["serviceIssues"] = read_policy(values)
     out["flow"], out["flowIssues"] = read_flow(values)
     out["rolePolicy"], out["roleIssues"] = read_role_policy(values)
