@@ -1992,6 +1992,20 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
     return backend, {}
 
 
+def held_config(root: str) -> tuple[dict, dict | None]:
+    """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
+    for a configuration that could not be read, which a write must not take for an empty one."""
+    backend, err = open_git_backend(root)
+    if err or backend is None:
+        return {}, err
+    try:
+        return backend.held_config(), None                 # type: ignore[union-attr]
+    except BackendRefusal as refused:
+        return {}, {"code": "sp-role-policy-unread", "exit": 2,
+                    "message": "the role policy could not be read from the store branch, so "
+                               f"nothing was written; run it again: {refused.err['message']}"}
+
+
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
     """`(elements, unreadable ids)` for the config loader; empty when unreadable."""
     backend, err = open_git_backend(root)
@@ -2012,17 +2026,3 @@ def branch_config(root: str) -> dict:
         return backend.read_config()                       # type: ignore[union-attr]
     except BackendRefusal:
         return {}
-
-
-def held_config(root: str) -> tuple[dict, dict | None]:
-    """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
-    for a configuration that could not be read, which a write must not take for an empty one."""
-    backend, err = open_git_backend(root)
-    if err or backend is None:
-        return {}, err
-    try:
-        return backend.held_config(), None                 # type: ignore[union-attr]
-    except BackendRefusal as refused:
-        return {}, {"code": "sp-role-policy-unread", "exit": 2,
-                    "message": "the role policy could not be read from the store branch, so "
-                               f"nothing was written; run it again: {refused.err['message']}"}
