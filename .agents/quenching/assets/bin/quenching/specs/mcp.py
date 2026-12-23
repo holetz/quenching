@@ -1230,6 +1230,14 @@ def _reading(name: str, args: dict) -> tuple[str, dict, str | None]:
 def call_tool(name: str, args: dict, root: str,
               session: Session | None = None) -> tuple[dict, bool]:
     """`(payload, is_error)` for one tool call. Raises KeyError for an unknown tool."""
+    held = server.CALLER_ROOT.set(args.get("root") if isinstance(args, dict) else None)
+    try:
+        return _call_tool(name, args, root, session)
+    finally:
+        server.CALLER_ROOT.reset(held)
+
+
+def _call_tool(name: str, args: dict, root: str, session: Session | None) -> tuple[dict, bool]:
     if name in WRITES:
         return call_write(name, args, root, session or Session())
     try:

@@ -17,11 +17,13 @@ import os
 import re
 
 from quenching.common.identity import current_session
+from quenching.common.output import root_arg
 from quenching.specs import notes as model
 from quenching.specs.activity import now_utc, stamp
 from quenching.specs.iterations import declared_milestones, nearest_milestone
 from quenching.specs.milestone_scope import load_scope
 from quenching.specs.roles import is_agent_run
+from quenching.specs.schema import is_abandoned
 
 PASS_HOURS = 6
 NO_ID_MINUTES = 30
@@ -115,6 +117,11 @@ def note_hint(backend, cfg: dict, root: str, spec, fm: dict, *, subject: str = "
         milestone = _served(backend, cfg, spec, fm, text)
         if milestone is None:
             return {}
+        # Read again: a caller may pass a frontmatter of its own, and an abandoned spec is
+        # outside every milestone's scope (`milestone_scope`).
+        info, _ = backend.read_spec(spec)
+        if info and is_abandoned(info["phase"], info["frontmatter"].get("outcome")):
+            return {}
         moment = now_utc()
         since = stamp(moment - _dt.timedelta(hours=PASS_HOURS))
         if _quiet(backend, cfg, root, spec, since) \
@@ -124,10 +131,10 @@ def note_hint(backend, cfg: dict, root: str, spec, fm: dict, *, subject: str = "
         return {}
     ident = milestone["id"]
     call = (f'specs_write(verb="note", target="{spec}", subject="{subject}", '
-            f'text="{model.PLACEHOLDER}", refs=[{json.dumps(ident)}])')
+            f'text="{model.PLACEHOLDER}", refs=[{json.dumps(ident)}]{root_arg()})')
     return {"noteHint": f"{ident} is due {milestone['due']} and spec {spec} serves it. If the PO "
                         f"could act on what you just learned, write it now: {call}; then "
-                        "specs_external(verb=\"push\"). Three sentences at most, no e-mail or "
+                        f"specs_external(verb=\"push\"{root_arg()}). Three sentences at most, no e-mail or "
                         "person's name. Otherwise no note."}
 
 

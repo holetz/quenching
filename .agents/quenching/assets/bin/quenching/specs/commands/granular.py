@@ -10,6 +10,7 @@ import json
 import re
 import sys
 
+from quenching.common.output import caller_root, root_arg
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
 from quenching.specs.commands.task import _find_task, add_files_refusal
@@ -364,12 +365,12 @@ def _refuse_frozen_tasks(args, out: Emitter, ids: list[str], calls: list[dict]) 
            "`task --descope <id> --replaced-by <new-id>`")
     if calls:
         ready = "; ".join(f'specs_write(verb="task", spec={c["spec"]}, action="add-files", '
-                          f'task="{c["task"]}", files={json.dumps(c["files"])}, reason="<why>")'
+                          f'task="{c["task"]}", files={json.dumps(c["files"])}, reason="<why>"{root_arg()})'
                           for c in calls)
         msg = (f"## Tasks is append-only after `approved`, and task(s) {', '.join(ids)} only gained "
                f"files — call {ready}, then send any other change again")
     out.emit(args.json, {"ok": False, "code": "sp-tasks-frozen", "tasks": ids, "message": msg,
-                         **({"calls": calls} if calls else {})},
+                         **({"calls": [{**c, **caller_root()} for c in calls]} if calls else {})},
              f"error: {msg}")
     return 2
 
