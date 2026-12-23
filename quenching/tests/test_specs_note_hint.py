@@ -5,12 +5,14 @@ import ast
 import datetime as dt
 import json
 import os
+import pathlib
 import re
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
 import test_specs_notes as notes_suite
+from quenching.common.identity import SESSION_ENVS
 from quenching.git import window
 from quenching.mcp import catalog, grouped
 from quenching.specs import store_loan
@@ -19,10 +21,34 @@ SOON = (dt.date.today() + dt.timedelta(days=5)).isoformat()
 MILESTONES = [{"id": "beta-launch", "name": "Beta launch", "due": SOON},
               {"id": "undated", "name": "Someday"},
               {"id": "shipped", "name": "Old launch", "due": SOON, "delivered": SOON}]
+MEMORY = "quenching-note-hints.json"
 CALL = re.compile(r'specs_write\(verb="note", .*?\)(?=;| —|$)')
 
 
+class Setups(unittest.TestCase):
+    def test_a_suite_setup_that_writes_a_store_writes_as_a_person(self):
+        """An agent's write by the setup would answer the hint the case is there to measure."""
+        evals = pathlib.Path(__file__).resolve().parent.parent / "assets/evals"
+        writers = [p for p in sorted(evals.rglob("setup.sh")) if "$CQ" in p.read_text()]
+        self.assertTrue(writers)
+        for path in writers:
+            with self.subTest(str(path.relative_to(evals))):
+                self.assertIn("\nexport QUENCHING_AGENT=0\n", path.read_text())
+
+
 class Hints(notes_suite.Store):
+    def setUp(self):
+        super().setUp()
+        self.session("s1")
+
+    def session(self, ident):
+        """The client's session id as the environment carries it; None: it gives none."""
+        ids = dict.fromkeys(SESSION_ENVS, "")
+        ids["OPENCODE_SESSION_ID"] = ident or ""
+        patch = mock.patch.dict(os.environ, ids)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def configure(self, path, people):
         super().configure(path, people)
         with open(os.path.join(path, ".agents", "quenching.json"), "w") as handle:
@@ -99,6 +125,21 @@ class Hints(notes_suite.Store):
         self.assertIn("noteHint", self.verb("discover", "1", "first"))
         self.assertNotIn("noteHint", self.verb("discover", "1", "second"))
 
+    def test_another_session_gets_its_own_hint(self):
+        self.linked()
+        self.assertIn("noteHint", self.verb("discover", "1", "first"))
+        self.session("s2")
+        self.assertIn("noteHint", self.verb("discover", "1", "second"))
+
+    def test_without_a_session_id_only_a_note_silences_it(self):
+        self.session(None)
+        self.linked()
+        for text in ("first", "second"):
+            self.assertIn("noteHint", self.verb("discover", "1", text))
+        self.assertFalse(os.path.exists(os.path.join(self.a, ".git", MEMORY)))
+        self.note(self.a, "1", "at risk", "milestone", agent=True)
+        self.assertNotIn("noteHint", self.verb("discover", "1", "third"))
+
     def test_a_promoted_item_carries_none(self):
         self.linked()
         self.assertNotIn("noteHint", self.verb("discover", "1", "promoted: 2"))
@@ -139,9 +180,9 @@ class Hints(notes_suite.Store):
 
     def test_a_broken_memory_is_no_memory(self):
         self.linked()
-        path = os.path.join(self.a, ".git", "quenching-note-hints.json")
-        for held in ("[" * 100_000, "[1]", "junk", '{"1": "zzz"}', '{"1": 5}',
-                     '{"1": "2999-01-01T00:00:00Z"}'):
+        path = os.path.join(self.a, ".git", MEMORY)
+        for held in ("[" * 100_000, "[1]", "junk", '{"s1 1": "zzz"}', '{"s1 1": 5}',
+                     '{"s1 1": "2999-01-01T00:00:00Z"}'):
             with self.subTest(held[:40]):
                 with open(path, "w") as handle:
                     handle.write(held)
