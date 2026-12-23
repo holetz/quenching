@@ -298,8 +298,12 @@ class GitBackend(SpecBackend):
                                  timeout=GIT_TIMEOUT_S, env=env)
         except (OSError, subprocess.SubprocessError) as exc:
             # A timeout names the whole command, and a mirror's fetch names its source by URL.
-            return GIT_NO_ANSWER, b"", without_credentials(str(exc))
-        return run.returncode, run.stdout, without_credentials(run.stderr.decode("utf-8", "replace"))
+            return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
+        return run.returncode, run.stdout, self._shown_error(run.stderr.decode("utf-8", "replace"))
+
+    def _shown_error(self, text: str) -> str:
+        """git's own words as a message may carry them: no credential and no whole local path."""
+        return normalize_paths(without_credentials(text), self.repo_root)
 
     def _git_ok(self, action: str, *argv: str, stdin: bytes | None = None,
                 env: dict | None = None) -> bytes:
@@ -322,7 +326,8 @@ class GitBackend(SpecBackend):
                 remember_remote_url(self.repo_root, self.remote, self.remote_url)
             if not self.remote_url:
                 raise _refusal("sp-git-no-remote",
-                               f"remote '{self.remote}' has no URL in {self.repo_root}")
+                               f"remote '{self.remote}' has no URL in "
+                               f"{normalize_paths(self.repo_root)}")
         if not os.path.isdir(self.mirror_dir):
             os.makedirs(os.path.dirname(self.mirror_dir) or ".", exist_ok=True)
             subprocess.run(["git", "init", "--quiet", "--bare", self.mirror_dir],
@@ -1400,7 +1405,7 @@ class GitBackend(SpecBackend):
         `pending_state` reports an empty commit as nothing pending, the next sync retires it
         without pushing, and the next write starts its operations and date afresh."""
         if self.read_only:
-            raise _refusal("sp-git-read-only", f"the store mirror at {self.mirror_dir} is "
+            raise _refusal("sp-git-read-only", f"the store mirror at {normalize_paths(self.mirror_dir)} is "
                            "read-only; nothing was written")
         self._guard_identity()
         for attempt in range(MAX_ATTEMPTS):
@@ -1525,7 +1530,7 @@ class GitBackend(SpecBackend):
         Returns `path -> blob` for every text `apply` wrote; `self.last_sync` describes the
         push, with `cardFailures` when a card could not follow it."""
         if self.read_only:
-            raise _refusal("sp-git-read-only", f"the store mirror at {self.mirror_dir} is "
+            raise _refusal("sp-git-read-only", f"the store mirror at {normalize_paths(self.mirror_dir)} is "
                            "read-only; nothing was written")
         self._guard_identity()
         self.last_sync = None
@@ -2011,7 +2016,7 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
     url = origin_url(repo)
     if not url:
         return None, {"code": "sp-git-no-remote", "exit": 2,
-                      "message": f"the git store needs a '{DEFAULT_REMOTE}' remote in {repo}; "
+                      "message": f"the git store needs a '{DEFAULT_REMOTE}' remote in {normalize_paths(repo)}; "
                                  "no spec was read or written"}
     backend = GitBackend(repo, mirror_dir=mirror_dir, remote_url=url)
     _STORES[key] = backend
@@ -2042,7 +2047,32 @@ def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
         return backend.list_elements(kind)                 # type: ignore[union-attr]
     except BackendRefusal as refused:
         backend.read_refusal = refused.err                 # type: ignore[union-attr]
+    # One element git cannot give must not empty the list: read them one by one.
+    texts, lost = {}, {}
+    try:
+        snapshot = backend._view()                         # type: ignore[union-attr]
+        for path in snapshot:
+            ident = elements.ident_of(kind, path)
+            if ident:
+                try:
+                    texts[ident] = snapshot[path][1]
+                except BackendRefusal as refused:
+                    lost[ident] = refused.err
+    except BackendRefusal:
         return [], []
+    if not lost:
+        backend.read_refusal = None                        # type: ignore[union-attr]
+    else:
+        first = next(iter(lost.values()))
+        backend.read_refusal = {                           # type: ignore[union-attr]
+            "code": first.get("code"),
+            "message": f"{kind} {', '.join(f'`{i}`' for i in sorted(lost))} could not be read "
+                       "and is left out; run `git fetch --refetch "
+                       f"{backend.remote} {backend.branch}` in this clone, then the command "  # type: ignore[union-attr]
+                       f"again: {str(first.get('message')).removesuffix('; fetch it again')}"}
+    rows = [(ident, elements.parse(texts[ident], ident)) for ident in sorted(texts)]
+    return ([row for _, row in rows if row is not None],
+            [ident for ident, row in rows if row is None])
 
 
 def branch_config(root: str) -> dict:
