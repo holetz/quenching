@@ -108,8 +108,8 @@ def _gate_rules(output: str) -> list[str]:
     from quenching.common import identity, leak
 
     defined = {*leak.GENERIC_PATTERNS, *leak.path_patterns(), identity.LABEL}
-    return sorted({rule for rule in re.findall(r"\[([a-z-]+|denylist:\d+)\]", output)
-                   if rule in defined or rule.startswith("denylist:")})
+    return sorted({text for text in re.findall(r"\[([^\[\]\n]+)\]", output)
+                   if text in defined or re.fullmatch(r"denylist:\d+", text)})
 
 
 def machine_id(root: str) -> str:
@@ -253,8 +253,10 @@ class Store:
             named = f"; rules: {', '.join(rules)}" if rules else ""
             # A dry run runs the hook and publishes nothing, and the push guard lets it through.
             again = shlex.join(["git", "push", "--dry-run", lease, *target])
-            raise ClaimError(f"git could not move {ref}: the pre-push hook refused the push "
-                             f"(exit {pre_push}){named} — to see its whole output, run in this "
+            # git records a negative code for a hook it could not start
+            said = ("did not run (git could not start it: check its interpreter)" if pre_push < 0
+                    else f"refused the push (exit {pre_push}){named}")
+            raise ClaimError(f"git could not move {ref}: the pre-push hook {said} — to see its whole output, run in this "
                              f"worktree (it publishes nothing): {again}",
                              {"name": "pre-push", "exit": pre_push, "codes": rules})
         lines = [line for line in f"{out}\n{err}".splitlines()

@@ -3,13 +3,14 @@
 `agentEffort: {minutes, via, by, why, date}` and `humanEffort: {decide, review, act, via, by, why,
 date}`. A part of the human attention is the ceiling of a closed band (`BANDS`), so its total is a
 sum of ceilings. `via` says who fixed the value, `human` or `agent`. The value that stands is the
-fixed one (a person's, which no agent replaces, else an agent's), else the history's estimate,
-else none ("no basis").
+fixed one (a person's, which no agent replaces, else an agent's), else, for the agent's time,
+the history's estimate, else none ("no basis").
 
 The history's estimate (spec 2801) is the agent's time only: a p50/p85 range from the latest
 measured specs, by a method a replay of the history picks (`METHODS`), each end scaled by the error
 that replay observed on specs that had already finished. Human attention has no measure and no
-history. Pure and stdlib only; nothing here reads the store."""
+history: with nothing fixed, the `effort` read alone shows a default ceiling by the task count
+(spec 2887), never stored and never summed. Pure and stdlib only; nothing here reads the store."""
 from __future__ import annotations
 
 import bisect
@@ -84,6 +85,15 @@ def bucket_of(info: dict) -> str | None:
         if count >= low and (high is None or count <= high):
             return name
     return None
+
+
+def default_attention(info: dict) -> dict:
+    """The ceiling of the attention with nothing fixed: 15 to decide and 15 to review up to 3
+    tasks, else (also with none yet) 30 and 30; `act` 0. A descoped task does not count here,
+    while it still does in the history's band."""
+    live = [t for t in info.get("tasks") or [] if not t.get("descoped")]
+    part = 15 if bucket_of({"tasks": live}) == BUCKETS[0][2] else 30
+    return {"decide": part, "review": part, "act": 0}
 
 
 def measured(archived: list[dict], events: dict) -> list[dict]:
@@ -359,15 +369,15 @@ def agent_view(rec, history: dict | None = None) -> dict:
     return {"minutes": None, **_provenance({}, None), **spread}
 
 
-def human_view(rec, history: dict | None = None) -> dict:
+def human_view(rec, default: dict | None = None) -> dict:
     """`{decide, review, act, total, origin, by, why, date}`; `total` is None while a part is."""
     held = fixed(rec)
     parts = {k: band_of(held.get(k)) for k in PARTS}
     if any(v is not None for v in parts.values()):
         provenance = _provenance(held, held["via"])
-    elif history and any(history.get(k) is not None for k in PARTS):
-        parts = {k: history.get(k) for k in PARTS}
-        provenance = _provenance({}, "history")
+    elif default and any(default.get(k) is not None for k in PARTS):
+        parts = {k: default.get(k) for k in PARTS}
+        provenance = _provenance({}, "default")
     else:
         provenance = _provenance({}, None)
     whole = all(v is not None for v in parts.values())
@@ -375,8 +385,8 @@ def human_view(rec, history: dict | None = None) -> dict:
 
 
 def effort_of(info: dict, history: dict | None = None) -> dict:
-    """`{agent, human}` of one spec. `history` is `{agent: …, human: …}`, the estimate that
-    stands where nothing is fixed."""
+    """`{agent, human}` of one spec. `history` is `{agent: …, human: …}`, what stands where
+    nothing is fixed: the agent's estimate and the attention's default."""
     fm = info.get("frontmatter") or {}
     history = history or {}
     return {"agent": agent_view(fm.get(AGENT_RECORD), history.get("agent")),

@@ -539,8 +539,9 @@ class Effort(StoreCase):
 
     def test_a_spec_with_nothing_recorded_has_no_basis_never_zero(self):
         got = self.read(self.alfa)
-        for side, key in (("agent", "minutes"), ("human", "total")):
-            self.assertEqual((None, None), (got["effort"][side][key], got["effort"][side]["origin"]))
+        agent, human = got["effort"]["agent"], got["effort"]["human"]
+        self.assertEqual((None, None), (agent["minutes"], agent["origin"]))
+        self.assertEqual("default", human["origin"])      # an automatic ceiling, nobody's value
         self.assertIsNone(got["concluded"])
         self.assertEqual(got["bands"], [0, 5, 15, 30, 60, 120])
         self.assertNotIn("backtest", got["effort"]["agent"])
@@ -818,6 +819,13 @@ class Writes(StoreCase):
         self.assertIn("Falta algo.", self.cli("section", done["spec"], "Problem")["sections"][0]["body"])
         with self.assertRaises(pm.Refused):
             self.panel.capture(self.ctx, {"title": "x", "problem": " "})
+
+    def test_capture_refuses_the_notice_of_a_shortened_read_and_creates_nothing(self):
+        before = len(self.backend.list_specs("plans"))
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.capture(self.ctx, {"title": "T", "problem": "P.\n(omitted: 300 chars, see `rest`)"})
+        self.assertEqual((422, "sp-write-omitted-notice"), (caught.exception.status, caught.exception.code))
+        self.assertEqual(before, len(self.backend.list_specs("plans")))
 
     def declare_subjects(self):
         os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)

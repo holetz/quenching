@@ -1,6 +1,7 @@
 """`effort` — read, fix or withdraw a spec's agent time and human attention.
 
-A read carries the history's range (spec 2801) beside what stands. A value is fixed with a
+A read carries the history's range (spec 2801) beside what stands, and the default attention
+(spec 2887) where none is fixed. A value is fixed with a
 reason; where the history has a base, an agent's minutes also cite, as `#<id>`, a spec with a
 measured time, and where it has none they are recorded with `basis: none`.
 One a person fixed is not replaced by an agent run, unless the
@@ -116,7 +117,8 @@ def scope_effort(backend, infos: dict, stories: list[str]) -> tuple[dict, dict]:
 def _read(backend, info: dict) -> tuple[dict, dict | None]:
     """`(effort, concluded)` of one spec, over one reading of the history."""
     rows = _history(backend)
-    held = effort.effort_of(info, {"agent": effort.estimate(rows, info)})
+    held = effort.effort_of(info, {"agent": effort.estimate(rows, info),
+                                   "human": effort.default_attention(info)})
     if info.get("phase") != "archive" or not is_done(info.get("frontmatter") or {}):
         return held, None
     try:

@@ -7,8 +7,9 @@ import json
 import sys
 
 from quenching.specs.config import load_config
-from quenching.common.output import emit as _emit
+from quenching.common.output import emit as _emit, root_arg
 from quenching.specs.backends.base import SpecBackend
+from quenching.specs.parse.sections import OMITTED_LINE
 
 
 def front_fields(root: str) -> dict:
@@ -120,3 +121,18 @@ class Emitter:
 def read_one(backend: SpecBackend, spec_id: str | int, out: Emitter) -> tuple[dict | None, dict]:
     """Resolve a human's ID through the one shared entry point."""
     return backend.read_spec(spec_id)
+
+
+def refuse_omitted(args, out: Emitter, text: str, spec="<id>") -> int:
+    """The refusal of a text that carries the notice of a shortened read, or 0. Every door that
+    writes a spec's text asks here."""
+    found = OMITTED_LINE.search(text)
+    if not found:
+        return 0
+    msg = (f"the body carries `{found.group(0).strip()}`, the notice of a shortened read and "
+           "not the section's text, so nothing was written; read it whole with "
+           f'`specs_read(verb="section", spec={spec}, headings=["<Heading>"]{root_arg()})`; to quote that '
+           "line, indent it or put it inside a sentence")
+    out.emit(args.json, {"ok": False, "code": "sp-write-omitted-notice", "message": msg},
+             f"error: {msg}")
+    return 2

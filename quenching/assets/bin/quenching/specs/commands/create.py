@@ -12,7 +12,7 @@ from quenching.common.dates import today
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.fields import record_field_value_error
 from quenching.specs.commands.granular import refuse_mojibake
-from quenching.specs.commands.output import Emitter, display_locator
+from quenching.specs.commands.output import Emitter, display_locator, refuse_omitted
 from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.scope import check_value
 from quenching.specs.config import (azure_workitemtype_retirement, default_type_key, load_config,
@@ -248,6 +248,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
                                      "the text of the adopted item")
             return out.emit_err(args.json, malformed)
         card_args = {"card": args.card}
+    if code := refuse_omitted(args, out, body):
+        return code
     if backend.name == "git":
         # A capture is a local pending write; the push belongs to the sync point, not to it.
         card_args["push"] = False

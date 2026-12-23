@@ -255,8 +255,9 @@ alike, and every exit 1 of `check` carries `held: true`:
 
 Two limits are accepted. An `integrationBranch` that names a branch that does not exist, or is
 written `origin/develop`, is a well-typed value: a PR into `develop` reads as another base and passes.
-And an unreadable `window.json` is not closed by `cq git window close`, not even with `--abandon`
-(`git-window-git`): delete the ref by hand, `git push origin :refs/quenching/release-window`.
+And `cq git window close` closes only a readable window: on an unreadable `window.json`, `--abandon`
+included, it answers `git-window-git` and no verb closes it. A person deletes the ref
+`refs/quenching/release-window` on `origin` from their own terminal; an agent's push of it is guarded.
 
 **The unit is the file.** Two specs that change different files of one folder do not wait for each other;
 measured on the first target, 50% of the spec pairs collided by directory and 4% by file. An artifact

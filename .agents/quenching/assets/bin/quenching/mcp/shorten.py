@@ -16,7 +16,8 @@ import re
 import shlex
 
 from quenching.mcp import server
-from quenching.specs.parse.sections import OMITTED_NOTICE, canonical_headings
+from quenching.specs.parse.sections import OMITTED_NOTICE, canonical_headings, section_spans
+from quenching.specs.parse.text import body_after_frontmatter, split_lines
 
 DOC_LIMIT = 10_000
 # A reviewer reads a whole diff, so only the outliers are cut.
@@ -28,8 +29,6 @@ ROOM = server.MAX_CHARS - 1_000
 DROPPABLE = ("Handoff", "Outcome", "Discoveries", "Alternatives Considered", "Risks",
              "Out of Scope", "Impact", "Open Decisions")
 
-_HEADING = re.compile(r"(?m)^## (.+?)[ \t]*$")
-_FENCE = re.compile(r"(?m)^(```+|~~~+).*?^\1[ \t]*$", re.S)
 # Column 0 only: git indents a commit message and prefixes every line of a hunk.
 _COMMIT = re.compile(r"(?m)^(?=commit [0-9a-f]{40,64}(?: \(.*\))?$)")
 _SHA = re.compile(r"(?m)^commit ([0-9a-f]{40,64})")
@@ -80,11 +79,12 @@ def one_section(payload: dict) -> dict:
 
 
 def _sections(document: str) -> list[tuple[str, int, int]]:
-    """`(heading, start, end)` of each `## ` section; a `## ` line inside a fence opens none."""
-    masked = _FENCE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), document)
-    heads = list(_HEADING.finditer(masked))
-    ends = [h.start() for h in heads[1:]] + [len(document)]
-    return [(h.group(1), h.start(), end) for h, end in zip(heads, ends)]
+    """`(heading, start, end)` of each `## ` section, where the store says one starts."""
+    body = body_after_frontmatter(document)
+    at = [len(document) - len(body)]
+    for line in split_lines(body, keepends=True):
+        at.append(at[-1] + len(line))
+    return [(heading, at[first], at[last]) for heading, first, last in section_spans(body)]
 
 
 def document(payload: dict, root: str | None) -> dict:
@@ -114,20 +114,25 @@ def document(payload: dict, root: str | None) -> dict:
         return payload
     gone.sort(key=lambda s: s[1])
     spec = payload.get("id")
-    fits, unreadable = [], []
+    fits, unreadable, unread = [], [], set()
+    # `specs section` answers the first copy of a heading alone.
+    first = {heading: start for heading, start, _ in reversed(spans)}
     for heading, start, end in gone:
         size = _weight(text[start:end]) + 100
-        if size <= ROOM and heading in canonical_headings():
+        named = heading in canonical_headings() and first[heading] == start
+        if size <= ROOM and named:
             fits.append((heading, size))
         else:
-            words = (["specs", "section", str(spec), heading] if heading in canonical_headings()
+            words = (["specs", "section", str(spec), heading] if named
                      else ["specs", "show", str(spec), "--full"])
+            unread.add(start)
             unreadable.append({"heading": heading, "chars": end - start,
                                "cli": _cli(root, *words)})
-    named = {u["heading"] for u in unreadable}
+            if first[heading] != start:
+                unreadable[-1]["note"] = "repeated heading: no MCP call returns this copy, only `cli`"
     kept = text
     for heading, start, end in reversed(gone):
-        where = "unreadable" if heading in named else "rest"
+        where = "unreadable" if start in unread else "rest"
         notice = OMITTED_NOTICE.format(chars=end - start, where=where)
         kept = f"{kept[:start]}## {heading}\n\n{notice}\n\n{kept[end:]}"
     out = {**payload, "document": kept, "truncated": True, "chars": len(text), "kept": len(kept),

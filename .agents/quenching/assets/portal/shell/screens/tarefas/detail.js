@@ -228,13 +228,16 @@ export function effortSides(data, dropped) {
       warnings: history ? agent.warnings : [],
     };
   }
+  const automatic = human.origin === "default";
+  const shown = automatic && dropped && !data.concluded ? null : human.total;
   const parts = Object.entries(PART).map(([key, word]) => `${word} ${human[key] === null ? "?" : human[key]}`).join(" · ");
   return {
     agent: left,
     human: {
-      minutes: human.total, kind: "registrado",
-      lines: human.origin === null ? ["nenhuma atenção registrada"]
-        : [`${parts} (minutos, teto de cada faixa)`, fixedLine(human, names),
+      minutes: shown, kind: automatic ? "teto automático" : "registrado",
+      lines: human.origin === null || shown === null ? ["nenhuma atenção registrada"]
+        : [`${parts} (minutos, teto de cada faixa)`,
+          automatic ? "padrão pelo número de tasks: ninguém informou, e não se soma numa fila" : fixedLine(human, names),
           data.concluded ? "a atenção não é medida: não há real para comparar" : ""],
     },
   };

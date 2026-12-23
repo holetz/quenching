@@ -8,12 +8,14 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
 import {
-  azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, type Mode, moved, opener, optionValue, parts,
+  azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, lex, stripNoise, type Mode, moved, opener, optionValue, parts,
   Overrun, quotedSubstitutions, segments, spent, tokensOf, withoutRedirects, type GitCall,
 } from "./shell.ts"
 
 export interface Found {
   deny: string[]
+  /** O que precisa da confirmação de uma pessoa. */
+  ask: string[]
   warn: string[]
 }
 
@@ -23,13 +25,15 @@ export interface Env {
   readonly env: Record<string, string | undefined>
 }
 
-export type Decision = "allow" | "warn" | "deny"
+export type Decision = "allow" | "warn" | "ask" | "deny"
 
 /** A decisão e o texto, na forma que o corpus de conformidade confere. */
 export function verdict(found: Found): { decision: Decision; text: string } {
   const deny = [...new Set(found.deny)]
   const warn = [...new Set(found.warn)]
   if (deny.length) return { decision: "deny", text: deny.join(" ") }
+  const ask = [...new Set(found.ask)]
+  if (ask.length) return { decision: "ask", text: ask.join(" ") }
   if (warn.length) return { decision: "warn", text: warn.join("; ") }
   return { decision: "allow", text: "" }
 }
@@ -300,11 +304,13 @@ function leaves(rel: string): boolean {
   return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)
 }
 
-const PUSH_WARNING = "`git push` runs only when the request names it: use `/quenching-git push`, or `/quenching-git pr-create` to open a PR."
-const BRANCH_DELETE_WARNING = "deleting a branch is `/quenching-git cleanup`, run only when the request names it; never `-D`."
-const COMMIT_ALL_WARNING = "a commit takes only what is in the index: use `/quenching-git commit`, not `-a`/`--all`."
-const COMMIT_VALUE_OPTIONS = ["--message", "--file", "--author", "--date", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--template", "--cleanup"]
-
+const PUSH_ASK = "`git push` needs a person's confirmation: load `/quenching-git push`, or `/quenching-git pr-create` to open a PR."
+const LEASE_ASK = "a push over the remote branch needs a person's confirmation: load `/quenching-git push`."
+const RELEASE_ASK = "a release push needs a person's confirmation: load `/quenching-git release`."
+const DELETE_ASK = "deleting a branch needs a person's confirmation: load `/quenching-git cleanup`; never `-D`."
+const FORCE_REASON = "`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the remote unchecked: load `/quenching-git push` (it uses `--force-with-lease`)."
+/** O que o cliente sem quem responda acrescenta à negação. */
+export const NOBODY = "No one can be asked in this session, so it is denied: use that flow, or a person runs the command in their own terminal."
 const PUSH_VALUE_OPTIONS = ["--push-option", "--receive-pack", "--exec", "--repo", "--recurse-submodules"]
 
 /** Um `git push` que é ensaio ou só pede ajuda. O que não se lê com certeza (uma expansão, uma letra curta desconhecida) conta como push que publica. */
@@ -342,16 +348,6 @@ export function publishesNothing(args: string[]): boolean {
   return dry
 }
 
-/** Um push sem forma force-with-lease: a chamada que o pedido precisava ter nomeado. */
-export function unleasedPush(args: string[]): boolean {
-  for (const arg of args) {
-    if (arg === "--") break
-    const name = arg.split("=")[0]
-    if (name.length >= 9 && "--force-with-lease".startsWith(name)) return false
-  }
-  return true
-}
-
 /** `git branch -d`, `-D`, `--delete` (também agrupado, como `-fd`, ou abreviado). */
 export function deletesBranch(args: string[]): boolean {
   for (const arg of args) {
@@ -366,44 +362,202 @@ export function deletesBranch(args: string[]): boolean {
   return false
 }
 
-/** `git commit -a`, `--all`, ou um grupo curto com `a` antes de uma letra que leva valor. */
-export function commitsAll(args: string[]): boolean {
-  let skip = false
-  for (const arg of args) {
-    if (skip) {
-      skip = false
-    } else if (arg === "--") {
-      break
-    } else if (arg.startsWith("--")) {
-      const name = arg.split("=")[0]
-      if (name.length >= 4 && "--all".startsWith(name)) return true
-      skip = COMMIT_VALUE_OPTIONS.includes(arg)
-    } else if (arg.startsWith("-") && arg.length > 1) {
-      for (let index = 1; index < arg.length; index += 1) {
-        const letter = arg[index]
-        if (letter === "a") return true
-        if ("mFCctSu".includes(letter)) {
-          skip = "mFCct".includes(letter) && index === arg.length - 1
-          break
-        }
-      }
-    }
-  }
-  return false
+/** `git push --delete`, `-d` ou um refspec `:branch`. */
+export function deletesRemote(args: string[]): boolean {
+  return args.some((arg) => {
+    if (arg.length > 1 && arg.startsWith(":")) return true
+    if (arg.startsWith("--")) return arg.length >= 4 && "--delete".startsWith(arg)
+    return arg.startsWith("-") && arg.split("o")[0].includes("d")
+  })
 }
 
-function judgeGit(env: Env, call: GitCall, found: Found, release = false): void {
+const VERSION_REF = /^(?:refs\/tags\/)?v?\d+\.\d+\.\d+(?:-[\w.]+)?$/
+
+/** O motivo que nomeia o verbo deste push: apagar, lease, release ou um comum. */
+function pushAsk(args: string[]): string {
+  if (deletesRemote(args)) return DELETE_ASK
+  const names = args.map((arg) => arg.split("=")[0])
+  if (names.some((name) => name.length >= 9 && "--force-with-lease".startsWith(name))) return LEASE_ASK
+  if (args.some((arg) => arg === "--tags" || arg === "--follow-tags" || VERSION_REF.test(arg.slice(arg.lastIndexOf(":") + 1)))) return RELEASE_ASK
+  return PUSH_ASK
+}
+
+const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "ash"]
+const POWERSHELLS = ["pwsh", "powershell"]
+// Rodam outro programa nomeado adiante; `env`, `sudo` e o resto de `PREFIXES` o `commandWords` já pula,
+// deixando as opções deles na frente.
+const RUNNERS = ["xargs", "nice", "stdbuf", "setsid", "ionice", "doas"]
+const NESTING = 4
+const SEARCHERS = ["grep", "egrep", "fgrep", "rg", "ag", "ack"] // `xargs grep git push` não envia nada
+
+const program = (word: string): string => basename(word).toLowerCase().replace(/\.exe$/, "")
+
+/** A linha de comando que uma chamada de shell, PowerShell, `cmd` ou `eval` roda, ou null. */
+function innerText(name: string, args: string[]): string | null {
+  if (name === "eval") return args.join(" ")
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]
+    if (SHELLS.includes(name) && /^-[A-Za-z]*c[A-Za-z]*$/.test(arg)) {
+      return args.slice(index + 1).find((word) => !word.startsWith("-")) ?? null
+    }
+    if ((POWERSHELLS.includes(name) && ["-c", "-command"].includes(arg.toLowerCase()))
+      || (name === "cmd" && arg.toLowerCase() === "/c")) {
+      return args.slice(index + 1).join(" ")
+    }
+  }
+  return null
+}
+
+/** O que um segmento publica ou apaga, através de quem o roda. */
+/** O texto de cada substituição por crase fora de aspas simples; `text` sem comentário nem heredoc. */
+function backtickSubstitutions(text: string): string[] {
+  const found: string[] = []
+  let quote: string | null = null
+  let opened: number | null = null
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === "\\" && quote !== "'") index += 1
+    else if (char === "`" && quote !== "'") {
+      if (opened === null) opened = index + 1
+      else {
+        found.push(text.slice(opened, index))
+        opened = null
+      }
+    } else if (opened === null && (char === "'" || char === "\"")) {
+      quote = quote === char ? null : quote ?? char
+    }
+  }
+  return found
+}
+
+/** Se o segmento é um shell que roda o que lê: sem script e sem `-c`. */
+function bareShell(input: string[]): boolean {
+  const words = commandWords(withoutRedirects(input))
+  return words.length > 0 && SHELLS.includes(program(words[0])) &&
+    words.slice(1).every((word) => word === "-" || (word.startsWith("-") && !/^-[A-Za-z]*c[A-Za-z]*$/.test(word)))
+}
+
+const FED_HEREDOC = /<<-?[ \t]*(\\?)(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/
+
+/** `[linhas fora de corpo de heredoc, corpos que um shell lê]`. */
+function heredocFree(command: string): [string[], string[]] {
+  const lines = command.split("\n")
+  const outside: string[] = []
+  const fed: string[] = []
+  let index = 0
+  while (index < lines.length) {
+    const line = lines[index]
+    outside.push(line)
+    index += 1
+    const opened = line.includes("<<") ? FED_HEREDOC.exec(line) : null
+    if (!opened) continue
+    let tokens: string[]
+    try {
+      tokens = lex(line)
+    } catch {
+      continue
+    }
+    if (!tokens.some((token) => token.startsWith("<<") && token !== "<<<")) continue // um `<<` entre aspas não abre nada
+    const body: string[] = []
+    while (index < lines.length && lines[index].replace(/^\t+/, "") !== opened[3]) {
+      body.push(lines[index])
+      index += 1
+    }
+    index += 1
+    if (segments(tokens).some(bareShell)) fed.push(body.join("\n"))
+  }
+  return [outside, fed]
+}
+
+/** O texto literal que o comando entrega à entrada de um shell: here-string, heredoc ou um `echo`/`printf` em pipe. */
+function fedScripts(command: string): string[] {
+  if (!command.includes("<<") && !command.includes("|")) return []
+  const [outside, fed] = heredocFree(command)
+  let tokens: string[]
+  try {
+    tokens = lex(stripNoise(outside.join("\n")))
+  } catch {
+    return fed
+  }
+  let previous: string[] = []
+  let words: string[] = []
+  let piped = false
+  for (const token of [...tokens, "\n"]) {
+    if (!isSeparator(token)) {
+      words.push(token)
+      continue
+    }
+    if (words.length) {
+      if (bareShell(words)) {
+        if (words.slice(0, -1).includes("<<<")) fed.push(words[words.indexOf("<<<") + 1])
+        else if (piped) {
+          const said = commandWords(withoutRedirects(previous))
+          if (said.length && ["echo", "printf"].includes(program(said[0]))) {
+            let args = said.slice(1)
+            while (args.length && ["-n", "-e", "-E", "--"].includes(args[0])) args = args.slice(1)
+            fed.push(args.join(program(said[0]) === "echo" ? " " : "\n").replaceAll("\\n", "\n"))
+          }
+        }
+      }
+      previous = words
+      words = []
+    }
+    piped = token === "|" || token === "|&"
+  }
+  return fed
+}
+
+/** O que o comando roda além das próprias palavras: `$(...)` entre aspas, crases e o texto dado a um shell. */
+function indirectScripts(command: string, split: boolean, ansi: boolean, mode: Mode): string[] {
+  let found = quotedSubstitutions(command)
+  if (command.includes("`")) found = found.concat(backtickSubstitutions(stripNoise(command, split, undefined, ansi, mode)))
+  return found.concat(fedScripts(command))
+}
+
+function judgeConsent(input: string[], found: Found, depth = 0): void {
+  let words = commandWords(input)
+  if (words.length && (words[0].startsWith("-") || RUNNERS.includes(program(words[0])))) {
+    const runs = ["git", "eval", "cmd", ...SHELLS, ...POWERSHELLS]
+    let at = words.findIndex((word, index) => index > 0 && runs.includes(program(word)))
+    if (words.slice(1, Math.max(at, 1)).some((word) => SEARCHERS.includes(program(word)))) at = -1
+    words = at < 0 ? [] : words.slice(at)
+  }
+  if (!words.length) return
+  const name = program(words[0])
+  if (name !== "git") {
+    const text = depth < NESTING ? innerText(name, words.slice(1)) : null
+    if (!text) return
+    let tokens: string[]
+    try {
+      tokens = tokensOf(text)
+    } catch {
+      tokens = parts.tolerantTokens(text, false)
+    }
+    for (const segment of segments(tokens)) judgeConsent(withoutRedirects(segment), found, depth + 1)
+    return
+  }
+  const call = gitCall(["git", ...words.slice(1)], null)
+  if (!call) return
+  const { subcommand, args } = call
+  if (subcommand === "update-ref") {
+    if (args.some((a) => a === "-d" || a === "--delete") && args.some((a) => a.startsWith("refs/heads/"))) found.ask.push(DELETE_ASK)
+  } else if (subcommand === "push" || subcommand === "send-pack") {
+    if (forcesPush(args)) found.deny.push(FORCE_REASON)
+    else if (!publishesNothing(args)) found.ask.push(pushAsk(args))
+  } else if (subcommand === "branch" && deletesBranch(args)) {
+    found.ask.push(DELETE_ASK)
+  }
+}
+
+function judgeGit(env: Env, call: GitCall, found: Found): void {
   const { subcommand, args, directory } = call
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
-    found.deny.push("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the remote branch without checking what is there: use `git push --force-with-lease` alone.")
+    found.deny.push(FORCE_REASON)
   }
   if (mirrorsRemote(subcommand, args)) {
     found.deny.push("a push-mirrored remote makes every `git push` to it force-update every ref, which `git push --mirror` is denied for: add the remote without `--mirror` (or `--mirror=fetch`) and push with `--force-with-lease`.")
   }
-  if (subcommand === "push" && !release && !forcesPush(args) && unleasedPush(args) && !publishesNothing(args)) found.warn.push(PUSH_WARNING)
-  if (subcommand === "branch" && deletesBranch(args)) found.warn.push(BRANCH_DELETE_WARNING)
-  if (subcommand === "commit" && commitsAll(args)) found.warn.push(COMMIT_ALL_WARNING)
   const name = newBranch(subcommand, args)
   if (name && !name.includes("$")) {
     const pattern = gitSettings(env, directory).branchPattern
@@ -660,7 +814,7 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
  * extras e o veredito nunca é mais frouxo que o da leitura da base.
  */
 export function judgeShell(env: Env, command: string, directory: string | null): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
   const splits = command.includes("\r") ? [false, true] : [false]
   const began = Date.now()
@@ -760,7 +914,7 @@ function read(env: Env, found: Found, command: string, split: boolean, ansi: boo
     check()
     merge(found, () => judgeParts.extra(env, tail, split, directory, ansi, mode))
   }
-  for (const text of quotedSubstitutions(command)) {
+  for (const text of indirectScripts(command, split, ansi, mode)) {
     if (found.deny.length) return
     check()
     merge(found, () => judgeParts.extra(env, text, split, directory, ansi, mode))
@@ -774,18 +928,21 @@ function read(env: Env, found: Found, command: string, split: boolean, ansi: boo
  */
 function merge(found: Found, part: () => Found): void {
   let deny: string[]
+  let ask: string[]
   let warn: string[]
   try {
     const extra: unknown = part()
     if (extra === null || typeof extra !== "object") return
-    const lists = extra as { deny?: unknown; warn?: unknown }
+    const lists = extra as { deny?: unknown; ask?: unknown; warn?: unknown }
     if (!Array.isArray(lists.deny) || !Array.isArray(lists.warn)) return
     deny = lists.deny.filter((item): item is string => typeof item === "string")
     warn = lists.warn.filter((item): item is string => typeof item === "string")
+    ask = Array.isArray(lists.ask) ? lists.ask.filter((item): item is string => typeof item === "string") : []
   } catch {
     return
   }
   found.deny.push(...deny)
+  found.ask.push(...ask)
   found.warn.push(...warn)
 }
 
@@ -795,7 +952,7 @@ function merge(found: Found, part: () => Found): void {
  */
 function judgeExtra(env: Env, command: string, split: boolean, directory: string | null, ansi = false,
   mode: Mode = {}): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   read(env, found, command, split, ansi, directory, mode)
   return found
 }
@@ -805,14 +962,14 @@ function judgeExtra(env: Env, command: string, split: boolean, directory: string
  * antes de toda outra leitura e não tem orçamento.
  */
 function judgeBase(env: Env, command: string, split: boolean, directory: string | null): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   read(env, found, command, split, false, directory, { delimiter: "regex" })
   return found
 }
 
 /** A primeira leitura: um heredoc que nunca fecha engole o resto, como o bash lê. */
 function judgeMain(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   read(env, found, command, split, false, directory, { delimiter })
   return found
 }
@@ -822,7 +979,7 @@ function judgeMain(env: Env, command: string, split: boolean, directory: string 
  * mesmo texto, o apoio de `judgeExtra` (o bash 5.2 fecha `EOF)` antes).
  */
 function judgeInline(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   read(env, found, command, split, false, directory, { inline: true, delimiter })
   return found
 }
@@ -832,7 +989,7 @@ function judgeInline(env: Env, command: string, split: boolean, directory: strin
  * uma aspa aberta na linha do `<<` (`cat <<END && it's` lê o corpo depois de `it's`).
  */
 function judgeDeferred(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   read(env, found, command, split, false, directory, { deferred: true, delimiter })
   return found
 }
@@ -842,14 +999,14 @@ function judgeDeferred(env: Env, command: string, split: boolean, directory: str
  * `$(cat <<EOF … EOF)`; o que vem depois do `)` é lido como comando.
  */
 function judgeParen(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   read(env, found, command, split, false, directory, { paren: true, delimiter })
   return found
 }
 
 /** O comando com cada `$'...'` lido como a aspa ANSI-C do bash, que a primeira leitura toma por uma aspa comum que `\'` fecha. */
 function judgeAnsi(env: Env, command: string, split: boolean, directory: string | null, delimiter: Delimiter = "bash"): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   read(env, found, command, split, true, directory, { delimiter })
   return found
 }
@@ -860,9 +1017,9 @@ function judgeAnsi(env: Env, command: string, split: boolean, directory: string 
  */
 function judgeTolerant(env: Env, command: string, split: boolean, directory: string | null, ansi = false,
   mode: Mode = {}): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   judgeReading(env, parts.tolerantTokens(command, split, ansi, mode), directory, found)
-  return { deny: found.deny, warn: [] }
+  return { deny: found.deny, ask: found.ask, warn: [] }
 }
 
 /**
@@ -871,9 +1028,9 @@ function judgeTolerant(env: Env, command: string, split: boolean, directory: str
  */
 function judgePrefix(env: Env, command: string, split: boolean, directory: string | null, ansi = false,
   mode: Mode = {}): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   judgeReading(env, parts.prefixTokens(command, split, ansi, mode), directory, found)
-  return { deny: found.deny, warn: [] }
+  return { deny: found.deny, ask: found.ask, warn: [] }
 }
 
 /** As leituras, chamadas por este objeto para um teste poder trocar uma por outra que lança. */
@@ -897,9 +1054,8 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     }
     copiesSecret(env, words, where, found)
     const call = gitCall(words, where)
-    // o passo de publicação do `/quenching-git release`: o push é do próprio fluxo
-    const exported = stripped.slice(0, stripped.length - words.length).filter((word) => word.startsWith("QUENCHING_RELEASE="))
-    if (call) judgeGit(env, call, found, exported.at(-1) === "QUENCHING_RELEASE=1")
+    if (call) judgeGit(env, call, found)
+    judgeConsent(stripped, found)
     const args = ghCall(words)
     if (args && args.length) judgeGh(env, args, where, found)
     const az = azCall(words)
@@ -924,7 +1080,7 @@ const optedOut = (env: Env, constants: Section): boolean => {
 
 /** `deny-claude-coauthor`: nega a mensagem de commit ou de PR que carrega co-autoria de agente. */
 export function judgeCoauthor(env: Env, command: string, directory: string | null): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   if (!COAUTHOR_FAST.test(command) || !WRITES_MESSAGE.test(command)) return found
   const constants = env.rules.at(directory)?.constants ?? {}
   const pattern = attribution(constants)
@@ -1042,7 +1198,7 @@ export function inside(root: string, path: string): string | null {
 
 /** `guard-edits`: um caminho na superfície gerada que o deploy escreve não se edita à mão. */
 export function judgeEdit(env: Env, paths: string[], directory: string | null): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   for (const path of paths) {
     const where = isAbsolute(path) ? dirname(path) : directory
     const root = repository(env, where)
@@ -1282,7 +1438,7 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
  * A primeira recusa encerra, como no Python.
  */
 export function judgeEditContent(env: Env, changes: Array<[string, Change]>, directory: string | null): Found {
-  const found: Found = { deny: [], warn: [] }
+  const found: Found = { deny: [], ask: [], warn: [] }
   for (const [path, change] of changes) {
     if (!isAbsolute(path) && directory === null) continue
     const full = isAbsolute(path) ? resolve(path) : resolve(directory as string, path)

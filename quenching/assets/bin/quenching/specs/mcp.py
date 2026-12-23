@@ -1169,7 +1169,7 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
         if answer is None:
             return _refusal("mcp-confirmation-unavailable",
                             "this move needs the human's confirmation and the client cannot ask "
-                            "(no `elicitation` capability); do it through the CLI or the portal")
+                            "(no `elicitation` capability); a person does it, by CLI or portal")
         if not answer:
             return _refusal("mcp-confirmation-refused", "the human did not confirm; nothing changed")
     code, payload, stderr = run_core(argv, root, body)
@@ -1226,6 +1226,14 @@ def _reading(name: str, args: dict) -> tuple[str, dict, str | None]:
 def call_tool(name: str, args: dict, root: str,
               session: Session | None = None) -> tuple[dict, bool]:
     """`(payload, is_error)` for one tool call. Raises KeyError for an unknown tool."""
+    held = server.CALLER_ROOT.set(args.get("root") if isinstance(args, dict) else None)
+    try:
+        return _call_tool(name, args, root, session)
+    finally:
+        server.CALLER_ROOT.reset(held)
+
+
+def _call_tool(name: str, args: dict, root: str, session: Session | None) -> tuple[dict, bool]:
     if name in WRITES:
         return call_write(name, args, root, session or Session())
     try:

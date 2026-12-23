@@ -12,7 +12,7 @@ import os
 
 from quenching.specs import activity
 from quenching.specs.backends import open_backend
-from quenching.specs.commands.output import Emitter, read_one
+from quenching.specs.commands.output import Emitter, read_one, refuse_omitted
 from quenching.specs.config import load_config
 from quenching.specs.notehint import hint_line, note_hint
 from quenching.specs.parse.derive import derive_info
@@ -468,6 +468,8 @@ def cmd_discover(args, root: str, out: Emitter) -> int:
         out.emit(args.json, {"ok": False, "code": "sp-discover-multiline", "message": msg},
                  f"error: {msg}")
         return 2
+    if code := refuse_omitted(args, out, args.text.strip(), info["id"]):
+        return code
     entry = f"- {args.text.strip()}"
     sec = info["sections"].get("Discoveries")
     if sec and sec["filled"]:

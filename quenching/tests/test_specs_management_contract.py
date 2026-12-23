@@ -142,6 +142,16 @@ class Validator(unittest.TestCase):
         declared = contract.load_contract()["$defs"]["effort"]["properties"]["agent"]["properties"]
         self.assertLessEqual(set(effort.RANGE), set(declared))
 
+    def test_the_default_origin_of_the_attention_is_declared(self):
+        from quenching.specs import effort
+        info = {"id": 1, "tasks": []}
+        view = effort.effort_of(info, {"human": effort.default_attention(info)})
+        self.assertEqual([], contract.validate(view, "effort"), view)
+        self.assertEqual("default", view["human"]["origin"])
+        declared = contract.load_contract()
+        self.assertIn("default", declared["$defs"]["effort"]["description"])
+        self.assertEqual("1.26.0", declared["x-version"])
+
     def test_an_entity_is_validated_by_name(self):
         self.assertEqual([], contract.validate(
             {"id": "ana", "name": "Ana", "handles": {"github": "ana"}, "roles": ["po"]}, "person"))

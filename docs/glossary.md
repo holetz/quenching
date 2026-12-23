@@ -177,8 +177,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   here as the 2025.10 source schema for `/.design/tokens.json`.
 - [**Effort**](standards/workflows/management-model.md) — a spec's two fields, never added: the
   agent's time (`agentEffort`) and the [human attention](standards/workflows/management-model.md)
-  it asks for (`humanEffort`). Each value is fixed by a person or an agent with a reason, else it
-  comes from the history, else there is no basis.
+  it asks for (`humanEffort`). Each value is fixed by a person or an agent with a reason, else the
+  agent's time comes from the history (or there is no basis) and the attention is a default ceiling.
 - [**Empty-response honesty**](standards/quality/empty-response-honesty.md) — the obligation to
   separate, in an empty payload coming back from a third-party process, the answer that **never
   arrived** from the one that legitimately **holds nothing**: an exit 2 refusal at the reading choke
@@ -223,8 +223,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   primary and merged into it under the full gate, stamped `released` at the merge and brought to the
   integration branch by the **Back-merge**.
 - [**Human attention**](standards/workflows/management-model.md) — the minutes a spec asks of a
-  person, declared in three parts (decide, review, act outside the system), each the ceiling of a
-  closed band up to 120.
+  person, in three parts (decide, review, act outside the system), each the ceiling of a closed
+  band up to 120; with nothing fixed, a default ceiling by task count, never measured or summed.
 - [**Human step**](standards/workflows/management-model.md) — work no agent does that a spec, a
   milestone or a project waits for, with an owner, a date and, once closed, its result; a linked spec
   is not built before it.

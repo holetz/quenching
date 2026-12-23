@@ -10,8 +10,9 @@ import json
 import re
 import sys
 
+from quenching.common.output import caller_root, root_arg
 from quenching.specs.backends import open_backend
-from quenching.specs.commands.output import Emitter, display_locator, read_one
+from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
 from quenching.specs.commands.task import _find_task, add_files_refusal
 from quenching.specs.config import load_config
 from quenching.specs.notehint import hint_line, note_hint
@@ -23,7 +24,7 @@ from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold
                                         write_handoff_block)
 from quenching.specs.parse.handoff import current_handoff_section, parse_handoff
 from quenching.specs.parse.sections import (section_state, section_version, stray_headings,
-                                            versions_answer, OMITTED_LINE)
+                                            versions_answer)
 from quenching.specs.parse.tasks import (TAIL_RE, malformed_field, malformed_lines,
                                          malformed_tasks_error, parse_tasks, spec_label_tasks)
 from quenching.specs.parse.text import body_after_frontmatter, section_text, strip_comments
@@ -362,12 +363,12 @@ def _refuse_frozen_tasks(args, out: Emitter, ids: list[str], calls: list[dict]) 
            "`task --descope <id> --replaced-by <new-id>`")
     if calls:
         ready = "; ".join(f'specs_write(verb="task", spec={c["spec"]}, action="add-files", '
-                          f'task="{c["task"]}", files={json.dumps(c["files"])}, reason="<why>")'
+                          f'task="{c["task"]}", files={json.dumps(c["files"])}, reason="<why>"{root_arg()})'
                           for c in calls)
         msg = (f"## Tasks is append-only after `approved`, and task(s) {', '.join(ids)} only gained "
                f"files — call {ready}, then send any other change again")
     out.emit(args.json, {"ok": False, "code": "sp-tasks-frozen", "tasks": ids, "message": msg,
-                         **({"calls": calls} if calls else {})},
+                         **({"calls": [{**c, **caller_root()} for c in calls]} if calls else {})},
              f"error: {msg}")
     return 2
 
@@ -441,14 +442,8 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     content = sys.stdin.read() if not sys.stdin.isatty() else ""
     if len(garbled := new_mojibake_words(content, info["text"])) >= MOJIBAKE_THRESHOLD:
         return refuse_mojibake(args, out, garbled)
-    if found := OMITTED_LINE.search(content):
-        msg = (f"the body carries `{found.group(0).strip()}`, the notice of a shortened read and "
-               "not the section's text, so nothing was written; read it whole with "
-               f'`specs_read(verb="section", spec={info["id"]}, headings=["<Heading>"])`; to quote that '
-               "line, indent it")
-        out.emit(args.json, {"ok": False, "code": "sp-write-omitted-notice", "message": msg},
-                 f"error: {msg}")
-        return 2
+    if code := refuse_omitted(args, out, content, info["id"]):
+        return code
     if scope or (len(headings) == 1
                  and not split_section_stream(content, canonical_headings())):
         # A body written whole (scoped, or the raw singular form) is spliced under `## <heading>`

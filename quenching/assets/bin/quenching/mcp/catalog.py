@@ -101,7 +101,7 @@ CATALOG: dict[str, Row] = {
     "git_prune": Row("git", ("prune",), "external", True),
     # The release notes (spec 2630): `draft --write` and `tag` write the checkout, `publish` the provider.
     **_rows("git", "write", "release draft", "release tag"),
-    **_rows("git", "external", "release publish"),
+    **_rows("git", "external", "release push", "release publish"),
     # Where a release stands (spec 2701): it fetches the remote and reads the store.
     "git_release_status": Row("git", ("release", "status"), "read", open_world=True),
     # The selective promotion (spec 2696): the inventory reads the fetched refs, nothing remote.

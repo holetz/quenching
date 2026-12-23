@@ -60,8 +60,9 @@ cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risk
 `by` of `note` and the `news` of `chatContext`; `1.22.0` with the `version` of `okr`, the
 `contributions` of `keyResult` and the `count`, `progress` and `abandoned` of its `totals`; `1.23.0`
 with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `service` and
-`specRow`; `1.24.0` with the `effort` of `specRow`; `1.25.0` with `step`, `stepRef`, `stepList` and
-the human steps of `specStatus`, milestones, projects and the waiting list).
+`specRow`; `1.24.0` with the `effort` of `specRow`; `1.25.0` with the `default` origin of
+`effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
+milestones, projects and the waiting list).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -719,7 +720,7 @@ agentEffort: {minutes: 40, via: agent, by: agent, why: three tasks, date: 2026-1
 humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, date: 2026-12-22}
 ```
 
-- **The attention is declared, never measured**, in three parts: `decide` (answer the open
+- **The attention is never measured and nobody is asked for it.** It has three parts: `decide` (answer the open
   decisions, approve), `review` (read the result, review the PR) and `act` outside the system (a
   credential, an access, a test on a device, a conversation with another area).
 - **Closed bands.** Each part is `0`, `5`, `15`, `30`, `60` or `120` minutes, the ceiling of its
@@ -727,8 +728,23 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   record `120` and say so in the reason. A first value carries the three parts; a later one by the
   same `via` keeps the part it omits.
 - **Origin and precedence.** A value a person fixed (`via: human`) stands over an agent's
-  (`via: agent`), which stands over the estimate of the history (spec 2801); with none of them it is
-  **no basis**, never zero. Every fixed value carries its author and reason.
+  (`via: agent`). With nothing fixed, the agent's time is the estimate of the history (spec 2801)
+  or **no basis**, never zero, and the attention is the default below. Every fixed value carries its
+  author and reason.
+- **The default attention** (spec 2887) is what the `effort` read, and no other, shows for a spec
+  with nothing fixed, as `origin: default`:
+
+  | Tasks | decide | review | act |
+  | --- | --- | --- | --- |
+  | 1 to 3 | 15 | 15 | 0 |
+  | 4 or more, or none yet | 30 | 30 | 0 |
+
+  It is computed on read and never written, so it follows the task count; a descoped task does not
+  count. A reader tells this ceiling from a pinned value by `origin: default`, not by `origin`
+  being filled. It is a ceiling for one spec, not a measure, and **is never summed**: `status`, totals,
+  `service`, `rank`, the WSJF and the waiting view count recorded values alone. The portal names it
+  an automatic ceiling. develop records `humanEffort` only for an exception: an action outside the
+  system (`act` above 0) or a written reason to pass the default.
 - **The reason is public.** It is stored in the spec, so anyone who reads the store reads it: one
   line with no e-mail (`sp-effort-bad-why`). The agent's minutes are at most `10080`, a week of work
   without a pause.
@@ -755,8 +771,7 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 - **Not the measure.** `agentTime` is the time measured after a build; `agentEffort` is the value
   fixed for the spec. The date forecast reads neither.
 
-**The history's estimate** (spec 2801) covers the agent's minutes only; the attention has no
-measure, so develop classifies it and records it as an `agent` value.
+**The history's estimate** (spec 2801) covers the agent's minutes only.
 
 - **Source.** The latest 200 `done` specs with a measured `agentTime.total`, never the spec being
   read. No model is asked how long.

@@ -17,7 +17,6 @@ from quenching.specs.parse.epics import presentation_level
 from quenching.specs.parse.fields import redact_email
 from quenching.specs.parse.tasks import malformed_tasks
 from quenching.specs.projects import links
-from quenching.specs.schema import is_abandoned
 
 UNASSIGNED = "sem pessoa definida"
 
@@ -102,7 +101,7 @@ def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=()) -> l
         if kind == "spec":
             info = infos.get(ident)
             fm = (info or {}).get("frontmatter") or {}
-            if info is None or is_abandoned(info.get("phase"), fm.get("outcome")):
+            if info is None:
                 continue
             entry.update(spec=ident, title=fm.get("title", ""), minutes=_minutes(info),
                          people=_responsible(info, cfg))

@@ -374,7 +374,9 @@ class GroupedSurface:
         if set(args) - accepted:
             return None, []
         # A long value is left out, never cut: a call carrying `…` would not run as it reads.
-        kept = {k: v for k, v in args.items() if len(json.dumps(v, ensure_ascii=False)) <= 120}
+        # `root` stays whole, or the call copied as it reads would act on the default repository.
+        kept = {k: v for k, v in args.items()
+                if k == "root" or len(json.dumps(v, ensure_ascii=False)) <= 120}
         have = {synonyms.get(key, key) for key in kept}
         fill = [synonyms.get(key, key) for key in args if key not in kept]
         fill += [key for key in schema.get("required", ()) if key not in have and key not in fill]

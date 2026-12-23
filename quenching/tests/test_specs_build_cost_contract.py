@@ -56,10 +56,11 @@ class BuildSizeApproval(unittest.TestCase):
 
 
 class HumanAttentionAtDevelop(unittest.TestCase):
-    def test_compose_classifies_the_attention_and_apply_records_it(self):
+    def test_only_the_exception_is_classified_at_develop_and_recorded(self):
         refs = CLOSE.parent
         compose = (refs / "step-4-compose.md").read_text(encoding="utf-8")
         for marker in ("`decide`", "`review`", "`act`", "`0, 5, 15, 30, 60, 120`",
+                       "Record nothing, except", "a written reason to pass the default",
                        "Never ask an agent how long"):
             self.assertIn(marker, compose)
         apply = (refs / "step-7-apply.md").read_text(encoding="utf-8")

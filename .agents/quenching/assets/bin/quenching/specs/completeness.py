@@ -13,7 +13,7 @@ from quenching.specs.commands import epic as epic_commands
 from quenching.specs.config import load_config
 from quenching.specs.members import read_members
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
-from quenching.specs.parse.epics import (SPEC_REF_RE, _groups, closed_past, derive_epic,
+from quenching.specs.parse.epics import (RELEASE_TITLE, SPEC_REF_RE, _groups, closed_past, derive_epic,
                                          parse_items, presentation_level)
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.parse.tasks import malformed_tasks
@@ -109,7 +109,13 @@ class _Walk:
 
     def _given_up(self, item: dict, key: str, label: str, wave: int) -> None:
         """An abandoned member: what it listed is still asked for, unless it was a release."""
-        if not self._composite(key) or presentation_level(self.known[key]) not in OWNERS:
+        if not self._composite(key):
+            return
+        member = self.known[key]
+        level = presentation_level(member)
+        # With no line it can read, a composite reads as a story; a release still owns nothing.
+        title = str((member.get("frontmatter") or {}).get("title") or "")
+        if level not in OWNERS and (level != "story" or RELEASE_TITLE.match(title)):
             return
         if is_remote(key):
             self._add(item, key, label, wave, status="unreadable",

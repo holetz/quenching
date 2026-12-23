@@ -68,11 +68,12 @@ class TheRule(unittest.TestCase):
                          [(g["person"], g["name"], g["specs"]) for g in found])
         self.assertNotIn(address, str(found))
 
-    def test_a_persons_reply_closes_a_question_and_an_abandoned_spec_waits_for_nobody(self):
+    def test_a_persons_reply_closes_a_question_and_an_abandoned_spec_keeps_the_other(self):
         notes = [note("n1", "1"), note("n2", "1", "risk", replyTo="n1", agent=False),
                  note("n3", "2")]
         infos = {"1": spec(), "2": spec({"outcome": "abandoned"}, phase="archive")}
-        self.assertEqual([], waiting.entries(infos, notes, cfg()))
+        self.assertEqual([("2", "n3")], [(e["spec"], e["note"]) for e in
+                                         waiting.entries(infos, notes, cfg())])
 
 
 class TheVerb(okrs.VerbFixture):
@@ -94,6 +95,19 @@ class TheVerb(okrs.VerbFixture):
         self.assertEqual((2, "sp-unknown-person"), (code, got["code"]))
         failed, grouped = self.mcp("specs_read", "waiting")
         self.assertFalse(failed, grouped)
+
+    def test_an_abandoned_spec_counts_the_same_in_waiting_notes_and_context(self):
+        stream = "## Problem\n\np\n\n## Outcome\n\ndropped\n"
+        with mock.patch("sys.stdin", io.StringIO(stream)):
+            one = str(self.cli("new", "um")[1]["id"])
+        for argv in (("note", one, "qual?", "--subject", "question"),
+                     ("promote", one, "--to", "archive", "--outcome", "abandoned")):
+            code, said = self.cli(*argv)
+            self.assertEqual(0, code, (argv, said))
+        listed = sum(len(g["items"]) for g in self.cli("waiting")[1]["groups"])
+        opened = len(self.cli("notes", "--open")[1]["notes"])
+        counted = self.cli("context")[1]["news"]["open"]
+        self.assertEqual((1, 1, 1), (listed, opened, counted))
 
 
 class TheDirectory(okrs.VerbFixture):
@@ -133,7 +147,7 @@ class Contract(unittest.TestCase):
                              / "assets" / "specs" / "management" / "v1" / "schema.json").read_text("utf-8"))
         effort = schema["$defs"]["specRow"]["properties"]["effort"]
         self.assertEqual({"agent", "human"}, set(effort["properties"]))
-        self.assertEqual("1.25.0", schema["x-version"])
+        self.assertEqual("1.26.0", schema["x-version"])
 
 
 if __name__ == "__main__":
