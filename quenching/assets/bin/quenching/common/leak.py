@@ -66,6 +66,23 @@ _SCRATCHPAD = re.compile(
 _SLUG_LEFT = r"(?<![\w.-])"
 
 
+# Secrets a tool may echo back with no URL around them. A message keeps every other word, shas and
+# ids included, so these need a provider prefix or a word that names the value.
+_BARE_TOKENS = {
+    "github": re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}(?:\.[A-Za-z0-9_-]+)*"),
+    **{label: GENERIC_PATTERNS[label] for label in (
+        "aws-access-key-id", "anthropic-api-key", "openai-project-key", "slack-token",
+        "gitlab-token")},
+}
+_NAMED_SECRETS = (
+    # `Authorization: <scheme> <value>`: the scheme stays.
+    re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?[a-z][\w-]*[ \t]+)[A-Za-z0-9+/_=.~-]{16,}"),
+    # An Azure DevOps PAT (52 or 84 letters and digits) after `PAT` or `token`.
+    re.compile(r"(?i)(\b(?:[a-z_]*_)?(?:pat|token)\b[\"']?(?:[ \t]+is\b)?[ \t]*[:=]?[ \t]*[\"']?)"
+               r"(?:[a-z0-9]{84}|[a-z0-9]{52})\b"),
+)
+
+
 class DenylistMissing(Exception):
     """The denylist the caller requires is not on disk."""
 
@@ -204,7 +221,10 @@ def normalize_paths(text: str, root: str | None = None) -> str:
 
 def shown_error(text: str) -> str:
     """A tool's own words as a message may carry them: no credential and no whole home path."""
-    return normalize_paths(without_credentials(text))
+    text = _masked(without_credentials(text), _BARE_TOKENS)
+    for pattern in _NAMED_SECRETS:
+        text = pattern.sub(r"\1***", text)
+    return normalize_paths(text)
 
 
 def guard_text(text: str, root: str | None = None,

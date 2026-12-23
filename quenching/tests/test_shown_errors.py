@@ -14,7 +14,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
-from quenching.common.leak import normalize_paths
+from quenching.common.leak import normalize_paths, shown_error
 from quenching.git import preflight, pull
 from quenching.specs.backends import azure, github
 
@@ -76,6 +76,30 @@ class ThirdPartyErrors(unittest.TestCase):
         done = subprocess.CompletedProcess([], 0, self.HOME + "/x", "")
         with mock.patch("subprocess.run", return_value=done):
             self.assertEqual(self.HOME + "/x", pull._tool("gh", "api")[1])
+
+
+class BareTokens(unittest.TestCase):
+    # Built here, so no tracked line has the shape of a token.
+    BODY = "a1B2" * 10
+    PAT = "abcd" * 13
+
+    def test_a_token_with_no_url_is_masked_and_the_rest_stays(self):
+        for prefix in ("ghp_", "gho_", "ghs_", "github_pat_"):
+            self.assertEqual("bad token *** here", shown_error(f"bad token {prefix}{self.BODY} here"))
+        for scheme in ("token", "Bearer", "Basic"):
+            self.assertEqual(f"Authorization: {scheme} ***",
+                             shown_error(f"Authorization: {scheme} {self.BODY}"))
+        for named in ("AZURE_DEVOPS_EXT_PAT=", "the PAT ", "token: ", "personal access token is "):
+            self.assertEqual(named + "***", shown_error(named + self.PAT))
+            self.assertEqual(named + "***", shown_error(named + self.PAT + "ab" * 16))
+
+    def test_ordinary_text_is_left_as_it_came(self):
+        for text in ("commit " + "0f" * 20 + " not found", "token " + "0f" * 20 + " is a sha",
+                     "tree " + "ab" * 32, "run 12345678-90ab-cdef-1234-567890abcdef failed",
+                     "file " + self.PAT + " is missing",
+                     "cannot read cXVlbmNoaW5nLWEtbG9uZy1maWxlLW5hbWUtaW4tYmFzZTY0.json",
+                     "Authorization: token expired", "set GH_TOKEN or run `gh auth login`"):
+            self.assertEqual(text, shown_error(text))
 
 
 if __name__ == "__main__":
