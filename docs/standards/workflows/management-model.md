@@ -610,7 +610,8 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   read only for a spec with recorded attention: a queue where no spec records attention is ordered,
   and printed, as if effort did not exist. Such a row's `service` also carries `attention`
   (`minutes`, `origin`, `by`), `agentMinutes` and `agentOrigin`, its `reason` says both, and its
-  `group` ends in the agent's minutes. The departures of the history keep the size without
+  `group` ends in the agent's minutes. `status`, `service` and the `list` rows that carry a class
+  answer the same three fields for that spec, from the same history. The departures of the history keep the size without
   attention (`jobSizeVia` beside it), so throughput is never counted in two units.
 - **The direction of the milestones.** The milestones are the leadership's signal: there is no
   second priority switch. Every spec in a milestone's scope takes its place, one reached by a
@@ -723,10 +724,10 @@ measure, so develop classifies it and records it as an `agent` value.
 
 ### Totals over a scope
 
-`milestones <id>`, `projects <id>` and `status --epic <id> --effort` (the MCP's `epic_progress`,
-which always asks) carry `effort`: `{specs, agent, human}` over the stories of the scope each one
+`milestones <id>`, `projects <id>` and `status --epic <id> --effort` (the MCP's `epic_progress` with
+`effort: true`, off by default) carry `effort`: `{specs, agent, human}` over the stories of the scope each one
 already uses, so an abandoned spec is out, one moved out of an abandoned feature follows the new
-one, and a spec reached twice counts once. `--effort` is asked for because it reads the whole store.
+one, and a spec reached twice counts once. `--effort` is asked for because it reads the whole store, once.
 
 - **Never added.** `agent` and `human` are two sums, each split in `done` (concluded) and `ahead`,
   with `noBasis`, the specs that have none. `minutes` is null when no spec has a base, never zero.
@@ -741,8 +742,9 @@ be checked.
 
 ### What waits for each person
 
-`cq specs waiting [--person P]` (`specs_read(verb="waiting")`) is the one rule, the portal's
-decision list and inbox included. It lists an open spec that is `ready` and not approved
+`cq specs waiting [--person P]` (`specs_read(verb="waiting")`) is the one rule. The portal's
+decision list and inbox show its answer, each entry once whoever it waits for, notes on a milestone,
+a project or an archived spec included. It lists an open spec that is `ready` and not approved
 (`approval`), one with a blocked task or a task line nothing reads (`blocked`), and every
 `question` or `decision` note no person has replied to (§Notes).
 

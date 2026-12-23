@@ -613,12 +613,26 @@ def composition_view(info: dict, derived: dict) -> dict:
             "cycle": derived["cycle"], **malformed_field(info)}
 
 
-def _epic_effort(backend, epic_id: str, root: str) -> dict:
+class _Held:
+    """A backend answering the specs already read, so a composite and its totals read once."""
+
+    def __init__(self, backend, infos: dict):
+        self._backend, self._infos = backend, infos
+
+    def __getattr__(self, name):
+        return getattr(self._backend, name)
+
+    def read_specs(self, spec_ids: list) -> dict:
+        unread = [i for i in spec_ids if str(i) not in self._infos]
+        got = self._backend.read_specs(unread) if unread else {}
+        return {**got, **{str(i): self._infos[str(i)] for i in spec_ids if str(i) in self._infos}}
+
+
+def _epic_effort(backend, infos: dict, epic_id: str, root: str) -> dict:
     """The effort totals over the stories of the composite's scope, the one `forecast --epic`
     and a project that links it walk."""
     from quenching.specs.commands.effort import scope_effort
-    from quenching.specs.milestone_scope import ScopeIndex, read_infos
-    infos = read_infos(backend)
+    from quenching.specs.milestone_scope import ScopeIndex
     index = ScopeIndex(infos, load_config(root))
     scope = index.of_epic(epic_id)
     return scope_effort(backend, infos, [k for k in scope if index.is_story(k)])[0]
@@ -629,14 +643,18 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    info, d, code = load_epic(backend, args.epic, args, out, root)
+    # Asked for: the whole store is read, once, and its history replayed.
+    infos = None
+    if getattr(args, "effort", False):
+        from quenching.specs.milestone_scope import read_infos
+        infos = read_infos(backend)
+    info, d, code = load_epic(_Held(backend, infos) if infos else backend, args.epic, args, out,
+                              root)
     if code is not None:
         return code
     view = composition_view(info, d)
     blocked = view["blocked"]
-    # Asked for: the whole store is read and its history replayed.
-    total = _epic_effort(backend, str(info["id"]), root) if getattr(args, "effort", False) \
-        else None
+    total = _epic_effort(backend, infos, str(info["id"]), root) if infos else None
     obj = {"ok": True, **front_fields(root), "id": info["id"],
            "title": info["frontmatter"].get("title", ""), "phase": info["phase"], **view,
            **({"effort": total} if total else {})}

@@ -203,7 +203,6 @@ OMITTED = {
     ("specs", "agent-time", "overwrite"): "discards recorded numbers: a person's call",
     ("specs", "artifact", "read", "out"): "writes a file from a read tool",
     ("specs", "handoff", "write", "push"): "publishes from a write tool: that is `push`",
-    ("specs", "status", "effort"): "goes with `--epic`, which `epic_progress` always asks with it",
     ("specs", "link", "add", "move"): "accepted by the CLI as a no-op",
     ("specs", "list", "full"): "the tool is lean by design",
     ("specs", "list", "lean"): "always on in the tool",
