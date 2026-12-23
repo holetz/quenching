@@ -1,34 +1,53 @@
 {
   "version": 1,
-  "about": "Harness profiles for scripts/run_evals.py. `argv` is one host invocation; the standalone tokens {arm} and {extra} expand to the arm's extras and the operator's --extra-arg values, and {prompt}, {model}, {workdir}, {max_turns} are substituted inside any token. An arm absent from `arms` cannot run on that profile. `deploy.<arm>` names the harness whose surface `cq deploy --modules all` installs into the fixture before its commit. The default mode runs each arm in a disposable container: `container.argv` is the command inside the image (its ENTRYPOINT, if any, must exec its arguments) and the standalone token {permission} expands to `container.permission` there and nowhere else. `container.credentials` lists the variables the image accepts: a run passes exactly one with --env. Under --host no profile widens a tool permission: pass one with --extra-arg.",
+  "about": "Harness profiles for scripts/run_evals.py. `argv` is one host invocation; the standalone tokens {arm} and {extra} expand to the arm's extras and the operator's --extra-arg values, and {prompt}, {model}, {workdir}, {max_turns} are substituted inside any token. An arm absent from `arms` cannot run on that profile. `deploy.<arm>` names the harness whose surface `cq deploy --modules all` installs into the fixture before its commit. The default mode runs each arm in a disposable container: `container.argv` is the command inside the image (its ENTRYPOINT, if any, must exec its arguments). `container.credentials` lists the variables the image accepts: a run passes exactly one with --env. The standalone token {permission}, in `argv` or `container.argv`, expands to `container.permission` for an arm, on the host too, and to nothing for the grader. `effort` is how the profile takes a grader's effort: `args` added to the argv (with `levels` when the set is closed) or `model`, a form of the model id; a profile without it refuses an effort. `grader` is the grader's own invocation and the only one that may grade: `argv`, run with no tool, plus `env` (an object value is passed as JSON; {workdir} is the grader's empty directory, {agent} a name new at each call), `unsetEnv`, `stdin` (the prompt is piped in instead of being a {prompt} argument) and `list` (a free command whose output names the reachable models; without it, a grader that never answers stops the run at its first call). `graderOutput` parses the grader's answer when it differs from `output`.",
   "profiles": {
     "claude": {
       "argv": ["claude", "-p", "--setting-sources", "project", "--model", "{model}", "--max-turns", "{max_turns}",
-               "--output-format", "json", "{arm}", "{extra}", "{prompt}"],
+               "--output-format", "json", "{permission}", "{arm}", "{extra}", "{prompt}"],
       "arms": {"with": [], "without": []},
+      "effort": {"args": ["--effort", "{effort}"], "levels": ["low", "medium", "high", "xhigh", "max"]},
+      "grader": {"argv": ["claude", "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--safe-mode",
+                          "--model", "{model}", "--max-turns", "1", "--output-format", "json", "{extra}"],
+                 "stdin": true},
       "deploy": {"with": "claude"},
       "container": {"argv": ["claude", "-p", "--setting-sources", "project", "--model", "{model}", "--max-turns", "{max_turns}",
                              "--output-format", "json", "{permission}", "{arm}", "{extra}", "{prompt}"],
                     "permission": ["--permission-mode", "bypassPermissions"],
                     "credentials": ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"]},
       "output": "claude-json",
-      "note": "The with arm runs in a fixture where `cq deploy` installed every module (the .claude/skills bridge and .agents/quenching/); the without arm gets no deploy. Run from a fixture whose project settings enable no plugin. The image is scripts/eval_images/claude; its entrypoint keeps the credential and the session gets a placeholder."
+      "note": "`--effort` is from `claude --help` of 2.1.356. The with arm runs in a fixture where `cq deploy` installed every module (the .claude/skills bridge and .agents/quenching/); the without arm gets no deploy. Run from a fixture whose project settings enable no plugin. The image is scripts/eval_images/claude; its entrypoint keeps the credential and the session gets a placeholder."
     },
     "opencode": {
-      "argv": ["opencode", "run", "--model", "{model}", "--format", "json", "{arm}", "{extra}", "{prompt}"],
+      "argv": ["opencode", "run", "--model", "{model}", "--format", "json", "{arm}", "{permission}", "{extra}", "{prompt}"],
       "arms": {"with": []},
+      "effort": {"model": "{model}#{effort}"},
+      "graderOutput": "opencode-json",
+      "grader": {"argv": ["opencode", "run", "--standalone", "--agent", "{agent}", "--model", "{model}", "--format", "json",
+                          "{extra}"],
+                 "stdin": true,
+                 "list": ["opencode", "models", "--standalone"],
+                 "env": {"XDG_CONFIG_HOME": "{workdir}/config",
+                         "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+                         "OPENCODE_CONFIG_CONTENT": {
+                           "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
+                           "agents": {"{agent}": {"mode": "primary",
+                                                  "permissions": [{"action": "*", "resource": "*", "effect": "deny"}]}}}},
+                 "unsetEnv": ["OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR"]},
       "deploy": {"with": "opencode"},
       "container": {"argv": ["opencode", "run", "--model", "{model}", "--format", "json", "{arm}", "{permission}", "{extra}", "{prompt}"],
                     "permission": ["--auto"]},
       "output": "text",
-      "note": "Flags from OpenCode's documented `opencode run`: `--model`, `--format json`, `--command` and `--auto` are the ones the spike H1 runs used against OpenCode 1.19.4; this profile has not been re-run against a live OpenCode since. `--auto` lives only in `container.permission`. The command surface port is spec 2038, so only the with arm exists until it lands."
+      "note": "Flags from OpenCode's documented `opencode run`: `--model`, `--format json`, `--command` and `--auto` are the ones the spike H1 runs used against OpenCode 1.19.4; the arm has not been re-run against a live OpenCode since. The grader's reply is read from `--format json` as one call to OpenCode 2.4.5 printed it: one event per line, the text in `text` events' `part.text`. The effort is the model's `#variant`. `--auto` lives only in `container.permission`. The command surface port is spec 2038, so only the with arm exists until it lands."
     },
     "gateway": {
       "argv": ["python3", "-I", "{root}/scripts/eval_gateway_grader.py", "--model", "{model}",
                "--max-tokens", "16000", "--prompt-file", "{prompt_file}"],
+      "grader": {"argv": ["python3", "-I", "{root}/scripts/eval_gateway_grader.py", "--model", "{model}",
+                          "--max-tokens", "16000", "--prompt-file", "{prompt_file}"]},
       "arms": {},
       "output": "text",
-      "note": "The default grader (system.ai.deepseek-v4-1-flash-1017 through the Unity Gateway). The endpoint and the credential come only from EVAL_GATEWAY_URL and EVAL_GATEWAY_TOKEN in the environment; the profile holds no host. Grader only: it has no arms. {root} and {prompt_file} exist only for the grader."
+      "note": "The default grader (system.ai.deepseek-v4-1-flash-1017 through the Unity Gateway). The endpoint and the credential come only from EVAL_GATEWAY_URL and EVAL_GATEWAY_TOKEN in the environment; the profile holds no host. One chat completion with no tool declared. Grader only: it has no arms. {root} and {prompt_file} exist only for the grader."
     }
   }
 }
