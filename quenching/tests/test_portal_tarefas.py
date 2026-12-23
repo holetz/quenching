@@ -490,6 +490,24 @@ class Writes(StoreCase):
         self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-rank-group"))
         self.assertEqual(self.order(), before)
 
+    def test_a_refused_move_names_what_orders_the_two_apart(self):
+        self.cli("service", "--spec", self.gama, "expedite")
+        with self.assertRaises(pm.Refused) as caught:
+            self.move(self.gama, "after", self.alfa)
+        self.assertIn("classe de serviço", caught.exception.message)
+        self.assertNotIn("WSJF", caught.exception.message)
+        self.cli("service", "--spec", self.gama, "standard")
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"milestones": [{"id": "marco", "due": "2099-01-10"}]}}, handle)
+        self.cli("milestone", self.gama, "--add", "marco")
+        rows = self.cli("rank")["specs"]
+        inside, outside = (next(str(r["id"]) for r in rows if r["group"][0] == tier) for tier in (2, 3))
+        with self.assertRaises(pm.Refused) as caught:
+            self.move(outside, "before", inside)
+        self.assertIn("ordem dos marcos", caught.exception.message)
+        self.assertNotIn("WSJF", caught.exception.message)
+
     def test_rank_with_a_stale_version_is_409_and_writes_nothing(self):
         before = self.order()
         with self.assertRaises(pm.Refused) as caught:

@@ -23,9 +23,8 @@ SITUATION = {"delivered": ("Entregue", "ok"), "late": ("Atrasado", "critical"),
 #: A forecast is asked with one seed, so two screens never disagree.
 SEED = "1"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,59}$")
-#: An id the store can hold as an element (`specs/elements.py` `ID_RE`, repeated): only those can be ordered.
-_ELEMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,114}$")
+# The ids the CLI accepts (`specs/elements.py` `ID_RE`).
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,114}$")
 #: The fields of a milestone's history in the screen's words.
 _FIELD = {"due": "Data", "name": "Nome", "motive": "Motivo", "text": "Texto", "order": "Ordem", "owner": "Dono",
           "delivered": "Entregue em", "doneWhen": "Pronto quando", "history": "Histórico"}
@@ -160,7 +159,7 @@ def order_version(milestones: list[Mapping[str, Any]]) -> str:
 
 
 def orderable(m: Mapping[str, Any]) -> bool:
-    return not m.get("delivered") and bool(_ELEMENT.match(m["id"]))
+    return not m.get("delivered") and bool(_ID.match(m["id"]))
 
 
 def _said(value: object) -> str:
@@ -250,7 +249,7 @@ def _due(body: Mapping[str, Any]) -> str:
 def element_id(value: object) -> str:
     """`value` as the id of a store element, else a 404: an address that names none."""
     text = str(value or "")
-    if not _ELEMENT.match(text):
+    if not _ID.match(text):
         raise Refused(404, "sp-unknown-project", "id inválido")
     return text
 
@@ -290,7 +289,7 @@ def reorder(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str
     """Write the leadership's order, `order` first to last, refusing with 409 when the places moved since `version`."""
     order = body.get("order")
     if (not isinstance(order, list) or not order or len(order) > 200 or len(set(map(str, order))) != len(order)
-            or not all(isinstance(i, str) and _ELEMENT.match(i) for i in order)):
+            or not all(isinstance(i, str) and _ID.match(i) for i in order)):
         raise Refused(422, "sp-portal-bad-input", "`order` é a lista dos marcos, do primeiro ao último, sem repetir")
     if order_version(verb(ctx, "milestones").get("milestones") or []) != body.get("version"):
         raise Refused(409, "sp-portal-order-changed",

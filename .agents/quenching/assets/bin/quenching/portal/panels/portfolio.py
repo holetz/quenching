@@ -64,11 +64,14 @@ def _member(item: Mapping[str, Any]) -> dict[str, Any]:
 
 def _state(member: Mapping[str, Any], rows: Mapping[str, dict]) -> str:
     """Where a member stands in the segmented bar: `done`, `blocked`, `build` (execution and review) or `design`
-    (triage, design, and a member with no spec yet). A member that only waits for another is not blocked."""
+    (triage, design, and a member with no spec yet); `unread` when its store could not be read, which says nothing
+    about it. A member that only waits for another is not blocked."""
     if member["status"] == "dropped":
         return "dropped"
     if member["status"] == "done":
         return "done"
+    if member["status"] == "unreadable":
+        return "unread"
     row = rows.get(member["spec"] or "", {})
     if member["status"] == "blocked" or member["stage"] == "blocked" or (row.get("tasks") or {}).get("blocked"):
         return "blocked"
@@ -76,12 +79,16 @@ def _state(member: Mapping[str, Any], rows: Mapping[str, dict]) -> str:
 
 
 def _count(states: list[str]) -> dict[str, int]:
-    return {name: states.count(name) for name in ("done", "build", "design", "blocked")}
+    """The states by name; `unread` is there only when some store could not be read."""
+    unread = states.count("unread")
+    return {**{name: states.count(name) for name in ("done", "build", "design", "blocked")},
+            **({"unread": unread} if unread else {})}
 
 
 def _next_step(members: list[dict], rows: Mapping[str, dict]) -> dict[str, str]:
     """The one move the epic waits for, from its members in order: unblock, approve, finish what runs, take the next
-    one that waits for nobody; an epic with every member done waits to be closed."""
+    one that waits for nobody; with none of those, say which member's store was not read. An epic with every member
+    done waits to be closed."""
     free = [m for m in members if not m["waiting_on"]]
     for verb, wanted in (("Destravar", lambda m: m["state"] == "blocked"),
                          ("Aprovar", lambda m: m["stage"] == "ready"),
@@ -90,6 +97,9 @@ def _next_step(members: list[dict], rows: Mapping[str, dict]) -> dict[str, str]:
         found = next((m for m in free if m["state"] != "done" and wanted(m)), None)
         if found:
             return {"text": f"{verb} {found['title']}", "spec": found["spec"] or ""}
+    unread = next((m for m in members if m["state"] == "unread"), None)
+    if unread:
+        return {"text": f"Sem leitura: {unread['title']}", "spec": ""}
     over = members and all(m["state"] in ("done", "dropped") for m in members)
     return {"text": "Concluir o épico" if over else "", "spec": ""}
 

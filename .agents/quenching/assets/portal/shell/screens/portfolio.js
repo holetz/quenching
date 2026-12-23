@@ -14,13 +14,15 @@ const taskHref = (view) => "#/tarefas/" + encodeURIComponent(view);
 const HEALTH = { "on-time": ["No prazo", "ok"], risk: ["Em risco", "attention"], late: ["Atrasado", "critical"], undated: ["Sem meta", "neutral"] };
 const FIRST = 10;
 
-const segments = (row) => ["done", "build", "design", "blocked"].map((name) => [name, row.segments[name]]);
+const segments = (row) => [...["done", "build", "design", "blocked"].map((name) => [name, row.segments[name]]),
+  ["unknown", row.segments.unread || 0]];
+const unreadText = (row) => (row.segments.unread ? ` · ${plural(row.segments.unread, "não lida", "não lidas")}` : "");
 const total = (row) => Object.values(row.segments).reduce((n, x) => n + x, 0);
 const isDone = (row) => total(row) > 0 && row.segments.done === total(row) && !row.open_releases;
 
 function Waves({ row, span }) {
   return html`<tr class="pf-open"><td colspan=${span}><ul class="pf-waves">${row.waves.map((w) => html`<li data-wave=${w.wave}>
-    <span>${waveName(w)}</span><${SegBar} parts=${segments(w)} /><span class="note" data-test="wave-numbers">${w.done} de ${w.total}${w.segments.blocked ? ` · ${plural(w.segments.blocked, "bloqueada", "bloqueadas")}` : ""}</span></li>`)}</ul>
+    <span>${waveName(w)}</span><${SegBar} parts=${segments(w)} /><span class="note" data-test="wave-numbers">${w.done} de ${w.total}${w.segments.blocked ? ` · ${plural(w.segments.blocked, "bloqueada", "bloqueadas")}` : ""}${unreadText(w)}</span></li>`)}</ul>
     ${row.at_risk.length ? html`<details data-test="at-risk"><summary>${plural(row.at_risk.length, "spec em espera ou bloqueada", "specs em espera ou bloqueadas")}</summary>
       <ul>${row.at_risk.map((m) => html`<li data-risk=${m.label}>${m.title}: ${m.reason}</li>`)}</ul></details>` : null}</td></tr>`;
 }
@@ -49,7 +51,7 @@ function EpicRow({ row, open, onToggle, team, person, pick, drag }) {
       <td>${name}</td>
       ${team ? html`<td><strong>${row.team || "—"}</strong></td>` : null}
       ${person ? html`<td>${row.person || "—"}</td>` : null}
-      <td><span class="pf-progress"><${SegBar} parts=${segments(row)} /><span data-test="epic-progress">${row.segments.done} de ${all} concluídas${row.segments.blocked ? ` · ${plural(row.segments.blocked, "bloqueada", "bloqueadas")}` : ""}</span></span></td>
+      <td><span class="pf-progress"><${SegBar} parts=${segments(row)} /><span data-test="epic-progress">${row.segments.done} de ${all} concluídas${row.segments.blocked ? ` · ${plural(row.segments.blocked, "bloqueada", "bloqueadas")}` : ""}${unreadText(row)}</span></span></td>
       <td data-test="epic-dates">${row.next_milestone ? html`<strong>${row.next_milestone.name}</strong><span class="sub num">${[dayMonth(row.next_milestone.due), row.next_milestone.more ? `e mais ${row.next_milestone.more}` : ""].filter(Boolean).join(" · ")}</span>`
         : row.due ? html`<span class="muted">Sem marco</span><span class="sub num">previsto ${shortDate(row.due)}</span>` : html`<span class="muted">Sem marco</span>`}</td>
       <td><${Pill} tone=${tone} data-health=${row.health}>${word}<//></td>

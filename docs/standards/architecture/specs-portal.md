@@ -196,8 +196,9 @@ line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (rea
 `409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only for the moved spec
 and the neighbours that need a new level for it to stay there, leaving 10 between new levels, and a
 level under 1 when that keeps a move to the top at one write; a spec with no level sorts after every
-level, so a move below unlevelled specs levels them. A move the class of service or the WSJF would
-undo is `422 sp-portal-rank-group` and writes nothing), `capture` (`capture`; `new`, with `--subject`
+level, so a move below unlevelled specs levels them. A move the class of service, the due date,
+the milestone order or the WSJF would undo is `422 sp-portal-rank-group`, naming which, and writes
+nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
 undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
@@ -228,7 +229,7 @@ list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`
 done, blocked and total stories (a feature standing for the ones it lists), the stage mix, the open members that are blocked or slipping with the reason, the dates of
 its dated members, the progress in `segments` (it counts stories, a feature standing for the ones it lists), the
 `health` (`late` on a slipping member, `risk` on a blocked one, `on-time` with a date, else `undated`), the goal and
-the next step; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
+the next step; a member whose store cannot be read is `unread` in the segments, the waves and the epic screen, never a story to define; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
 epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
 each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
 the milestones with their scope and every spec a row can name, from `cq specs schedule --all`, because the default
