@@ -142,7 +142,7 @@ class Store(store.GitStoreFixture):
                          write=False)
         self.assertEqual([{"id": "o2"}], report["branchConfig"]["okrs"])
 
-class Verbs(store.GitStoreFixture):
+class VerbFixture(store.GitStoreFixture):
     def setUp(self):
         super().setUp()
         self.path = self._repo("a", {})
@@ -165,6 +165,8 @@ class Verbs(store.GitStoreFixture):
                                                       self.path, None)
         return failed, payload
 
+
+class Verbs(VerbFixture):
     def test_an_objective_is_created_read_and_edited_with_the_same_answer(self):
         code, made = self.cli("okr-set", "o1", "--name", "Atender mais rápido", "--start",
                               "2027-01-01", "--end", "2027-03-31", "--kr", json.dumps(MEASURE))
@@ -210,6 +212,108 @@ class Verbs(store.GitStoreFixture):
         self.cli("okr-set", "o1", "--name", "n", "--kr", json.dumps(bare))
         _, obj = self.cli("doctor")
         self.assertIn("sp-okr-measure-without-how", [f["code"] for f in obj["findings"]])
+
+
+HUGE = 10 ** 400
+# One value of each JSON type, and the edges of each.
+VALUES = {"null": None, "true": True, "zero": 0, "negative": -1, "float": 1.5, "huge": HUGE,
+          "infinity": float("inf"), "empty": "", "blank": "  ", "word": "x", "list": [],
+          "items": ["x"], "object": {}, "pairs": {"a": 1}, "surrogate": "\ud800"}
+CLEARS = {"null", "empty", "blank"}          # a field given as one of these is removed
+NUMBERS = {"zero", "negative", "float"}
+# field -> the labels of VALUES a measure, then a participation, accepts in it.
+ACCEPTED = {
+    "id": ({"word"}, {"word"}),
+    "name": ({"word"}, {"word"}),
+    "kind": (set(), set()),
+    "unit": ({"word"}, CLEARS),
+    "direction": (set(), CLEARS),
+    "combine": (set(), CLEARS),
+    "baseline": (CLEARS | NUMBERS, CLEARS),
+    "target": (CLEARS | NUMBERS, CLEARS),
+    "when": ({"word"}, {"word"}),
+    "how": (CLEARS | {"word"}, CLEARS),
+}
+
+
+class MalformedResults(VerbFixture):
+    """No JSON in a key result ends in a traceback: it is written, or refused by name."""
+
+    def send(self, way: str, ident: str, patch) -> dict:
+        kr = patch if isinstance(patch, str) else json.dumps(patch)
+        if way == "cli":
+            return self.cli("okr-set", ident, "--name", "n", "--kr", kr)[1]
+        return self.mcp("specs_write", "okr_set", okr=ident, name="n", kr=kr)[1]
+
+    def assertRefused(self, obj: dict, ident: str, why):
+        self.assertEqual("sp-okr-invalid", obj.get("code"), (why, obj))
+        self.assertNotIn(ident, [o["id"] for o in self.cli("okrs")[1]["okrs"]], why)
+
+    def test_every_json_type_in_every_field_is_written_or_refused(self):
+        number = 0
+        for field, accepted in ACCEPTED.items():
+            for base, allowed in zip((MEASURE, SHARE), accepted):
+                for label, value in VALUES.items():
+                    number += 1
+                    way, ident = ("cli", "mcp")[number % 2], f"o{number}"
+                    why = (way, base["kind"], field, label)
+                    with self.subTest(why):
+                        obj = self.send(way, ident, {**base, field: value})
+                        if label in allowed:
+                            self.assertTrue(obj.get("ok"), (why, obj))
+                        else:
+                            self.assertRefused(obj, ident, why)
+
+    def test_each_reported_input_is_refused_through_cli_and_mcp(self):
+        cases = {"kind list": {**MEASURE, "kind": []}, "kind object": {**MEASURE, "kind": {}},
+                 "blank id": {**MEASURE, "id": "   "},
+                 "huge target": {**MEASURE, "target": 10 ** 400},
+                 "huge participation": {**SHARE, "target": 10 ** 400},
+                 "unknown surrogate field": {**MEASURE, "\ud800": 1},
+                 "deep": '{"id":"a","name":' + "[" * 100000 + "]" * 100000 + "}"}
+        for way in ("cli", "mcp"):
+            for number, (label, patch) in enumerate(cases.items()):
+                with self.subTest((way, label)):
+                    self.assertRefused(self.send(way, f"{way}{number}", patch),
+                                       f"{way}{number}", label)
+
+    def test_an_id_is_trimmed_once_and_edits_the_same_result(self):
+        for way in ("cli", "mcp"):
+            made = self.send(way, way, {**MEASURE, "id": "  tempo  "})
+            self.assertEqual(["tempo"], [r["id"] for r in made["okr"]["keyResults"]], made)
+            edited = self.send(way, way, {"id": "tempo ", "target": 7})
+            self.assertEqual([7], [r["target"] for r in edited["okr"]["keyResults"]], edited)
+
+    def test_every_flag_with_text_no_file_can_hold_is_refused(self):
+        for flag in ("name", "owner", "text", "why", "start", "end"):
+            with self.subTest(flag):
+                given = {"name": "n", flag: "\ud800"}
+                argv = [part for key, value in given.items() for part in (f"--{key}", value)]
+                self.assertEqual(2, self.cli("okr-set", "o1", *argv)[0])
+                failed, obj = self.mcp("specs_write", "okr_set", okr="o1", **given)
+                self.assertTrue(failed, obj)
+        self.assertEqual(0, self.cli("okrs")[1]["count"])
+
+    def test_every_json_type_stored_in_an_objective_is_read_and_edited_without_a_traceback(self):
+        """A hand-edited `specs.okrs` entry is JSON input too."""
+        stored = {"name": "n", "period": {"start": "2027-01-01"}, "owner": "ana",
+                  "keyResults": [MEASURE]}
+        fields = ("id", "name", "owner", "state", "text", "period", "keyResults")
+        inner = [("period", {"start": v, "end": v}) for v in VALUES.values()] \
+            + [("keyResults", [v, MEASURE]) for v in VALUES.values()] \
+            + [("keyResults", [{**MEASURE, "kind": v}]) for v in VALUES.values()]
+        backend = GitBackend(self.path)
+        for field, value in [(f, v) for f in fields for v in VALUES.values()] + inner:
+            if value == "\ud800" or "ud800" in json.dumps(value):
+                continue                     # no configuration file holds it
+            with self.subTest((field, value if value != HUGE else "huge")):
+                backend.write_config({"okrs": [{**stored, "id": "o1", field: value}]})
+                for argv in (["okrs"], ["okrs", "o1"], ["doctor"]):
+                    self.assertIn(self.cli(*argv)[0], (0, 1, 2))
+                self.mcp("specs_read", "okrs")
+                self.mcp("specs_write", "okr_set", okr="o1", kr=json.dumps(SHARE))
+                backend.write_config({"okrs": [{**stored, "id": "o1", field: value}]})
+                self.assertIn(self.cli("okr-set", "o1", "--start", "2027-02-01")[0], (0, 2))
 
 
 class Roles(unittest.TestCase):

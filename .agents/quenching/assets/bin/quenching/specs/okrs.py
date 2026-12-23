@@ -32,8 +32,43 @@ _EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.")
 
 
 def _number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) \
-        and math.isfinite(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:                # an integer no float holds
+        return False
+
+
+def writable(value: str) -> bool:
+    """Whether a file can hold the text: JSON admits a lone surrogate, UTF-8 does not."""
+    try:
+        value.encode("utf-8")
+    except UnicodeError:
+        return False
+    return True
+
+
+def printable(value) -> str:
+    """`value` as text a message can carry."""
+    return str(value).encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def results_of(item: dict) -> list[dict]:
+    """The key results of an objective that are objects; `issues` names the rest."""
+    results = item.get("keyResults")
+    return [r for r in results if isinstance(r, dict)] if isinstance(results, list) else []
+
+
+def _text_problem(key: str, value) -> str | None:
+    """What is wrong with the value of one text field, or None; a field left out is fine."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return f"`{key}` is text"
+    if not writable(value):
+        return f"`{key}` holds a lone surrogate, which is no text"
+    return f"`{key}` takes no e-mail" if has_email(value) else None
 
 
 def has_email(value) -> bool:
@@ -66,7 +101,7 @@ def result_problems(result) -> tuple[list[str], list[str]]:
     if not isinstance(result, dict):
         return [], ["a key result is a JSON object"]
     missing: list[str] = []
-    wrong = [f"`{k}` is no field of a key result ({', '.join(RESULT_FIELDS)})"
+    wrong = [f"`{printable(k)}` is no field of a key result ({', '.join(RESULT_FIELDS)})"
              for k in sorted(set(result) - set(RESULT_FIELDS))]
     if not isinstance(result.get("id"), str) or not valid_id(result["id"]):
         wrong.append("`id` is one word of letters, digits, `.`, `_` and `-`")
@@ -74,13 +109,10 @@ def result_problems(result) -> tuple[list[str], list[str]]:
     if kind not in KINDS:
         missing.append("kind") if kind is None else \
             wrong.append(f"`kind` is one of {', '.join(KINDS)}")
-    missing += [k for k in NEEDED.get(kind, ("name", "when")) if result.get(k) in (None, "")]
-    for key in ("name", "unit", "when", "how"):
-        value = result.get(key)
-        if value is not None and not isinstance(value, str):
-            wrong.append(f"`{key}` is text")
-        elif has_email(value):
-            wrong.append(f"`{key}` takes no e-mail")
+    needed = NEEDED.get(kind) if isinstance(kind, str) else None
+    missing += [k for k in needed or ("name", "when") if result.get(k) in (None, "")]
+    wrong += filter(None, (_text_problem(k, result.get(k))
+                           for k in ("name", "unit", "when", "how")))
     unit = result.get("unit")
     if isinstance(unit, str) and ("\n" in unit or len(unit) > MAX_UNIT):
         wrong.append(f"`unit` is one line of at most {MAX_UNIT} characters")
@@ -106,7 +138,7 @@ def objective_problems(item: dict) -> tuple[list[str], list[str]]:
     wrong: list[str] = []
     if item.get("state", "active") not in STATES:
         wrong.append(f"`state` is one of {', '.join(STATES)}")
-    wrong += [f"`{k}` takes no e-mail" for k in ("name", "owner", "text") if has_email(item.get(k))]
+    wrong += filter(None, (_text_problem(k, item.get(k)) for k in ("name", "owner", "text")))
     period = item.get("period")
     if period is None:
         return missing, wrong
@@ -126,11 +158,14 @@ def described(missing: list[str], wrong: list[str]) -> str:
     return "; ".join(said + wrong)
 
 
+def _listed(entry) -> bool:
+    return isinstance(entry, dict) and isinstance(entry.get("id"), str) and bool(entry["id"])
+
+
 def with_elements(declared, held: list[dict]) -> list[dict]:
     """The objectives of the configured list and the store's elements as one list, each with its
     `state`; an entry that is no object with an id is left to `issues`."""
-    entries = [e for e in declared if isinstance(e, dict) and e.get("id")] \
-        if isinstance(declared, list) else []
+    entries = [e for e in declared if _listed(e)] if isinstance(declared, list) else []
     return [{**o, "state": o.get("state") or "active"} for o in unite(entries, held)]
 
 
@@ -139,10 +174,10 @@ def issues(declared, held: list[dict], unreadable: list[str]) -> list[dict]:
     out = [{"code": "sp-element-unreadable", "id": ident,
             "message": f"the element of objective `{ident}` on the store branch is no JSON "
                        "object and is not read"} for ident in unreadable]
-    if declared is not None and not (isinstance(declared, list) and all(
-            isinstance(e, dict) and e.get("id") for e in declared)):
+    if declared is not None and not (isinstance(declared, list)
+                                     and all(map(_listed, declared))):
         out.append({"code": "sp-okr-malformed", "id": None,
-                    "message": "`specs.okrs` must be a list of objects with an `id`"})
+                    "message": "`specs.okrs` must be a list of objects with a text `id`"})
     out += [{"code": "sp-okr-both", "id": ident,
              "message": f"objective `{ident}` is an element of the store and also an entry of "
                         "`specs.okrs`; the element is read"}
@@ -153,7 +188,12 @@ def issues(declared, held: list[dict], unreadable: list[str]) -> list[dict]:
         if missing or wrong:
             out.append({"code": "sp-okr-invalid", "id": ident,
                         "message": f"objective `{ident}`: {described(missing, wrong)}"})
-        for result in item.get("keyResults") or []:
+        results = item.get("keyResults")
+        if results is not None and not isinstance(results, list):
+            out.append({"code": "sp-okr-invalid", "id": ident,
+                        "message": f"objective `{ident}`: `keyResults` is a list"})
+            results = []
+        for result in results or []:
             name = f"{ident}.{result.get('id') if isinstance(result, dict) else '?'}"
             missing, wrong = result_problems(result)
             if missing or wrong:

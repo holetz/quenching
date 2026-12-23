@@ -14,9 +14,9 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
-from quenching.specs.elements import revise, valid_id
-from quenching.specs.okrs import (STATES, apply_result, described, objective_problems,
-                                  result_problems, with_elements)
+from quenching.specs.elements import render, revise, valid_id
+from quenching.specs.okrs import (STATES, apply_result, described, objective_problems, printable,
+                                  result_problems, results_of, with_elements, writable)
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.roles import is_agent_run
 
@@ -42,7 +42,8 @@ def _objectives(root: str, cfg: dict) -> tuple[list[dict], list[str], dict | Non
 
 
 def _line(item: dict) -> str:
-    period = item.get("period") or {}
+    period = item.get("period")
+    period = period if isinstance(period, dict) else {}
     return (f"{item['id']}  [{item['state']}]  {period.get('start') or '—'} → "
             f"{period.get('end') or '—'}  owner: {item.get('owner') or '—'}  "
             f"{item.get('name') or ''}")
@@ -68,6 +69,7 @@ def _emit(args, out: Emitter, obj: dict, kind: str, human: str) -> int:
 
 def _unknown(ident: str, items: list[dict]) -> dict:
     known = [o["id"] for o in items]
+    ident = printable(ident)
     return _refusal("sp-unknown-okr", f"`{ident}` is no objective of the store (known: "
                     f"{', '.join(known) or 'none'})", given=ident, known=known)
 
@@ -84,8 +86,7 @@ def cmd_okrs(args, root: str, out: Emitter) -> int:
         if item is None:
             return out.emit_err(args.json, _unknown(ident, items))
         return _emit(args, out, {"ok": True, "okr": item, **extra}, "okrDetail",
-                     "\n".join([_line(item)] + [_result_line(r) for r in
-                                                item.get("keyResults") or []]))
+                     "\n".join([_line(item)] + [_result_line(r) for r in results_of(item)]))
     return _emit(args, out, {"ok": True, "count": len(items), "okrs": items, **extra}, "okrList",
                  "\n".join(_line(o) for o in items) or "no objectives — `cq specs okr-set`")
 
@@ -105,6 +106,10 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
     if not given:
         args.contract = None
         return cmd_okrs(args, root, out)
+    bad = [k for k, v in {**given, "why": why or ""}.items() if not writable(v)]
+    if bad:
+        return out.emit_err(args.json, _refusal("sp-okr-invalid", f"`--{bad[0]}` holds a lone "
+                                                "surrogate, which is no text"))
     if not valid_id(ident):
         return out.emit_err(args.json, _refusal("sp-bad-scalar", "an objective id is one word "
                             "of letters, digits, `.`, `_` and `-`: it names a file"))
@@ -119,11 +124,14 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
     if "kr" in given:
         try:
             patch = json.loads(given["kr"])
-        except ValueError:
+        except (ValueError, RecursionError):
             patch = None
+        # The id is trimmed here and nowhere else: the join and the check read this one.
+        if isinstance(patch, dict) and isinstance(patch.get("id"), str):
+            patch["id"] = patch["id"].strip()
         if not isinstance(patch, dict) or not patch.get("id"):
             return out.emit_err(args.json, _refusal("sp-okr-invalid", "`--kr` takes ONE key "
-                                "result as a JSON object with its `id`"))
+                                "result as a JSON object with its `id`, not blank"))
     if given.get("owner") and cfg["people"]:
         actor = resolve_actor(root, cfg)["actor"] if given["owner"] == "@me" else None
         person = resolve_person(given["owner"], cfg["people"], actor)
@@ -150,7 +158,9 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
         changes = {k: given[k] or None for k in ("name", "owner", "state", "text")
                    if k in given}
         if "start" in given or "end" in given:
-            period = dict(before.get("period") or {})
+            period = before.get("period")
+            # A stored period that is no object is replaced, and `replaced` names it.
+            period = dict(period) if isinstance(period, dict) else {}
             for key in ("start", "end"):
                 if key in given:
                     period[key] = given[key] or None
@@ -158,9 +168,13 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
         if current is None and not before.get("state"):
             changes.setdefault("state", "active")
         missing, wrong = objective_problems({**before, **changes})
-        if patch is not None:
-            changes["keyResults"] = apply_result(before.get("keyResults"), patch)
-            result = next(r for r in changes["keyResults"] if r.get("id") == patch["id"])
+        stored = before.get("keyResults")
+        if patch is not None and not isinstance(stored, (list, type(None))):
+            wrong.append("the stored `keyResults` is no list: fix it where it is declared")
+        elif patch is not None:
+            changes["keyResults"] = apply_result(stored, patch)
+            result = next(r for r in changes["keyResults"]
+                          if isinstance(r, dict) and r.get("id") == patch["id"])
             more_missing, more_wrong = result_problems(result)
             missing, wrong = missing + more_missing, wrong + more_wrong
         if missing or wrong:
@@ -169,6 +183,9 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
                 f"{described(missing, wrong)}", missing=missing))
         item, replaced = revise(before, changes, at=at, actor=backend.author(),
                                 agent=is_agent_run(), why=why)
+        if not writable(render(item)):     # a value kept from the list, not one given now
+            raise BackendRefusal(_refusal("sp-okr-invalid", f"objective `{ident}` was not "
+                                          "written: a stored value holds a lone surrogate"))
         said.update(created=current is None and entry is None, replaced=replaced, item=item)
         if not moved:
             return item, None
