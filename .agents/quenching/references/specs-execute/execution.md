@@ -206,10 +206,10 @@ Run it as **one chained call** in the worktree, gate included:
 
 ```bash
 cd <worktree> && <the task's verify:> \
-  && .agents/quenching/bin/cq git commit --path <file> --subject "<subject>" --spec <id> --task <t> --renew   # cli: flag (--renew), chained to the verify
+  && .agents/quenching/bin/cq git commit --path <file> --subject "<subject>" --spec <id> --task <t>   # cli: flag, chained to the verify
 ```
 
-With no shell, `git_write(verb="commit", paths=[…], subject=…, spec=…, task=…, root="<worktree>")` and then `claim_renew`.
+With no shell, `git_write(verb="commit", paths=[…], subject=…, spec=…, task=…, root="<worktree>")`. Then `claim_renew`.
 A broken link short-circuits every link after it. When the
 spec's declared policy says this task is not a gate, the chain starts at the commit.
 
