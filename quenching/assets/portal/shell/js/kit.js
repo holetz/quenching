@@ -25,6 +25,7 @@ export const ICONS = {
   moon: "M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z",
   plus: "M12 5v14M5 12h14",
   chevron: "M6 9l6 6 6-6",
+  notes: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
 };
 
 export function Icon({ name, size = 16, width = 1.8 }) {
@@ -330,4 +331,115 @@ export function ScreenFooter({ panel }) {
     <span>Fonte: <strong data-test="source">${panel.source || "não declarada"}</strong></span>
     ${panel.cli ? html`<span>CLI: <code data-test="cli">${panel.cli}</code></span>` : null}
   </footer>`;
+}
+
+// ---- seleção múltipla -----------------------------------------------------------------------------------------
+
+// Uma seleção que sobrevive a recargas: `picked` é `{id: rótulo}`, até `limit` itens.
+export function useSelection(limit) {
+  const [picked, setPicked] = useState({});
+  const count = Object.keys(picked).length;
+  return {
+    picked, count, ids: Object.keys(picked), full: count >= limit,
+    has: (id) => Object.hasOwn(picked, id),
+    toggle: (id, label) => setPicked((old) => {
+      const next = { ...old };
+      if (Object.hasOwn(next, id)) delete next[id];
+      else if (Object.keys(next).length < limit) next[id] = label;
+      return next;
+    }),
+    all: (items) => setPicked(Object.fromEntries(items.slice(0, limit))),
+    clear: () => setPicked({}),
+  };
+}
+
+// ---- notas ----------------------------------------------------------------------------------------------------
+
+// Avisa o shell que uma escrita mudou o que ele conta: o menu, o sino e o Início são lidos de novo na hora.
+export const changed = () => window.dispatchEvent(new Event("portal:changed"));
+
+const NOTES = "/api/panels/revisao";
+export const writeNote = async (name, body) => {
+  const done = await api(`${NOTES}/${name}`, { method: "POST", body });
+  changed();
+  return done;
+};
+export const AGENT_WARNING = "O portal roda dentro de um agente: o que você escrever aqui conta como nota de agente e não encerra pergunta nem decisão.";
+
+const dayTime = (iso) => `${shortDate(iso)} ${clock(iso)}`;
+
+// O item que uma nota cita, lido quando é aberto ao lado dela.
+function Cited({ item, tick }) {
+  const query = new URLSearchParams({ kind: item.kind, id: item.id }).toString();
+  const res = useResource(item.missing || !item.kind ? "" : `${NOTES}/cited?${query}`, tick);
+  if (item.missing || !item.kind) {
+    return html`<p class="note">${item.label}: ${item.missing ? "não está mais no store." : "item sem página no portal."}</p>`;
+  }
+  return html`<${ResourceView} resource=${res}>${(d) => html`<div class="cited-body">
+    <strong>${d.word} · ${d.title}</strong>
+    <span class="note">${d.facts.join(" · ")}</span>
+    ${d.text ? html`<p>${d.text.length > 600 ? d.text.slice(0, 600) + "…" : d.text}</p>` : null}
+    <a href=${d.href}>Abrir a tela do item</a></div>`}<//>`;
+}
+
+// Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra.
+export function NoteItem({ note, writable, readable, agent, onDone, tick, showTarget = true }) {
+  const [open, setOpen] = useState(null);
+  const [replying, setReplying] = useState(false);
+  const [error, setError] = useState("");
+  const items = [...(showTarget ? [note.target] : []), ...note.refs];
+  const mark = async () => {
+    setError("");
+    try {
+      await writeNote("read", { ids: [note.id] });
+      onDone();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const who = note.author ? note.author + (note.agent ? " (agente)" : "") : note.agent ? "Agente" : "Sem autor";
+  return html`<li class=${"note-item" + (note.unread ? " note-unread" : "") + (open ? " note-split" : "")} data-note=${note.id}>
+    <div class="note-main">
+      <div class="note-tags">
+        ${note.unread ? html`<${Tag} tone="accent">Não lida<//>` : null}
+        <${Tag} tone="outline">${note.subject_word}<//>
+        ${note.open ? html`<${Pill} tone="attention">Aberta<//>` : null}
+        <span class="note">${who} · <time datetime=${note.at}>${dayTime(note.at)}</time>${note.spoken ? " · resposta dada no chat" : ""}</span>
+      </div>
+      ${note.parent ? html`<p class="note note-quote">Em resposta a: ${note.parent}</p>` : null}
+      <p class="note-text">${note.text}</p>
+      ${items.length ? html`<div class="note-cites">${items.map((i) => {
+        const key = i.kind + ":" + i.id;
+        const shown = open && open.key === key;
+        return html`<button type="button" class="chip-cite" key=${key} aria-expanded=${Boolean(shown)}
+          onClick=${() => setOpen(shown ? null : { key, item: i })}>${i.word}: ${i.label}${i.missing ? " (removido)" : ""}</button>`;
+      })}</div>` : null}
+      <div class="note-actions">
+        ${writable ? html`<button type="button" class="btn btn-small" data-test="note-reply" onClick=${() => setReplying(true)}>Responder</button>` : null}
+        ${writable && readable && note.unread ? html`<button type="button" class="btn btn-small" data-test="note-mark" onClick=${mark}>Marcar como lida</button>` : null}
+        ${error ? html`<span class="action-error" role="alert">Não feito: ${error}</span>` : null}
+      </div>
+    </div>
+    ${open ? html`<aside class="cited" aria-label="Item citado" data-test="cited"><${Cited} item=${open.item} tick=${tick} key=${open.key} /></aside>` : null}
+    ${replying ? html`<${FormDialog} title="Responder" action="Enviar" onClose=${() => setReplying(false)} note=${agent ? AGENT_WARNING : "Até 600 caracteres, sem e-mail. A resposta é pública onde o store é."}
+      fields=${[{ name: "text", label: "Resposta", type: "textarea" }]}
+      onSubmit=${async (v) => {
+        const sent = await writeNote("message", { kind: note.target.kind, id: note.target.id, subject: note.subject, text: v.text, reply: note.id });
+        onDone(sent.agent ? "Resposta enviada como nota de agente: nada foi encerrado." : "Resposta enviada.");
+      }} />` : null}
+  </li>`;
+}
+
+// As notas de uma spec, de um marco ou de um projeto, dentro da tela dele. Sem notas, ou sem o painel Revisão neste
+// store, não há cartão.
+export function NotesCard({ kind, id, tick }) {
+  const res = useResource(`${NOTES}/notes?${new URLSearchParams({ [kind]: id })}`, tick);
+  const [all, setAll] = useState(false);
+  const data = res.data;
+  if (!data || !data.notes.length) return null;
+  const shown = all ? data.notes : data.notes.slice(0, 10);
+  return html`<${Card} title="Notas" flush data-test="notes-card">
+    <ul class="note-list">${shown.map((n) => html`<${NoteItem} key=${n.id} note=${n} showTarget=${false} tick=${tick}
+      writable=${data.writable} readable=${data.reader.known} agent=${data.agent} onDone=${res.reload} />`)}</ul>
+    ${shown.length < data.notes.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>Mostrar as ${data.notes.length}</button>` : null}<//>`;
 }
