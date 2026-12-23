@@ -269,7 +269,8 @@ boundary, and a build offers to stop there.
   `QUENCHING_COPILOT_HOME` or `--copilot-home`) when that store holds a session for this checkout.
   The `BUDGET:` line is therefore not Claude-only; the source that answered is reported in
   `resolvedBy`, and a harness whose store answers nothing is named in the refusal, never read as
-  zero. **The
+  zero. Where no peak was compared with a budget, `overBudget` is `null` with `overBudgetReason`,
+  never an empty list. **The
   conductor budget of the `spec-orchestrator` is enforced by code between waves:** it measures itself
   with `components_read(verb="session_context", self_marker="orchestrator-<id>", transcript=<session id>)`
   (or `cq components session context --self orchestrator-<id> --json`) before admitting each wave

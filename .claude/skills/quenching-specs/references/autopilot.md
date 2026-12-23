@@ -152,11 +152,11 @@ rows go to the final report with their reason, and the map of step 3 is skipped.
 
 **Open epics.** For each open epic, declared (`level: epic`) or not, `specs_read(verb="epic_progress", epic=<id>)` decides:
 
-- every member terminal (`done` or `dropped`) → close it: `## Outcome` listing the members, then `specs_write(verb="promote", spec=<epic>, outcome="done")` when any member is `done`, `outcome="abandoned"` when all are `dropped`; a declared epic with no member is never closed;
+- `progress` `done` = `total` → close it: `## Outcome` listing the members, then `specs_write(verb="promote", spec=<epic>, outcome="done")`, or `outcome="abandoned"` when `total` is 0; a declared epic with no member is never closed;
 - a "decide with the human" epic with an open member → stays open, its members are not queued;
 - otherwise its open members join the queue **through the epic**: the epic keeps its waves and steps 4–5 reuse it as is.
 
-**Done when:** every loose spec and every open member of an open epic (a scoped run: every `order` and `leftOut` row) is queued, abandoned with evidence, reported or in the human epic, and every epic with members, all terminal, is closed.
+**Done when:** every loose spec and every open member of an open epic (a scoped run: every `order` and `leftOut` row) is queued, abandoned with evidence, reported or in the human epic, and every complete epic with members is closed.
 
 ### 3. Map
 When the queue is short (fewer than three specs): run the mapping of
