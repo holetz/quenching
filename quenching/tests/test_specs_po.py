@@ -77,6 +77,10 @@ class Playbooks(unittest.TestCase):
                        "never asked how long", "`method`", "`warnings`"):
             self.assertIn(needle, body)
 
+    def test_the_default_attention_is_quoted_as_a_ceiling_that_is_not_summed(self):
+        body = " ".join(section(PLAYBOOKS, "The guard rails").split())
+        self.assertIn("`origin: default` is a ceiling, never measured, never summed", body)
+
     def test_every_proposed_write_is_in_the_chat_tool_contract(self):
         table = section(PLAYBOOKS, "The proposal")
         verbs = set(re.findall(r'specs_write\(verb="([a-z_]+)"', table))
