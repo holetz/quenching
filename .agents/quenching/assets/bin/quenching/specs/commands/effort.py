@@ -11,7 +11,6 @@ from __future__ import annotations
 import re
 
 from quenching.common.frontmatter import parse_frontmatter
-from quenching.mcp import server
 from quenching.specs import effort, forecast, iterations, roles
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -152,8 +151,7 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
             return _refuse(args, out, "sp-record-unreadable", unreadable, id=info["id"],
                            record=name)
 
-    # A tool call is an agent run whatever the server's environment says.
-    agent = server.in_tool_call() or roles.is_agent_run()
+    agent = roles.is_agent_run()
     spoken = args.by == effort.SPOKEN_BY
     if agent and not spoken:
         refused = _pinned_refusal(args, out, info, touched)
