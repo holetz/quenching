@@ -794,3 +794,9 @@ details.card[open] > summary { margin-bottom: 10px; }
 .place-row .btn { max-width: 100%; }
 .place-conflict { background: var(--critical-bg); color: var(--critical-fg); }
 .place-conflict .note { color: inherit; }
+
+/* Esforço (spec 2803): agente e você lado a lado, um embaixo do outro onde não cabem. */
+.effort { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
+.effort-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.effort-value strong { font-size: 22px; line-height: 1.2; }
+.effort-warning { font-size: 12px; padding: 4px 8px; border-radius: 6px; background: var(--attention-bg); color: var(--attention-fg); }
