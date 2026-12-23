@@ -209,6 +209,57 @@ class Writing(Store):
                                      reply, "--json", "--", "x")
             self.assertEqual(2, code, got)
 
+    def forget(self, path):
+        self.configure(path, PEOPLE)
+        config = os.path.join(path, ".agents", "quenching.json")
+        with open(config) as handle:
+            held = json.load(handle)
+        held["specs"]["milestones"] = []
+        with open(config, "w") as handle:
+            json.dump(held, handle)
+        git_mod._STORES.clear()
+
+    def test_a_reply_inherits_a_target_that_no_longer_exists(self):
+        asked = self.note(self.a, "milestone:m1", "when?", "question")
+        self.forget(self.a)
+        for target in ("m1", "milestone:m1"):
+            answer = self.note(self.a, target, "friday", "decision", "--reply", asked["id"],
+                               actor="bruno")
+            self.assertEqual({"kind": "milestone", "id": "m1"}, answer["target"])
+        self.assertNotIn("when?", self.texts(self.a, "--open"))
+
+    def test_an_agents_reply_to_an_orphan_does_not_close_it(self):
+        asked = self.note(self.a, "milestone:m1", "when?", "question")
+        self.forget(self.a)
+        self.note(self.a, "m1", "soon", "risk", "--reply", asked["id"], agent=True)
+        self.assertIn("when?", self.texts(self.a, "--open"))
+
+    def test_a_missing_target_still_refuses_a_new_note_and_a_wrong_reply(self):
+        asked = self.note(self.a, "milestone:m1", "when?", "question")
+        self.forget(self.a)
+        for extra in ((), ("--reply", "nope"), ):
+            code, got = self.run_cli(self.a, "note", "milestone:m1", "--subject", "risk", *extra,
+                                     "--json", "--", "x")
+            self.assertEqual(2, code, got)
+        for target in ("project:m1", "milestone:m2", "2"):
+            code, got = self.run_cli(self.a, "note", target, "--subject", "risk", "--reply",
+                                     asked["id"], "--json", "--", "x")
+            self.assertEqual(2, code, got)
+
+    def test_removing_a_milestone_warns_of_its_open_questions_and_removes_it(self):
+        code, got = self.run_cli(self.a, "milestone-set", "m7", "--name", "Seven", "--json")
+        self.assertEqual(0, code, got)
+        self.note(self.a, "m7", "when?", "question")
+        self.note(self.a, "m7", "which?", "decision")
+        self.note(self.a, "m7", "careful", "risk")
+        code, got = self.run_cli(self.a, "milestone-set", "m7", "--remove", "--json")
+        self.assertEqual((0, "m7", 2), (code, got.get("removed"), got.get("openQuestions")), got)
+        code, got = self.run_cli(self.a, "milestone-set", "m8", "--name", "Eight", "--json")
+        self.assertEqual(0, code, got)
+        code, got = self.run_cli(self.a, "milestone-set", "m8", "--remove", "--json")
+        self.assertEqual(0, code, got)
+        self.assertNotIn("openQuestions", got)
+
     def test_the_subjects_the_parser_takes_are_the_model_s(self):
         self.assertEqual(model.SUBJECTS, cli.NOTE_SUBJECTS)
 
