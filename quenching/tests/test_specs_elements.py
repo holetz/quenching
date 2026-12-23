@@ -351,7 +351,11 @@ class Reads(store.GitStoreFixture):
             return real(backend, *argv, **kw)
         with mock.patch.object(GitBackend, "_git", old):
             _, said = self._cli(path, "milestones")
-        self.assertIn("clone the repository again", said["storeRead"]["message"])
+        message = said["storeRead"]["message"]
+        self.assertIn("clone the repository again", message)
+        self.assertLess(message.index("`cq specs push`"), message.index("clone the repository"))
+        self.assertIn(f"keep this clone: the unsent write is held in `{GitBackend(path).pending_ref}`",
+                      message)
         self.assertNotIn("git fetch --refetch origin", said["storeRead"]["message"])
 
     def test_no_message_contradicts_the_notice_of_an_unreadable_milestone(self):
