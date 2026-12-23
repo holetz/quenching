@@ -12,6 +12,8 @@ import sys
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.commands.task import _find_task
+from quenching.specs.config import load_config
+from quenching.specs.notehint import hint_line, note_hint
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold_stray_heading,
                                         mojibake_words, new_mojibake_words,
@@ -450,6 +452,13 @@ def cmd_section(args, root: str, out: Emitter) -> int:
             return _refuse_label_shape(args, out, bad)
     if not unchanged:
         backend.write_spec(info, new_text)
+    # A task appended to an approved spec is grown scope.
+    before = {t["id"] for t in info["tasks"]}
+    grew = bool(before) and "Tasks" in headings and not unchanged and not scope \
+        and info["frontmatter"].get("approved") \
+        and any(t["id"] not in before for t in parse_tasks(new_text))
+    hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"]) \
+        if grew else {}
     # ONE heading answers in the shape it always answered — `heading` and `action`, flat —
     # so no caller written against the singular write has to learn a second reading of it.
     # `sections` is what the plural form ADDS, and only it.
@@ -458,10 +467,10 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     out.emit(args.json,
              {"ok": True, "id": info["id"], **shape,
               **versions_answer(args, info, new_text, headings[0], root),
-              "scope": scope, "path": display_locator(info["path"], root)},
+              "scope": scope, "path": display_locator(info["path"], root), **hint},
              "\n".join(f"{r['action']} ## {r['heading']}"
                        f"{f' ({scope})' if scope else ''} in "
-                       f"{info['id']}" for r in results))
+                       f"{info['id']}" for r in results) + hint_line(hint))
     return 0
 
 

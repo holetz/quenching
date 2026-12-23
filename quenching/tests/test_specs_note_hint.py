@@ -1,0 +1,124 @@
+"""The ready-made note call a write's answer carries (spec 2873): when it shows, when it stays
+quiet, and that the call it writes is one the MCP takes."""
+
+import ast
+import datetime as dt
+import json
+import os
+import re
+import unittest
+from unittest import mock
+
+import _paths  # noqa: F401
+import test_specs_notes as notes_suite
+from quenching.mcp import catalog, grouped
+
+SOON = (dt.date.today() + dt.timedelta(days=5)).isoformat()
+MILESTONES = [{"id": "beta-launch", "name": "Beta launch", "due": SOON},
+              {"id": "undated", "name": "Someday"},
+              {"id": "shipped", "name": "Old launch", "due": SOON, "delivered": SOON}]
+CALL = re.compile(r'specs_write\(verb="note", .*?\)(?=;| —|$)')
+
+
+class Hints(notes_suite.Store):
+    def configure(self, path, people):
+        super().configure(path, people)
+        with open(os.path.join(path, ".agents", "quenching.json"), "w") as handle:
+            json.dump({"backend": "git",
+                       "specs": {"people": people, "milestones": MILESTONES}}, handle)
+
+    def verb(self, *argv, agent=True, stdin=""):
+        with mock.patch("sys.stdin", notes_suite.io.StringIO(stdin)):
+            code, got = self.run_cli(self.a, *argv, "--json", agent=agent)
+        self.assertEqual(0, code, got)
+        return got
+
+    def linked(self, spec="1"):
+        """Spec `spec` serves the dated milestone, linked by a person: no hint is spent."""
+        self.verb("milestone", spec, "beta-launch", agent=False)
+
+    def capture(self, problem, title="Parse JSON", **kw):
+        return self.verb("new", title, stdin=f"## Problem\n\n{problem}\n", **kw)
+
+    def assert_hint(self, got, spec, subject="milestone"):
+        hint = got["noteHint"]
+        call = CALL.search(hint).group(0)
+        self.assertIn(f'target="{spec}", subject="{subject}"', call)
+        self.assertIn('refs=["beta-launch"]', call)
+        self.assertIn(SOON, hint)
+        node = ast.parse(call, mode="eval").body
+        args = {kw.arg: ast.literal_eval(kw.value) for kw in node.keywords if kw.arg != "verb"}
+        catalog.argv(catalog.CATALOG["specs_note"], grouped._typed("specs_note", args), self.a)
+
+    def test_a_capture_that_names_the_milestone_carries_the_call(self):
+        for number, problem in enumerate(("The Beta Launch milestone needs JSON.",
+                                          "Needed by `beta-launch`.")):
+            got = self.capture(problem, title=f"Parse JSON {number}")
+            self.assert_hint(got, got["id"])
+
+    def test_linking_the_spec_carries_the_call(self):
+        self.assert_hint(self.verb("milestone", "1", "beta-launch"), 1)
+
+    def test_a_discovery_on_a_spec_of_the_milestone_carries_the_call(self):
+        self.linked()
+        self.assert_hint(self.verb("discover", "1", "the version needs its own module"), 1)
+
+    def test_a_task_added_to_an_approved_spec_carries_the_call(self):
+        first = "### 1. A\n\n- [ ] 1.1 One\n      files: a.py\n      verify: true\n"
+        self.linked()
+        written = self.verb("section", "1", "Tasks", "--write", stdin=first)
+        self.assertNotIn("noteHint", written)
+        self.verb("record", "1", "approved", "--set", "by=human-in-context", agent=False)
+        same = self.verb("section", "1", "Tasks", "--write",
+                         stdin=first)
+        self.assertNotIn("noteHint", same)
+        grown = first + "- [ ] 1.2 Two\n      files: b.py\n      verify: true\n"
+        self.assert_hint(self.verb("section", "1", "Tasks", "--write", stdin=grown), 1)
+
+    def test_a_blocked_task_carries_the_call_as_a_risk(self):
+        self.linked()
+        self.verb("section", "1", "Tasks", "--write",
+                  stdin="### 1. A\n\n- [ ] 1.1 One\n      files: a.py\n      verify: true\n")
+        self.assert_hint(self.verb("task", "1", "--block", "1.1", "--reason", "no key"), 1,
+                         "risk")
+
+    def test_no_milestone_at_stake_means_no_hint(self):
+        self.assertNotIn("noteHint", self.capture("The usage line has a typo."))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
+        for ident in ("undated", "shipped"):
+            self.assertNotIn("noteHint", self.verb("milestone", "2", ident))
+
+    def test_a_person_gets_no_hint(self):
+        self.linked()
+        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding", agent=False))
+
+    def test_one_hint_per_spec_and_pass(self):
+        self.linked()
+        self.assertIn("noteHint", self.verb("discover", "1", "first"))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "second"))
+
+    def test_a_promoted_item_carries_none(self):
+        self.linked()
+        self.assertNotIn("noteHint", self.verb("discover", "1", "promoted: 2"))
+
+    def test_a_note_already_left_silences_it(self):
+        self.linked()
+        self.note(self.a, "beta-launch", "at risk", "milestone", "--refs", "1", agent=True)
+        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
+
+    def test_the_cap_of_the_spec_silences_it_however_old_the_notes(self):
+        self.linked()
+        for day, text in enumerate(("a", "b", "c"), 1):
+            old = dt.datetime(2020, 1, day, tzinfo=dt.timezone.utc)
+            with mock.patch("quenching.specs.commands.notes.now_utc", return_value=old):
+                self.note(self.a, "1", text, agent=True)
+        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
+
+    def test_the_hint_writes_no_note(self):
+        self.linked()
+        self.verb("discover", "1", "a finding")
+        self.assertEqual([], self.texts(self.a))
+
+
+if __name__ == "__main__":
+    unittest.main()

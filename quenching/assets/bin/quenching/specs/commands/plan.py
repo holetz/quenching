@@ -28,6 +28,7 @@ from quenching.specs.members import fetching_off
 from quenching.specs.okrs import printable
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
+from quenching.specs.notehint import hint_line, note_hint
 from quenching.specs.parse.tasks import malformed_field, spec_progress
 from quenching.specs.projects import links
 from quenching.specs.roles import is_agent_run
@@ -120,9 +121,13 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
     previous = current[0] if current else None
     obj = {"ok": True, "id": info["id"], "milestone": wanted[0] if wanted else None,
            "milestones": wanted, "previous": previous, "previousMilestones": current}
+    newly = [m for m in wanted if m not in current]
+    hint = note_hint(backend, cfg, root, info["id"], {"milestones": newly}) if newly else {}
+    obj.update(hint)
     shown = ", ".join(wanted) if wanted else "cleared"
     out.emit(args.json, obj, f"{info['id']} — milestone: {shown}"
-             + (f"  (was {', '.join(current)})" if current and current != wanted else ""))
+             + (f"  (was {', '.join(current)})" if current and current != wanted else "")
+             + hint_line(hint))
     return 0
 
 
