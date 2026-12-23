@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 
+from quenching.common.output import flag_value, shell_line
 from quenching.specs import iterations
 from quenching.specs.iterations import unread_milestone
 from quenching.specs.commands.epic import pr_states
@@ -171,7 +172,8 @@ def _say_abandoned(index: ScopeIndex, above: dict[str, set[str]], row: dict) -> 
         holders = [h for h in (row["spec"], *sorted(above.get(row["spec"], ())))
                    if dep in deps_of(fm(h))]
         ways.append(f"{dep} was abandoned: " + (
-            " and ".join(f"`cq specs depends --spec {h} --remove {dep}`" for h in holders)
+            " and ".join("`" + shell_line(["cq", "specs", "depends", "--spec", h,
+                                           *flag_value("--remove", dep)]) + "`" for h in holders)
             if holders else f"remove the `after:` that asks for it"))
     row["abandoned"] = gone
     row["exit"] = "; ".join(ways) + " — depend on the spec that replaced it, if one did"
