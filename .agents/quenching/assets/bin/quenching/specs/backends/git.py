@@ -2182,7 +2182,7 @@ class GitBackend(SpecBackend):
             remedy = "; ".join(f"cq specs milestone {spec_id} --remove {m}" for spec_id, m in gone)
             again = "; ".join(f"cq specs milestone-set {m} --name <name>"
                               for m in sorted({m for _, m in gone}))
-            tools = ", ".join(f'specs_write(verb="milestone", spec="{spec_id}", remove="{m}")'
+            tools = ", ".join(f'specs_write(verb="milestone", spec="{spec_id}", remove=["{m}"])'
                               for spec_id, m in gone)
             raise _refusal("sp-milestone-gone", f"{named}, which no longer exists, so nothing "
                            "was sent and every pending write is kept — take it off "

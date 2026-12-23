@@ -4,7 +4,12 @@ temporary bare remote and the in-memory tracker double."""
 
 import json
 import os
+import argparse
+import contextlib
+import io
+import tempfile
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture
@@ -14,6 +19,8 @@ from quenching.specs import okrs, projects
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.output import Emitter
 from quenching.specs.commands import migrate as migrate_mod
 from quenching.specs.config import load_config
 
@@ -144,6 +151,92 @@ class Scalars(Fixture):
         report = self.report()
         self.assertNotIn("topLevel", report["configChange"])
         self.assertEqual([{"key": "shared", "values": {"x": 2}}], report["discarded"])
+
+    def test_the_artifact_language_a_tracker_does_not_read_is_named(self):
+        self.build({}, {"artifactLanguage": "pt-BR"})
+        self.assertEqual(["artifactLanguage"], self.report()["configChange"]["notRead"])
+
+    def test_a_secret_or_an_address_in_a_discarded_value_is_masked(self):
+        token, address = "ghp_" + "a1" * 18, "someone" + "@" + "example.org"
+        was = {"id": "m1", "name": f"see {token}", "owner": address}
+        self.build({"milestones": [was]}, {}, [("milestone", {"id": "m1", "name": "branch"})])
+        report = self.report()
+        self.fresh()
+        with self.assertRaises(BackendRefusal) as caught:
+            migrate_mod.migrate_to_github(GitBackend(self.repo), GitHubDouble(), write=True)
+        for said in (json.dumps(report), json.dumps(caught.exception.err)):
+            self.assertNotIn(token, said)
+            self.assertNotIn(address, said)
+        row = report["discarded"][0]
+        self.assertEqual(("milestones", "m1"), (row["key"], row["id"]))
+
+
+class PersonalLayer(Fixture):
+    """The user and local layers are one person's: migration leaves them where they are."""
+    MINE = {"milestones": [{"id": "mine-m", "name": "personal-milestone"}],
+            "projects": [{"id": "mine-p", "name": "personal-project"}],
+            "people": [{"id": "mine-h", "name": "personal-human"}]}
+
+    def personal(self, layer):
+        self.build({}, {})
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({"specs": self.MINE}, handle)
+        self.addCleanup(os.unlink, handle.name)
+        user = handle.name
+        if layer == "local":
+            with open(os.path.join(self.repo, ".agents", "quenching.local.json"), "w") as out:
+                json.dump({"specs": self.MINE}, out)
+            user += ".absent"
+        patch = mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": user})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.fresh()
+
+    def left_there(self, report, *more):
+        self.assertEqual(sorted(self.MINE), report["personalLayer"])
+        said = json.dumps(report) + "".join(more)
+        for entry_ in (*self.MINE["milestones"], *self.MINE["projects"], *self.MINE["people"]):
+            self.assertNotIn(entry_["name"], said)
+
+    def run_cli(self, to, **patches):
+        args = argparse.Namespace(to=to, write=to == "git", thin_open_cards=False, json=False,
+                                  accept_loss=True)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                mock.patch.multiple(migrate_mod, **patches):
+            migrate_mod.cmd_migrate(args, self.repo, Emitter())
+        return out.getvalue()
+
+    def test_towards_a_tracker(self):
+        for layer in ("user", "local"):
+            with self.subTest(layer):
+                self.setUp()
+                self.personal(layer)
+                said = self.run_cli("github",
+                                    open_github_backend=lambda root: (GitHubDouble(), None))
+                for key in self.MINE:
+                    self.assertEqual(1, said.count(f"`{key}` is also in the personal layer"), said)
+                for entries in self.MINE.values():
+                    self.assertNotIn(entries[0]["name"], said)
+
+    def test_towards_git(self):
+        for layer in ("user", "local"):
+            with self.subTest(layer):
+                self.setUp()
+                self.personal(layer)
+                with open(self.config, "w") as handle:
+                    json.dump({"backend": "github", "specs": {}}, handle)
+                self.fresh()
+                source = MemoryBackend()
+                source.name = "github"
+                said = self.run_cli("git", open_backend=lambda root: (source, None))
+                self.fresh()
+                written = GitBackend(self.repo).read_config()
+                for key in self.MINE:
+                    self.assertNotIn(key, written)
+                    self.assertEqual(1, said.count(f"`{key}` is also in the personal layer"), said)
+                    self.assertNotIn(f"remove: {key}", said)
+                self.assertNotIn("personal-", said)
 
 
 if __name__ == "__main__":

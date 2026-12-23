@@ -110,8 +110,7 @@ class ToGit(Store):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), \
                 mock.patch.object(migrate_mod, "load_config", return_value={"backend": "github"}), \
-                mock.patch.object(migrate_mod, "load_envelope", return_value={}), \
-                mock.patch.object(migrate_mod, "namespace", return_value=dict(self.FILE)), \
+                mock.patch.object(migrate_mod, "repository_specs", return_value=dict(self.FILE)), \
                 mock.patch.object(migrate_mod, "open_backend", return_value=(tracker(), {})), \
                 mock.patch.object(migrate_mod, "open_git_backend", return_value=(target, {})):
             self.assertEqual(1, migrate_mod.cmd_migrate(args, target.repo_root, Emitter()))

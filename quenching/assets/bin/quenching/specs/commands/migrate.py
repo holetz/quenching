@@ -19,9 +19,10 @@ import os
 import re
 from typing import NamedTuple
 
-from quenching.common.config import (config_path, find_repo_root, load_config as load_envelope,
-                                     namespace, repository_document)
+from quenching.common.config import (config_path, find_repo_root, personal_layers,
+                                     repository_document)
 from quenching.common.frontmatter import parse_frontmatter
+from quenching.common.remote import without_credentials
 from quenching.specs import activity, claims, elements, notes, okrs
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import (AZ_DESCRIPTION_MAX, azure_predecessor_ids,
@@ -35,7 +36,8 @@ from quenching.specs.commands.deps import _flow
 from quenching.specs.elements import unite
 from quenching.specs.parse import FIELD_KEYS, derive_info, strip_frontmatter_keys
 from quenching.specs.parse.deps import deps_of
-from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
+from quenching.specs.parse.fields import (drop_frontmatter_record, redact_email,
+                                          set_frontmatter_key)
 from quenching.specs.parse.records import spec_records
 from quenching.specs.parse.tasks import task_progress
 
@@ -168,6 +170,51 @@ def merge_declared(source_namespace: dict, own: dict, held: dict[str, dict],
     return discarded
 
 
+def _masked(value):
+    """`value` as a report may show it: no token, no credential and no e-mail in any string."""
+    if isinstance(value, str):
+        return redact_email(without_credentials(value))
+    if isinstance(value, list):
+        return [_masked(v) for v in value]
+    if isinstance(value, dict):
+        return {_masked(k): _masked(v) for k, v in value.items()}
+    return value
+
+
+def repository_specs(root: str) -> dict:
+    """The repository file's own `specs` namespace, with no personal layer over it: what a
+    migration may carry from this side."""
+    document = repository_document(root)[0]
+    specs = document.get("specs") if isinstance(document, dict) else None
+    return specs if isinstance(specs, dict) else {}
+
+
+def personal_only(root: str, branch: dict, held: dict[str, dict]) -> list[str]:
+    """The keys under which the user or local layer declares something that neither the
+    repository file nor the branch holds. Migration leaves it there and never says its values."""
+    declared = repository_specs(root)
+    found = set()
+    for layer in personal_layers(root):
+        specs = layer.get("specs")
+        for key, value in (specs.items() if isinstance(specs, dict) else ()):
+            if key not in BRANCH_CONFIG_KEYS:
+                continue
+            shared = [side[key] for side in (declared, branch) if key in side]
+            if isinstance(value, list):
+                listed = [e for s in shared if isinstance(s, list) for e in s]
+                ids = {_ident(e) for e in listed} | set(held.get(key) or ())
+                if any(_ident(e) not in ids if _ident(e) else e not in listed for e in value):
+                    found.add(key)
+            elif not shared:
+                found.add(key)
+    return sorted(found)
+
+
+def _personal_lines(report: dict) -> list[str]:
+    return [f"  `{key}` is also in the personal layer and was left there; a value the "
+            "repository declares takes its place" for key in report.get("personalLayer", [])]
+
+
 def _said_discarded(row: dict) -> str:
     name = f"{row['key']} `{row['id']}`" if row.get("id") else row["key"]
     return f"{name}: {json.dumps(row['values'], ensure_ascii=False)}"
@@ -191,7 +238,7 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     # A milestone, an objective or a project the branch already holds as an element is not
     # copied back as an entry.
     held = {key: {e["id"]: e for e in held_elements(target, kind)} for key, kind in ELEMENT_LISTS}
-    discarded = merge_declared(source_namespace, own, held, config)
+    discarded = _masked(merge_declared(source_namespace, own, held, config))
     differ = {row["key"] for row in discarded}
     # Only a key whose whole content the branch holds may leave the file.
     carried = {key for key, value in source_namespace.items() if key not in differ
@@ -476,27 +523,12 @@ def links_match(expected: str, target, new_id: int) -> bool:
     return list(read_links(new_id)) == want
 
 
-def _declared_outside(source, branch: dict) -> tuple[dict, dict]:
-    """`(specs, document)` of what a git store's repository declares beside the branch: the
-    repository file, and for a key the branch lacks the value in effect, which another layer
-    may give. Both empty for a source with no repository."""
-    root = getattr(source, "repo_root", None)
-    if not root:
-        return {}, {}
-    document = repository_document(root)[0]
-    document = document if isinstance(document, dict) else {}
-    declared = document.get("specs")
-    effective = namespace(load_envelope(root), "specs")
-    return ({**{k: v for k, v in effective.items() if k not in branch},
-             **(declared if isinstance(declared, dict) else {})}, document)
-
-
 def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
                        declared=None, accept_loss: bool = False) -> dict:
     """Run (or preview) the move of a git store onto the tracker `profile` names; returns
     the report.
 
-    `declared` is the `specs.projects` in effect, for a list the branch does not hold itself.
+    `declared` is the repository file's `specs.projects`, for a list the branch does not hold.
 
     Creates through the destination's own `create_spec`, in dependency order, so every
     predecessor link is born with its item. Raises `BackendRefusal` (nothing written) on a
@@ -548,7 +580,9 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
             report["configChange"].setdefault("specs", {}).setdefault(key, value)
     if any(key in branch for key in CARD_KEYS):
         report["configChange"]["notCarried"] = sorted(k for k in CARD_KEYS if k in branch)
-    outside, own_document = _declared_outside(source, branch)
+    repo_root = getattr(source, "repo_root", None)
+    own_document = (repository_document(repo_root)[0] if repo_root else None) or {}
+    outside = repository_specs(repo_root) if repo_root else {}
     document = source.config_document() if hasattr(source, "config_document") else {}
     discarded = []
     if document is None:
@@ -578,6 +612,13 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
     replaced = {k: v for k, v in outside.items() if k in printed}
     discarded += [row for row in merge_declared(replaced, dict(printed), held_by_key, printed,
                                                 keys=replaced) if row not in discarded]
+    discarded = _masked(discarded)
+    # Only the git store reads this key, so a tracker shows none after the move.
+    if "artifactLanguage" in printed or "artifactLanguage" in outside:
+        report["configChange"]["notRead"] = ["artifactLanguage"]
+    personal = personal_only(repo_root, branch, held_by_key) if repo_root else []
+    if personal:
+        report["personalLayer"] = personal
     if discarded:
         loss["configEntries"] = len(discarded)
         report["discarded"] = discarded
@@ -701,7 +742,7 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
         return out.emit_err(args.json, err)
     try:
         report = migrate_to_tracker(source, target, profile, write=args.write,
-                                    declared=cfg.get("projects"),
+                                    declared=repository_specs(root).get("projects"),
                                     accept_loss=getattr(args, "accept_loss", False))
     except BackendRefusal as exc:
         return out.emit_err(args.json, exc.err)
@@ -713,6 +754,7 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     lines = [f"{verb} {report['count']} specs ({report['open']} open, {report['closed']} "
              f"archived) from the `quenching` branch to {profile.label}"]
     lines += _loss_lines(report, args)
+    lines += _personal_lines(report)
     lines += [f"  unreadable: {u['id']} ({u['code']})" for u in report["unreadable"]]
     lines += [f"  unresolved: {u['id']} {u['kind']} {u['ref']}" for u in report["unresolved"]]
     lines += [f"  oversize: {i}" for i in report["oversize"]]
@@ -744,6 +786,9 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     if change.get("notCarried"):
         lines.append(f"  not carried, a tracker holds the spec itself: "
                      f"{', '.join(change['notCarried'])}")
+    if change.get("notRead"):
+        lines.append(f"  {', '.join(change['notRead'])}: read only on the git store, so "
+                     "`cq specs config` shows none after the move")
     if not args.write:
         lines.append("nothing was written — pass --write to create the work items")
     out.emit(False, report, "\n".join(lines))
@@ -786,12 +831,16 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     if err:
         return out.emit_err(args.json, err)
     try:
-        report = migrate(source, target, dict(namespace(load_envelope(root), "specs")),
+        report = migrate(source, target, dict(repository_specs(root)),
                          write=args.write, thin_cards=args.thin_open_cards,
                          accept_loss=getattr(args, "accept_loss", False))
     except BackendRefusal as exc:
         return out.emit_err(args.json, exc.err)
     report["configChange"]["file"] = _config_file(root)
+    held = {key: {e["id"]: e for e in held_elements(target, kind)} for key, kind in ELEMENT_LISTS}
+    personal = personal_only(root, target.read_config(), held)
+    if personal:
+        report["personalLayer"] = personal
     if args.json:
         out.emit(True, report, "")
         return 0 if report["ok"] else 1
@@ -807,6 +856,7 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     lines.append(f"apply in {report['configChange']['file']}: " + json.dumps(report["configChange"]["set"])
                  + f" (card: {json.dumps(report['configChange']['card'])})")
     lines += _loss_lines(report, args)
+    lines += _personal_lines(report)
     lines += [f"  {word}: {', '.join(report['configChange'][word])}"
               for word in ("remove", "keep") if report["configChange"][word]]
     if not args.write:
