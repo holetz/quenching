@@ -92,6 +92,13 @@ class Cores(unittest.TestCase):
         self.assertEqual(3, slots.share(10, 3))
         self.assertEqual(1, slots.share(1, 4))
 
+    def test_a_lone_gate_may_take_a_declared_budget_whole_and_peers_split_it(self):
+        self.assertEqual(10, slots.share(10, 1, declared=True))
+        self.assertEqual(5, slots.share(10, 2, declared=True))
+        self.assertTrue(slots.declared_total({slots.SLOTS_ENV: "4"}))
+        self.assertFalse(slots.declared_total({slots.SLOTS_ENV: "nonsense"}))
+        self.assertFalse(slots.declared_total({}))
+
 
 class Acquisition(unittest.TestCase):
     def setUp(self):
@@ -168,6 +175,38 @@ class Acquisition(unittest.TestCase):
         self.assertEqual("1", os.environ.get(slots.HELD_ENV))
         held.release()
         self.assertIsNone(os.environ.get(slots.HELD_ENV))
+
+
+@unittest.skipUnless(slots.HAS_XDIST and importlib.util.find_spec("pytest"), "needs pytest-xdist")
+class RealRun(unittest.TestCase):
+    """What a real pytest gets: only there does xdist compete for the `auto` answer."""
+
+    def taken(self, workers: str, declared: str | None = None) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "test_x.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
+            env = {key: value for key, value in os.environ.items()
+                   if key not in (slots.HELD_ENV, slots.SLOTS_ENV, "PYTEST_ADDOPTS",
+                                  "PYTEST_XDIST_AUTO_NUM_WORKERS")}
+            env[slots.ROOT_ENV] = str(pathlib.Path(tmp) / "slots")
+            env["PYTHONPATH"] = str(REPO_ROOT)
+            if declared:
+                env[slots.SLOTS_ENV] = declared
+            done = subprocess.run(
+                [sys.executable, "-m", "pytest", "-p", "scripts.toolchain.slots",
+                 "-p", "no:cacheprovider", "-n", workers, "test_x.py"],
+                cwd=tmp, env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        line = next(line for line in done.stderr.splitlines() if "slot(s) under" in line)
+        return line.split(" slot(s)")[0].removeprefix("[slots] ")
+
+    def test_auto_and_an_explicit_count_stay_within_half_the_machine(self):
+        total = slots.total_slots({})
+        expected = f"{max(1, total // 2)} of {total}"
+        self.assertEqual(expected, self.taken("auto"))
+        self.assertEqual(expected, self.taken(str(total)))
+
+    def test_auto_takes_the_whole_of_a_declared_budget(self):
+        self.assertEqual("3 of 3", self.taken("auto", declared="3"))
 
 
 class Plugin(unittest.TestCase):

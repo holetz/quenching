@@ -10,7 +10,9 @@ Slots are ordinary files under the user cache, each held with the kernel's own f
 its locks with its file descriptors, so a killed gate leaks nothing and no cleanup runs on the
 failure path. Each gate also registers itself, so a second gate knows how many peers are live and
 takes `cores / max(2, live)` — half the machine for one gate, because the peer that starts a second
-later must find its half free. A gate that finds no slot waits, printing the holders' pids, up to
+later must find its half free. Every pytest request, `-n auto` or `-n N`, is cut to that share. A
+budget declared through `QUENCHING_TEST_SLOTS` is the operator's own and a lone gate may take it
+whole (a dedicated runner has no peer to leave room for). A gate that finds no slot waits, printing the holders' pids, up to
 `QUENCHING_TEST_SLOT_TIMEOUT` seconds, (`acquire` then returns no slot). The pytest plugin never turns that into a serial run of the whole
 suite: it waits `EXTRA_CYCLES` more cycles, then fails with a clear message.
 
@@ -237,9 +239,15 @@ def live_gates(root: pathlib.Path) -> int:
     return max(1, live)
 
 
-def share(total: int, live: int) -> int:
-    """Slots one gate may take: half for a lone gate, an even split when peers are live."""
-    return max(1, total // max(2, live))
+def declared_total(environ=None) -> bool:
+    """Whether the operator declared the budget, rather than the machine's cores setting it."""
+    env = os.environ if environ is None else environ
+    return env.get(SLOTS_ENV, "").strip().isdigit()
+
+
+def share(total: int, live: int, declared: bool = False) -> int:
+    """Slots one gate may take: half for a lone gate, all of a declared budget, else an even split."""
+    return max(1, total // max(1 if declared else 2, live))
 
 
 @dataclasses.dataclass
@@ -263,15 +271,21 @@ class Held:
 
 
 def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: int | None = None,
-            timeout: float | None = None, stream=None) -> Held:
-    """Hold up to `limit` slots (or this gate's share), waiting when none is free."""
+            timeout: float | None = None, stream=None, fair: bool = False) -> Held:
+    """Hold up to `limit` slots (or this gate's share), waiting when none is free.
+
+    `fair` also cuts an explicit `limit` to the share."""
     out = sys.stderr if stream is None else stream
+    declared = total is None and declared_total()
     total = total if total is not None else total_slots()
     root = root if root is not None else slot_root()
     timeout = timeout if timeout is not None else float(
         os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT))
     gate = _register(root)
-    want = limit if limit is not None else share(total, live_gates(root))
+    want = limit
+    if want is None or fair:
+        fair_share = share(total, live_gates(root), declared)
+        want = fair_share if want is None else min(want, fair_share)
     want = max(1, min(want, total))
     deadline = time.monotonic() + timeout
     held: list[Slot] = []
@@ -328,7 +342,7 @@ def _budget(config, want: int | None = None) -> int:
     if inherited.isdigit() and int(inherited) > 0:
         config._quenching_slots = 0
         return 0
-    held = acquire(limit=want)
+    held = acquire(limit=want, fair=True)
     # A timeout with no slot never means "run the whole suite serially": wait more cycles, then
     # fail with a clear message.
     for cycle in range(EXTRA_CYCLES):
@@ -336,7 +350,7 @@ def _budget(config, want: int | None = None) -> int:
             break
         print(f"[slots] still no slot; retry {cycle + 1} of {EXTRA_CYCLES}", file=sys.stderr,
               flush=True)
-        held = acquire(limit=want)
+        held = acquire(limit=want, fair=True)
     if not len(held):
         try:
             from pytest import UsageError as failure
@@ -357,8 +371,13 @@ def xdist_auto_num_workers(config) -> int:  # pragma: no cover - exercised by re
 
 # Without xdist the hookspec does not exist and pluggy refuses an unknown hook at collection. A
 # serial run needs no budget either, so both the hook and the acquisition are absent there.
+# `tryfirst`: xdist registers its own answer after this plugin, so without it xdist answers `auto`
+# first, with every CPU, and the budget only ever sees an explicit `-n`.
 if HAS_XDIST:
-    pytest_xdist_auto_num_workers = xdist_auto_num_workers
+    with contextlib.suppress(ImportError):  # the module also runs as a script, without pytest
+        import pytest
+
+        pytest_xdist_auto_num_workers = pytest.hookimpl(tryfirst=True)(xdist_auto_num_workers)
 
 
 def pytest_configure(config) -> None:  # pragma: no cover - exercised by real runs
@@ -380,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     root = slot_root()
     total = total_slots()
     live = live_gates(root)
-    print(f"slots: {total} total, root {root}, live gates {live}, share {share(total, live)}")
+    print(f"slots: {total} total, root {root}, live gates {live}, share {share(total, live, declared_total())}")
     return 0
 
 
