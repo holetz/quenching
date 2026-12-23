@@ -722,6 +722,18 @@ class Builds(RepoCase):
         os.rename(outside, os.path.join(self.tmp, "gone"))
         self._free(path)
 
+    def test_alone_locked_and_missing_worktree(self):
+        path = self._clone("slot")
+        disk = self._dir("disk")
+        outside = os.path.join(disk, "wt")
+        self._git(path, "worktree", "add", "-q", "--detach", outside)
+        self._git(path, "worktree", "lock", outside)
+        os.rename(disk, disk + "-unplugged")
+        self._alone(path, "worktrees-outside-it")
+        # Control: the same missing path, unlocked, is only prunable.
+        self._git(path, "worktree", "unlock", outside)
+        self._free(path)
+
     def test_a_clean_pushed_linked_worktree_of_a_repository_elsewhere_goes(self):
         main, path = self._linked()
         self._free(path)

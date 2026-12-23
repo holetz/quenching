@@ -185,7 +185,9 @@ def _repo_blockers(checkout: str, child: str, common_here: str | None,
                     found += _gitdir_blockers(root)
     if own:
         listed = worktree_list(checkout)
-        if any(os.path.exists(w["path"]) and not _within(w["path"], child) for w in listed):
+        # A lock says the worktree exists even while its path does not (an unplugged disk).
+        if any((w["locked"] is not None or os.path.exists(w["path"]))
+               and not _within(w["path"], child) for w in listed):
             found.append("worktrees-outside-it")
     elif os.path.exists(os.path.join(gitdir, "locked")):
         found.append("locked-worktree")
