@@ -3,7 +3,8 @@
 // "/screens/<id>.js". A atualização ao vivo é polling de "/api/shell" com ETag.
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo,
-  useResource, Icon, StateBadge, Loading, Empty, ErrorState, Offline, ScreenFooter, ago, daysSince, plural,
+  useResource, Icon, StateBadge, Loading, Empty, ErrorState, Offline, ScreenFooter, ago, daysSince, plural, api, changed,
+  refusalText,
 } from "./kit.js";
 
 // Início abre o menu sem título; Suporte fica no pé.
@@ -277,6 +278,36 @@ function useRouteFocus(route, title, main) {
   return message;
 }
 
+// As escritas que só este clone tem. Enquanto o servidor envia, o shell é lido de novo a cada segundo; o primeiro envio
+// não aparece, só o que falhou ou ficou para trás.
+function Unsent({ state, stamp, main }) {
+  const [error, setError] = useState("");
+  const box = useRef(null);
+  const sending = Boolean(state && state.sending);
+  const shown = Boolean(state && (!state.sending || state.code));
+  useEffect(() => {
+    if (!sending) return undefined;
+    const timer = setTimeout(changed, 1000);
+    return () => clearTimeout(timer);
+  }, [sending, stamp]);
+  // o aviso some com o botão focado: o foco vai para o conteúdo, não para o `body`
+  useLayoutEffect(() => {
+    const node = box.current;
+    return () => { if (node && node.contains(document.activeElement) && main.current) main.current.focus({ preventScroll: true }); };
+  }, [shown]);
+  if (!shown) return null;
+  const retry = async () => {
+    if (sending) return;
+    setError("");
+    try { await api("/api/send", { method: "POST", body: {} }); } catch (e) { setError(e.message); }
+  };
+  return html`<div class="notice notice-unsent" role="status" data-test="unsent" ref=${box}>
+    <p><strong>Escritas só neste clone:</strong> ainda não chegaram ao remoto. <span data-test="unsent-why">${error
+      || (state.code ? refusalText(state.code, state.message) : "O envio não foi feito.")}</span></p>
+    <button type="button" class="btn btn-small" aria-disabled=${sending} data-test="unsent-retry"
+      onClick=${retry}>${sending ? "Enviando…" : "Tentar enviar"}</button></div>`;
+}
+
 function isTyping(target) {
   return target instanceof Element && (target.closest("input, textarea, select, [contenteditable=\"true\"]") !== null);
 }
@@ -349,6 +380,7 @@ function App() {
         : html`<div class="side"></div>`}
       <main class="content" id="main-content" tabindex="-1" ref=${mainRef}>
         ${data && offline ? html`<div class="alone"><${Offline} retry=${shell.reload} /></div>` : null}
+        ${data ? html`<${Unsent} state=${data.unsent} stamp=${shell.stamp} main=${mainRef} />` : null}
         ${main}
       </main>
     </div>

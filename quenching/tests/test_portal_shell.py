@@ -104,6 +104,12 @@ class Page(unittest.TestCase):
             self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
         self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))
 
+    def test_the_shell_says_what_is_only_in_this_clone_and_offers_to_send_it(self):
+        shell = (SHELL / "js" / "shell.js").read_text("utf-8")
+        self.assertIn("data.unsent", shell)
+        self.assertIn('api("/api/send", { method: "POST"', shell)
+        self.assertIn("Escritas só neste clone", shell)
+
     def test_the_okrs_screen_talks_only_to_its_panel_and_tells_measured_from_estimated_without_colour(self):
         text = (SHELL / "screens" / "okrs.js").read_text("utf-8")
         self.assertIn('const BASE = "/api/panels/okrs"', text)

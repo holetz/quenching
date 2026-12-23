@@ -49,6 +49,34 @@ export class ApiError extends Error {
   }
 }
 
+// As recusas dos verbos em português, pelo `code`; um código fora da lista mostra o texto que veio.
+export const REFUSALS = {
+  "sp-email-in-text": "O texto tem um e-mail. O store pode ser público: escreva sem e-mail.",
+  "sp-directory-email": "O cadastro de pessoas não aceita e-mail aqui.",
+  "sp-leak": "O texto parece ter um segredo ou um dado pessoal, e nada foi gravado.",
+  "sp-store-secret": "O texto parece ter um segredo (senha, chave ou token), e nada foi gravado.",
+  "sp-sync-secret": "O texto parece ter um segredo (senha, chave ou token), e nada foi enviado.",
+  "sp-identity-not-allowed": "O e-mail do seu git não está entre os permitidos para este store.",
+  "sp-identity-allowlist-invalid": "A lista de e-mails permitidos deste projeto está inválida.",
+  "sp-role-forbidden": "O seu papel não permite esta ação.",
+  "sp-role-policy-malformed": "A política de papéis deste projeto está inválida.",
+  "sp-unknown-milestone": "Este marco não existe no store.",
+  "sp-unknown-project": "Este projeto não existe no store.",
+  "sp-milestone-gone": "Uma spec pendente cita um marco que já não existe: tire a citação antes de enviar.",
+  "sp-unknown-id": "Esta spec não existe no store.",
+  "sp-note-no-reader": "A sua identidade do git não está em specs.people: nada pode ser marcado como lido.",
+  "sp-note-unknown": "Esta nota não existe no store.",
+  "sp-write-nested-heading": "O texto tem uma linha que abriria outra seção: use `###` ou tire os `#`.",
+  "sp-read-only": "As escritas estão desligadas neste portal.",
+  "sp-git-read-only": "O store é só leitura aqui.",
+  "sp-git-stale-write": "O store mudou depois da leitura: recarregue e tente de novo.",
+  "sp-git-cas-exhausted": "O store mudou várias vezes durante a escrita: tente de novo.",
+  "sp-git-fetch-failed": "O remoto não respondeu.",
+  "sp-git-push-failed": "O remoto recusou o envio ou não respondeu.",
+  "sp-git-push-transport-retried": "A conexão com o remoto caiu durante o envio.",
+};
+export const refusalText = (code, message) => (Object.hasOwn(REFUSALS, code || "") ? REFUSALS[code] : message || "");
+
 // O último ETag e o dado de cada GET: um 304 do servidor devolve o dado guardado, e o polling não transfere nada
 // quando nada mudou.
 const validated = new Map();
@@ -70,12 +98,13 @@ export async function api(path, { method = "GET", body } = {}) {
     throw new ApiError("O servidor do portal não responde.", 0, true);
   }
   if (reply.status === 304 && held) return held.data;
+  if (method !== "GET") changed();   // uma escrita muda o que o shell conta e o que falta enviar
   const text = await reply.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!reply.ok) {
     const message = reply.status === 401 ? "A sessão terminou: abra o portal de novo pelo link que `cq portal serve` imprimiu."
-      : (data && (data.message || data.error)) || `O servidor respondeu ${reply.status}.`;
+      : refusalText(data && data.code, data && (data.message || data.error)) || `O servidor respondeu ${reply.status}.`;
     throw new ApiError(message, reply.status, false, (data && data.code) || "", data);
   }
   const etag = reply.headers.get("etag");
@@ -404,9 +433,7 @@ export const changed = () => window.dispatchEvent(new Event("portal:changed"));
 
 const NOTES = "/api/panels/revisao";
 export const writeNote = async (name, body) => {
-  const done = await api(`${NOTES}/${name}`, { method: "POST", body });
-  changed();
-  return done;
+  return api(`${NOTES}/${name}`, { method: "POST", body });
 };
 export const AGENT_WARNING = "O portal roda dentro de um agente: o que você escrever aqui conta como nota de agente e não encerra pergunta nem decisão.";
 
