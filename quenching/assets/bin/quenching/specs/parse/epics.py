@@ -14,7 +14,8 @@ state, which is why `task` refuses a spec item.
 
 Composition is a PROPERTY, not a type: any spec with at least one spec item is a composite,
 may nest, and may belong to several composites. `workItemType: epic` does not define it. The
-level is `presentation_level`: `level: epic` declares an epic, composition answers the rest."""
+level is `presentation_level`: `level: epic` declares an epic, composition and, for a release,
+the title answer the rest."""
 from __future__ import annotations
 
 import re
@@ -28,6 +29,9 @@ from quenching.specs.schema import is_done
 
 # The 100-sub-issue ceiling a GitHub parent card carries (to be confirmed); `validate` warns.
 MAX_ITEMS = 100
+
+# The title the release flow writes on the composite that conducts it: the one mark of a release.
+RELEASE_TITLE = re.compile(r"Release \d{4}-\d{2}-\d{2}\b")
 
 _LABEL_NUM_RE = re.compile(r"(\d+)$")
 
@@ -348,14 +352,18 @@ def is_declared_epic(info: dict) -> bool:
 
 
 def presentation_level(info: dict) -> str:
-    """`story`, `feature` or `epic` — the one place the level is decided.
+    """`story`, `feature`, `release` or `epic` — the one place the level is decided.
 
     `level: epic` is an epic, whatever it lists. Otherwise the composition answers: a spec with
-    at least one spec item is a feature, a spec with none is a story. `###` headings are waves
-    and take no part in the level, and neither does `workItemType`."""
+    at least one spec item is a feature — a release when its title matches `RELEASE_TITLE` — and
+    a spec with none is a story. `###` headings are waves and take no part in the level, and
+    neither does `workItemType`."""
     if is_declared_epic(info):
         return "epic"
-    return "feature" if parse_items(info) else "story"
+    if not parse_items(info):
+        return "story"
+    title = str((info.get("frontmatter") or {}).get("title") or "")
+    return "release" if RELEASE_TITLE.match(title) else "feature"
 
 
 def next_label(items: list[dict]) -> str:

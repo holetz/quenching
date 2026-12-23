@@ -83,7 +83,7 @@ class ScopeIndex:
         for seed in seeds:
             if seed in self.members:
                 level = presentation_level(self.infos[seed])
-                descend(seed, "feature" if level == "feature" else "epic", seed)
+                descend(seed, "epic" if level == "epic" else "feature", seed)
         queue = sorted(scope, key=_order)
         at = 0
         while at < len(queue):

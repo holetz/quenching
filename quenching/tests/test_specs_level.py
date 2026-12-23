@@ -165,6 +165,23 @@ class Surfaces(unittest.TestCase):
         self.assertEqual(["2"], [f["spec"] for f in got["findings"]
                                  if f["code"] == "sp-feature-shared"])
 
+    def test_a_release_is_not_a_second_feature(self):
+        item = "## Tasks\n\n- [ ] S1 A — spec: #1\n"
+        title = "title: Release 2026-12-22 — 1\n"
+        story, feature = info(), info(tasks=item)
+        release = derive_info({"id": 3, "phase": "plans"},
+                              f"---\n{title}date: 2026-01-01\n---\n\n## Problem\n\nWhy.\n\n{item}")
+        self.assertEqual("release", presentation_level(release))
+        self.assertIn("spec:release", derive_labels(release))
+        self.assertEqual([], shared_feature_findings({"1": story, "2": feature, "3": release}))
+        found = shared_feature_findings({"1": story, "2": feature, "3": release, "4": feature})
+        self.assertEqual([["2", "4"]], [f["features"] for f in found])
+
+    def test_a_release_title_without_spec_items_is_a_story(self):
+        spec = derive_info({"id": 1, "phase": "plans"},
+                           "---\ntitle: Release 2026-12-22\ndate: 2026-01-01\n---\n\n## Problem\n\nWhy.\n")
+        self.assertEqual("story", presentation_level(spec))
+
     def test_the_findings_of_the_key(self):
         def codes(spec):
             return [f["code"] for f in level_findings(spec)]

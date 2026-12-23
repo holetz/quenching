@@ -240,7 +240,9 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         item = {**held, "state": milestone_state(held)}
         out.emit(args.json, {"ok": True, "milestone": item}, _line("milestone", item))
         return 0
-    if not ident or scalar_break(ident) or any(c in ident for c in ",[] "):
+    # The shape of an id binds creation only: a declared one must stay deliverable and removable.
+    if not ident or (held is None and not remove
+                     and (scalar_break(ident) or any(c in ident for c in ",[] "))):
         return _refuse(args, out, "sp-bad-scalar", "a milestone id is one word, with no comma")
     if remove and held is None:
         refusal = unknown("milestone", ident, cfg)
