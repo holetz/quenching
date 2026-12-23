@@ -171,6 +171,15 @@ class BareTokens(unittest.TestCase):
             text = "".join(rng.choices(pieces, k=rng.randint(2, 9)))
             self.assertTrue(inside(shown_error(text), as_before(text)), repr(text))
 
+    def test_the_quote_that_closes_a_cited_name_opens_no_value(self):
+        for text in ("error: pathspec 'password=' did not match any file(s) known to 'git'",
+                     'missing value for "password=" (see "gh help")',
+                     "can't read '--password:' from 'config'", 'say "enter password: " then "ok"'):
+            self.assertEqual(text, shown_error(text))
+        for head in ("", "can't log in: ", "'a' ", "'password=' "):
+            self.assertEqual(f"{head}password='***' rest", shown_error(f"{head}password='two words' rest"))
+        self.assertEqual('password: "***"', shown_error('password: "two words"'))
+
     def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
         def took(text):
             best = float("inf")

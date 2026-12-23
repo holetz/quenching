@@ -88,15 +88,16 @@ _NAMED_SECRETS = (
 )
 # The whole of a password the patterns above cut at a blank or a quote. Read on the text as it
 # came: run after them, or before them, one match would take the word another needs.
-_WHOLE_PASSWORDS = (
+_QUOTED_PASSWORDS = (
     # Between quotes, to the closing one or the end of the line. One that opens with a blank and
     # never closes is the closing quote of `'password='`.
     re.compile(r"""(?i)(password[=:][ \t]*")(?![<$*{])(?![ \t][^"\n]*$)(?:\\.|[^"\\\n])+""", re.M),
     re.compile(r"""(?i)(password[=:][ \t]*')(?![<$*{])(?![ \t][^'\n]*$)(?:\\.|[^'\\\n])+""", re.M),
-    # After a blank with no quote, the value needs a digit or a symbol, so prose stays.
-    re.compile(r"""(?i)(password[=:][ \t]+)(?![<$*{"'])"""
-               r"""(?=(?:[^\W\d_]|[.,:!?()\[\]-])*(?![^\W\d_])[^.,:!?()\[\]\s"'&;-])[^\s"'&;]+"""),
 )
+# After a blank with no quote, the value needs a digit or a symbol, so prose stays.
+_SPACED_PASSWORD = re.compile(
+    r"""(?i)(password[=:][ \t]+)(?![<$*{"'])"""
+    r"""(?=(?:[^\W\d_]|[.,:!?()\[\]-])*(?![^\W\d_])[^.,:!?()\[\]\s"'&;-])[^\s"'&;]+""")
 
 
 class DenylistMissing(Exception):
@@ -256,9 +257,32 @@ def secret_mask(text: str) -> tuple[str, bytearray]:
     filled = "".join(chars)
     for pattern in _NAMED_SECRETS:
         filled = pattern.sub(fill, filled)
-    for pattern in _WHOLE_PASSWORDS:
-        pattern.sub(fill, text)     # only `hidden` is wanted
+    for pattern in _QUOTED_PASSWORDS:
+        _quoted(pattern, text, hidden)
+    for match in _SPACED_PASSWORD.finditer(text):
+        fill(match)     # only `hidden` is wanted
     return filled, hidden
+
+
+def _quoted(pattern: re.Pattern[str], text: str, hidden: bytearray) -> None:
+    """Hide the value of each match of `pattern` whose quote, the last of its first group, opens
+    one. A quote that closes a name quoted before it, as in `'password=' is not set`, opens none."""
+    position, read, inside = 0, 0, False
+    while match := pattern.search(text, position):
+        at = match.end(1) - 1
+        quote = text[at]
+        # Whether a `quote` is open on this line before `at`; an apostrophe after a letter opens none.
+        for index in range(read, at):
+            if text[index] == "\n":
+                inside = False
+            elif text[index] == quote:
+                inside = not inside and (index == 0 or not text[index - 1].isalnum())
+        read = at
+        if inside:
+            position = match.start() + 1    # what follows may hold a real one
+        else:
+            hidden[match.end(1):match.end()] = b"\1" * (match.end() - match.end(1))
+            position = match.end()
 
 
 def shown_error(text: str) -> str:
